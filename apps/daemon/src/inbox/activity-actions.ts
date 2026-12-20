@@ -11,6 +11,7 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import {
+  clearRuleMarks,
   getPostedNotice,
   isRuleAsking,
   markRowUndone,
@@ -24,7 +25,7 @@ import {
 import type { StateStore } from '../events';
 import { CardTier } from './card-tier';
 import { postNotice } from './notice';
-import { raiseRuleAsksCard, type UndoneLine } from './rule-asks-card';
+import { postRuleAsksNotice, type UndoneLine } from './rule-asks-card';
 
 /** What the builder does to an Activity row that reports a decision 10db made for them. */
 export interface ActivityActions {
@@ -72,7 +73,7 @@ export function createActivityActions(deps: {
     return { data: notice.data, decision: notice.data.decision };
   }
 
-  /** The rule's newest undone decisions in the project, oldest first: what its card lists. */
+  /** The rule's newest undone decisions in the project, oldest first: what its notice lists. */
   function lastUndone(ctx: WriteContext, projectId: ProjectId, rule: DecisionRule): UndoneLine[] {
     const found: UndoneLine[] = [];
     for (const seq of [...undoneRows(ctx.tx)].reverse()) {
@@ -86,13 +87,13 @@ export function createActivityActions(deps: {
 
   /**
    * Records an undo of the rule in the project. The undo that reaches `RULE_UNDOS_TO_ASK` inside the window
-   * sets the rule to ask there and raises its card, in the undo's own write; a rule already asking raises none.
+   * sets the rule to ask there and posts a notice, in the undo's own write; a rule already asking posts none.
    */
   function countUndo(ctx: WriteContext, projectId: ProjectId, rule: DecisionRule): void {
     const undone = recordRuleMark(ctx, projectId, rule, RuleMark.Undone);
     if (undone < RULE_UNDOS_TO_ASK || isRuleAsking(ctx.tx, projectId, rule)) return;
     setRuleAsking(ctx, projectId, rule, true);
-    raiseRuleAsksCard(ctx, { projectId, rule, undone: lastUndone(ctx, projectId, rule) });
+    postRuleAsksNotice(ctx, { projectId, rule, undone: lastUndone(ctx, projectId, rule) });
   }
 
   /** Each kind of `UndoAction` is one move; a move that fails throws and the row stays as it was. */
@@ -146,6 +147,8 @@ export function createActivityActions(deps: {
       if (isRuleAsking(db, projectId, rule) === asking) return;
       deps.state.write((ctx) => {
         setRuleAsking(ctx, projectId, rule, asking);
+        // Deciding again counts the undos afresh, as a rule that never asked does.
+        if (!asking) clearRuleMarks(ctx, projectId, rule, RuleMark.Undone);
       });
     },
   };

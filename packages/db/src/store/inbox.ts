@@ -27,7 +27,7 @@ import {
   type WorkstreamState,
   RoutedBy,
 } from '@10db/contracts';
-import { and, asc, desc, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { Json } from '../json';
 import { cardRunIds, runIdsOf } from './card-runs';
@@ -285,6 +285,8 @@ export interface OpenFlagRow {
   readonly title: string;
   readonly body: string;
   readonly optionCount: number;
+  /** `status` for a card 10db handles itself; null for a card stored before tiers. */
+  readonly tier: 'ask' | 'status' | null;
 }
 
 /** Every open flag card, oldest first, as the start sweep reads them. */
@@ -296,6 +298,7 @@ export function listOpenFlagRows(db: DbReader): OpenFlagRow[] {
       title: schema.inboxItems.title,
       body: schema.inboxItems.body,
       optionCount: sql<number>`json_array_length(${schema.inboxItems.options})`,
+      tier: schema.inboxItems.tier,
     })
     .from(schema.inboxItems)
     .where(and(eq(schema.inboxItems.kind, 'flag'), eq(schema.inboxItems.state, InboxState.Open)))
@@ -396,6 +399,30 @@ export function hasCardByFoldKey(db: DbReader, projectId: ProjectId, foldKey: st
     .select({ id: schema.inboxItems.id })
     .from(schema.inboxItems)
     .where(and(eq(schema.inboxItems.projectId, projectId), eq(schema.inboxItems.foldKey, foldKey)))
+    .get();
+  return row !== undefined;
+}
+
+/**
+ * Whether the project had a card with this fold key in any state, last written at or after `since`: the card is
+ * open now, or it closed (answered, withdrawn or resolved) that recently.
+ */
+export function hasRecentCardByFoldKey(
+  db: DbReader,
+  projectId: ProjectId,
+  foldKey: string,
+  since: string,
+): boolean {
+  const row = db
+    .select({ id: schema.inboxItems.id })
+    .from(schema.inboxItems)
+    .where(
+      and(
+        eq(schema.inboxItems.projectId, projectId),
+        eq(schema.inboxItems.foldKey, foldKey),
+        gte(schema.inboxItems.updatedAt, since),
+      ),
+    )
     .get();
   return row !== undefined;
 }

@@ -9,9 +9,11 @@ import {
   decisionDetail,
   EventType,
   isBuilderCard,
+  isWaitingCard,
   type CardDecision,
   CARD_PROPOSED_PRINCIPLES,
   CARD_RESOLVES_WHEN,
+  CARD_WAITS_UNTIL,
   CARD_RELEASED_WORKSTREAMS,
   CARD_RESOLUTION,
   ReleasedWorkstreams,
@@ -68,6 +70,7 @@ import {
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
+  hasRecentCardByFoldKey,
   recordRuleMark,
   RuleMark,
   getInboxItem,
@@ -115,6 +118,7 @@ import {
   mcpGrantRules,
   storableRule,
 } from '../permissions';
+import { CARD_WAIT_REPEAT_MS, waitsUntilFrom } from './card-waits';
 import { readCardsBeneath } from './read-card-fold';
 import { proposePlacement } from '../placement';
 import { grantTargetOf } from '../trust';
@@ -274,6 +278,12 @@ export interface FlagInput {
   readonly recommendation?: string | null;
   /** What a builder card opens with; a repo test refuses a builder card that has none. */
   readonly brief?: CardBrief;
+  /**
+   * A failure that 10db and the agents get `CARD_WAIT_MS` to settle before it is the builder's: the new card
+   * carries `waitsUntil`, which keeps it out of Open, the count and the push until the status sweep ends the
+   * wait. A card with this key open or closed within a day is raised for the builder at once.
+   */
+  readonly waits?: boolean;
 }
 
 /** What a reword changes besides the body. */
@@ -374,6 +384,10 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
   };
   if (input.foldKey) {
     const existing = findOpenByFoldKey(ctx.tx, input.projectId, input.foldKey);
+    // A repeat of a failure that still waits keeps its wait: the refresh writes the detail whole. A repeat that
+    // is not a waiting failure, such as one that needs the builder at once, ends it.
+    const waiting = existing?.detail?.[CARD_WAITS_UNTIL];
+    if (waiting !== undefined && input.waits === true) stored[CARD_WAITS_UNTIL] = waiting;
     // A status that stood long enough is the builder's ask now: a repeat of the status says what holds
     // now in its words and detail, and leaves the ask, its answers and its decider as they are.
     if (existing && !builderDecides && hasEscalated(existing)) {
@@ -405,8 +419,12 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
         detail: keepsBuilder ? { ...existing.detail, ...said } : stored,
         ...(keepsBuilder ? {} : { tier: input.tier, decider: input.decision.decider }),
       });
-      // A status that became the builder's is as new to them as a card that just opened.
-      if (builderDecides && !isBuilderCard(existing))
+      // A status that became the builder's, or a held-back failure that now is, is as new to them as a card
+      // that just opened.
+      if (
+        (builderDecides && !isBuilderCard(existing)) ||
+        (isWaitingCard(existing) && !isWaitingCard(item))
+      )
         ctx.emit({
           type: EventType.InboxTriaged,
           entityType: 'inbox',
@@ -417,6 +435,8 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
     }
   }
   if (input.sentUp) recordRuleMark(ctx, input.projectId, input.sentUp, RuleMark.SentUp);
+  if (input.waits === true && input.foldKey !== undefined && !failedRecently(ctx, input))
+    stored[CARD_WAITS_UNTIL] = waitsUntilFrom(ctx.now);
   // A status is not in Open, so a new one says so in Activity, where the builder can read it.
   if (input.tier === CardTier.Status)
     postNotice(ctx, {
@@ -443,6 +463,15 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
     decider: input.decision.decider,
     targets: input.workstreamId ? [{ workstreamId: input.workstreamId, sessionId: null }] : [],
   });
+}
+
+/** Whether the project's card with this fold key was open or closed within a day: the failure is back. */
+function failedRecently(ctx: WriteContext, input: FlagInput): boolean {
+  const since = new Date(Date.parse(ctx.now) - CARD_WAIT_REPEAT_MS).toISOString();
+  return (
+    input.foldKey !== undefined &&
+    hasRecentCardByFoldKey(ctx.tx, input.projectId, input.foldKey, since)
+  );
 }
 
 /** Whether the open card already says what a repeat of `input` would write. */
@@ -637,6 +666,32 @@ function postDelegatedAnswerNotice(
     body: [
       'You let a coordinating agent answer this kind of card in Settings › Lane Permissions.',
       ...(answer.note === undefined ? [] : [`Its note: ${answer.note}`]),
+    ].join('\n'),
+  });
+}
+
+/**
+ * A failure that was still waiting for 10db and was settled by someone else, by answering it, retrying its run,
+ * closing its task or abandoning its batch, before the builder was told: one notice says what was done and by
+ * whom, so the builder who never saw the card can read it in Activity.
+ */
+export function postWaitingSettledNotice(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  settled: { readonly what: string; readonly by: Answerer; readonly note?: string | undefined },
+): void {
+  const [taskId = null] = targetTaskIds(ctx.tx, item.targets);
+  const by = settled.by === Answerer.Agent ? 'An agent' : `A ${settled.by}`;
+  postNotice(ctx, {
+    tier: CardTier.Notice,
+    projectId: item.projectId,
+    taskId,
+    key: `waiting-answer:${item.id}`,
+    tone: 'info',
+    line: `${by} ${settled.what}: ${item.title}`,
+    body: [
+      'The card was still waiting for 10db to settle it, so it never reached your Inbox.',
+      ...(settled.note === undefined ? [] : [`Its note: ${settled.note}`]),
     ].join('\n'),
   });
 }
@@ -1377,6 +1432,12 @@ export function createInboxService(deps: {
         if (item.kind === InboxKind.Permission)
           applyPermissionChoice(ctx, updated, answer, answerer);
         if (onBehalf) postDelegatedAnswerNotice(ctx, updated, answer);
+        else if (answerer !== Answerer.Builder && isWaitingCard(item))
+          postWaitingSettledNotice(ctx, updated, {
+            what: `answered ${answer.choice}`,
+            by: answerer,
+            note: answer.note,
+          });
         if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
         if (item.kind === InboxKind.Flag) {
           applyMcpApproval(ctx, updated, answer);

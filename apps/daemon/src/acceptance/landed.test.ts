@@ -263,7 +263,7 @@ describe('the sweep of changes that landed', () => {
     expect(chain()).toHaveLength(3);
     const [card, ...others] = unprovenCards();
     expect(others).toEqual([]);
-    expect(card?.title).toBe('1 check still unproven on landed work');
+    expect(card?.title).toMatch(/^Did this work\? \S/);
     // The card says what was found, not only the check's words.
     expect(card?.body).toContain(`- ${LANE}: not met`);
     // Three runs landed unproven: the original and both fix tasks.
@@ -454,7 +454,7 @@ describe('the sweep of changes that landed', () => {
       criteria: [{ criterion: GATE, verdict: AcceptanceVerdict.NotMet }],
     });
     expect(unprovenCards()).toHaveLength(1);
-    expect(unprovenCards()[0]?.title).toBe('1 check still unproven on landed work');
+    expect(unprovenCards()[0]?.title).toMatch(/^Did this work\? \S/);
     expect(unprovenCards()[0]?.body).toContain('the full check took 20m 0s, limit 15m 0s');
     expect(unprovenCards()[0]?.detail?.['brief']).toMatchObject({
       happened: '1 check is still unproven on landed work, 1 change',
@@ -494,7 +494,7 @@ describe('the sweep of changes that landed', () => {
       c.body.includes("10db can't time the full check"),
     );
     if (untimedCard === undefined) throw new Error('no untimed card');
-    expect(untimedCard.title).toBe('2 checks still unproven on landed work');
+    expect(untimedCard.title).toBe('Did this work? 2 checks on landed work');
 
     // Drop on its row takes the untimed measurement off the task, so the run is not left unverified for good.
     // The other row is still open on the same card.
@@ -505,7 +505,7 @@ describe('the sweep of changes that landed', () => {
     );
     expect(getTask(state.db, other.id).acceptanceCriteria).toEqual([]);
     expect(stays.state).toBe(InboxState.Open);
-    expect(stays.title).toBe('1 check still unproven on landed work');
+    expect(stays.title).toMatch(/^Did this work\? \S/);
     expect(stays.body).not.toContain("10db can't time the full check");
   });
 
@@ -531,7 +531,7 @@ describe('the sweep of changes that landed', () => {
       OutOfMovesDetail.parse(card?.detail?.['outOfMoves']).rows?.map((r) => r.workstreamId);
     const [card, ...others] = unprovenCards();
     expect(others).toEqual([]);
-    expect(card?.title).toBe('3 checks still unproven on landed work');
+    expect(card?.title).toBe('Did this work? 3 checks on landed work');
     expect(rowsOf(card)).toEqual([a, b, c]);
     if (card === undefined) throw new Error('no card');
 
@@ -542,7 +542,7 @@ describe('the sweep of changes that landed', () => {
       Answerer.Builder,
     );
     expect(left.state).toBe(InboxState.Open);
-    expect(left.title).toBe('2 checks still unproven on landed work');
+    expect(left.title).toBe('Did this work? 2 checks on landed work');
     expect(rowsOf(left)).toEqual([a, c]);
     expect(sweep(a, b, c)).toEqual({ steps: 0, followUps: 0, cards: 0 });
     expect(unprovenCards()).toHaveLength(1);

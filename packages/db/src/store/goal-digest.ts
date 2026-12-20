@@ -23,6 +23,7 @@ import {
   type GoalId,
   type GoalListDto,
   type GoalStatus as GoalStatusValue,
+  isWaitingCard,
   NotFoundError,
   type PersonId,
   type ProjectDto,
@@ -247,7 +248,8 @@ function openCards(reads: ProjectReads, facts: Facts): DigestWaitingOn[] {
   const sent = new Set(reads.sent.map((c) => c.inboxItemId));
   const rows: DigestWaitingOn[] = [];
   for (const card of reads.cards) {
-    if (sent.has(card.id)) continue;
+    // A card still waiting for 10db is not in Open, so it is not a question for the builder yet.
+    if (sent.has(card.id) || isWaitingCard(card)) continue;
     const taskId = taskOfCard(card, facts);
     if (taskId === undefined) continue;
     const assignee = reads.people.get(card.assignee);

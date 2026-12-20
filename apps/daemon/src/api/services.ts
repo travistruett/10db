@@ -478,9 +478,9 @@ export interface TaskRemovalServices {
    * workstreams stay, and its branch and worktree are untouched. Answering a task already closed is
    * a no-op. Throws ConflictError for a task whose run didn't fail and TaskHasDependentsError while
    * an open task waits on it, unless `releaseDependents` is set: then those tasks stop waiting on
-   * it, with its own waits, and the answer names them.
+   * it, with its own waits, and the answer names them. `answerer` is who asked, as `retryWorkstream` takes it.
    */
-  closeTask(taskId: TaskId, input?: ReleaseDependentsInput): ClosedTaskDto;
+  closeTask(taskId: TaskId, input?: ReleaseDependentsInput, answerer?: Answerer): ClosedTaskDto;
   /**
    * Opens a finished task again after its pull request closed without merging, so it is planned
    * work once more. Throws ConflictError for any other task.
@@ -1021,7 +1021,8 @@ export interface ApiServices extends PlanRecordServices {
   dismissShapeFinding(shapeId: ShapeId, findingId: ShapeFindingId, input: ShapeDismissInput): void;
   /** Ship anyway (from OPEN) or Retry (from FAILED). */
   shipBatch(id: BatchId): BatchDto;
-  abandonBatch(id: BatchId): BatchDto;
+  /** `answerer` is who asked, as `retryWorkstream` takes it. */
+  abandonBatch(id: BatchId, answerer?: Answerer): BatchDto;
   /**
    * Reads a goal brief from a path or its text, checks it and, unless `dryRun`, writes the goal in
    * `draft` with its tasks in one transaction. A refusal lists every error and writes nothing.
@@ -1046,7 +1047,8 @@ export interface ApiServices extends PlanRecordServices {
   /** One run with its steps. Throws NotFoundError for an unknown run. */
   readWorkstream(id: WorkstreamId): WorkstreamDto;
   cancelWorkstream(id: WorkstreamId): Promise<WorkstreamDto>;
-  retryWorkstream(id: WorkstreamId, note?: string): WorkstreamDto;
+  /** `answerer` is who asked: a retry by anyone but the builder of a failure still waiting for 10db is told in Activity. */
+  retryWorkstream(id: WorkstreamId, note?: string, answerer?: Answerer): WorkstreamDto;
   /** The diff, commits and file counts of the workstream's work in its checkout, for the builder's check. */
   workstreamChanges(id: WorkstreamId, scope?: ChangesScope): Promise<WorkstreamChangesDto>;
   /** What a task's tab reads of it: where it works and what it came from. */

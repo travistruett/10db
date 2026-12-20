@@ -1,6 +1,7 @@
 import {
   failedRunSubject,
   InboxKind,
+  isWaitingCard,
   type InboxItemDto,
   type ProjectId,
   type WorkstreamSummaryDto,
@@ -551,9 +552,14 @@ export function NeedsYouPanel(props: NeedsYouProps) {
                     retry.reset();
                     void closeAll(run.id, runs);
                   }}
-                  onAnswer={() => {
-                    props.onOpenInbox(run.projectId);
-                  }}
+                  // A card still waiting for 10db is not in the Inbox, so there is nothing to open yet.
+                  {...(isWaitingCard(card)
+                    ? {}
+                    : {
+                        onAnswer: () => {
+                          props.onOpenInbox(run.projectId);
+                        },
+                      })}
                 />
               ))}
               {causes.map((cause) => (

@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { OnboardingState, ProjectFileActions, ProjectId } from '@10db/contracts';
-import { createStore, getProject, openDatabase } from '@10db/db';
+import { createStore, findOpenByFoldKey, getProject, openDatabase } from '@10db/db';
 import { z } from 'zod';
-import { flagCard, onboardingCardInput } from '../src/inbox';
+import { flagCard, onboardingCardInput, withdrawCard } from '../src/inbox';
 import { readRecord, runDto, writeRecord } from '../src/onboarding';
 
 /**
@@ -108,5 +108,9 @@ store.write((ctx) => {
     runDto(proved, new Date()),
     getProject(db, seed.projectId).name,
   );
-  if (input !== null) flagCard(ctx, input);
+  if (input === null) return;
+  // A proof is a status, which would not replace the failure's open ask: the run's own raiser closes it first.
+  const earlier = findOpenByFoldKey(ctx.tx, seed.projectId, input.foldKey ?? '');
+  if (earlier !== undefined) withdrawCard(ctx, earlier.id);
+  flagCard(ctx, input);
 });

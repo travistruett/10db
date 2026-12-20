@@ -1,5 +1,6 @@
 import {
   InboxKind,
+  isWaitingCard,
   type InboxItemDto,
   type TaskDto,
   type TaskId,
@@ -44,7 +45,8 @@ const NamesTasks = z.object({ taskIds: z.array(z.string()) });
 export function refusalCards(items: readonly InboxItemDto[]): ReadonlyMap<TaskId, InboxItemDto> {
   const found = new Map<TaskId, InboxItemDto>();
   for (const item of items) {
-    if (item.kind !== InboxKind.Flag) continue;
+    // A failure still waiting for 10db is not in the Inbox, so no start note may send the builder there.
+    if (item.kind !== InboxKind.Flag || isWaitingCard(item)) continue;
     const named = NamesTasks.safeParse(item.detail);
     if (!named.success) continue;
     for (const id of named.data.taskIds) {

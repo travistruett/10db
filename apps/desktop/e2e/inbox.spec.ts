@@ -726,29 +726,27 @@ test('a ship gate out of moves: the fix runs, the gate fails the same way and th
   expect(await oomFixes(request)).toHaveLength(1);
 });
 
-test('a ship gate out of moves asks Keep Trying, Change the Task or Give Up, and More files another fix', async ({
+test('a ship gate out of moves waits for 10db before the Inbox, and an agent answers it: More files another fix', async ({
   page,
   request,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/inbox?project=${oomProjectId}`);
-  const row = rowsOf(page).filter({ hasText: OOM_CARD });
-  await row.click();
-  await page.getByRole('button', { name: 'Details' }).click();
-  // The body, with the gate's note that the project has no origin to fetch, folds under Details.
-  await expect(
-    page
-      .getByRole('region', { name: 'Details' })
-      .getByText('The same tests failed again after the fix.'),
-  ).toBeVisible();
-  // The answers are the card's options, drawn as radios (each name starts with its key hint), sent by Send Answer.
-  await expect(page.getByRole('radio', { name: /Change the Task/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: /Give Up/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Give Up', exact: true })).toHaveCount(0);
-  await page.getByRole('radio', { name: /Keep Trying/ }).click();
-  await page.getByRole('button', { name: /^Send Answer/ }).click();
-  // The gate runs again and fails as before; with more allowed, a second fix task reopens the batch.
+  // A first ship failure has 30 minutes to be settled before it is the builder's: the card is not in Open.
+  await expect(rowsOf(page).filter({ hasText: OOM_CARD })).toHaveCount(0);
+  const open = OpenCards.parse(
+    await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
+  );
+  const card = open.find((c) => c.projectId === oomProjectId && c.title === OOM_CARD);
+  expect(card?.options.map((option) => option.label)).toEqual(
+    expect.arrayContaining(['Spend More Attempts', 'Change the Task', 'Drop It']),
+  );
+  // An agent, which sees the card at once, answers Spend More Attempts: the gate runs again and a second fix task reopens the batch.
+  const answered = await request.post(`${daemonUrl}/inbox/${card?.id ?? ''}/answer`, {
+    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Agent },
+    data: { choice: 'Spend More Attempts', record: null },
+  });
+  expect(answered.ok()).toBe(true);
   await expect.poll(() => oomFixes(request), { timeout: 60_000 }).toHaveLength(2);
 });
 

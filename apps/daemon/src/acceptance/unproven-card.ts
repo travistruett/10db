@@ -64,7 +64,7 @@ export function raiseUnprovenOutOfMoves(
     projectId: input.projectId,
     workstreamId: null,
     tier: CardTier.Ask,
-    urgency: Urgency.High,
+    urgency: Urgency.Normal,
     closesWhen: { by: 'withdrawn', when: 'the builder answers' },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title,

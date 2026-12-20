@@ -10,6 +10,7 @@ import {
   ConflictError,
   InboxKind,
   InboxState,
+  isBuilderCard,
   isFailedRunTitle,
   NotFoundError,
   PrecedentScope,
@@ -427,9 +428,11 @@ export async function raiseSkippedCard(
       markListed(ctx, workstreamId, through, failed.id, configHead);
       return true;
     }
-    // A listing with no call to run and no config to approve offers only Dismiss, which does no work: it is
-    // a status that shows in Activity and the night report, not an ask.
-    const tells = !approves;
+    // Only config waiting on approval, or a doubt the lane was refused a hold on, is the builder's to answer.
+    // Any other listing is a status that shows in Activity and the night report: its calls are in the task's
+    // drawer, which offers Run These Now.
+    const asks = listsConfig || asksForDoubt(ctx.tx, workstreamId, skipIds);
+    const tells = !asks;
     // Any skip, runnable or not, keeps the skipped heading.
     const settingsOnly = skips.length === 0 && listsConfig;
     const listing = skippedBody(skips, written);
@@ -439,7 +442,7 @@ export async function raiseSkippedCard(
       urgency: Urgency.Normal,
       title: settingsOnly
         ? `${SETTINGS_ONLY_TITLE_PREFIX}${task.title}`
-        : `Skipped while you were away: ${task.title}`,
+        : `${SKIPPED_TITLE_PREFIX}${task.title}`,
       body: withEvals(
         ctx.tx,
         workstreamId,
@@ -452,7 +455,7 @@ export async function raiseSkippedCard(
         // Only config waiting on the builder's approval is worth a push; skipped calls are in the task's
         // drawer too, which offers Run These Now.
         ...(listsConfig ? { [CONFIG_DETAIL]: true } : { [CARD_NO_PUSH]: true }),
-        ...(approves ? { [WHOLE_BODY]: true } : {}),
+        ...(asks ? { [WHOLE_BODY]: true } : {}),
       },
       foldKey: `skipped:${workstreamId}:${through ?? 'none'}:${configHead ?? 'none'}`,
     };
@@ -540,6 +543,35 @@ export function closeFinishedSkippedCards(
     inbox.resolve(
       item.id,
       status === TaskStatus.Done ? 'The task is done.' : 'The task was abandoned.',
+    );
+    closed += 1;
+  }
+  return closed;
+}
+
+/** The title a skipped-calls listing opens with. */
+const SKIPPED_TITLE_PREFIX = 'Skipped while you were away: ';
+
+/**
+ * Closes, once at start, each open skipped-calls card of an earlier daemon that is a status now: no config
+ * waits on approval and no doubt holds a lane. The calls stay in the task's drawer and the Report. A card that
+ * rides on a failed run's card is that card's own and is left. Returns how many it closed.
+ */
+export function closeSkippedCardsThatTell(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+): number {
+  let closed = 0;
+  for (const item of listInbox(db, { states: [InboxState.Open] })) {
+    if (item.kind !== InboxKind.Flag || !item.title.startsWith(SKIPPED_TITLE_PREFIX)) continue;
+    if (!isBuilderCard(item) || item.detail?.[CONFIG_DETAIL] === true) continue;
+    // The detail is JSON read back from the database: a boundary, so parse it.
+    const listed = SkippedDetail.safeParse(item.detail);
+    if (!listed.success || asksForDoubt(db, listed.data[SKIPPED_DETAIL], listed.data.skipIds))
+      continue;
+    inbox.resolve(
+      item.id,
+      "Its skipped calls are in the task's drawer, where Run These Now is, and in the Report.",
     );
     closed += 1;
   }

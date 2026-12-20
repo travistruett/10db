@@ -1,6 +1,7 @@
 # A status card is never the builder's
 
 - **Date:** 2026-11-30
+- **Amended by:** `decisions/2026-12-19-a-failure-waits-thirty-minutes-before-it-is-the-builders.md`, a failed run's card waits 30 minutes before it reaches Open, and more raisers are statuses
 - **Amends:** `decisions/2026-11-17-every-card-has-a-tier.md` (a `status` card is now decided by a rule, and never by the builder)
 
 ## Decision

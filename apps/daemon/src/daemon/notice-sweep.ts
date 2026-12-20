@@ -1,5 +1,5 @@
 import { listOpenFlagRows, type DbReader, type OpenFlagRow } from '@10db/db';
-import type { InboxService } from '../inbox';
+import { CardTier, type InboxService } from '../inbox';
 import { isGuardrailPath, isSensitivePath } from '../watcher';
 
 /** The reason a swept card carries in its resolution. */
@@ -17,7 +17,12 @@ const noKeyTitled = (title: RegExp | string) => (card: OpenFlagRow) =>
  * add the title, body or option count that tells them apart. The prefixes are the raisers' own
  * fold keys: `delivery/cards.ts`, `pass/*.ts`, `inbox/` and `mcp/` for the rest.
  */
-const NOTICE_TYPES = [
+const NOTICE_TYPES: readonly {
+  readonly name: string;
+  readonly matches: (card: OpenFlagRow) => boolean;
+  /** Where the matter shows now, when the generic line would not say. */
+  readonly reason?: string;
+}[] = [
   { name: 'branch-deleted', matches: startsWith('branch-deleted:') },
   {
     name: 'orphan-not-removed',
@@ -93,12 +98,39 @@ const NOTICE_TYPES = [
       );
     },
   },
-] as const;
+  {
+    // The builder made the switch themselves, so the card only repeated it.
+    name: 'rule-asks',
+    matches: startsWith('rule-asks:'),
+    reason: 'This rule asks now: the switch is in Activity.',
+  },
+  {
+    // A failed set-up stays an ask; the proof and a closed pull request are only told.
+    name: 'onboarding-proved',
+    matches: (c: OpenFlagRow) =>
+      startsWith('onboarding:')(c) &&
+      c.tier !== CardTier.Status &&
+      !c.foldKey?.endsWith(':file-changed') &&
+      (c.title.endsWith("'s app is set up") || c.title === "10db.json's pull request was closed"),
+    reason: "The app's set-up proof is in Activity.",
+  },
+  {
+    name: 'project-file-changed',
+    matches: (c: OpenFlagRow) =>
+      startsWith('onboarding:')(c) &&
+      c.tier !== CardTier.Status &&
+      c.foldKey?.endsWith(':file-changed') === true,
+    reason: 'The changed 10db.json is in Activity.',
+  },
+];
 
 /** The notice type an open card is a leftover of, or null when it is an ask or a status. */
 export function noticeTypeOf(card: OpenFlagRow): string | null {
   return NOTICE_TYPES.find((type) => type.matches(card))?.name ?? null;
 }
+
+const reasonOf = (card: OpenFlagRow): string =>
+  NOTICE_TYPES.find((type) => type.matches(card))?.reason ?? NOTICE_SWEEP_REASON;
 
 /**
  * Closes every open card of a kind that is a notice now, once at start. Each close is its own
@@ -109,7 +141,7 @@ export function resolveNoticeCards(db: DbReader, inbox: Pick<InboxService, 'reso
   let closed = 0;
   for (const card of listOpenFlagRows(db)) {
     if (noticeTypeOf(card) === null) continue;
-    inbox.resolve(card.id, NOTICE_SWEEP_REASON);
+    inbox.resolve(card.id, reasonOf(card));
     closed += 1;
   }
   return closed;

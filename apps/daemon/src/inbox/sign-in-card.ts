@@ -1,12 +1,16 @@
 import {
   AreaRole,
   BuilderOwns,
+  CARD_DECIDER,
   CARD_OPENS,
+  CARD_OWNS,
   clipText,
   CardDecider,
   DecisionRule,
   Delivery,
   InboxKind,
+  InboxState,
+  isBuilderCard,
   ProjectId,
   SAVE_DEV_LOGIN_TOOL,
   SIGN_IN_CANNOT,
@@ -29,13 +33,15 @@ import {
   getProject,
   getTask,
   insertTask,
+  listInbox,
+  updateInboxItem,
   type DbReader,
   type Json,
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
-import { flagCard, type FlagInput, type InboxService } from './service';
+import { flagCard, resolveCard, type FlagInput, type InboxService } from './service';
 import { CardTier, decidedByBuilder, decidedByRule } from './card-tier';
 import { postNotice } from './notice';
 
@@ -353,6 +359,10 @@ export function startSignInRepair(
   const input = signInSetupTask(project);
   if (input === null) return null;
   const task = insertTask(ctx, projectId, input);
+  // The failure's ask is moot while 10db repairs it, and a status would not replace it.
+  const failed = findOpenByFoldKey(ctx.tx, projectId, pictureSignInFoldKey(projectId));
+  if (failed !== undefined && isBuilderCard(failed))
+    resolveCard(ctx, failed.id, '10db started a task to repair the sign-in');
   const where =
     project.delivery === Delivery.PullRequest
       ? 'on a branch, through the gate, like any other task'
@@ -425,7 +435,7 @@ function tryLines(attempt: SignInSetupTry): string[] {
 const SETTING_UP_BODY = (title: string): string =>
   `The task "${title}" is fixing the dev login in the repository. 10db saves it only once it signs the picture browser in, and this card closes then.`;
 
-/** The setup card of a project while `taskId` sets its sign-in up. */
+/** The setup status of a project while `taskId` sets its sign-in up: 10db is on it, so it asks nothing. */
 function settingUpCard(
   project: ProjectDto,
   taskId: TaskId,
@@ -436,13 +446,13 @@ function settingUpCard(
   return {
     projectId: project.id,
     workstreamId: null,
-    tier: CardTier.Ask,
+    tier: CardTier.Status,
     urgency: Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',
       when: "the project's dev login signs the picture browser in (picture-sign-in)",
     },
-    decision: decidedByBuilder(BuilderOwns.YourHands),
+    decision: decidedByRule(),
     title: `10db is setting up ${project.name}'s picture sign-in`,
     body: [SETTING_UP_BODY(title), ...why, ...(attempt === null ? [] : tryLines(attempt))].join(
       '\n',
@@ -457,6 +467,33 @@ function settingUpCard(
     refresh: true,
     foldKey: pictureSignInFoldKey(project.id),
   };
+}
+
+const SETTING_UP_TITLE = /^10db is setting up .+'s picture sign-in$/;
+
+/**
+ * Turns, once at start, each open setting-up card of an earlier daemon into the status it is now, in place:
+ * the same row, so the card still names the task that is setting the sign-in up. Returns how many it turned.
+ */
+export function turnSettingUpCardsToStatus(state: StateStore): number {
+  return state.write((ctx) => {
+    let turned = 0;
+    for (const item of listInbox(ctx.tx, { states: [InboxState.Open] })) {
+      if (item.kind !== InboxKind.Flag || !SETTING_UP_TITLE.test(item.title)) continue;
+      if (item.detail?.[SIGN_IN_SETUP_TASK] === undefined || !isBuilderCard(item)) continue;
+      const rest = Object.fromEntries(
+        Object.entries(item.detail).filter(([key]) => key !== CARD_OWNS),
+      );
+      updateInboxItem(ctx, item.id, {
+        tier: 'status',
+        decider: CardDecider.Rule,
+        options: [],
+        detail: { ...rest, [CARD_DECIDER]: CardDecider.Rule },
+      });
+      turned += 1;
+    }
+    return turned;
+  });
 }
 
 /** Keeps the setup task's last failed try on its card, masked, for the card that says why it ended. */

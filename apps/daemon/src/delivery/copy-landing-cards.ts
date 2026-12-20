@@ -331,6 +331,7 @@ function failure(
       urgency: Urgency.High,
       closesWhen: { by: 'event', when: { event: 'batch_shipped', batchId: batch.id } },
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      waits: true,
       detail: { batchId: batch.id, actions: [...actions] },
     },
   };

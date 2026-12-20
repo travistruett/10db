@@ -159,6 +159,7 @@ function flagOf(projectId: ProjectId, card: Card) {
     ...(card.detail ? { detail: card.detail } : {}),
     ...(card.options ? { options: card.options } : {}),
     ...(card.brief ? { brief: card.brief } : {}),
+    ...(card.waits ? { waits: true } : {}),
   };
 }
 

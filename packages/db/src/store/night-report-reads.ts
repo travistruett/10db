@@ -1,4 +1,5 @@
 import {
+  CARD_WAITS_UNTIL,
   EventType,
   EvidenceKind,
   InboxState,
@@ -181,6 +182,9 @@ export function readMorningInputs(
         string | null
       >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
       createdAt: schema.inboxItems.createdAt,
+      waits: sql<
+        string | null
+      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_WAITS_UNTIL)}')`,
     })
     .from(schema.inboxItems)
     .where(
@@ -191,9 +195,10 @@ export function readMorningInputs(
       ),
     )
     .all();
-  const cards = cardRows.map(({ tier, decider, ...card }) => ({
+  const cards = cardRows.map(({ tier, decider, waits, ...card }) => ({
     ...card,
-    ask: isAsk(tier, decider),
+    // A failure still waiting for 10db is not yet a decision the builder needs to make.
+    ask: waits === null && isAsk(tier, decider),
   }));
 
   const assumptions = db
@@ -227,12 +232,16 @@ export function readMorningInputs(
         string | null
       >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
       owns: sql<string | null>`json_extract(${schema.inboxItems.detail}, '$.owns')`,
+      waits: sql<
+        string | null
+      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_WAITS_UNTIL)}')`,
     })
     .from(schema.inboxItems)
     .where(eq(schema.inboxItems.state, InboxState.Open))
     .orderBy(schema.inboxItems.createdAt)
     .all()
-    .filter((row) => isAsk(row.tier, row.decider))
+    // A failure still waiting for 10db is not yet a decision the builder needs to make.
+    .filter((row) => row.waits === null && isAsk(row.tier, row.decider))
     .map(({ id, projectId, title, urgency, owns }) => ({ id, projectId, title, urgency, owns }));
 
   const accountUse = db

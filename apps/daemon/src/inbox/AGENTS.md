@@ -117,7 +117,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   row settles `unanswered` through `settleClosedAssumptions`. An orphaned-worktree card (`worktree-orphan:<path>`,
   `worktree-orphan-ignored:<path>`) closes at start and on each hand-made folder look once its path is gone
   (`closeGoneOrphanWorktreeCards`).
-- A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer (Run These Now, `runSkippedCalls`). A finished task's run raises a card only for config it wrote (`detail.listsConfig`), which waits on the builder's approval, or for doubts its lane was refused a hold on (`wasDoubtBlocked`); either card outlasts the task. A guardrail config path is left off the card only while the guardrail hold card of the run's pull request is open; otherwise every config path is listed. It keeps Dismiss, also when it rides on a failed run's card. Hold-card handoff: `docs/architecture/module-notes/inbox.md`.
+- A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer (Run These Now, `runSkippedCalls`). A run's skipped calls are a card only for config it wrote (`detail.listsConfig`), which waits on the builder's approval, or for doubts its lane was refused a hold on (`wasDoubtBlocked`), and either card outlasts the task; any other listing is a status, so Activity and the Report show it and the task's drawer runs it (Run These Now). A guardrail config path is left off the card only while the guardrail hold card of the run's pull request is open; otherwise every config path is listed. A card that asks keeps Dismiss; a status listing has no options, and on a failed run's card the listing adds Run These Now and Dismiss to that card's own. Hold-card handoff: `docs/architecture/module-notes/inbox.md`.
 - The precedent card (`precedent-card.ts`) is one per project; a slow refresh never re-offers an answered kind
   (`refreshPrecedentCard` reads `trust_precedents` inside its write). Nothing here writes a trust grant
   (`trust/AGENTS.md`). `precedent-advice.ts` recommends by fixed rules, no model call: Approve only a kind whose calls
@@ -134,7 +134,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - Every card builder declares who decides it (`what-reaches-the-builder` spec §1, §3, §9; `card-decider.ts` in contracts):
   `FlagInput.decision` is `decidedByBuilder(BuilderOwns.X)` or a rule,
   judge or stakeholder, and `flagCard` stores it as `detail.decider` and `detail.owns`. Open (`openRowsPage`) holds
-  only builder cards, a card with no stored decider is the builder's, and `shouldNotifyOpened` pushes only a builder
+  only builder cards that are not waiting, a card with no stored decider is the builder's, and `shouldNotifyOpened` pushes only a builder
   card; a builder card is never folded away or expired. `tests/repo/src/card-deciders.test.ts` fails when a card
   builder declares none. A card whose rule has not been built yet stays a builder card: moving a kind off the
   builder means posting a notice with a `NoticeDecision` instead, so it shows in Activity with who decided and its
@@ -143,10 +143,10 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   a project's asking rules sit in `app_settings` (`rules.asking`, read through `isRuleAsking`), and a raiser of a
   rule-decided notice checks it and raises a card instead when its rule is asking.
 - Two undos of one rule in one project inside 30 days set that rule to ask there (`recordRuleMark`,
-  `packages/db/src/store/rule-record.ts`). The second undo switches the rule and raises one card in the same write
-  (`rule-asks-card.ts`, `decidedByBuilder(BuilderOwns.Guardrails)`, since the rule deciding alone was a standing yes);
-  Let 10db Decide Again also clears its undone marks. A rule already asking raises no card, a row with no project
-  records nothing, and Ask Me Next Time stays one click, with no card.
+  `packages/db/src/store/rule-record.ts`). The second undo switches the rule and posts one notice in the same write
+  (`rule-asks-card.ts`, `postRuleAsksNotice`): the builder made the switch, so it is told in Activity and raises no
+  card. Ask Me Next Time off sets the rule back to deciding and clears its undone marks. A rule already asking posts
+  nothing, and a row with no project records nothing.
 - A card a rule raised only because it asks is the rule's sent-up mark: the site sets `sentUp` on its `FlagInput`
   (delivery cards: `Card.sentUp`), and `flagCard` records `RuleMark.SentUp` when the card is new, so a repeat that folds
   counts once. A site that raises no card through `flagCard` records it itself (`recordRuleMark`), where asking made
@@ -171,6 +171,13 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   `SymptomKind.GateCrash`. Every rewrite rebuilds title and body from the detail. `closeGateCrashCause` is the one
   close and a reopen within 24 hours sets `noPush`. There is no folder cause. The reports, sweep and Run Gate Again
   release: `docs/architecture/module-notes/inbox.md`.
+- A failed run's card and a ship-failed card wait 30 minutes before they are the builder's
+  (`decisions/2026-12-19-a-failure-waits-thirty-minutes-before-it-is-the-builders.md`): `FlagInput.waits` stores
+  `detail.waitsUntil` at the first insert unless the fold key had a card open or closed within 24 hours, and
+  `openRowsPage`, `shouldNotifyOpened` and the Report's decisions needed leave a card with the key out (they test that
+  it is there, never the time). `flagCard` carries it through a refresh; the status sweep (`endDueWaits`,
+  `card-waits.ts`) and `causeFor` end the wait with an `inbox.triaged` event in their write. An answer from anyone but the
+  builder while it waits posts one `waiting-answer:<card id>` notice.
 - A failed run's card in a batch carries `resolvesWhen: { event: 'batch_over', batchId }`, and
   `resolveOverBatchCards` (`delivery/stale-cards.ts`) closes it, and the batch's `branch_ready` and `batch_shipped`
   cards, once the batch is over; a FAILED batch's not-shipped card stays.
@@ -234,9 +241,11 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   A `changed` or `git` hold goes on the run's failed card or a `lane-park:<taskId>` notice instead; either names the
   lane branch only if it exists.
 - The reason and 10db's line also travel apart in `detail.card_reason_why` and `detail.card_reason_consequence` (`CARD_WHY_DETAIL`, `CARD_CONSEQUENCE_DETAIL`) on the outside-the-sandbox and read-request cards; the desktop draws two rows (`views/inbox/card-reason.tsx`): "Why", then a dim shield row. The joined body stays for readers of the body alone.
-- `onboarding-card.ts`: the one card for a project whose app 10db worked out (proved) or could not (failed), raised from
-  the onboarding service's `ended` and closed on commit, a new outcome or removal; Not Now closes it
-  (`apps/daemon/src/onboarding/AGENTS.md`).
+- `onboarding-card.ts`: the one card for a project whose app 10db worked out (proved, a status) or could not (failed,
+  an ask), raised from the onboarding service's `ended` and closed on commit, a new outcome or removal
+  (`apps/daemon/src/onboarding/AGENTS.md`). A proof resolves an earlier failure's ask first, since a status would not
+  replace it; the `10db.json` changed card is a status too. "10db is setting up <project>'s picture sign-in" is a
+  status (`sign-in-card.ts`); a repair that starts resolves the failure's ask the same way.
 
 - `failedYours` (`failure-words.ts`) writes the failed card's "why it is yours" line from the failure's kind and
   recorded counts, never a reason's text; the judge's ask, recovery's card and a kindless failure write their own.

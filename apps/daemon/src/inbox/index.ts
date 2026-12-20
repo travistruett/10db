@@ -38,7 +38,6 @@ export {
   isGuardrailStrayTitle,
 } from './guardrail-card';
 export { createActivityActions } from './activity-actions';
-export { applyRuleAsksAnswer } from './rule-asks-card';
 export { raiseAppStartCard } from './app-start-card';
 export {
   clearOnboardingCard,
@@ -66,6 +65,7 @@ export {
   clearPictureSignInCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
+  turnSettingUpCardsToStatus,
   pictureSignInFoldKey,
   raiseNoSignInOffer,
   raisePictureSignInCard,
@@ -127,6 +127,7 @@ export {
   createInboxService,
   flagCard,
   ParkedError,
+  postWaitingSettledNotice,
   rewordCard,
   withdrawCard,
   type FlagInput,

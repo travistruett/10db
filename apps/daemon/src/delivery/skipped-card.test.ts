@@ -154,10 +154,8 @@ describe('the skipped-calls item of a run', () => {
     expect(card?.body).not.toContain('"limit"');
     expect(card?.detail?.[CARD_NO_PUSH]).toBe(true);
     expect(card?.detail?.['listsConfig']).toBeUndefined();
-    expect(card?.options.map((o) => o.label)).toEqual([
-      SkippedChoice.RunTheseNow,
-      SkippedChoice.Dismiss,
-    ]);
+    // Nothing waits on the builder: the calls are run from the task's drawer.
+    expect(card?.options).toEqual([]);
   });
 
   it('leaves no card open on a finished task when a doubt its lane needed has nothing to run', async () => {
