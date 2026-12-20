@@ -182,11 +182,17 @@ function options(input: {
   }
 }
 
-/** Change the Task is refused without a note, and Drop It cannot be taken back; the card says both before the click. */
-function marked(option: InboxOption): InboxOption {
-  if (option.label === OutOfMovesChoice.Change) return { ...option, needsNote: true };
-  if (option.label === OutOfMovesChoice.Drop) return { ...option, undo: 'no' };
-  return option;
+/**
+ * Change the Task is refused without a note, and Drop It cannot be taken back; the card says both before the
+ * click. On a card whose Drop It only leaves the task on the Board, nothing is lost, so it carries no such mark.
+ */
+function marked(kind: OutOfMovesKind): (option: InboxOption) => InboxOption {
+  return (option) => {
+    if (option.label === OutOfMovesChoice.Change) return { ...option, needsNote: true };
+    if (option.label === OutOfMovesChoice.Drop && kind !== OutOfMovesKind.NothingBuilt)
+      return { ...option, undo: 'no' };
+    return option;
+  };
 }
 
 interface Words {
@@ -302,7 +308,7 @@ export function outOfMovesFields(input: {
         )
       : WORDS[input.kind];
   return {
-    options: options(input).map(marked),
+    options: options(input).map(marked(input.kind)),
     detail: { [OUT_OF_MOVES_DETAIL]: detail },
     brief: {
       happened: fitSentence(input.happened ?? words.happened),

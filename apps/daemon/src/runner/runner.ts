@@ -627,7 +627,7 @@ import {
   sortableBlockers,
   type FindingSort,
 } from './finding-sort';
-import { blockerLine, nothingBuiltReason } from './nothing-built';
+import { nothingBuiltReason } from './nothing-built';
 import { StepFailureAnswer, stepFailureRequest, type StepFailureSubject } from './step-failure';
 import {
   ACCEPTANCE_DIFF_CAP,
@@ -2160,8 +2160,11 @@ export function createRunner(opts: RunnerOptions): Runner {
             workstreamId: row.id,
           })
         : null;
+    // The review's finding is on the card once, whole, in its body; the sentence only says there is one.
     const blocker =
-      builtNothingKind && review?.findings[0] ? blockerLine(findingBody(review.findings[0])) : null;
+      builtNothingKind && review?.findings[0]
+        ? findingBody(review.findings[0]).replace(/\s+/g, ' ').trim() || null
+        : null;
     // A run in no batch gets choices where there is a reason to try again.
     const lone =
       oom === null && batch === null && kind !== undefined && whyTryAgain(kind) !== null
@@ -2208,7 +2211,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               happened:
                 blocker === null
                   ? 'It ended with no changes at all.'
-                  : `It ended with no changes because a review found a blocker: ${blocker}`,
+                  : 'It ended with no changes because a review found a blocker, quoted below.',
             }
           : words === undefined
             ? {}

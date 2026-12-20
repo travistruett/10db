@@ -48,7 +48,13 @@ export function escalationDetail(escalation: StatusEscalation): Json {
   return {
     afterMs: escalation.afterMs,
     owns: escalation.owns,
-    options: escalation.options.map((o) => ({ label: o.label, description: o.description })),
+    // Every field of an answer comes along: one that needs a note, or can't be undone, says so after it escalates.
+    options: escalation.options.map((o) => ({
+      label: o.label,
+      description: o.description,
+      ...(o.undo === undefined ? {} : { undo: o.undo }),
+      ...(o.needsNote === undefined ? {} : { needsNote: o.needsNote }),
+    })),
     ...(escalation.title === undefined ? {} : { title: escalation.title }),
     ...(escalation.detail ? { detail: escalation.detail } : {}),
   };

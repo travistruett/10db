@@ -644,8 +644,11 @@ export function InboxCard({
         ]}
         error={error ?? batch.error}
         decision={
-          // A brief and the choices' own lines say what each button does.
-          brief === null ? decisionLine(item, { batch: batch.offers, closesItself, count }) : null
+          // The choices' own lines say what each answer does; the bar's buttons (Try Again, Drop This Work) have none
+          // of their own, so their line shows with a brief too.
+          brief === null || batch.buttons.length > 0
+            ? decisionLine(item, { batch: batch.offers, closesItself, count })
+            : null
         }
         noteRef={noteRef}
         note={

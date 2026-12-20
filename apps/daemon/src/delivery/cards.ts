@@ -128,6 +128,8 @@ export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'> & {
    * another task of the project would start; `forTasks` keeps it in `START_REFUSED_OF_THESE_TASKS`.
    */
   readonly ofTheseTasks?: true;
+  /** What the builder does before Try Again can work, as sentences in the order it happens; it leads that answer's line. */
+  readonly first?: string;
 };
 
 /** The answers of a card that offers to delete a task's local branch. */
@@ -458,6 +460,7 @@ export const startCards = {
     cause: StartRefusalCause.DirtyFolder,
     title: "Task not started: the project's folder has uncommitted changes",
     happened: `10db needs a clean folder to switch branches, and ${paths.length === 1 ? 'one file is' : `${String(paths.length)} files are`} in the way.`,
+    first: `First commit or set aside ${filesWords(paths)} in ${project.repoPath}.`,
     body: `10db switches your checkout to a new branch to start, so it needs nothing uncommitted. These files have changes that are in the way:\n${listPaths(paths)}\n\nCommit, stash or discard them in ${project.repoPath}, then start again.`,
   }),
   usesFilters: (
@@ -897,14 +900,17 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  const { clearsItself, neverAsks, ofTheseTasks, cause, happened, ...text } = card;
+  const { clearsItself, neverAsks, ofTheseTasks, cause, happened, first, ...text } = card;
   const refused: Card = {
     ...text,
     foldKey: card.foldKey ?? startRefusedKey(ids, cause),
     refresh: true,
     brief: {
       happened: fitSentence(happened),
-      yours: 'Only you can fix this on your machine, so 10db waits for you rather than guess.',
+      yours:
+        clearsItself === true
+          ? 'This usually clears by itself, so 10db looks again and asks only if it does not.'
+          : 'Only you can fix this on your machine, so 10db waits for you rather than guess.',
       did: [],
       ifLeft: `${ids.length > 1 ? 'The tasks stay' : 'The task stays'} unstarted until you start ${ids.length > 1 ? 'them' : 'it'} again.`,
     },
@@ -922,7 +928,10 @@ export function forTasks(
         ? [
             {
               label: StartChoice.Retry,
-              description: `Starts ${these} again once that is fixed.`,
+              description:
+                first === undefined
+                  ? `Starts ${these} again once that is fixed.`
+                  : `${first} Then ${ids.length > 1 ? 'the tasks start' : 'the task starts'}.`,
             },
           ]
         : []),
@@ -1113,9 +1122,20 @@ function stepsText(steps: readonly GateStepFailure[]): string {
  * ship and abandon routes (`detail.actions`). Every ship failure is one the builder answers with one of
  * the two, so none is a card to dismiss.
  */
-function answers(batch: BatchDto): Record<string, Json> {
-  return { batchId: batch.id, actions: ['retry', 'abandon'] };
+function answers(batch: BatchDto, retryFirst?: string): Record<string, Json> {
+  return {
+    batchId: batch.id,
+    actions: ['retry', 'abandon'],
+    // What the builder does before Try Again can pass, in the order it happens; the card says it by the button.
+    ...(retryFirst === undefined ? {} : { retryFirst }),
+  };
 }
+
+const THEN_SHIPS = 'Then 10db checks it and ships it again.';
+const filesWords = (paths: readonly string[]): string =>
+  paths.length === 1
+    ? `the file ${paths[0] ?? ''}`
+    : `the ${String(paths.length)} files, starting with ${paths[0] ?? ''}`;
 
 /** The batch's answers and the first failing step's log, which the desktop offers to open. */
 function stepsDetail(batch: BatchDto, steps: readonly GateStepFailure[]): Record<string, Json> {
@@ -1201,7 +1221,7 @@ export const shipCards = {
       title: `${COULDNT_SHIP}: files in the project's folder have uncommitted changes`,
       happened: `10db ships only a clean branch, and ${paths.length === 1 ? 'one file has' : `${String(paths.length)} files have`} changes in the way.`,
       body: `10db ships only a clean branch. Commit these with a fix task on this work, or discard them${checkout === undefined ? '' : ` in ${checkout}`}, then try again:\n${listPaths(paths)}${setAsideWords(setAside)}\n\n${RETRY}`,
-      detail: answers(batch),
+      detail: answers(batch, `First commit or set aside ${filesWords(paths)}. ${THEN_SHIPS}`),
     }),
   }),
   /**
@@ -1313,7 +1333,10 @@ export const shipCards = {
       title: `${COULDNT_SHIP}: merge conflicts are still in the branch`,
       happened: `10db merged ${mainWords(batch)} into this work and git left conflicts in ${paths.length === 1 ? 'one file' : `${String(paths.length)} files`}; no checks ran.`,
       body: `10db merged origin/${batch.baseBranch} into the branch for a task's gate and left git's conflict markers for a session to resolve. They are still in:\n${listPaths(paths)}\n\nNo gate ran and nothing was pushed. Start a fix task on this work to resolve them (it reopens it), or resolve them by hand in its worktree and commit, then press Try Again in a task's drawer on the Board to ship again.`,
-      detail: answers(batch),
+      detail: answers(
+        batch,
+        `First resolve the conflict markers in ${filesWords(paths)}. ${THEN_SHIPS}`,
+      ),
     }),
   }),
   gateTimedOut: (
@@ -1394,7 +1417,7 @@ export const shipCards = {
       title: `${COULDNT_SHIP}: origin has newer commits on this branch`,
       happened: "Origin's branch has commits this work doesn't, and 10db never overwrites them.",
       body: `${detail}\n\norigin's ${batch.branch ?? 'branch'} has commits this checkout doesn't, and 10db never force-pushes. Reconcile the branch by hand, then retry.`,
-      detail: answers(batch),
+      detail: answers(batch, `First bring origin's commits into this branch. ${THEN_SHIPS}`),
     }),
   }),
   /**
@@ -1409,7 +1432,10 @@ export const shipCards = {
       happened:
         'A repository rule or hook on origin declined the push; what it said is below. Nothing was pushed.',
       body: `origin said:\n${detail}\n\nA repository rule or hook on origin declined the push, whatever the branch holds. 10db pushed nothing and never force-pushes. Change the rule or hook (or its bypass list) for ${batch.branch ?? 'this branch'}, then retry.\n\n${RETRY}`,
-      detail: answers(batch),
+      detail: answers(
+        batch,
+        `First change the rule or hook on origin that refused it. ${THEN_SHIPS}`,
+      ),
     }),
   }),
   /**
