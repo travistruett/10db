@@ -5,11 +5,11 @@ import { visibleLine } from '@10db/contracts';
  * Each row is the thing whole (a command, a call and every input of it, a host), with an optional dimmed note
  * under it; `note` on the block is the one reason all rows share, said once above it.
  */
-export const BLOCK_ROWS_DETAIL = 'blockRows';
-export const BLOCK_NOTE_DETAIL = 'blockNote';
+const BLOCK_ROWS_DETAIL = 'blockRows';
+const BLOCK_NOTE_DETAIL = 'blockNote';
 /** Text that belongs with the block and stays above the answers: before it (a held run's reason) and after it. */
-export const BLOCK_HEAD_DETAIL = 'blockHead';
-export const BLOCK_TAIL_DETAIL = 'blockTail';
+const BLOCK_HEAD_DETAIL = 'blockHead';
+const BLOCK_TAIL_DETAIL = 'blockTail';
 
 export interface BlockRow {
   readonly text: string;
