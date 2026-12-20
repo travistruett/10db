@@ -641,6 +641,7 @@ export async function runGate(
     run: BlockedRun.Gate,
     command: gateCommand,
     hosts: result.blockedHosts,
+    batchId: batch.id,
   });
   return { ...result, timeoutMs };
 }

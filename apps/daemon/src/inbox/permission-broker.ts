@@ -278,7 +278,7 @@ function permissionOptions(): InboxOption[] {
 function serverOption(grant: McpToolGrant): InboxOption {
   return {
     label: PermissionChoice.AllowMcpServer,
-    description: `Always allow every ${grant.name} tool in this project: the ${String(grant.tools.length)} it lists now. A tool it adds later, or a change to its approved config, asks again (records a decision)`,
+    description: `Any ${grant.name} tool in this project, from now on.`,
   };
 }
 
@@ -467,6 +467,19 @@ function unlessTooDeep<T>(read: () => T, fallback: T): T {
 /** The key a chat's remembered command is looked up by: the tool and the call as the card shows it. */
 const chatCallKey = (toolName: string, summary: string, cwd: string | undefined): string =>
   `${toolName}\u0000${cwd ?? ''}\u0000${summary}`;
+
+/**
+ * What an MCP tool's card shows of the call: each input as a line of its name and value, not the JSON the
+ * rule matches on. Any other call, or one with no input, shows `summary` as it is.
+ */
+function callLines(req: ToolRequest, summary: string): string {
+  if (!req.toolName.startsWith('mcp__')) return summary;
+  const lines = Object.entries(req.input).map(([name, value]) => {
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    return `${visibleLine(name)}: ${visibleLine(text)}`;
+  });
+  return lines.length === 0 ? summary : lines.join('\n');
+}
 
 function summarize(req: ToolRequest): string {
   return grantCallSummary(req.toolName, req.input);
@@ -813,7 +826,7 @@ export function createPermissionBroker(
       title:
         ask?.title ??
         (noted === undefined ? permissionTitle(subjectOf(req, ask)) : limitCardTitle(noted)),
-      body: noted === undefined ? (ask?.body ?? summary) : summary,
+      body: noted === undefined ? (ask?.body ?? callLines(req, summary)) : summary,
       options: offered,
       recommendation: null,
       category: QuestionCategory.Access,

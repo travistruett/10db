@@ -20,6 +20,7 @@ import {
   PrecedentScope,
   PrecedentState,
   isJudgeDoubt,
+  LimitName,
   SkipKind,
   SkippedActionId,
   TaskStatus,
@@ -75,7 +76,7 @@ import {
   type InboxService,
 } from '../inbox';
 import type { Logger } from '../log';
-import { defaultPrecedentKind, isStorableProgramKey, LIMITS, writtenConfig } from '../trust';
+import { defaultPrecedentKind, isStorableProgramKey, writtenConfig } from '../trust';
 import { ownChangedPaths } from './run-commits';
 import { checkoutOf } from './checkout';
 import { guardrailHoldCardKey, holdRootOf } from './guardrail-hold';
@@ -215,6 +216,22 @@ function withEvals(db: DbReader, workstreamId: WorkstreamId, body: string): stri
   return [body, ...coverageSection(coverageLinesOf(db, workstreamId))].join('\n');
 }
 
+/** What a limit would do, as a sentence ends. */
+const LIMIT_PHRASE: Readonly<Record<LimitName, string>> = {
+  [LimitName.DestroysData]: "destroy data it didn't create",
+  [LimitName.SendsDataOut]: 'send data out of this Mac',
+  [LimitName.ReadsSecrets]: 'read secrets',
+  [LimitName.WritesLive]: 'change a live system',
+};
+
+/** Why a call was skipped, in words: no limit's name and no judge's percentage, which the record keeps. */
+function skipWhy(skip: SkippedActionDto): string {
+  if (skip.limit !== null)
+    return `10db wasn't sure this was safe: it may ${LIMIT_PHRASE[skip.limit]}`;
+  const reason = oneLine(skip.reason);
+  return /\d+% likely/.test(reason) ? "10db wasn't sure this was safe" : reason;
+}
+
 /** The item's body, every row shown. `config` is null when the run's changed paths couldn't be read. */
 export function skippedBody(
   skips: readonly SkippedActionDto[],
@@ -229,8 +246,7 @@ export function skippedBody(
     lines.push(
       `10db skipped ${String(n)} ${n === 1 ? 'call' : 'calls'} this task would have needed you for:`,
     );
-    for (const s of approvable)
-      lines.push(`- ${named(s)} (${s.limit === null ? oneLine(s.reason) : LIMITS[s.limit].label})`);
+    for (const s of approvable) lines.push(`- ${named(s)} (${skipWhy(s)})`);
   }
   if (not.length > 0) {
     lines.push('', 'Skipped, and not something a follow-up can run:');

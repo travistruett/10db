@@ -22,9 +22,10 @@ export function YoursLine({
         Why it is yours:{' '}
       </Text>
       {yours}
-      {tier === null ? null : (
+      {/* The tier's name is 10db's own word; it stands only where the line says nothing else. */}
+      {tier === null || yours !== null ? null : (
         <Text span c="dimmed" data-testid="card-owns">
-          {yours === null ? tier : ` (${tier})`}
+          {tier}
         </Text>
       )}
     </Text>

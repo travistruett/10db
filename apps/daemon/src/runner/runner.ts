@@ -8607,6 +8607,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       run: BlockedRun.Gate,
       command: gateCommand,
       hosts: result.blockedHosts,
+      taskId: row.taskId,
     });
     const head = await opts.git.head(checkout);
     const own = await ownWork(ownDeps, row, checkout, row.baseHead ?? head);

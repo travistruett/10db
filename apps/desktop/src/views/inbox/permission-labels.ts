@@ -54,7 +54,7 @@ function permissionWords(item: InboxItemDto, choice: PermissionChoice): string {
   // The detail is JSON read back from the daemon: a boundary, so parse it.
   const grant = McpToolGrant.safeParse(item.detail?.[MCP_TOOL_GRANT_DETAIL]);
   return grant.success
-    ? `Always allow every ${grant.data.name} tool in this project`
+    ? `Always Allow ${grant.data.name.charAt(0).toUpperCase()}${grant.data.name.slice(1)} Tools`
     : PERMISSION_LABELS[choice];
 }
 
@@ -118,6 +118,11 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
 
 /** Answers whose stored label is shared with other cards and means something on this one. */
 function cardTypeWords(item: InboxItemDto, label: string): string | null {
+  // The card that asks to let a host through: its buttons are the permission cards' own.
+  if (item.detail?.['gateHost'] !== undefined) {
+    if (label === 'Allow for the project') return PERMISSION_LABELS[PermissionChoice.AllowProject];
+    if (label === 'Not now') return PERMISSION_LABELS[PermissionChoice.Deny];
+  }
   // A card that lists waiting tasks, or a stuck card about one: nobody reads "dependency".
   if (WAITING_TASK_ANSWERS.has(label) && item.detail?.['causeSymptoms'] !== undefined)
     return WAITING_TASK_WORDS[label] ?? null;
