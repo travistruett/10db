@@ -30,6 +30,7 @@ import {
   failedCardChoices,
   failedCardIfLeft,
   failedCardKey,
+  waitingSentence,
 } from './failed-card-choices';
 import { fitSentence, fitTitle, firstSentence } from './card-words';
 import { flagCard, withdrawCard } from './service';
@@ -139,7 +140,10 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title,
     brief: failedBrief({
-      happened: `${attached === null ? '' : 'Tasks are waiting on it. '}${content.happened ?? firstSentence(content.body)}`,
+      happened: waitingSentence(
+        content.happened ?? firstSentence(content.body),
+        causeSymptomsOf(stored)?.keys.length ?? 0,
+      ),
       yours: content.yours,
       runs,
       ifLeft: failedCardIfLeft(attached !== null, options.length > 0),

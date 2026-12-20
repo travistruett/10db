@@ -21,6 +21,7 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { outOfMovesWords } from './out-of-moves-words';
+import { WAITING_TASK_ANSWERS, WAITING_TASK_WORDS } from './waiting-tasks';
 import { HOOK_APPROVAL_LABELS, hookReview } from './hook-approval';
 import { MCP_APPROVAL_LABELS, mcpReview } from './mcp-approval';
 import {
@@ -117,6 +118,17 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
 
 /** Answers whose stored label is shared with other cards and means something on this one. */
 function cardTypeWords(item: InboxItemDto, label: string): string | null {
+  // A card that lists waiting tasks, or a stuck card about one: nobody reads "dependency".
+  if (WAITING_TASK_ANSWERS.has(label) && item.detail?.['causeSymptoms'] !== undefined)
+    return WAITING_TASK_WORDS[label] ?? null;
+  if (item.detail?.['stallCard'] !== undefined && label === 'Retry Dependency')
+    return 'Run the Failed Task Again';
+  if (item.detail?.['stallCard'] !== undefined && label === 'Drop Dependency')
+    return 'Stop the Wait';
+  if (label === 'Cancel task') {
+    const ids: unknown = item.detail?.['taskIds'];
+    return Array.isArray(ids) && ids.length > 1 ? 'Remove the Tasks' : null;
+  }
   if (isCardType(item, CardType.SkippedCalls) && label === 'Dismiss') return 'Leave Them Skipped';
   // A held run's card: its Run These Now, Send Back and Cancel the Task are its own.
   if (item.detail?.['heldRun'] !== undefined) return HELD_WORDS[label] ?? null;

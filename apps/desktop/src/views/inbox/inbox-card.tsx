@@ -19,7 +19,7 @@ import {
 import { Anchor, Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
-import type { ReactNode, RefObject } from 'react';
+import { Fragment, type ReactNode, type RefObject } from 'react';
 import { z } from 'zod';
 import { CodeSpans } from '../../shell/code-spans';
 import { ShowAllFold } from '../../shell/show-all-fold';
@@ -28,6 +28,7 @@ import { TaskAttachments } from '../board/task-attachments';
 import { agentOsRows, AgentOsRows } from './agent-os-rows';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
+import { WAITING_TASK_ANSWERS, waitingTasksHeading } from './waiting-tasks';
 import { CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
@@ -393,6 +394,9 @@ export function InboxCard({
   }
 
   const hasOptions = item.options.length > 0;
+  // The answers about waiting tasks sit under a small heading that counts and names them.
+  const waitingHeading = waitingTasksHeading(item);
+  const firstWaitingAnswer = item.options.findIndex((o) => WAITING_TASK_ANSWERS.has(o.label));
   // Its rows are what the card is for, so they stay open rather than folding under Details.
   const principleRows = agentOsRows(item);
   const brief = briefOf(item);
@@ -493,39 +497,46 @@ export function InboxCard({
           <Radio.Group value={choice} onChange={onChoose} aria-label="Answer">
             <Stack gap="xs">
               {item.options.map((option, index) => (
-                <Radio.Card key={option.label} value={option.label} p="sm">
-                  <Group wrap="nowrap" align="flex-start">
-                    <Radio.Indicator />
-                    {shortcuts && index < 4 ? <Kbd size="xs">{index + 1}</Kbd> : null}
-                    <div>
-                      <Group gap="xs">
-                        <Text size="sm" fw={500}>
-                          {optionLabel(item, option, principle?.area ?? null)}
-                        </Text>
-                        {item.recommendation === option.label ? (
-                          <Badge size="xs" variant="outline">
-                            Recommended
-                          </Badge>
-                        ) : null}
-                      </Group>
-                      {option.description === '' ? null : (
-                        <Text size="xs" c="dimmed">
-                          {option.description}
-                        </Text>
-                      )}
-                      {marks(option) === '' ? null : (
-                        <Text size="xs" c="dimmed">
-                          {marks(option)}
-                        </Text>
-                      )}
-                      {why === null || item.recommendation !== option.label ? null : (
-                        <Text size="xs" mt={4}>
-                          {why}
-                        </Text>
-                      )}
-                    </div>
-                  </Group>
-                </Radio.Card>
+                <Fragment key={option.label}>
+                  {index === firstWaitingAnswer && waitingHeading !== null ? (
+                    <Text size="xs" c="dimmed" mt="xs" data-testid="waiting-tasks-heading">
+                      {waitingHeading}
+                    </Text>
+                  ) : null}
+                  <Radio.Card value={option.label} p="sm">
+                    <Group wrap="nowrap" align="flex-start">
+                      <Radio.Indicator />
+                      {shortcuts && index < 9 ? <Kbd size="xs">{index + 1}</Kbd> : null}
+                      <div>
+                        <Group gap="xs">
+                          <Text size="sm" fw={500}>
+                            {optionLabel(item, option, principle?.area ?? null)}
+                          </Text>
+                          {item.recommendation === option.label ? (
+                            <Badge size="xs" variant="outline">
+                              Recommended
+                            </Badge>
+                          ) : null}
+                        </Group>
+                        {option.description === '' ? null : (
+                          <Text size="xs" c="dimmed">
+                            {option.description}
+                          </Text>
+                        )}
+                        {marks(option) === '' ? null : (
+                          <Text size="xs" c="dimmed">
+                            {marks(option)}
+                          </Text>
+                        )}
+                        {why === null || item.recommendation !== option.label ? null : (
+                          <Text size="xs" mt={4}>
+                            {why}
+                          </Text>
+                        )}
+                      </div>
+                    </Group>
+                  </Radio.Card>
+                </Fragment>
               ))}
             </Stack>
           </Radio.Group>

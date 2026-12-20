@@ -212,9 +212,9 @@ describe('a task queued behind a failed one', () => {
     ]);
     sweep.sweep();
     expect(failure()?.options.map((o) => o.label)).toEqual([
+      'Retry',
       'Drop Dependency',
       'Cancel Waiting Tasks',
-      'Retry',
     ]);
   });
 });
