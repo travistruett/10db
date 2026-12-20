@@ -174,12 +174,15 @@ test('Send Back needs a note, and with one plans again', async ({ page, request 
   await page.getByLabel('What Needs to Change in the Plan').fill('Add a header to the file.');
   await send.click();
 
-  // Plan runs again with the note, and Plan Review approves it; the new plan is a new card, whose
-  // row is opened to read it. The first plan's card is gone.
-  await openPlanCard(page, title, 'PLAN REVISED: write notes/second.txt with a header.');
+  // The first plan's card leaves once its answer lands. Both plans' rows have the same name, so the new one is
+  // opened only after that, or the click would land on the row that is leaving.
   await expect(
     page.getByRole('main').getByText('PLAN FIRST: write notes/second.txt.'),
   ).toBeHidden();
+
+  // Plan runs again with the note, and Plan Review approves it; the new plan is a new card, whose
+  // row is opened to read it.
+  await openPlanCard(page, title, 'PLAN REVISED: write notes/second.txt with a header.');
   await expect(page.getByRole('option', { name: /Plan ready for you to approve/ })).toHaveCount(1);
 
   // Finish the task so no card is left for the specs after this one.
