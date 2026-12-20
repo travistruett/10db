@@ -7,8 +7,8 @@ import {
   type InboxWork,
 } from '@10db/contracts';
 import { inArray } from 'drizzle-orm';
-import { z } from 'zod';
 import * as schema from '../schema';
+import { z } from 'zod';
 import type { Json } from '../json';
 import type { DbReader } from './store';
 
@@ -32,7 +32,25 @@ function runOf(card: WorkSource): WorkstreamId | undefined {
   return undefined;
 }
 
-const TaskIds = z.array(TaskId).min(1);
+/** The valid task ids of a detail's list; one malformed entry does not drop the rest. */
+function taskIdsOf(detail: WorkSource['detail']): TaskId[] {
+  const list = detail?.['taskIds'];
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry) => {
+    const id = TaskId.safeParse(entry);
+    return id.success ? [id.data] : [];
+  });
+}
+
+/** Ids per read, so no read binds more variables than SQLite allows. */
+const IDS_PER_READ = 500;
+
+function inChunks<T, R>(ids: readonly T[], read: (chunk: T[]) => R[]): R[] {
+  const rows: R[] = [];
+  for (let from = 0; from < ids.length; from += IDS_PER_READ)
+    rows.push(...read(ids.slice(from, from + IDS_PER_READ)));
+  return rows;
+}
 const BatchIdOf = z.object({ batchId: BatchId.nullable() });
 
 /** The batch a card's writer names: its own `batchId`, or one inside the stall or out-of-moves detail. */
@@ -56,51 +74,46 @@ export function workOfCards(
   db: DbReader,
   cards: readonly WorkSource[],
 ): Map<InboxItemId, InboxWork> {
-  const runIds = [
-    ...new Set(cards.flatMap((c) => (c.targets[0] ? [c.targets[0].workstreamId] : []))),
-  ];
+  const runIds = [...new Set(cards.flatMap((c) => runOf(c) ?? []))];
   const runs = new Map(
-    (runIds.length === 0
-      ? []
-      : db
-          .select({ id: schema.workstreams.id, taskId: schema.workstreams.taskId })
-          .from(schema.workstreams)
-          .where(inArray(schema.workstreams.id, runIds))
-          .all()
+    inChunks(runIds, (chunk) =>
+      db
+        .select({ id: schema.workstreams.id, taskId: schema.workstreams.taskId })
+        .from(schema.workstreams)
+        .where(inArray(schema.workstreams.id, chunk))
+        .all(),
     ).map((r) => [r.id, r.taskId] as const),
   );
   const named = cards.map((card) => {
-    const ids = TaskIds.safeParse(card.detail?.['taskIds']);
+    const ids = taskIdsOf(card.detail);
     const runId = runOf(card);
     const run = runId === undefined ? undefined : runs.get(runId);
-    const taskId = run ?? (ids.success ? ids.data[0] : undefined);
+    const taskId = run ?? ids[0];
     return {
       card,
       taskId,
-      more: run === undefined && ids.success ? ids.data.length - 1 : 0,
+      more: run === undefined && ids.length > 0 ? ids.length - 1 : 0,
       batchId: taskId === undefined ? batchIdOf(card.detail) : null,
     };
   });
   const taskIds = [...new Set(named.flatMap((n) => (n.taskId === undefined ? [] : [n.taskId])))];
   const batchIds = [...new Set(named.flatMap((n) => (n.batchId === null ? [] : [n.batchId])))];
   const tasks = new Map(
-    (taskIds.length === 0
-      ? []
-      : db
-          .select({ id: schema.tasks.id, title: schema.tasks.title })
-          .from(schema.tasks)
-          .where(inArray(schema.tasks.id, taskIds))
-          .all()
+    inChunks(taskIds, (chunk) =>
+      db
+        .select({ id: schema.tasks.id, title: schema.tasks.title })
+        .from(schema.tasks)
+        .where(inArray(schema.tasks.id, chunk))
+        .all(),
     ).map((t) => [t.id, t.title] as const),
   );
   const batches = new Map(
-    (batchIds.length === 0
-      ? []
-      : db
-          .select({ id: schema.batches.id, title: schema.batches.title })
-          .from(schema.batches)
-          .where(inArray(schema.batches.id, batchIds))
-          .all()
+    inChunks(batchIds, (chunk) =>
+      db
+        .select({ id: schema.batches.id, title: schema.batches.title })
+        .from(schema.batches)
+        .where(inArray(schema.batches.id, chunk))
+        .all(),
     ).map((b) => [b.id, b.title] as const),
   );
   const out = new Map<InboxItemId, InboxWork>();
