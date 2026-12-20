@@ -2651,10 +2651,10 @@ describe('permission broker in a sandboxed lane', () => {
     expect(openCards().map((card) => [card.title, card.body])).toEqual([
       ['Run this command?', 'pnpm test'],
       [
-        'Let the agent use Read?',
+        'Let the agent read something outside its folder?',
         JSON.stringify({ file_path: join(fileAccess.home, '.claude.json') }),
       ],
-      ['Let the agent use SandboxNetworkAccess?', '{"host":"example.com"}'],
+      ['Let a command reach the network?', '{"host":"example.com"}'],
     ]);
   });
 });

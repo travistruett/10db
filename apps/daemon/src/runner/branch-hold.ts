@@ -124,7 +124,10 @@ export function raiseHeldCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: 'A task stopped and is waiting on you. Go on?',
+    title:
+      skipIds.length === 0
+        ? 'A task stopped and is waiting on you. What should it do?'
+        : 'A task stopped and is waiting on you. Go on?',
     body: shown === '' ? reason : `${reason}\n\n${shown}`,
     options: [
       ...(skipIds.length === 0
@@ -132,7 +135,7 @@ export function raiseHeldCard(
         : [
             {
               label: HeldChoice.RunTheseNow,
-              description: 'Runs them with your approval and the task carries on.',
+              description: `Runs the ${skipIds.length === 1 ? 'call' : `${String(skipIds.length)} calls`} with your approval and the task carries on.`,
             },
           ]),
       {
@@ -144,13 +147,13 @@ export function raiseHeldCard(
     recommendation: null,
     brief: {
       happened: fitSentence(
-        `${clipAtWord(firstSentence(reason), 90)}${skipIds.length === 0 ? '' : ` ${String(skipIds.length)} ${skipIds.length === 1 ? 'call' : 'calls'} it needed ${skipIds.length === 1 ? 'was' : 'were'} skipped.`}`,
+        `${clipAtWord(firstSentence(reason), 90)}${skips.length === 0 ? '' : ` ${String(skips.length)} ${skips.length === 1 ? 'call' : 'calls'} it needed ${skips.length === 1 ? 'was' : 'were'} skipped.`}`,
       ),
       yours:
         'Only you can allow a call that crosses one of your limits, so the task waits for you.',
       did: [
         "Kept the task's work and stopped its session.",
-        ...(skipIds.length === 0 ? [] : ['Listed the calls it skipped.']),
+        ...(skips.length === 0 ? [] : ['Listed the calls it skipped.']),
       ],
       ifLeft: 'The task waits here until you answer.',
     },

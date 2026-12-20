@@ -1,3 +1,4 @@
+import { skippedBrief, skippedTitle } from './skipped-words';
 import {
   Approval,
   CARD_NO_PUSH,
@@ -5,7 +6,6 @@ import {
   cardType,
   CardType,
   type BatchDto,
-  type CardBrief,
   type CardResolution,
   type DaemonEvent,
   BuilderOwns,
@@ -71,7 +71,6 @@ import {
   CardTier,
   decidedByBuilder,
   decidedByRule,
-  fitSentence,
   WHOLE_BODY,
   type InboxService,
 } from '../inbox';
@@ -109,46 +108,6 @@ const SkippedDetail = z.object({
  */
 const asksForDoubt = (db: DbReader, id: WorkstreamId, skipIds: readonly SkippedActionId[]) =>
   skipIds.length > 0 && wasDoubtBlocked(db, id);
-
-/** The card's title: a question when its answers run calls, a plain line when it only tells or lists settings. */
-function skippedTitle(settingsOnly: boolean, calls: number, asks: boolean): string {
-  if (settingsOnly) return 'A task changed settings files that run programs';
-  const them = calls === 1 ? 'the call' : `the ${String(calls)} calls`;
-  if (calls === 0) return 'Calls were skipped while you were away';
-  return asks
-    ? `Run ${them} skipped while you were away?`
-    : `${calls === 1 ? 'A call was' : `${String(calls)} calls were`} skipped while you were away`;
-}
-
-/** What a skipped-calls card opens with. */
-function skippedBrief(input: {
-  readonly settingsOnly: boolean;
-  readonly calls: number;
-  readonly listsConfig: boolean;
-  readonly asks: boolean;
-}): CardBrief {
-  const calls = `${String(input.calls)} ${input.calls === 1 ? 'call' : 'calls'}`;
-  const settings = ' It also changed settings files, listed below.';
-  if (input.settingsOnly)
-    return {
-      happened:
-        'Files that run programs on this Mac were changed, and 10db skipped no calls. Dismiss only acknowledges this.',
-      yours: 'Only you can say whether settings files that run programs stay as they are.',
-      did: ['Listed the settings files the task changed.'],
-      ifLeft: 'Stays here until the task is done. The files and permissions stay as they are.',
-    };
-  return {
-    happened: fitSentence(
-      input.asks
-        ? `The task needed ${calls} that none of your rules covers, and nobody was there to say yes.${input.listsConfig ? settings : ''}`
-        : `${calls} the task needed were skipped; Run These Now in its drawer runs them.`,
-    ),
-    yours:
-      'Only you can allow a call outside your rules, so 10db skipped it rather than guess while you were away.',
-    did: [`Skipped ${calls} and listed them below.`],
-    ifLeft: "Stays here until the task is done. The skipped calls stay in the task's drawer.",
-  };
-}
 
 /** The answers the item offers; the card shows them as written. */
 export const SkippedChoice = {
@@ -482,7 +441,7 @@ export async function raiseSkippedCard(
       projectId: row.projectId,
       workstreamId: null,
       urgency: Urgency.Normal,
-      title: skippedTitle(settingsOnly, skipIds.length, asks),
+      title: skippedTitle(settingsOnly, skips.length, skipIds.length, asks),
       body: withEvals(
         ctx.tx,
         workstreamId,
@@ -491,7 +450,7 @@ export async function raiseSkippedCard(
       recommendation: null,
       brief: skippedBrief({
         settingsOnly,
-        calls: skipIds.length,
+        skipped: skips.length,
         listsConfig,
         asks,
       }),

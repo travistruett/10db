@@ -1,6 +1,7 @@
 import {
   BatchId,
   TaskId,
+  WorkstreamId,
   type InboxItemId,
   type InboxTarget,
   type InboxWork,
@@ -16,6 +17,19 @@ export interface WorkSource {
   readonly id: InboxItemId;
   readonly targets: readonly InboxTarget[];
   readonly detail: Readonly<Record<string, Json>> | null;
+}
+
+/** The detail keys of a card about a run it does not target: the skipped-calls card's and the held card's. */
+const RUN_DETAIL_KEYS = ['skippedRun', 'heldRun'] as const;
+
+/** The run a card is about: the first it targets, else one its detail names. */
+function runOf(card: WorkSource): WorkstreamId | undefined {
+  if (card.targets[0] !== undefined) return card.targets[0].workstreamId;
+  for (const key of RUN_DETAIL_KEYS) {
+    const named = WorkstreamId.safeParse(card.detail?.[key]);
+    if (named.success) return named.data;
+  }
+  return undefined;
 }
 
 const TaskIds = z.array(TaskId).min(1);
@@ -57,7 +71,8 @@ export function workOfCards(
   );
   const named = cards.map((card) => {
     const ids = TaskIds.safeParse(card.detail?.['taskIds']);
-    const run = card.targets[0] === undefined ? undefined : runs.get(card.targets[0].workstreamId);
+    const runId = runOf(card);
+    const run = runId === undefined ? undefined : runs.get(runId);
     const taskId = run ?? (ids.success ? ids.data[0] : undefined);
     return {
       card,

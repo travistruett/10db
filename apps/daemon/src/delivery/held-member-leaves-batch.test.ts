@@ -153,7 +153,7 @@ describe('a run held on its branch', () => {
     expect(existsSync(join(h.project.repoPath, 'src/gamma.txt'))).toBe(false);
     expect(getWorkstream(h.store.db, c.id).state).toBe('HELD');
     expect(h.cards().map((card) => card.title)).toContain(
-      'A task stopped and is waiting on you. Go on?',
+      'A task stopped and is waiting on you. What should it do?',
     );
   });
 

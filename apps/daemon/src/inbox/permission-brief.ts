@@ -1,5 +1,5 @@
 import { clipText, visibleLine, type CardBrief } from '@10db/contracts';
-import { lastParts } from './card-words';
+import { fitTitle, lastParts } from './card-words';
 
 // What a permission broker's card opens with. The broker's call waits on its card, so these words differ from
 // `request_read`'s, whose session is answered at once (`read-request.ts`).
@@ -45,14 +45,19 @@ const named = (text: string): string => clipText(visibleLine(text), NAMED_MAX);
 function toolWords(name: string): string {
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp?.[1] !== undefined && mcp[2] !== undefined) {
-    const server = mcp[1].replace(/^plugin_/, '').replace(/[_-]+/g, ' ');
-    return `${mcp[2]} in ${server.charAt(0).toUpperCase()}${server.slice(1)}`;
+    // A plugin's server is `plugin_<plugin>_<server>`: the person knows the server, not the plugin around it.
+    const server = mcp[1].replace(/^plugin_[^_]+_/, '').replace(/[_-]+/g, ' ');
+    return `${mcp[2].replace(/_+/g, ' ')} in ${server.charAt(0).toUpperCase()}${server.slice(1)}`;
   }
   return name;
 }
 
 /** A permission card's title: what the agent wants, as a question, with no JSON and no path past its last two parts. */
 export function permissionTitle(subject: PermissionSubject): string {
+  return fitTitle(permissionQuestion(subject));
+}
+
+function permissionQuestion(subject: PermissionSubject): string {
   switch (subject.kind) {
     case 'command':
       return 'Run this command?';
@@ -75,6 +80,8 @@ export function permissionTitle(subject: PermissionSubject): string {
     case 'tool':
       if (subject.name === 'WebFetch') return 'Let the agent open a web page?';
       if (subject.name === 'WebSearch') return 'Let the agent search the web?';
+      if (subject.name === 'Read') return 'Let the agent read something outside its folder?';
+      if (subject.name === 'SandboxNetworkAccess') return 'Let a command reach the network?';
       return `Let the agent use ${toolWords(subject.name)}?`;
   }
 }

@@ -1,3 +1,5 @@
+import { visibleLine } from '@10db/contracts';
+
 /** The longest title a card 10db writes carries. */
 export const CARD_TITLE_LIMIT = 70;
 /** The longest one-sentence summary a card that asks carries. */
@@ -11,8 +13,12 @@ export function clipAtWord(text: string, room: number): string {
   return `${(whole.length >= room / 2 ? whole : head).trimEnd()}…`;
 }
 
-/** A title cut to `CARD_TITLE_LIMIT`. A question an agent wrote is cut the same way, never reworded. */
-export const fitTitle = (title: string): string => clipAtWord(title, CARD_TITLE_LIMIT);
+/**
+ * A title as one visible line cut to `CARD_TITLE_LIMIT`: a line break or a hidden character (a bidi override)
+ * in it is shown as text, so it can't add a line or reorder what is around it. A question an agent wrote is
+ * cut the same way, never reworded.
+ */
+export const fitTitle = (title: string): string => clipAtWord(visibleLine(title), CARD_TITLE_LIMIT);
 
 /** A card's one sentence cut to `CARD_SENTENCE_LIMIT`. */
 export const fitSentence = (sentence: string): string => clipAtWord(sentence, CARD_SENTENCE_LIMIT);

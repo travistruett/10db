@@ -90,20 +90,23 @@ export function stallCardOf(item: InboxItemDto): StallCardDetail | null {
 const stoodFor = (stall: Stall, now: number): string =>
   spanWords(Math.max(0, now - Date.parse(stall.since)));
 
-/** The card's title, from what its answers can do: a question only when one of them is a move. */
-function stuckTitle(stall: Stall, moves: boolean): string {
+/**
+ * The card's title: a question only while the card asks, so a status that has not yet become the builder's says
+ * what is stuck and the ask adds the question.
+ */
+function stuckTitle(stall: Stall, asks: boolean): string {
   switch (stall.kind) {
     case StallKind.Batch:
       return stall.actions.includes(StallAction.CancelWaiting)
-        ? moves
+        ? asks
           ? 'Tasks are stuck waiting. Cancel them?'
           : 'Tasks are stuck waiting'
-        : moves
+        : asks
           ? 'Work is taking too long. Drop it?'
           : 'Work is taking too long';
     case StallKind.Queued:
     case StallKind.Active:
-      return moves ? 'A task is stuck. Cancel it?' : 'A task is stuck';
+      return asks ? 'A task is stuck. Cancel it?' : 'A task is stuck';
   }
 }
 
@@ -123,8 +126,8 @@ function stuckSentence(stall: Stall, now: number): string {
 /**
  * The one Stuck card of a stall: what is stuck, why, since when, and the ways out 10db has. It is the
  * builder's ask when `asked` (the builder set the stuck-run rule to ask); otherwise a status that becomes
- * that ask if the stall is still there after `STATUS_ESCALATES_AFTER_MS`. A stall whose only answer is
- * Keep Waiting asks nothing: it stays a status and closes when the stall clears.
+ * that ask if the stall is still there after `STATUS_ESCALATES_AFTER_MS`. Every stall the rules raise has an
+ * answer that moves work, so each becomes an ask.
  */
 export function stallCard(stall: Stall, asked: boolean, now: number = Date.now()): FlagInput {
   const detail: StallCardDetail = {
@@ -141,7 +144,6 @@ export function stallCard(stall: Stall, asked: boolean, now: number = Date.now()
     label,
     description: actionWords(label, detail.cycle),
   }));
-  const moves = stall.actions.some((action) => action !== StallAction.KeepWaiting);
   const brief = {
     happened: fitSentence(stuckSentence(stall, now)),
     yours: '10db never cancels work by itself, so whether to wait or stop it is your call.',
@@ -153,7 +155,7 @@ export function stallCard(stall: Stall, asked: boolean, now: number = Date.now()
     urgency: Urgency.High,
     closesWhen: { by: 'event', when: { event: 'stall_cleared', key: stall.key } },
     workstreamId: stall.workstreamId,
-    title: stuckTitle(stall, moves),
+    title: stuckTitle(stall, asked),
     body: [
       stall.reason,
       `It had not moved for ${stoodFor(stall, now)} when this was raised.`,
@@ -163,7 +165,6 @@ export function stallCard(stall: Stall, asked: boolean, now: number = Date.now()
     foldKey: stall.key,
     refresh: true,
   } as const;
-  if (!moves) return { ...shared, tier: CardTier.Status, decision: decidedByRule() };
   if (asked)
     return {
       ...shared,
@@ -179,6 +180,7 @@ export function stallCard(stall: Stall, asked: boolean, now: number = Date.now()
     escalation: {
       afterMs: STATUS_ESCALATES_AFTER_MS,
       owns: BuilderOwns.OutOfMoves,
+      title: stuckTitle(stall, true),
       options,
       detail: withBrief(undefined, brief, options),
     },
