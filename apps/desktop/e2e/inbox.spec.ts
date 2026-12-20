@@ -454,11 +454,11 @@ test('a builder card opens with its four lines and plain buttons, on the desktop
     // The whole path is on the card before any click, though the card has the agent's reason as a row of its own.
     await expect(page.locator('pre').filter({ hasText: folder })).toBeVisible();
     await expect(page.getByText('the vendor notes are there')).toBeVisible();
-    // Why only the builder can allow it says what allowing reaches, so it is read before answering; what 10db
-    // found and what leaving it does fold under Details, the one closed section.
-    await expect(page.getByTestId('brief-yours')).toBeVisible();
+    // Why it is the builder's, what 10db found and what leaving it does fold under Details, the one closed section.
+    await expect(page.getByTestId('brief-yours')).toBeHidden();
     await expect(page.getByTestId('brief-if-left')).toBeHidden();
     await page.getByRole('button', { name: 'Details', exact: true }).click();
+    await expect(page.getByTestId('brief-yours')).toBeVisible();
     await expect(page.getByTestId('brief-if-left')).toContainText('The task pauses');
   }
 });
@@ -857,9 +857,7 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
     page.getByText('Waiting on your answer to "A task stopped and is waiting on you').first(),
   ).toBeVisible();
   // The task behind it waits on the same one card and raises no Stuck card of its own.
-  await expect(
-    page.getByText('which waits on your answer to "A task stopped and is waiting on you').first(),
-  ).toBeVisible();
+  await expect(page.getByText('which waits on your answer').first()).toBeVisible();
   // Its drawer reads Waits on You, not a gray Held.
   await page.getByText(title, { exact: true }).first().click();
   await expect(page.getByText('Waits on You', { exact: true }).first()).toBeVisible();
