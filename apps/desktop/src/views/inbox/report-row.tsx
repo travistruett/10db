@@ -68,7 +68,12 @@ export function ReportRow({ onOpen }: { readonly onOpen: () => void }) {
           ) : (
             <>
               {decisions === 0 ? null : (
-                <span className={classes['decisions']}>{decisionsWord(decisions)}</span>
+                <>
+                  <span className={classes['decisions']}>{decisionsWord(decisions)}</span>
+                  <Text span fz={12} c="dimmed" aria-hidden>
+                    ·
+                  </Text>
+                </>
               )}
               <Text span fz={12} c="dimmed" truncate>
                 {news}

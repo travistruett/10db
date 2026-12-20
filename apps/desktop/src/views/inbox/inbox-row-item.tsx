@@ -19,7 +19,7 @@ import { shortAgo } from '../factory/short-ago';
 import classes from './inbox-row-item.module.css';
 import { passReadyTitle } from './pass-ready-row';
 import { answerWords } from './resolved-detail';
-import { SessionBadge, useSessionOfCard } from './session-card-link';
+import { useSessionOfCard } from './session-card-link';
 import { cardText } from './system-card-list';
 import type { SystemCard } from './system-cards';
 import { recipientsOf } from './waiting-row';
@@ -165,24 +165,49 @@ function rowSentence(item: InboxItemDto): string {
   return sentence === null || repeatsTitle(sentence, item.title) ? '' : sentence;
 }
 
-/** What a chat's card says in place of its body: the session that raised it. */
-function SessionLine({ item }: { readonly item: InboxItemDto }) {
+/** Whether the card's title already holds the name of its task, so the second line need not say it again. */
+function titleNamesWork(item: InboxItemDto, workTitle: string | null): boolean {
+  return workTitle !== null && item.title.toLowerCase().includes(workTitle.toLowerCase());
+}
+
+/**
+ * What an Open row says after its title: the source (the project's mark, then the task's or chat's name, so the
+ * mark alone says the project) and, where the title already names the task, the project and the card's sentence.
+ */
+function OpenSource({ item }: { readonly item: InboxItemDto }) {
   const session = useSessionOfCard(item);
   const sentence = useFeedbackSentence(item);
   const work = cardWorkOf(item);
-  // The task comes first: a builder glancing at rows needs which work, and the sentence only when none is known.
-  if (session === null)
-    return (
-      <Text
-        fz={12}
-        c={work.title === null || sentence !== null ? 'dimmed' : 'var(--mantine-color-text)'}
-        truncate
-        style={{ minWidth: 0 }}
-      >
-        {sentence ?? work.title ?? rowSentence(item)}
-      </Text>
-    );
-  return <SessionBadge chat={session} />;
+  const named = titleNamesWork(item, work.title);
+  const showsSource = session !== null || (work.title !== null && !named);
+  return (
+    <>
+      <ProjectLabel projectId={item.projectId} showName={!showsSource} />
+      {session !== null ? (
+        <>
+          <Badge size="xs" variant="outline" style={{ flexShrink: 0 }}>
+            Chat
+          </Badge>
+          <Text fz={12} c="var(--mantine-color-text)" truncate style={{ minWidth: 0 }}>
+            {session.title}
+          </Text>
+        </>
+      ) : (
+        <Text
+          fz={12}
+          c={
+            work.title === null || named || sentence !== null
+              ? 'dimmed'
+              : 'var(--mantine-color-text)'
+          }
+          truncate
+          style={{ minWidth: 0 }}
+        >
+          {sentence ?? (named ? rowSentence(item) : (work.title ?? rowSentence(item)))}
+        </Text>
+      )}
+    </>
+  );
 }
 
 /**
@@ -229,27 +254,20 @@ export function InboxRowItem({
       count={pass || assumed ? 1 : items.length}
       age={rowAge(state, first, now)}
       second={
-        <>
-          <ProjectLabel
-            projectId={first.projectId}
-            showName={state !== InboxListState.Open || pass || assumed || first.work === null}
-          />
-          {state !== InboxListState.Open ? (
+        state === InboxListState.Open && !pass && !assumed ? (
+          <OpenSource item={first} />
+        ) : (
+          <>
+            <ProjectLabel projectId={first.projectId} />
             <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
-              {closedLine(state, first, now)}
+              {state !== InboxListState.Open
+                ? closedLine(state, first, now)
+                : pass
+                  ? passReadyTitle(items.length)
+                  : 'Nothing is waiting on you'}
             </Text>
-          ) : pass ? (
-            <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
-              {passReadyTitle(items.length)}
-            </Text>
-          ) : assumed ? (
-            <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
-              Nothing is waiting on you
-            </Text>
-          ) : (
-            <SessionLine item={first} />
-          )}
-        </>
+          </>
+        )
       }
       failure={failure}
     />

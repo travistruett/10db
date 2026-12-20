@@ -62,17 +62,25 @@
   display: none;
 }
 
-/* On a phone the task's name wraps onto a second line instead of being cut to a few words. */
+/* On a phone the source is its own line across the full width, the task's name whole; project and age follow. */
 @media (max-width: 600px) {
+  .meta {
+    flex-wrap: wrap !important;
+  }
+
   .source {
+    flex: 1 1 calc(100% - 24px);
     white-space: normal;
     align-items: baseline;
   }
 
   .sourceTitle {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
     white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .source + .dot {
+    display: none;
   }
 }
