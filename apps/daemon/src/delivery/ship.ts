@@ -725,7 +725,13 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   function fail(batch: BatchDto, outcome: ShipFailure): void {
-    failWith(batch, outcome.failure, outcome.card.title, outcome.card);
+    // The reason stored is a statement of what happened, never the card's title, which can be a question.
+    failWith(
+      batch,
+      outcome.failure,
+      outcome.card.brief?.happened ?? outcome.card.title,
+      outcome.card,
+    );
   }
 
   /** SHIPPING → FAILED; `card` is null when the step that refused raised its own. */

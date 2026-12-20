@@ -1,5 +1,4 @@
 import { clipText, WorkstreamFailure } from '@10db/contracts';
-import { lastParts } from './card-words';
 
 /**
  * What a failed run's card says in plain words, built by 10db from what it recorded. The quoted parts are a
@@ -30,6 +29,14 @@ function words(happened: string, note: readonly string[]): FailureWords {
     happened: clipText(happened, HAPPENED_MAX),
     retryNote: clipText([NOTE_OPENS, ...note].join('\n'), NOTE_MAX),
   };
+}
+
+/** "test", "test and migrations", "test, lint and build": names read as a list. */
+function nameList(names: readonly string[]): string {
+  const last = names.at(-1);
+  if (last === undefined) return '';
+  const rest = names.slice(0, -1);
+  return rest.length === 0 ? last : `${rest.join(', ')} and ${last}`;
 }
 
 function andMore(items: readonly string[]): string {
@@ -82,19 +89,15 @@ export function gateWords(input: {
     : undefined;
   const tests = input.checks.flatMap((c) => c.tests);
   const test = tests.map((t) => (t.name === null ? t.file : `${t.file} > ${t.name}`));
-  const testShort = tests.map((t) =>
-    t.name === null ? lastParts(t.file) : `${lastParts(t.file)} > ${t.name}`,
-  );
   const exit = input.exitCode === null ? '' : ` (exit ${String(input.exitCode)})`;
-  const said = input.line === null ? '' : `: ${input.line}`;
   const happened =
     over !== undefined
       ? `${over[1] ?? ''} is over its word budget, at ${over[2] ?? ''} words`
       : first === undefined
-        ? `The checks failed${exit}${said}`
+        ? `The checks failed${exit}.`
         : test.length > 0
-          ? `The ${first.name} check failed in ${andMore(testShort)}`
-          : `The ${andMore(input.checks.map((c) => c.name))} check failed${said}`;
+          ? `${String(test.length)} test${test.length === 1 ? '' : 's'} failed in the ${nameList(input.checks.filter((c) => c.tests.length > 0).map((c) => c.name))} check${input.checks.filter((c) => c.tests.length > 0).length === 1 ? '' : 's'}.`
+          : `The ${nameList(input.checks.map((c) => c.name))} check${input.checks.length === 1 ? '' : 's'} failed.`;
   return words(happened, [
     `The checks failed${exit}. Fix this before anything else.`,
     ...input.checks.map(

@@ -128,6 +128,11 @@ export type CardText = Pick<Card, 'title' | 'body' | 'foldKey' | 'detail'> & {
    * another task of the project would start; `forTasks` keeps it in `START_REFUSED_OF_THESE_TASKS`.
    */
   readonly ofTheseTasks?: true;
+  /**
+   * Why the start was refused, as a clause for a notice ("the folder has uncommitted changes"); when absent it is
+   * read from the title after its "not started: " lead.
+   */
+  readonly reason?: string;
   /** What the builder does before Try Again can work, as sentences in the order it happens; it leads that answer's line. */
   readonly first?: string;
 };
@@ -440,11 +445,14 @@ function unmergedNextStep(f: UnmergedDependency): string {
  * unexpected one, else the title without its "Task not started" lead.
  */
 export function refusalReason(
-  card: Pick<Card, 'title' | 'body'> & { readonly cause?: StartRefusalCause },
+  card: Pick<Card, 'title' | 'body'> & {
+    readonly cause?: StartRefusalCause;
+    readonly reason?: string;
+  },
 ): string {
   if (card.cause === StartRefusalCause.Error && card.title.endsWith('something went wrong'))
     return card.body.split('\n')[0] ?? card.title;
-  const reason = card.title.replace(/^[^:]*not started: /, '');
+  const reason = card.reason ?? card.title.replace(/^[^:]*not started: /, '');
   return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}`;
 }
 
@@ -458,9 +466,10 @@ export const startCards = {
   }),
   dirtyCheckout: (project: ProjectDto, paths: readonly string[]): CardText => ({
     cause: StartRefusalCause.DirtyFolder,
-    title: "Task not started: the project's folder has uncommitted changes",
+    title: "Couldn't start: the folder has uncommitted changes",
+    reason: 'the project folder has uncommitted changes',
     happened: `10db needs a clean folder to switch branches, and ${paths.length === 1 ? 'one file is' : `${String(paths.length)} files are`} in the way.`,
-    first: `First commit or set aside ${filesWords(paths)} in ${project.repoPath}.`,
+    first: `Commit or set aside ${filesWords(paths)} in ${project.repoPath}.`,
     body: `10db switches your checkout to a new branch to start, so it needs nothing uncommitted. These files have changes that are in the way:\n${listPaths(paths)}\n\nCommit, stash or discard them in ${project.repoPath}, then start again.`,
   }),
   usesFilters: (
@@ -900,7 +909,16 @@ export function forTasks(
 ): Card {
   const ids = [...taskIds];
   const these = ids.length > 1 ? 'these tasks' : 'this task';
-  const { clearsItself, neverAsks, ofTheseTasks, cause, happened, first, ...text } = card;
+  const {
+    clearsItself,
+    neverAsks,
+    ofTheseTasks,
+    cause,
+    happened,
+    first,
+    reason: _reason,
+    ...text
+  } = card;
   const refused: Card = {
     ...text,
     foldKey: card.foldKey ?? startRefusedKey(ids, cause),
@@ -1039,7 +1057,7 @@ export function wrongBranchCard(
   }
 }
 
-const COULDNT_SHIP = "Couldn't ship";
+export const COULDNT_SHIP = "Couldn't ship";
 
 /** The branch a batch merges into, as a sentence names it: "main" for the usual one, else the branch's name. */
 const mainWords = (batch: BatchDto): string =>
@@ -1079,6 +1097,21 @@ function checksFailSentence(steps: readonly GateStepFailure[]): string {
       : ` in ${names.length === 0 ? last : `${names.join(', ')} and ${last}`}`;
   if (tests === 0) return `the checks failed${where}`;
   return `${String(tests)} test${tests === 1 ? ' fails' : 's fail'}${where}`;
+}
+
+/** What still fails after the fixes, said as one sentence that names what is known: tests, else checks. */
+function stillFailSentence(steps: readonly GateStepFailure[]): string {
+  const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
+  const names = steps.map((s) => s.name);
+  const last = names.pop();
+  const list =
+    last === undefined ? '' : names.length === 0 ? last : `${names.join(', ')} and ${last}`;
+  const checks = `${list} check${steps.length === 1 ? '' : 's'}`;
+  if (tests > 0)
+    return `${String(tests)} test${tests === 1 ? ' still fails' : 's still fail'} in the ${checks}.`;
+  return last === undefined
+    ? 'The checks still fail.'
+    : `The ${checks} still fail${steps.length === 1 ? 's' : ''}.`;
 }
 
 /** How many failing tests a gate card lists. */
@@ -1221,7 +1254,7 @@ export const shipCards = {
       title: `${COULDNT_SHIP}: files in the project's folder have uncommitted changes`,
       happened: `10db ships only a clean branch, and ${paths.length === 1 ? 'one file has' : `${String(paths.length)} files have`} changes in the way.`,
       body: `10db ships only a clean branch. Commit these with a fix task on this work, or discard them${checkout === undefined ? '' : ` in ${checkout}`}, then try again:\n${listPaths(paths)}${setAsideWords(setAside)}\n\n${RETRY}`,
-      detail: answers(batch, `First commit or set aside ${filesWords(paths)}. ${THEN_SHIPS}`),
+      detail: answers(batch, `Commit or set aside ${filesWords(paths)}. ${THEN_SHIPS}`),
     }),
   }),
   /**
@@ -1257,11 +1290,10 @@ export const shipCards = {
       workstreamId: null,
       outside: reason === OutOfMovesReason.OutsideTwice,
       happened: ((): string => {
-        const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
         const lead = `Before shipping, ${checksFailSentence(steps)}`;
         switch (reason) {
           case OutOfMovesReason.Budget:
-            return `${lead}, and ${fixesOf(fix.count)} did not clear ${tests === 1 ? 'it' : 'them'}.`;
+            return stillFailSentence(steps);
           case OutOfMovesReason.SameFailure:
             return `${lead}, and the same tests failed again after a fix.`;
           case OutOfMovesReason.OutsideTwice:
@@ -1415,9 +1447,9 @@ export const shipCards = {
     failure: BatchFailure.PushRejected,
     card: shipCard(batch, {
       title: `${COULDNT_SHIP}: origin has newer commits on this branch`,
-      happened: "Origin's branch has commits this work doesn't, and 10db never overwrites them.",
+      happened: "Origin has commits this branch doesn't. Bring them in, then try again.",
       body: `${detail}\n\norigin's ${batch.branch ?? 'branch'} has commits this checkout doesn't, and 10db never force-pushes. Reconcile the branch by hand, then retry.`,
-      detail: answers(batch, `First bring origin's commits into this branch. ${THEN_SHIPS}`),
+      detail: answers(batch, `Bring origin's commits into this branch first. ${THEN_SHIPS}`),
     }),
   }),
   /**

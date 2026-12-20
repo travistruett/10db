@@ -28,13 +28,12 @@ const waitingStarts = (n: number): string =>
   n === 1
     ? 'The waiting task starts once it passes.'
     : `The ${String(n)} waiting tasks start once it passes.`;
-const waitingNow = (n: number): string =>
-  n === 1 ? 'A task is waiting on it.' : `${String(n)} tasks are waiting on it.`;
-/** A failed card's sentence with how many tasks wait on it now first, or none when none do. */
-export function waitingSentence(happened: string, waiting: number): string {
-  return fitSentence(
-    `${waiting > 0 ? `${waitingNow(waiting)} ` : ''}${happened.replace(WAITING_NOW_START, '')}`,
-  );
+/**
+ * A failed card's sentence without any count of the tasks that wait on it: the card lists them under their own
+ * heading above the answers about them, so the sentence does not say it too.
+ */
+export function waitingSentence(happened: string): string {
+  return fitSentence(happened.replace(WAITING_NOW_START, ''));
 }
 
 /** What an earlier attach put at the end of a line, or at the start of the sentence: any count, any number of times. */
@@ -95,7 +94,7 @@ export function failedCardChoices(
         : {
             [CARD_BRIEF]: {
               ...brief,
-              happened: waitingSentence(brief.happened, waiting),
+              happened: waitingSentence(brief.happened),
               ifLeft: failedCardIfLeft(waitedOn, answers.length > 0),
             },
           }),

@@ -37,7 +37,7 @@ describe("a failed card's answers while tasks wait on it", () => {
       'Cancel Waiting Tasks',
     ]);
     expect(card.detail[CARD_BRIEF]).toMatchObject({
-      happened: '3 tasks are waiting on it. It failed.',
+      happened: 'It failed.',
     });
 
     const { [CAUSE_SYMPTOMS]: _gone, ...none } = card.detail;

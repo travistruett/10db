@@ -115,7 +115,7 @@ function stuckSentence(stall: Stall, now: number): string {
   const span = stoodFor(stall, now);
   switch (stall.kind) {
     case StallKind.Batch:
-      return `The rest can't go on. It had stood ${span} when this was raised, and 10db changes nothing by itself.`;
+      return `${stall.waitingRunIds.length > 0 ? "The rest can't go on. " : ''}It had stood ${span} when this was raised, and 10db changes nothing by itself.`;
     case StallKind.Queued:
       return `It had waited ${span} to start when this was raised, and 10db changes nothing by itself.`;
     case StallKind.Active:

@@ -68,6 +68,7 @@ export async function heldCopyRefusal(
   return {
     ...startCards.notStarted(new InvalidError(`${branch} is checked out at ${path}`)),
     title: 'Fix not started: a kept copy of its branch has uncommitted changes',
+    reason: 'a kept copy of its branch has uncommitted changes',
     happened:
       "10db's kept copy of the pull request's branch holds uncommitted changes, so no fix could start.",
     body: `${branch} is checked out in 10db's kept worktree at ${path}, which has uncommitted changes. 10db started no CI fix, and nothing was pushed. ${why.trim()}\n\nOnce that copy is gone or has no uncommitted changes, Try Again on the pull request's "CI still failing" card reruns the failed jobs, and 10db starts a fix if they fail again.`,

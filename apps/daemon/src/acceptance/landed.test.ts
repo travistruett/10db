@@ -271,9 +271,9 @@ describe('the sweep of changes that landed', () => {
     expect(card?.detail?.['brief']).toMatchObject({
       happened: '1 check is still unproven on landed work, 1 change',
       yours:
-        'The change stays landed. Only you can say whether to file a fix task for these checks or drop them.',
-      did: ['Filed fix tasks; the checks are still unproven after 3 attempts.'],
-      ifLeft: 'The change stays landed and these checks stay unproven. No run waits on this card.',
+        'The change stays merged. Only you can say whether to start a fix task for these checks or stop checking them.',
+      did: ["Started fix tasks. The checks still aren't met after 3 attempts."],
+      ifLeft: 'The change stays merged and these checks stay unmet. Nothing waits on this card.',
     });
 
     // A run an older acceptance card already handled gets nothing.
@@ -327,7 +327,7 @@ describe('the sweep of changes that landed', () => {
     expect(again.body).toContain('The fix task for these checks was cancelled');
     expect(again.detail?.['brief']).toMatchObject({
       happened: '1 check is still unproven on landed work, 1 change',
-      did: ['Filed a fix task. It was cancelled.'],
+      did: ['Started a fix task. It was cancelled.'],
     });
 
     // An agent cannot drop the checks; the builder's drop takes them off every task of the chain.
@@ -458,7 +458,7 @@ describe('the sweep of changes that landed', () => {
     expect(unprovenCards()[0]?.body).toContain('the full check took 20m 0s, limit 15m 0s');
     expect(unprovenCards()[0]?.detail?.['brief']).toMatchObject({
       happened: '1 check is still unproven on landed work, 1 change',
-      did: ['Measured the change when it landed; filed no fix task.'],
+      did: ['Measured the change after it merged and started no fix task.'],
     });
     expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
 

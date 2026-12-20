@@ -117,7 +117,7 @@ const REFUSED_CUTS: { name: string; arrange: (h: DeliveryHarness) => void; title
     arrange: (x) => {
       writeFileSync(join(x.repo, 'scratch.txt'), 'uncommitted\n');
     },
-    title: "the project's folder has uncommitted changes",
+    title: 'the folder has uncommitted changes',
   },
   {
     name: 'the repository asks for a filter, as Git LFS does',

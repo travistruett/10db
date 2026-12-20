@@ -26,7 +26,13 @@ import { areaMatches } from '../guard';
 import type { StateStore } from '../events';
 import type { GateResult } from '../verify';
 import { BY_ANSWER, CardTier, decidedByBuilder, decidedByRule, type InboxService } from '../inbox';
-import { shipFailureFoldKey, worktreeOffer, type Card, type ShipFailure } from './cards';
+import {
+  COULDNT_SHIP,
+  shipFailureFoldKey,
+  worktreeOffer,
+  type Card,
+  type ShipFailure,
+} from './cards';
 import { raise, type DeliveryContext } from './context';
 import type { FolderEdits } from './folder-edits';
 import { resolveMigrationCards } from './stale-cards';
@@ -324,7 +330,7 @@ function failure(
   return {
     failure: code,
     card: {
-      title: `"${batch.title}" didn't ship: ${title}`,
+      title: `${COULDNT_SHIP}: ${title}`,
       body,
       foldKey: shipFailureFoldKey(batch.id),
       tier: CardTier.Ask,

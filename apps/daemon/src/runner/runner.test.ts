@@ -817,7 +817,7 @@ describe('runner', () => {
           `The gate failed (exit ${String(exitCode)})\n\nCause: not known. The test check failed, which does not show this task caused it.`,
         );
         expect(openCard()?.detail?.['brief']).toMatchObject({
-          happened: 'The test check failed in src/a.test.ts > suite > slow one',
+          happened: '1 test failed in the test check.',
         });
       },
     );
@@ -919,7 +919,7 @@ describe('runner', () => {
     expect(openCard()).toMatchObject({
       recommendation: 'Spend More Attempts',
       detail: {
-        brief: { happened: 'The lint check failed: error: a.txt is unused' },
+        brief: { happened: 'The lint check failed.' },
         retryNote: {
           choice: 'Spend More Attempts',
           note: expect.stringContaining('Failing check: lint (`pnpm lint`)') as string,
@@ -999,7 +999,7 @@ describe('runner', () => {
       (c) => c.title === 'Let tasks reach index.crates.io?',
     );
     expect(cards).toHaveLength(1);
-    expect(cards[0]?.body).toContain(
+    expect(JSON.stringify(cards[0]?.detail?.['brief'])).toContain(
       "The project's apps/desktop/src-tauri/Cargo.lock needs index.crates.io",
     );
     expect(cards[0]?.recommendation).toBe('Allow for the project');
@@ -1031,7 +1031,7 @@ describe('runner', () => {
       );
     const cards = hostCards();
     expect(cards).toHaveLength(1);
-    expect(cards[0]?.body).toContain('cargo test');
+    expect(JSON.stringify(cards[0]?.detail?.['brief'])).toContain('cargo test');
     expect(cards[0]?.options.map((o) => o.label)).toContain('Allow for the project');
     // The answer allows the host for the whole project, so the card is the project's, not the lane's.
     expect(cards[0]?.targets).toEqual([]);

@@ -627,7 +627,7 @@ import {
   sortableBlockers,
   type FindingSort,
 } from './finding-sort';
-import { nothingBuiltReason } from './nothing-built';
+import { nothingBuiltCard, nothingBuiltReason } from './nothing-built';
 import { StepFailureAnswer, stepFailureRequest, type StepFailureSubject } from './step-failure';
 import {
   ACCEPTANCE_DIFF_CAP,
@@ -2173,12 +2173,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     const options = oom?.options ?? batch?.options ?? lone?.options;
     const tryAgain = oom === null ? BatchCardChoice.Retry : OutOfMovesChoice.More;
     const retries = options?.some((option) => option.label === tryAgain) === true;
+    const nothingBuilt = nothingBuiltCard(blocker);
     const advice =
-      blocker !== null
-        ? {
-            choice: OutOfMovesChoice.Change,
-            why: 'The run says what blocked it, so your note can send the next one round it.',
-          }
+      nothingBuilt.noteAdvice !== null
+        ? { choice: OutOfMovesChoice.Change, why: nothingBuilt.noteAdvice }
         : // A judge that chose to ask is no ground to recommend another try.
           retries && kind !== undefined && !askedByJudge
           ? { choice: tryAgain, why: whyTryAgain(kind, timedOutOnly) }
@@ -2191,7 +2189,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         ? null
         : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
       const said = builtNothingKind
-        ? `${blocker === null ? '' : `${blocker}\n\n`}It ended with no changes at all, so there is nothing to ship. Run it again with a note that fixes what blocked it, or leave it on the Board.`
+        ? nothingBuilt.body
         : cause === null
           ? reason
           : `${reason}\n\n${cause}`;
@@ -2207,12 +2205,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           ask: builtNothingKind ? 'change' : oom !== null ? 'more' : retries ? 'retry' : null,
         }),
         ...(builtNothingKind
-          ? {
-              happened:
-                blocker === null
-                  ? 'It ended with no changes at all.'
-                  : 'It ended with no changes because a review found a blocker, quoted below.',
-            }
+          ? { happened: nothingBuilt.happened }
           : words === undefined
             ? {}
             : { happened: words.happened }),

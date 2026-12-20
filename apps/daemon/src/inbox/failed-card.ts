@@ -140,10 +140,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
     title,
     brief: failedBrief({
-      happened: waitingSentence(
-        content.happened ?? firstSentence(content.body),
-        causeSymptomsOf(stored)?.keys.length ?? 0,
-      ),
+      happened: waitingSentence(content.happened ?? firstSentence(content.body)),
       yours: content.yours,
       runs,
       ifLeft: failedCardIfLeft(attached !== null, options.length > 0),

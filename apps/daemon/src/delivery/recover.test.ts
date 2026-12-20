@@ -187,7 +187,7 @@ describe('recoverBatches', () => {
     await recover();
     await h.jobs.idle();
     expect(listBatches(h.store.db)).toEqual([]);
-    expect(h.only(h.cards()).title).toContain('not started');
+    expect(h.only(h.cards()).title).toContain("Couldn't start");
     expect(h.only(h.cards()).title).not.toContain('10db stopped');
     expect(listWorkstreams(h.store.db, {})).toMatchObject([
       { taskId: task.id, state: 'CANCELLED', batchId: null },
