@@ -26,9 +26,10 @@ import { ShowAllFold } from '../../shell/show-all-fold';
 import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
 import { agentOsRows, AgentOsRows } from './agent-os-rows';
+import { blockRowsOf, CallBlock } from './call-block';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
-import { WAITING_TASK_ANSWERS, waitingTasksHeading } from './waiting-tasks';
+import { WAITING_TASK_ANSWERS, waitingTasksOf } from './waiting-tasks';
 import { CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
@@ -395,7 +396,7 @@ export function InboxCard({
 
   const hasOptions = item.options.length > 0;
   // The answers about waiting tasks sit under a small heading that counts and names them.
-  const waitingHeading = waitingTasksHeading(item);
+  const waitingHeading = waitingTasksOf(item);
   const firstWaitingAnswer = item.options.findIndex((o) => WAITING_TASK_ANSWERS.has(o.label));
   // Its rows are what the card is for, so they stay open rather than folding under Details.
   const principleRows = agentOsRows(item);
@@ -440,10 +441,9 @@ export function InboxCard({
   // Where the body is already in full above (or is an MCP listing), its first sentence adds nothing.
   const sentenceText = (bodyAbove || review !== null) && brief === null ? null : cardSentence(item);
   const laneContext = lane === null || lane.context === '' ? null : { ...item, body: lane.context };
-  // What allowing a permission or running a hook reaches is said only in why the card is yours, so it is read
-  // before answering.
-  const yoursAbove =
-    brief !== null && (item.kind === InboxKind.Permission || hooks !== null) ? brief.yours : null;
+  // What running a hook reaches is said only in why the card is yours, so it is read before answering. A
+  // permission's line folds under Details like every other card's.
+  const yoursAbove = brief !== null && hooks !== null ? brief.yours : null;
   const sentence =
     sentenceText === null || repeatsTitle(sentenceText, item.title)
       ? null
@@ -482,7 +482,11 @@ export function InboxCard({
             <CardReasonRows item={item} part="why" />
           </Stack>
         ) : wholeAbove ? (
-          <CardBody item={item} />
+          blockRowsOf(item) === null ? (
+            <CardBody item={item} />
+          ) : (
+            <CallBlock item={item} />
+          )
         ) : lane !== null ? (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             <CodeSpans text={lane.question} />
@@ -499,9 +503,22 @@ export function InboxCard({
               {item.options.map((option, index) => (
                 <Fragment key={option.label}>
                   {index === firstWaitingAnswer && waitingHeading !== null ? (
-                    <Text size="xs" c="dimmed" mt="xs" data-testid="waiting-tasks-heading">
-                      {waitingHeading}
-                    </Text>
+                    <Stack gap={2} mt="xs" data-testid="waiting-tasks">
+                      <Text size="xs" c="dimmed" data-testid="waiting-tasks-heading">
+                        {waitingHeading.heading}
+                      </Text>
+                      {waitingHeading.titles.map((title) => (
+                        <Text key={title} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                          {title}
+                        </Text>
+                      ))}
+                      {waitingHeading.more > 0 ? (
+                        <Text
+                          size="sm"
+                          c="dimmed"
+                        >{`and ${String(waitingHeading.more)} more`}</Text>
+                      ) : null}
+                    </Stack>
                   ) : null}
                   <Radio.Card value={option.label} p="sm">
                     <Group wrap="nowrap" align="flex-start">

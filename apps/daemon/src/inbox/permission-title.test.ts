@@ -33,8 +33,8 @@ describe('the titles of permission cards', () => {
       expect(title).not.toMatch(/[\n\u202E]/);
     }
     expect(permissionTitle(docs)).toBe(
-      'Let the agent use search the whole documentation index in…',
+      'Let the agent use "search the whole documentation index" in…',
     );
-    expect(permissionTitle(linear)).toBe('Let the agent use save issue in Linear?');
+    expect(permissionTitle(linear)).toBe('Let the agent use "save issue" in Linear?');
   });
 });

@@ -211,7 +211,7 @@ describe('an unattended lane', () => {
     const b = broker({ attended: true });
     void b.decide('mcp__x__y', { a: 1 });
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(openCards().map((c) => c.title)).toEqual(['Let the agent use y in X?']);
+    expect(openCards().map((c) => c.title)).toEqual(['Let the agent use "y" in X?']);
     expect(b.waits).toHaveLength(1);
   });
 });

@@ -225,3 +225,13 @@ export {
   REPEAT_FINDINGS_DETAIL,
   RepeatFindingsDetail,
 } from './repeat-findings-detail';
+
+export {
+  BLOCK_HEAD_DETAIL,
+  BLOCK_NOTE_DETAIL,
+  BLOCK_ROWS_DETAIL,
+  BLOCK_TAIL_DETAIL,
+  blockDetail,
+  inputLines,
+  type BlockRow,
+} from './call-rows';

@@ -150,7 +150,8 @@ describe('the skipped-calls item of a run', () => {
     );
 
     const [card] = listInbox(world.store.db, { states: [InboxState.Open] });
-    expect(card?.body).toContain('- Read /etc/hosts (outside the checkout)');
+    expect(card?.body).toContain('file_path: /etc/hosts');
+    expect(card?.body).toContain('outside the checkout');
     expect(card?.body).not.toContain('"limit"');
     expect(card?.detail?.[CARD_NO_PUSH]).toBe(true);
     expect(card?.detail?.['listsConfig']).toBeUndefined();

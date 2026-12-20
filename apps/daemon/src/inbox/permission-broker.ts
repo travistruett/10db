@@ -1,3 +1,4 @@
+import { inputLines } from './call-rows';
 import {
   Approval,
   approvalOf,
@@ -278,7 +279,7 @@ function permissionOptions(): InboxOption[] {
 function serverOption(grant: McpToolGrant): InboxOption {
   return {
     label: PermissionChoice.AllowMcpServer,
-    description: `Any tool of ${grant.name} in this project, from now on.`,
+    description: `Every tool ${grant.name.charAt(0).toUpperCase()}${grant.name.slice(1)} has now, in this project. A tool it adds later still asks.`,
   };
 }
 
@@ -474,10 +475,7 @@ const chatCallKey = (toolName: string, summary: string, cwd: string | undefined)
  */
 function callLines(req: ToolRequest, summary: string): string {
   if (!req.toolName.startsWith('mcp__')) return summary;
-  const lines = Object.entries(req.input).map(([name, value]) => {
-    const text = typeof value === 'string' ? value : JSON.stringify(value);
-    return `${visibleLine(name)}: ${visibleLine(text)}`;
-  });
+  const lines = inputLines(req.input);
   return lines.length === 0 ? summary : lines.join('\n');
 }
 

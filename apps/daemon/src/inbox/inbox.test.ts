@@ -307,7 +307,7 @@ describe('permission broker', () => {
         'deny',
       ]);
       expect(card?.options.find((o) => o.label === SERVER_OPTION)?.description).toContain(
-        'aws-billing',
+        'Aws-billing',
       );
       expect(card?.detail?.['mcpToolGrant']).toEqual({
         name: 'aws-billing',

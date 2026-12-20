@@ -26,7 +26,14 @@ import {
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { approvableOf, keptRevertOf, leftOut, skippedBody, type BatchStarter } from '../delivery';
+import {
+  approvableOf,
+  keptRevertOf,
+  leftOut,
+  skippedBody,
+  skippedParts,
+  type BatchStarter,
+} from '../delivery';
 import type { StateStore } from '../events';
 import {
   BY_ANSWER,
@@ -38,6 +45,7 @@ import {
   flagCard,
   heldCardKey,
   WHOLE_BODY,
+  blockDetail,
 } from '../inbox';
 import type { Logger } from '../log';
 import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
@@ -117,6 +125,7 @@ export function raiseHeldCard(
   const skips = listSkipsForWorkstream(ctx.tx, run.id, again ? undefined : (last ?? undefined));
   const skipIds = approvableOf(skips).map((s) => s.id);
   const shown = skippedBody(skips, []);
+  const parts = skippedParts(skips, []);
   const item = flagCard(ctx, {
     projectId: run.projectId,
     workstreamId: run.id,
@@ -161,7 +170,12 @@ export function raiseHeldCard(
       ifLeft: 'The task waits here until you answer.',
     },
     // The calls it lists are what Run Them Now approves, so the body is never cut.
-    detail: { [HELD_RUN_DETAIL]: run.id, [HELD_SKIPS_DETAIL]: skipIds, [WHOLE_BODY]: true },
+    detail: {
+      [HELD_RUN_DETAIL]: run.id,
+      [HELD_SKIPS_DETAIL]: skipIds,
+      [WHOLE_BODY]: true,
+      ...(parts.rows.length === 0 ? {} : blockDetail(parts.rows, null, reason)),
+    },
     foldKey: heldCardKey(run.id),
   });
   markListed(ctx, run.id, skips.at(-1)?.id ?? last ?? null, item.id, null);

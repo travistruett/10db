@@ -288,6 +288,7 @@ export {
   SKIPPED_DETAIL,
   SkippedChoice,
   skippedBody,
+  skippedParts,
   sweepUnlistedRuns,
 } from './skipped-card';
 export { skipFollowUpStarter, type FollowUpStarts, type SkipFollowUpDeps } from './skip-follow-up';

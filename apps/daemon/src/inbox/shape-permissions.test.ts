@@ -159,7 +159,7 @@ describe('a Plan conversation asks through the permission broker', () => {
       name: 'a tool of an approved MCP server',
       toolName: 'mcp__aws-billing__cost-explorer',
       input: { operation: 'getCostAndUsage' },
-      title: 'Let the agent use cost-explorer in Aws billing?',
+      title: 'Let the agent use "cost-explorer" in Aws billing?',
     },
   ];
 

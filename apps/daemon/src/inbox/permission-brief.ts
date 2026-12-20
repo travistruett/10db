@@ -41,13 +41,13 @@ const NAMED_MAX = 110;
 /** A name the agent chose, as one clipped line with its hidden characters shown. */
 const named = (text: string): string => clipText(visibleLine(text), NAMED_MAX);
 
-/** What a tool's name says to a person: an MCP tool is "save_issue in Linear", and any other is named as it is. */
+/** What a tool's name says to a person: an MCP tool is `"save issue" in Linear`, and any other is named as it is. */
 function toolWords(name: string): string {
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp?.[1] !== undefined && mcp[2] !== undefined) {
     // A plugin's server is `plugin_<plugin>_<server>`: the person knows the server, not the plugin around it.
     const server = mcp[1].replace(/^plugin_[^_]+_/, '').replace(/[_-]+/g, ' ');
-    return `${mcp[2].replace(/_+/g, ' ')} in ${server.charAt(0).toUpperCase()}${server.slice(1)}`;
+    return `"${mcp[2].replace(/_+/g, ' ')}" in ${server.charAt(0).toUpperCase()}${server.slice(1)}`;
   }
   return name;
 }
