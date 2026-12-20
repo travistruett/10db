@@ -147,7 +147,10 @@ export function raiseHeldCard(
     recommendation: null,
     brief: {
       happened: fitSentence(
-        `${clipAtWord(firstSentence(reason), 90)}${skips.length === 0 ? '' : ` ${String(skips.length)} ${skips.length === 1 ? 'call' : 'calls'} it needed ${skips.length === 1 ? 'was' : 'were'} skipped.`}`,
+        // The reason is whole in the body; with skips the sentence says what they were and is never cut mid-clause.
+        skips.length === 0
+          ? clipAtWord(firstSentence(reason), 90)
+          : `It stopped because ${String(skips.length)} ${skips.length === 1 ? 'call it needed was' : 'calls it needed were'} skipped.`,
       ),
       yours:
         'Only you can allow a call that crosses one of your limits, so the task waits for you.',

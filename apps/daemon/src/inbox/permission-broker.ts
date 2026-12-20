@@ -278,7 +278,7 @@ function permissionOptions(): InboxOption[] {
 function serverOption(grant: McpToolGrant): InboxOption {
   return {
     label: PermissionChoice.AllowMcpServer,
-    description: `Any ${grant.name} tool in this project, from now on.`,
+    description: `Any tool of ${grant.name} in this project, from now on.`,
   };
 }
 

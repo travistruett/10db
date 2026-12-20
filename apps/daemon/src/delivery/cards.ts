@@ -1242,7 +1242,7 @@ export const shipCards = {
     const why = ((): string => {
       switch (reason) {
         case OutOfMovesReason.Budget:
-          return `${String(fix.count)} fix task${fix.count === 1 ? '' : 's'} did not get the ${check} green.`;
+          return `${String(fix.count)} fix task${fix.count === 1 ? '' : 's'} did not make ${check === 'gate' ? 'the checks' : `the ${check}`} pass.`;
         case OutOfMovesReason.SameFailure:
           return 'The same tests failed again after the fix.';
         case OutOfMovesReason.OutsideTwice:
