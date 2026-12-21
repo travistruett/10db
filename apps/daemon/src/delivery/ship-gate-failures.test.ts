@@ -269,7 +269,7 @@ describe('a shipping gate that fails only in tests the batch could not have caus
     expect(ended).toMatchObject({ state: 'FAILED', failure: 'gate_failed' });
     expect(gateRuns()).toBe(2);
     const card = h.only(h.cards());
-    expect(card.title).toBe('Out of moves: 1 test fails in test · Greetings');
+    expect(card.title).toBe("Checks fail in code this work didn't change. Try a fix?");
     expect(card.body).toMatch(
       /^The gate fails in files this work did not change, and 10db ran it twice\./,
     );

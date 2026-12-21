@@ -54,13 +54,12 @@ async function startCritical(
 
 /** The one plan card, opened in the Inbox. */
 async function openPlanCard(page: Page, title: string, planText: string) {
-  // A sent-back plan's row stays until its answer lands, so the row is the one that quotes this plan.
+  // A sent-back plan's row stays until its answer lands, and the newest is first in the list; the plan itself
+  // is read in the content beside it.
   const row = page
     .getByRole('option', { name: new RegExp(`Plan ready for you to approve: ${title}`) })
-    .filter({ hasText: planText });
-  // The row's second line quotes the plan's first words, so the plan is read in the content beside it.
+    .first();
   await row.click();
-  await expect(row).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('main').getByText(planText)).toBeVisible();
   return row;
 }
@@ -175,12 +174,15 @@ test('Send Back needs a note, and with one plans again', async ({ page, request 
   await page.getByLabel('What Needs to Change in the Plan').fill('Add a header to the file.');
   await send.click();
 
-  // Plan runs again with the note, and Plan Review approves it; the new plan is a new card, whose
-  // row is opened to read it. The first plan's card is gone.
-  await openPlanCard(page, title, 'PLAN REVISED: write notes/second.txt with a header.');
+  // The first plan's card leaves once its answer lands. Both plans' rows have the same name, so the new one is
+  // opened only after that, or the click would land on the row that is leaving.
   await expect(
     page.getByRole('main').getByText('PLAN FIRST: write notes/second.txt.'),
   ).toBeHidden();
+
+  // Plan runs again with the note, and Plan Review approves it; the new plan is a new card, whose
+  // row is opened to read it.
+  await openPlanCard(page, title, 'PLAN REVISED: write notes/second.txt with a header.');
   await expect(page.getByRole('option', { name: /Plan ready for you to approve/ })).toHaveCount(1);
 
   // Finish the task so no card is left for the specs after this one.
@@ -218,16 +220,14 @@ test('a Standard task whose review still rejects after its last round fails with
   // Build, a review that rejects, the fix, and a review that rejects again with the one round used up:
   // the run stops with the review's finding on one card, and nothing is filed or shipped.
   await openPage(page, '/inbox', projectId);
-  const row = page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) });
+  const row = page.getByRole('option', { name: new RegExp(title) });
   await row.click();
   const main = page.getByRole('main');
   await page.getByRole('button', { name: 'Details' }).click();
   await expect(main.getByText('Reviewer found')).toBeVisible();
   await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
   await expect(main.getByText('Blocking', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('option', { name: new RegExp(`Task failed: ${title}`) })).toHaveCount(
-    1,
-  );
+  await expect(page.getByRole('option', { name: new RegExp(title) })).toHaveCount(1);
   // The first line names the finding. Try Again is recommended with its reason and already picked, and
   // its note holds what the next run is told; any other answer starts with an empty note.
   await expect(main.getByText(/step found \d+ blocking issues?\b/)).toBeVisible();

@@ -5,7 +5,7 @@ import { callKey, callSummary } from './call-summary';
 // worktree, never a call that only shares a prefix with it.
 
 describe('callSummary', () => {
-  it('names each call by the field that says what it does, cut at 500 characters', () => {
+  it('names a call by the field that says what it does only when nothing else in it changes that, cut at 500 characters', () => {
     const rows: [string, string, Record<string, unknown>, string][] = [
       [
         'Bash names its command',
@@ -13,18 +13,37 @@ describe('callSummary', () => {
         { command: 'pnpm test', description: 'tests' },
         'pnpm test',
       ],
+      ['WebFetch its url', 'WebFetch', { url: 'https://example.com' }, 'https://example.com'],
       [
-        'WebFetch its url',
+        'WebFetch with a prompt its whole input',
         'WebFetch',
         { url: 'https://example.com', prompt: 'x' },
-        'https://example.com',
+        'WebFetch {"url":"https://example.com","prompt":"x"}',
+      ],
+      [
+        'a command run in the background its whole input',
+        'Bash',
+        { command: 'pnpm dev', run_in_background: true },
+        'Bash {"command":"pnpm dev","run_in_background":true}',
+      ],
+      [
+        'a command with the sandbox off its whole input',
+        'Bash',
+        { command: 'vercel deploy', dangerouslyDisableSandbox: true },
+        'Bash {"command":"vercel deploy","dangerouslyDisableSandbox":true}',
+      ],
+      [
+        'a write its path and content',
+        'Write',
+        { file_path: '/repo/.env', content: 'A=1' },
+        'Write {"file_path":"/repo/.env","content":"A=1"}',
       ],
       ['WebSearch its query', 'WebSearch', { query: 'zod 4' }, 'zod 4'],
       [
-        'an edit its path',
+        'an edit its whole input',
         'Edit',
         { file_path: '/repo/a.ts', old_string: 'a', new_string: 'b' },
-        '/repo/a.ts',
+        'Edit {"file_path":"/repo/a.ts","old_string":"a","new_string":"b"}',
       ],
       [
         'a network request its host',

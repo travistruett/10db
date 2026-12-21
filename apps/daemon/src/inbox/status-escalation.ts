@@ -28,6 +28,8 @@ export interface StatusEscalation {
   readonly afterMs: number;
   readonly owns: BuilderOwns;
   readonly options: readonly InboxOption[];
+  /** The ask's own title, when it asks a question the status does not; the status keeps its own. */
+  readonly title?: string;
   /** Detail keys the ask's answers read, merged in when it escalates. */
   readonly detail?: Record<string, Json>;
 }
@@ -37,6 +39,7 @@ const StoredEscalation = z.object({
   afterMs: z.number().int().positive(),
   owns: z.enum(BuilderOwns),
   options: z.array(InboxOption).min(1),
+  title: z.string().optional(),
   detail: z.record(z.string(), z.json()).optional(),
 });
 
@@ -45,7 +48,14 @@ export function escalationDetail(escalation: StatusEscalation): Json {
   return {
     afterMs: escalation.afterMs,
     owns: escalation.owns,
-    options: escalation.options.map((o) => ({ label: o.label, description: o.description })),
+    // Every field of an answer comes along: one that needs a note, or can't be undone, says so after it escalates.
+    options: escalation.options.map((o) => ({
+      label: o.label,
+      description: o.description,
+      ...(o.undo === undefined ? {} : { undo: o.undo }),
+      ...(o.needsNote === undefined ? {} : { needsNote: o.needsNote }),
+    })),
+    ...(escalation.title === undefined ? {} : { title: escalation.title }),
     ...(escalation.detail ? { detail: escalation.detail } : {}),
   };
 }
@@ -74,6 +84,7 @@ export function escalateDueStatusCards(ctx: WriteContext): number {
       Object.entries(item.detail ?? {}).filter(([key]) => key !== STATUS_ESCALATION),
     );
     updateInboxItem(ctx, item.id, {
+      ...(escalation.title === undefined ? {} : { title: escalation.title }),
       options: escalation.options,
       tier: ASK,
       decider: CardDecider.Builder,

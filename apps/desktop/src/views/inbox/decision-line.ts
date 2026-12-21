@@ -50,12 +50,20 @@ function acceptanceLine(item: InboxItemDto): string {
 const WATCHPOINT_LINE =
   'Nothing is waiting on this. Looks Right records it as a decision; Send Back files a follow-up task.';
 
+/** A line of several, one per button, as "Name: what it does". */
 function flagLine(item: InboxItemDto, facts: DecisionFacts): string | null {
   const { retry, abandon } = facts.batch ?? { retry: false, abandon: false };
   if (retry || abandon) {
-    return [retry ? 'Try Again ships it once more.' : null, abandon ? 'Give Up drops it.' : null]
+    return [
+      retry
+        ? typeof item.detail?.['retryFirst'] === 'string'
+          ? `Try Again: ${item.detail['retryFirst']}`
+          : 'Try Again: Runs the checks and ships again. Nothing has been merged yet.'
+        : null,
+      abandon ? 'Drop This Work: Closes it without merging.' : null,
+    ]
       .filter((clause) => clause !== null)
-      .join(' ');
+      .join('\n');
   }
   if (facts.closesItself === true || item.options.length > 0) return null;
   return (facts.count ?? 1) > 1 ? 'Dismiss All only hides these cards.' : DISMISS_LINE;

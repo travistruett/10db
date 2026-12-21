@@ -99,6 +99,8 @@ export function ConversationList({
   onEdges,
 }: ConversationListProps) {
   const rows = conversationRows(entries);
+  // The builder's newest message: a new one is theirs just sent, which brings the list to its end.
+  const lastSent = entries.findLast((entry) => entry.kind === 'builder')?.id ?? null;
   const articles = conversationArticles(unfolded ? rows : collapseWork(rows, working));
   const marked = new Set(highlight?.ids ?? []);
   const targetIndex =
@@ -110,6 +112,7 @@ export function ConversationList({
       <WindowedArticles
         articles={articles}
         entryCount={entries.length}
+        lastSent={lastSent}
         marked={marked}
         highlightNonce={highlight?.nonce}
         targetIndex={targetIndex}
@@ -127,6 +130,8 @@ interface WindowedArticlesProps {
   readonly articles: readonly ConversationArticle[];
   /** Grows with every new entry, which may join the last article rather than start one. */
   readonly entryCount: number;
+  /** The id of the builder's newest message, or null. */
+  readonly lastSent: string | null;
   readonly marked: ReadonlySet<string>;
   readonly highlightNonce: number | undefined;
   /** The article holding the first highlighted row, or -1. */
@@ -141,6 +146,7 @@ interface WindowedArticlesProps {
 function WindowedArticles({
   articles,
   entryCount,
+  lastSent,
   marked,
   highlightNonce,
   targetIndex,
@@ -166,6 +172,9 @@ function WindowedArticles({
 
   // Whether the builder reads at the end: a scroll of their own takes them off it, and reaching it puts them back.
   const atEnd = useRef(true);
+  // When the reader's hand was last on the list, and whether a press is held (the scrollbar's thumb).
+  const handled = useRef(Number.NEGATIVE_INFINITY);
+  const held = useRef(false);
   // Why? scrolls to the article holding the first marked row, then brings that row into view when
   // the article is taller than the viewport.
   useEffect(() => {
@@ -189,21 +198,35 @@ function WindowedArticles({
   }, [virtualizer, highlightNonce, targetIndex]);
 
   // A conversation opens at its newest message, as a chat does, unless Why? points elsewhere. After
-  // that a new entry scrolls into view, unless the builder has scrolled up to read.
+  // that a new entry scrolls into view, unless the builder has scrolled up to read; a message the
+  // builder has just sent brings them back to the end wherever they were, as every chat does.
   const drawn = useRef(0);
+  const sentBefore = useRef(lastSent);
   const pointed = highlightNonce !== undefined && targetIndex !== -1;
   useEffect(() => {
     const el = viewport.current;
     if (el === null) return;
     const opening = drawn.current === 0;
+    // A new last message, not one that went back to an earlier id (a message removed or redone).
+    const sent =
+      !opening &&
+      lastSent !== null &&
+      lastSent !== sentBefore.current &&
+      entryCount > drawn.current;
     drawn.current = entryCount;
+    sentBefore.current = lastSent;
+    if (sent) {
+      atEnd.current = true;
+      // The scroll to the end that follows is the list's, not the reader's, whatever they did just before.
+      handled.current = Number.NEGATIVE_INFINITY;
+    }
     // A list opened at a message is not at its end, whatever its geometry says before it scrolls.
     if (opening && pointed) atEnd.current = false;
     // Not the distance from the end as it is now: the window may have shrunk since the entry was drawn.
     if ((opening && !pointed) || atEnd.current) virtualizer.scrollToEnd();
     // Only a new entry moves the list; Why? pointing elsewhere is read as it stands then.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [virtualizer, entryCount]);
+  }, [virtualizer, entryCount, lastSent]);
 
   // A window that shrinks or grows, or a last message that grows (a files list arriving late), keeps
   // a reader at the end there, as a chat does; one who scrolled up to read stays where they were.
@@ -227,8 +250,6 @@ function WindowedArticles({
   // list's own scroll to its end, or the browser pulling the position in, is far from the end and would look
   // like a reader who had scrolled up, and nothing would bring the end back. So leaving the end takes the
   // reader's hand on the list: a wheel, a touch or a key just before, or a press still held (a scrollbar's thumb).
-  const handled = useRef(Number.NEGATIVE_INFINITY);
-  const held = useRef(false);
   const onReaderMoves = useCallback(() => {
     handled.current = performance.now();
   }, []);

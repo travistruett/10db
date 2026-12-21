@@ -1,7 +1,7 @@
 import {
   InboxKind,
   InboxState,
-  isFailedRunTitle,
+  isFailedRunCard,
   passHoldsTasks,
   WorkstreamState,
   type ProjectId,
@@ -181,7 +181,7 @@ export function FactoryOverview({
     openCards.find(
       (card) =>
         card.kind === InboxKind.Flag &&
-        isFailedRunTitle(card.title) &&
+        isFailedRunCard(card) &&
         card.targets.some((t) => t.workstreamId === ws.id),
     );
   const carded = failed.flatMap((run) => {

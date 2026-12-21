@@ -1147,14 +1147,14 @@ describe('scheduler', () => {
     sweep.sweep();
     const card = openCards().filter((c) => c.title.endsWith('was cancelled; 1 task waits on it'));
     expect(card).toHaveLength(1);
-    expect(openCards().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+    expect(openCards().filter((c) => /stuck|taking too long/.test(c.title))).toEqual([]);
     // With a card to answer the wait is no longer endless: the answer ends it.
     expect(await s.tick()).toBe(0);
     expect(waits.get(waiting.workstream.id)).toMatchObject({ kind: 'dependency', endless: false });
     expect(waits.get(waiting.workstream.id)?.line).toContain('its card in the Inbox');
     clock.advance(3 * 60 * 60_000);
     sweep.sweep();
-    expect(openCards().filter((c) => c.title.startsWith('Stuck:'))).toEqual([]);
+    expect(openCards().filter((c) => /stuck|taking too long/.test(c.title))).toEqual([]);
     expect(openCards().filter((c) => c.id === card[0]?.id)).toHaveLength(1);
     expect(rows()).toEqual(before);
 
@@ -1185,7 +1185,9 @@ describe('scheduler', () => {
       ...noRestarts,
     });
     const openStuck = () =>
-      listInbox(store.db, { states: ['OPEN'] }).filter((c) => c.title.startsWith('Stuck:'));
+      listInbox(store.db, { states: ['OPEN'] }).filter((c) =>
+        /stuck|taking too long/.test(c.title),
+      );
     // The run sat STARTING for hours while the load guard held, and its session launched just now.
     held = true;
     clock.advance(3 * 60 * 60_000);

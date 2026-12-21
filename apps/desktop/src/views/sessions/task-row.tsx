@@ -64,6 +64,7 @@ function OpenOnBoard({ taskId }: { readonly taskId: TaskId }) {
     <Button
       size="compact-xs"
       variant="subtle"
+      style={{ flex: 'none' }}
       renderRoot={(props) => <Link {...props} to="/board" search={{ task: taskId }} />}
     >
       Open on Board
@@ -201,7 +202,7 @@ export function TaskRow({
           <>
             {line.board === null ? null : <OpenOnBoard taskId={line.board} />}
             {line.undo === null ? null : (
-              <Button size="compact-xs" variant="subtle" onClick={undo}>
+              <Button size="compact-xs" variant="subtle" onClick={undo} style={{ flex: 'none' }}>
                 Undo
               </Button>
             )}

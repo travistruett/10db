@@ -5,7 +5,7 @@ export { approvedLines, buildTrustPolicy, devStackElsewhere, sessionDevAccess } 
 export { judgeForCall, ReportedMode, startingJudge } from './call-judge';
 export { deniedNoticeText, goAheadText, offersAllowThis, type DeniedCall } from './go-ahead';
 export { FloorReason, floorNoticeText, floorReason, floorWhy } from './floor-notice';
-export { callKey, callSummary } from './call-summary';
+export { callKey, callSummary, shellCommand } from './call-summary';
 export {
   ASSUMED_NOTE,
   HOLD_NOTE,

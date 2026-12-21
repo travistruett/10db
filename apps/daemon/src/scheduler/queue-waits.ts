@@ -246,11 +246,9 @@ function copyTurnWords(holders: readonly CopyHolder[]): string {
   return `for one of ${String(count)} ${count === 1 ? 'copy' : 'copies'} to finish its work, then its turn as the next copy. Held by: ${named.join('; ')}`;
 }
 
-/** Names a failed run that holds a claim and the card its answer waits on. */
-export function failedHolderWords(holderTitle: string, card: string | null): string {
-  return card === null
-    ? `${holderTitle}, which failed`
-    : `${holderTitle}, which failed and waits for you on "${card}"`;
+/** Names a failed run that holds a claim, and says its card waits for the builder. */
+export function failedHolderWords(holderTitle: string): string {
+  return `${holderTitle}, which failed and waits for you`;
 }
 
 /** Why a queued run says its account holds it. */
@@ -401,7 +399,7 @@ export const queueWait = {
     if (dep.heldOn !== null && dep.heldTitle !== null)
       return {
         kind: QueueWaitKind.Dependency,
-        line: `for ${dep.title}, which waits on your answer to "${dep.heldTitle}"`,
+        line: `for ${dep.title}, which waits on your answer`,
         endless: false,
         on: { taskId: dep.taskId, workstreamId: dep.heldRunId },
       };
@@ -473,7 +471,7 @@ export const queueWait = {
     return {
       ...on,
       line: onCard
-        ? `for ${name}, still held by ${failedHolderWords(input.holderTitle, input.card)}`
+        ? `for ${name}, still held by ${failedHolderWords(input.holderTitle)}`
         : ended
           ? `for ${name}, still held by ${input.holderTitle}, which has finished`
           : folder
