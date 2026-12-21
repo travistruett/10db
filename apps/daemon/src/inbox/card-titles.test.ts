@@ -1,6 +1,6 @@
 import { WorkstreamFailure } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { CARD_SENTENCE_LIMIT, CARD_TITLE_LIMIT } from './card-words';
+import { CARD_SENTENCE_LIMIT, CARD_TITLE_LIMIT, fitSentence } from './card-words';
 import { failedTitle } from './failure-words';
 
 /** Text no card's own words may carry: a task's title, a deep path, a hidden character, a cut-off end. */
@@ -35,6 +35,17 @@ describe('the words of cards', () => {
         expectPlain({ title });
         expect(title.endsWith('?')).toBe(ask !== null);
       }
+  });
+
+  it('a sentence too long for a card ends at a clause or a whole word, never in an ellipsis', () => {
+    for (const sentence of [
+      `A review found a blocker: ${LONG_TASK}`,
+      `The agent wants to read ${DEEP_PATH}${'/deeper'.repeat(20)}, outside its folder.`,
+      `It said: ${'it cannot go on without the staging key '.repeat(6)}`,
+      'x'.repeat(300),
+    ])
+      expectPlain({ title: 'A title', happened: fitSentence(sentence) });
+    expect(fitSentence(`A review found a blocker: ${LONG_TASK}`)).toBe('A review found a blocker.');
   });
 
   // Each module's writers are added below as their own `it`, given LONG_TASK and DEEP_PATH as inputs.
