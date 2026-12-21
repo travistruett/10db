@@ -121,7 +121,9 @@ async function drawFrame(
   const overlays = [];
   try {
     if (box !== null) overlays.push(await page.screencast.showOverlay(outlineHtml(box)));
-    overlays.push(await page.screencast.showOverlay(captionBarHtml({ ...input, window })));
+    overlays.push(
+      await page.screencast.showOverlay(captionBarHtml({ ...input, window, target: box })),
+    );
     const png = await page.screenshot({
       type: 'png',
       clip: window,
@@ -230,13 +232,11 @@ export async function runSteps(
         if (step.action === 'wait_for') {
           await locator.first().waitFor({ state: 'visible', timeout });
         } else {
-          // The next page may still be compiling, so its control can be drawn well into the step.
-          await locator
-            .first()
-            .waitFor({ state: 'attached', timeout })
-            .catch(() => undefined);
+          // A premounted control can stay hidden behind a skeleton. Its visibility and action share this step.
+          await locator.first().waitFor({ state: 'visible', timeout });
           input.signal.throwIfAborted();
         }
+        await checkedRoute();
         if (pendingFrame !== null) {
           const started = clock.now().getTime();
           try {
@@ -249,6 +249,7 @@ export async function runSteps(
           // Charge drawing time to the story and preserve the action's remaining time.
           stepUntil = Math.min(until, stepUntil + (clock.now().getTime() - started));
         }
+        await checkedRoute();
         const matches = await locator.count();
         if (matches === 0) return stopped(n, StoryFailure.NoMatch);
         if (matches > 1) return stopped(n, StoryFailure.ManyMatched);
@@ -275,10 +276,17 @@ export async function runSteps(
         // A step that removed its own target has nothing to outline, and measuring it would wait for it.
         if (locator !== null && step.action !== 'goto' && (await locator.first().isVisible()))
           box = await boxOf(locator, drawTimeout);
+        await checkedRoute();
         const window = zoomWindow(box, input.viewport);
-        frames.push(
-          await drawFrame(page, { n, of: total, caption: step.caption }, box, window, drawTimeout),
+        const frame = await drawFrame(
+          page,
+          { n, of: total, caption: step.caption },
+          box,
+          window,
+          drawTimeout,
         );
+        await checkedRoute();
+        frames.push(frame);
         return { box, window, caption: step.caption };
       };
       results.push({ step: n, ok: true, landed, why: null });
@@ -313,10 +321,9 @@ export async function runSteps(
       if (left <= 0) return stopped(total, StoryFailure.TimedOut);
       const timeout = Math.min(STEP_TIMEOUT_MS, left);
       const found = awaited === null ? null : await awaitedBox(page, input, awaited, timeout);
+      await checkedRoute();
       // Frames are on: the result frame is the page as it is now, scanned before it is drawn.
       if (last !== null) {
-        const aria = await page.locator('body').ariaSnapshot({ timeout });
-        if (input.flagged(shownText(aria))) return stopped(total, StoryFailure.Flagged);
         const result = await drawFrame(
           page,
           { n: null, of: total, caption: last.caption },
@@ -324,6 +331,7 @@ export async function runSteps(
           found === null ? last.window : zoomWindow(found, input.viewport),
           timeout,
         );
+        await checkedRoute();
         frames.unshift(result);
       }
     } catch (error) {

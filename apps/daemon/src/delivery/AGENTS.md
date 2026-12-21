@@ -61,8 +61,11 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - `kept-files.ts` and `worktree-save.ts` save a worktree's only copies first.
 - `folder-companions.ts`: `decisions/2026-12-02-save-and-clear-takes-the-files-that-go-with-the-listed-ones.md`.
 - Failed ship gate (`decisions/2026-11-27-a-failing-ship-gate-is-fixed-by-10db-until-it-is-out-of-moves.md`): `gate-failure-action.ts` decides; `sendToFix` reopens the batch with one counted fix task (`gate-fix.ts`) and withdraws the card in one write; out-of-moves batches keep the card, a copy's needs a review step, a pass's never gates here (`pass/close.ts`); SHIPPED and abandon run `clearGateFix`. Blame: `gate-blame.ts` (`decisions/2026-12-02-a-gate-failure-is-charged-to-whoever-caused-it.md`); `unowned-fix.ts` keeps app setting `gate_unowned.<projectId>.<hash>`; pull-request fixes join the batch (`decisions/2026-12-07-a-gates-fix-task-works-in-the-batch-that-waits-for-it.md`).
-- Pictures read the verdict and composites via `pr-pictures.ts` (`pictures/AGENTS.md`). QA's screen answer and
-  lone afters: `decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`.
+- Pictures read the verdict and composites via `pr-pictures.ts` (`pictures/AGENTS.md`). Slack selects a current
+  verified GIF from that verdict even when its unsettled after is absent from the publishable screen list; it
+  never substitutes the raw unsettled shot. Route metadata is omitted when the outbound scan finds anything
+  beyond its expected file-path warning. QA's screen answer and lone afters:
+  `decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`.
 - Generated paths: `generatedFor` (`worktree-generated.ts`) is every base merge's `resolve.generated`, 10db's own directories plus the project's `generatedPaths`, regenerated in the gate sandbox (`decisions/2026-12-01-a-project-declares-its-generated-paths.md`).
 - `folderOwners` is the one answer to whose a changed Your-folder file is (the run holding its `owningClaim`).
 - A fully cancelled batch keeps its work unshipped (`keepCancelledWork`); restarting the task joins it (`cancelled-kept.ts`). Not restarted by the next cleanup sweep, it is parked (`cancelled-park.ts`): the work is recorded as its open tasks' saved work before the batch is abandoned, and their next start puts it back (`decisions/2026-12-07-a-cancelled-runs-work-is-saved-with-its-task-and-its-copy-given-up.md`).

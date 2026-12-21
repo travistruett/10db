@@ -111,14 +111,20 @@ export function captionBarHtml(input: {
   readonly of: number;
   readonly caption: string;
   readonly window: Box;
+  readonly target?: Box | null;
 }): string {
   const { window } = input;
   const scale = window.width / GIF_WIDTH;
   const height = BAR_HEIGHT * scale;
+  const bottom = window.y + window.height - height;
+  const target = input.target ?? null;
+  const overlaps =
+    target !== null && target.y < bottom + height && target.y + target.height > bottom;
+  const top = overlaps ? Math.max(window.y, target.y - height) : bottom;
   const label =
     input.n === null ? 'Result' : `${String(Math.trunc(input.n))}/${String(Math.trunc(input.of))}`;
   return (
-    `<div style="position:fixed;left:${px(window.x)};top:${px(window.y + window.height - height)};` +
+    `<div style="position:fixed;left:${px(window.x)};top:${px(top)};` +
     `width:${px(window.width)};height:${px(height)};background:rgba(10,14,20,.92);color:#fff;` +
     `font:600 ${px(BAR_FONT * scale)}/${px(height)} -apple-system,Helvetica,Arial,sans-serif;` +
     `padding:0 ${px(14 * scale)};box-sizing:border-box;white-space:nowrap;overflow:hidden">` +
@@ -179,15 +185,20 @@ function scaleDown(picture: DecodedPicture, width: number, height: number): Uint
 export function stepGif(frames: readonly DecodedPicture[]): Uint8Array {
   const first = frames[0];
   if (first === undefined) throw new StepGifError('A step GIF needs at least one frame');
-  const width = Math.min(GIF_WIDTH, first.width);
-  const height = Math.max(1, Math.round((first.height * width) / first.width));
+  const sizes = frames.map((frame) => {
+    const width = Math.min(GIF_WIDTH, frame.width);
+    return {
+      width,
+      height: Math.max(1, Math.round((frame.height * width) / frame.width)),
+    };
+  });
+  const width = sizes[0]?.width ?? 0;
+  const heights = sizes.map((size) => size.height);
+  const height = Math.max(...heights);
+  if (sizes.some((size) => size.width !== width) || height - Math.min(...heights) > 1)
+    throw new StepGifError('The frames of a step GIF differ in size');
   const gif = GIFEncoder();
   frames.forEach((frame, i) => {
-    const frameWidth = Math.min(GIF_WIDTH, frame.width);
-    const frameHeight = Math.max(1, Math.round((frame.height * frameWidth) / frame.width));
-    if (frameWidth !== width || frameHeight !== height) {
-      throw new StepGifError('The frames of a step GIF differ in size');
-    }
     const data = scaleDown(frame, width, height);
     const palette = quantize(data, 256);
     gif.writeFrame(applyPalette(data, palette), width, height, {

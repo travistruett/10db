@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { captionBarHtml, zoomWindow } from './story-frames.js';
+import type { DecodedPicture } from './picture-diff.js';
+import { captionBarHtml, StepGifError, stepGif, zoomWindow } from './story-frames.js';
 
 const VIEW = { width: 1440, height: 900 };
 
@@ -62,5 +63,36 @@ describe('captionBarHtml', () => {
     });
     expect(html).not.toContain('<img');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;&quot;');
+  });
+
+  it('moves above a bottom action instead of covering it', () => {
+    const html = captionBarHtml({
+      n: 1,
+      of: 1,
+      caption: 'Save',
+      window: { x: 0, y: 400, width: 800, height: 500 },
+      target: { x: 24, y: 858, width: 96, height: 32 },
+    });
+
+    expect(html).toContain('top:814.00px');
+    expect(html).not.toContain('top:856.00px');
+  });
+});
+
+describe('stepGif', () => {
+  const picture = (width: number, height: number): DecodedPicture => ({
+    width,
+    height,
+    data: new Uint8Array(width * height * 4),
+  });
+
+  it('encodes adjacent one-pixel aspect rounding at one stable height', () => {
+    const gif = stepGif([picture(801, 500), picture(800, 500)]);
+
+    expect(Buffer.from(gif).subarray(0, 6).toString()).toBe('GIF89a');
+  });
+
+  it('still refuses frames whose geometry materially differs', () => {
+    expect(() => stepGif([picture(800, 500), picture(800, 503)])).toThrow(StepGifError);
   });
 });

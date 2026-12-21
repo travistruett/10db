@@ -9,6 +9,8 @@ import {
   mintId,
   PassGateState,
   PassNoticeKind,
+  PictureFormat,
+  PictureVerdict,
   PicturesNeed,
   WorkstreamStep,
   type PageAnswer,
@@ -38,6 +40,8 @@ import {
   insertTaskPageReports,
   insertTaskScreen,
   listTaskPageReports,
+  replacePictureComposites,
+  savePictureVerdict,
   setTaskPageStory,
   insertWorkstream,
   patchWorkstream,
@@ -1100,6 +1104,78 @@ describe('a task whose page looks the same', () => {
     poster?.announceTask(task.id);
     await h.jobs.idle();
     expect(slack.uploads).toHaveLength(1);
+  });
+
+  it('posts the current verified GIF without the unsettled after it belongs to', async () => {
+    const slack = slackOver();
+    const task = h.addTask('Late editor', { areas: ['people'] });
+    const afterBytes = noisePng(64, 64);
+    const afterFile = writePicture(h.dataDir, afterBytes);
+    const gifBytes = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+    const gifFile = writePicture(h.dataDir, gifBytes, PictureFormat.Gif);
+    h.state.write((w) => {
+      const after = insertTaskScreen(w, {
+        taskId: task.id,
+        turnId: null,
+        kind: 'after',
+        route: '/people',
+        viewport: { width: 1440, height: 900 },
+        theme: 'default',
+        sha256: afterFile.sha256,
+        size: afterBytes.length,
+        width: 64,
+        height: 64,
+        storedPath: afterFile.storedPath,
+        keptSha: null,
+        settled: false,
+        settleReason: 'still changing',
+        pageTime: '2000-01-01T00:00:00.000Z',
+      });
+      if (after === null) throw new Error('the unsettled after was not stored');
+      savePictureVerdict(w, {
+        taskId: task.id,
+        afterId: after.id,
+        routes: [
+          {
+            route: '/people',
+            viewport: after.viewport,
+            theme: after.theme,
+            verdict: PictureVerdict.Unsettled,
+            beforeId: null,
+            afterId: after.id,
+            reason: 'still changing',
+            pixels: 0,
+            clusters: 0,
+            steps: { shown: true, failedStep: null, why: null },
+          },
+        ],
+      });
+      replacePictureComposites(w, task.id, [
+        {
+          afterId: after.id,
+          beforeId: null,
+          route: '/people',
+          viewport: after.viewport,
+          theme: after.theme,
+          sha256: gifFile.sha256,
+          storedPath: gifFile.storedPath,
+          format: PictureFormat.Gif,
+          size: gifBytes.length,
+          width: 1,
+          height: 1,
+          caption: 'The editor opened',
+          alsoIn: null,
+        },
+      ]);
+      setTaskStatus(w, task.id, 'done');
+    });
+
+    poster?.announceTask(task.id);
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+
+    expect(slack.uploads[0]?.names).toEqual(['1-people-steps.gif']);
+    expect(slack.bytes.get('1-people-steps.gif')?.subarray(0, 6).toString()).toBe('GIF89a');
+    expect(slack.uploads[0]?.comment).not.toContain('the after');
   });
 
   // The bug that escaped: a page that looked the same was posted as the change.
