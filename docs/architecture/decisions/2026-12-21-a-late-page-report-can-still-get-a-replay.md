@@ -1,11 +1,7 @@
 # A late page report can still get a replay
 
-- **Date** 2026-12-21
+- **Date:** 2026-12-21
 - **Amends** [Frontend work gets an agent browser QA step](2026-12-01-frontend-work-gets-an-agent-browser-qa-step.md)
-
-A backend change can surface on a page that nobody named until after the edit. The run
-used to accept the route, take an after, and finish with no QA step or replay. The
-pictures channel then got only a note. A task's private QA screenshots stay private.
 
 ## Decision
 
@@ -36,6 +32,12 @@ a task has a replay, omit the generic missing-story notice for its other changed
 routes. Keep specific failures, missing files and waivers. A replay without a
 before is labeled as a replay. The comparison caption names a section once when
 its heading repeats the region name and favors one complete change over two cut short.
+
+## Why
+
+A backend change can surface on a page that nobody named until after the edit. The run
+used to accept the route, take an after, and finish with no QA step or replay. The
+pictures channel then got only a note. A task's private QA screenshots stay private.
 
 Keep record choice explicit. A page pattern like `/accounts/[id]` cannot supply a
 before until a concrete path is known. Loading an arbitrary record may trigger app
