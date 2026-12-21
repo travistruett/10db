@@ -31,6 +31,7 @@ import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
 import { WAITING_TASK_ANSWERS, waitingTasksOf } from './waiting-tasks';
 import { CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
+import { APPROVED_TEXT } from './code-surface';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
 import { SkippedCallsFold, skippedCallsOf } from './skipped-calls-fold';
@@ -64,7 +65,7 @@ import { OpenTaskLink } from '../sessions/open-task-link';
 import { useTaskSession } from '../../daemon/task-session-queries';
 import {
   OpenSessionLink,
-  SessionBadge,
+  SessionSource,
   useSessionOfCard,
   useTaskOfCard,
 } from './session-card-link';
@@ -149,7 +150,7 @@ export function CardBody({
   if (item.body === '') return null;
   if (item.kind === InboxKind.Permission) {
     return (
-      <Code block style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+      <Code block style={APPROVED_TEXT}>
         {item.body}
       </Code>
     );
@@ -300,7 +301,13 @@ export function InboxCard({
     <CardHeader
       item={item}
       icon={KIND_ICONS[item.kind]}
-      source={<CardSource item={item} linked={!framed} />}
+      source={
+        session === null ? (
+          <CardSource item={item} linked={!framed} />
+        ) : (
+          <SessionSource chat={session} />
+        )
+      }
       sentence={sentence}
       count={count}
       framed={framed}
@@ -462,7 +469,6 @@ export function InboxCard({
                 {PRINCIPLE_KIND_LABELS[principle.kind]}
               </Badge>
             ) : null}
-            {session === null ? null : <SessionBadge chat={session} />}
           </>,
           sentence,
         )}
@@ -475,7 +481,7 @@ export function InboxCard({
         ) : splitReasons ? (
           <Stack gap="xs">
             {item.body === '' ? null : (
-              <Code block style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+              <Code block style={APPROVED_TEXT}>
                 {item.body}
               </Code>
             )}
