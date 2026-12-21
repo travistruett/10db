@@ -198,6 +198,15 @@ function leftOutLines(
 /** Sharing or the evidence changed while a post waited. This is not a Slack failure. */
 class PostCancelled extends Error {}
 
+/** Only the task description or issue changed. Recheck the original destination before rebuilding. */
+class TaskUpdated extends PostCancelled {
+  readonly recheck: () => void;
+  constructor(recheck: () => void) {
+    super('The task changed again while its pictures were being shared');
+    this.recheck = recheck;
+  }
+}
+
 /** Joins a public channel the bot is not in; a private one it is not in can't be joined. Uploads the files. */
 async function uploadToChannel(
   client: SlackClient,
@@ -451,17 +460,21 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       (s) => s.kind === ScreenKind.After,
     );
     const newest = newestScreen?.id ?? null;
-    const authorize = permission(project.id, target, () => {
+    const stillEligible = permission(project.id, target, () => {
       const current = getTask(deps.state.db, taskId);
       return (
         current.projectId === project.id &&
         current.passId == null &&
         current.status === TaskStatus.Done &&
         current.workstreamId === task.workstreamId &&
-        current.updatedAt === task.updatedAt &&
         newestAfterOf(taskId) === newest
       );
     });
+    const authorize = (): void => {
+      stillEligible();
+      if (getTask(deps.state.db, taskId).updatedAt !== task.updatedAt)
+        throw new TaskUpdated(stillEligible);
+    };
     // Only what finished after sharing was turned on goes out; an unreadable or missing time posts nothing.
     const since = target.enabledAt === null ? Number.NaN : Date.parse(target.enabledAt);
     if (newestScreen === undefined) {
@@ -581,10 +594,16 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     let marked: string | null = null;
     let outcome: Attempt = Attempt.Nothing;
     try {
-      marked = await postTask(taskId, itemId);
+      try {
+        marked = await postTask(taskId, itemId);
+      } catch (error) {
+        if (!(error instanceof TaskUpdated)) throw error;
+        error.recheck();
+        marked = await postTask(taskId, itemId);
+      }
       if (marked !== null) outcome = Attempt.Posted;
     } catch (error) {
-      if (!(error instanceof PostCancelled)) {
+      if (!(error instanceof PostCancelled) || error instanceof TaskUpdated) {
         outcome = Attempt.Failed;
         try {
           failTask(taskId, error, repeat);

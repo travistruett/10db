@@ -55,7 +55,7 @@ export function reporterPictures(
     more: Math.max(0, all.length - MAX_LINEAR_PICTURES),
     // An after that shows nothing to post was still taken.
     hasAfter:
-      plan.some((pair) => pair.after !== null) ||
+      plan.some((pair) => pair.after !== null || pair.composite !== null) ||
       found.same.length > 0 ||
       (found.unchanged?.length ?? 0) > 0,
     notes: noteLines(taskNotes(pages, found)),

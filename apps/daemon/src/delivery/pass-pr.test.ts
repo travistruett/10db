@@ -45,6 +45,7 @@ import {
   setTaskPageStory,
   insertWorkstream,
   patchWorkstream,
+  setTaskExternal,
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -61,6 +62,7 @@ import { PrState } from '../github';
 import { createGateRunner } from '../verify';
 import { createSlackClient } from '../slack';
 import { ManualClock } from '../clock';
+import { pageScreensOf, picturePlan, postedImages } from './pr-pictures';
 import { SANDBOXED, waitFor } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
 import { recoverBatches, type PutBackKeptWork } from './index';
@@ -1134,6 +1136,34 @@ describe('a task whose page looks the same', () => {
     },
   );
 
+  it('refreshes the task when its issue changes during channel lookup', async () => {
+    let linked = false;
+    const slack = slackOver({
+      afterFetch: async (method) => {
+        if (method !== 'conversations.list' || linked) return;
+        linked = true;
+        await Promise.resolve();
+        h.state.write((w) =>
+          setTaskExternal(w, task.id, {
+            kind: 'linear',
+            id: 'EX-84',
+            issueId: 'issue-84',
+            url: 'https://linear.app/acme/issue/EX-84/billing-page',
+          }),
+        );
+      },
+    });
+    const task = finished('Page', { '/people': 'changed' }, null);
+    const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
+    try {
+      await waitFor(() => slack.uploads.length > 0 || undefined);
+      expect(slack.uploads).toHaveLength(1);
+      expect(slack.uploads[0]?.comment).toContain('EX-84');
+    } finally {
+      await pictures.stop();
+    }
+  });
+
   it('sends the replay that arrived while the earlier skip note was being posted', async () => {
     const delayed = Promise.withResolvers<true>();
     const slack = slackOver({
@@ -1289,6 +1319,20 @@ describe('a task whose page looks the same', () => {
 
     expect(slack.uploads[0]?.names).toEqual(['1-people-steps.gif']);
     expect(slack.bytes.get('1-people-steps.gif')?.subarray(0, 6).toString()).toBe('GIF89a');
+    const page = pageScreensOf(h.state.db, getTask(h.state.db, task.id));
+    expect(postedImages(picturePlan([page])).map((image) => image.name)).toEqual([
+      '1-people-steps.gif',
+    ]);
+    expect(
+      postedImages(
+        picturePlan([
+          {
+            ...page,
+            composites: page.composites.map((c) => ({ ...c, afterId: mintId('TaskScreen') })),
+          },
+        ]),
+      ),
+    ).toEqual([]);
     expect(slack.uploads[0]?.comment).not.toContain('the after');
     expect(slack.uploads[0]?.comment).not.toContain('No picture was taken');
   });

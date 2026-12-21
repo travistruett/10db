@@ -186,6 +186,23 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
 }
 
 /** One page's part of the plan; `index` is its place among the pages, which its file names carry. */
+/** A replay belongs to a particular after and look. The still itself can be unsettled. */
+function stepsFor(
+  page: PageScreens,
+  r: TaskPictureVerdict['routes'][number],
+): PictureCompositeRow | undefined {
+  if (!routeMayLeave(r.route) || r.steps?.shown !== true) return undefined;
+  return page.composites.find(
+    (c) =>
+      c.route === r.route &&
+      c.afterId === r.afterId &&
+      c.viewport.width === r.viewport.width &&
+      c.viewport.height === r.viewport.height &&
+      c.theme === r.theme &&
+      c.format === PictureFormat.Gif,
+  );
+}
+
 function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
   const name = (route: string, kind: string, format: PictureFormat = PictureFormat.Png) =>
     pictureName(index, route, kind, format);
@@ -198,11 +215,7 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
       if (!routeMayLeave(r.route)) return [];
       const after = byId(r.afterId);
       const before = byId(r.beforeId);
-      if (after === undefined) return [];
-      // A replayed story's GIF is the route's one image, whatever its verdict.
-      const steps = page.composites.find(
-        (c) => c.route === r.route && c.format === PictureFormat.Gif,
-      );
+      const steps = stepsFor(page, r);
       if (steps !== undefined)
         return [
           {
@@ -212,7 +225,7 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
               r.verdict === PictureVerdict.Changed && before !== undefined
                 ? { name: name(r.route, 'before'), screen: before }
                 : null,
-            after: { name: name(r.route, 'after'), screen: after },
+            after: after === undefined ? null : { name: name(r.route, 'after'), screen: after },
             verdict: r.verdict,
             why: r.reason,
             composite: {
@@ -224,7 +237,11 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
             },
           },
         ];
-      if (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly) return [];
+      if (
+        after === undefined ||
+        (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
+      )
+        return [];
       const pair = {
         title: page.title,
         route: r.route,
@@ -293,11 +310,8 @@ function withoutSteps(page: PageScreens): PageScreens {
 /** Whether a replayed story's GIF stands for a route of these pages. */
 const replayed = (pages: readonly PageScreens[], route?: string): boolean =>
   pages.some((page) =>
-    page.composites.some(
-      (c) =>
-        routeMayLeave(c.route) &&
-        c.format === PictureFormat.Gif &&
-        (route === undefined || c.route === route),
+    page.verdict?.routes.some(
+      (r) => (route === undefined || route === r.route) && stepsFor(page, r) !== undefined,
     ),
   );
 
@@ -354,50 +368,16 @@ export function slackPlan(
 ): SlackRoute[] {
   return pages.flatMap((page, index) => {
     const withAfter = (p: PagePicturePair): boolean => p.after !== null && keep(p);
-    const planned = pagePlan(page, index).filter(withAfter);
+    const planned = pagePlan(page, index).filter(keep);
     const still = pagePlan(withoutSteps(page), index).filter(withAfter);
-    const stories =
-      page.pending || page.answer === PageAnswer.Unchanged || page.verdict === null
-        ? []
-        : page.verdict.routes.flatMap((r): PagePicturePair[] => {
-            if (!routeMayLeave(r.route) || r.steps?.shown !== true) return [];
-            const steps = page.composites.find(
-              (c) =>
-                c.route === r.route &&
-                c.afterId === r.afterId &&
-                c.viewport.width === r.viewport.width &&
-                c.viewport.height === r.viewport.height &&
-                c.theme === r.theme &&
-                c.format === PictureFormat.Gif,
-            );
-            if (steps === undefined) return [];
-            const before = page.screens.find((s) => s.id === r.beforeId);
-            const after = page.screens.find((s) => s.id === r.afterId);
-            return [
-              {
-                title: page.title,
-                route: r.route,
-                before:
-                  r.verdict === PictureVerdict.Changed && before !== undefined
-                    ? { name: pictureName(index, r.route, 'before'), screen: before }
-                    : null,
-                after:
-                  after === undefined
-                    ? null
-                    : { name: pictureName(index, r.route, 'after'), screen: after },
-                verdict: r.verdict,
-                why: r.reason,
-                composite: {
-                  name: pictureName(index, r.route, 'steps', PictureFormat.Gif),
-                  storedPath: steps.storedPath,
-                  format: PictureFormat.Gif,
-                  caption: steps.caption,
-                  alsoIn: null,
-                },
-              },
-            ];
-          });
-    return [...new Set([...planned, ...stories].map((p) => p.route))].map((route): SlackRoute => {
+    const stories = planned.filter((p) => p.composite?.format === PictureFormat.Gif);
+    return [
+      ...new Set(
+        planned
+          .filter((p) => p.after !== null || p.composite?.format === PictureFormat.Gif)
+          .map((p) => p.route),
+      ),
+    ].map((route): SlackRoute => {
       const story = stories.find((p) => p.route === route);
       return {
         route,
@@ -595,8 +575,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
           why: r.steps.why === null ? null : STORY_FAILURE_TEXT[r.steps.why],
         });
       // A route a GIF stands for is not also said to look the same or to be loading.
-      if (page.composites.some((c) => c.route === r.route && c.format === PictureFormat.Gif))
-        continue;
+      if (stepsFor(page, r) !== undefined) continue;
       if (r.verdict === PictureVerdict.Same) same.push({ title: page.title, route: r.route });
       if (r.verdict === PictureVerdict.Unsettled)
         loading.push({ title: page.title, route: r.route, reason: r.reason ?? 'still loading' });
