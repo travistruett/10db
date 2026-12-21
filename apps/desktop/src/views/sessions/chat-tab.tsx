@@ -29,6 +29,7 @@ import { itemEntries } from '../../conversation/item-entries';
 import { ModelMenu } from '../../conversation/model-menu';
 import { nameOf } from '../../conversation/model-menu-options';
 import { BackgroundTasks } from '../../conversation/background-tasks';
+import { streamingOf } from '../../conversation/live-items';
 import { latestTodos, TodoList } from '../../conversation/todo-list';
 import {
   DockedAsk,
@@ -608,17 +609,10 @@ export function ChatTab({
       ]
     : entries;
 
-  const lastLive = [...live.values()].at(-1);
-  const streaming: Streaming =
-    lastLive === undefined
-      ? null
-      : lastLive.kind === 'agent_message'
-        ? 'text'
-        : lastLive.kind === 'reasoning'
-          ? 'reasoning'
-          : 'tool';
-  const tool =
-    lastLive?.kind === 'tool_call' && lastLive.call !== null ? toolDoing(lastLive.call) : undefined;
+  // What streams now, of the items not stored yet: a stored item or a finished call says nothing of now.
+  const now = streamingOf(live, new Set(items.map((item) => item.id)));
+  const streaming: Streaming = now.streaming;
+  const tool = now.call === null ? undefined : toolDoing(now.call);
 
   const phase = composerPhase({
     state: conversation.state,
@@ -804,6 +798,8 @@ export function ChatTab({
                 <WorkingLine
                   conversation={conversation}
                   streaming={streaming}
+                  // Esc stops the turn only when nothing before it takes the key (see the listener above).
+                  {...(why === null && !changesOpen && open.length === 0 ? { stopKey: 'Esc' } : {})}
                   {...(tool === undefined ? {} : { tool })}
                 />
                 <PermissionRequest items={open} />

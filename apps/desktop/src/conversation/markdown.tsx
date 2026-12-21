@@ -1,4 +1,6 @@
+import { useReducedMotion } from '@mantine/hooks';
 import { harden } from 'rehype-harden';
+import 'streamdown/styles.css';
 import {
   defaultRehypePlugins,
   defaultRemarkPlugins,
@@ -6,6 +8,7 @@ import {
   type StreamdownProps,
 } from 'streamdown';
 import { MarkdownBoundary } from './markdown-boundary';
+import classes from './markdown.module.css';
 import { MARKDOWN_ELEMENTS } from './markdown-elements';
 import { PlainMarkdown } from './markdown-plain';
 import { rehypeAgentSafety, remarkHtmlAsText } from './rehype-agent-safety';
@@ -15,6 +18,8 @@ import { rehypeAgentSafety, remarkHtmlAsText } from './rehype-agent-safety';
 // than MARKDOWN_MAX_LENGTH is shown plain, and one the parser can't draw (it recurses, so a text
 // nested thousands deep exhausts the stack) falls to `MarkdownBoundary`, which shows it plain too.
 // GFM only: no math, no Mermaid and no highlighter, so none of streamdown's lazy chunks ever loads.
+// A streaming text fades in word by word behind a caret, so 50 ms frames read as a steady flow rather
+// than clumps; streamdown schedules the words at most `maxBacklogMs` behind the text that has arrived.
 
 /** The longest text drawn as markdown, in UTF-16 code units; a longer one shows whole as plain text. */
 const MARKDOWN_MAX_LENGTH = 512 * 1024;
@@ -23,6 +28,15 @@ const MARKDOWN_REMARK_PLUGINS: NonNullable<StreamdownProps['remarkPlugins']> = [
   ...[defaultRemarkPlugins['gfm'], defaultRemarkPlugins['codeMeta']].filter((p) => p !== undefined),
   remarkHtmlAsText,
 ];
+
+/** How the words of a streaming text arrive: each fades in, staggered, never far behind the stream. */
+const STREAMING_ANIMATION = {
+  animation: 'fadeIn',
+  sep: 'word',
+  duration: 160,
+  stagger: 24,
+  maxBacklogMs: 240,
+} as const;
 
 const MARKDOWN_REHYPE_PLUGINS: NonNullable<StreamdownProps['rehypePlugins']> = [
   ...[defaultRehypePlugins['sanitize']].filter((p) => p !== undefined),
@@ -44,7 +58,8 @@ const MARKDOWN_REHYPE_PLUGINS: NonNullable<StreamdownProps['rehypePlugins']> = [
 /**
  * Draws `text` as markdown, or shows it whole as plain text when it is too long or drawing it throws.
  * A text still `streaming` is drawn in streamdown's streaming mode, which parses only its last block
- * again as text arrives.
+ * again as text arrives, its new words fading in and a caret after its last line; under reduced
+ * motion the words appear as they arrive.
  */
 export function Markdown({
   text,
@@ -53,11 +68,15 @@ export function Markdown({
   readonly text: string;
   readonly streaming?: boolean;
 }) {
+  const still = useReducedMotion();
   if (text.length > MARKDOWN_MAX_LENGTH) return <PlainMarkdown text={text} />;
   return (
     <MarkdownBoundary text={text}>
       <Streamdown
         mode={streaming ? 'streaming' : 'static'}
+        isAnimating={streaming}
+        animated={streaming && !still ? STREAMING_ANIMATION : false}
+        {...(streaming ? { className: classes['streaming'] } : {})}
         parseIncompleteMarkdown
         skipHtml
         controls={false}
