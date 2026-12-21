@@ -306,7 +306,7 @@ describe('an agent answering for the builder', () => {
       states: [InboxState.Open],
     });
     expect(more).toEqual([]);
-    expect(principleCard?.title).toBe(`Make this a principle? ${note}`);
+    expect(principleCard?.title).toBe(`Keep this as a rule: ${note}?`);
     if (principleCard === undefined) throw new Error('no principle card');
     inbox.answer(principleCard.id, { choice: PrincipleVerdict.AcceptProject });
     expect(

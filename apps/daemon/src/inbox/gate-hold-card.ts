@@ -1,17 +1,12 @@
-import { BuilderOwns, type ProjectId, Urgency } from '@10db/contracts';
-import { findOpenByFoldKey, getProject } from '@10db/db';
+import { type ProjectId, Urgency } from '@10db/contracts';
+import { findOpenByFoldKey } from '@10db/db';
 import type { StateStore } from '../events';
 import type { InboxService } from './service';
 import { CardTier, decidedByRule } from './card-tier';
+import { fitTitle } from './card-words';
 
-/**
- * How long the hold stands before it asks. It is shorter than the hold's own limit (`GATE_HOLD_MAX_MS`,
- * half an hour), after which the gate's failure stands and fix tasks start, so the builder is asked first.
- */
-const ASKS_AFTER_MS = 15 * 60_000;
-
-const PASSED = 'The gate got past its environment check';
-const STOPPED = 'The gate stopped waiting for its environment and its result stands';
+const PASSED = 'The checks got past the dev stack check';
+const STOPPED = 'The checks stopped waiting for the dev stack and their result stands';
 
 function foldKey(projectId: ProjectId): string {
   return `gate-hold:${projectId}`;
@@ -19,15 +14,14 @@ function foldKey(projectId: ProjectId): string {
 
 /**
  * The one card for a project whose gates are held because its environment isn't ready (a dev stack out
- * of step with the checkout): what the gate asked for, and that 10db retries by itself. A status card
- * that closes when a held gate gets through; every held gate of the project shares it. After 15 minutes it asks the
- * builder to start the stack, before the hold's half-hour limit ends and the gate's failure stands.
+ * of step with the checkout): what the checks printed, and that 10db retries by itself. A status card
+ * that closes when a held check gets through, and never asks: the hold's own half-hour limit ends it, and
+ * the failure that stands then has its own card. Every held check of the project shares it.
  */
 export function raiseGateHoldCard(
   deps: { readonly state: StateStore; readonly inbox: InboxService },
   input: { readonly projectId: ProjectId; readonly reason: string },
 ): void {
-  const name = getProject(deps.state.db, input.projectId).name;
   deps.inbox.flag({
     projectId: input.projectId,
     workstreamId: null,
@@ -38,21 +32,11 @@ export function raiseGateHoldCard(
       when: 'a held gate gets past its environment check (gate-hold)',
     },
     decision: decidedByRule(),
-    escalation: {
-      afterMs: ASKS_AFTER_MS,
-      owns: BuilderOwns.YourHands,
-      options: [
-        {
-          label: 'Keep Waiting',
-          description:
-            'Changes nothing: the gate runs again every minute and goes on once the stack is up',
-        },
-      ],
-    },
-    title: `${name}'s dev stack isn't in sync: its gates are waiting`,
+    title: fitTitle('The dev stack is out of step, so checks are waiting'),
     body: [
-      `The gate printed this line (quoted as text): "${input.reason.replace(/"/g, "'")}"`,
-      'Tasks whose gate hit this wait instead of failing. 10db runs the gate again every minute and goes on once it passes; this card closes itself then.',
+      'Tasks whose checks hit this wait instead of failing, and 10db runs the checks again every minute.',
+      "Bring the dev stack in step with the project's folder. This card closes itself once the checks get through.",
+      `The checks printed this line (quoted as text): "${input.reason.replace(/"/g, "'")}"`,
     ].join('\n'),
     foldKey: foldKey(input.projectId),
   });

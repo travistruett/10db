@@ -185,19 +185,22 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page).toHaveURL(/\/sessions\?fresh=/);
   await page.keyboard.press('Meta+j');
   await expect(page).toHaveURL(/\/sessions\?chat=/);
-  // The started task fails on its own time. Its card is held back for 10db for thirty minutes: it is in the daemon,
-  // and the Inbox opened after it leaves it out.
-  const heldBack = async (): Promise<boolean[]> =>
+  // The started task fails on its own time. With nothing to answer, its card is a status, 10db's and not held:
+  // it is in the daemon, and the Inbox opened after it leaves it out.
+  const failedCards = async (): Promise<{ held: boolean; decider: unknown }[]> =>
     z
       .array(
         z.looseObject({ title: z.string(), detail: z.record(z.string(), z.unknown()).nullable() }),
       )
       .parse(await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json())
       .filter((c) => c.detail?.['cardType'] === 'task_failed')
-      .map((c) => c.detail?.['waitsUntil'] !== undefined);
+      .map((c) => ({
+        held: c.detail?.['waitsUntil'] !== undefined,
+        decider: c.detail?.['decider'],
+      }));
   await expect
-    .poll(heldBack, { message: 'the failed task’s one card, held back', timeout: 30_000 })
-    .toEqual([true]);
+    .poll(failedCards, { message: 'the failed task’s one card, a status', timeout: 30_000 })
+    .toEqual([{ held: false, decider: 'rule' }]);
   const inboxLoaded = page.waitForResponse(
     (r) => r.url().includes('/inbox') && r.request().method() === 'GET' && r.ok(),
   );
@@ -205,7 +208,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await inboxLoaded;
   await expect(page.getByRole('option', { name: /Remove “Hold the line”\?/ })).toHaveCount(0);
   await expect(page.getByRole('option', { name: /Retry login once/ })).toHaveCount(0);
-  // Factory shows the failed run once, as its card's row; while the card waits there is nothing to answer yet.
+  // Factory shows the failed run once, as its card's row; the card asks nothing, so there is nothing to answer.
   await page
     .getByRole('navigation')
     .getByRole('link', { name: /^Factory/ })

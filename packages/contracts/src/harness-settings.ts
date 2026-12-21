@@ -186,6 +186,15 @@ export const CLAUDE_SETTINGS_KEYS = [
   'disableDeepLinkRegistration',
   'voiceEnabled',
   'defaultView',
+  'allowNestedModelAccessUnderForceLogin',
+  'customHeadersHelper',
+  'desktopMcpServersListScope',
+  'disableReplyCheck',
+  'disableWindowsBashCommandSplit',
+  'downloadsMirrorUrl',
+  'inferenceIdpOidc',
+  'lockedEffortLevel',
+  'pluginRedirects',
 ] as const;
 export type ClaudeSettingsKey = (typeof CLAUDE_SETTINGS_KEYS)[number];
 

@@ -28,10 +28,9 @@ import {
   guardrailPrOptions,
   guardrailPrTitle,
 } from '../inbox';
-import type { Card } from './cards';
-import { detailOf } from './cards';
+import { askBrief, detailOf, type Card } from './cards';
 import { patchCiOutOfMoves } from './ci-stop';
-import { ghCall, raiseIn, withdrawIn, type DeliveryContext } from './context';
+import { ghCall, postIn, raiseIn, withdrawIn, type DeliveryContext } from './context';
 import { guardrailHoldCardKey, guardrailHoldKey, type GuardrailReading } from './guardrail-hold';
 import { dropHeldConfigFromSkippedCards } from './skipped-card';
 
@@ -73,7 +72,14 @@ export function guardrailHoldCard(root: BatchDto, prUrl: string, reading: Guardr
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: guardrailPrTitle(labelsOf(reading)),
+    brief: askBrief(
+      readable
+        ? `This pull request changes ${hits.length === 1 ? 'a file that guards' : `${String(hits.length)} files that guard`} your machine, so 10db left auto-merge off.`
+        : "10db couldn't read what this pull request changes, so it left auto-merge off.",
+      'These files guard your machine, so only you can approve a change to them.',
+      'The pull request stays open and nothing is merged.',
+    ),
+    title: guardrailPrTitle(labelsOf(reading), readable),
     body,
     foldKey: guardrailHoldCardKey(root.id),
     options: guardrailPrOptions(readable),
@@ -118,7 +124,7 @@ export function clearGuardrailHold(w: WriteContext, root: BatchDto): void {
 
 /**
  * Closes the held pull request once the answer that dropped it is committed. A refusal from GitHub clears the drop,
- * so the watch raises its own card for a close it did not expect, and raises a card saying 10db could not close it.
+ * so the watch raises its own card for a close it did not expect, and posts a notice saying 10db could not close it.
  */
 export function closeHeldPullRequest(ctx: DeliveryContext, rootId: BatchId, prUrl: string): void {
   const root = getBatch(ctx.state.db, rootId);
@@ -131,15 +137,13 @@ export function closeHeldPullRequest(ctx: DeliveryContext, rootId: BatchId, prUr
     );
     ctx.state.write((w) => {
       patchCiOutOfMoves(w, rootId, { dropped: false });
-      raiseIn(w, root.projectId, {
-        tier: CardTier.Ask,
-        urgency: Urgency.Normal,
-        closesWhen: BY_ANSWER,
-        decision: decidedByBuilder(BuilderOwns.Guardrails),
-        title: `Could not close the pull request for ${root.title}`,
+      postIn(w, root.projectId, {
+        tier: CardTier.Notice,
+        taskId: null,
+        key: `${guardrailHoldCardKey(rootId)}:close`,
+        tone: 'warning',
+        line: "GitHub didn't close the held pull request",
         body: `GitHub did not close it: ${detailOf(error)}\n\nPull request: ${prUrl}\n\n10db has not merged it. Close it on GitHub.`,
-        foldKey: `${guardrailHoldCardKey(rootId)}:close`,
-        detail: { batchId: rootId, prUrl, link: prUrl },
       });
     });
   });

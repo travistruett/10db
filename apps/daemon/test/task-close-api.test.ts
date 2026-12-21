@@ -214,7 +214,11 @@ describe('a failure still waiting for 10db, settled without answering its card',
     const wsId = await startAndMove(task.id, FAILED_PATH);
     const flag = () => {
       daemon.state.write((ctx) => {
-        flagFailedRun(ctx, getWorkstreamRow(ctx.tx, wsId), { body: 'It failed.', options: [] });
+        // A failure with an answer: one with none is a status, which never waits for 10db.
+        flagFailedRun(ctx, getWorkstreamRow(ctx.tx, wsId), {
+          body: 'It failed.',
+          options: [{ label: 'Retry', description: 'Runs this task again' }],
+        });
       });
     };
     flag();

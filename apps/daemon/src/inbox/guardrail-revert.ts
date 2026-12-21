@@ -17,6 +17,7 @@ import { keepCopy } from '../watcher';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { GuardrailStrayChoice } from './guardrail-card';
 import { flagCard, type FlagInput } from './service';
+import { notRevertedBrief } from './stray-words';
 import {
   changedSinceCard,
   readSmallFile,
@@ -58,6 +59,7 @@ function notReverted(item: InboxItemDto, stray: StampedStray, reason: string): R
       decision: decidedByBuilder(BuilderOwns.Guardrails),
       workstreamId: item.targets[0]?.workstreamId ?? null,
       title: item.title,
+      brief: notRevertedBrief(),
       body: `${item.body.split('\n')[0] ?? stray.path}\nCould not revert: ${reason}`,
       detail: item.detail ?? {},
       options: item.options,
@@ -116,7 +118,7 @@ export function createGuardrailAnswers(deps: {
       return notReverted(
         item,
         stray,
-        'the path is not a plain file in the checkout, so it is left as it is',
+        'the path is not a plain file in the project’s folder, so it is left as it is',
       );
     const copy = keepCopy(home, item.projectId, path, read.bytes, deps.clock.now());
     if (!readFileSync(copy).equals(read.bytes))

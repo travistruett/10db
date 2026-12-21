@@ -90,20 +90,21 @@ function hookApprovalBody(pending: readonly HookReview[], leftOut: readonly Hook
 const HOOK_OPTIONS = [
   {
     label: HookApprovalChoice.AllowAll,
-    description: "Run every hook listed in this project's sessions",
+    description:
+      "Every listed hook runs in this project's sessions. A change to a hook asks you again.",
   },
   {
     label: HookApprovalChoice.AllowSelected,
-    description: "Run only the hooks you ticked in this project's sessions",
+    description: "Only the hooks you ticked run in this project's sessions.",
   },
   {
     label: HookApprovalChoice.NotNow,
-    description: 'Sessions run without them; the next session asks again',
+    description: 'Sessions run without them, and the next session asks again.',
   },
   {
     label: HookApprovalChoice.KeepOff,
     description:
-      'Sessions run without the ticked hooks and stop asking until one changes; nothing runs',
+      'Sessions run without the ticked hooks, and 10db stops asking about them until one changes. Nothing runs.',
   },
 ];
 
@@ -128,7 +129,7 @@ function approvalWords(
     brief: {
       happened: `The repo's .claude/settings.json declares ${hookCount(pending)} you haven't approved.`,
       yours:
-        'A hook runs a command outside the sandbox, and a lane can change the file, so only you can say which run.',
+        'A hook runs a command outside the sandbox, and a task can change the file, so only you can say which run.',
       did: ['Started sessions without them.'],
       ifLeft: 'Sessions keep running without these hooks.',
     },
@@ -163,7 +164,7 @@ function cannotRunWords(leftOut: readonly HookReview[]): HookCardWords {
     options: [
       {
         label: HookApprovalChoice.Acknowledge,
-        description: 'Close this card; a change to one of these hooks tells you again',
+        description: 'Closes this card. 10db tells you again only if one of these hooks changes.',
       },
     ],
   };
@@ -171,7 +172,7 @@ function cannotRunWords(leftOut: readonly HookReview[]): HookCardWords {
 
 /**
  * The project's hook card for the hooks waiting now, or, when none waits, for the ones that can't run. It is
- * project-wide, so no workstream's end cancels it, and a lane never waits on it.
+ * project-wide, so no workstream's end cancels it, and a task never waits on it.
  */
 function hookApprovalCard(
   projectId: ProjectId,

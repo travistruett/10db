@@ -5,6 +5,7 @@ import {
   ProjectDto,
   TaskDto,
   WorkstreamSummaryDto,
+  briefOf,
 } from '@10db/contracts';
 import { listSessions } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -86,7 +87,10 @@ async function runOnFallback(book: FakeScriptBook) {
     fallback,
     home: project.accountId,
     project: (await api.get('/projects', z.array(ProjectDto))).find((p) => p.id === project.id),
-    titles: (await api.get('/inbox', z.array(InboxItemDto))).map((i) => i.title),
+    cards: (await api.get('/inbox', z.array(InboxItemDto))).map((i) => ({
+      title: i.title,
+      happened: briefOf(i)?.happened,
+    })),
     ranOn: listSessions(running.state.db, done.id).map((s) => s.accountId),
   };
 }
@@ -120,9 +124,11 @@ describe('moving to a fallback account', () => {
     });
     expect(run.ranOn).toEqual([run.home, run.fallback.id]);
     expect(run.adapter.prompts[1]?.prompt).toContain('Next action: Write the second file');
-    expect(run.titles).toContain(
-      'demo moved to Second plan: Claude plan is at 96% of its 5-hour limit',
-    );
+    expect(run.cards).toContainEqual({
+      title: '10db moved demo to its fallback account',
+      happened:
+        'Claude plan is at 96% of its 5-hour limit, so the project now runs on Second plan.',
+    });
   });
 
   it('moves to the fallback at the hard limit and finishes the task there from the handoff', async () => {
@@ -143,7 +149,12 @@ describe('moving to a fallback account', () => {
     expect(run.ranOn).toEqual([run.home, run.fallback.id]);
     expect(run.adapter.prompts[1]).toMatchObject({ resume: null });
     expect(run.adapter.prompts[1]?.prompt).toContain('Next action: Write the second file');
-    expect(run.titles).toContain('demo moved to Second plan: Claude plan reached its 5-hour limit');
-    expect(run.titles).not.toContain('Claude plan usage limit reached');
+    expect(run.cards).toContainEqual({
+      title: '10db moved demo to its fallback account',
+      happened: 'Claude plan reached its 5-hour limit, so the project now runs on Second plan.',
+    });
+    expect(run.cards.map((c) => c.title)).not.toContainEqual(
+      expect.stringMatching(/^Claude plan hit its usage limit/),
+    );
   });
 });

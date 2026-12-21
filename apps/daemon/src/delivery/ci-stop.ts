@@ -28,7 +28,7 @@ import { z } from 'zod';
 import { OUT_OF_MOVES_DETAIL, OutOfMovesChoice, OutOfMovesDetail, OutOfMovesKind } from '../inbox';
 import { CI_RERUN_CHOICE, CI_RERUN_DETAIL, prCardKey, prCards, detailOf } from './cards';
 import { readConflictResolve } from './conflict-resolve-state';
-import { ghCall, raise, raiseIn, withdrawIn, type DeliveryContext } from './context';
+import { ghCall, post, postIn, raiseIn, withdrawIn, type DeliveryContext } from './context';
 import { ciNotices, NOTICE_KEY } from './notices';
 
 /** The fix batches made for a root batch's pull request, in any state. */
@@ -253,7 +253,7 @@ function rerunThenLift(ctx: DeliveryContext, root: BatchDto): void {
       { batchId: root.id, err: detailOf(errors[0]) },
       'could not rerun failed CI jobs',
     );
-    raise(ctx.inbox, root.projectId, prCards.rerunFailed(root, errors[0]));
+    post(ctx.inbox, root.projectId, prCards.rerunFailed(root, errors[0]));
   })();
 }
 
@@ -289,7 +289,7 @@ function dropPullRequest(ctx: DeliveryContext, root: BatchDto): void {
             readCiOutOfMoves(w.tx, now.id).baseBrought,
           ),
         );
-      raiseIn(w, now.projectId, prCards.closeFailed(now, error));
+      postIn(w, now.projectId, prCards.closeFailed(now, error));
     });
   });
 }

@@ -8,6 +8,7 @@ import {
 } from '@10db/contracts';
 import { patchProject, type WriteContext } from '@10db/db';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
+import { fitTitle, nameIn } from './card-words';
 import type { InboxService } from './service';
 
 // A pass the builder did not start at the start page (a follow-on a merged pull request opens) can't
@@ -42,19 +43,26 @@ export function raisePassLocalhostCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${project.name}'s app needs Allow Localhost`,
+    title: fitTitle(`Let ${nameIn(project.name)}'s tasks reach the app on your Mac?`),
+    brief: {
+      happened: 'Pictures of a pass need the app running on localhost, and Allow Localhost is off.',
+      yours:
+        'Allow Localhost lets the project’s app and tasks reach local services on this Mac, so only you can turn it on.',
+      did: ['Held the waiting passes instead of starting them.'],
+      ifLeft: 'The waiting passes stay stopped until you decide.',
+    },
     body: [
       `${project.name}'s app needs Allow Localhost to show its pages.`,
-      'Turning it on lets the app of every pass of this project, and its lanes, connect to local services on this Mac. Settings › Sandbox has the same switch.',
+      'Turning it on lets the app of every pass of this project, and its tasks, connect to local services on this Mac. Settings › Sandbox has the same switch.',
     ].join('\n'),
     options: [
       {
         label: PassLocalhostChoice.TurnOn,
-        description: 'Allow localhost for this project, and start the waiting passes',
+        description: 'Turns Allow Localhost on for this project and starts the waiting passes.',
       },
       {
         label: PassLocalhostChoice.Discard,
-        description: 'Leave it off; the waiting passes stay stopped until you decide',
+        description: 'Leaves it off, and the waiting passes stay stopped until you decide.',
       },
     ],
     recommendation: PassLocalhostChoice.TurnOn,

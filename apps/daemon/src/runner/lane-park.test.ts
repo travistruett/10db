@@ -185,7 +185,7 @@ describe('parking a lane run in Your folder', () => {
 
     expect(await park()).toMatchObject({ kind: 'held', cause: 'off_base', detail: 'elsewhere' });
     const card = findOpenByFoldKey(h.store.db, h.project.id, key);
-    expect(card?.title).toContain('elsewhere');
+    expect(card?.body).toContain('elsewhere');
     expect(card?.body).toContain('Alpha');
     expect(activeClaims(h.store.db, failed)).toHaveLength(1);
 

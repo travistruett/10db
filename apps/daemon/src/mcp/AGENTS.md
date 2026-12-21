@@ -168,7 +168,7 @@
   proposal joins no open work). The match is made across the two kinds, so a reworded change to the task's settings is
   held by an earlier Not Now on a new task, and the other way round. Different work is raised as before.
 - `ask_human` requires `topic` (at most 40 characters). The card's title is `cardTitleFor(topic, question)`, 80
-  characters at most, and its body starts with the whole question; an assumed one is titled "Went ahead: <option> · …".
+  characters at most, and its body starts with the whole question; an assumed one is titled `Went ahead with “<option>”` (the agent's option, cut to 70 by `fitTitle`), and its question is the sentence under it.
   The whole question is also kept in the card's `askedQuestion` detail. Code that needs the question (the repeat-answer
   match, the recorded decision, the pending answer, the judge) reads `askedQuestionOf(card)`, never the title (`decisions/2026-12-18-a-card-has-a-short-title-and-a-body-ceiling.md`).
 - `ask_human` in a lane (`deps.awayFor` set) never waits (`decisions/2026-12-05-a-lane-question-becomes-a-recorded-assumption.md`).

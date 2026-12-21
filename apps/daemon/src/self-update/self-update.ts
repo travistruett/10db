@@ -26,7 +26,14 @@ import { cardsResolvedByEvent, resolveStaleCards, type InboxService } from '../i
 import type { Logger } from '../log';
 import type { StatusService } from '../status';
 import { GATE_TIMEOUT_CAP_MS } from '../verify';
-import { CardTier, decidedByBuilder, decidedByRule, type FlagInput } from '../inbox';
+import {
+  CardTier,
+  decidedByBuilder,
+  decidedByRule,
+  fitSentence,
+  fitTitle,
+  type FlagInput,
+} from '../inbox';
 import {
   DRAIN_HOLD_CAP_MS,
   COPY_WAIT_MAX_MS,
@@ -445,11 +452,16 @@ function failureCard(input: {
   const options = [
     {
       label: TRY_AGAIN,
-      description: "Install main's newest finished build now, as the updater does",
+      description:
+        'Installs the newest finished build of main now, as the updater does. If it fails again, the card says where.',
     },
   ];
   const card = {
-    title: `Updating 10db failed: ${label}`,
+    title: fitTitle(
+      input.asks
+        ? 'Updating 10db keeps failing. Try again?'
+        : `Updating 10db failed while ${label}`,
+    ),
     body: [
       `10db tried to install the newest finished build of main (${short(input.commit)}) and failed while ${label}. The app is still running ${short(input.running)}; if it was replaced, make rollback-app puts the previous one back.`,
       input.message,
@@ -469,7 +481,9 @@ function failureCard(input: {
       tier: CardTier.Ask,
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
       brief: {
-        happened: `Installing the newest build of main failed while ${label}, and earlier installs failed too.`,
+        happened: fitSentence(
+          `Installing the newest build of main failed while ${label}, and earlier installs failed too.`,
+        ),
         yours: 'Whether to try again now is yours: 10db retries only when main has a newer commit.',
         did: [
           `Kept running ${short(input.running)}.`,

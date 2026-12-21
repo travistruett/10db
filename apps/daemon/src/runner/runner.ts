@@ -478,6 +478,7 @@ import {
   OutOfMovesChoice,
   OutOfMovesKind,
   outOfMovesFields,
+  fitTitle,
   withdrawFailedCard,
   type GateCrashes,
   type InboxService,
@@ -4529,9 +4530,16 @@ export function createRunner(opts: RunnerOptions): Runner {
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.OutOfMoves),
         detail: {
-          [CARD_OPENS]: { to: 'settings', section: 'accounts', label: 'Choose Another Model' },
+          [CARD_OPENS]: { to: 'settings', section: 'accounts', label: 'Open Account Settings' },
         },
-        title,
+        title: fitTitle("A task needs a model its account can't run"),
+        brief: {
+          happened: 'The account refused the model, and none it lists is left for this step.',
+          yours:
+            'The models an account may run are set in Settings › Accounts, so only you can free this step.',
+          did: marked ? ['Marked the model unusable on the account.'] : [],
+          ifLeft: 'The task stays stopped until the account has a model it can run.',
+        },
         body: !retry
           ? `${outcome.message}. ${marked ? `10db marked ${outcome.model} unusable on ${account.label}, but` : `${account.label} lists no models, so 10db cannot mark ${outcome.model} unusable, and`} it would still choose ${outcome.model} for the step, so it stopped the task instead of asking for it again. Name a model for each tier in the account's settings.`
           : `${outcome.message}. ${lead}, and ${account.label} has nothing left to run the step on.`,

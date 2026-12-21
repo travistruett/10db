@@ -167,7 +167,7 @@ describe('the daily ceiling of 10db’s own work', () => {
     expect(openCards()).toHaveLength(1);
     expect(openCards()[0]).toMatchObject({
       kind: 'flag',
-      title: `10db reached its daily limit in ${engine.project.name}`,
+      title: "Auto-start hit today's limit. Carry on?",
     });
     expect(openCards()[0]?.options.map((o) => o.label)).toEqual([
       AutoCeilingChoice.Carry,

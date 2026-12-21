@@ -30,7 +30,7 @@ export function blockDetail(
   rows: readonly BlockRow[],
   tail: string | null = null,
   head: string | null = null,
-): Record<string, string | readonly { text: string; note: string | null }[]> {
+): Record<string, string | { text: string; note: string | null }[]> {
   const notes = new Set(rows.map((row) => row.note));
   const [only] = [...notes];
   const shared = notes.size === 1 && typeof only === 'string' ? only : null;

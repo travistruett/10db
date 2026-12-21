@@ -19,7 +19,7 @@ import {
 import { resetCopyJournal } from './copy-reset';
 import { wakeCopyStack } from './copy-stack-park';
 import { existsAsEntry, GitTrustError, WorktreeNotOursError } from '../git';
-import { worktreeCards, worktreeOffer } from './cards';
+import { askBrief, worktreeCards, worktreeOffer } from './cards';
 import { raise, type DeliveryContext } from './context';
 import { recordInstall } from './installed-lockfile';
 import { jobKey, JobQueue } from './jobs';
@@ -155,13 +155,24 @@ async function makeWhole(
     await dropUninstalled();
     if (installed.kind === 'failed') {
       // A Retry's repair, not a start: the batch is FAILED, and its card offers Retry and Abandon.
+      const { happened, cause: _cause, ...text } = worktreeCards.installFailed(batch, installed);
       raise(ctx.inbox, batch.projectId, {
-        ...worktreeCards.installFailed(batch, installed),
+        ...text,
+        title: "The work didn't restart: installing its packages failed",
+        brief: askBrief(
+          happened,
+          'Only you can fix what stopped the install, or give the work up.',
+          'The work stays stopped.',
+        ),
         tier: CardTier.Ask,
         urgency: Urgency.High,
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-        ...worktreeOffer({ kind: 'batch', batchId: batch.id }, { batchId: batch.id }),
+        ...worktreeOffer(
+          { kind: 'batch', batchId: batch.id },
+          { batchId: batch.id },
+          'First fix the cause shown in Details.',
+        ),
       });
       await raiseInstallHostCards(ctx, batch.projectId, installed);
     }

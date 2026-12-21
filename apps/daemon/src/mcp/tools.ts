@@ -2,10 +2,8 @@ import type { InboxItemId } from '@10db/contracts';
 import {
   ASSUMED_OPTION_DETAIL,
   AreaRole,
-  CARD_TITLE_MAX,
   cardTitleFor,
   CardDecider,
-  clipText,
   CheckpointKind,
   ClaimKind,
   currentStep,
@@ -179,6 +177,7 @@ import {
   raisedAsCardLine,
   raisePrerequisiteCard,
   answerFromRecord,
+  fitTitle,
   taskFieldsFromProposal,
 } from '../inbox';
 import type { InboxService, ReadRequest, WaitObserver } from '../inbox';
@@ -1018,10 +1017,7 @@ export function createToolHandlers(
           };
           const raised = deps.inbox.raiseQuestion(ctx, {
             ...card,
-            title:
-              taken === null
-                ? card.title
-                : clipText(`Went ahead: ${taken} · ${card.title}`, CARD_TITLE_MAX),
+            title: taken === null ? card.title : fitTitle(`Went ahead with “${taken}”`),
             body: [
               input.question,
               ...consequences,

@@ -29,7 +29,7 @@ import {
   withSymptom,
 } from './cause-detail';
 import { openFailedCardFor } from './failed-card';
-import { failedCardChoices, LATER_CHOICE } from './failed-card-choices';
+import { failedCardRewrite, LATER_CHOICE } from './failed-card-choices';
 import { attachToGateCrashCause, lookupCrash, openGateCrashCause } from './gate-crash-cause';
 import { postNotice } from './notice';
 
@@ -139,11 +139,20 @@ export function causeFor(
   });
   // Another task waits on this card now, so it is the builder's: the wait ends in the write that attaches it.
   const detail: Record<string, Json> = { ...withoutWait(card.detail), [CAUSE_SYMPTOMS]: symptoms };
+  const rewrite = plan.answers ? failedCardRewrite(card, detail) : null;
   updateInboxItem(ctx, card.id, {
     body: withHoldingUp(card.body, detail),
-    ...(plan.answers ? failedCardChoices(card.options, detail) : { detail }),
+    ...(rewrite === null
+      ? { detail }
+      : {
+          options: rewrite.options,
+          detail: rewrite.detail,
+          tier: rewrite.tier,
+          decider: rewrite.decider,
+        }),
   });
-  if (isWaitingCard(card))
+  // A failure that was a status, with nothing to answer, asks the builder now that a task waits on it.
+  if (isWaitingCard(card) || rewrite?.nowAsks === true)
     ctx.emit({
       type: EventType.InboxTriaged,
       entityType: 'inbox',
@@ -190,8 +199,17 @@ export function pruneCause(
     Object.entries(card.detail ?? {}).filter(([key]) => key !== CAUSE_SYMPTOMS),
   );
   const detail: Record<string, Json> = left === null ? rest : { ...rest, [CAUSE_SYMPTOMS]: left };
+  // With no task waiting and no answer of its own left, a failed card is a status again.
+  const rewrite = answers ? failedCardRewrite(card, detail) : null;
   updateInboxItem(ctx, card.id, {
     body: withHoldingUp(card.body, detail),
-    ...(answers ? failedCardChoices(card.options, detail) : { detail }),
+    ...(rewrite === null
+      ? { detail }
+      : {
+          options: rewrite.options,
+          detail: rewrite.detail,
+          tier: rewrite.tier,
+          decider: rewrite.decider,
+        }),
   });
 }

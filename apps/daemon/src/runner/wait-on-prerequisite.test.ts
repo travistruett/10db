@@ -2,6 +2,7 @@ import {
   BatchState,
   briefOf,
   InboxState,
+  isBuilderCard,
   McpToolName,
   McpToolOutputs,
   TaskStatus,
@@ -109,7 +110,7 @@ describe('a run waiting on a prerequisite', () => {
       // One card says what it waits on, and no run is parked behind it.
       const foldKey = `waits-on:${task.id}:${prerequisite.id}`;
       const card = findOpenByFoldKey(db, task.projectId, foldKey);
-      expect(card?.title).toContain(prerequisite.title);
+      expect(card?.body).toContain(prerequisite.title);
       expect(card?.targets).toEqual([]);
 
       engine.state.write((ctx) => {
@@ -376,13 +377,19 @@ describe('a run waiting on a prerequisite', () => {
       isRunning: () => false,
       maxRecoveryAttempts: 3,
     });
-    const failureCard = () => findOpenByFoldKey(db, dead.task.projectId, `failed:${dead.task.id}`);
+    const failureCard = () => {
+      const open = findOpenByFoldKey(db, dead.task.projectId, `failed:${dead.task.id}`);
+      if (open === undefined) throw new Error('the failure card is not open');
+      return open;
+    };
+    // With no answer of its own the failure is a status, out of the builder's Inbox, until a task waits on it.
+    expect(isBuilderCard(failureCard())).toBe(false);
 
     sweep.sweep();
     const card = failureCard();
-    if (card === undefined) throw new Error('the failure card is not open');
     expect(card.body).toContain(dependent.task.title);
     expect(card.options.map((o) => o.label)).toContain('Drop Dependency');
+    expect(isBuilderCard(card)).toBe(true);
 
     engine.inbox.answer(card.id, { choice: 'Drop Dependency' });
     expect(getTask(db, dependent.task.id).dependsOn).toEqual([]);

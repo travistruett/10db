@@ -7,6 +7,7 @@ export const CardType = {
   SettingsChanged: 'settings_changed',
   StrayWrite: 'stray_write',
   GuardrailStray: 'guardrail_stray',
+  ForeignClaimWrite: 'foreign_claim_write',
   ClaimDeadlock: 'claim_deadlock',
   SigningInSetup: 'signing_in_setup',
   AppProof: 'app_proof',
@@ -24,6 +25,8 @@ const EARLIER_TITLES: Readonly<Record<CardType, RegExp>> = {
   [CardType.StrayWrite]:
     /^(?:A file changed that no task was working on|Write outside every claim$|\d+ (?:files changed that no task was working on|writes outside every claim)$)/,
   [CardType.GuardrailStray]: /^A (?:task|lane) edited your /,
+  [CardType.ForeignClaimWrite]:
+    /^(?:Write inside another task's claim|A task wrote in files another task holds)$/,
   [CardType.ClaimDeadlock]: /^Claim deadlock: /,
   [CardType.SigningInSetup]: /^10db is setting up .+'s picture sign-in$/,
   [CardType.AppProof]: /(?:'s app is set up|^10db\.json's pull request was closed)$/,

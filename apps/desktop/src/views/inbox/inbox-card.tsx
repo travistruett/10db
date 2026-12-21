@@ -443,6 +443,10 @@ export function InboxCard({
     item.detail?.[UNSANDBOXED_DETAIL] !== true;
   const guardrailDiff =
     item.kind === InboxKind.Flag && item.detail?.[GUARDRAIL_DIFF_DETAIL] !== undefined;
+  // A card's block (what an answer allows or deletes, whole) is always above the answers, whether or not the
+  // card also has a brief that folds its body under Details.
+  const blockAbove =
+    !replacesBody && !wholeAbove && lane === null && hasOptions && blockRowsOf(item) !== null;
   const bodyAbove = wholeAbove || (!replacesBody && lane !== null);
   const bodyInDetails = !replacesBody && !bodyAbove && item.body !== '';
   // Where the body is already in full above (or is an MCP listing), its first sentence adds nothing.
@@ -493,6 +497,8 @@ export function InboxCard({
           ) : (
             <CallBlock item={item} />
           )
+        ) : blockAbove ? (
+          <CallBlock item={item} />
         ) : lane !== null ? (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             <CodeSpans text={lane.question} />

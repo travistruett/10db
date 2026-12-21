@@ -19,6 +19,7 @@ import {
   type Notice,
   type ProjectId,
   Urgency,
+  visibleLine,
 } from '@10db/contracts';
 import {
   acquireClaims,
@@ -46,7 +47,13 @@ import {
 import { claimScopeOf, laneBranchOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import type { InboxService } from '../inbox';
-import { DEADLOCK_DETAIL, deadlockAnswers, taskLetter } from './claim-deadlock';
+import {
+  claimWords,
+  DEADLOCK_DETAIL,
+  DEADLOCK_TITLE,
+  deadlockAnswers,
+  taskLetter,
+} from './claim-deadlock';
 import {
   addContested,
   deadlockNoticeKey,
@@ -57,7 +64,7 @@ import {
   type DeadlockPair,
 } from './claim-deadlock-pairs';
 import { DeadlockMove, deadlockMove } from './claim-deadlock-rule';
-import { CardTier, decidedByBuilder, postNotice } from '../inbox';
+import { blockDetail, CardTier, decidedByBuilder, postNotice } from '../inbox';
 
 /** How often a task waiting for a claim looks again; the holder's release is not pushed to it. */
 export const CLAIM_POLL_MS = 2_000;
@@ -760,13 +767,22 @@ function deadlock(a: Asking, heldBy: WorkstreamId, waits: ClaimWaits): InboxItem
   const db = a.state.db;
   const asker = taskTitleOf(db, a.workstreamId);
   const holder = taskTitleOf(db, heldBy);
+  const askerHolds = waits.claimsAwaitedFrom(a.workstreamId, heldBy);
+  const holderHolds = [{ kind: a.kind, name: a.name }];
   const { options, detail } = deadlockAnswers([
+    { workstreamId: a.workstreamId, title: asker, yields: askerHolds },
+    { workstreamId: heldBy, title: holder, yields: holderHolds },
+  ]);
+  // The answers name the tasks by letter, so both are above them whole, with what each holds.
+  const block = blockDetail([
     {
-      workstreamId: a.workstreamId,
-      title: asker,
-      yields: waits.claimsAwaitedFrom(a.workstreamId, heldBy),
+      text: `${taskLetter(0)}: ${visibleLine(asker)}`,
+      note: `Holds ${claimWords(askerHolds)}`,
     },
-    { workstreamId: heldBy, title: holder, yields: [{ kind: a.kind, name: a.name }] },
+    {
+      text: `${taskLetter(1)}: ${visibleLine(holder)}`,
+      note: `Holds ${claimWords(holderHolds)}`,
+    },
   ]);
   const body = [
     `Task ${taskLetter(0)} is "${asker}" and task ${taskLetter(1)} is "${holder}". ${taskLetter(1)} holds ${a.kind} ${a.name} and is itself waiting for a claim that ${taskLetter(0)} holds, so neither can go on. Reason given: ${a.reason}`,
@@ -779,10 +795,24 @@ function deadlock(a: Asking, heldBy: WorkstreamId, waits: ClaimWaits): InboxItem
     urgency: Urgency.High,
     closesWhen: { by: 'withdrawn', when: 'the deadlock clears (claim-wait)' },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: `Claim deadlock: ${a.kind} ${a.name}`,
+    title: DEADLOCK_TITLE,
+    brief: {
+      happened:
+        'Each needs something the other holds, so neither goes on until one waits or stops.',
+      yours:
+        'Which task gives up its claim, or is stopped, decides what is built first, so only you can settle it.',
+      did: ['Saw each task wait for something the other holds.'],
+      ifLeft: 'Both tasks stay stopped, waiting on this card, until you answer.',
+    },
     body,
     options,
-    detail: { ...cardType(CardType.ClaimDeadlock), heldBy, asker: a.workstreamId, ...detail },
+    detail: {
+      ...cardType(CardType.ClaimDeadlock),
+      heldBy,
+      asker: a.workstreamId,
+      ...detail,
+      ...block,
+    },
     foldKey: deadlockKey(a),
     refresh: true,
     // Only the rule's ask move raises this card; otherwise the later asker yields.

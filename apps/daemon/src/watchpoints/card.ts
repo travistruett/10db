@@ -8,15 +8,19 @@ import {
   KnowledgeScope,
   SourceKind,
   Urgency,
+  clipText,
+  withBrief,
   WatchpointChoice,
   WatchpointCardDetail,
   WatchpointLoudness,
   ReviewerVerdict,
   WatchpointReadVerdict,
   type BatchId,
+  type CardBrief,
   type CardResolution,
   type InboxAnswer,
   type InboxItemDto,
+  type InboxOption,
   type ProjectId,
   type ReviewerAnswer,
   type TaskId,
@@ -40,7 +44,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { CardTier, postNotice } from '../inbox';
+import { CardTier, fitSentence, fitTitle, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
 import { finishedWarnings, newestWatchpointRow, warningsOnHits } from './notes';
 import { holdingHits, holdsMerge } from './read';
@@ -273,18 +277,11 @@ function warningWords(
   ].join('\n');
 }
 
-const TITLE_WORDS = 80;
-
-/**
- * The name a card's title carries: a Fix CI run is named by the batch it fixes, not the CI job its own task is
- * titled for; a long name is cut.
- */
-function shortTaskName(db: DbReader, workstreamId: WorkstreamId, taskTitle: string): string {
-  const batchId = getWorkstreamRow(db, workstreamId).batchId;
-  const fixed = batchId === null ? null : getBatch(db, batchId).ciFixOf;
-  const named = fixed === null ? taskTitle : getBatch(db, fixed).title;
-  const line = named.replace(/\s+/g, ' ').trim();
-  return line.length <= TITLE_WORDS ? line : `${line.slice(0, TITLE_WORDS - 1).trimEnd()}…`;
+/** The watchpoints a title names: the first label, cut, and how many more there are. */
+function watched(hits: readonly WatchpointHit[]): string {
+  const [first, ...more] = hits;
+  const label = `“${clipText(first?.watchpoint.label ?? 'a watchpoint', 30)}”`;
+  return more.length === 0 ? label : `${label} and ${String(more.length)} more`;
 }
 
 /**
@@ -370,20 +367,25 @@ export function raiseLookCard(
     watchpoints,
     ...(held ? { held: { batchId: landing.batchId, prUrl: landing.prUrl } } : {}),
   };
-  const options = held
+  const options: InboxOption[] = held
     ? [
         {
           label: WatchpointChoice.Merge,
-          description: 'Let the pull request merge as planned',
+          description:
+            'Lets the pull request merge as planned, for exactly the changes you were shown.',
         },
         {
           label: WatchpointChoice.SendBack,
-          description: 'Close the pull request and file a task with your note',
+          description: 'Closes the pull request and files a task with your note.',
         },
       ]
     : [
-        { label: WatchpointChoice.LooksRight, description: 'The changes are right as they are' },
-        { label: WatchpointChoice.SendBack, description: 'Send it back with a note' },
+        {
+          label: WatchpointChoice.LooksRight,
+          description:
+            "Records that the change is right. Later readings of this run don't ask again.",
+        },
+        { label: WatchpointChoice.SendBack, description: 'Files a task with your note.' },
       ];
   const warned = warningWords(hits, warnings);
   const touched = lookBody(hits, held ? landing : null, {
@@ -396,13 +398,39 @@ export function raiseLookCard(
     .map((h) => `${h.watchpoint.label}: ${reviewerWords(reviewOf(detail, h))}`);
   const reviewerLead = reviewed.length === 0 ? null : reviewed.join('\n\n');
   const body = [warned, reviewerLead, touched].filter((part) => part !== null).join('\n\n');
-  const title = `${labelsOf(hits)}: ${shortTaskName(ctx.tx, input.workstreamId, input.taskTitle)}`;
+  const title = fitTitle(
+    held ? `A change touches ${watched(hits)}. Let it merge?` : `A change touches ${watched(hits)}`,
+  );
+  const brief: CardBrief = {
+    happened: fitSentence(
+      held
+        ? "A task's change hit a watchpoint that holds its pull request until you answer."
+        : warned === null
+          ? "A task's change touched files a watchpoint asks you to look at."
+          : 'A reviewer found a problem in files a watchpoint asks you to look at.',
+    ),
+    yours:
+      'A watchpoint marks what you asked to see before it goes on, so only you can say whether the change is right.',
+    did: [
+      'Read the change against your watchpoints.',
+      ...(reviewed.length === 0 ? [] : ['A reviewer read it too.']),
+    ],
+    ifLeft: held
+      ? 'The pull request stays held until you answer.'
+      : 'The task goes on without you, and this card stays until you answer.',
+  };
   const urgency = warned === null ? Urgency.Normal : Urgency.High;
   const live = openItemsForWorkstream(ctx.tx, input.workstreamId).find(
     (item) => item.kind === InboxKind.Watchpoint && item.state === InboxState.Open,
   );
   if (live) {
-    updateInboxItem(ctx, live.id, { title, body, options, urgency, detail: cardDetail });
+    updateInboxItem(ctx, live.id, {
+      title,
+      body,
+      options,
+      urgency,
+      detail: withBrief(cardDetail, brief, options),
+    });
     return;
   }
   insertInboxItem(ctx, {
@@ -414,7 +442,7 @@ export function raiseLookCard(
     recommendation: null,
     category: 'product',
     urgency,
-    detail: cardDetail,
+    detail: withBrief(cardDetail, brief, options),
     foldKey: null,
     targets: [{ workstreamId: input.workstreamId, sessionId: null }],
   });

@@ -121,8 +121,8 @@ export function diskCard(reading: {
   readonly clearBytes: number;
 }): OverloadCard {
   return {
-    title: 'Free disk is low: 10db is holding new tasks',
-    body: `${gigabytes(reading.freeBytes)} GB free on the volume 10db makes worktrees on, below the ${gigabytes(reading.floorBytes)} GB floor. 10db starts no new task until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Tasks, checks and ships already running carry on, and each piece of work that ships removes its worktree.`,
+    title: 'Free disk is low, so new tasks are waiting',
+    body: `${gigabytes(reading.freeBytes)} GB free on the volume 10db makes worktrees on, below the ${gigabytes(reading.floorBytes)} GB floor. 10db starts no new task until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Tasks, checks and ships already running carry on, and each piece of work that ships removes its copy.`,
     foldKey: DISK_FOLD_KEY,
   };
 }
@@ -170,13 +170,13 @@ export function memoryCard(
   clearBytes: number,
 ): OverloadCard {
   return {
-    title: 'Memory is short: 10db is holding new tasks',
+    title: 'Memory is short, so new tasks are waiting',
     body: `${memoryShortage(reading, clearBytes)}, and nothing of 10db's is running, so quitting apps or stopping containers is what frees it. 10db starts new tasks again by itself when it eases. The Memory Floor in Capacity sets the container engine's limit; 0 turns it off.`,
     foldKey: MEMORY_FOLD_KEY,
   };
 }
 
-/** A line for a not-shipped card whose gate ran while the Mac was overloaded. */
+/** A line for a not-shipped card whose checks ran while the Mac was overloaded. */
 export function gateNote(note: OverloadNote): string {
-  return `The Mac was overloaded while this gate ran (the load average reached ${String(Math.round(note.peakLoad))} on ${String(note.cores)} cores), so timeouts and slow tests may be the machine's rather than the work's. Check what is using the CPU before treating this as the work's failure.`;
+  return `The Mac was overloaded while these checks ran (the load average reached ${String(Math.round(note.peakLoad))} on ${String(note.cores)} cores), so timeouts and slow tests may be the machine's rather than the work's. Check what is using the CPU before treating this as the work's failure.`;
 }

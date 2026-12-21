@@ -137,23 +137,23 @@ export type PrecedentChoice = ValueOf<typeof PrecedentChoice>;
 
 /** Each answer's button on the proposal card. */
 export const PRECEDENT_CHOICE_LABELS = {
-  [PrecedentChoice.Approve]: 'Approve',
-  [PrecedentChoice.KeepSkipping]: 'Keep Skipping',
-  [PrecedentChoice.Report]: 'Report',
+  [PrecedentChoice.Approve]: 'Allow It',
+  [PrecedentChoice.KeepSkipping]: 'Keep Skipping It',
+  [PrecedentChoice.Report]: 'Copy the Details',
 } as const satisfies Record<PrecedentChoice, string>;
 
 /** What each answer does, as the proposal card says it once. */
 export const PRECEDENT_CHOICE_EFFECTS = {
   [PrecedentChoice.Approve]:
-    "10db's judge treats this kind of command as routine from now on, so fewer calls are skipped. You can remove it in Settings › This Project › Trust.",
+    "10db's check treats this kind of command as routine from now on, so fewer calls are skipped. You can remove it in Settings › This Project › Trust.",
   [PrecedentChoice.KeepSkipping]:
-    'These calls are judged as they are today, and 10db stops asking about this kind.',
+    'These calls are judged one by one as they are today, and 10db stops asking about this kind.',
   [PrecedentChoice.Report]:
-    'Copies the details so someone can look into it. Nothing changes, and the kind stays here.',
+    'Copies the details so you can look into it. Nothing changes, and the kind stays here.',
 } as const satisfies Record<PrecedentChoice, string>;
 
 export const PRECEDENT_LIMIT_PROMISE =
-  'Approve never lets a call cross a hard limit: destroying data, sending data out, reading secrets or writing to anything live.';
+  'Allowing a kind never lets a call cross a hard limit: destroying data, sending data out, reading secrets or writing to anything live.';
 
 /** What the proposal card says of a kind with no skipped call. */
 export const PRECEDENT_NOTHING_SKIPPED =

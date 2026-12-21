@@ -25,6 +25,7 @@ const OpenCards = z.array(
     title: z.string(),
     options: z.array(z.looseObject({ label: z.string() })),
     detail: z.record(z.string(), z.unknown()).nullish(),
+    work: z.looseObject({ title: z.string() }).nullish(),
   }),
 );
 
@@ -342,7 +343,7 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await expect(
     page
       .getByRole('region', { name: 'Details' })
-      .getByText('they are still unproven after 3 attempts'),
+      .getByText('they are still not met after 3 attempts'),
   ).toBeVisible();
   await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
   await expect(page.getByRole('radio', { name: /File a Fix With a Note/ })).toBeVisible();
@@ -538,7 +539,7 @@ test('a lane edit to a guardrail file shows its diff, and Revert puts the commit
   const root = join(E2E_DIR, `${PROJECT_NAME}-repo`);
   const file = join(root, WORKFLOW);
   writeFileSync(file, 'on: pull_request\n');
-  const title = 'A task edited your CI workflows';
+  const title = 'A task changed your CI workflows. Keep the change?';
   runSeed(
     'seed-question-card',
     resolve(E2E_DATA, '10db.sqlite'),
@@ -568,7 +569,7 @@ test('a lane edit to a guardrail file shows its diff, and Revert puts the commit
   await rowsOf(page).filter({ hasText: title }).click();
   await expect(page.getByLabel('Diff')).toContainText('+on: pull_request');
   // The option's shortcut digit leads its accessible name, so the label is matched anywhere in it.
-  await page.getByRole('radio', { name: /Revert/ }).click();
+  await page.getByRole('radio', { name: /Put It Back/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
   // The card closes before the restore ends, and git can leave the path absent while it writes it back.
@@ -964,19 +965,20 @@ test('a cancelled prerequisite: the task waiting on it starts, and the prerequis
 test('a cancelled prerequisite puts its waiting task on one card, and Drop Dependency answers it', async ({
   request,
 }) => {
-  // The pass runs on the cancel: one card, not a Stuck card for the waiting task.
+  // The pass runs on the cancel: one card, not a Stuck card for the waiting task. Its title names no task;
+  // its source line names the one that was cancelled.
   let card: z.infer<typeof OpenCards>[number] | undefined;
   await expect
     .poll(
       async () => {
-        card = (await endedOpenCards(request)).find((c) =>
-          c.title.endsWith('was cancelled; 1 task waits on it'),
+        card = (await endedOpenCards(request)).find(
+          (c) => c.title === '1 task is waiting on a task that was cancelled',
         );
-        return card?.title;
+        return card?.work?.title;
       },
       { timeout: 15_000 },
     )
-    .toContain('Hold the cancelled prerequisite');
+    .toBe('Hold the cancelled prerequisite');
   expect(
     (await endedOpenCards(request)).filter((c) => /stuck|taking too long/.test(c.title)),
   ).toEqual([]);
@@ -1017,20 +1019,28 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   runSeed(
     'seed-status-card',
     resolve(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({ projectId, title }),
+    JSON.stringify({ projectId, title, failedTask: 'Greet in the e2e, stopped by an error' }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
   await expect(page.getByRole('radio', { name: /^Open/ })).toBeChecked();
   // The card's title says what is stuck, not which task; the status has no question until it asks.
   const stuck = 'A task is stuck';
+  // A task whose session stopped with an error, in no batch, has nothing to answer: a status too.
+  const errored = "A task's session stopped with an error";
   await expect(rowsOf(page).filter({ hasText: stuck })).toHaveCount(0);
+  await expect(rowsOf(page).filter({ hasText: errored })).toHaveCount(0);
   const after = await openTotal(request);
   expect(after).toBe(openBefore);
   await page.goto(`/factory?project=${projectId}`);
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const activity = page.getByRole('dialog', { name: 'Activity' });
+  await expect(activity.getByRole('button', { name: new RegExp(stuck) })).toBeVisible();
+  // The seeded one, by its body: a run of this spec whose session fails says the same in its own row.
   await expect(
-    page.getByRole('dialog', { name: 'Activity' }).getByRole('button', { name: new RegExp(stuck) }),
+    activity
+      .getByRole('button', { name: new RegExp(errored) })
+      .filter({ hasText: 'The session stopped with an error' }),
   ).toBeVisible();
 });
 
@@ -1079,7 +1089,10 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
       }),
     );
     await page.goto(inboxUrl(''));
-    const row = rowsOf(page).filter({ hasText: `Migrations: ${HELD_TASK}` });
+    // The title says what the change touches; the row's second line names the task.
+    const row = rowsOf(page)
+      .filter({ hasText: /A change touches .Migrations.\. Let it merge\?/ })
+      .filter({ hasText: HELD_TASK });
     await row.click();
     // A held card names the pull request and the watchpoint's verdict, and answers Merge or Send Back.
     await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(
@@ -1153,7 +1166,9 @@ test('a stop skipping card says what each command does and what to press, and Sa
   });
   await row.click();
   const main = page.getByRole('main');
-  await expect(main.getByText('Approve never lets a call cross a hard limit')).toHaveCount(1);
+  await expect(main.getByText('Allowing a kind never lets a call cross a hard limit')).toHaveCount(
+    1,
+  );
   await expect(
     main.getByText("Runs the project's browser tests in your project folder."),
   ).toBeVisible();

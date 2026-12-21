@@ -1,7 +1,6 @@
 import {
   BuilderOwns,
   CeilingMeasure,
-  clipText,
   ProjectId,
   Urgency,
   type AutoCeilingTodayDto,
@@ -24,6 +23,7 @@ import { z } from 'zod';
 import type { AutoCeiling } from '../accounts';
 import type { StateStore } from '../events';
 import { CardTier, decidedByBuilder } from './card-tier';
+import { fitSentence, fitTitle } from './card-words';
 import { storedBody } from './cause-detail';
 import { postNotice } from './notice';
 import { flagCard, type InboxService } from './service';
@@ -72,22 +72,22 @@ function percent(share: number): string {
   return `${String(Math.round(share * 100))}%`;
 }
 
-function runCount(n: number): string {
-  return `${String(n)} ${n === 1 ? 'run' : 'runs'}`;
+function sessionCount(n: number): string {
+  return `${String(n)} ${n === 1 ? 'session' : 'sessions'}`;
 }
 
-/** What 10db has done by itself today and the limit it reached, in the unit of the measure that was passed. */
+/** What Auto-start has done today and the limit it reached, in the unit of the measure that was passed. */
 function passed(today: AutoCeilingTodayDto, project: CardProject): string {
   const allowance = 1 + today.carryOns;
   switch (today.reached) {
     case CeilingMeasure.Usd:
-      return `10db has spent ${dollars(today.usd)} by itself in ${project.name} today, its limit of ${dollars(project.autoCeilingUsd * allowance)}.`;
+      return `It has spent ${dollars(today.usd)} today, its limit of ${dollars(project.autoCeilingUsd * allowance)}.`;
     case CeilingMeasure.Share:
-      return `10db has used ${percent(today.share)} of the plan's limit by itself in ${project.name} today, its limit of ${percent(project.autoCeilingShare * allowance)}.`;
+      return `It has used ${percent(today.share)} of the plan's limit today, up to its own limit of ${percent(project.autoCeilingShare * allowance)}.`;
     case CeilingMeasure.Sessions:
-      return `10db has started ${runCount(today.unmeasured)} by itself in ${project.name} today, its limit.`;
+      return `It has started ${sessionCount(today.unmeasured)} today, its limit.`;
     case null:
-      return `10db is under its limit in ${project.name} today.`;
+      return 'It is under its limit today.';
   }
 }
 
@@ -100,7 +100,7 @@ function anotherCeiling(today: AutoCeilingTodayDto, project: CardProject): strin
       return `${percent(project.autoCeilingShare)} of the plan's limit`;
     case CeilingMeasure.Sessions:
     case null:
-      return runCount(project.autoCeilingSessions);
+      return sessionCount(project.autoCeilingSessions);
   }
 }
 
@@ -112,6 +112,8 @@ export function autoCeilingCard(input: {
   readonly waiting: readonly WaitingRun[];
 }): {
   title: string;
+  /** What the Activity notice of the first raising says: the title without its question. */
+  notice: string;
   body: string;
   options: InboxOption[];
   detail: Record<string, Json>;
@@ -120,37 +122,49 @@ export function autoCeilingCard(input: {
   const { project, today } = input;
   // A project that moved to its fallback account is on a metered one: the dollars are what the card is about.
   const onFallback = project.movedFromAccountId !== null && today.measure === CeilingMeasure.Usd;
-  const title = onFallback
-    ? `${input.accountLabel} has spent ${dollars(Math.round(today.usd * 100) / 100)} today: carry on or wait for the plan`
-    : `10db reached its daily limit in ${project.name}`;
+  const notice = onFallback
+    ? `Auto-start has spent ${dollars(Math.round(today.usd * 100) / 100)} today on your fallback account`
+    : "Auto-start hit today's limit";
   const another = anotherCeiling(today, project);
-  const carryEffect = `starts the waiting runs now and lets 10db do another ${another} by itself today`;
-  const waitEffect = 'leaves the waiting runs waiting until local midnight, then they start';
+  const waiting =
+    input.waiting.length === 1 ? '1 waiting task' : `${String(input.waiting.length)} waiting tasks`;
   // The limit reached and the reset are the brief's, and what each answer does is the options': the body
-  // says only what they don't, which runs are held.
+  // says only what they don't, which tasks are held.
   const body = `Waiting: ${input.waiting.map((run) => run.title).join('; ')}.`;
-  const sentence = (effect: string): string =>
-    `${effect.charAt(0).toUpperCase()}${effect.slice(1)}`;
   return {
-    title,
+    title: fitTitle(
+      onFallback
+        ? `Auto-start has spent ${dollars(Math.round(today.usd * 100) / 100)} today. Carry on?`
+        : `${notice}. Carry on?`,
+    ),
+    notice,
     body,
     options: [
-      { label: AutoCeilingChoice.Carry, description: sentence(carryEffect), undo: 'no' },
-      { label: AutoCeilingChoice.Wait, description: sentence(waitEffect), undo: 'yes' },
+      {
+        label: AutoCeilingChoice.Carry,
+        description: `Starts the ${waiting} now and lets Auto-start do another ${another} today.`,
+        undo: 'no',
+      },
+      {
+        label: AutoCeilingChoice.Wait,
+        description:
+          'Keeps the tasks waiting. They start at local midnight, when the limit resets.',
+        undo: 'yes',
+      },
     ],
     detail: {
       [AUTO_CEILING_DETAIL]: { projectId: project.id, day: today.day, carryOns: today.carryOns },
     },
     brief: {
-      happened: clipText(passed(today, project), 200),
+      happened: fitSentence(passed(today, project)),
       yours:
-        'The limit is money you set for what 10db starts by itself, so only you can say whether to spend past it today.',
+        'The limit is money you set for what Auto-start begins by itself, so only you can say whether to spend past it today.',
       did: [
         input.waiting.length === 1
-          ? 'Held 1 run until you answer.'
-          : `Held ${String(input.waiting.length)} runs until you answer.`,
+          ? 'Held 1 task until you answer.'
+          : `Held ${String(input.waiting.length)} tasks until you answer.`,
       ],
-      ifLeft: 'Stays here. The waiting runs start at local midnight, when the limit resets.',
+      ifLeft: 'The waiting tasks stay held until local midnight, when the limit resets.',
     },
   };
 }
@@ -215,7 +229,7 @@ export function createAutoCeilingCards(deps: {
           taskId: null,
           key: foldKey,
           tone: 'warning',
-          line: card.title,
+          line: card.notice,
           body: card.body,
         });
       });

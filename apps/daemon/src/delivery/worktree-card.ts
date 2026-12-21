@@ -20,7 +20,7 @@ import {
 import { post, raise, withdraw, type DeliveryContext } from './context';
 import { finishCopyRetirement, retireCopy, skipTeardown } from './copy-retire';
 import { postFolderCleared, saveAndClearFolderEdits } from './folder-edits';
-import { handMadeCards } from './hand-made-cards';
+import { handMadeNotices } from './hand-made-cards';
 import { removeMergedHandMade } from './hand-made-worktrees';
 import { jobKey, JobQueue } from './jobs';
 import type { BatchStarter } from './start';
@@ -199,7 +199,7 @@ export function createWorktreeCardAnswers(
               { projectId: project.id, err: message(error) },
               'worktrees not removed',
             );
-            raise(ctx.inbox, project.id, handMadeCards.removeFailed(error));
+            post(ctx.inbox, project.id, handMadeNotices.removeFailed(error));
           }
         });
         return;

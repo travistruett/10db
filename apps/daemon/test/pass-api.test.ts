@@ -795,7 +795,9 @@ describe("a page's failed turn over HTTP", () => {
     const page = await openedPage(REFUSED);
     await waitFor(() => latestPassTurn(daemon.state.db, page.task.id)?.ending === 'failed');
     await waitFor(() => runOf(page.task).nextAction.kind === 'pass_review');
-    const flag = listInbox(daemon.state.db, {}).find((i) => i.title.startsWith('Turn failed'));
+    const flag = listInbox(daemon.state.db, {}).find((i) =>
+      i.title.includes('turn failed. Try again?'),
+    );
     if (!flag) throw new Error('no failed turn flag');
     return { ...page, flag };
   }
@@ -870,7 +872,7 @@ describe("a pass's saved work and start-up over HTTP", () => {
       (item) => item.detail?.['passId'] === pass.id,
     );
     expect(cards.map((c) => c.title)).toEqual([
-      'UI Workbench pass "Polish" is waiting for its copy',
+      "The pass's copy is on another branch. Switch it back?",
     ]);
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
     expect(listPassTurnsOf(pass.id)).toEqual(turns);

@@ -15,7 +15,7 @@ import {
 import { getWorkstreamRow, listWorkstreamPlaces, type DbReader, type Json } from '@10db/db';
 import { z } from 'zod';
 import type { Logger } from '../log';
-import { fitSentence } from './card-words';
+import { fitSentence, fitTitle } from './card-words';
 import type { StatusEscalation } from './status-escalation';
 
 /** The `detail` key of an out-of-moves card: what stopped, which its answers act on. */
@@ -323,25 +323,26 @@ export function outOfMovesFields(input: {
 function unprovenLead(why: UnprovenWhy, attempts: number | null): string {
   switch (why) {
     case UnprovenWhy.RoundsSpent:
-      return `The change is landed. 10db filed fix tasks for these checks, and they are still unproven${attempts === null ? '' : ` after ${String(attempts)} attempts`}:`;
+      return `The change is merged. 10db filed fix tasks for these checks, and they are still not met${attempts === null ? '' : ` after ${String(attempts)} attempts`}:`;
     case UnprovenWhy.FixCancelled:
-      return 'The change is landed. The fix task for these checks was cancelled, so they are still unproven:';
+      return 'The change is merged. The fix task for these checks was cancelled, so they are still not met:';
     case UnprovenWhy.FixMissing:
-      return 'The change is landed. The fix task for these checks is no longer on the board, so they are still unproven:';
+      return 'The change is merged. The fix task for these checks is no longer on the Board, so they are still not met:';
     case UnprovenWhy.Measured:
-      return 'The change is landed. These measurements are not met by the numbers 10db took when it landed:';
+      return 'The change is merged. These measurements are not met by the numbers 10db took when it merged:';
     case UnprovenWhy.OpenAtLanding:
-      return 'The change is landed. These checks are not proven, or 10db could not time a measurement among them:';
+      return 'The change is merged. These checks are not met, or 10db could not time a measurement among them:';
   }
 }
 
 /** The longest a task title runs in a row's heading. */
 const ROW_TITLE_ROOM = 80;
 
-/** The question the unproven card asks: the one open check, or how many checks wait. */
-function unprovenTitle(rows: readonly UnprovenRow[], checks: number): string {
-  const only = rows.length === 1 && checks === 1 ? rows[0]?.criteria[0]?.criterion : undefined;
-  return `Did this work? ${only === undefined ? `${count(checks, 'check', 'checks')} on landed work` : clipText(only, ROW_TITLE_ROOM)}`;
+/** The question the unproven card asks, counting the open checks; their words are in the body. */
+function unprovenTitle(checks: number): string {
+  return fitTitle(
+    `${count(checks, 'check', 'checks')} on merged work ${checks === 1 ? "isn't" : "aren't"} met. Fix ${checks === 1 ? 'it' : 'them'}?`,
+  );
 }
 
 /**
@@ -379,7 +380,7 @@ export function unprovenCardFields(rows: readonly UnprovenRow[]): {
     })),
   };
   return {
-    title: unprovenTitle(rows, checks),
+    title: unprovenTitle(checks),
     body: rows
       .map((row) =>
         [
@@ -392,9 +393,8 @@ export function unprovenCardFields(rows: readonly UnprovenRow[]): {
     options: fields.options,
     detail: { [OUT_OF_MOVES_DETAIL]: stored },
     brief: {
-      happened: clipText(
-        `${count(checks, 'check is', 'checks are')} still unproven on landed work, ${count(rows.length, 'change', 'changes')}`,
-        200,
+      happened: fitSentence(
+        `${count(checks, 'check is', 'checks are')} still not met on merged work, across ${count(rows.length, 'change', 'changes')}.`,
       ),
       yours: first.yours,
       did: [...new Set(words.map((w) => w.did))].slice(0, 3).map((line) => clipText(line, 200)),

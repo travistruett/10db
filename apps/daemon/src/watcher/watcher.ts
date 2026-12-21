@@ -124,14 +124,25 @@ import {
 import { describeStray, strayExplanation } from './stray-describe';
 import {
   BY_ANSWER,
+  blockDetail,
   CardTier,
   decidedByBuilder,
+  DISMISS_OPTION,
+  FOREIGN_CLAIM_TITLE,
+  foreignBrief,
+  foreignBulkBrief,
+  foreignBulkTitle,
   GUARDRAIL_DIFF_DETAIL,
   guardrailDiffOf,
+  guardrailStrayBrief,
   guardrailStrayOptions,
   GuardrailStrayChoice,
   guardrailStrayTitle,
   isGuardrailStrayCard,
+  STRAY_TITLE,
+  strayBrief,
+  strayBulkBrief,
+  strayBulkTitle,
   type GuardrailDiff,
 } from '../inbox';
 import { guardrailOf } from '../guardrails';
@@ -249,11 +260,6 @@ export interface Watcher {
   removing(root: string): Promise<() => void>;
   stop(): void;
 }
-
-const STRAY_TITLE_PREFIX = 'A file changed that no task was working on';
-/** The title of a card for one stray write, which names its path. */
-const strayTitle = (rel: string): string =>
-  `${STRAY_TITLE_PREFIX}: ${rel.replace(/\s+/g, ' ').trim()}`;
 
 /** Whether a card is a stray-write card: single or bulk, plain or a guardrail's (its marker, else its earlier title). */
 const isStrayCard = (card: Parameters<typeof isCardType>[0]): boolean =>
@@ -850,7 +856,11 @@ export function createWatcher(deps: {
           ...(asking && !isGuardrailPath(rel) && !sensitive.includes(rel)
             ? { sentUp: DecisionRule.StrayWrite }
             : {}),
-          title: shown === undefined ? strayTitle(rel) : guardrailStrayTitle(shown.label),
+          title: shown === undefined ? STRAY_TITLE : guardrailStrayTitle(shown.label),
+          brief:
+            shown === undefined
+              ? strayBrief(rel, leavers.length > 0)
+              : guardrailStrayBrief(shown.label, rel),
           body: `${labelled(site, rel)}${leavers.length === 0 ? during : leftNote(leavers)}${note === undefined ? '' : `\n${note}`}${
             shown === undefined
               ? `\n\n${strayExplanation(rel, writtenAt(site, rel), known !== null, churning)}`
@@ -858,6 +868,7 @@ export function createWatcher(deps: {
           }`,
           detail: {
             ...cardType(shown === undefined ? CardType.StrayWrite : CardType.GuardrailStray),
+            ...blockDetail([{ text: rel, note: null }]),
             path: rel,
             candidates: leavers.length === 0 ? [...candidates] : named,
             ...(isSensitivePath(rel) ? sensitiveDetail : {}),
@@ -869,9 +880,7 @@ export function createWatcher(deps: {
                 recommendation: describeStray(rel).recommendDismiss ? TrustChoice.Dismiss : null,
                 ...(churning
                   ? {
-                      options: [
-                        { label: TrustChoice.Dismiss, description: 'Close this card only' },
-                      ],
+                      options: [DISMISS_OPTION],
                     }
                   : {}),
               }
@@ -903,7 +912,8 @@ export function createWatcher(deps: {
         ...(asking && unnamed.some((rel) => !isGuardrailPath(rel))
           ? { sentUp: DecisionRule.StrayWrite }
           : {}),
-        title: `${String(unnamed.length)} files changed that no task was working on`,
+        title: strayBulkTitle(unnamed.length),
+        brief: strayBulkBrief(unnamed.length),
         body: `${listed.map((rel) => labelled(site, rel)).join('\n')}\n…and ${String(unnamed.length - listed.length)} more${during}`,
         detail: {
           ...cardType(CardType.StrayWrite),
@@ -1243,9 +1253,12 @@ export function createWatcher(deps: {
           urgency: Urgency.High,
           closesWhen: BY_ANSWER,
           decision: decidedByBuilder(BuilderOwns.Guardrails),
-          title: "Write inside another task's claim",
+          title: FOREIGN_CLAIM_TITLE,
+          brief: foreignBrief(path),
           body: labelled(site, path),
           detail: {
+            ...cardType(CardType.ForeignClaimWrite),
+            ...blockDetail([{ text: path, note: null }]),
             path,
             candidates: writers,
             claimedBy,
@@ -1267,7 +1280,8 @@ export function createWatcher(deps: {
         urgency: Urgency.High,
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.Guardrails),
-        title: `${String(ordinary.length)} writes inside another task's claim`,
+        title: foreignBulkTitle(ordinary.length),
+        brief: foreignBulkBrief(ordinary.length),
         body: `${listed.map((rel) => labelled(site, rel)).join('\n')}\n…and ${String(ordinary.length - listed.length)} more`,
         detail: { count: ordinary.length, paths: listed, candidates: writers },
         foldKey: foreignBulkFoldKey(site.scope),

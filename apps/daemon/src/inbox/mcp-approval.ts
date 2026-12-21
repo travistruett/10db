@@ -20,6 +20,7 @@ import {
 import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { WHOLE_BODY } from './cause-detail';
+import { fitTitle, nameIn } from './card-words';
 import { visible, word } from './repo-text';
 
 const assignment = (entry: { name: string; value: string }): string =>
@@ -41,7 +42,7 @@ function listed(items: readonly string[]): string {
 /** What the sandbox lets a stdio server reach, and where an approved token can go. */
 function networkLine(hosts: readonly string[]): string {
   const sandbox =
-    'It runs in a sandbox: it reads what lane commands read, writes only its own temp dir and';
+    'It runs in a sandbox: it reads what task commands read, writes only its own temp dir and';
   if (hosts.length > 0) {
     return (
       `${sandbox} reaches only ${listed(hosts.map(shownHost))}, never localhost. ` +
@@ -106,8 +107,8 @@ export function approvalBody(review: McpServerReview, earlier?: EarlierApproval)
     const replaced = review.env.map((e) => e.name).filter((n) => n === 'PATH' || n === 'HOME');
     lines.push(
       replaced.length > 0
-        ? `Its env block replaces ${replaced.join(' and ')}, so what it runs is looked up and started as shown above. Otherwise it gets the variables lane commands get, ${none}.`
-        : `It gets the variables lane commands get, ${none}, plus what its env block sets.`,
+        ? `Its env block replaces ${replaced.join(' and ')}, so what it runs is looked up and started as shown above. Otherwise it gets the variables task commands get, ${none}.`
+        : `It gets the variables task commands get, ${none}, plus what its env block sets.`,
       networkLine(review.hosts),
       ...hostChanges(review.hosts, earlier),
     );
@@ -137,10 +138,13 @@ function approvalOptions(review: McpServerReview): InboxOption[] {
       ? `, expanding ${review.variables.join(', ')} from your environment`
       : '';
   return [
-    { label: McpApprovalChoice.Approve, description: `Run it in this project's sessions${vars}` },
+    {
+      label: McpApprovalChoice.Approve,
+      description: `Tasks in this project can use it${vars}. A change to its config asks you again.`,
+    },
     {
       label: McpApprovalChoice.Deny,
-      description: "Leave it out of this project's sessions until its config changes",
+      description: 'Tasks run without it until its config changes, and then 10db asks again.',
     },
   ];
 }
@@ -168,7 +172,18 @@ export function requestMcpApproval(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: `Run the repo's MCP server "${visible(review.name)}"?`,
+    title: fitTitle(`Let tasks run the repo's "${nameIn(visible(review.name), 30)}" server?`),
+    brief: {
+      happened:
+        review.transport === McpTransport.Stdio
+          ? "The repo's .mcp.json starts a program with your environment, so sessions run without it."
+          : "The repo's .mcp.json connects to an address, so sessions run without it.",
+      yours:
+        'What runs with your environment, or connects out from it, is only yours to allow: the repo wrote this config, not you.',
+      did: ['Read .mcp.json and held the server back.', 'Listed what it reads and reaches below.'],
+      ifLeft:
+        'Sessions in this project keep running without it, and this card stays until you answer.',
+    },
     body: approvalBody(review, earlier),
     options: approvalOptions(review),
     // The body is what approving runs.

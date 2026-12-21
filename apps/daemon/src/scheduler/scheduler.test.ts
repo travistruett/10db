@@ -1145,7 +1145,9 @@ describe('scheduler', () => {
     const before = rows();
     // The run waits on a cancelled task: one card names it, and the run raises no Stuck card of its own.
     sweep.sweep();
-    const card = openCards().filter((c) => c.title.endsWith('was cancelled; 1 task waits on it'));
+    const card = openCards().filter((c) =>
+      c.title.endsWith('waiting on a task that was cancelled'),
+    );
     expect(card).toHaveLength(1);
     expect(openCards().filter((c) => /stuck|taking too long/.test(c.title))).toEqual([]);
     // With a card to answer the wait is no longer endless: the answer ends it.
@@ -1448,7 +1450,7 @@ describe('UI Workbench passes', () => {
     expect(await s.tick()).toBe(0);
     expect(await s.tick()).toBe(0);
     expect(folderCards().map((c) => c.body)).toEqual([
-      expect.stringContaining("Your folder is on main, not on the pass's branch"),
+      expect.stringContaining("The project's folder is on main, not on the pass's branch"),
     ]);
 
     onPassBranch(opened, project);
@@ -2285,7 +2287,7 @@ describe('accounts', () => {
     accounts.rateLimited(key.id, null, idle.id);
     const limitCards = () =>
       listInbox(state.db, { states: ['OPEN'] }).filter(
-        (c) => c.projectId === idle.id && c.title === 'Client key usage limit reached',
+        (c) => c.projectId === idle.id && c.title.startsWith('Client key hit its usage limit'),
       );
     expect(limitCards()).toEqual([]);
 
@@ -2323,7 +2325,7 @@ describe('accounts', () => {
     expect(await scheduler().tick()).toBe(0);
     expect(accounts.isPaused(key.id)).toBe(true);
     expect(listInbox(state.db, { states: ['OPEN'] }).map((i) => i.title)).toEqual([
-      'Capped reached its monthly cap',
+      'Capped reached its monthly cap. Raise it?',
     ]);
     const second = add(seedProject(store, { accountId: key.id }), ['api']);
     expect(await scheduler().tick()).toBe(0);

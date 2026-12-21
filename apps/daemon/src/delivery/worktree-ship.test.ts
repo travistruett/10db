@@ -1207,7 +1207,8 @@ describe('Retry of a FAILED worktree batch', () => {
 
     expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'FAILED', worktreePath: wt });
     const card = h.only(h.cards());
-    expect(card.title).toContain(`${wt} is in the way`);
+    expect(card.title).toContain('a folder is in the way');
+    expect(card.body).toContain(wt);
     expect(card.body).toContain('git lists no worktree there');
     expect(card.body).toContain('press Try Again');
     expect(readFileSync(join(wt, 'mine.txt'), 'utf8')).toBe('the builder put this here\n');
@@ -1416,7 +1417,7 @@ describe('Abandon of a worktree batch', () => {
     expect(readFileSync(join(wt, 'notes.txt'), 'utf8')).toBe('not committed\n');
     expect(worktreePaths()).toEqual([realpathSync(h.repo), wt]);
     const kept = h.only(h.cards());
-    expect(kept.title).toContain('uncommitted changes kept');
+    expect(kept.title).toContain('given-up task');
     expect(kept.body).toContain('- notes.txt');
     expect(kept.body).toContain('- .env');
     expect(kept.body).toContain('- tsconfig.tsbuildinfo');
@@ -1454,8 +1455,7 @@ describe('a finished worktree with git-ignored files', () => {
     h.askBeforeSaving();
   });
 
-  const keptTitle = (batch: BatchDto) =>
-    `10db kept the worktree of "${batch.title}": it holds git-ignored files`;
+  const keptTitle = () => 'A finished task copy holds ignored files of yours';
 
   /** The open cards and posted notices since `before` was taken. */
   const since = (before: { cards: Set<string>; notices: number }) => ({
@@ -1598,7 +1598,7 @@ describe('a finished worktree with git-ignored files', () => {
           expect.soft(readFileSync(join(wt, file), 'utf8'), `${name}: ${file}`).toBe('local\n');
         expect.soft(now.cards, name).toHaveLength(1);
         const card = now.cards[0];
-        expect.soft(card?.title, name).toBe(keptTitle(batch));
+        expect.soft(card?.title, name).toBe(keptTitle());
         for (const file of files)
           if (kept.includes(file))
             expect.soft(card?.body, `${name}: ${file}`).toContain(`- ${file}`);
@@ -1623,7 +1623,7 @@ describe('a finished worktree with git-ignored files', () => {
     expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'SHIPPED', worktreePath: wt });
     await retireWorktree(h.ctx, batch.id);
     expect(worktreePaths()).toEqual([realpathSync(h.repo), wt]);
-    expect(h.only(h.cards()).title).toBe(keptTitle(batch));
+    expect(h.only(h.cards()).title).toBe(keptTitle());
   });
 
   it('keeps a worktree whose git dir 10db will not read through, with a card, and removes nothing', async () => {
@@ -1650,7 +1650,7 @@ describe('a finished worktree with git-ignored files', () => {
     expect(getBatch(h.store.db, batch.id).worktreePath).toBe(wt);
     expect(readFileSync(join(wt, '.env'), 'utf8')).toBe('local\n');
     const card = h.only(h.cards());
-    expect(card.title).toBe(`10db kept the worktree of "${batch.title}": it can't be read`);
+    expect(card.title).toBe("A finished task's copy can't be read, so 10db kept it");
     expect(card.body).toContain(`git -C '${h.repo}' worktree remove --force --force '${wt}'`);
   });
 
@@ -1661,13 +1661,13 @@ describe('a finished worktree with git-ignored files', () => {
         name: 'git-ignored files',
         to: 'CLOSED',
         files: ['.env'],
-        why: 'it holds git-ignored files',
+        why: 'ignored files',
       },
       {
         name: 'uncommitted changes',
         to: 'ABANDONED',
         files: ['notes.txt'],
-        why: 'uncommitted changes kept',
+        why: 'given-up task',
       },
     ];
     for (const { name, to, files, why } of kinds) {
@@ -1794,9 +1794,7 @@ describe('a finished worktree whose own files are saved first', () => {
 
     expect(getBatch(h.store.db, batch.id).worktreePath).toBe(wt);
     expect(readFileSync(join(wt, '.env'), 'utf8')).toBe('local\n');
-    expect(h.only(h.cards()).title).toBe(
-      `10db kept the worktree of "${batch.title}": it holds git-ignored files`,
-    );
+    expect(h.only(h.cards()).title).toBe('A finished task copy holds ignored files of yours');
     expect(savedNotices()).toEqual([]);
   });
 
@@ -1812,6 +1810,6 @@ describe('a finished worktree whose own files are saved first', () => {
 
     expect(getBatch(h.store.db, batch.id).worktreePath).toBe(wt);
     expect(existsSync(h.keptRoot)).toBe(false);
-    expect(h.only(h.cards()).title).toContain('it holds git-ignored files');
+    expect(h.only(h.cards()).title).toContain('ignored files');
   });
 });

@@ -861,7 +861,7 @@ test('records a decision, shows the lane screenshot, and closes the Inbox Look c
   await expect(page.getByText(QUESTION)).toHaveCount(0);
   // The ask watchpoint left one Look card for the task, written as the run moved on. It shows the same hunk and
   // notes as For You, and Looks Right closes it and records the builder's verdict as a decision.
-  const lookTitle = page.getByText(`Greetings, Greeting Doubt: ${TASK}`);
+  const lookTitle = page.getByText('A change touches “Greetings” and 1 more');
   await lookTitle.first().click();
   // The doubting Review watch is on the same card, led by the reviewer's words; the cleared one is not.
   const doubt = page.getByRole('region', { name: 'Reviewer on Greeting Doubt' });

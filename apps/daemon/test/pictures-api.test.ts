@@ -289,7 +289,7 @@ describe("a project's sign-in check", () => {
       );
       return cards.length === 1 ? cards : undefined;
     });
-    expect(left[0]?.title).toContain('not yet in a copy');
+    expect(left[0]?.title).toBe("demo's sign-in isn't proven in a copy yet");
     expect(left[0]?.body).toContain('no App Start Command');
   });
 
@@ -312,7 +312,7 @@ describe("a project's sign-in check", () => {
     // saved, and once the task's run ends the card says what failed and offers the setup again.
     const ended = await waitForAsync(async () =>
       (await api().get('/inbox?state=OPEN', z.array(InboxItemDto))).find(
-        (i) => i.projectId === p.id && i.title.includes('setup ended'),
+        (i) => i.projectId === p.id && i.title.startsWith("Setting up shop's sign-in did not work"),
       ),
     );
     expect(ended.body).toContain('no app in this copy');

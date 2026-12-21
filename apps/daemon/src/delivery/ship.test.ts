@@ -1010,7 +1010,7 @@ describe('a pull request that touches a guardrail path', () => {
     expect(h.gh.merged).toEqual([]);
     const card = holdCardOf(batch);
     expect(card).toMatchObject({
-      title: 'A change to your CI workflows is ready',
+      title: 'A pull request changes your CI workflows. Merge it?',
       options: [{ label: 'Merge' }, { label: 'Close' }],
     });
     expect(card?.body).toContain(WORKFLOW);
@@ -1054,7 +1054,9 @@ describe('a pull request that touches a guardrail path', () => {
     await h.jobs.idle();
 
     expect(h.gh.autoMerged).toEqual([shipped.prUrl]);
-    expect(holdCardOf(batch)).toMatchObject({ title: 'A change to your CI workflows is ready' });
+    expect(holdCardOf(batch)).toMatchObject({
+      title: 'A pull request changes your CI workflows. Merge it?',
+    });
   });
 
   it('turns auto-merge off before it pushes, and pushes nothing when it cannot', async () => {
@@ -1090,7 +1092,9 @@ describe('a pull request that touches a guardrail path', () => {
     h.git$('commit', '-q', '-m', 'Move the git guard');
     await finishAll(batch);
     expect(h.gh.autoMerged).toEqual([]);
-    expect(holdCardOf(batch)).toMatchObject({ title: 'A change to your git guard is ready' });
+    expect(holdCardOf(batch)).toMatchObject({
+      title: 'A pull request changes your git guard. Merge it?',
+    });
   });
 
   it("holds a change to the folder the repository's core.hooksPath names", async () => {
@@ -1100,7 +1104,9 @@ describe('a pull request that touches a guardrail path', () => {
     h.commit('.githooks/pre-push', 'exit 0\n');
     await finishAll(batch);
     expect(h.gh.autoMerged).toEqual([]);
-    expect(holdCardOf(batch)).toMatchObject({ title: 'A change to your hooks is ready' });
+    expect(holdCardOf(batch)).toMatchObject({
+      title: 'A pull request changes your hooks. Merge it?',
+    });
   });
 });
 

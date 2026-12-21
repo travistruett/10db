@@ -20,6 +20,17 @@ export {
 export { createAutoStartNotices, type AutoStartNotices } from './auto-start-card';
 export { createGuardrailAnswers } from './guardrail-revert';
 export {
+  FOREIGN_CLAIM_TITLE,
+  foreignBrief,
+  foreignBulkBrief,
+  foreignBulkTitle,
+  guardrailStrayBrief,
+  STRAY_TITLE,
+  strayBrief,
+  strayBulkBrief,
+  strayBulkTitle,
+} from './stray-words';
+export {
   guardrailDiffOf,
   guardrailNoDiffDetail,
   guardrailPatchDetail,
@@ -143,6 +154,7 @@ export {
   stampDetail,
   stampFile,
   stampOf,
+  DISMISS_OPTION,
   trustedWrites,
   trustOptions,
   TrustChoice,
@@ -174,10 +186,11 @@ export {
 } from './failed-card';
 export {
   CARD_TITLE_LIMIT,
-  clipAtWord,
   firstSentence,
   fitSentence,
+  fitTitle,
   lastParts,
+  nameIn,
   spanWords,
 } from './card-words';
 export {

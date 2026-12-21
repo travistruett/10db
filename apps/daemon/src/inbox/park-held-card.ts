@@ -9,9 +9,10 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { CardTier, decidedByRule } from './card-tier';
+import { fitTitle } from './card-words';
 import { flagCard, withdrawCard } from './service';
 
-/** How long the card stands before it asks the builder to switch Your folder back. */
+/** How long the card stands before it asks the builder to switch the project's folder back. */
 const ASKS_AFTER_MS = 15 * 60_000;
 const RUNS_DETAIL = 'runs';
 
@@ -39,8 +40,12 @@ function heldRuns(detail: Record<string, Json> | null | undefined): HeldRun[] {
   return runs;
 }
 
+/** The runs the card holds, and their tasks as the row's source line reads them. */
 function runsDetail(runs: readonly HeldRun[]): Record<string, Json> {
-  return { [RUNS_DETAIL]: runs.map((run) => ({ taskId: run.taskId, title: run.title })) };
+  return {
+    [RUNS_DETAIL]: runs.map((run) => ({ taskId: run.taskId, title: run.title })),
+    taskIds: runs.map((run) => run.taskId),
+  };
 }
 
 function wording(
@@ -48,21 +53,21 @@ function wording(
   branch: string,
   base: string,
 ): { title: string; body: string } {
-  const count = runs.length;
   return {
-    title: `Your folder is on ${branch}, not ${base}: ${String(count)} run${count === 1 ? '' : 's'} can't be put aside`,
+    title: fitTitle("The project's folder is on another branch, so tasks are waiting"),
     body: [
-      `Your folder is on ${branch}, not ${base}, so 10db can't put ${String(count)} run${count === 1 ? '' : 's'}' work aside until it is back on ${base}:`,
+      "Tasks can't put their work aside while the project's folder is on another branch.",
+      `The folder is on ${branch}, not ${base}. Switch it back to ${base} and 10db goes on; it tries again every few minutes, and this card closes itself once the work is aside.`,
+      "Until then the tasks' files stay in the folder and hold their areas, so tasks that share those areas wait. Waiting:",
       ...runs.map((run) => `- ${run.title}`),
-      'Their files stay in Your folder and hold their areas, so tasks that share those areas wait. 10db tries again every few minutes; this card closes itself once the work is aside.',
     ].join('\n'),
   };
 }
 
 /**
  * The project's one card for runs whose work can't leave Your folder because it is on another branch:
- * the runs it names, the branch it is on and what 10db waits for. A status card, so it asks the builder
- * only if it stands long enough; every held run of the project shares it.
+ * the runs it names, the branch it is on and what 10db waits for. A status card that asks the builder only if it
+ * stands long, since switching the folder's branch has no button; every held run of the project shares it.
  */
 export function holdOffBaseCard(
   ctx: WriteContext,
@@ -87,10 +92,12 @@ export function holdOffBaseCard(
     escalation: {
       afterMs: ASKS_AFTER_MS,
       owns: BuilderOwns.YourHands,
+      title: fitTitle("Switch the project's folder back to its branch so tasks can go on"),
       options: [
         {
           label: 'Keep Waiting',
-          description: 'Changes nothing: 10db tries again and goes on once the folder is back',
+          description:
+            "Changes nothing. Switch the project's folder back to its branch and 10db goes on by itself.",
         },
       ],
     },

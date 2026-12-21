@@ -143,7 +143,7 @@ describe('retiring a profile copy removes its compose stack before its teardown'
     ).toBe('failed');
 
     expect(() => readFileSync(ran, 'utf8')).toThrow();
-    expect(h.only(h.cards()).title).toContain('was not cleaned up');
+    expect(h.only(h.cards()).title).toContain("wasn't cleaned up");
     expect(getBatch(h.store.db, batch.id).worktreePath).not.toBeNull();
     expect(getPullRequestCopy(h.store.db, batch.id)?.retiredAt).toBeNull();
   });
