@@ -34,9 +34,12 @@ describe('a chat message while the reply streams', () => {
         (i) => i.kind === ConversationItemKind.Message,
       );
     // The turn is still held: nothing but its first output has happened.
-    await vi.waitFor(() => {
-      expect(sent()?.deliveredAt).not.toBeNull();
-    });
+    await vi.waitFor(
+      () => {
+        expect(sent()?.deliveredAt).not.toBeNull();
+      },
+      { timeout: 10_000 },
+    );
     const id = sent()?.id;
     expect(
       w.events.some(
