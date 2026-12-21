@@ -18,3 +18,20 @@ export function nothingBuiltReason(result: StepResult): string {
   );
   return `Nothing was built: ${blocker ?? 'the review rejected the run and it made no changes'}`;
 }
+
+/** The failed card of a run that built nothing: its sentence, its body and why a note is the way on. */
+export function nothingBuiltCard(blocker: string | null): {
+  readonly happened: string;
+  readonly body: string;
+  readonly noteAdvice: string | null;
+} {
+  return {
+    happened:
+      blocker === null
+        ? 'It ended with no changes at all.'
+        : 'A review found a blocker before anything was built.',
+    body: `${blocker === null ? '' : `${blocker}\n\n`}It ended with no changes at all, so there is nothing to ship. Run it again with a note that fixes what blocked it, or leave it on the Board.`,
+    noteAdvice:
+      blocker === null ? null : 'The blocker is quoted above; say in your note how to get past it.',
+  };
+}

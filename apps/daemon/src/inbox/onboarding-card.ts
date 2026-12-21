@@ -1,4 +1,6 @@
 import {
+  cardType,
+  CardType,
   BuilderOwns,
   CARD_NO_PUSH,
   CARD_OPENS,
@@ -69,7 +71,7 @@ export function onboardingCardInput(
       body: closed
         ? `${projectName}'s 10db.json was closed without merging. The proof stands: Commit opens it again.`
         : `Proved in a copy${run.proof === null ? '' : ` at ${run.proof.sha.slice(0, 7)}`}. See the proof: a picture of the signed-in first page and what 10db worked out.`,
-      detail: detail('See the Proof'),
+      detail: { ...cardType(CardType.AppProof), ...detail('See the Proof') },
       foldKey: foldKey(run.projectId),
       refresh: true,
     };

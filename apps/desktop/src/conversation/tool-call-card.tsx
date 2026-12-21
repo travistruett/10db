@@ -223,7 +223,7 @@ function CallRow({
 }
 
 /** A group's key in the row state, apart from its first call's own. */
-const groupKey = (entries: readonly ToolEntry[]): string => `${entries[0]?.id ?? ''}\0group`;
+export const groupKey = (entries: readonly ToolEntry[]): string => `${entries[0]?.id ?? ''}\0group`;
 
 /** A folded run of reads and searches; opened, one call per line. */
 export function ToolGroupRow({ entries }: { readonly entries: readonly ToolEntry[] }) {

@@ -1,4 +1,7 @@
 import {
+  cardType,
+  CardType,
+  isCardType,
   BuilderOwns,
   CardDecider,
   DecisionRule,
@@ -507,7 +510,7 @@ const isWaitCard = (item: InboxItemDto): boolean => item.detail?.['waitingFor'] 
  */
 const isDeadlockCard = (item: InboxItemDto): boolean =>
   item.detail?.[DEADLOCK_DETAIL] !== undefined ||
-  (item.detail?.['heldBy'] !== undefined && item.title.startsWith('Claim deadlock:'));
+  (item.detail?.['heldBy'] !== undefined && isCardType(item, CardType.ClaimDeadlock));
 
 const taskTitleOf = (db: DbReader, workstreamId: WorkstreamId): string =>
   getTask(db, getWorkstream(db, workstreamId).taskId).title;
@@ -779,7 +782,7 @@ function deadlock(a: Asking, heldBy: WorkstreamId, waits: ClaimWaits): InboxItem
     title: `Claim deadlock: ${a.kind} ${a.name}`,
     body,
     options,
-    detail: { heldBy, asker: a.workstreamId, ...detail },
+    detail: { ...cardType(CardType.ClaimDeadlock), heldBy, asker: a.workstreamId, ...detail },
     foldKey: deadlockKey(a),
     refresh: true,
     // Only the rule's ask move raises this card; otherwise the later asker yields.

@@ -287,9 +287,26 @@ export function CardActions({
         </Text>
       )}
       {decision === null || composer !== null ? null : (
-        <Text size="sm" c="dimmed">
-          {decision}
-        </Text>
+        <Stack gap={2}>
+          {decision.split('\n').map((line) => {
+            // A line per button reads "Name: what it does", the name in medium weight.
+            const colon = decision.includes('\n') ? line.indexOf(': ') : -1;
+            return (
+              <Text key={line} size="sm" c="dimmed">
+                {colon < 0 ? (
+                  line
+                ) : (
+                  <>
+                    <Text span fw={500} inherit>
+                      {line.slice(0, colon)}
+                    </Text>
+                    {line.slice(colon)}
+                  </>
+                )}
+              </Text>
+            );
+          })}
+        </Stack>
       )}
       <Group justify="space-between" align="flex-end" gap="sm">
         <Group gap="sm">

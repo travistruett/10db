@@ -143,16 +143,23 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 
 describe('a Plan conversation asks through the permission broker', () => {
   const asked = [
-    { name: 'a command that is not read-only', toolName: 'Bash', input: { command: 'pnpm test' } },
+    {
+      name: 'a command that is not read-only',
+      toolName: 'Bash',
+      input: { command: 'pnpm test' },
+      title: 'Run this command?',
+    },
     {
       name: 'a command with no hazard, which a lane would run unasked',
       toolName: 'Bash',
       input: { command: 'node scripts/report.mjs' },
+      title: 'Run this command?',
     },
     {
       name: 'a tool of an approved MCP server',
       toolName: 'mcp__aws-billing__cost-explorer',
       input: { operation: 'getCostAndUsage' },
+      title: 'Let the agent use "cost-explorer" in Aws billing?',
     },
   ];
 
@@ -161,7 +168,7 @@ describe('a Plan conversation asks through the permission broker', () => {
     const pending = shapeBroker(owner)(request(row.toolName, row.input));
     const card = onlyOpenCard();
     expect(card.kind).toBe('permission');
-    expect(card.title).toBe(`Allow ${row.toolName}?`);
+    expect(card.title).toBe(row.title);
     expect(card.targets).toEqual([]);
     expect(card.detail?.['shapeId']).toBe(owner.shapeId);
     expect(card.detail?.['conversationId']).toBe(owner.conversationId);
@@ -170,10 +177,10 @@ describe('a Plan conversation asks through the permission broker', () => {
       PermissionChoice.AllowProject,
       PermissionChoice.Deny,
     ]);
-    expect(waits).toEqual([`start Allow ${row.toolName}?`]);
+    expect(waits).toEqual([`start ${row.title}`]);
     inbox.answer(card.id, { choice: PermissionChoice.AllowOnce });
     expect(await pending).toEqual({ behavior: 'allow' });
-    expect(waits).toEqual([`start Allow ${row.toolName}?`, `end Allow ${row.toolName}?`]);
+    expect(waits).toEqual([`start ${row.title}`, `end ${row.title}`]);
   });
 
   it('passes a denial and its note back to the session', async () => {
@@ -334,7 +341,7 @@ describe('a Plan conversation asks through the permission broker', () => {
     expect(decision.behavior).toBe('deny');
     await broker(request('SandboxNetworkAccess', { host: 'pypi.org' }));
     const card = onlyOpenCard();
-    expect(card.title).toBe('Allow network access to pypi.org?');
+    expect(card.title).toBe('Let tasks reach pypi.org?');
     expect(card.detail?.['shapeId']).toBe(owner.shapeId);
   });
 });

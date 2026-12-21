@@ -134,6 +134,15 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await find.getByRole('textbox').press('Enter');
   await expect(find.getByText(/^2 of \d+$/)).toBeVisible();
   await expect(reply.getByText('const retry = once;')).toBeInViewport();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('find-active') ?? [])].map((r) =>
+          r instanceof Range ? r.toString() : '',
+        ),
+      ),
+    )
+    .toEqual([expect.stringMatching(/^retry$/i)]);
   await find.getByRole('textbox').press('Escape');
   await expect(find).toHaveCount(0);
   await expect(composer).toBeFocused();
@@ -177,7 +186,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
         z.looseObject({ title: z.string(), detail: z.record(z.string(), z.unknown()).nullable() }),
       )
       .parse(await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json())
-      .filter((c) => c.title.startsWith('Task failed: Retry login once'))
+      .filter((c) => c.detail?.['cardType'] === 'task_failed')
       .map((c) => c.detail?.['waitsUntil'] !== undefined);
   await expect
     .poll(heldBack, { message: 'the failed task’s one card, held back', timeout: 30_000 })
@@ -188,7 +197,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await page.getByRole('navigation').getByRole('link', { name: 'Inbox' }).click();
   await inboxLoaded;
   await expect(page.getByRole('option', { name: /Remove “Hold the line”\?/ })).toHaveCount(0);
-  await expect(page.getByRole('option', { name: /Task failed: Retry login once/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /Retry login once/ })).toHaveCount(0);
   // Factory shows the failed run once, as its card's row; while the card waits there is nothing to answer yet.
   await page
     .getByRole('navigation')

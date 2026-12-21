@@ -31,6 +31,14 @@ function words(happened: string, note: readonly string[]): FailureWords {
   };
 }
 
+/** "test", "test and migrations", "test, lint and build": names read as a list. */
+function nameList(names: readonly string[]): string {
+  const last = names.at(-1);
+  if (last === undefined) return '';
+  const rest = names.slice(0, -1);
+  return rest.length === 0 ? last : `${rest.join(', ')} and ${last}`;
+}
+
 function andMore(items: readonly string[]): string {
   const [first = '', ...rest] = items;
   return rest.length === 0 ? first : `${first} and ${String(rest.length)} more`;
@@ -57,7 +65,7 @@ export function isMechanicalGateFailure(checks: readonly FailedCheck[]): boolean
 /** A word budget's failure names each file that is over as `<path>: <n> words`. */
 const OVER_BUDGET = /([\w./-]+\.md): (\d+) words/;
 
-const TIMED_OUT = 'The gate ran past its time limit and was stopped';
+const TIMED_OUT = 'The checks ran past their time limit and were stopped';
 
 export function gateWords(input: {
   readonly exitCode: number | null;
@@ -82,17 +90,16 @@ export function gateWords(input: {
   const tests = input.checks.flatMap((c) => c.tests);
   const test = tests.map((t) => (t.name === null ? t.file : `${t.file} > ${t.name}`));
   const exit = input.exitCode === null ? '' : ` (exit ${String(input.exitCode)})`;
-  const said = input.line === null ? '' : `: ${input.line}`;
   const happened =
     over !== undefined
       ? `${over[1] ?? ''} is over its word budget, at ${over[2] ?? ''} words`
       : first === undefined
-        ? `The gate failed${exit}${said}`
+        ? `The checks failed${exit}.`
         : test.length > 0
-          ? `The ${first.name} check failed in ${andMore(test)}`
-          : `The ${andMore(input.checks.map((c) => c.name))} check failed${said}`;
+          ? `${String(test.length)} test${test.length === 1 ? '' : 's'} failed in the ${nameList(input.checks.filter((c) => c.tests.length > 0).map((c) => c.name))} check${input.checks.filter((c) => c.tests.length > 0).length === 1 ? '' : 's'}.`
+          : `The ${nameList(input.checks.map((c) => c.name))} check${input.checks.length === 1 ? '' : 's'} failed.`;
   return words(happened, [
-    `The gate failed${exit}. Fix this before anything else.`,
+    `The checks failed${exit}. Fix this before anything else.`,
     ...input.checks.map(
       (c) => `Failing check: ${c.name}${c.command === null ? '' : ` (\`${c.command}\`)`}`,
     ),
@@ -208,7 +215,7 @@ export function failedYours(input: {
   readonly noFixRound: boolean;
 }): string {
   const step = `The ${input.role} step`;
-  const noFix = `This run has no automatic fix attempt left (limit ${String(input.fixLimit)}).`;
+  const noFix = `10db has no automatic fix attempt left for this task (limit ${String(input.fixLimit)}).`;
   const times =
     input.rejections === 1
       ? 'once'
@@ -237,9 +244,9 @@ export function failedYours(input: {
     case WorkstreamFailure.NoPnpm:
       return "The dependencies in this run's copy could not be set up. That has to work before a run can go on.";
     case WorkstreamFailure.LandingRefused:
-      return 'The work is finished on its branch, but 10db could not land it. What stopped the landing has to be cleared first.';
+      return 'The work is finished, but 10db could not deliver it. What stopped that has to be cleared first.';
     case WorkstreamFailure.BaseNotMerged:
-      return 'The base could not be brought into this work. What this card names has to be cleared before the run can go on.';
+      return 'The main branch could not be merged into this work. What this card names has to be cleared before the task can go on.';
     case WorkstreamFailure.Blocked:
       return `${step} reported that it is blocked. What it named has to be cleared, or the task changed, before another run.`;
     case WorkstreamFailure.HandoffLoop:
@@ -270,5 +277,58 @@ export function whyTryAgain(kind: WorkstreamFailure, timedOutOnly = false): stri
     case WorkstreamFailure.NothingBuilt:
     case WorkstreamFailure.SessionFailed:
       return null;
+  }
+}
+
+/** What a failed task's card asks: another try, more attempts, a run with a note, or nothing. */
+export type FailedAsk = 'retry' | 'more' | 'change' | null;
+
+/**
+ * A failed task's card title: what happened to it, then the question when one of the answers is yes to it.
+ * It never holds the task's title; the card's source line names the task.
+ */
+export function failedTitle(input: {
+  readonly kind: WorkstreamFailure | undefined;
+  readonly timedOutOnly: boolean;
+  readonly ask: FailedAsk;
+}): string {
+  const said = ((): string => {
+    switch (input.kind) {
+      case WorkstreamFailure.GateFailed:
+        return input.timedOutOnly ? "A task's checks timed out" : "A task's checks failed";
+      case WorkstreamFailure.RejectedAtLimit:
+        return 'A review rejected a task';
+      case WorkstreamFailure.NothingBuilt:
+        return 'A task made no changes';
+      case WorkstreamFailure.NoResult:
+        return 'A task ended without finishing';
+      case WorkstreamFailure.SessionFailed:
+        return "A task's session stopped with an error";
+      case WorkstreamFailure.InstallBroken:
+      case WorkstreamFailure.NoPnpm:
+        return "A task couldn't install its packages";
+      case WorkstreamFailure.LandingRefused:
+        return "A finished task couldn't be delivered";
+      case WorkstreamFailure.BaseNotMerged:
+        return 'A task conflicts with the branch it merges into';
+      case WorkstreamFailure.Blocked:
+        return 'A task is blocked';
+      case WorkstreamFailure.HandoffLoop:
+        return 'A task keeps handing off with nothing changed';
+      case WorkstreamFailure.RetryLimit:
+        return 'A task keeps failing';
+      case undefined:
+        return 'A task failed';
+    }
+  })();
+  switch (input.ask) {
+    case 'retry':
+      return `${said}. Try again?`;
+    case 'more':
+      return `${said}. Keep trying?`;
+    case 'change':
+      return `${said}. Run it again with a note?`;
+    case null:
+      return said;
   }
 }

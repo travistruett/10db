@@ -2,7 +2,7 @@ import { ActionIcon, Group, Text, TextInput } from '@mantine/core';
 import { IconChevronDown, IconChevronUp, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { ConversationEntry } from './entry';
-import { OWNS_ESCAPE_ATTRIBUTE } from './escape';
+import { isComposing, OWNS_ESCAPE_ATTRIBUTE } from './escape';
 import { findMatches, type FindMatch } from './find-matches';
 import './find-highlight.css';
 
@@ -37,24 +37,33 @@ export function useConversationFind(
   const [current, setCurrent] = useState(0);
   const [nonce, setNonce] = useState(0);
   const [focusNonce, setFocusNonce] = useState(0);
+  // The list goes to a match only after a keystroke or a step, never on the bar opening with an old query.
+  const [walking, setWalking] = useState(false);
 
   const matches = open ? findMatches(entries, query) : [];
   const at = matches.length === 0 ? 0 : Math.min(current, matches.length - 1);
   const go = (to: number): void => {
     setCurrent(to);
     setNonce((n) => n + 1);
+    setWalking(true);
   };
   const step = (by: 1 | -1): void => {
     if (matches.length > 0) go((at + by + matches.length) % matches.length);
   };
   const close = (): void => {
     setOpen(false);
-    composer.current?.focus();
+    setWalking(false);
+    // A sealed session has no composer; the focus goes to the list, so it never falls to the page.
+    (
+      composer.current ??
+      document.querySelector<HTMLElement>('[role="group"][aria-label="Messages"]')
+    )?.focus();
   };
 
   return {
     show: () => {
       setOpen(true);
+      setWalking(false);
       setFocusNonce((n) => n + 1);
     },
     bar: open ? (
@@ -71,7 +80,7 @@ export function useConversationFind(
         focusNonce={focusNonce}
       />
     ) : null,
-    target: open && query !== '' ? { query, matches, current: at, nonce } : null,
+    target: open && walking && query !== '' ? { query, matches, current: at, nonce } : null,
   };
 }
 
@@ -101,6 +110,11 @@ function FindBar({ query, onQuery, position, total, onStep, onClose, focusNonce 
       wrap="nowrap"
       px="md"
       py={4}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        onClose();
+      }}
     >
       <TextInput
         ref={input}
@@ -113,13 +127,9 @@ function FindBar({ query, onQuery, position, total, onStep, onClose, focusNonce 
           onQuery(event.currentTarget.value);
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            onStep(event.shiftKey ? -1 : 1);
-          } else if (event.key === 'Escape') {
-            event.preventDefault();
-            onClose();
-          }
+          if (event.key !== 'Enter' || isComposing(event)) return;
+          event.preventDefault();
+          onStep(event.shiftKey ? -1 : 1);
         }}
       />
       <Text size="xs" c="dimmed" miw={56} ta="center" aria-live="polite">

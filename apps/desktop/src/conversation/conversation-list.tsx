@@ -19,7 +19,7 @@ import { RowStateProvider, useOpenRow } from './row-state';
 import type { FindTarget } from './find-bar';
 import { clearMatches, FIND_SKIP_ATTRIBUTE, paintMatches, textRanges } from './find-highlight';
 import { useListScrolled } from './list-scrolled';
-import { EditGroupRow, ToolCallCard, ToolGroupRow } from './tool-call-card';
+import { EditGroupRow, groupKey, ToolCallCard, ToolGroupRow } from './tool-call-card';
 import { WorkRow } from './work-row';
 
 /** Marks a row with the id of the entry it draws, or its group's first. */
@@ -62,9 +62,27 @@ interface Reveal {
   readonly nonce: number;
   readonly query: string;
   readonly articleIndex: number;
-  /** The match's place among the matches in its article, counted from 0. */
-  readonly rank: number;
+  /** The id of the row that draws the match's entry, the innermost one. */
+  readonly rowId: string;
+  /** The match's place among the occurrences in its entry, counted from 0. */
+  readonly occurrence: number;
+  /** The runs and groups closed around the match. */
   readonly openIds: readonly string[];
+}
+
+/** The innermost row drawing entry `id`, and the groups on the way to it. */
+function leafHolding(
+  rows: readonly ConversationRow[],
+  id: string,
+): { readonly row: ConversationRow; readonly groups: readonly string[] } | null {
+  for (const row of rows) {
+    if (!idsOf(row).includes(id)) continue;
+    if (row.kind === 'work') return leafHolding(row.rows, id);
+    const groups =
+      row.kind === 'tool_group' || row.kind === 'edit_group' ? [groupKey(row.entries)] : [];
+    return { row, groups };
+  }
+  return null;
 }
 
 /** The ids of the work runs, outermost first, whose rows draw entry `id`. */
@@ -82,14 +100,15 @@ function revealFor(articles: readonly ConversationArticle[], find: FindTarget): 
   );
   const article = articles[articleIndex];
   if (article === undefined) return null;
-  const ids = new Set(article.rows.flatMap(idsOf));
-  const rank = find.matches.slice(0, find.current).filter((m) => ids.has(m.entryId)).length;
+  const leaf = leafHolding(article.rows, match.entryId);
+  if (leaf === null) return null;
   return {
     nonce: find.nonce,
     query: find.query,
     articleIndex,
-    rank,
-    openIds: runsHolding(article.rows, match.entryId),
+    rowId: rowId(leaf.row),
+    occurrence: match.occurrence,
+    openIds: [...runsHolding(article.rows, match.entryId), ...leaf.groups],
   };
 }
 
@@ -139,6 +158,8 @@ export function ConversationList({
   find = null,
 }: ConversationListProps) {
   const rows = conversationRows(entries);
+  // The builder's newest message: a new one is theirs just sent, which brings the list to its end.
+  const lastSent = entries.findLast((entry) => entry.kind === 'builder')?.id ?? null;
   const articles = conversationArticles(unfolded ? rows : collapseWork(rows));
   const marked = new Set(highlight?.ids ?? []);
   const targetIndex =
@@ -150,6 +171,7 @@ export function ConversationList({
       <WindowedArticles
         articles={articles}
         entryCount={entries.length}
+        lastSent={lastSent}
         marked={marked}
         highlightNonce={highlight?.nonce}
         targetIndex={targetIndex}
@@ -168,6 +190,8 @@ interface WindowedArticlesProps {
   readonly articles: readonly ConversationArticle[];
   /** Grows with every new entry, which may join the last article rather than start one. */
   readonly entryCount: number;
+  /** The id of the builder's newest message, or null. */
+  readonly lastSent: string | null;
   readonly marked: ReadonlySet<string>;
   readonly highlightNonce: number | undefined;
   /** The article holding the first highlighted row, or -1. */
@@ -183,6 +207,7 @@ interface WindowedArticlesProps {
 function WindowedArticles({
   articles,
   entryCount,
+  lastSent,
   marked,
   highlightNonce,
   targetIndex,
@@ -209,6 +234,9 @@ function WindowedArticles({
 
   // Whether the builder reads at the end: a scroll of their own takes them off it, and reaching it puts them back.
   const atEnd = useRef(true);
+  // When the reader's hand was last on the list, and whether a press is held (the scrollbar's thumb).
+  const handled = useRef(Number.NEGATIVE_INFINITY);
+  const held = useRef(false);
   // Why? scrolls to the article holding the first marked row, then brings that row into view when
   // the article is taller than the viewport.
   useEffect(() => {
@@ -231,10 +259,31 @@ function WindowedArticles({
     };
   }, [virtualizer, highlightNonce, targetIndex]);
 
-  // Find scrolls to the article holding the match, opens the run it is in, and paints the matches the
-  // mounted article shows. The article mounts and measures over the next frames, so this waits for text.
+  // Find scrolls to the article holding the match, opens the run and group it is in, and paints the
+  // matches the mounted article shows, the active one in the match's own row. The article mounts and
+  // measures over the next frames, so this waits for text.
   const openRow = useOpenRow();
+  const painter = useRef({});
   const revealNonce = reveal === null ? null : reveal.nonce;
+  const latestReveal = useRef(reveal);
+  useEffect(() => {
+    latestReveal.current = reveal;
+  });
+  /** Paints the reveal on the page as it is; the active match, or null when its row shows none. */
+  const paintReveal = useCallback((): { found: boolean; active: Range | null } => {
+    const at = latestReveal.current;
+    const el = viewport.current;
+    if (at === null || el === null) return { found: false, active: null };
+    const article = el.querySelector(`[data-index="${String(at.articleIndex)}"]`);
+    if (article === null) return { found: false, active: null };
+    const row = [...article.querySelectorAll(`[${MESSAGE_ATTRIBUTE}]`)].find(
+      (r) => r.getAttribute(MESSAGE_ATTRIBUTE) === at.rowId,
+    );
+    const rowRanges = row === undefined ? [] : textRanges(row, at.query);
+    const active = rowRanges[Math.min(at.occurrence, rowRanges.length - 1)] ?? null;
+    paintMatches(painter.current, textRanges(article, at.query), active);
+    return { found: rowRanges.length > 0, active };
+  }, []);
   useEffect(() => {
     if (reveal === null) return;
     atEnd.current = false;
@@ -243,17 +292,14 @@ function WindowedArticles({
     let frame = 0;
     let waited = 0;
     const settle = (): void => {
-      const el = viewport.current;
-      if (el === null) return;
-      const article = el.querySelector(`[data-index="${String(reveal.articleIndex)}"]`);
-      const ranges = article === null ? [] : textRanges(article, reveal.query);
-      if (ranges.length === 0 && waited < FIND_FRAMES) {
+      const { found, active } = paintReveal();
+      if (!found && waited < FIND_FRAMES) {
         waited += 1;
         frame = requestAnimationFrame(settle);
         return;
       }
-      const active = paintMatches(ranges, reveal.rank);
-      if (active === null) return;
+      const el = viewport.current;
+      if (el === null || active === null) return;
       const box = active.getBoundingClientRect();
       const pane = el.getBoundingClientRect();
       if (box.top < pane.top || box.bottom > pane.bottom)
@@ -266,32 +312,46 @@ function WindowedArticles({
     // A press of the find bar's keys is a new nonce; the rest of `reveal` is read as it stands then.
     // oxlint-disable-next-line react/exhaustive-deps
   }, [virtualizer, revealNonce]);
-  useEffect(
-    () => () => {
-      clearMatches();
-    },
-    [],
-  );
   useEffect(() => {
-    if (revealNonce === null) clearMatches();
+    const owner = painter.current;
+    return () => {
+      clearMatches(owner);
+    };
+  }, []);
+  useEffect(() => {
+    if (revealNonce === null) clearMatches(painter.current);
   }, [revealNonce]);
 
   // A conversation opens at its newest message, as a chat does, unless Why? points elsewhere. After
-  // that a new entry scrolls into view, unless the builder has scrolled up to read.
+  // that a new entry scrolls into view, unless the builder has scrolled up to read; a message the
+  // builder has just sent brings them back to the end wherever they were, as every chat does.
   const drawn = useRef(0);
+  const sentBefore = useRef(lastSent);
   const pointed = highlightNonce !== undefined && targetIndex !== -1;
   useEffect(() => {
     const el = viewport.current;
     if (el === null) return;
     const opening = drawn.current === 0;
+    // A new last message, not one that went back to an earlier id (a message removed or redone).
+    const sent =
+      !opening &&
+      lastSent !== null &&
+      lastSent !== sentBefore.current &&
+      entryCount > drawn.current;
     drawn.current = entryCount;
+    sentBefore.current = lastSent;
+    if (sent) {
+      atEnd.current = true;
+      // The scroll to the end that follows is the list's, not the reader's, whatever they did just before.
+      handled.current = Number.NEGATIVE_INFINITY;
+    }
     // A list opened at a message is not at its end, whatever its geometry says before it scrolls.
     if (opening && pointed) atEnd.current = false;
     // Not the distance from the end as it is now: the window may have shrunk since the entry was drawn.
     if ((opening && !pointed) || atEnd.current) virtualizer.scrollToEnd();
     // Only a new entry moves the list; Why? pointing elsewhere is read as it stands then.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [virtualizer, entryCount]);
+  }, [virtualizer, entryCount, lastSent]);
 
   // A window that shrinks or grows, or a last message that grows (a files list arriving late), keeps
   // a reader at the end there, as a chat does; one who scrolled up to read stays where they were.
@@ -315,8 +375,6 @@ function WindowedArticles({
   // list's own scroll to its end, or the browser pulling the position in, is far from the end and would look
   // like a reader who had scrolled up, and nothing would bring the end back. So leaving the end takes the
   // reader's hand on the list: a wheel, a touch or a key just before, or a press still held (a scrollbar's thumb).
-  const handled = useRef(Number.NEGATIVE_INFINITY);
-  const held = useRef(false);
   const onReaderMoves = useCallback(() => {
     handled.current = performance.now();
   }, []);
@@ -353,6 +411,11 @@ function WindowedArticles({
   );
 
   const items = virtualizer.getVirtualItems();
+  // An article that scrolled away and came back is drawn anew, so its matches are painted again.
+  const mounted = items.map((item) => item.index).join(',');
+  useEffect(() => {
+    if (latestReveal.current !== null) paintReveal();
+  }, [mounted, paintReveal]);
   return (
     <Box
       style={{

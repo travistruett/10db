@@ -42,15 +42,15 @@ export function isAssumedQuestion(card: Pick<InboxRowCard, 'kind' | 'detail'>): 
 
 /**
  * The row a card belongs to: a pass's Ready pages share one, so do a project's assumed questions, and so do
- * dismissable flags of one project with the same kind, title and body (so a kind filter never cuts a row);
- * every other card, a failed turn's flag included, has its own. The key stays the same while members leave the row.
+ * dismissable flags of one project about the same work with the same kind, title and body (so a kind filter
+ * never cuts a row, and two tasks' cards never share one); every other card, a failed turn's flag included, has its own. The key stays the same while members leave the row.
  */
-export function inboxRowKey(card: InboxRowCard): string {
+export function inboxRowKey(card: InboxRowCard, workKey: string | null = null): string {
   const passId = readyPassOf(card);
   if (passId !== null) return `pass:${passId}`;
   if (isAssumedQuestion(card)) return `assumed:${card.projectId}`;
   if (isDismissable(card))
-    return `flags:${JSON.stringify([card.projectId, card.kind, card.title, card.body])}`;
+    return `flags:${JSON.stringify([card.projectId, card.kind, card.title, card.body, workKey])}`;
   return card.id;
 }
 

@@ -13,17 +13,12 @@ import { CardActions } from './card-actions';
 import { CardSurface } from './card-surface';
 import { decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
+import { CODE_SURFACE } from './code-surface';
 import { useCardAnswer } from './use-card-answer';
 import { KEYS_IGNORE_ATTRIBUTE } from './use-inbox-keys';
 import { useViewTaskButton } from './view-task';
 
 const SHORT_SHA = 7;
-/** Light-scheme Code takes the card's own color, so it needs a surface and an edge of its own. */
-const CODE_SURFACE = {
-  background: 'var(--mantine-color-default-hover)',
-  border: '1px solid var(--mantine-color-default-border)',
-} as const;
-
 /** The part of a check card's detail the card reads: the head the work reached. */
 export const CheckDetail = z.object({ head: z.string() });
 

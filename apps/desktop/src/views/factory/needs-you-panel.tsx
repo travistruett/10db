@@ -1,5 +1,4 @@
 import {
-  failedRunSubject,
   InboxKind,
   isWaitingCard,
   type InboxItemDto,
@@ -540,7 +539,7 @@ export function NeedsYouPanel(props: NeedsYouProps) {
                 <FailedRun
                   key={run.id}
                   run={run}
-                  title={failedRunSubject(card.title)}
+                  title={run.taskTitle}
                   props={props}
                   retrying={retryingKey === run.id}
                   onRetry={(runs) => {

@@ -117,7 +117,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   row settles `unanswered` through `settleClosedAssumptions`. An orphaned-worktree card (`worktree-orphan:<path>`,
   `worktree-orphan-ignored:<path>`) closes at start and on each hand-made folder look once its path is gone
   (`closeGoneOrphanWorktreeCards`).
-- A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer (Run These Now, `runSkippedCalls`). A run's skipped calls are a card only for config it wrote (`detail.listsConfig`), which waits on the builder's approval, or for doubts its lane was refused a hold on (`wasDoubtBlocked`), and either card outlasts the task; any other listing is a status, so Activity and the Report show it and the task's drawer runs it (Run These Now). A guardrail config path is left off the card only while the guardrail hold card of the run's pull request is open; otherwise every config path is listed. A card that asks keeps Dismiss; a status listing has no options, and on a failed run's card the listing adds Run These Now and Dismiss to that card's own. Hold-card handoff: `docs/architecture/module-notes/inbox.md`.
+- A skipped-calls card (`closeFinishedSkippedCards`) closes when its task is done or abandoned; a later run of the task finishing makes it done. The calls it listed stay in the task's drawer (Run These Now, `runSkippedCalls`). A run's skipped calls are a card only for config it wrote (`detail.listsConfig`), which waits on the builder's approval, or for doubts its lane was refused a hold on (`wasDoubtBlocked`), and either card outlasts the task; any other listing is a status, so Activity and the Report show it and the task's drawer runs it (Run the Calls). A guardrail config path is left off the card only while the guardrail hold card of the run's pull request is open; otherwise every config path is listed. A card that asks keeps Dismiss; a status listing has no options, and on a failed run's card the listing adds Run the Calls and Dismiss to that card's own. Hold-card handoff: `docs/architecture/module-notes/inbox.md`.
 - The precedent card (`precedent-card.ts`) is one per project; a slow refresh never re-offers an answered kind
   (`refreshPrecedentCard` reads `trust_precedents` inside its write). Nothing here writes a trust grant
   (`trust/AGENTS.md`). `precedent-advice.ts` recommends by fixed rules, no model call: Approve only a kind whose calls
@@ -253,7 +253,33 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   builder send-backs share it). A review stopped at its fix limit counts only this attempt's send-backs
   (`sentBack`), in its body, and blames no one: a finding is a reported concern. A failed gate's cause line
   (`failure-cause.ts`) names the failed checks, cause unknown: an exit code or failing test proves nothing.
-- The nothing-built card is titled `Nothing was built: <task title>`; the review's blocker is the first line of its
-  body, not the title. That card offers Change the Task and Drop It only: Park the task is answered for a live
-  run's question (`park-answer.ts` skips an ended run), so a failed run's card does not carry it.
-  Drop It ends that run. Close Task retires the task.
+- The nothing-built card shares the failed card's title (`failedTitle`, "A task made no changes. Run it again with a
+  note?"); the review's blocker is its sentence and the first line of its body. That card offers Change the Task and
+  Drop It only: Park the task is answered for a live run's question (`park-answer.ts` skips an ended run), so a failed
+  run's card does not carry it. Drop It leaves the task on the Board as failed. Close Task retires the task.
+- **Words of a card** (`card-words.ts` holds the limits and cuts; the ten commonest cards were worded first, the rest
+  follow the same rules):
+  1. A title is up to 70 characters: a question when one of the answers is yes to it, else a plain statement. It never
+     holds a task's or batch's title (the card's source line and its row name the work: `useCardWork` in the desktop
+     reads `detail.taskIds`, `detail.batchId`, or the run's task), a branch, a hash, a tool name with JSON, or a path
+     past its last two parts (`lastParts`); the body keeps the whole path.
+  2. `brief.happened` is one sentence of at most 140 characters (`fitSentence`) on every card that asks. It adds to the
+     title and never repeats it. A date in it is relative to the card ("had not moved for 40 minutes when this was
+     raised", `spanWords`), not a clock time.
+  3. Words: say task or agent, checks, main branch, the project's folder, "10db tried three times". "Ship" is a Board
+     button and what a pull-request project does, so it stays. Not: lane, gate, land, fold, parked, base, checkout,
+     out of moves, unproven, precedent, config hash. An agent's own question is cut, never reworded.
+  4. A choice is a verb and its object, with a line under it saying what happens next. Stored answer values never
+     change; the desktop reads the card's `outOfMoves.kind` as well as the stored label to pick the button's words
+     (`views/inbox/out-of-moves-words.ts`), since `Drop It` is stored on cards that do four different things.
+  5. Evidence (calls, logs, findings, paths) is the body, which Details holds. Nothing the builder needs before
+     answering moves into Details.
+- **A card says what it is in `detail.cardType`** (`CardType`, `cardType()`, `isCardType()` in contracts): the failed,
+  skipped, settings-changed, stray-write, guardrail-stray, claim-deadlock, setting-up and app-proof cards. Code finds
+  them by the marker or the fold key, never the title. A card raised before markers has none, so `isCardType` also
+  accepts its old title, in one place (`EARLIER_TITLES`); a row that reads no detail uses `isEarlierCardTitle`. Delete
+  those titles once none can still be open.
+- A refused start folds under `start-refused:<task ids>:<cause>` (`StartRefusalCause`, `delivery/start-refusal-key.ts`),
+  never its title; `closeStartRefusalsUnderTitleKeys` closes, once at start, a card still open under an older key.
+- A card with a sentence and nothing to answer is a status; a Stuck card whose only answer is Keep Waiting stays one and
+  never escalates.

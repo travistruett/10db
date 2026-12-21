@@ -77,17 +77,24 @@ describe('Skipped while you were away', () => {
     await raiseSkippedCard(deps(), id);
     const [item, ...more] = items();
     expect(more).toEqual([]);
-    expect(item?.title).toBe('Skipped while you were away: Alpha');
+    expect(item?.title).toBe('Run the 2 calls skipped while you were away?');
     expect(item?.body).toBe(
       [
-        '10db skipped 2 calls this task would have needed you for:',
-        "- curl -s https://a.example (This call needs a person's approval on this account, and nobody is watching this task.)",
-        "- curl -s https://b.example (This call needs a person's approval on this account, and nobody is watching this task.)",
+        "This call needs a person's approval on this account, and nobody is watching this task.",
+        '',
+        'curl -s https://a.example',
+        '',
+        'curl -s https://b.example',
         '',
         'Settings files this task changed, which run programs on your machine once they are in place:',
         '- .mcp.json',
       ].join('\n'),
     );
+    // The calls an answer approves are drawn whole, one a row, with the shared reason once.
+    expect(item?.detail?.['blockRows']).toEqual([
+      { text: 'curl -s https://a.example', note: null },
+      { text: 'curl -s https://b.example', note: null },
+    ]);
     expect(item?.options.map((o) => o.label)).toEqual(['Run these now', 'Dismiss']);
   });
 
@@ -99,7 +106,7 @@ describe('Skipped while you were away', () => {
     ]);
     await raiseSkippedCard(deps(), id);
     const [item] = items();
-    expect(item?.title).toBe('Settings changed in Alpha');
+    expect(item?.title).toBe('A task changed settings files that run programs');
     expect(item?.body).toBe(
       [
         'Dismiss only acknowledges this notice. It leaves the files and permissions as they are.',

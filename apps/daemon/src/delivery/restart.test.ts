@@ -136,7 +136,7 @@ describe('a task whose latest run failed in an open batch', () => {
       setTaskStatus(w, gamma.id, 'open');
     });
     const batchId = batch.id;
-    const needs = () => h.cards().filter((c) => c.title.includes('depend on unfinished work'));
+    const needs = () => h.cards().filter((c) => c.title.includes('wait on unfinished tasks'));
 
     expect(() => restarts.supersede(alpha.id, { refusalAnswered: true })).toThrow(ConflictError);
     expect(needs()).toEqual([]);
