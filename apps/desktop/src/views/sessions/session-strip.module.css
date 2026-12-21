@@ -2,11 +2,21 @@
 .strip {
   min-height: 22px;
   padding: 0 4px;
+  container-type: inline-size;
 }
 
+/* Where the session works always keeps a readable start, ahead of the toggles' words. */
 .place {
   flex: 1;
-  min-width: 0;
+  min-width: min(12ch, 40%);
+}
+
+/* A narrow strip draws its toggles as icons, named by their tooltips and labels, so the place line keeps its room;
+   a toggle that is on keeps its word ("Planning"). */
+@container (max-width: 560px) {
+  .toggle:not([data-on]) .label {
+    display: none;
+  }
 }
 
 .agent {

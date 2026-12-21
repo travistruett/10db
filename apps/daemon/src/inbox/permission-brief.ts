@@ -1,4 +1,5 @@
 import { clipText, visibleLine, type CardBrief } from '@10db/contracts';
+import { fitTitle, lastParts } from './card-words';
 
 // What a permission broker's card opens with. The broker's call waits on its card, so these words differ from
 // `request_read`'s, whose session is answered at once (`read-request.ts`).
@@ -40,28 +41,73 @@ const NAMED_MAX = 110;
 /** A name the agent chose, as one clipped line with its hidden characters shown. */
 const named = (text: string): string => clipText(visibleLine(text), NAMED_MAX);
 
+/** What a tool's name says to a person: an MCP tool is `"save issue" in Linear`, and any other is named as it is. */
+function toolWords(name: string): string {
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
+  if (mcp?.[1] !== undefined && mcp[2] !== undefined) {
+    // A plugin's server is `plugin_<plugin>_<server>`: the person knows the server, not the plugin around it.
+    const server = mcp[1].replace(/^plugin_[^_]+_/, '').replace(/[_-]+/g, ' ');
+    return `"${mcp[2].replace(/_+/g, ' ')}" in ${server.charAt(0).toUpperCase()}${server.slice(1)}`;
+  }
+  return name;
+}
+
+/** A permission card's title: what the agent wants, as a question, with no JSON and no path past its last two parts. */
+export function permissionTitle(subject: PermissionSubject): string {
+  return fitTitle(permissionQuestion(subject));
+}
+
+function permissionQuestion(subject: PermissionSubject): string {
+  switch (subject.kind) {
+    case 'command':
+      return 'Run this command?';
+    case 'loop':
+      return 'Start a command that never ends?';
+    case 'outside':
+      return 'Run this outside the sandbox?';
+    case 'read':
+      return subject.secret
+        ? 'Let tasks read a secret file?'
+        : `Let tasks read ${lastParts(subject.paths[0])}?`;
+    case 'edit':
+      return `Let the agent change ${lastParts(subject.path)}?`;
+    case 'host':
+      return subject.host.length <= 40
+        ? `Let tasks reach ${subject.host}?`
+        : 'Let tasks reach a new host?';
+    case 'git':
+      return `Let the agent run ${subject.call} as you?`;
+    case 'tool':
+      if (subject.name === 'WebFetch') return 'Let the agent open a web page?';
+      if (subject.name === 'WebSearch') return 'Let the agent search the web?';
+      if (subject.name === 'Read') return 'Let the agent read something outside its folder?';
+      if (subject.name === 'SandboxNetworkAccess') return 'Let a command reach the network?';
+      return `Let the agent use ${toolWords(subject.name)}?`;
+  }
+}
+
 /** The command itself is never quoted here: it is the agent's text, and the card's body shows it. */
 function happenedLine(subject: PermissionSubject): string {
   switch (subject.kind) {
     case 'read': {
       const [first, ...more] = subject.paths;
       const rest = more.length === 0 ? '' : ` and ${String(more.length)} more`;
-      return `The session asked to read ${named(first)}${rest}, outside what it may read without asking.`;
+      return `The agent wants to read ${named(first)}${rest}, outside what it may read without asking.`;
     }
     case 'edit':
-      return `The session asked to change ${named(subject.path)}.`;
+      return `The agent wants to change ${named(subject.path)}, and none of your rules covers it.`;
     case 'command':
-      return 'The session asked to run the command below.';
+      return 'The agent wants to run the command below, and none of your rules covers it.';
     case 'loop':
-      return 'The session asked to run the command below, which starts something in the background that never ends.';
+      return 'The agent wants to run the command below, which starts something that never ends.';
     case 'outside':
-      return 'The session asked to run the command below outside its sandbox.';
+      return 'The agent wants to run the command below outside its sandbox.';
     case 'tool':
-      return `The session asked to use ${named(subject.name)}.`;
+      return `The agent wants to use ${named(toolWords(subject.name))}, and none of your rules covers it.`;
     case 'host':
-      return `A command in the session tried to reach ${named(subject.host)}, which is not on the project's network list.`;
+      return `A command tried to reach ${named(subject.host)}, which isn't on this project's list.`;
     case 'git':
-      return `The session asked to run ${named(subject.call)} as you.`;
+      return `The agent wants to run ${named(subject.call)} as you.`;
   }
 }
 

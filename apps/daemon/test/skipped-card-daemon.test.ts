@@ -57,7 +57,7 @@ describe('the daemon lists an ended run', () => {
       const item = await waitFor(() =>
         listInbox(daemon.state.db, {}).find((i) => i.detail?.[SKIPPED_DETAIL] === ws.id),
       );
-      expect(item.title).toBe('Skipped while you were away: change things');
+      expect(item.title).toBe('A call was skipped while you were away');
     } finally {
       await daemon.stop();
       repo.cleanup();

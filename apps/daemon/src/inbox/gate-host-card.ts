@@ -3,7 +3,9 @@ import {
   InboxKind,
   type InboxAnswer,
   type InboxItemDto,
+  type BatchId,
   type ProjectId,
+  type TaskId,
   Urgency,
 } from '@10db/contracts';
 import {
@@ -21,12 +23,14 @@ import {
   storableRule,
 } from '../permissions';
 import { BlockedRun } from '../verify';
+import { blockDetail } from './call-rows';
+import { fitSentence, fitTitle } from './card-words';
+import { WHOLE_BODY } from './cause-detail';
 import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 
 const NETWORK_TOOL = 'SandboxNetworkAccess';
 const GATE_HOST_DETAIL = 'gateHost';
-const MAX_COMMAND_CHARS = 400;
 
 /** The answers a blocked-gate card offers; the card shows them as written. */
 export const GateHostChoice = {
@@ -36,8 +40,7 @@ export const GateHostChoice = {
 export type GateHostChoice = (typeof GateHostChoice)[keyof typeof GateHostChoice];
 
 function shown(command: string): string {
-  const flat = command.replace(/\s+/g, ' ').trim();
-  return flat.length > MAX_COMMAND_CHARS ? `${flat.slice(0, MAX_COMMAND_CHARS)}…` : flat;
+  return command.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -58,35 +61,26 @@ const RUN_WORDS: Readonly<
       readonly short: string;
       readonly label: string;
       readonly then: string;
+      /** "the checks keep failing", "the install keeps failing". */
+      readonly keeps: string;
     }
   >
 > = {
   [BlockedRun.Gate]: {
-    what: 'the gate',
-    short: 'the gate',
-    label: 'Gate',
-    then: 'run the gate again',
+    what: 'the checks',
+    short: 'the checks',
+    label: 'Checks',
+    then: 'run the checks again',
+    keeps: 'keep',
   },
   [BlockedRun.Install]: {
     what: "10db's install of a worktree's packages",
     short: 'the install',
     label: 'Install',
     then: 'try again',
+    keeps: 'keeps',
   },
 };
-
-function cardBody(run: BlockedRun, host: string, command: string, file: string | null): string {
-  const words = RUN_WORDS[run];
-  const lines = [
-    `The sandbox blocked ${words.what} from reaching ${host}, and ${words.short} failed.`,
-    `${words.label}: ${shown(command)}`,
-  ];
-  if (file !== null) lines.push(foundHostReason(file, host));
-  lines.push(
-    `Allow it for the project and every later task, check and approved MCP server can reach it; then ${words.then}.`,
-  );
-  return lines.join('\n');
-}
 
 /**
  * Raises one card for each host a failed gate, or 10db's install of a worktree's packages under the
@@ -104,6 +98,9 @@ export function raiseGateHostCards(
     readonly run: BlockedRun;
     readonly command: string;
     readonly hosts: readonly string[];
+    /** The task and batch whose run was blocked, so the card names its work. */
+    readonly taskId?: TaskId;
+    readonly batchId?: BatchId;
   },
 ): InboxItemDto[] {
   const cards: InboxItemDto[] = [];
@@ -129,20 +126,41 @@ export function raiseGateHostCards(
         urgency: Urgency.Normal,
         closesWhen: BY_ANSWER,
         decision: decidedByBuilder(BuilderOwns.Guardrails),
-        title: `Allow network access to ${host}?`,
-        body: cardBody(input.run, host, input.command, file),
+        title: fitTitle(
+          host.length <= 40 ? `Let tasks reach ${host}?` : 'Let tasks reach a new host?',
+        ),
+        body: host,
+        brief: {
+          happened: fitSentence(
+            `${RUN_WORDS[input.run].short.replace(/^./, (c) => c.toUpperCase())} failed because 10db's network rules blocked this host.`,
+          ),
+          yours:
+            "Which hosts this project's tasks may reach is your list, so only you can add one.",
+          did: [
+            `Ran ${RUN_WORDS[input.run].label.toLowerCase()} (${shown(input.command)}) and saw 10db's network rules block the host.`,
+            ...(file === null ? [] : [foundHostReason(file, host)]),
+          ],
+          ifLeft: `Stays here, and ${RUN_WORDS[input.run].short} ${RUN_WORDS[input.run].keeps} failing until the host is allowed.`,
+        },
         options: [
           {
             label: GateHostChoice.Allow,
-            description: 'Every task, check and approved MCP server in this project can reach it',
+            description: `Every task, check and approved tool in this project can reach it. Allowing it does not ${RUN_WORDS[input.run].then}; do that yourself.`,
           },
           {
             label: GateHostChoice.Later,
-            description: `Leave ${RUN_WORDS[input.run].short} failing for now`,
+            description: `Leaves ${RUN_WORDS[input.run].short} failing for now.`,
           },
         ],
         recommendation: file === null ? null : GateHostChoice.Allow,
-        detail: { [GATE_HOST_DETAIL]: host },
+        // The host is what is allowed, so the body that names it is never cut and is drawn above the answers.
+        detail: {
+          [GATE_HOST_DETAIL]: host,
+          [WHOLE_BODY]: true,
+          ...blockDetail([{ text: host, note: null }]),
+          ...(input.taskId === undefined ? {} : { taskIds: [input.taskId] }),
+          ...(input.batchId === undefined ? {} : { batchId: input.batchId }),
+        },
         foldKey: `gate-host:${input.projectId}:${host}`,
       }),
     );

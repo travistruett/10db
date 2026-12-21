@@ -68,7 +68,7 @@ export function useBatchActions(
     });
   if (offer.abandon)
     buttons.push({
-      label: 'Give Up',
+      label: 'Drop This Work',
       color: 'red',
       loading: abandon.isPending,
       onClick: () => {

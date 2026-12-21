@@ -63,12 +63,12 @@
     its round (`setUnprovenFollowUp`). A chain has three rounds in all (`MAX_FIX_ROUNDS`): the original attempt and at
     most two fix tasks. A fix task's own landed run is swept the same way, with its round from `fixRoundOf`, which
     counts along the whole follow-up chain: a follow-up another path filed (retry limit, Change It, skip) continues
-    the count and never restarts it. The Out of moves card lists each check with what was found (`foundNote`). A fix
+    the count and never restarts it. The unmet-checks card lists each check with what was found (`foundNote`). A fix
     task whose run changed nothing (`changedNothing`: `NothingBuilt`, or no commits on its last acceptance read) ends
     the chain: no further round, and its Code criteria go to the checklist as "Couldn't prove: …", both in its own
     sweep and in the sweep of the run it was filed for.
   - At the limit, or when the fix task was cancelled or its row is gone, `raiseUnprovenOutOfMoves` puts the run on the
-    project's one Out of moves card (`OutOfMovesKind.Unproven`, fold key `unproven:<project>`) as a row, opening the
+    project's one unmet-checks card (`OutOfMovesKind.Unproven`, fold key `unproven:<project>`) as a row, opening the
     card when none is open. A later sweep adds its runs to the open card; a run already a row is not added again, and
     a card an older sweep raised for one run (`unprovenCardKey`, `measuredCardKey`, counted over every state) still
     counts as raised. A row answered is gone, and its checks are dropped or have a fix task, so no sweep re-adds it.

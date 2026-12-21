@@ -30,6 +30,9 @@ const LABELS: Readonly<Record<string, readonly string[]>> = {
 const deciding = (toolName: string): string | undefined =>
   Object.hasOwn(DECIDING, toolName) ? DECIDING[toolName] : undefined;
 
+const labelsOf = (toolName: string): readonly string[] =>
+  Object.hasOwn(LABELS, toolName) ? (LABELS[toolName] ?? []) : [];
+
 function asJson(value: unknown): string {
   try {
     return JSON.stringify(value);
@@ -38,14 +41,21 @@ function asJson(value: unknown): string {
   }
 }
 
-/** A call in a few words: its command, url, query, path or host; else the tool and its input. */
+/**
+ * A call as the builder approves it: its command, url, query, path or host when that and its labels are all
+ * it holds; else the tool and its whole input, since a Write's content or a command's sandbox switch is part
+ * of what an approval runs.
+ */
 export function callSummary(
   toolName: string,
   input: Readonly<Record<string, unknown>>,
 ): { readonly text: string; readonly cut: boolean } {
   const field = deciding(toolName);
   const value = field === undefined ? undefined : input[field];
-  const whole = typeof value === 'string' && value !== '' ? value : `${toolName} ${asJson(input)}`;
+  const labels = labelsOf(toolName);
+  const alone = Object.keys(input).every((key) => key === field || labels.includes(key));
+  const whole =
+    typeof value === 'string' && value !== '' && alone ? value : `${toolName} ${asJson(input)}`;
   return whole.length > SKIP_SUMMARY_MAX
     ? { text: `${whole.slice(0, SKIP_SUMMARY_MAX)}…`, cut: true }
     : { text: whole, cut: false };
@@ -78,7 +88,7 @@ export function callKey(
   input: Readonly<Record<string, unknown>>,
   checkout: string,
 ): string {
-  const labels = Object.hasOwn(LABELS, toolName) ? (LABELS[toolName] ?? []) : [];
+  const labels = labelsOf(toolName);
   const fields = Object.fromEntries(Object.entries(input).filter(([key]) => !labels.includes(key)));
   const json = asJson(canonical(fields));
   const placed =
@@ -89,4 +99,13 @@ export function callKey(
           CHECKOUT_MARK,
         );
   return createHash('sha256').update(`${toolName}\0${placed}`).digest('hex');
+}
+
+/** A shell call's command, for what reads the program it runs; null for any other call. */
+export function shellCommand(
+  toolName: string,
+  input: Readonly<Record<string, unknown>>,
+): string | null {
+  const command = input['command'];
+  return toolName === 'Bash' && typeof command === 'string' ? command : null;
 }

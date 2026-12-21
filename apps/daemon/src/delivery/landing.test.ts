@@ -109,7 +109,7 @@ describe('a pull request that lands in another branch', () => {
     h.starter.startBatch(h.project.id, { title: 'Nope', taskIds: [nope.id] });
     await h.jobs.idle();
     const card = h.only(h.cards());
-    expect(card.title).toBe('Not started: origin has no branch named feature/nope');
+    expect(card.title).toBe("Task not started: its target branch isn't on origin");
     expect(card.body).toContain('feature/nope');
     expect(card.body).toContain('Create it on origin');
     expect(listBatches(h.store.db, { projectId: h.project.id })).toEqual([]);
@@ -422,6 +422,6 @@ describe('in worktree mode', () => {
         .sort(),
     ).toEqual(batches.map((b) => b.id).sort());
     expect(batches.map((b) => b.id)).not.toContain(refused.id);
-    expect(h.only(h.cards()).title).toBe('Not started: origin has no branch named feature/nope');
+    expect(h.only(h.cards()).title).toBe("Task not started: its target branch isn't on origin");
   });
 });
