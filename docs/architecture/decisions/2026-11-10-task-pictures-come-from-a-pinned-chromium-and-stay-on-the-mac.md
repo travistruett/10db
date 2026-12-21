@@ -15,8 +15,8 @@
 - **The pin.** The Workbench's pictures of the builder's app (spec
   `~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md` §10-§13) are taken by Chrome for Testing's
   headless shell at one build, `BROWSER_PIN` in `apps/daemon/src/pictures/browser-pin.ts`: version
-  158.0.8127.18 for mac-arm64, from `cdn.playwright.dev`, with the SHA-512 of its zip recorded beside it. It is
-  the build the daemon's `playwright-core` (1.65.0, pinned exactly) names in its `browsers.json`, and a test
+  161.0.8219.4 for mac-arm64, from `cdn.playwright.dev`, with the SHA-512 of its zip recorded beside it. It is
+  the build the daemon's `playwright-core` (1.66.1, pinned exactly) names in its `browsers.json`, and a test
   fails when the two part. The zip is fetched, checked, unpacked (macOS's `tar` reads zip), recorded and
   locked read-only by the agent pins' install (`environment/pinned-install.ts`, which takes a `PinnedRelease`
   for that) into `<data dir>/tools/chromium-headless-shell-<version>-darwin-arm64/`, and checked again before

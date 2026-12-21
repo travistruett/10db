@@ -9,11 +9,11 @@ import type { PinnedRelease } from '../environment';
 export const BROWSER_PIN: PinnedRelease = {
   tool: 'chromium-headless-shell',
   label: 'Chromium for pictures',
-  version: '158.0.8127.18',
+  version: '161.0.8219.4',
   sha512:
-    'sha512-EV2ZxFMmAb23CzuFyXFl79WahT/b2s4ZZ8bv9MnIDgb8xllkJo7I6SqK+uRWnwMu7FnVY5BU/vwG2QxMlSEgkg==',
+    'sha512-4nP5gqYwxKp2TxVwt0Eswmy4GNakUkuI2MpXq/YmuA9TxD1CfBHrXOQX6xQRU0XJbBXDpYoGEi3uufJgTYTJUA==',
   tarballUrl:
-    'https://cdn.playwright.dev/builds/cft/158.0.8127.18/mac-arm64/chrome-headless-shell-mac-arm64.zip',
+    'https://cdn.playwright.dev/builds/cft/161.0.8219.4/mac-arm64/chrome-headless-shell-mac-arm64.zip',
   member: 'chrome-headless-shell-mac-arm64',
   strip: 1,
   executable: 'chrome-headless-shell',
