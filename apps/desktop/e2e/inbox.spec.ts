@@ -1017,21 +1017,24 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   runSeed(
     'seed-status-card',
     resolve(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({ projectId, title }),
+    JSON.stringify({ projectId, title, failedTask: 'Greet in the e2e, stopped by an error' }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
   await expect(page.getByRole('radio', { name: /^Open/ })).toBeChecked();
   // The card's title says what is stuck, not which task; the status has no question until it asks.
   const stuck = 'A task is stuck';
+  // A task whose session stopped with an error, in no batch, has nothing to answer: a status too.
+  const errored = "A task's session stopped with an error";
   await expect(rowsOf(page).filter({ hasText: stuck })).toHaveCount(0);
+  await expect(rowsOf(page).filter({ hasText: errored })).toHaveCount(0);
   const after = await openTotal(request);
   expect(after).toBe(openBefore);
   await page.goto(`/factory?project=${projectId}`);
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
-  await expect(
-    page.getByRole('dialog', { name: 'Activity' }).getByRole('button', { name: new RegExp(stuck) }),
-  ).toBeVisible();
+  const activity = page.getByRole('dialog', { name: 'Activity' });
+  await expect(activity.getByRole('button', { name: new RegExp(stuck) })).toBeVisible();
+  await expect(activity.getByRole('button', { name: new RegExp(errored) })).toBeVisible();
 });
 
 const YourWatchpoints = z.array(z.looseObject({ key: z.string(), loudness: z.string() }));
