@@ -453,7 +453,19 @@ describe('mapSdkMessage', () => {
     expect(mapSdkMessage(status(null, { compact_result: 'failed' }), ctx)).toEqual([
       { type: 'status', status: null },
     ]);
-    expect(mapSdkMessage(status('requesting'), ctx)).toEqual([]);
+    expect(mapSdkMessage(status('requesting'), ctx)).toEqual([{ type: 'status', status: null }]);
+    // A retry whose numbers don't read still shows, with no count or delay.
+    expect(
+      mapSdkMessage(
+        { ...retry, attempt: 1.5, retry_delay_ms: Number.NaN, error: 'unknown' as const },
+        ctx,
+      ),
+    ).toEqual([
+      {
+        type: 'status',
+        status: { kind: 'retrying', attempt: null, retryInMs: null, reason: null },
+      },
+    ]);
   });
 
   it('maps the live background tasks to the commands the lane is waiting on, leaving out ambient ones', () => {

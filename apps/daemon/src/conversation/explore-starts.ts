@@ -321,6 +321,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     rt.resuming = !fresh;
     rt.starters = items.map((item) => item.id);
     rt.inTurn = true;
+    core.beginTurn(rt);
     open.newTurn();
   };
   return { start };

@@ -1,4 +1,12 @@
-import type { ResearchRunDto } from '@10db/contracts';
+import { ConversationState, type ResearchRunDto } from '@10db/contracts';
+
+/** A turn is under way in these states. */
+const IN_TURN: ReadonlySet<string> = new Set([
+  ConversationState.Starting,
+  ConversationState.Running,
+  ConversationState.WaitingCard,
+  ConversationState.Stopping,
+]);
 import { Box } from '@mantine/core';
 import { ConversationList } from '../../conversation';
 import { itemEntries } from '../../conversation/item-entries';
@@ -28,7 +36,7 @@ export function RunSessionDrawer({
     sendNow: () => undefined,
     label,
     receipts: false,
-    working: false,
+    working: conversation !== undefined && IN_TURN.has(conversation.state),
     cards: [],
   });
   return (

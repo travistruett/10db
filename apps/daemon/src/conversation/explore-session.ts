@@ -1,4 +1,5 @@
 import {
+  COMPACTED_NOTICE,
   ConversationItemAuthor,
   ConversationItemKind,
   ConversationStatusKind,
@@ -235,7 +236,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
           insertItem(ctx, conversationId, {
             author: ConversationItemAuthor.System,
             kind: ConversationItemKind.Notice,
-            body: { text: 'Conversation compacted' },
+            body: { text: COMPACTED_NOTICE },
           });
         });
         return;
@@ -278,10 +279,12 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       detached = true;
     },
     skipTurn() {
+      setStatus(null);
       skipping += 1;
     },
     storePartial: () => items.storePartial(),
     newTurn() {
+      setStatus(null);
       items.newTurn();
     },
     done,

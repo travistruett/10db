@@ -136,7 +136,7 @@ export function DiscussionThread({
     sendNow: () => undefined,
     label: caps.label,
     receipts: caps.receipts,
-    working: false,
+    working: WORKING.has(conversation.state),
     cards: open,
   });
   const last = [...live.values()].at(-1);
