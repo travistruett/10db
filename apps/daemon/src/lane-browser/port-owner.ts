@@ -289,7 +289,7 @@ export function createPortOwner(
       signedIn: pin !== null,
     });
     const publisherNow = async (): Promise<boolean> => {
-      if (publisher === undefined || port !== publisherPort) return false;
+      if (!session.docker || publisher === undefined || port !== publisherPort) return false;
       try {
         return await publisher();
       } catch {

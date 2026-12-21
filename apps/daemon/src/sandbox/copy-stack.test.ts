@@ -1,5 +1,22 @@
-import { describe, expect, it } from 'vitest';
-import { strayWorkingDir, webBinding, type StackContainer } from './copy-stack';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { tempDir } from '../../test/fixtures';
+import { socketCopyStacks, strayWorkingDir, webBinding, type StackContainer } from './copy-stack';
+
+const servers: ReturnType<typeof createServer>[] = [];
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve) =>
+          server.close(() => {
+            resolve();
+          }),
+        ),
+    ),
+  );
+});
 
 const FOLDER = '/Users/me/.10db/worktrees/abc/copy';
 const want = {
@@ -69,6 +86,44 @@ describe('the copy stack web binding', () => {
     expect(no([container({ ports: [{ ...web, protocol: 'udp' }] })])).toBe(
       "proxy doesn't publish port 80; the compose file publishes it on 127.0.0.1:${PORT}",
     );
+  });
+});
+
+describe('proof reads of the container engines', () => {
+  it('requires every socket to answer while ordinary cleanup reads stay best effort', async () => {
+    const root = tempDir('copy-stack-engines').path;
+    const answering = join(root, 'answering.sock');
+    const failing = join(root, 'failing.sock');
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify([
+          {
+            Id: 'a'.repeat(64),
+            State: 'running',
+            Ports: [{ IP: '127.0.0.1', PrivatePort: 80, PublicPort: 41_234, Type: 'tcp' }],
+            Labels: {},
+          },
+        ]),
+      );
+    });
+    const failed = createServer((_request, response) => {
+      response.writeHead(500);
+      response.end();
+    });
+    servers.push(server, failed);
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(answering, resolve);
+    });
+    await new Promise<void>((resolve, reject) => {
+      failed.once('error', reject);
+      failed.listen(failing, resolve);
+    });
+    const stacks = socketCopyStacks(() => [answering, failing]);
+
+    await expect(stacks.stackOnPort(41_234)).resolves.toHaveLength(1);
+    await expect(stacks.stackOnPort(41_234, { requireAll: true })).rejects.toThrow();
   });
 });
 

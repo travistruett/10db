@@ -28,16 +28,24 @@ export interface StackContainer {
     readonly privatePort: number;
     readonly publicPort: number | null;
     readonly protocol: string;
+    /** False only when the engine omitted the protocol and compatibility supplied `tcp`. */
+    readonly protocolDeclared?: boolean;
   }[];
+}
+
+export interface StackReadOptions {
+  /** Proof reads fail unless every configured engine answers; cleanup keeps the best answer it can get. */
+  readonly requireAll?: boolean;
 }
 
 export interface CopyStacks {
   /** Containers labelled `project`; `engineDown` when no socket answered at all. */
   containersOf(
     project: string,
+    options?: StackReadOptions,
   ): Promise<{ readonly containers: readonly StackContainer[]; readonly engineDown: boolean }>;
   /** Containers publishing `hostPort`, of any project. */
-  stackOnPort(hostPort: number): Promise<readonly StackContainer[]>;
+  stackOnPort(hostPort: number, options?: StackReadOptions): Promise<readonly StackContainer[]>;
 }
 
 const StackListSchema = z.array(
@@ -72,6 +80,7 @@ function parseStackList(body: unknown, socket: string): StackContainer[] {
       privatePort: port.PrivatePort,
       publicPort: port.PublicPort ?? null,
       protocol: port.Type ?? 'tcp',
+      protocolDeclared: port.Type !== null && port.Type !== undefined,
     })),
   }));
 }
@@ -83,6 +92,7 @@ const filterPath = (filters: Readonly<Record<string, readonly string[]>>): strin
 export function socketCopyStacks(sockets: () => readonly string[]): CopyStacks {
   const list = async (
     path: string,
+    options: StackReadOptions = {},
   ): Promise<{ containers: StackContainer[]; engineDown: boolean }> => {
     const containers: StackContainer[] = [];
     let answered = 0;
@@ -101,14 +111,15 @@ export function socketCopyStacks(sockets: () => readonly string[]): CopyStacks {
           failure ??= error instanceof Error ? error : new ContainerEngineError('listing failed');
       }
     }
-    // A socket that fails matters only when no other socket listed anything.
-    if (failure !== null && containers.length === 0) throw failure;
+    // Cleanup reads keep a partial answer. Proof reads cannot rule out a publisher on an unanswered engine.
+    if (failure !== null && (options.requireAll === true || containers.length === 0)) throw failure;
     return { containers, engineDown: tried === 0 || answered === 0 };
   };
   return {
-    containersOf: (project) => list(filterPath({ label: [`${COMPOSE_PROJECT}=${project}`] })),
-    async stackOnPort(hostPort) {
-      return (await list(filterPath({ publish: [String(hostPort)] }))).containers;
+    containersOf: (project, options) =>
+      list(filterPath({ label: [`${COMPOSE_PROJECT}=${project}`] }), options),
+    async stackOnPort(hostPort, options) {
+      return (await list(filterPath({ publish: [String(hostPort)] }), options)).containers;
     },
   };
 }

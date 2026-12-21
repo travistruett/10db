@@ -56,6 +56,8 @@ import {
   copyOfPass,
   copyOfTask,
   passOfTask,
+  APP_NOT_HELD_PROBLEM,
+  refusedCamera,
   firstRoutedPage,
   loginOutputTail,
   maskedProse,
@@ -67,6 +69,7 @@ import {
   type PageCamera,
   type Shot,
   type SignInDeps,
+  type SignInResult,
   type TaskCopy,
 } from '../pictures';
 import { idleDue, idleStopNotice, BEAT_GRACE_MS } from './app-idle';
@@ -267,6 +270,8 @@ interface Entry {
   ledger: PreviewLedger | null;
   /** The Compose publisher captured by this launch; never discovered by a later lease. */
   publisher: PublisherProof | null;
+  /** The launch named or exposed Compose but did not prove one exact publisher. */
+  publisherRefused: boolean;
   release: (() => Promise<void>) | undefined;
   /** Whether the start command has run, so a retirement tears down what it made. */
   everStarted: boolean;
@@ -467,6 +472,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       drained: [],
       ledger: null,
       publisher: null,
+      publisherRefused: false,
       release: undefined,
       everStarted: false,
       parked: false,
@@ -522,6 +528,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     const { ledger, release } = entry;
     entry.ledger = null;
     entry.publisher = null;
+    entry.publisherRefused = false;
     entry.release = undefined;
     entry.appUrl = entry.external;
     entry.verified = null;
@@ -608,6 +615,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     const { signal } = entry.abort;
     entry.state = EntryState.Starting;
     entry.publisher = null;
+    entry.publisherRefused = false;
     // Its containers count again through the start's reservation and samples, not as what a stop left running.
     entry.residual = 0;
     const warm = entry.parked;
@@ -687,16 +695,25 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       );
       entry.release = result.release;
       if (result.ok) {
-        entry.publisher =
+        const capture: Awaited<ReturnType<typeof capturePublisher>> =
           entry.target.kind === AppTargetKind.Task && project.sandboxDocker
             ? await capturePublisher(deps.signIn.stacks, {
                 copyId: entry.copyId,
                 copyName: deps.signIn.copyName(entry.copyId),
                 folder: entry.copy.folder,
                 port: entry.port,
+                appUrl: result.appUrl,
                 profile: project.repoFile?.copy ?? null,
               })
-            : null;
+            : { kind: 'none' };
+        // A stop may cross the engine reads. It owns the result: a late capture cannot reopen the entry.
+        if (signal.aborted || stopping.signal.aborted) {
+          await endApp(entry);
+          entry.state = EntryState.Stopped;
+          return { up: false, why: AppStartWhy.Error, problem: STOPPED_RUNTIME, tail: '' };
+        }
+        entry.publisher = capture.kind === 'held' ? capture.proof : null;
+        entry.publisherRefused = capture.kind === 'refused';
         entry.state = EntryState.Running;
         entry.appUrl = result.appUrl;
         entry.peak = openWindow(now(), warm, now() - began);
@@ -1450,17 +1467,35 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       )
         return last;
       let signedIn = false;
+      let operationHeld: (() => Promise<boolean>) | undefined;
+      let operationProofRead = false;
+      const heldFor = (appUrl: AppUrl): (() => Promise<boolean>) | undefined => {
+        if (!operationProofRead) {
+          operationHeld = operationPublisherCheck(entry, appUrl);
+          operationProofRead = true;
+        }
+        return operationHeld;
+      };
       const saved = getProject(db, entry.projectId);
       const verifier = createAppVerifier({
         project: () => project,
         signIn: async (signInProject, abortSignal, site) => {
           entry.onPhase?.(AppPhase.SignIn);
-          const result = await signIn(commandDeps(entry, false), signInProject, abortSignal, site);
+          const held = heldFor(site.appUrl);
+          if (held !== undefined && !(await held())) return publisherRefusal();
+          const guardedSite = { ...site, ...(held === undefined ? {} : { held }) };
+          const result = await signIn(
+            commandDeps(entry, false),
+            signInProject,
+            abortSignal,
+            guardedSite,
+          );
           signedIn = result.ok;
           return result;
         },
-        shoot: ({ appUrl, route, storageState, signal: abortSignal }) =>
-          deps.camera.shoot({
+        shoot: async ({ appUrl, route, storageState, signal: abortSignal }) => {
+          const held = heldFor(appUrl);
+          const input = {
             appUrl,
             route,
             viewport: project.screens.viewports[0] ?? { width: 1440, height: 900 },
@@ -1468,7 +1503,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             storageState,
             devUi: null,
             signal: abortSignal,
-          }),
+            ...(held === undefined ? {} : { held }),
+          };
+          if (held !== undefined && !(await held()))
+            return refusedCamera(APP_NOT_HELD_PROBLEM).shoot(input);
+          return deps.camera.shoot(input);
+        },
         head: (folder) => delivery.git.head(folder),
         now: () => delivery.clock.now(),
         tail: loginOutputTail,
@@ -1523,10 +1563,67 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }
   }
 
+  const publisherRefusal = (): SignInResult => ({
+    ok: false,
+    problem: APP_NOT_HELD_PROBLEM,
+    step: 'browser',
+    exitCode: null,
+    output: '',
+  });
+
+  /** One operation's live check of the captured launch. Once it fails, that operation never regains proof. */
+  function publisherCheck(
+    entry: Entry,
+    appUrl: AppUrl,
+    ended: () => boolean,
+  ): (() => Promise<boolean>) | undefined {
+    const publisher = entry.publisher;
+    if (publisher === null) return undefined;
+    let lost = false;
+    return async (): Promise<boolean> => {
+      if (lost) return false;
+      const sameLaunch = (): boolean =>
+        !ended() &&
+        entry.state === EntryState.Running &&
+        entry.publisher === publisher &&
+        entry.appUrl === appUrl &&
+        entry.appUrl === publisher.appUrl;
+      let dockerAllowed: boolean;
+      try {
+        dockerAllowed = getProject(db, entry.projectId).sandboxDocker;
+      } catch {
+        dockerAllowed = false;
+      }
+      if (
+        !dockerAllowed ||
+        !sameLaunch() ||
+        !(await publisherStillHeld(deps.signIn.stacks, publisher))
+      ) {
+        lost = true;
+        return false;
+      }
+      // Release, stop or restart may have crossed the engine waits.
+      const held = sameLaunch();
+      if (!held) lost = true;
+      return held;
+    };
+  }
+
+  /** A refused Compose launch is a negative proof; an ordinary host app has no Compose check. */
+  function operationPublisherCheck(
+    entry: Entry,
+    appUrl: AppUrl,
+  ): (() => Promise<boolean>) | undefined {
+    return entry.publisherRefused
+      ? () => Promise.resolve(false)
+      : publisherCheck(entry, appUrl, () => false);
+  }
+
   const leaseOf = (acquired: Extract<Acquired, { ok: true }>, verdict: AppVerdict): AppLease => {
     const { entry } = acquired;
     const publisher = entry.publisher;
     let released = false;
+    const holdsPublisher = publisherCheck(entry, acquired.appUrl, () => released);
     return {
       appUrl: acquired.appUrl,
       copy: entry.copy,
@@ -1538,21 +1635,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       signedIn: acquired.held?.signedIn ?? false,
       shot: acquired.held?.shot ?? null,
       ...(acquired.held?.dockerRefused ? { dockerRefused: acquired.held.dockerRefused } : {}),
-      ...(publisher === null
-        ? {}
-        : {
-            holdsPublisher: async (): Promise<boolean> => {
-              const sameLaunch = (): boolean =>
-                !released &&
-                entry.state === EntryState.Running &&
-                entry.publisher === publisher &&
-                entry.appUrl === acquired.appUrl;
-              if (!sameLaunch() || !(await publisherStillHeld(deps.signIn.stacks, publisher)))
-                return false;
-              // Release, stop or restart may have crossed the engine waits.
-              return sameLaunch();
-            },
-          }),
+      ...(publisher === null || holdsPublisher === undefined ? {} : { holdsPublisher }),
+      ...(entry.publisherRefused ? { publisherRefused: true } : {}),
       release: () => {
         if (released) return;
         released = true;
@@ -1705,14 +1789,25 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const project = runProject(entry);
       const plain = new URL('/', appUrl).href;
       const base = { copyId: entry.copyId, notesTo: null } as const;
+      const held = operationPublisherCheck(entry, appUrl);
       if (!hasCopySignIn(project))
         return { ok: true, url: plain, signedIn: false, signedOutBecause: null, ...base };
+      if (held !== undefined && !(await held()))
+        return {
+          ok: true,
+          url: plain,
+          signedIn: false,
+          signedOutBecause: APP_NOT_HELD_PROBLEM,
+          ...base,
+        };
+      const guardedSite = {
+        appUrl,
+        copy: entry.copy,
+        ...(held === undefined ? {} : { held }),
+      };
       if (how === AppOpenHow.Preview) {
         // A Preview window signs in by its copy's own cookie file, which a sign-in writes: no address is opened.
-        const result = await signIn(commandDeps(entry, false), project, signal, {
-          appUrl,
-          copy: entry.copy,
-        });
+        const result = await signIn(commandDeps(entry, false), project, signal, guardedSite);
         return result.ok
           ? { ok: true, url: plain, signedIn: true, signedOutBecause: null, ...base }
           : {
@@ -1724,17 +1819,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             };
       }
       // A dev login that fails still leaves the app to open, as the builder's own sign-in.
-      const login = await runDevLogin(commandDeps(entry, true), project, signal, {
-        appUrl,
-        copy: entry.copy,
-      });
-      return login.ok
+      const login = await runDevLogin(commandDeps(entry, true), project, signal, guardedSite);
+      const stillHeld = held === undefined || (await held());
+      return login.ok && stillHeld
         ? { ok: true, url: login.url, signedIn: true, signedOutBecause: null, ...base }
         : {
             ok: true,
             url: plain,
             signedIn: false,
-            signedOutBecause: maskedProse(login.problem),
+            signedOutBecause: login.ok ? APP_NOT_HELD_PROBLEM : maskedProse(login.problem),
             ...base,
           };
     } finally {

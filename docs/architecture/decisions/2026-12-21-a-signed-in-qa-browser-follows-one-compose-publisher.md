@@ -8,23 +8,30 @@
 
 After a Docker-enabled non-pass task app starts, the runtime may capture one Compose publisher for that launch,
 whether its command is an ordinary app action or comes from a copy profile. The
-engine must report one running container in the copy's named Compose project, from the copy's real root, on one
-engine socket, with a nonempty Compose service and valid private TCP port published on the assigned exact
-`127.0.0.1` port. When a profile exists, the observed service and private port must also equal its web binding.
-The proof keeps the full container id.
-An ambiguous or unreadable engine answer captures nothing.
+app must answer at the assigned numeric `127.0.0.1` origin and port. Every configured engine must answer and report
+one running container in the copy's named Compose project, from the copy's real root, on one engine socket, with a
+nonblank Compose service, full container id and valid private TCP port published on that assigned port. When a
+profile exists, the observed service and private port must also equal its web binding. A second running publisher
+on the port, an omitted protocol, an alias or another port refuses proof.
 
-The QA lease exposes only a fresh check of that captured publisher. It is false after release, stop, restart or
-replacement, and never discovers a later container on the same port. A signed-in lane browser reads it before
+No observed publication for an action-only host app is ordinary process-ledger operation. An explicit Compose
+profile, an observed publication or an unreadable engine answer that fails exact verification is instead marked
+refused, so automated capture does not mistake it for a host app.
+
+The QA lease exposes only a fresh check of that captured publisher. It is false after release, stop, restart,
+replacement or removal of the project's or QA session's Docker permission, and never discovers a later container
+on the same port. A signed-in lane browser reads it before
 judging the listener and again after probing the acceptor. Publisher approval is not cached or shared with an
 in-flight request. Exactly one IPv4 loopback listener and the process accepting the probe must agree on PID
 and start time. Neither may belong to a lane or a browser. Fixed-port refusals and the exact signed-in origin
 still apply. Losing proof closes the browser, its cookies, proxy requests
 and active tunnels.
 
-The camera rechecks ownership after browser startup, just before opening the credential-bearing address.
+The runtime's verifier and Open the App flow, and the automated camera, recheck ownership before a copy login,
+after that command, after browser startup and just before opening the credential-bearing address.
 Its proxy checks again before forwarding requests and opening tunnels, including redirects. The resulting
-browser state is handed over only after a final check. An app without this proof stays signed out. Host-process apps retain the
+browser state is handed over only after a final check. A cancelled launch discards a late engine answer instead of
+marking the stopped app running. An app without this proof stays signed out. Host-process apps retain the
 ledger rule, and unsigned browsers retain the existing ledger, builder-app and Compose rules. This daemon path is
 the same for every account provider.
 

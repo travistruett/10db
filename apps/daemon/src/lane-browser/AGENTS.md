@@ -25,6 +25,9 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   tunnels and HTTP streams (`decisions/2026-12-21-a-signed-in-qa-browser-follows-one-compose-publisher.md`).
   The launch lock rechecks the lease and cancellation before handing off cookies. A revoked proxy
   refuses even pending requests whose ownership checks finish later.
+  The QA session must itself have Docker permission when it uses that proof. `publisherRefused` marks a launch
+  whose explicit or observed Compose publication failed verification; it gives no reach and lets the camera
+  decline automated capture without mistaking the app for an ordinary host process.
 - **The probe** (`PortReaders.acceptors`), only after a rule passes: the daemon makes a byteless connection to
   exactly the address the proxy would use and holds it. The acceptor exists only once the server calls accept,
   so `lsof -nP -iTCP:<the probe's local port> -F pn` is polled up to about a second, and only a socket named
