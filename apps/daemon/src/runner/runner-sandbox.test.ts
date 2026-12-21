@@ -626,7 +626,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       expect(skipsOf(workstream.id)).toEqual([
         {
           toolName: 'WebFetch',
-          summary: 'https://example.net/',
+          summary: 'WebFetch {"url":"https://example.net/","prompt":"x"}',
           kind: 'web_or_mcp',
           source: 'guard',
         },

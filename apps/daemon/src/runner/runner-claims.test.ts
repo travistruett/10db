@@ -1040,7 +1040,7 @@ describe('the session guard', () => {
       },
       {
         toolName: 'WebFetch',
-        summary: 'https://example.net/',
+        summary: 'WebFetch {"url":"https://example.net/","prompt":"x"}',
         kind: 'web_or_mcp',
         source: 'guard',
       },
