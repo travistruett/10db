@@ -206,6 +206,53 @@ export function liveEntries(live: LiveItems, stored: ReadonlySet<string>): Conve
   });
 }
 
+/** "1m 12s", "45s": a turn's length. */
+function turnLength(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 0 ? `${String(seconds)}s` : `${String(minutes)}m ${String(seconds % 60)}s`;
+}
+
+/** A turn shorter than this has no "Worked for" line. */
+const TURN_LENGTH_MIN_MS = 2_000;
+
+/**
+ * The "Worked for" line closing each settled agent turn, keyed by the id of the turn's last agent item:
+ * from the turn's first builder message (delivered, else created) to that item's creation. A turn still
+ * running has none, nor one whose times don't read.
+ */
+function turnLengths(items: readonly ConversationItemDto[], working: boolean): Map<string, string> {
+  const out = new Map<string, string>();
+  let began: number | null = null;
+  let last: ConversationItemDto | null = null;
+  const settle = (): void => {
+    if (began !== null && last !== null) {
+      const ms = Date.parse(last.createdAt) - began;
+      if (ms >= TURN_LENGTH_MIN_MS) out.set(last.id, turnLength(ms));
+    }
+    began = null;
+    last = null;
+  };
+  for (const item of items) {
+    if (item.kind === 'message' && item.purpose !== 'carry_on') {
+      // Queued messages in a row belong to one turn: it began with the first.
+      if (last !== null) settle();
+      if (began === null) {
+        const at = Date.parse(item.deliveredAt ?? item.createdAt);
+        began = Number.isNaN(at) ? null : at;
+      }
+    } else if (
+      item.kind === 'agent_message' ||
+      item.kind === 'reasoning' ||
+      item.kind === 'tool_call'
+    ) {
+      last = item;
+    }
+  }
+  if (!working) settle();
+  return out;
+}
+
 /** The entries a conversation draws as: its stored items in `seq` order, then what streams. */
 export function itemEntries(
   items: readonly ConversationItemDto[],
@@ -213,11 +260,17 @@ export function itemEntries(
   opts: ItemEntryOptions,
 ): readonly ConversationEntry[] {
   const stored = new Set<string>(items.map((item) => item.id));
+  const lengths = turnLengths(items, opts.working);
   return [
     ...items.flatMap((item) => {
       const own = opts.own?.(item);
       const entry = own === undefined ? itemEntry(item, opts) : own;
-      return entry === null ? [] : [entry];
+      const length = lengths.get(item.id);
+      const closing: ConversationEntry[] =
+        length === undefined
+          ? []
+          : [{ kind: 'turn_length', id: `worked:${item.id}`, text: `Worked for ${length}` }];
+      return entry === null ? closing : [entry, ...closing];
     }),
     ...liveEntries(live, stored),
   ];

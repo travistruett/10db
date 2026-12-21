@@ -1,4 +1,10 @@
-import { ConversationState, type ConversationDto, type ToolCallView } from '@10db/contracts';
+import {
+  ConversationState,
+  ConversationStatusKind,
+  type ConversationDto,
+  type ConversationStatus,
+  type ToolCallView,
+} from '@10db/contracts';
 import { Box, Group, Text } from '@mantine/core';
 import { IconPlayerPause } from '@tabler/icons-react';
 import dayjs from 'dayjs';
@@ -14,7 +20,11 @@ import classes from './working-line.module.css';
 export type Streaming = 'text' | 'reasoning' | 'tool' | null;
 
 export interface WorkingLineProps {
-  readonly conversation: Pick<ConversationDto, 'state' | 'pausedUntil'>;
+  /** `turnStartedAt` and `status` come with a stored conversation; a screen's own stand-in leaves them out. */
+  readonly conversation: Pick<ConversationDto, 'state' | 'pausedUntil'> &
+    Partial<Pick<ConversationDto, 'turnStartedAt' | 'status'>>;
+  /** Who is retrying, in the retry line ("Claude Code is retrying"). */
+  readonly agentLabel?: string;
   readonly streaming: Streaming;
   /** What the running tool does, as "reading a.ts". */
   readonly tool?: string;
@@ -56,6 +66,21 @@ function useTurnElapsed(inTurn: boolean, startedAt: string | undefined): number 
   return clock === null ? 0 : Math.max(0, clock.now - clock.start);
 }
 
+/** "Claude Code is retrying · attempt 2 · in 8s · overloaded": each part only when the provider gave it. */
+function retryWords(
+  status: Extract<ConversationStatus, { kind: 'retrying' }>,
+  agentLabel: string,
+): string {
+  const parts = [`${agentLabel} is retrying`];
+  if (status.attempt !== null) parts.push(`attempt ${String(status.attempt)}`);
+  if (status.retryAt !== null) {
+    const seconds = Math.ceil((Date.parse(status.retryAt) - Date.now()) / 1000);
+    if (seconds > 0) parts.push(`in ${String(seconds)}s`);
+  }
+  if (status.reason !== null) parts.push(status.reason);
+  return parts.join(' · ');
+}
+
 /** The line's words in each state, and whether it draws the dot or the pause icon. */
 function lineOf(
   conversation: WorkingLineProps['conversation'],
@@ -63,11 +88,17 @@ function lineOf(
   tool: string | undefined,
   elapsedMs: number,
   starting: string,
+  agentLabel: string,
 ): { readonly words: string; readonly mark: 'dot' | 'pause' | null } | null {
   switch (conversation.state) {
     case ConversationState.Starting:
       return { words: starting, mark: 'dot' };
     case ConversationState.Running: {
+      const status = conversation.status ?? null;
+      if (status?.kind === ConversationStatusKind.Compacting)
+        return { words: 'Compacting the conversation…', mark: 'dot' };
+      if (status?.kind === ConversationStatusKind.Retrying)
+        return { words: retryWords(status, agentLabel), mark: 'dot' };
       if (streaming === 'reasoning') return { words: 'Thinking…', mark: 'dot' };
       if (streaming === 'text') return { words: 'Writing…', mark: 'dot' };
       const working = `Working · ${formatDuration(elapsedMs) ?? '0 s'}`;
@@ -145,11 +176,15 @@ export function WorkingLine({
   streaming,
   tool,
   startedAt,
+  agentLabel = 'The agent',
   extra,
   starting = 'Waking up the session…',
 }: WorkingLineProps) {
-  const elapsedMs = useTurnElapsed(IN_TURN.has(conversation.state), startedAt);
-  const line = lineOf(conversation, streaming, tool, elapsedMs, starting);
+  const elapsedMs = useTurnElapsed(
+    IN_TURN.has(conversation.state),
+    startedAt ?? conversation.turnStartedAt ?? undefined,
+  );
+  const line = lineOf(conversation, streaming, tool, elapsedMs, starting, agentLabel);
   if (line === null) return null;
   return (
     <Group gap="xs" px="md" pt={4} pb="xs" wrap="nowrap" style={{ flex: 'none' }}>

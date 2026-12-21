@@ -201,6 +201,7 @@ export function TopicConversation({
           <WorkingLine
             conversation={conversation}
             streaming={streaming}
+            agentLabel={caps.label}
             {...(tool === undefined ? {} : { tool })}
           />
           <PermissionRequest items={open} />

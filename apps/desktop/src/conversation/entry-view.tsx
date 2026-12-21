@@ -162,9 +162,23 @@ export function ConversationEntryView({ entry }: { readonly entry: ConversationE
             </>
           )}
           {entry.tail}
+          {entry.action === undefined ? null : (
+            <>
+              {' '}
+              <Button size="compact-xs" variant="subtle" onClick={entry.action.onClick}>
+                {entry.action.label}
+              </Button>
+            </>
+          )}
         </Text>
       );
     }
+    case 'turn_length':
+      return (
+        <Text size="xs" c="dimmed">
+          {entry.text}
+        </Text>
+      );
     case 'divider':
       return (
         <Divider

@@ -504,6 +504,25 @@ export type SessionEvent =
   | { readonly type: 'compacted'; readonly trigger: 'manual' | 'auto' }
   | {
       /**
+       * What the agent is doing besides working: waiting to retry a failed API call, or compacting
+       * the conversation. `null` says it is over. Any later text, call or turn end clears it too.
+       */
+      readonly type: 'status';
+      readonly status:
+        | {
+            readonly kind: 'retrying';
+            /** Which try is next; null when the provider doesn't count. */
+            readonly attempt: number | null;
+            /** How long until it, in ms; null when the provider doesn't say. */
+            readonly retryInMs: number | null;
+            /** A short, safe word for why; null when there is none. */
+            readonly reason: string | null;
+          }
+        | { readonly kind: 'compacting' }
+        | null;
+    }
+  | {
+      /**
        * Auto mode refused a call (Claude Code's classifier, or one of its own safety checks). Only a
        * Claude lane reports it; the run goes on, the agent having been told.
        */

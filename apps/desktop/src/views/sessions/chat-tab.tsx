@@ -604,6 +604,15 @@ export function ChatTab({
           id: 'ended',
           text: 'The session stopped. Send a message to start it again.',
           tone: 'info' as const,
+          action: {
+            label: 'Continue',
+            onClick: () => {
+              // The same send as the composer's, so the message is the builder's own.
+              void post({ ...EMPTY_DRAFT, text: 'Continue' }).catch((error: unknown) => {
+                setSendError(error instanceof Error ? error.message : String(error));
+              });
+            },
+          },
         },
       ]
     : entries;
@@ -804,6 +813,7 @@ export function ChatTab({
                 <WorkingLine
                   conversation={conversation}
                   streaming={streaming}
+                  agentLabel={caps.label}
                   {...(tool === undefined ? {} : { tool })}
                 />
                 <PermissionRequest items={open} />

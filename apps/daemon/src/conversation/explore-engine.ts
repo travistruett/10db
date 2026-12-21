@@ -255,6 +255,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     if (rt.state === next) return;
     const was = rt.state;
     rt.state = next;
+    if (!BUSY.has(next)) rt.turnStartedAt = null;
+    else if (!BUSY.has(was)) rt.turnStartedAt = clock.now();
     state.write((ctx) => {
       patchConversation(ctx, rt.id, { state: next });
     });
@@ -868,6 +870,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
             : null,
         commands: conv.commands,
         backgroundTasks: [...(rt.session?.open.backgroundTasks() ?? [])],
+        turnStartedAt: rt.turnStartedAt?.toISOString() ?? null,
+        status: rt.session?.open.status() ?? null,
       };
     },
     live(id) {

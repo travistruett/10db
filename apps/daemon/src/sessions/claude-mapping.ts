@@ -151,6 +151,13 @@ const ToolResultBlock = z.looseObject({
   content: z.unknown(),
 });
 
+/** The retry reasons short and safe to show; any other error says nothing. */
+const RETRY_REASONS: Partial<Record<string, string>> = {
+  overloaded: 'overloaded',
+  rate_limit: 'rate limited',
+  server_error: 'server error',
+};
+
 /**
  * Maps one SDK message to session events. Never emits `context` or `ended`; the adapter owns those.
  * `if` rather than `switch`: the SDK adds message types often, and every other type maps to nothing.
@@ -181,6 +188,25 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
       return [{ type: 'started', providerSessionId: msg.session_id, pid: ctx.pid }];
     if (msg.subtype === 'compact_boundary')
       return [{ type: 'compacted', trigger: msg.compact_metadata.trigger }];
+    if (msg.subtype === 'api_retry')
+      return [
+        {
+          type: 'status',
+          status: {
+            kind: 'retrying',
+            attempt: msg.attempt > 0 ? msg.attempt : null,
+            retryInMs: msg.retry_delay_ms,
+            reason: RETRY_REASONS[msg.error] ?? null,
+          },
+        },
+      ];
+    if (msg.subtype === 'status') {
+      if (msg.status === 'compacting') return [{ type: 'status', status: { kind: 'compacting' } }];
+      // A compaction that ended without a boundary (it failed) is over all the same.
+      return msg.status === null && msg.compact_result !== undefined
+        ? [{ type: 'status', status: null }]
+        : [];
+    }
     if (msg.subtype === 'background_tasks_changed') {
       const report = BackgroundTasksReport.safeParse(msg);
       if (!report.success) return [];

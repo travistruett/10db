@@ -1,3 +1,5 @@
+import type { SDKAPIRetryMessage, SDKStatusMessage } from '@anthropic-ai/claude-agent-sdk';
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { FAKE_SRT, SANDBOXED } from '../../test/fixtures';
 import { sandboxedMcpServer } from '../../test/sandboxed-mcp';
@@ -421,6 +423,37 @@ describe('mapSdkMessage', () => {
     expect(mapSdkMessage(compactBoundary('auto'), ctx)).toEqual([
       { type: 'compacted', trigger: 'auto' },
     ]);
+  });
+
+  it('maps an API retry and a compaction to a status, and its end to none', () => {
+    const ids = { uuid: randomUUID(), session_id: PROVIDER_SESSION };
+    const retry: SDKAPIRetryMessage = {
+      type: 'system',
+      subtype: 'api_retry',
+      attempt: 2,
+      max_retries: 10,
+      retry_delay_ms: 8000,
+      error_status: 529,
+      error: 'overloaded',
+      ...ids,
+    };
+    const status = (
+      value: SDKStatusMessage['status'],
+      over: Partial<SDKStatusMessage> = {},
+    ): SDKStatusMessage => ({ type: 'system', subtype: 'status', status: value, ...ids, ...over });
+    expect(mapSdkMessage(retry, ctx)).toEqual([
+      {
+        type: 'status',
+        status: { kind: 'retrying', attempt: 2, retryInMs: 8000, reason: 'overloaded' },
+      },
+    ]);
+    expect(mapSdkMessage(status('compacting'), ctx)).toEqual([
+      { type: 'status', status: { kind: 'compacting' } },
+    ]);
+    expect(mapSdkMessage(status(null, { compact_result: 'failed' }), ctx)).toEqual([
+      { type: 'status', status: null },
+    ]);
+    expect(mapSdkMessage(status('requesting'), ctx)).toEqual([]);
   });
 
   it('maps the live background tasks to the commands the lane is waiting on, leaving out ambient ones', () => {

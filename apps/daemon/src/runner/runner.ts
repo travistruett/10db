@@ -6848,6 +6848,9 @@ export function createRunner(opts: RunnerOptions): Runner {
             });
             break;
           }
+          // A board lane shows no retry or compaction status.
+          case 'status':
+            break;
           case 'compacted': {
             st.compacted = true;
             const pack = buildContextPack(db, getWorkstream(db, id));

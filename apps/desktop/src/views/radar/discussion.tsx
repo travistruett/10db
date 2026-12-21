@@ -222,6 +222,7 @@ export function DiscussionThread({
         <WorkingLine
           conversation={conversation}
           streaming={streaming}
+          agentLabel={caps.label}
           starting="Working…"
           {...(tool === undefined ? {} : { tool })}
         />
