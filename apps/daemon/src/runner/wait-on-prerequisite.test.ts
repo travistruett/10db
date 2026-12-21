@@ -109,7 +109,7 @@ describe('a run waiting on a prerequisite', () => {
       // One card says what it waits on, and no run is parked behind it.
       const foldKey = `waits-on:${task.id}:${prerequisite.id}`;
       const card = findOpenByFoldKey(db, task.projectId, foldKey);
-      expect(card?.title).toContain(prerequisite.title);
+      expect(card?.body).toContain(prerequisite.title);
       expect(card?.targets).toEqual([]);
 
       engine.state.write((ctx) => {

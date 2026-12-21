@@ -20,7 +20,7 @@ import { z } from 'zod';
 import { timerAt, type Clock, type Timer } from '../clock';
 import type { StateStore } from '../events';
 import { storedBody, type InboxService } from '../inbox';
-import type { AccountCard } from './cards';
+import { cardFields, rewordedDetail, type AccountCard } from './cards';
 import { closePauseCards } from './stale-cards';
 
 export interface AccountPause {
@@ -210,21 +210,14 @@ export function createAccountPauses(opts: {
         const item = opts.inbox.flag({
           projectId: at.projectId,
           workstreamId: null,
-          tier: card.tier,
-          urgency: card.urgency,
-          closesWhen: card.closesWhen,
-          decision: card.decision,
-          title: card.title,
-          body: card.body,
-          detail: card.detail,
-          foldKey: card.foldKey,
-          ...(card.options ? { options: card.options } : {}),
+          ...cardFields(card),
         });
         // A card still open from an earlier pause folds this one in; it shows the pause in force.
         if (armed && item.body !== storedBody(card.body, card.detail))
           opts.inbox.reword(item.id, card.body, {
+            title: card.title,
             options: card.options ?? [],
-            detail: card.detail,
+            detail: rewordedDetail(card),
           });
       }
       // Only a usage limit stops running sessions; a capped, refused or unreachable account lets them finish.

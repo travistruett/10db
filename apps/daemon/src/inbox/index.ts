@@ -177,6 +177,7 @@ export {
   clipAtWord,
   firstSentence,
   fitSentence,
+  fitTitle,
   lastParts,
   spanWords,
 } from './card-words';

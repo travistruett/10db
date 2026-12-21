@@ -11,10 +11,13 @@ import {
   type TaskDto,
   type WorkstreamId,
   Urgency,
+  withBrief,
+  type CardBrief,
+  type InboxOption,
 } from '@10db/contracts';
 import { insertInboxItem, type WriteContext } from '@10db/db';
 import { coverageLinesOf, coverageSection } from '../evals';
-import { flagCard, CardTier, decidedByBuilder } from '../inbox';
+import { flagCard, CardTier, decidedByBuilder, fitSentence, fitTitle } from '../inbox';
 
 // Workbench spec §6.1, §6.2: a Ready page is a new `check` item each time, answered only by Sign Off;
 // a turn that cannot go on is a flag answered by Retry Turn.
@@ -43,6 +46,28 @@ function checkBody(check: PassCheck): string {
   ].join('\n');
 }
 
+const SIGN_OFF_OPTIONS: readonly InboxOption[] = [
+  {
+    label: PASS_SIGN_OFF_CHOICE,
+    description: "Commits the page's changes to the pass. Nothing ships until the pass closes.",
+  },
+];
+
+/** What a Ready page opens with: what the turn did, and why no check settles it. */
+function checkBrief(check: PassCheck): CardBrief {
+  const n = check.turnFiles.length;
+  return {
+    happened: fitSentence(
+      n === 0
+        ? "The page's turn finished without changing any of its files."
+        : `The page's turn finished and changed ${String(n)} ${n === 1 ? 'file' : 'files'}.`,
+    ),
+    yours: 'Only you can say whether the page looks right, so only you can commit it.',
+    did: ['Ran the turn to the end.'],
+    ifLeft: 'The page waits as it is. Send it a message to ask for more.',
+  };
+}
+
 /**
  * Raises the page's Ready item for the turn: always a new item, never folded, so each Ready page
  * notifies. Its detail names the pass, which the Inbox folds a pass's items on.
@@ -61,15 +86,15 @@ export function raisePassCheck(ctx: WriteContext, check: PassCheck): InboxItemDt
   return insertInboxItem(ctx, {
     projectId: check.pass.projectId,
     kind: InboxKind.Check,
-    title: `Ready: ${check.task.title}`,
+    title: fitTitle('A page is ready to look at'),
     body: [checkBody(check), ...coverageSection(coverageLinesOf(ctx.tx, check.workstreamId))].join(
       '\n',
     ),
-    options: [{ label: PASS_SIGN_OFF_CHOICE, description: 'The page is right' }],
+    options: [...SIGN_OFF_OPTIONS],
     recommendation: null,
     category: 'product',
     urgency: 'normal',
-    detail,
+    detail: withBrief({ ...detail }, checkBrief(check), SIGN_OFF_OPTIONS),
     foldKey: null,
     targets: [{ workstreamId: check.workstreamId, sessionId: null }],
   });
@@ -96,13 +121,19 @@ export function raiseTurnFailed(
     urgency: Urgency.High,
     closesWhen: { by: 'withdrawn', when: "the page's next turn starts (withdrawPageItems)" },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: `Turn failed: ${input.task.title}`,
+    title: fitTitle("A page's turn failed. Try again?"),
+    brief: {
+      happened: "The agent's turn on the page stopped with an error.",
+      yours: 'Trying again sends your last message again, so only you can say it is worth a go.',
+      did: ['Stopped the turn and kept what it had changed.'],
+      ifLeft: 'The page waits as it is until you try again or send it a new message.',
+    },
     body: input.reason,
     detail: { passId: input.pass.id, [PASS_TURN_DETAIL]: input.turnId },
     options: [
       {
         label: PASS_RETRY_TURN_CHOICE,
-        description: "Sends the builder's last message to the agent again",
+        description: 'Sends your last message to the agent again.',
       },
     ],
   });

@@ -96,7 +96,7 @@ describe('accounts', () => {
     expect(listSessions(engine.store.db, workstream.id)).toEqual([]);
     expect(ws(workstream.id).state).toBe('PAUSED_LIMIT');
     const cards = listInbox(engine.store.db, { states: ['OPEN'] });
-    expect(cards.map((c) => c.title)).toEqual(['Client key: sessions refused']);
+    expect(cards.map((c) => c.title)).toEqual(['Sessions on Client key are being refused']);
     expect(JSON.stringify(cards)).not.toContain('sk-ant');
   });
 
@@ -140,9 +140,7 @@ describe('a start that sent no prompt', () => {
       expect(startWait(engine.store.db, run.id)).toMatchObject({ waits: 1 });
     }
     const open = listInbox(engine.store.db, { states: ['OPEN'] });
-    expect(open.map((card) => card.title)).toEqual([
-      expect.stringContaining("can't start sessions: Codex could not read the account"),
-    ]);
+    expect(open.map((card) => card.title)).toEqual(["Claude plan can't start its sessions"]);
   });
 });
 
@@ -334,7 +332,7 @@ describe('usage thresholds', () => {
     engine.launch(workstream.id);
     await engine.runner.idle();
     const ask = listInbox(engine.store.db, { states: ['OPEN'] }).find((c) =>
-      c.title.includes('cannot run claude-sonnet-5-5'),
+      c.title.includes("can't run a task's chosen model"),
     );
     expect(ask?.body).not.toContain(parked.title);
     expect(ask?.options.map((o) => o.label)).toEqual([

@@ -1,6 +1,7 @@
 import { Urgency, type ProjectId, type TaskId } from '@10db/contracts';
 import { findOpenByFoldKey, getTask, type WriteContext } from '@10db/db';
 import { CardTier, decidedByRule } from './card-tier';
+import { fitTitle } from './card-words';
 import { flagCard, withdrawCard } from './service';
 
 /** A task has one card per prerequisite it waits on, so a repeat of the call is the same card. */
@@ -29,14 +30,16 @@ export function raisePrerequisiteCard(
     urgency: Urgency.Normal,
     closesWhen: {
       by: 'withdrawn',
-      when: 'the task starts again after its prerequisite landed, or its run is cancelled (withdrawPrerequisiteCards)',
+      when: 'the task starts again after its prerequisite merged, or its run is cancelled (withdrawPrerequisiteCards)',
     },
     decision: decidedByRule(),
-    title: `${task.title} waits for ${prerequisite.title}`,
+    title: fitTitle('A task is waiting for the task it needs'),
     body: [
-      `${task.title} can't go on until ${prerequisite.title} lands: ${input.why}`,
-      'It starts again by itself when that task lands. No session runs and no acceptance criterion is checked until then.',
+      "The task can't go on until the one it needs is merged, and it starts again by itself then.",
+      `${task.title} waits for ${prerequisite.title}: ${input.why}`,
+      'No session runs and no acceptance criterion is checked until then.',
     ].join('\n\n'),
+    detail: { taskIds: [input.taskId] },
     foldKey: prerequisiteCardKey(input.taskId, input.prerequisiteId),
   });
 }

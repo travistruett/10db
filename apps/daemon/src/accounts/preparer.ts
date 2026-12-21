@@ -26,6 +26,7 @@ import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { checkAccount, loginIdentity, type AgentAdapter, type SeenAccount } from '../sessions';
 import {
+  cardFields,
   confirmCard,
   credentialsCard,
   fixFor,
@@ -84,19 +85,7 @@ export function createAccountPreparer(opts: {
   const stopping = new AbortController();
 
   const raise = (projectId: ProjectId, card: AccountCard): void => {
-    opts.inbox.flag({
-      projectId,
-      workstreamId: null,
-      tier: card.tier,
-      urgency: card.urgency,
-      closesWhen: card.closesWhen,
-      decision: card.decision,
-      title: card.title,
-      body: card.body,
-      detail: card.detail,
-      foldKey: card.foldKey,
-      ...(card.options ? { options: card.options } : {}),
-    });
+    opts.inbox.flag({ projectId, workstreamId: null, ...cardFields(card) });
   };
 
   async function confirmIdentity(account: AccountRow, projectId: ProjectId): Promise<void> {

@@ -24,7 +24,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { flagCard, BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
+import { flagCard, BY_ANSWER, CardTier, decidedByBuilder, fitSentence, fitTitle } from '../inbox';
 import { takeOut, TakeOutWithin, type TakeOutDeps } from './take-out';
 
 // Workbench spec §8.2: a pass task that broke the preview on two turns running is offered one card,
@@ -73,7 +73,7 @@ function moveWords(
   return {
     body: `"${task.title}" broke the preview of \`${cause.route}\` on two turns running in UI Workbench pass "${pass.name}". ${move} Not Now leaves it in the pass as it is.`,
     line: `The preview of \`${cause.route}\` broke on two turns running: "Move to a Separate Copy" waits in the Inbox.`,
-    notNow: 'Leaves the page in the pass as it is',
+    notNow: 'Leaves the page in the pass as it is, and 10db does not ask again for this cause.',
   };
 }
 
@@ -125,7 +125,13 @@ export function askMoveToCopy(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
-    title: `Move "${task.title}" to a separate copy?`,
+    title: fitTitle('Move a page to a separate copy?'),
+    brief: {
+      happened: fitSentence('A page broke the preview of its route on two turns running.'),
+      yours: 'Moving takes the page out of the pass, so only you can say it should leave.',
+      did: ['Kept the work the page had made.'],
+      ifLeft: 'The page stays in the pass, and its preview stays broken until it is fixed.',
+    },
     body: words.body,
     foldKey: key,
     refresh: true,
@@ -133,7 +139,8 @@ export function askMoveToCopy(
     options: [
       {
         label: PASS_MOVE_TO_COPY_CHOICE,
-        description: 'Takes the page out of the pass and starts it in a separate copy',
+        description:
+          'Takes the page out of the pass, keeps its work, and starts the task again in a separate copy.',
       },
       { label: PASS_NOT_NOW_CHOICE, description: words.notNow },
     ],

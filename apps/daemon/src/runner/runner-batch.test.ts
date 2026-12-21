@@ -275,8 +275,8 @@ describe('a worktree batch two tasks share', () => {
     // A watchpoint no answered card named is still asked about, alone.
     announce([migration, hit('contracts', 'src/api/contracts/x.ts')]);
     const later = looks().filter((item) => item.id !== first.id);
-    expect(later.map((item) => item.detail)).toEqual([
-      { watchpoints: [{ key: 'contracts', label: 'contracts' }] },
+    expect(later.map((item) => item.detail?.['watchpoints'])).toEqual([
+      [{ key: 'contracts', label: 'contracts' }],
     ]);
   });
 
@@ -427,7 +427,7 @@ describe('a worktree batch two tasks share', () => {
     const [card] = open(InboxKind.Flag);
     expect(open(InboxKind.Flag)).toHaveLength(1);
     expect(card).toMatchObject({
-      title: 'The judge read 1 watchpoint change as clean that you sent back',
+      title: 'Let 10db clear clean watchpoint changes itself?',
       options: [{ label: 'Let It Act' }, { label: 'Keep Asking Me' }],
     });
     expect(card?.body).toContain('Contracts, in "Alpha"');

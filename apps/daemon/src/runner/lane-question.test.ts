@@ -81,7 +81,7 @@ describe('a lane question routed to a person', () => {
     const [card] = cards;
     if (card === undefined) throw new Error('no card');
     expect(card).toMatchObject({ assignees: ['mark'], recommendation: 'Yes' });
-    expect(card.title).toBe('Went ahead: Yes · Tax: Charge tax?');
+    expect(card.title).toBe('Went ahead with “Yes”');
     expect(card.body).toContain('went ahead assuming Yes. To undo: Remove the tax line');
     expect(card.options.map((o) => o.label)).toEqual(['Yes', 'No']);
     expect(assumptionOfCard(engine.store.db, card.id)).toMatchObject({

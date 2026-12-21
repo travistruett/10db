@@ -6,6 +6,7 @@ import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
 import {
   accountFoldKey,
+  cardFields,
   chosenModelCard,
   MOVED_CARD,
   movedCard,
@@ -58,20 +59,7 @@ export function createAccountLimits(opts: {
     if (open) opts.inbox.withdraw(open.id);
   };
   const raise = (projectId: ProjectId, card: AccountCard): void => {
-    opts.inbox.flag({
-      projectId,
-      workstreamId: null,
-      tier: card.tier,
-      urgency: card.urgency,
-      closesWhen: card.closesWhen,
-      decision: card.decision,
-      title: card.title,
-      body: card.body,
-      detail: card.detail,
-      foldKey: card.foldKey,
-      ...(card.options ? { options: card.options } : {}),
-      ...(card.brief ? { brief: card.brief } : {}),
-    });
+    opts.inbox.flag({ projectId, workstreamId: null, ...cardFields(card) });
   };
 
   return {

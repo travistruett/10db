@@ -13,7 +13,10 @@ import {
   clipText,
   decisionDetail,
   reviewNotesFence,
+  withBrief,
+  type CardBrief,
   type CardResolution,
+  type InboxOption,
   type InboxItemDto,
   type InboxItemId,
 } from '@10db/contracts';
@@ -35,7 +38,7 @@ import {
   type ReviewNoteRow,
   type WriteContext,
 } from '@10db/db';
-import { decidedByBuilder } from '../inbox';
+import { decidedByBuilder, fitTitle } from '../inbox';
 import { toReviewNoteDto } from './note-dto';
 
 // A link's one Feedback card (spec "4.2 Handled by the builder", the old spec's "5.7 The card"). Its title and
@@ -43,6 +46,7 @@ import { toReviewNoteDto } from './note-dto';
 // by the builder bridge, so a note's words never reach it. They live on the builder-only notes route and, in a
 // fence, on a Send or a Make Task.
 
+/** A task's title from this card stays within the task's own limit. */
 const TITLE_MAX = 200;
 const FEEDBACK_KEYS = Object.keys(FeedbackCardDetail.shape);
 const BODY =
@@ -54,9 +58,8 @@ const oneLine = (value: string): string => value.replace(/\s+/g, ' ').trim();
 const noteCount = (n: number): string => `${String(n)} ${n === 1 ? 'note' : 'notes'}`;
 
 function titleOf(detail: RaisedDetail): string {
-  return clipText(
-    `${oneLine(detail.reviewer)} left ${noteCount(detail.notes)} on ${oneLine(detail.pageLabel)}`,
-    TITLE_MAX,
+  return fitTitle(
+    `${clipText(oneLine(detail.reviewer), 20)} left ${noteCount(detail.notes)} on ${clipText(oneLine(detail.pageLabel), 24)}`,
   );
 }
 
@@ -103,6 +106,22 @@ function recount(
   });
 }
 
+/** What the card opens with: the reviewer's words never come into it. */
+const BRIEF: CardBrief = {
+  happened: 'The page is still open in the Workbench, so the notes can go straight to its agent.',
+  yours: 'Only you can say whether the notes are worth acting on now, or later.',
+  did: ['Kept the notes where only you can read them.'],
+  ifLeft: 'The notes stay here, and the link keeps them for 30 days after it ends.',
+};
+
+const OPTIONS: readonly InboxOption[] = [
+  {
+    label: FeedbackChoice.MakeTask,
+    description: 'Makes a task in the Icebox from the notes, and closes them.',
+  },
+  { label: FeedbackChoice.Dismiss, description: 'Closes the notes without sending them.' },
+];
+
 /** In the write that stored a note: opens the link's Feedback card, or recounts the open one. */
 export function raiseFeedbackCard(ctx: WriteContext, link: ReviewLinkRow): InboxItemDto {
   const notes = listOpenReviewNotes(ctx.tx, link.id).length;
@@ -114,14 +133,20 @@ export function raiseFeedbackCard(ctx: WriteContext, link: ReviewLinkRow): Inbox
     kind: InboxKind.Feedback,
     title: titleOf(detail),
     body: BODY,
-    options: [
-      { label: FeedbackChoice.MakeTask, description: 'Keep the notes as a task in the Icebox' },
-      { label: FeedbackChoice.Dismiss, description: 'Close the notes without sending them' },
-    ],
+    options: [...OPTIONS],
     recommendation: null,
     category: QuestionCategory.Other,
     urgency: Urgency.Normal,
-    detail: { ...decisionDetail(decidedByBuilder(BuilderOwns.ProductAndTaste)), ...detail },
+    detail: withBrief(
+      {
+        ...decisionDetail(decidedByBuilder(BuilderOwns.ProductAndTaste)),
+        ...detail,
+        // The row's source line names the task the page belongs to.
+        taskIds: [link.taskId],
+      },
+      BRIEF,
+      OPTIONS,
+    ),
     foldKey: null,
     // A target needs a workstream, and nothing runs for this card: no lane, task or page waits on it.
     targets: [],

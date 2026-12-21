@@ -181,7 +181,7 @@ if (seed.repeated) {
       title: seed.title,
       brief,
       body: [
-        `The change is landed. 10db filed fix tasks for these checks, and they are still unproven after ${attempts} attempts:`,
+        `The change is merged. 10db filed fix tasks for these checks, and they are still not met after ${attempts} attempts:`,
         ...unproven.criteria.map((c) => `- ${c}`),
       ].join('\n'),
       options,

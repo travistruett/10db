@@ -15,7 +15,15 @@ import {
   setAppSetting,
   type WriteContext,
 } from '@10db/db';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, storedBody } from '../inbox';
+import {
+  BY_ANSWER,
+  CardTier,
+  decidedByBuilder,
+  fitSentence,
+  fitTitle,
+  flagCard,
+  storedBody,
+} from '../inbox';
 import { readActs, readAllowed, readAllowedKey, watchpointReadAgreement } from './read-agreement';
 
 /** The detail key that marks the card as the project's question about letting the judge's read act. */
@@ -64,12 +72,12 @@ export function raiseReadDisagreement(ctx: WriteContext, projectId: ProjectId): 
     return `- ${label}, in ${JSON.stringify(task.title)}`;
   });
   const n = sentBack.length;
-  const title = `The judge read ${String(n)} watchpoint ${n === 1 ? 'change' : 'changes'} as clean that you sent back`;
+  const title = fitTitle('Let 10db clear clean watchpoint changes itself?');
   const body = [
-    "For its first week the judge's read of watchpoints set to Ask only watched. It said these changes were clean, and you sent them back:",
+    `For its first week 10db's reading of watchpoints set to Ask only watched. It said ${n === 1 ? 'this change was' : 'these changes were'} clean, and you sent ${n === 1 ? 'it' : 'them'} back:`,
     ...named,
     ...(n > named.length ? [`- and ${String(n - named.length)} more`] : []),
-    'Let It Act lets it clear clean changes with a notice and hold the pull request on anything else. Keep Asking Me keeps every Ask hit a card for you, as before. Until you answer, it stays in watch mode.',
+    'Let It Act lets 10db clear clean changes with a notice and hold the pull request on anything else. Keep Asking Me keeps every Ask hit a card for you, as before. Until you answer, it stays in watch mode.',
   ].join('\n');
   const open = findOpenByFoldKey(ctx.tx, projectId, readDisagreementFoldKey(projectId));
   // A card that already says this is left alone: every reading of the project passes here.
@@ -82,16 +90,25 @@ export function raiseReadDisagreement(ctx: WriteContext, projectId: ProjectId): 
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
     title,
+    brief: {
+      happened: fitSentence(
+        `10db read ${String(n)} ${n === 1 ? 'change' : 'changes'} as clean, and you sent ${n === 1 ? 'it' : 'them'} back.`,
+      ),
+      yours:
+        'Letting it act means clean changes skip your look, so only you can decide how far to trust its reading.',
+      did: ['Watched its reading for a week without acting on it.'],
+      ifLeft: 'It stays in watch mode, and every Ask hit stays a card for you.',
+    },
     body,
     options: [
       {
         label: ReadDisagreementChoice.LetItAct,
         description:
-          'A clean read becomes a notice with no card; any other read holds the pull request',
+          'Turns a clean reading into a notice with no card, and holds the pull request on any other.',
       },
       {
         label: ReadDisagreementChoice.KeepAsking,
-        description: 'Every Ask hit stays a card for you; the read keeps watching',
+        description: 'Keeps every Ask hit a card for you. The reading keeps watching.',
       },
     ],
     recommendation: null,
@@ -118,7 +135,7 @@ export function applyReadAllowedAnswer(
     item.answer?.answerer !== undefined &&
     item.answer.answerer !== Answerer.Builder
   )
-    throw new InboxAnswerRefused('Only the builder can say whether the judge may act');
+    throw new InboxAnswerRefused('Only the builder can say whether 10db may act on its reading');
   if (answer.choice === ReadDisagreementChoice.LetItAct)
     setAppSetting(ctx, readAllowedKey(item.projectId), true);
   else if (answer.choice === ReadDisagreementChoice.KeepAsking)
