@@ -15,9 +15,17 @@ import {
 import { useHiddenEdges, type HiddenEdges } from '../shell/use-hidden-edges';
 import type { ConversationEntry } from './entry';
 import { ConversationEntryView } from './entry-view';
-import { RowStateProvider } from './row-state';
+import { RowStateProvider, useOpenRow } from './row-state';
+import type { FindTarget } from './find-bar';
+import { clearMatches, FIND_SKIP_ATTRIBUTE, paintMatches, textRanges } from './find-highlight';
 import { useListScrolled } from './list-scrolled';
-import { EditGroupRow, ToolCallCard, ToolGroupRow } from './tool-call-card';
+import {
+  EditGroupRow,
+  ENTRY_ATTRIBUTE,
+  groupKey,
+  ToolCallCard,
+  ToolGroupRow,
+} from './tool-call-card';
 import { WorkRow } from './work-row';
 
 /** Marks a row with the id of the entry it draws, or its group's first. */
@@ -30,6 +38,8 @@ const estimateArticleSize = (): number => 72;
 const FOLLOW_DISTANCE = 120;
 /** How long after the reader's wheel, touch or key a scroll of the list is taken as theirs. */
 const READER_SCROLL_MS = 1000;
+/** Frames find waits for a scrolled-to article to mount before it gives up painting its matches. */
+const FIND_FRAMES = 20;
 
 type LoadFull = (callId: string) => Promise<string>;
 
@@ -51,6 +61,66 @@ export interface ConversationListProps {
   readonly unfolded?: boolean;
   /** Which ends of the list have content scrolled out of view, as it changes (a pane draws edge shadows from it). */
   readonly onEdges?: (edges: HiddenEdges) => void;
+  /** The find bar's match to scroll to and mark; each new `nonce` goes to it again. */
+  readonly find?: FindTarget | null;
+}
+
+/** Where find sends the list: the article holding the match, which match it is there, and the runs to open. */
+interface Reveal {
+  readonly nonce: number;
+  readonly query: string;
+  readonly articleIndex: number;
+  /** The id of the row that draws the match's entry, the innermost one. */
+  readonly rowId: string;
+  /** The match's entry, whose own element is painted when a group or subagent row holds it. */
+  readonly entryId: string;
+  /** The match's place among the occurrences in its entry, counted from 0. */
+  readonly occurrence: number;
+  /** The runs and groups closed around the match. */
+  readonly openIds: readonly string[];
+}
+
+/** The innermost row drawing entry `id`, and the groups on the way to it. */
+function leafHolding(
+  rows: readonly ConversationRow[],
+  id: string,
+): { readonly row: ConversationRow; readonly groups: readonly string[] } | null {
+  for (const row of rows) {
+    if (!idsOf(row).includes(id)) continue;
+    if (row.kind === 'work') return leafHolding(row.rows, id);
+    const groups =
+      row.kind === 'tool_group' || row.kind === 'edit_group' ? [groupKey(row.entries)] : [];
+    return { row, groups };
+  }
+  return null;
+}
+
+/** The ids of the work runs, outermost first, whose rows draw entry `id`. */
+function runsHolding(rows: readonly ConversationRow[], id: string): string[] {
+  return rows.flatMap((row) =>
+    row.kind === 'work' && idsOf(row).includes(id) ? [row.id, ...runsHolding(row.rows, id)] : [],
+  );
+}
+
+function revealFor(articles: readonly ConversationArticle[], find: FindTarget): Reveal | null {
+  const match = find.matches[find.current];
+  if (match === undefined) return null;
+  const articleIndex = articles.findIndex((a) =>
+    a.rows.some((r) => idsOf(r).includes(match.entryId)),
+  );
+  const article = articles[articleIndex];
+  if (article === undefined) return null;
+  const leaf = leafHolding(article.rows, match.entryId);
+  if (leaf === null) return null;
+  return {
+    nonce: find.nonce,
+    query: find.query,
+    articleIndex,
+    rowId: rowId(leaf.row),
+    entryId: match.entryId,
+    occurrence: match.occurrence,
+    openIds: [...runsHolding(article.rows, match.entryId), ...leaf.groups],
+  };
 }
 
 /** The entry ids a row draws. */
@@ -97,6 +167,7 @@ export function ConversationList({
   unfolded = false,
   working = false,
   onEdges,
+  find = null,
 }: ConversationListProps) {
   const rows = conversationRows(entries);
   // The builder's newest message: a new one is theirs just sent, which brings the list to its end.
@@ -121,6 +192,7 @@ export function ConversationList({
         agentLabel={agentLabel}
         busy={busy}
         onEdges={onEdges}
+        reveal={find === null ? null : revealFor(articles, find)}
       />
     </RowStateProvider>
   );
@@ -141,6 +213,7 @@ interface WindowedArticlesProps {
   readonly agentLabel: string;
   readonly busy: boolean;
   readonly onEdges: ((edges: HiddenEdges) => void) | undefined;
+  readonly reveal: Reveal | null;
 }
 
 function WindowedArticles({
@@ -155,6 +228,7 @@ function WindowedArticles({
   agentLabel,
   busy,
   onEdges,
+  reveal,
 }: WindowedArticlesProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const [aboveTail, setAboveTail] = useState(false);
@@ -196,6 +270,77 @@ function WindowedArticles({
       cancelAnimationFrame(frame);
     };
   }, [virtualizer, highlightNonce, targetIndex]);
+
+  // Find scrolls to the article holding the match, opens the run and group it is in, and paints the
+  // matches the mounted article shows, the active one in the match's own row. The article mounts and
+  // measures over the next frames, so this waits for text.
+  const openRow = useOpenRow();
+  const painter = useRef({});
+  const revealNonce = reveal === null ? null : reveal.nonce;
+  const latestReveal = useRef(reveal);
+  useEffect(() => {
+    latestReveal.current = reveal;
+  });
+  /** Paints the reveal on the page as it is; the active match, or null when its row shows none. */
+  const paintReveal = useCallback((): { found: boolean; active: Range | null } => {
+    const at = latestReveal.current;
+    const el = viewport.current;
+    if (at === null || el === null) return { found: false, active: null };
+    const article = el.querySelector(`[data-index="${String(at.articleIndex)}"]`);
+    if (article === null) {
+      clearMatches(painter.current);
+      return { found: false, active: null };
+    }
+    const own = [...article.querySelectorAll(`[${ENTRY_ATTRIBUTE}]`)].find(
+      (r) => r.getAttribute(ENTRY_ATTRIBUTE) === at.entryId,
+    );
+    const row =
+      own ??
+      [...article.querySelectorAll(`[${MESSAGE_ATTRIBUTE}]`)].find(
+        (r) => r.getAttribute(MESSAGE_ATTRIBUTE) === at.rowId,
+      );
+    const rowRanges = row === undefined ? [] : textRanges(row, at.query);
+    const active = rowRanges[Math.min(at.occurrence, rowRanges.length - 1)] ?? null;
+    paintMatches(painter.current, textRanges(article, at.query), active);
+    return { found: rowRanges.length > 0, active };
+  }, []);
+  useEffect(() => {
+    if (reveal === null) return;
+    atEnd.current = false;
+    for (const id of reveal.openIds) openRow(id);
+    virtualizer.scrollToIndex(reveal.articleIndex, { align: 'center' });
+    let frame = 0;
+    let waited = 0;
+    const settle = (): void => {
+      const { found, active } = paintReveal();
+      if (!found && waited < FIND_FRAMES) {
+        waited += 1;
+        frame = requestAnimationFrame(settle);
+        return;
+      }
+      const el = viewport.current;
+      if (el === null || active === null) return;
+      const box = active.getBoundingClientRect();
+      const pane = el.getBoundingClientRect();
+      if (box.top < pane.top || box.bottom > pane.bottom)
+        el.scrollTop += box.top - pane.top - (pane.height - box.height) / 2;
+    };
+    frame = requestAnimationFrame(settle);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+    // A press of the find bar's keys is a new nonce; the rest of `reveal` is read as it stands then.
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [virtualizer, revealNonce]);
+  useEffect(() => {
+    const owner = painter.current;
+    return () => {
+      clearMatches(owner);
+    };
+  }, []);
+  useEffect(() => {
+    if (revealNonce === null) clearMatches(painter.current);
+  }, [revealNonce]);
 
   // A conversation opens at its newest message, as a chat does, unless Why? points elsewhere. After
   // that a new entry scrolls into view, unless the builder has scrolled up to read; a message the
@@ -286,6 +431,11 @@ function WindowedArticles({
   );
 
   const items = virtualizer.getVirtualItems();
+  // An article that scrolled away and came back is drawn anew, so its matches are painted again.
+  const mounted = items.map((item) => item.index).join(',');
+  useEffect(() => {
+    if (latestReveal.current !== null) paintReveal();
+  }, [mounted, paintReveal]);
   return (
     <Box
       style={{
@@ -391,7 +541,7 @@ function Article({ article, marked, loadFull, onAllow, agentLabel }: ArticleProp
   const heading = useId();
   return (
     <article aria-labelledby={heading}>
-      <VisuallyHidden>
+      <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: true }}>
         <h2 id={heading}>
           {article.speaker === 'builder'
             ? 'You'

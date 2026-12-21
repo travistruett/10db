@@ -1,0 +1,10 @@
+/* The find bar's matches, painted over the conversation's own text by the Custom Highlight API. */
+::highlight(find-match) {
+  background-color: color-mix(in srgb, var(--mantine-color-yellow-5) 35%, transparent);
+  color: inherit;
+}
+
+::highlight(find-active) {
+  background-color: var(--mantine-color-yellow-5);
+  color: var(--mantine-color-black);
+}

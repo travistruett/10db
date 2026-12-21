@@ -85,3 +85,11 @@ export function useAllowed(id: string): [boolean, () => void] {
     },
   ];
 }
+
+/** Opens row `id` from outside it, as find does for the run a match is inside. */
+export function useOpenRow(): (id: string) => void {
+  const store = useContext(RowStateContext);
+  return (id) => {
+    store?.setOpen(id, 'open');
+  };
+}
