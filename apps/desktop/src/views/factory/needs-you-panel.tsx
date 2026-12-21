@@ -1,5 +1,6 @@
 import {
   InboxKind,
+  isBuilderCard,
   isWaitingCard,
   type InboxItemDto,
   type ProjectId,
@@ -551,8 +552,9 @@ export function NeedsYouPanel(props: NeedsYouProps) {
                     retry.reset();
                     void closeAll(run.id, runs);
                   }}
-                  // A card still waiting for 10db is not in the Inbox, so there is nothing to open yet.
-                  {...(isWaitingCard(card)
+                  // A card still waiting for 10db, or a status that asks nothing, is not in the Inbox's Open list,
+                  // so there is nothing to answer there.
+                  {...(isWaitingCard(card) || !isBuilderCard(card)
                     ? {}
                     : {
                         onAnswer: () => {
