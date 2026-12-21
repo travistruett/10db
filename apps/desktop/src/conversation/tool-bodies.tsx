@@ -83,6 +83,30 @@ function LoadFull({
   );
 }
 
+/** The lines of a running command's output the row shows beneath it. */
+const LIVE_TAIL_LINES = 6;
+
+/** The last lines of a running command's output, dim and mono under its row, less the terminal's codes. */
+export function LiveTail({ call }: { readonly call: Call<'command'> }) {
+  const text = withoutTerminalCodes(call.outputTail).trimEnd();
+  if (text === '') return null;
+  return (
+    <Box
+      component="pre"
+      data-testid="command-live-tail"
+      m={0}
+      pl={28}
+      pb={4}
+      ff="monospace"
+      fz="xs"
+      c="dimmed"
+      style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+    >
+      {text.split('\n').slice(-LIVE_TAIL_LINES).join('\n')}
+    </Box>
+  );
+}
+
 export function CommandBody({
   call,
   peek,

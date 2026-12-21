@@ -21,9 +21,11 @@ import {
 } from '@tabler/icons-react';
 import type { ConversationEntry } from './entry';
 import classes from './entry-view.module.css';
+import { useState } from 'react';
 import { useRowOpen } from './row-state';
 import { Markdown } from './markdown';
 import { formatDuration } from './tool-words';
+import { useNow } from './use-now';
 
 type Entry<K extends ConversationEntry['kind']> = Extract<ConversationEntry, { kind: K }>;
 
@@ -74,8 +76,46 @@ function Reply({ entry }: { readonly entry: Entry<'reply'> }) {
   );
 }
 
-/** The agent's thinking, closed until the builder opens it. */
+/** The lines of live thinking the row shows, at the text's own line height. */
+const THINKING_LINES = 4;
+
+/** Thinking as it streams: "Thinking · 7s" from when it was first seen, and its last few lines, dim. */
+function ThinkingNow({ entry }: { readonly entry: Entry<'reasoning'> }) {
+  const [since] = useState(() => Date.now());
+  const now = useNow(true);
+  const took = formatDuration(Math.max(0, now - since));
+  return (
+    <Stack gap={4}>
+      <Group gap={8} wrap="nowrap" px={4} h={28}>
+        <IconBrain size={16} stroke={1.5} color="var(--mantine-color-dimmed)" aria-hidden="true" />
+        <Text size="sm" c="dimmed">
+          {`Thinking · ${took ?? ''}`}
+        </Text>
+      </Group>
+      <Box
+        pl={28}
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'flex-end',
+          overflow: 'hidden',
+          maxHeight: `calc(${String(THINKING_LINES)} * 1.45 * var(--mantine-font-size-sm))`,
+        }}
+      >
+        <Text size="sm" c="dimmed" lh={1.45} style={{ whiteSpace: 'pre-wrap', flex: 'none' }}>
+          {entry.text.slice(-600)}
+        </Text>
+      </Box>
+    </Stack>
+  );
+}
+
+/** The agent's thinking, closed until the builder opens it; live thinking shows as it streams. */
 function Reasoning({ entry }: { readonly entry: Entry<'reasoning'> }) {
+  return entry.streaming === true ? <ThinkingNow entry={entry} /> : <ThoughtRow entry={entry} />;
+}
+
+function ThoughtRow({ entry }: { readonly entry: Entry<'reasoning'> }) {
   const [opened, setOpened] = useRowOpen(entry.id, 'closed');
   const open = opened !== 'closed';
   const took = formatDuration(entry.durationMs);

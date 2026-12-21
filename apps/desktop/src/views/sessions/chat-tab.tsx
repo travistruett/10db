@@ -986,6 +986,7 @@ export function ChatTab({
               onAllow={allow}
               agentLabel={caps.label}
               busy={streaming !== null}
+              working={working}
             />
           </ConversationLayout>
         </Box>

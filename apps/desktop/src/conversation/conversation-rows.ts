@@ -18,6 +18,8 @@ export type ConversationRow =
       readonly steps: number;
       /** How many of those failed. */
       readonly failed: number;
+      /** The turn is still going and no reply follows the run: it shows open while it grows. */
+      readonly live: boolean;
     };
 
 type Fold = 'tool_group' | 'edit_group';
@@ -166,12 +168,15 @@ function stepsOf(row: ConversationRow): number {
 }
 
 /**
- * Each run of consecutive work rows becomes one closed row, so the replies and what needs the builder
+ * Each run of consecutive work rows becomes one row, closed unless it is the live one of a turn that is running, so the replies and what needs the builder
  * (a denied call, a notice, a screen's own row) stay in view among them; a failed call folds, counted. Every
  * screen that draws a conversation gets it, so a long turn reads as the messages between builder and
  * agent with the work behind a click.
  */
-export function collapseWork(rows: readonly ConversationRow[]): readonly ConversationRow[] {
+export function collapseWork(
+  rows: readonly ConversationRow[],
+  working = false,
+): readonly ConversationRow[] {
   const out: ConversationRow[] = [];
   let run: ConversationRow[] = [];
   const close = () => {
@@ -185,6 +190,7 @@ export function collapseWork(rows: readonly ConversationRow[]): readonly Convers
         rows: run,
         steps: run.reduce((sum, row) => sum + stepsOf(row), 0),
         failed: run.reduce((sum, row) => sum + failedOf(row), 0),
+        live: false,
       });
     run = [];
   };
@@ -196,7 +202,18 @@ export function collapseWork(rows: readonly ConversationRow[]): readonly Convers
     }
   }
   close();
-  return out;
+  return working ? withLiveRun(out) : out;
+}
+
+/** Whether the row is text the builder or the agent wrote, which ends the run before it. */
+function isSpeech(row: ConversationRow): boolean {
+  return row.kind === 'entry' && (row.entry.kind === 'reply' || row.entry.kind === 'builder');
+}
+
+/** Marks the runs after the last piece of speech: what the agent is doing in the turn now. */
+function withLiveRun(rows: readonly ConversationRow[]): readonly ConversationRow[] {
+  const spoke = rows.findLastIndex(isSpeech);
+  return rows.map((row, i) => (row.kind === 'work' && i > spoke ? { ...row, live: true } : row));
 }
 
 /**

@@ -45,6 +45,8 @@ export interface ConversationListProps {
   readonly agentLabel: string;
   /** A reply is streaming, so the list is `aria-busy` (sessions UI spec §7.4). */
   readonly busy?: boolean;
+  /** A turn is running: the run of work after its last reply shows open while it grows. */
+  readonly working?: boolean;
   /** Every step shows in place, never folded under "Worked · N Steps": a read-only log of the work. */
   readonly unfolded?: boolean;
   /** Which ends of the list have content scrolled out of view, as it changes (a pane draws edge shadows from it). */
@@ -93,10 +95,11 @@ export function ConversationList({
   agentLabel,
   busy = false,
   unfolded = false,
+  working = false,
   onEdges,
 }: ConversationListProps) {
   const rows = conversationRows(entries);
-  const articles = conversationArticles(unfolded ? rows : collapseWork(rows));
+  const articles = conversationArticles(unfolded ? rows : collapseWork(rows, working));
   const marked = new Set(highlight?.ids ?? []);
   const targetIndex =
     highlight === null
@@ -454,6 +457,7 @@ function RowView({
           id={row.id}
           steps={row.steps}
           failed={row.failed}
+          live={row.live}
           // A Why? that points into the run opens it, so the marked row is there to be seen.
           defaultOpen={idsOf(row).some((id) => marked.has(id))}
         >

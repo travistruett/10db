@@ -7,6 +7,7 @@ import {
   EditBody,
   EditPeek,
   FailureText,
+  LiveTail,
   McpBody,
   PreviewBody,
   ReadDetail,
@@ -14,7 +15,8 @@ import {
 } from './tool-bodies';
 import { useAllowed, useRowOpen } from './row-state';
 import { ToolRow } from './tool-row';
-import { editGroupWords, groupWords, toolRowWords, ToolIcon } from './tool-words';
+import { editGroupWords, formatDuration, groupWords, toolRowWords, ToolIcon } from './tool-words';
+import { useNow } from './use-now';
 
 // Tool calls as one-line rows that open on demand (sessions UI spec §7.3): a row per call, a row
 // per folded run of reads or edits, and a subagent's calls nested under it.
@@ -164,7 +166,15 @@ function CallRow({
   const [open, setOpen] = useRowOpen(call.id, 'closed');
   const openable = hasBody(call, nested);
   const [allowed, allow] = useAllowed(call.id);
-  const words = toolRowWords(call, callCount ?? nested.length);
+  const running = call.status === 'running';
+  const now = useNow(running);
+  const baseWords = toolRowWords(call, callCount ?? nested.length);
+  // A running call counts its time up from when it started; a settled one says what it took.
+  const elapsed = running ? formatDuration(Math.max(0, now - Date.parse(call.startedAt))) : null;
+  const words =
+    elapsed === null
+      ? baseWords
+      : { ...baseWords, meta: [baseWords.meta, elapsed].filter((p) => p !== null).join(' · ') };
   const canAllow =
     call.status === 'denied' &&
     call.deniedBy === 'judge' &&
@@ -176,7 +186,7 @@ function CallRow({
         <Box style={{ flex: 1, minWidth: 0 }}>
           <ToolRow
             {...words}
-            running={call.status === 'running'}
+            running={running}
             open={open !== 'closed' && openable}
             openable={openable}
             onToggle={() => {
@@ -211,12 +221,14 @@ function CallRow({
           onAllow={onAllow}
         />
       ) : (
-        peek &&
-        call.kind === 'edit' && (
-          <Box pl={28} pb={4}>
-            <EditPeek call={call} />
-          </Box>
-        )
+        <>
+          {peek && call.kind === 'edit' && (
+            <Box pl={28} pb={4}>
+              <EditPeek call={call} />
+            </Box>
+          )}
+          {running && call.kind === 'command' && <LiveTail call={call} />}
+        </>
       )}
     </Box>
   );
