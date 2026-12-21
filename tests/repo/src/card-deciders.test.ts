@@ -16,8 +16,6 @@ const SOURCE = 'apps/daemon/src/**/*.ts';
  * builder card has one.
  */
 const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
-  'apps/daemon/src/accounts/cards.ts': 11,
-  'apps/daemon/src/chat/work-service.ts': 1,
   'apps/daemon/src/daemon/git-refusal.ts': 1,
   'apps/daemon/src/delivery/cards.ts': 26,
   'apps/daemon/src/delivery/copy-landing-cards.ts': 5,
@@ -28,28 +26,17 @@ const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
   'apps/daemon/src/delivery/skipped-card.ts': 1,
   'apps/daemon/src/delivery/slack-picture-post.ts': 1,
   'apps/daemon/src/delivery/worktree-repair.ts': 1,
-  'apps/daemon/src/inbox/credits-card.ts': 1,
   'apps/daemon/src/inbox/docker-card.ts': 1,
   'apps/daemon/src/inbox/guardrail-revert.ts': 1,
   'apps/daemon/src/inbox/hazard-card.ts': 1,
-  'apps/daemon/src/inbox/judge-outage-card.ts': 1,
   'apps/daemon/src/inbox/mcp-approval.ts': 1,
   'apps/daemon/src/inbox/pass-localhost-card.ts': 1,
   'apps/daemon/src/inbox/precedent-card.ts': 2,
   'apps/daemon/src/inbox/project-mcp-reader.ts': 3,
-  'apps/daemon/src/inbox/service.ts': 1,
   'apps/daemon/src/inbox/sign-in-card.ts': 3,
-  'apps/daemon/src/inbox/start-hold-card.ts': 1,
   'apps/daemon/src/inbox/trusted-writes.ts': 1,
-  'apps/daemon/src/linear/reporter-inbox.ts': 1,
-  'apps/daemon/src/load/disk.ts': 1,
   'apps/daemon/src/mcp/claim-wait.ts': 1,
-  'apps/daemon/src/pass/folder.ts': 1,
-  'apps/daemon/src/pass/move-copy.ts': 1,
-  'apps/daemon/src/runner/pass-check.ts': 1,
-  'apps/daemon/src/runner/runner.ts': 1,
   'apps/daemon/src/watcher/watcher.ts': 4,
-  'apps/daemon/src/watchpoints/read-disagreement-card.ts': 1,
 };
 
 /** Builders that insert a card of their own instead of a flag literal; each must call `withBrief`. */
@@ -60,6 +47,13 @@ const BRIEFED_WITHOUT_FLAG: readonly string[] = [
   'apps/daemon/src/knowledge/proposals.ts',
   'apps/daemon/src/watchpoints/proposal.ts',
   'apps/daemon/src/mcp/tools.ts',
+  'apps/daemon/src/mcp/chain-question.ts',
+  'apps/daemon/src/pass/shared-ask.ts',
+  'apps/daemon/src/review-links/feedback-card.ts',
+  'apps/daemon/src/runner/builder-check.ts',
+  'apps/daemon/src/runner/plan-approval.ts',
+  'apps/daemon/src/runner/pass-check.ts',
+  'apps/daemon/src/watchpoints/card.ts',
 ];
 
 /** Permission cards not yet converted to open with a brief, as the number each file raises. */
