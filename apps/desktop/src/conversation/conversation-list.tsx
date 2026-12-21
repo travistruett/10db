@@ -96,6 +96,8 @@ export function ConversationList({
   onEdges,
 }: ConversationListProps) {
   const rows = conversationRows(entries);
+  // The builder's newest message: a new one is theirs just sent, which brings the list to its end.
+  const lastSent = entries.findLast((entry) => entry.kind === 'builder')?.id ?? null;
   const articles = conversationArticles(unfolded ? rows : collapseWork(rows));
   const marked = new Set(highlight?.ids ?? []);
   const targetIndex =
@@ -107,6 +109,7 @@ export function ConversationList({
       <WindowedArticles
         articles={articles}
         entryCount={entries.length}
+        lastSent={lastSent}
         marked={marked}
         highlightNonce={highlight?.nonce}
         targetIndex={targetIndex}
@@ -124,6 +127,8 @@ interface WindowedArticlesProps {
   readonly articles: readonly ConversationArticle[];
   /** Grows with every new entry, which may join the last article rather than start one. */
   readonly entryCount: number;
+  /** The id of the builder's newest message, or null. */
+  readonly lastSent: string | null;
   readonly marked: ReadonlySet<string>;
   readonly highlightNonce: number | undefined;
   /** The article holding the first highlighted row, or -1. */
@@ -138,6 +143,7 @@ interface WindowedArticlesProps {
 function WindowedArticles({
   articles,
   entryCount,
+  lastSent,
   marked,
   highlightNonce,
   targetIndex,
@@ -186,21 +192,26 @@ function WindowedArticles({
   }, [virtualizer, highlightNonce, targetIndex]);
 
   // A conversation opens at its newest message, as a chat does, unless Why? points elsewhere. After
-  // that a new entry scrolls into view, unless the builder has scrolled up to read.
+  // that a new entry scrolls into view, unless the builder has scrolled up to read; a message the
+  // builder has just sent brings them back to the end wherever they were, as every chat does.
   const drawn = useRef(0);
+  const sentBefore = useRef(lastSent);
   const pointed = highlightNonce !== undefined && targetIndex !== -1;
   useEffect(() => {
     const el = viewport.current;
     if (el === null) return;
     const opening = drawn.current === 0;
     drawn.current = entryCount;
+    const sent = !opening && lastSent !== null && lastSent !== sentBefore.current;
+    sentBefore.current = lastSent;
+    if (sent) atEnd.current = true;
     // A list opened at a message is not at its end, whatever its geometry says before it scrolls.
     if (opening && pointed) atEnd.current = false;
     // Not the distance from the end as it is now: the window may have shrunk since the entry was drawn.
     if ((opening && !pointed) || atEnd.current) virtualizer.scrollToEnd();
     // Only a new entry moves the list; Why? pointing elsewhere is read as it stands then.
     // oxlint-disable-next-line react/exhaustive-deps
-  }, [virtualizer, entryCount]);
+  }, [virtualizer, entryCount, lastSent]);
 
   // A window that shrinks or grows, or a last message that grows (a files list arriving late), keeps
   // a reader at the end there, as a chat does; one who scrolled up to read stays where they were.

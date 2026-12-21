@@ -3,7 +3,7 @@ import { Box, Group, Text } from '@mantine/core';
 import { IconPlayerPause } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useEffect, useState, type ReactNode } from 'react';
-import { formatDuration, webPage } from './tool-words';
+import { webPage } from './tool-words';
 import classes from './working-line.module.css';
 
 // Sessions UI spec §7.5: one line pinned under the transcript, outside the windowed list, saying what
@@ -24,6 +24,8 @@ export interface WorkingLineProps {
   readonly extra?: ReactNode;
   /** What the line says while the session starts; a screen that has nothing to wake (a docked discussion) says its own. */
   readonly starting?: string;
+  /** The key that stops the turn on this screen, named at the line's end while the turn runs. */
+  readonly stopKey?: string;
 }
 
 /** A turn is under way in these states, so the line's clock keeps counting through them. */
@@ -56,31 +58,51 @@ function useTurnElapsed(inTurn: boolean, startedAt: string | undefined): number 
   return clock === null ? 0 : Math.max(0, clock.now - clock.start);
 }
 
-/** The line's words in each state, and whether it draws the dot or the pause icon. */
+/** A running clock as the line reads it: "8s", "1m 12s", "1h 4m". */
+export function clockDuration(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${String(seconds)}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${String(minutes)}m ${String(seconds % 60)}s`;
+  return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
+}
+
+/**
+ * The line's words in each state, whether it draws the dot or the pause icon, and whether the turn can be
+ * stopped from it now.
+ */
 function lineOf(
   conversation: WorkingLineProps['conversation'],
   streaming: Streaming,
   tool: string | undefined,
   elapsedMs: number,
   starting: string,
-): { readonly words: string; readonly mark: 'dot' | 'pause' | null } | null {
+): {
+  readonly words: string;
+  readonly mark: 'dot' | 'pause' | null;
+  readonly stoppable: boolean;
+} | null {
   switch (conversation.state) {
     case ConversationState.Starting:
-      return { words: starting, mark: 'dot' };
+      return { words: starting, mark: 'dot', stoppable: true };
     case ConversationState.Running: {
-      if (streaming === 'reasoning') return { words: 'Thinking…', mark: 'dot' };
-      if (streaming === 'text') return { words: 'Writing…', mark: 'dot' };
-      const working = `Working · ${formatDuration(elapsedMs) ?? '0 s'}`;
+      const clock = clockDuration(elapsedMs);
+      if (streaming === 'reasoning')
+        return { words: `Thinking… · ${clock}`, mark: 'dot', stoppable: true };
+      if (streaming === 'text')
+        return { words: `Writing… · ${clock}`, mark: 'dot', stoppable: true };
+      const working = `Working · ${clock}`;
       return {
         // What the running tool does, or what the screen last heard the turn do.
         words: tool === undefined ? working : `${working} · ${tool}`,
         mark: 'dot',
+        stoppable: true,
       };
     }
     case ConversationState.WaitingCard:
-      return { words: 'Waiting for your answer', mark: null };
+      return { words: 'Waiting for your answer', mark: null, stoppable: false };
     case ConversationState.Stopping:
-      return { words: 'Stopping…', mark: 'dot' };
+      return { words: 'Stopping…', mark: 'dot', stoppable: false };
     case ConversationState.PausedAccount:
       return {
         words:
@@ -88,6 +110,7 @@ function lineOf(
             ? 'Paused: the account’s monthly limit'
             : `Paused: usage limit, resumes ${dayjs(conversation.pausedUntil).format('HH:mm')}`,
         mark: 'pause',
+        stoppable: false,
       };
     case ConversationState.IdleCold:
     case ConversationState.IdleWarm:
@@ -119,23 +142,47 @@ export function toolDoing(call: ToolCallView): string {
     case 'web':
       return webDoing(call.url, call.query);
     case 'mcp':
+      return mcpDoing(call.server, call.tool);
     case 'subagent':
     case 'other':
       return call.title === '' ? 'using a tool' : `using ${call.title}`;
   }
 }
 
-/** The words, with a trailing ellipsis drawn as three dots that light in turn. */
+/** 10db's own tools a session calls often, in the builder's words; the rest read as their name. */
+const OWN_TOOL_WORDS: Readonly<Record<string, string>> = {
+  set_title: 'naming the session',
+  create_task: 'making a task',
+  edit_task: 'editing a task',
+  list_tasks: 'reading the Board',
+  search_knowledge: 'searching Knowledge',
+  save_decision: 'saving a decision',
+  find_knowledge: 'searching Knowledge',
+};
+
+/** The server 10db's own tools are served under. */
+const OWN_SERVER = '10db';
+
+/** What an MCP call does: 10db's own in words, another server's as "using github: create issue". */
+function mcpDoing(server: string, tool: string): string {
+  const words = tool.replaceAll('_', ' ');
+  if (server === OWN_SERVER) return OWN_TOOL_WORDS[tool] ?? `using ${words}`;
+  return server === '' ? `using ${words}` : `using ${server}: ${words}`;
+}
+
+/** The words, with their ellipsis drawn as three dots that light in turn. */
 function LineWords({ words }: { readonly words: string }): ReactNode {
-  if (!words.endsWith('…')) return words;
+  const at = words.indexOf('…');
+  if (at === -1) return words;
   return (
     <>
-      {words.slice(0, -1)}
+      {words.slice(0, at)}
       <span className={classes['ellipsis']}>
         <span>.</span>
         <span>.</span>
         <span>.</span>
       </span>
+      {words.slice(at + 1)}
     </>
   );
 }
@@ -147,6 +194,7 @@ export function WorkingLine({
   startedAt,
   extra,
   starting = 'Waking up the session…',
+  stopKey,
 }: WorkingLineProps) {
   const elapsedMs = useTurnElapsed(IN_TURN.has(conversation.state), startedAt);
   const line = lineOf(conversation, streaming, tool, elapsedMs, starting);
@@ -171,10 +219,15 @@ export function WorkingLine({
           aria-hidden="true"
         />
       ) : null}
-      <Text size="sm" c="dimmed" lineClamp={1}>
+      <Text size="sm" c="dimmed" lineClamp={1} style={{ minWidth: 0 }}>
         <LineWords words={line.words} />
       </Text>
       {extra}
+      {stopKey !== undefined && line.stoppable ? (
+        <Text size="xs" c="dimmed" ml="auto" style={{ flex: 'none', opacity: 0.7 }}>
+          {stopKey} to stop
+        </Text>
+      ) : null}
     </Group>
   );
 }

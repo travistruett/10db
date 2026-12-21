@@ -39,7 +39,7 @@ export function PlanChip({ open, onToggle, pending }: StripPlan) {
         ) : (
           <IconLayoutSidebarRight size={12} stroke={1.5} />
         )}
-        {open ? 'Planning' : PLAN_PANEL_NAME}
+        <span className={classes['label']}>{open ? 'Planning' : PLAN_PANEL_NAME}</span>
       </UnstyledButton>
     </Tooltip>
   );
@@ -94,11 +94,12 @@ export function SessionStrip({
         <Tooltip label="Ask another model to review this session">
           <UnstyledButton
             className={classes['toggle']}
+            aria-label="Second Opinion"
             disabled={secondOpinion.pending}
             onClick={secondOpinion.onOpen}
           >
             {secondOpinion.pending ? <Loader size={10} /> : <IconMessages size={12} stroke={1.5} />}
-            Second Opinion
+            <span className={classes['label']}>Second Opinion</span>
           </UnstyledButton>
         </Tooltip>
       )}

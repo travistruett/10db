@@ -1,5 +1,5 @@
-import { CodeHighlight } from '@mantine/code-highlight';
-import { Box, Text } from '@mantine/core';
+import { CodeHighlightTabs } from '@mantine/code-highlight';
+import { Box } from '@mantine/core';
 
 /**
  * The most code a fence highlights, in UTF-16 code units. Shiki runs in render, and some grammars
@@ -24,9 +24,9 @@ function highlightable(code: string): boolean {
 }
 
 /**
- * A fence: highlighted on `bg_0` inside a 1 px `bg_2` border, its language named at the top right
- * beside its Copy control. It never caps its height, and a long line scrolls sideways. Code past
- * the highlight limits draws plain, its language still named.
+ * A fence: highlighted on `bg_0` inside a 1 px `bg_2` border, under a header bar that names its language
+ * and holds its Copy control, so neither ever sits over a line of code. It never caps its height, and a
+ * long line scrolls sideways. Code past the highlight limits draws plain, its language still named.
  */
 export function CodeBlock({
   code,
@@ -37,28 +37,22 @@ export function CodeBlock({
 }) {
   const name = language?.trim().toLowerCase() ?? '';
   const highlighted = name !== '' && highlightable(code);
+  const label =
+    name === ''
+      ? 'code'
+      : name.length > LABEL_MAX_CHARS
+        ? `${name.slice(0, LABEL_MAX_CHARS - 1)}…`
+        : name;
   return (
-    <Box pos="relative" my={6}>
-      <CodeHighlight
-        code={code}
-        {...(highlighted ? { language: name } : {})}
+    <Box my={6}>
+      <CodeHighlightTabs
+        code={[{ fileName: label, code, ...(highlighted ? { language: name } : {}) }]}
         withBorder
         withCopyButton
         copyLabel="Copy"
         copiedLabel="Copied"
+        radius="sm"
       />
-      {name !== '' && (
-        <Text
-          size="xs"
-          c="dimmed"
-          pos="absolute"
-          top={6}
-          right={40}
-          style={{ pointerEvents: 'none' }}
-        >
-          {name.length > LABEL_MAX_CHARS ? `${name.slice(0, LABEL_MAX_CHARS - 1)}…` : name}
-        </Text>
-      )}
     </Box>
   );
 }
