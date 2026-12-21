@@ -198,6 +198,7 @@ function appHandler(daemonPort: number, udpPort: number) {
             `<script>
               let opened = 0;
               function drawTab() {
+                document.documentElement.style.background = 'rgb(28, 91, 144)';
                 const tab = document.createElement('button');
                 tab.textContent = 'Documents';
                 tab.onclick = () => { document.getElementById('docs').textContent = 'Opened ' + ++opened; };
@@ -914,7 +915,11 @@ describe.skipIf(!live)('the pinned browser, live', () => {
   }, 120_000);
 
   it('plays a story on page areas only and draws captions as text', async () => {
-    const play = (steps: StoryStep[], route = '/story') =>
+    const play = (
+      steps: StoryStep[],
+      route = '/story',
+      flagged: (text: string) => boolean = () => false,
+    ) =>
       camera.playStory({
         appUrl,
         route,
@@ -925,7 +930,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
         storageState: null,
         devUi: null,
         frames: true,
-        flagged: () => false,
+        flagged,
         signal: new AbortController().signal,
       });
     const name = { label: 'Name' };
@@ -960,13 +965,27 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     ]);
     expect(none.why).toBe(StoryFailure.NoMatch);
     // A tab drawn well after its click is used on the first play, and clicked once.
-    const late = await play([
+    const openRecord: StoryStep[] = [
       { action: 'click', target: { role: 'button', name: 'Open record' }, caption: 'Open it' },
       { action: 'click', target: { role: 'button', name: 'Documents' }, caption: 'Its documents' },
       { action: 'wait_for', target: { text: 'Opened 1' }, caption: 'The documents' },
-    ]);
+    ];
+    const late = await play(openRecord);
     expect(late).toMatchObject({ ok: true, why: null });
     expect(late.frames).toHaveLength(4);
+    // The first click's frame must show the record that has finished drawing its tab.
+    const record = PNG.sync.read(Buffer.from(late.frames[1]?.png ?? []));
+    expect([...record.data.subarray(0, 3)]).toEqual([28, 91, 144]);
+    // Only that intermediate page shows both strings. Its content must pass the scan before the next click.
+    const blocked = await play(
+      openRecord,
+      '/story',
+      (text) => text.includes('Documents') && text.includes('Closed'),
+    );
+    expect(blocked).toMatchObject({ ok: false, why: StoryFailure.Flagged, frames: [] });
+    expect(blocked.steps).toEqual([
+      { step: 1, ok: false, landed: null, why: StoryFailure.Flagged },
+    ]);
   }, 120_000);
 
   it('reaches an editor behind a list, a record and a tab, and makes its GIF', async () => {
