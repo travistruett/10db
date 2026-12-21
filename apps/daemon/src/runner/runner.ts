@@ -127,6 +127,7 @@ import {
   PRE_EXISTING_READ_MAX,
   callKey,
   callSummary,
+  shellCommand,
   createSkipRecorder,
   deniedNoticeText,
   FloorReason,
@@ -461,6 +462,7 @@ import {
   createProjectMcpReader,
   blockedBySetup,
   failureCauseLine,
+  failedTitle,
   flagFailedRun,
   flagMcpFailure,
   baseWords,
@@ -626,7 +628,7 @@ import {
   sortableBlockers,
   type FindingSort,
 } from './finding-sort';
-import { blockerLine, nothingBuiltReason } from './nothing-built';
+import { nothingBuiltCard, nothingBuiltReason } from './nothing-built';
 import { StepFailureAnswer, stepFailureRequest, type StepFailureSubject } from './step-failure';
 import {
   ACCEPTANCE_DIFF_CAP,
@@ -2159,8 +2161,11 @@ export function createRunner(opts: RunnerOptions): Runner {
             workstreamId: row.id,
           })
         : null;
+    // The review's finding is on the card once, whole, in its body; the sentence only says there is one.
     const blocker =
-      builtNothingKind && review?.findings[0] ? blockerLine(findingBody(review.findings[0])) : null;
+      builtNothingKind && review?.findings[0]
+        ? findingBody(review.findings[0]).replace(/\s+/g, ' ').trim() || null
+        : null;
     // A run in no batch gets choices where there is a reason to try again.
     const lone =
       oom === null && batch === null && kind !== undefined && whyTryAgain(kind) !== null
@@ -2169,12 +2174,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     const options = oom?.options ?? batch?.options ?? lone?.options;
     const tryAgain = oom === null ? BatchCardChoice.Retry : OutOfMovesChoice.More;
     const retries = options?.some((option) => option.label === tryAgain) === true;
+    const nothingBuilt = nothingBuiltCard(blocker);
     const advice =
-      blocker !== null
-        ? {
-            choice: OutOfMovesChoice.Change,
-            why: 'The run says what blocked it, so your note can send the next one round it.',
-          }
+      nothingBuilt.noteAdvice !== null
+        ? { choice: OutOfMovesChoice.Change, why: nothingBuilt.noteAdvice }
         : // A judge that chose to ask is no ground to recommend another try.
           retries && kind !== undefined && !askedByJudge
           ? { choice: tryAgain, why: whyTryAgain(kind, timedOutOnly) }
@@ -2186,9 +2189,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       const cause = timedOutOnly
         ? null
         : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
-      const taskTitle = getTask(ctx.tx, row.taskId).title;
       const said = builtNothingKind
-        ? `${blocker === null ? '' : `${blocker}\n\n`}"${taskTitle}" ended with no changes at all, so there is nothing to ship. Change the task to fix what blocked it, or drop it.`
+        ? nothingBuilt.body
         : cause === null
           ? reason
           : `${reason}\n\n${cause}`;
@@ -2198,8 +2200,16 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (attempt !== null && row.batchId !== null) markResolveCarded(ctx, row.batchId);
       flagFailedRun(ctx, row, {
         body: attempt === null ? said : `${attempt}\n\n${said}`,
-        ...(builtNothingKind ? { title: `Nothing was built: ${taskTitle}` } : {}),
-        ...(words === undefined ? {} : { happened: words.happened }),
+        title: failedTitle({
+          kind: stoppedBy,
+          timedOutOnly,
+          ask: builtNothingKind ? 'change' : oom !== null ? 'more' : retries ? 'retry' : null,
+        }),
+        ...(builtNothingKind
+          ? { happened: nothingBuilt.happened }
+          : words === undefined
+            ? {}
+            : { happened: words.happened }),
         ...(askedByJudge
           ? {
               yours:
@@ -6091,6 +6101,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           toolUseId: req.toolUseId ?? null,
           callKey: key,
           summary: callSummary(req.toolName, input).text,
+          command: shellCommand(req.toolName, input),
           kind: answer.skip.kind,
           limit: answer.skip.limit,
           reason: answer.skip.reason,
@@ -8594,6 +8605,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       run: BlockedRun.Gate,
       command: gateCommand,
       hosts: result.blockedHosts,
+      taskId: row.taskId,
     });
     const head = await opts.git.head(checkout);
     const own = await ownWork(ownDeps, row, checkout, row.baseHead ?? head);

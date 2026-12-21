@@ -13,6 +13,7 @@ import {
   getWorkstreamRow,
   liveHeldCard,
   updateInboxItem,
+  workOfCards,
   type DbReader,
   type Json,
   type WriteContext,
@@ -156,7 +157,7 @@ export function causeFor(
       taskId: null,
       key: `cause:${symptom.foldKey}`,
       tone: 'info',
-      line: `${symptom.line} is held up by "${card.title}"`,
+      line: `${symptom.line} is held up by ${workOfCards(ctx.tx, [card]).get(card.id)?.title ?? 'another task'}`,
       body: `It has no card of its own: it is listed on the card of the task it waits for, which closes it when that card closes. If it is still stuck after that, it gets its own card.`,
       decision: {
         by: CardDecider.Rule,

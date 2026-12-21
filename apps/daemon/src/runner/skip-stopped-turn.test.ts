@@ -111,7 +111,9 @@ describe('a blocked step', () => {
       nextAction: { kind: 'held', cause: 'blocked' },
     });
     const cards = listInbox(engine.store.db, { states: ['OPEN'] });
-    expect(cards.map((c) => c.title)).toEqual([expect.stringMatching(/^Needs you to go on/)]);
+    expect(cards.map((c) => c.title)).toEqual([
+      expect.stringMatching(/^A task stopped and is waiting on you/),
+    ]);
     expect(cards[0]?.body).toContain('It needs the network.');
     expect(cards[0]?.body).toContain('curl -s https://example.com');
     expect(resumes()).toEqual([]);

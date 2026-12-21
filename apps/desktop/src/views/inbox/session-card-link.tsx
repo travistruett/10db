@@ -4,6 +4,7 @@ import { useOpenChats, useRecentChats } from '../../daemon/chat-queries';
 import { useWorkstreams } from '../../daemon/queries';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { CardLinkButton } from './card-actions';
+import classes from './card-header.module.css';
 
 /** The chat a card was raised by, when its detail names a chat's conversation. */
 export function useSessionOfCard(item: InboxItemDto): ChatDto | null {
@@ -14,17 +15,24 @@ export function useSessionOfCard(item: InboxItemDto): ChatDto | null {
   return [...open, ...recent].find((chat) => chat.conversationId === conversationId.data) ?? null;
 }
 
-/** "Chat" and the session's title, for a card a chat raised: what names the session on the card. */
-export function SessionBadge({ chat }: { readonly chat: ChatDto }) {
+/** Where a chat's card comes from, as `CardSource` says it for a task's: "From", a Chat mark and the chat's title. */
+export function SessionSource({ chat }: { readonly chat: ChatDto }) {
   return (
-    <>
-      <Badge size="sm" variant="outline" style={{ flexShrink: 0 }}>
+    <span className={classes['source']}>
+      <span>From</span>
+      <Badge size="xs" variant="outline" style={{ flexShrink: 0, alignSelf: 'center' }}>
         Chat
       </Badge>
-      <Text size="sm" c="dimmed" lineClamp={1} style={{ minWidth: 0 }}>
+      <Text
+        span
+        inherit
+        c="var(--mantine-color-text)"
+        className={classes['sourceTitle']}
+        title={chat.title}
+      >
         {chat.title}
       </Text>
-    </>
+    </span>
   );
 }
 

@@ -19,16 +19,19 @@ import {
 import { Anchor, Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
-import type { ReactNode, RefObject } from 'react';
+import { Fragment, type ReactNode, type RefObject } from 'react';
 import { z } from 'zod';
 import { CodeSpans } from '../../shell/code-spans';
 import { ShowAllFold } from '../../shell/show-all-fold';
 import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
 import { agentOsRows, AgentOsRows } from './agent-os-rows';
+import { blockRowsOf, CallBlock } from './call-block';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
+import { WAITING_TASK_ANSWERS, waitingTasksOf } from './waiting-tasks';
 import { CardReasonRows, hasConsequence, hasReasonRows } from './card-reason';
+import { APPROVED_TEXT } from './code-surface';
 import { CommandBlock } from './command-block';
 import { GuardrailDiffBlock } from './guardrail-diff-block';
 import { SkippedCallsFold, skippedCallsOf } from './skipped-calls-fold';
@@ -62,7 +65,7 @@ import { OpenTaskLink } from '../sessions/open-task-link';
 import { useTaskSession } from '../../daemon/task-session-queries';
 import {
   OpenSessionLink,
-  SessionBadge,
+  SessionSource,
   useSessionOfCard,
   useTaskOfCard,
 } from './session-card-link';
@@ -147,7 +150,7 @@ export function CardBody({
   if (item.body === '') return null;
   if (item.kind === InboxKind.Permission) {
     return (
-      <Code block style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+      <Code block style={APPROVED_TEXT}>
         {item.body}
       </Code>
     );
@@ -298,7 +301,13 @@ export function InboxCard({
     <CardHeader
       item={item}
       icon={KIND_ICONS[item.kind]}
-      source={<CardSource item={item} linked={!framed} />}
+      source={
+        session === null ? (
+          <CardSource item={item} linked={!framed} />
+        ) : (
+          <SessionSource chat={session} />
+        )
+      }
       sentence={sentence}
       count={count}
       framed={framed}
@@ -393,6 +402,9 @@ export function InboxCard({
   }
 
   const hasOptions = item.options.length > 0;
+  // The answers about waiting tasks sit under a small heading that counts and names them.
+  const waitingHeading = waitingTasksOf(item);
+  const firstWaitingAnswer = item.options.findIndex((o) => WAITING_TASK_ANSWERS.has(o.label));
   // Its rows are what the card is for, so they stay open rather than folding under Details.
   const principleRows = agentOsRows(item);
   const brief = briefOf(item);
@@ -436,10 +448,9 @@ export function InboxCard({
   // Where the body is already in full above (or is an MCP listing), its first sentence adds nothing.
   const sentenceText = (bodyAbove || review !== null) && brief === null ? null : cardSentence(item);
   const laneContext = lane === null || lane.context === '' ? null : { ...item, body: lane.context };
-  // What allowing a permission or running a hook reaches is said only in why the card is yours, so it is read
-  // before answering.
-  const yoursAbove =
-    brief !== null && (item.kind === InboxKind.Permission || hooks !== null) ? brief.yours : null;
+  // What running a hook reaches is said only in why the card is yours, so it is read before answering. A
+  // permission's line folds under Details like every other card's.
+  const yoursAbove = brief !== null && hooks !== null ? brief.yours : null;
   const sentence =
     sentenceText === null || repeatsTitle(sentenceText, item.title)
       ? null
@@ -458,7 +469,6 @@ export function InboxCard({
                 {PRINCIPLE_KIND_LABELS[principle.kind]}
               </Badge>
             ) : null}
-            {session === null ? null : <SessionBadge chat={session} />}
           </>,
           sentence,
         )}
@@ -469,9 +479,20 @@ export function InboxCard({
         ) : hooks ? (
           <HookApprovalDetails item={item} review={hooks} />
         ) : splitReasons ? (
-          <CardReasonRows item={item} part="why" />
+          <Stack gap="xs">
+            {item.body === '' ? null : (
+              <Code block style={APPROVED_TEXT}>
+                {item.body}
+              </Code>
+            )}
+            <CardReasonRows item={item} part="why" />
+          </Stack>
         ) : wholeAbove ? (
-          <CardBody item={item} />
+          blockRowsOf(item) === null ? (
+            <CardBody item={item} />
+          ) : (
+            <CallBlock item={item} />
+          )
         ) : lane !== null ? (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             <CodeSpans text={lane.question} />
@@ -486,39 +507,59 @@ export function InboxCard({
           <Radio.Group value={choice} onChange={onChoose} aria-label="Answer">
             <Stack gap="xs">
               {item.options.map((option, index) => (
-                <Radio.Card key={option.label} value={option.label} p="sm">
-                  <Group wrap="nowrap" align="flex-start">
-                    <Radio.Indicator />
-                    {shortcuts && index < 4 ? <Kbd size="xs">{index + 1}</Kbd> : null}
-                    <div>
-                      <Group gap="xs">
-                        <Text size="sm" fw={500}>
-                          {optionLabel(item, option, principle?.area ?? null)}
+                <Fragment key={option.label}>
+                  {index === firstWaitingAnswer && waitingHeading !== null ? (
+                    <Stack gap={2} mt="xs" data-testid="waiting-tasks">
+                      <Text size="xs" c="dimmed" data-testid="waiting-tasks-heading">
+                        {waitingHeading.heading}
+                      </Text>
+                      {waitingHeading.titles.map((title) => (
+                        <Text key={title} size="sm" style={{ overflowWrap: 'anywhere' }}>
+                          {title}
                         </Text>
-                        {item.recommendation === option.label ? (
-                          <Badge size="xs" variant="outline">
-                            Recommended
-                          </Badge>
-                        ) : null}
-                      </Group>
-                      {option.description === '' ? null : (
-                        <Text size="xs" c="dimmed">
-                          {option.description}
-                        </Text>
-                      )}
-                      {marks(option) === '' ? null : (
-                        <Text size="xs" c="dimmed">
-                          {marks(option)}
-                        </Text>
-                      )}
-                      {why === null || item.recommendation !== option.label ? null : (
-                        <Text size="xs" mt={4}>
-                          {why}
-                        </Text>
-                      )}
-                    </div>
-                  </Group>
-                </Radio.Card>
+                      ))}
+                      {waitingHeading.more > 0 ? (
+                        <Text
+                          size="sm"
+                          c="dimmed"
+                        >{`and ${String(waitingHeading.more)} more`}</Text>
+                      ) : null}
+                    </Stack>
+                  ) : null}
+                  <Radio.Card value={option.label} p="sm">
+                    <Group wrap="nowrap" align="flex-start">
+                      <Radio.Indicator />
+                      {shortcuts && index < 9 ? <Kbd size="xs">{index + 1}</Kbd> : null}
+                      <div>
+                        <Group gap="xs">
+                          <Text size="sm" fw={500}>
+                            {optionLabel(item, option, principle?.area ?? null)}
+                          </Text>
+                          {item.recommendation === option.label ? (
+                            <Badge size="xs" variant="outline">
+                              Recommended
+                            </Badge>
+                          ) : null}
+                        </Group>
+                        {option.description === '' ? null : (
+                          <Text size="xs" c="dimmed">
+                            {option.description}
+                          </Text>
+                        )}
+                        {marks(option) === '' ? null : (
+                          <Text size="xs" c="dimmed">
+                            {marks(option)}
+                          </Text>
+                        )}
+                        {why === null || item.recommendation !== option.label ? null : (
+                          <Text size="xs" mt={4}>
+                            {why}
+                          </Text>
+                        )}
+                      </div>
+                    </Group>
+                  </Radio.Card>
+                </Fragment>
               ))}
             </Stack>
           </Radio.Group>
@@ -626,8 +667,11 @@ export function InboxCard({
         ]}
         error={error ?? batch.error}
         decision={
-          // A brief and the choices' own lines say what each button does.
-          brief === null ? decisionLine(item, { batch: batch.offers, closesItself, count }) : null
+          // The choices' own lines say what each answer does; the bar's buttons (Try Again, Drop This Work) have none
+          // of their own, so their line shows with a brief too.
+          brief === null || batch.buttons.length > 0
+            ? decisionLine(item, { batch: batch.offers, closesItself, count })
+            : null
         }
         noteRef={noteRef}
         note={

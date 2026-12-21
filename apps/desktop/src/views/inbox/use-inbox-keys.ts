@@ -13,7 +13,7 @@ export interface InboxKeys {
   readonly onHelp: () => void;
 }
 
-const DIGITS = ['1', '2', '3', '4', '5'] as const;
+const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 /** Marks the selected card, so keys pressed inside it still count. */
 export const SELECTED_CARD_ATTRIBUTE = 'data-inbox-selected';

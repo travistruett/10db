@@ -18,7 +18,7 @@ afterEach(() => {
   close();
 });
 
-function recorder() {
+function recorder(runnable?: (command: string) => boolean) {
   const test = createTestStore();
   close = test.close;
   const state = createStateStore(test.store, createEventBus());
@@ -35,7 +35,7 @@ function recorder() {
     insertWorkstream(ctx, task.id, { first: { model: 'claude-sonnet-5-5', effort: 'medium' } }),
   ).value;
   const skips = createSkipRecorder(
-    { state, log: silentLogger },
+    { state, log: silentLogger, ...(runnable === undefined ? {} : { runnable }) },
     { workstreamId: ws.id, sessionId: null },
   );
   return { skips, listed: () => listSkipsForWorkstream(test.store.db, ws.id) };
@@ -98,6 +98,21 @@ describe('the skip recorder', () => {
       lastCallSkipped: true,
       skips: 2,
     });
+  });
+
+  it('a shell call kept whole is judged runnable by its command, not by the summary that shows it whole', () => {
+    const { skips, listed } = recorder((command) => command === 'pnpm test');
+    const whole = 'Bash {"command":"pnpm test","run_in_background":true}';
+    skips.record(
+      skip('a', {
+        toolName: 'Bash',
+        summary: whole,
+        command: 'pnpm test',
+        kind: 'escalation',
+        limit: null,
+      }),
+    );
+    expect(listed().map((s) => [s.summary, s.kind])).toEqual([[whole, 'escalation']]);
   });
 
   it('a question doesn’t count', () => {

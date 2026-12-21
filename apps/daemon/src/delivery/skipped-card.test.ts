@@ -5,7 +5,6 @@ import {
   SkipKind,
   SkipSource,
   TaskStatus,
-  WORKSTREAM_FAILED_TITLE_PREFIX,
 } from '@10db/contracts';
 import {
   createTestStore,
@@ -82,7 +81,8 @@ describe('the skipped-calls item of a run', () => {
       urgency: 'high',
       closesWhen: BY_ANSWER,
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      title: `${WORKSTREAM_FAILED_TITLE_PREFIX}${task.title}`,
+      // A card raised before cards carried a marker: only its title says what it is.
+      title: `Task failed: ${task.title}`,
       body: 'The gate failed 4 times',
     });
 
@@ -101,6 +101,11 @@ describe('the skipped-calls item of a run', () => {
     expect(open[0]?.body).toContain('fetch https://example.com');
     // Run These Now approves every call listed, so a long list is never cut.
     expect(open[0]?.body).toContain('/29.html');
+    // The calls are drawn above the answers as a block of their own, each whole, under the failure, so none
+    // folds out of sight with the body.
+    const block = open[0]?.detail?.['blockRows'];
+    expect(Array.isArray(block) ? block.length : 0).toBe(31);
+    expect(open[0]?.detail?.['blockHead']).toBe('The gate failed 4 times');
     expect(open[0]?.options.map((o) => o.label)).toEqual([
       SkippedChoice.RunTheseNow,
       SkippedChoice.Dismiss,
@@ -150,7 +155,8 @@ describe('the skipped-calls item of a run', () => {
     );
 
     const [card] = listInbox(world.store.db, { states: [InboxState.Open] });
-    expect(card?.body).toContain('- Read /etc/hosts (outside the checkout)');
+    expect(card?.body).toContain('file_path: /etc/hosts');
+    expect(card?.body).toContain('outside the checkout');
     expect(card?.body).not.toContain('"limit"');
     expect(card?.detail?.[CARD_NO_PUSH]).toBe(true);
     expect(card?.detail?.['listsConfig']).toBeUndefined();

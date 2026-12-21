@@ -1,3 +1,4 @@
+import { CardType, isEarlierCardTitle } from '@10db/contracts';
 import { listOpenFlagRows, type DbReader, type OpenFlagRow } from '@10db/db';
 import { CardTier, type InboxService } from '../inbox';
 import { isGuardrailPath, isSensitivePath } from '../watcher';
@@ -111,7 +112,8 @@ const NOTICE_TYPES: readonly {
       startsWith('onboarding:')(c) &&
       c.tier !== CardTier.Status &&
       !c.foldKey?.endsWith(':file-changed') &&
-      (c.title.endsWith("'s app is set up") || c.title === "10db.json's pull request was closed"),
+      // These rows read no detail: a card raised since the marker is a status and never reaches this tier check.
+      isEarlierCardTitle(c.title, CardType.AppProof),
     reason: "The app's set-up proof is in Activity.",
   },
   {

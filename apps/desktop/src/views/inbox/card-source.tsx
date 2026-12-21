@@ -1,6 +1,6 @@
 import type { InboxItemDto } from '@10db/contracts';
 import { Anchor, Text } from '@mantine/core';
-import { useTask, useWorkstream } from '../../daemon/queries';
+import { cardWorkOf } from './card-work';
 import classes from './card-header.module.css';
 import { useViewTask } from './view-task';
 
@@ -14,16 +14,13 @@ export function CardSource({
   item,
   linked,
 }: {
-  readonly item: Pick<InboxItemDto, 'targets'>;
+  readonly item: Pick<InboxItemDto, 'work'>;
   readonly linked: boolean;
 }) {
-  const run = useWorkstream(item.targets[0]?.workstreamId);
-  const taskId = run.data?.taskId ?? null;
-  const task = useTask(taskId);
+  const { taskId, title: known } = cardWorkOf(item);
   const viewTask = useViewTask();
-  if (item.targets.length === 0) return null;
-  if (taskId === null && !run.isPending) return null;
-  const title = task.data?.title ?? 'the task';
+  if (known === null && taskId === null) return null;
+  const title = known ?? 'the task';
   return (
     <span className={classes['source']}>
       <span>From</span>

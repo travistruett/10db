@@ -238,8 +238,8 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
       /^The install this branch's lockfile needs failed \(exit 1; log: .+\.log\), so its packages may not match it\. The sandbox blocked it from reaching registry\.npmjs\.org\.$/,
     );
     const host = h.only(h.cards());
-    expect(host.title).toBe('Allow network access to registry.npmjs.org?');
-    expect(host.body).toContain(`Install: ${INSTALL_SUMMARY}`);
+    expect(host.title).toBe('Let tasks reach registry.npmjs.org?');
+    expect(JSON.stringify(host.detail?.['brief'])).toContain(`Ran install (${INSTALL_SUMMARY})`);
     expect(host.targets).toEqual([]);
   });
 

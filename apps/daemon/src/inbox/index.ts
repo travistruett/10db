@@ -35,7 +35,7 @@ export {
   guardrailPrTitle,
   guardrailStrayOptions,
   guardrailStrayTitle,
-  isGuardrailStrayTitle,
+  isGuardrailStrayCard,
 } from './guardrail-card';
 export { createActivityActions } from './activity-actions';
 export { raiseAppStartCard } from './app-start-card';
@@ -173,7 +173,16 @@ export {
   withdrawFailedCard,
 } from './failed-card';
 export {
+  CARD_TITLE_LIMIT,
+  clipAtWord,
+  firstSentence,
+  fitSentence,
+  lastParts,
+  spanWords,
+} from './card-words';
+export {
   baseWords,
+  failedTitle,
   failedYours,
   gateWords,
   handoffWords,
@@ -216,3 +225,5 @@ export {
   REPEAT_FINDINGS_DETAIL,
   RepeatFindingsDetail,
 } from './repeat-findings-detail';
+
+export { blockDetail, blockHeadOf, inputLines, type BlockRow } from './call-rows';
