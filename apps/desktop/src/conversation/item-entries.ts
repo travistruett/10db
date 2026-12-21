@@ -213,7 +213,7 @@ const LONGEST_THOUGHT_MS = 60 * 60 * 1000;
  * How long the agent thought: thinking starts when the item before it lands. Null for the first item
  * of a conversation or a gap that is negative or longer than an hour.
  */
-function thoughtMs(
+export function thoughtMs(
   before: ConversationItemDto | undefined,
   item: ConversationItemDto,
 ): number | null {

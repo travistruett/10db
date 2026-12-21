@@ -92,6 +92,8 @@ interface KindWords {
 }
 
 function kindWords(call: ToolCallView, nested: number): KindWords {
+  // A call still running is said in the present tense.
+  const now = call.status === 'running';
   switch (call.kind) {
     case 'command': {
       const exit =
@@ -100,7 +102,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
       const spokenTime = spokenDuration(call.durationMs);
       return {
         icon: ToolIcon.Terminal,
-        verb: call.status === 'running' ? 'Running' : 'Ran',
+        verb: now ? 'Running' : 'Ran',
         target: call.command,
         meta: [exit, time].filter((p) => p !== null).join(' · ') || null,
         spoken: [exit, spokenTime].filter((p) => p !== null).join(', ') || null,
@@ -113,7 +115,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
         case 'add':
           return {
             icon: ToolIcon.Pencil,
-            verb: 'Created',
+            verb: now ? 'Creating' : 'Created',
             target: call.path,
             meta: counts,
             join: ' ',
@@ -121,7 +123,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
         case 'delete':
           return {
             icon: ToolIcon.Pencil,
-            verb: 'Deleted',
+            verb: now ? 'Deleting' : 'Deleted',
             target: call.path,
             meta: counts,
             join: ' ',
@@ -129,7 +131,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
         case 'move':
           return {
             icon: ToolIcon.Pencil,
-            verb: 'Moved',
+            verb: now ? 'Moving' : 'Moved',
             target: call.path,
             meta: call.movePath === null ? null : `to ${call.movePath}`,
             join: ' ',
@@ -138,7 +140,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
         case 'update':
           return {
             icon: ToolIcon.Pencil,
-            verb: 'Edited',
+            verb: now ? 'Editing' : 'Edited',
             target: call.path,
             meta: counts,
             join: ' ',
@@ -147,11 +149,17 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
       break;
     }
     case 'read':
-      return { icon: ToolIcon.File, verb: 'Read', target: call.path, meta: null, join: ' ' };
+      return {
+        icon: ToolIcon.File,
+        verb: now ? 'Reading' : 'Read',
+        target: call.path,
+        meta: null,
+        join: ' ',
+      };
     case 'search':
       return {
         icon: ToolIcon.Search,
-        verb: 'Searched for',
+        verb: now ? 'Searching for' : 'Searched for',
         target: call.pattern,
         meta: call.matchCount === null ? null : plural(call.matchCount, 'match', 'matches'),
         join: ' ',
@@ -180,17 +188,23 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
       if (page !== null)
         return {
           icon: ToolIcon.World,
-          verb: 'Fetched',
+          verb: now ? 'Fetching' : 'Fetched',
           target: hostOf(page),
           meta: null,
           join: ' ',
         };
       const query = call.query ?? '';
       return query === ''
-        ? { icon: ToolIcon.World, verb: 'Searched the web', target: null, meta: null, join: ' ' }
+        ? {
+            icon: ToolIcon.World,
+            verb: now ? 'Searching the web' : 'Searched the web',
+            target: null,
+            meta: null,
+            join: ' ',
+          }
         : {
             icon: ToolIcon.World,
-            verb: 'Searched the web for',
+            verb: now ? 'Searching the web for' : 'Searched the web for',
             target: `‘${query}’`,
             meta: null,
             join: ' ',

@@ -88,8 +88,13 @@ const LIVE_TAIL_LINES = 6;
 
 /** The last lines of a running command's output, dim and mono under its row, less the terminal's codes. */
 export function LiveTail({ call }: { readonly call: Call<'command'> }) {
-  const text = withoutTerminalCodes(call.outputTail).trimEnd();
-  if (text === '') return null;
+  // A progress bar redraws its line with `\r`: only what follows the last one is on screen.
+  const lines = withoutTerminalCodes(call.outputTail)
+    .trimEnd()
+    .split(/\r?\n/)
+    .map((line) => line.slice(line.lastIndexOf('\r') + 1))
+    .slice(-LIVE_TAIL_LINES);
+  if (lines.join('') === '') return null;
   return (
     <Box
       component="pre"
@@ -100,9 +105,18 @@ export function LiveTail({ call }: { readonly call: Call<'command'> }) {
       ff="monospace"
       fz="xs"
       c="dimmed"
-      style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+      // One long unbroken line wraps, so the block is also capped in height, showing its end.
+      mah={LIVE_TAIL_LINES * 18 + 4}
+      style={{
+        whiteSpace: 'pre-wrap',
+        overflowWrap: 'anywhere',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'flex-end',
+      }}
     >
-      {text.split('\n').slice(-LIVE_TAIL_LINES).join('\n')}
+      {lines.join('\n')}
     </Box>
   );
 }

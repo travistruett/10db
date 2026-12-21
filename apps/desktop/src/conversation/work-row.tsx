@@ -23,8 +23,9 @@ export interface WorkRowProps {
 }
 
 /**
- * The agent's work as one row: closed until the builder opens it, open while it is the turn's live run. Whether it is open is the
- * list's row state, so a windowed list that scrolls it away and back keeps it as it was left.
+ * The agent's work as one row: closed until the builder opens it, open while it is the turn's live run.
+ * Whether it is open is the list's row state, so a windowed list that scrolls it away and back keeps it
+ * as it was left.
  */
 export function WorkRow({ id, steps, failed, defaultOpen, live, children }: WorkRowProps) {
   // A choice the builder made is kept; until then the run is open while it grows and closed once settled.

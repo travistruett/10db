@@ -9,7 +9,7 @@ export type ConversationRow =
   | { readonly kind: 'tool'; readonly entry: ToolEntry; readonly nested: readonly ToolEntry[] }
   | { readonly kind: 'tool_group'; readonly id: string; readonly entries: readonly ToolEntry[] }
   | { readonly kind: 'edit_group'; readonly id: string; readonly entries: readonly ToolEntry[] }
-  /** A run of the agent's settled work, closed until the builder opens it (see `collapseWork`). */
+  /** A run of the agent's work: closed until the builder opens it, open while live (see `collapseWork`). */
   | {
       readonly kind: 'work';
       readonly id: string;
@@ -168,10 +168,10 @@ function stepsOf(row: ConversationRow): number {
 }
 
 /**
- * Each run of consecutive work rows becomes one row, closed unless it is the live one of a turn that is running, so the replies and what needs the builder
- * (a denied call, a notice, a screen's own row) stay in view among them; a failed call folds, counted. Every
- * screen that draws a conversation gets it, so a long turn reads as the messages between builder and
- * agent with the work behind a click.
+ * Each run of consecutive work rows becomes one row, closed unless it is the live run of a turn that is
+ * running. The replies and what needs the builder (a denied call, a notice, a screen's own row) stay in
+ * view among them; a failed call folds, counted. Every screen that draws a conversation gets it, so a
+ * long turn reads as the messages between builder and agent with the work behind a click.
  */
 export function collapseWork(
   rows: readonly ConversationRow[],
@@ -205,14 +205,29 @@ export function collapseWork(
   return working ? withLiveRun(out) : out;
 }
 
-/** Whether the row is text the builder or the agent wrote, which ends the run before it. */
-function isSpeech(row: ConversationRow): boolean {
-  return row.kind === 'entry' && (row.entry.kind === 'reply' || row.entry.kind === 'builder');
+/**
+ * Whether the row ends the turn's work before it: a message either side wrote, a divider, or a screen's
+ * own row closing a turn (the Workbench's `turn-<id>` rows).
+ */
+function endsRun(row: ConversationRow): boolean {
+  if (row.kind !== 'entry') return false;
+  switch (row.entry.kind) {
+    case 'reply':
+    case 'builder':
+    case 'divider':
+      return true;
+    case 'custom':
+      return row.entry.id.startsWith('turn-');
+    case 'reasoning':
+    case 'tool':
+    case 'notice':
+      return false;
+  }
 }
 
-/** Marks the runs after the last piece of speech: what the agent is doing in the turn now. */
+/** Marks the run after the last row that ends one: what the agent is doing in the turn now. */
 function withLiveRun(rows: readonly ConversationRow[]): readonly ConversationRow[] {
-  const spoke = rows.findLastIndex(isSpeech);
+  const spoke = rows.findLastIndex(endsRun);
   return rows.map((row, i) => (row.kind === 'work' && i > spoke ? { ...row, live: true } : row));
 }
 

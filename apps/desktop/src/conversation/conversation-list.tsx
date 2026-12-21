@@ -452,6 +452,9 @@ function RowView({
     case 'edit_group':
       return <EditGroupRow entries={row.entries} {...load} />;
     case 'work':
+      // A live run of thinking alone is the thinking row itself: its own header says it once.
+      if (row.live && row.steps === 0)
+        return <Rows rows={row.rows} marked={marked} loadFull={loadFull} onAllow={onAllow} />;
       return (
         <WorkRow
           id={row.id}

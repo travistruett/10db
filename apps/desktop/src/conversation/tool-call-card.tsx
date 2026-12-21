@@ -15,8 +15,7 @@ import {
 } from './tool-bodies';
 import { useAllowed, useRowOpen } from './row-state';
 import { ToolRow } from './tool-row';
-import { editGroupWords, formatDuration, groupWords, toolRowWords, ToolIcon } from './tool-words';
-import { useNow } from './use-now';
+import { editGroupWords, groupWords, toolRowWords, ToolIcon } from './tool-words';
 
 // Tool calls as one-line rows that open on demand (sessions UI spec §7.3): a row per call, a row
 // per folded run of reads or edits, and a subagent's calls nested under it.
@@ -167,14 +166,7 @@ function CallRow({
   const openable = hasBody(call, nested);
   const [allowed, allow] = useAllowed(call.id);
   const running = call.status === 'running';
-  const now = useNow(running);
-  const baseWords = toolRowWords(call, callCount ?? nested.length);
-  // A running call counts its time up from when it started; a settled one says what it took.
-  const elapsed = running ? formatDuration(Math.max(0, now - Date.parse(call.startedAt))) : null;
-  const words =
-    elapsed === null
-      ? baseWords
-      : { ...baseWords, meta: [baseWords.meta, elapsed].filter((p) => p !== null).join(' · ') };
+  const words = toolRowWords(call, callCount ?? nested.length);
   const canAllow =
     call.status === 'denied' &&
     call.deniedBy === 'judge' &&
@@ -187,6 +179,7 @@ function CallRow({
           <ToolRow
             {...words}
             running={running}
+            {...(running ? { since: Date.parse(call.startedAt) } : {})}
             open={open !== 'closed' && openable}
             openable={openable}
             onToggle={() => {

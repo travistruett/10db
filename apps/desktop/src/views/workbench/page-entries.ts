@@ -7,7 +7,7 @@ import type {
 } from '@10db/contracts';
 import type { ReactNode } from 'react';
 import type { ConversationEntry } from '../../conversation';
-import { itemEntry, liveEntries } from '../../conversation/item-entries';
+import { itemEntry, liveEntries, thoughtMs } from '../../conversation/item-entries';
 import type { LiveItems } from '../../conversation/live-items';
 import { parseSentMessage, type SentMessage } from './sent-message';
 
@@ -49,7 +49,7 @@ export function pageEntries(
   const ended = new Map(turns.filter((t) => t.endedAt !== null).map((t) => [t.id, t]));
   const turnAfter = lastOfTurns(items);
   const out: ConversationEntry[] = [{ kind: 'custom', id: 'opening', render: rows.opening }];
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
     if (item.kind === 'message' && item.author === 'builder') {
       const files = item.files ?? [];
       const sent = parseSentMessage(item.text);
@@ -80,7 +80,12 @@ export function pageEntries(
         working: false,
         cards: [],
       });
-      if (entry !== null) out.push(entry);
+      if (entry !== null)
+        out.push(
+          entry.kind === 'reasoning'
+            ? { ...entry, durationMs: thoughtMs(items[i - 1], item) }
+            : entry,
+        );
     }
     const turnId = turnAfter.get(item.id);
     const turn = turnId === undefined ? undefined : ended.get(turnId);
