@@ -14,7 +14,10 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   its starts; `claude-query-options.ts` holds every SDK option that depends on the profile and the sandbox;
   `claude-session-hooks.ts` holds the billing-gated guard hook and the `canUseTool` bridge. Both profiles stream
   (`includePartialMessages`): `claude-stream.ts` turns the partial frames into `text_delta`, `reasoning_delta`
-  and one `message` per text block (item id `<message id>:<block index>`), `claude-tool-calls.ts` turns each
+  and one `message` per text block (item id `<message id>:<block index>`; a `tool_use` block, a subagent's too,
+  shows as a running call at its `content_block_start` and names its target as the streamed input reads it,
+  `ClaudeToolCalls.starting`, one update per 100 ms, until the complete `tool_use` replaces it under the same id
+  and start time, or the turn's `result` fails it), `claude-tool-calls.ts` turns each
   `tool_use` and its `tool_result` into one `ToolCallView` (`TodoWrite` is a `plan_update`; a Bash call's
   `exitCode` is 0 for a result that is no error, the number of the "Exit code <n>" first line of an error result
   (Claude Code 2.1.302 formats a failed shell command as `is_error` with that line, read in its binary), and null

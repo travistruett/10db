@@ -11,6 +11,7 @@ export type SessionKey =
   | { readonly kind: 'next' }
   | { readonly kind: 'next_needing' }
   | { readonly kind: 'changes' }
+  | { readonly kind: 'find' }
   | { readonly kind: 'stop' };
 
 export interface Press {
@@ -42,6 +43,7 @@ export function sessionKey(press: Press, place: Place): SessionKey | null {
       if (key === 'd') return onSessions(place, { kind: 'changes' });
       return null;
     }
+    if (key === 'f') return onSessions(place, { kind: 'find' });
     if (key === 'w') return onSessions(place, { kind: 'close' });
     if (key === 'j') return onSessions(place, { kind: 'next_needing' });
     if (key === '9') return onSessions(place, { kind: 'last' });
@@ -79,6 +81,7 @@ export function targetIndex(key: SessionKey, selected: number, count: number): n
     case 'reopen':
     case 'next_needing':
     case 'changes':
+    case 'find':
     case 'stop':
       return null;
   }

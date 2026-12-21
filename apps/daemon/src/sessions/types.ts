@@ -433,6 +433,11 @@ export type SessionEvent =
       readonly type: 'tool_call';
       readonly call: ToolCallView;
       readonly appended?: string;
+      /**
+       * A call shown while its input still streams, or ended before its use came: the runner records
+       * it but never counts it as the call's first sighting.
+       */
+      readonly provisional?: true;
       /** On a finished call, what its view cut off: the whole output, or the edit's whole patch. */
       readonly full?: ToolCallFull;
     }

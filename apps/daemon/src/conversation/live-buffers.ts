@@ -21,7 +21,7 @@ export interface LiveBuffers {
   /** The item id an adapter item or call is shown and stored under, minted at its first sight. */
   itemIdOf(adapterId: string): ConversationItemId;
   text(adapterId: string, kind: 'agent_message' | 'reasoning', offset: number, delta: string): void;
-  call(view: ToolCallView, appended?: string): void;
+  call(view: ToolCallView, appended?: string, provisional?: boolean): void;
   /** Removes a finished item, drops its pending frame, and answers what it held. */
   finish(adapterId: string): LiveItemDto | null;
   snapshot(): ConversationLiveDto['items'];
@@ -43,6 +43,8 @@ interface CallBuffer {
   readonly kind: 'tool_call';
   readonly itemId: ConversationItemId;
   view: ToolCallView;
+  /** Whether `view` is a provisional one, shown while the call's input streamed. */
+  provisional: boolean;
   /** The output's last characters, and every character it has had. */
   tail: string;
   length: number;
@@ -126,13 +128,14 @@ export function createLiveBuffers(deps: {
       buffer.dirtyFrom = buffer.dirtyFrom === null ? from : Math.min(buffer.dirtyFrom, from);
       schedule(buffer);
     },
-    call(view, appended) {
+    call(view, appended, provisional = false) {
       const found = buffers.get(view.id);
       const known = found?.kind === 'tool_call' ? found : null;
       const buffer: CallBuffer = known ?? {
         kind: 'tool_call',
         itemId: itemIdOf(view.id),
         view,
+        provisional,
         tail: '',
         length: 0,
         pending: '',
@@ -140,8 +143,15 @@ export function createLiveBuffers(deps: {
         timer: null,
       };
       buffers.set(view.id, buffer);
-      const statusChanged = known?.view.status !== view.status;
+      // A running call whose title or kind changed is sent again: its input streamed in and named its target.
+      const statusChanged =
+        known?.view.status !== view.status ||
+        known.view.kind !== view.kind ||
+        known.view.title !== view.title ||
+        // The call's real view replaces a provisional one: its input, which the provisional lacked, is sent.
+        (known.provisional && !provisional);
       buffer.view = view;
+      buffer.provisional = provisional;
       if (statusChanged) {
         flush(buffer);
         deps.send({ ...frame(buffer, buffer.length), callPatch: { view } });

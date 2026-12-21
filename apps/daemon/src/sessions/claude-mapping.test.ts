@@ -19,9 +19,11 @@ import {
   assistantMessage,
   backgroundTasksChanged,
   blockStart,
+  blockStop,
   commandsChanged,
   compactBoundary,
   initMessage,
+  inputJsonDelta,
   messageStart,
   PROVIDER_SESSION,
   rateLimitEvent,
@@ -31,6 +33,7 @@ import {
   textDelta,
   toolResultMessage,
   toolUseBlock,
+  toolUseStart,
 } from './claude-test-support';
 import { claudeToolCall, createClaudeToolCalls } from './claude-tool-calls';
 import type { SessionMcpServer } from './types';
@@ -87,6 +90,77 @@ describe('mapSdkMessage', () => {
     expect(mapSdkMessage(streamEvent(textDelta(0, 'Hi')), state)).toEqual([
       { type: 'text_delta', itemId: 'msg_5:0', offset: 0, text: 'Hi' },
     ]);
+  });
+
+  describe('a tool use that is still streaming', () => {
+    /** A mapping whose clock the row moves, since provisional updates are throttled by it. */
+    function ticking() {
+      let at = Date.parse('2026-11-12T10:00:00.000Z');
+      const state = mapping(['msg_7']);
+      const calls = createClaudeToolCalls({
+        now: () => new Date(at),
+        read: () => ({ kind: 'unread' }),
+      });
+      return {
+        state: { ...state, calls },
+        tick: (ms: number) => {
+          at += ms;
+        },
+      };
+    }
+    const calls = (events: ReturnType<typeof mapSdkMessage>) =>
+      events.flatMap((e) => (e.type === 'tool_call' ? [e.call] : []));
+
+    it('shows a running call at its start, names its file once streamed, then the real call under the same id', () => {
+      const { state, tick } = ticking();
+      mapSdkMessage(streamEvent(messageStart('msg_7')), state);
+      const started = calls(mapSdkMessage(streamEvent(toolUseStart(0, 'toolu_w', 'Write')), state));
+      expect(started).toMatchObject([
+        { id: 'toolu_w', kind: 'other', title: 'Write', status: 'running' },
+      ]);
+      tick(150);
+      expect(
+        calls(mapSdkMessage(streamEvent(inputJsonDelta(0, '{"file_path":"src/fo')), state)),
+      ).toEqual([]);
+      tick(150);
+      const named = calls(
+        mapSdkMessage(streamEvent(inputJsonDelta(0, 'o.ts","content":"const a')), state),
+      );
+      expect(named).toMatchObject([
+        { id: 'toolu_w', kind: 'edit', path: 'src/foo.ts', status: 'running' },
+      ]);
+      // A burst of deltas inside one window sends nothing more.
+      tick(10);
+      expect(calls(mapSdkMessage(streamEvent(inputJsonDelta(0, ' = 1;"}')), state))).toEqual([]);
+      mapSdkMessage(streamEvent(blockStop(0)), state);
+      // A write waits for its before-text, so the provisional call stays until the hook reads it.
+      mapSdkMessage(
+        assistantMessage(
+          [toolUseBlock('Write', { file_path: 'src/foo.ts', content: 'const a = 1;' }, 'toolu_w')],
+          undefined,
+          'msg_7',
+        ),
+        state,
+      );
+      const real = calls(
+        state.calls.capture('toolu_w', 'Write', { file_path: 'src/foo.ts' }, '/repo'),
+      );
+      expect(real).toMatchObject([
+        { id: 'toolu_w', kind: 'edit', startedAt: started[0]?.startedAt, status: 'running' },
+      ]);
+    });
+
+    it('ends a call whose tool use never came when the turn ends, and shows a subagent’s too', () => {
+      const { state } = ticking();
+      mapSdkMessage(streamEvent(messageStart('msg_7')), state);
+      expect(
+        calls(
+          mapSdkMessage(streamEvent(toolUseStart(0, 'toolu_sub', 'Bash'), 'toolu_parent'), state),
+        ),
+      ).toMatchObject([{ id: 'toolu_sub', parentId: 'toolu_parent', status: 'running' }]);
+      const end = mapSdkMessage(resultMessage({ input: 1, output: 1, costUsd: 0 }), state);
+      expect(calls(end)).toMatchObject([{ id: 'toolu_sub', status: 'failed' }]);
+    });
   });
 
   it('an assistant text whose message streamed gives activity only', () => {

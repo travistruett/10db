@@ -252,6 +252,17 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
               markItemsDelivered(ctx, rt.id, ids);
             });
         },
+        answering: () => {
+          if (self === null || rt.session !== self || !rt.inTurn) return;
+          // One starter is the one push the output answers. With several, the output does not say which
+          // were taken, and one left untaken must stay undelivered to be handed back: they wait for
+          // `consumed` or the turn's end.
+          const [only, ...rest] = rt.starters;
+          if (only !== undefined && rest.length === 0)
+            state.write((ctx) => {
+              markItemsDelivered(ctx, rt.id, [only]);
+            });
+        },
         rateLimited: (resetsAt) => {
           rt.rateReset = resetsAt;
         },

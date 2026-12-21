@@ -39,6 +39,8 @@ type Ended = Extract<SessionEvent, { type: 'ended' }>;
 export interface SessionSink {
   started(providerSessionId: string): void;
   consumed(uuids: readonly string[]): void;
+  /** The running turn's first output: it has taken what it began with. */
+  answering(): void;
   rateLimited(resetsAt: Date | null): void;
   turnComplete(event: TurnComplete): void;
   ended(event: Ended): void;
@@ -99,6 +101,8 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   let detached = false;
   /** Turns whose remaining events are dropped, oldest first: each ends with its `turn_complete`. */
   let skipping = 0;
+  /** The running turn has produced output, so `answering` was heard for it. */
+  let answered = false;
   let commands: readonly AgentCommand[] = [];
   let backgroundTasks: readonly BackgroundTaskDto[] = [];
   let status: ConversationStatus | null = null;
@@ -157,6 +161,10 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       case 'tool_call':
       case 'plan_update':
         items.record(event);
+        if (!answered && event.type !== 'plan_update') {
+          answered = true;
+          sink.answering();
+        }
         return;
       case 'commands':
         commands = event.commands;
@@ -191,6 +199,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
         deps.launch.usage?.(event);
         return;
       case 'turn_complete':
+        answered = false;
         // What streamed with no `message` to finish it is kept, so no turn end loses text.
         items.turnEnded({
           cut: (event.result ?? 'success') !== 'success',
@@ -285,6 +294,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
     storePartial: () => items.storePartial(),
     newTurn() {
       setStatus(null);
+      answered = false;
       items.newTurn();
     },
     done,
