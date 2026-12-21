@@ -99,7 +99,7 @@ async function blockedLane(extra: readonly FakeStep[], commits = true) {
 
 const heldCards = () =>
   listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-    (i) => i.kind === InboxKind.Flag && i.title.startsWith('Needs you to go on'),
+    (i) => i.kind === InboxKind.Flag && i.title.startsWith('A task stopped and is waiting on you'),
   );
 
 const recover = () =>

@@ -1,4 +1,7 @@
 import {
+  cardType,
+  CardType,
+  isCardType,
   AreaRole,
   BuilderOwns,
   CARD_DECIDER,
@@ -458,6 +461,7 @@ function settingUpCard(
       '\n',
     ),
     detail: {
+      ...cardType(CardType.SigningInSetup),
       ...OPEN_APP_PREVIEW,
       [SIGN_IN_SETUP_TASK]: taskId,
       ...(why.length === 0 ? {} : { [SIGN_IN_REPAIR_WHY]: [...why] }),
@@ -469,8 +473,6 @@ function settingUpCard(
   };
 }
 
-const SETTING_UP_TITLE = /^10db is setting up .+'s picture sign-in$/;
-
 /**
  * Turns, once at start, each open setting-up card of an earlier daemon into the status it is now, in place:
  * the same row, so the card still names the task that is setting the sign-in up. Returns how many it turned.
@@ -479,7 +481,7 @@ export function turnSettingUpCardsToStatus(state: StateStore): number {
   return state.write((ctx) => {
     let turned = 0;
     for (const item of listInbox(ctx.tx, { states: [InboxState.Open] })) {
-      if (item.kind !== InboxKind.Flag || !SETTING_UP_TITLE.test(item.title)) continue;
+      if (item.kind !== InboxKind.Flag || !isCardType(item, CardType.SigningInSetup)) continue;
       if (item.detail?.[SIGN_IN_SETUP_TASK] === undefined || !isBuilderCard(item)) continue;
       const rest = Object.fromEntries(
         Object.entries(item.detail).filter(([key]) => key !== CARD_OWNS),

@@ -1,6 +1,12 @@
 import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DecisionRule, EventType, isBuilderCard, type WorkstreamId } from '@10db/contracts';
+import {
+  DecisionRule,
+  EventType,
+  isBuilderCard,
+  type InboxItemDto,
+  type WorkstreamId,
+} from '@10db/contracts';
 import {
   activeClaims,
   getWorkstreamRow,
@@ -95,10 +101,11 @@ async function silentRun(
     if (typeof decision === 'object' && decision !== null && 'rule' in decision)
       noticeRules.push(decision['rule']);
   });
-  const open = (prefix: string) =>
-    listInbox(engine.store.db, { states: ['OPEN'] }).filter((c) => c.title.startsWith(prefix));
-  const stuck = () => open('Stuck:');
-  const outOfMoves = () => open('Out of moves:');
+  const open = (keep: (c: InboxItemDto) => boolean) =>
+    listInbox(engine.store.db, { states: ['OPEN'] }).filter(keep);
+  const stuck = () => open((c) => /stuck|taking too long/.test(c.title));
+  const outOfMoves = () =>
+    open((c) => /won't stop|stalled again|no restarts left|being restarted/.test(c.title));
   const silence = () => {
     engine.clock.advance(STALL.activeIdleMs + 60_000);
   };
@@ -202,7 +209,7 @@ describe('a stalled active run', () => {
       'Defect signature: stall:stop_hung:running',
     );
     const [card] = outOfMoves();
-    expect(card?.title).toMatch(/would not stop$/);
+    expect(card?.title).toMatch(/won't stop/);
     expect(card?.body).toContain(`10db filed this as its own defect: ${defects[0]?.title ?? ''}.`);
     expect(readRestart(engine.store.db, id)?.defectTaskId).toBe(defects[0]?.id);
     // A later sweep restarts nothing again, and rewrites nothing: one task, one card.
@@ -244,7 +251,7 @@ describe('a stalled active run', () => {
     // A second stall shows in Activity first: a status, not the builder's, with nothing to answer yet.
     const first = outOfMoves();
     expect(first).toHaveLength(1);
-    expect(first[0]?.title).toMatch(/stalled again$/);
+    expect(first[0]?.title).toMatch(/stalled again after a restart/);
     expect(first[0] !== undefined && isBuilderCard(first[0])).toBe(false);
     expect(first[0]?.options).toEqual([]);
     // Still stalled a little under 15 minutes on: still only a status.
@@ -258,13 +265,13 @@ describe('a stalled active run', () => {
     expect(cards).toHaveLength(1);
     const [card] = cards;
     expect(card !== undefined && isBuilderCard(card)).toBe(true);
-    expect(card?.title).toMatch(/stalled again$/);
+    expect(card?.title).toMatch(/stalled again after a restart/);
     expect(card?.options.map((o) => o.label)).toEqual([
       OutOfMovesChoice.More,
       OutOfMovesChoice.Change,
       OutOfMovesChoice.Drop,
     ]);
-    expect(card?.body).toContain('10db restarted it once from its handoff, and it stalled again.');
+    expect(card?.body).toContain('even after 10db restarted it once.');
     expect(card?.body).toContain('It holds its session and its claims (api).');
     if (card === undefined) return;
     // Change the Task needs a note, and nothing happens without one.
@@ -336,11 +343,11 @@ describe('a stalled active run', () => {
     );
     // While the stop is in flight the run has a status card, not the builder's ask.
     await waitFor(() => outOfMoves().length === 1);
-    expect(outOfMoves()[0]?.title).toMatch(/is being restarted$/);
+    expect(outOfMoves()[0]?.title).toMatch(/is being restarted/);
     expect(isBuilderCard(outOfMoves()[0] ?? asked)).toBe(false);
     // The stop hangs again: the status becomes the builder's ask.
     engine.clock.advance(STALL_STOP_DEADLINE_MS);
-    await waitFor(() => outOfMoves().some((c) => c.title.endsWith('would not stop')));
+    await waitFor(() => outOfMoves().some((c) => c.title.includes("won't stop")));
     expect(outOfMoves()).toHaveLength(1);
     expect(isBuilderCard(outOfMoves()[0] ?? asked)).toBe(true);
     expect(row(id).state).toBe('RUNNING');
@@ -351,7 +358,7 @@ describe('a stalled active run', () => {
     silence();
     sweep.stopHung(id);
     expect(outOfMoves()).toHaveLength(1);
-    expect(outOfMoves()[0]?.title).toMatch(/would not stop$/);
+    expect(outOfMoves()[0]?.title).toMatch(/won't stop/);
     expect(row(id).state).toBe('RUNNING');
   });
 

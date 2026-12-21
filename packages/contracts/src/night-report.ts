@@ -122,9 +122,6 @@ export const NightReportCardLine = z.object({
 });
 export type NightReportCardLine = z.infer<typeof NightReportCardLine>;
 
-/** How the title of a card that lists changed settings files, and no skipped call, begins. */
-export const SETTINGS_ONLY_TITLE_PREFIX = 'Settings changed in ';
-
 /** What a lane assumed when it asked, and how it stands. */
 export const NightReportAssumption = z.object({
   project: z.string(),

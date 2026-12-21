@@ -9,8 +9,10 @@ import {
   ConversationState,
   Delivery,
   type BatchId,
+  CardType,
   ExternalKind,
   InboxAnswerRefused,
+  isCardType,
   linearLoopKey,
   mintId,
   Answerer,
@@ -519,7 +521,7 @@ describe('without a gate command', () => {
       expect(activeClaims(engine.store.db, workstream.id)).toEqual([]);
       expect(getTask(engine.store.db, task.id).status).not.toBe('done');
       expect(
-        listInbox(engine.store.db, {}).filter((i) => i.title.startsWith('Task failed')),
+        listInbox(engine.store.db, {}).filter((i) => isCardType(i, CardType.TaskFailed)),
       ).toHaveLength(1);
     });
 

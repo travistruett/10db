@@ -150,7 +150,7 @@ export function withCauseOptions(
   // A failed card's own Retry already runs the failed task again, so offering Retry Dependency too would
   // be the same answer twice. The label is the delivery card's `BatchCardChoice.Retry`; inbox never imports
   // delivery.
-  const ownRetry = rest.some((o) => o.label === 'Retry');
+  const ownRetry = rest.some((o) => o.label === 'Retry' || o.label === 'Spend More Attempts');
   return [
     ...CAUSE_OPTIONS.filter((o) => !(ownRetry && o.label === CauseChoice.RetryDependency)),
     ...rest,

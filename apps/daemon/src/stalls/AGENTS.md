@@ -74,7 +74,7 @@ The watchdog (`decisions/2026-11-25-queue-waits-live-in-the-scheduler.md`).
   The case (stop hung, stalled again, no attempts left) is read from the record; "what it holds" is fixed text, and
   both are in the fingerprint, so the sweep rewrites the card only when it changes. A fault of `StopHung` wins over
   the others once the record has `stopHungAt`. The card's answers: Spend More Attempts and Change the Task (a note is
-  required) call `Runner.restartStalled`, whose write replaces the record; Drop It cancels the run. The inbox hook is
+  required) call `Runner.restartStalled`, whose write replaces the record; Cancel the Run (stored Drop It) cancels the run. The inbox hook is
   synchronous, so the card closes with the answer. The answer then calls `StallSweep.restarting`, so the next look
   raises a status card (`StallOutOfMovesReason.Restarting`, no escalation) for as long as the stop is in flight; a stop
   that hangs again calls `StallSweep.stopHung`, which marks the record and sweeps, turning it into the ask again.

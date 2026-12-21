@@ -79,7 +79,9 @@ import {
   wrongBranchCard,
   type CardText,
   type StartRequest,
+  refusalReason,
 } from './cards';
+import { StartRefusalCause } from './start-refusal-key';
 import { withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import { batchCheckout, lanesInProjectCheckout } from './checkout';
@@ -1296,7 +1298,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const refuse = (card: CardText): void => {
       // Cancels the workstreams the start inserted with the row, so its tasks can start again.
       ctx.state.write((w) => {
-        deleteCuttingBatch(w, batchId, card.title);
+        deleteCuttingBatch(w, batchId, refusalReason(card));
         forgetStartSiblings(w, batchId);
         // In the same write, so a cancelled start always leaves its card.
         raiseIn(w, project.id, forTasks(card, plans.keys(), { title: batch.title }));
@@ -1443,7 +1445,11 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         const current = await ctx.git.currentBranch(checkout);
         if (current !== batch.branch) {
           if (goal) return JoinOutcome.StartFresh;
-          refuse(wrongBranchCard(batch, current, checkout, 'not_joined'));
+          refuse({
+            ...wrongBranchCard(batch, current, checkout, 'not_joined'),
+            cause: StartRefusalCause.NotJoined,
+            happened: `The project's folder is on ${current ?? 'a detached HEAD'}, and the work's branch is ${batch.branch ?? 'not cut yet'}.`,
+          });
           return JoinOutcome.Done;
         }
       }

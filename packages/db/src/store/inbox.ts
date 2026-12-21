@@ -16,6 +16,7 @@ import {
   type InboxKind,
   type InboxOption,
   type InboxTarget,
+  type InboxWork,
   type NextAction,
   type PersonId,
   type ProjectId,
@@ -32,6 +33,7 @@ import * as schema from '../schema';
 import type { Json } from '../json';
 import { cardRunIds, runIdsOf } from './card-runs';
 import { assigneesFor } from './routing-rules';
+import { workOfCards } from './inbox-work';
 import { sendForCard, sendsForCards } from './stakeholder-sends';
 import type { DbReader, WriteContext } from './store';
 import { BUILDER_HANDLE, findPersonByHandle } from './team';
@@ -103,7 +105,7 @@ export function toInboxItemDto(
   db: DbReader,
   row: typeof schema.inboxItems.$inferSelect,
 ): InboxItemDto {
-  return inboxItemDto(row, sendForCard(db, row.id));
+  return inboxItemDto(row, sendForCard(db, row.id), workOfCards(db, [row]).get(row.id) ?? null);
 }
 
 /**
@@ -118,12 +120,14 @@ export function toInboxItemDtos(
     db,
     rows.map((row) => row.id),
   );
-  return rows.map((row) => inboxItemDto(row, sends.get(row.id) ?? null));
+  const work = workOfCards(db, rows);
+  return rows.map((row) => inboxItemDto(row, sends.get(row.id) ?? null, work.get(row.id) ?? null));
 }
 
 function inboxItemDto(
   row: typeof schema.inboxItems.$inferSelect,
   send: StakeholderSendDto | null,
+  work: InboxWork | null,
 ): InboxItemDto {
   return {
     id: row.id,
@@ -145,6 +149,7 @@ function inboxItemDto(
     detail: row.detail,
     answer: row.answer,
     targets: row.targets,
+    work,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

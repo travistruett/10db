@@ -112,7 +112,7 @@ describe('the finished work sweep', () => {
       setTaskStatus(w, needed.id, 'open');
     });
     expect(() => h.starter.startTask(asked.ws.taskId)).toThrow(
-      'Not started: tasks depend on unfinished work',
+      'Tasks not started: they wait on unfinished tasks',
     );
     raise(
       h.inbox,

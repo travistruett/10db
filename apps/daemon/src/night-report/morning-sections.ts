@@ -2,7 +2,9 @@ import {
   AccountKind,
   AssumptionOutcome,
   BuilderOwns,
-  SETTINGS_ONLY_TITLE_PREFIX,
+  CARD_TYPE,
+  CardType,
+  isCardType,
   type NightReportAccountUse,
   type NightReportAssumption,
   type NightReportCardLine,
@@ -78,7 +80,13 @@ export function morningSections(inputs: MorningInputs): MorningSections {
   const skipCards = inputs.cards.filter((c) => c.foldKey?.startsWith(SKIPPED_FOLD_PREFIX) === true);
   const skipLines = (settingsOnly: boolean): NightReportCardLine[] =>
     skipCards
-      .filter((c) => c.title.startsWith(SETTINGS_ONLY_TITLE_PREFIX) === settingsOnly)
+      .filter(
+        (c) =>
+          isCardType(
+            { title: c.title, detail: c.cardType === null ? null : { [CARD_TYPE]: c.cardType } },
+            CardType.SettingsChanged,
+          ) === settingsOnly,
+      )
       .map((c) => ({ project: nameOf(c.projectId), title: c.title }));
   return {
     assumptions: inputs.assumptions.map((a) => ({

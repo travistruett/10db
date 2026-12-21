@@ -895,7 +895,7 @@ describe('raiseInstallHostCards', () => {
 
       const [card, ...rest] = listInbox(state.db, { states: ['OPEN'] });
       expect(rest).toEqual([]);
-      expect(card?.body).toContain(
+      expect(JSON.stringify(card?.detail?.['brief'])).toContain(
         "The project's apps/desktop/src-tauri/Cargo.lock needs index.crates.io",
       );
       expect(card?.recommendation).toBe('Allow for the project');

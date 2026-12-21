@@ -15,7 +15,7 @@ import { insertPlannedWorkstream, planForStart } from '../src/team';
 
 /**
  * Seeds a run that ended holding only its branch, as a lane that reported itself blocked leaves it: a task
- * with its planned run HELD on `held`, one skipped call, and the "Needs you to go on" card
+ * with its planned run HELD on `held`, one skipped call, and the "A task stopped and is waiting on you" card
  * `raiseHeldCard` raises. The rows are written straight into the database file of a daemon that is idle,
  * for the Inbox's end-to-end check, with an optional task queued behind it. Usage: seed-held-run.ts <database> <json>
  */

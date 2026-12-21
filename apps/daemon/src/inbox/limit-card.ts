@@ -9,30 +9,33 @@ export const GRANT_CALL_DETAIL = 'grantCall';
 export const NOTE_NEEDED_DETAIL = 'noteNeeded';
 
 const ALWAYS =
-  'Allow calls like this in this project from now on. Your note, if you write one, says what to allow, such as "deploys to staging with vercel"; without one, this exact call is allowed.';
+  'Calls like this never ask again in this project. Your note can say what to allow, such as "deploys to staging"; with none, only this exact call is allowed.';
 const ALWAYS_NEEDS_NOTE =
-  "Allow calls like this in this project from now on. Say in your note what to allow: this call can't be kept as it is.";
+  "Calls like this never ask again in this project. Say in your note what to allow: this call can't be kept as it is.";
 
 /** The trust line's three answers to a limit or an escalation: once, always in this project, or deny. */
 export function limitOptions(noteNeeded: boolean): InboxOption[] {
   return [
-    { label: PermissionChoice.AllowOnce, description: 'Allow this call once' },
+    {
+      label: PermissionChoice.AllowOnce,
+      description: 'Runs this one call. It asks again next time.',
+    },
     {
       label: PermissionChoice.AlwaysInProject,
       description: noteNeeded ? ALWAYS_NEEDS_NOTE : ALWAYS,
     },
-    { label: PermissionChoice.Deny, description: 'Deny; your note is passed to the agent' },
+    { label: PermissionChoice.Deny, description: 'Tells the agent no. Your note goes with it.' },
   ];
 }
 
 const TITLES: Readonly<Record<LimitName, string>> = {
-  destroys_data: "Allow this? It may destroy data this session didn't create",
-  sends_data_out: 'Allow this? It may send data out',
-  reads_secrets: 'Allow this? It may read secrets',
-  writes_live: 'Allow this? It may write to a live system',
+  destroys_data: "Let the agent destroy data it didn't create?",
+  sends_data_out: 'Let the agent send data out of this Mac?',
+  reads_secrets: 'Let the agent read secrets?',
+  writes_live: 'Let the agent change a live system?',
 };
 
 /** A limit card's title: the limit the call may cross, or that 10db's judge wasn't sure. */
 export function limitCardTitle(at: LimitAt): string {
-  return at.limit === null ? "Allow this? 10db's judge wasn't sure it is safe" : TITLES[at.limit];
+  return at.limit === null ? "Let the agent run a call 10db wasn't sure about?" : TITLES[at.limit];
 }
