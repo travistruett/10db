@@ -73,7 +73,7 @@ export interface SlackClient {
   openDm(userId: string): Promise<string>;
   /** A group DM with 2 to 8 people besides the bot. */
   openGroup(userIds: readonly string[]): Promise<string>;
-  post(input: SlackPostInput): Promise<{ ts: string }>;
+  post(input: SlackPostInput, authorize?: () => void): Promise<{ ts: string }>;
   permalink(channel: string, ts: string): Promise<string>;
   /** A thread from `oldest` on, oldest first; the parent message comes first. */
   replies(channel: string, threadTs: string, oldest: string): Promise<SlackMessage[]>;
@@ -86,13 +86,16 @@ export interface SlackClient {
   /** Every public channel and every private channel the bot is in, archived ones left out. */
   listChannels(): Promise<SlackChannelDto[]>;
   /** The bot joins a public channel. */
-  joinChannel(channelId: string): Promise<void>;
+  joinChannel(channelId: string, authorize?: () => void): Promise<void>;
   /** One message in the channel carrying every file: each is sent to Slack's upload address, then completed together. */
-  uploadFiles(input: {
-    readonly channelId: string;
-    readonly comment: string;
-    readonly files: readonly SlackUploadFile[];
-  }): Promise<void>;
+  uploadFiles(
+    input: {
+      readonly channelId: string;
+      readonly comment: string;
+      readonly files: readonly SlackUploadFile[];
+    },
+    authorize?: () => void,
+  ): Promise<void>;
 }
 
 type Request =
@@ -175,9 +178,12 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
     method: string,
     request: Request,
     schema: S,
+    authorize?: () => void,
   ): Promise<z.output<S>> {
     const token = await deps.token();
     if (token === null || token === '') throw new SlackError(method, 'no_token');
+    // Reading a token may have waited on Keychain. Recheck sharing just before the request leaves.
+    authorize?.();
     const body = await bounded(method, (signal) => exchange(method, request, token, signal));
     const parsed = schema.safeParse(body);
     if (!parsed.success) throw new SlackError(method, 'bad_reply');
@@ -209,10 +215,18 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
     });
   }
 
-  const read = <S extends z.ZodType>(method: string, query: Record<string, string>, schema: S) =>
-    call(method, { kind: 'read', query }, schema);
-  const write = <S extends z.ZodType>(method: string, body: unknown, schema: S) =>
-    call(method, { kind: 'write', body }, schema);
+  const read = <S extends z.ZodType>(
+    method: string,
+    query: Record<string, string>,
+    schema: S,
+    authorize?: () => void,
+  ) => call(method, { kind: 'read', query }, schema, authorize);
+  const write = <S extends z.ZodType>(
+    method: string,
+    body: unknown,
+    schema: S,
+    authorize?: () => void,
+  ) => call(method, { kind: 'write', body }, schema, authorize);
 
   /** Every page of a message read, oldest first. */
   async function messages(method: string, query: Record<string, string>): Promise<SlackMessage[]> {
@@ -262,11 +276,14 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
     return all;
   }
 
-  async function uploadFiles(input: {
-    readonly channelId: string;
-    readonly comment: string;
-    readonly files: readonly SlackUploadFile[];
-  }): Promise<void> {
+  async function uploadFiles(
+    input: {
+      readonly channelId: string;
+      readonly comment: string;
+      readonly files: readonly SlackUploadFile[];
+    },
+    authorize?: () => void,
+  ): Promise<void> {
     const ids: { id: string; title: string }[] = [];
     for (const file of input.files) {
       // Slack takes this call's arguments in the query, not as JSON.
@@ -278,7 +295,9 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
           ...(file.altText === undefined ? {} : { alt_txt: file.altText.slice(0, MAX_ALT_TEXT) }),
         },
         UploadUrlReply,
+        authorize,
       );
+      authorize?.();
       await sendBytes(slot.upload_url, file);
       ids.push({ id: slot.file_id, title: file.title ?? file.name });
     }
@@ -286,6 +305,7 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
       'files.completeUploadExternal',
       { files: ids, channel_id: input.channelId, initial_comment: input.comment },
       SlackEnvelope,
+      authorize,
     );
   }
 
@@ -294,8 +314,8 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
     listChannels,
     uploadFiles,
 
-    joinChannel: async (channelId) => {
-      await write('conversations.join', { channel: channelId }, SlackEnvelope);
+    joinChannel: async (channelId, authorize) => {
+      await write('conversations.join', { channel: channelId }, SlackEnvelope, authorize);
     },
 
     async listMembers(cursor) {
@@ -329,7 +349,7 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
       return reply.channel.id;
     },
 
-    post: async (input) => {
+    post: async (input, authorize) => {
       const reply = await write(
         'chat.postMessage',
         {
@@ -349,6 +369,7 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
           unfurl_media: false,
         },
         PostReply,
+        authorize,
       );
       return { ts: reply.ts };
     },
