@@ -264,7 +264,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
      reads `detail.taskIds`, `detail.batchId`, or the run's task), a branch, a hash, a tool name with JSON, or a path
      past its last two parts (`lastParts`); the body keeps the whole path.
   2. `brief.happened` is one sentence of at most 140 characters (`fitSentence`) on every card that asks. It adds to the
-     title and never repeats it. A date in it is relative to the card ("had not moved for 40 minutes when this was
+     title and never repeats it, holds no unbounded text (a title, an error, a long path), and never ends in "…":
+     `fitSentence` ends a long one at its last clause that fits. A date in it is relative to the card ("had not moved for 40 minutes when this was
      raised", `spanWords`), not a clock time.
   3. Words: say task or agent, checks, main branch, the project's folder, "10db tried three times". "Ship" is a Board
      button and what a pull-request project does, so it stays. Not: lane, gate, land, fold, parked, base, checkout,
