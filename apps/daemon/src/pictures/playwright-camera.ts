@@ -12,6 +12,7 @@ import type { BrowserContext, BrowserContextOptions, Page, Response } from 'play
 import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
 import { NO_ANSWER, NO_ANSWER_HEADER, type AppProxy } from './app-proxy';
+import { APP_NOT_HELD_PROBLEM } from './sign-in-output';
 import { BrowserStuckError, type BrowserHost, type ClosableBrowser } from './browser-host';
 import {
   ARIA_TEXT_MAX_BYTES,
@@ -909,7 +910,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
       }
     },
 
-    async signIn({ appUrl, url, signal }) {
+    async signIn({ appUrl, url, signal, held }) {
       let target: URL;
       try {
         target = new URL(url, appUrl);
@@ -920,42 +921,54 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         throw new SignInError(`the dev login's address is not on ${appUrl}`);
       }
       signal.throwIfAborted();
+      // A browser may have waited in the host queue. Recheck before navigation and on every
+      // proxy hop, including a same-origin redirect that Playwright's route hook never sees.
+      let lost = false;
+      const stillHeld = async (): Promise<boolean> => {
+        if (lost || signal.aborted || held === undefined) return false;
+        if (!(await held().catch(() => false))) lost = true;
+        return !lost && !signal.aborted;
+      };
+      const reach = {
+        app: appUrl,
+        daemon: null,
+        ...(held === undefined ? {} : { held: stillHeld }),
+      };
       const signedIn = host.use((browser, proxy) =>
-        inContext(
-          runOf(browser, proxy, { app: appUrl, daemon: null }, signal),
-          {},
-          async (context) => {
-            const page = await context.newPage();
-            let response: Response | null;
-            try {
-              response = await page.goto(target.href, {
-                waitUntil: 'load',
-                timeout: LOAD_TIMEOUT_MS,
-              });
-            } catch (error) {
-              throw new SignInError(`the dev login's address did not load: ${loadFailure(error)}`);
-            }
-            if (unanswered(response)) throw new SignInError(APP_DID_NOT_ANSWER);
-            const status = response?.status() ?? null;
-            if (status !== null && status >= 500) {
-              throw new SignInError(`the dev login's address answered ${String(status)}`);
-            }
-            await page
-              .waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS })
-              .catch(() => undefined);
-            let landed: string;
-            try {
-              landed = new URL(page.url()).origin;
-            } catch {
-              landed = page.url();
-            }
-            if (landed !== appUrl) {
-              throw new SignInError(`the sign-in left the app's address for ${landed}`);
-            }
-            // Playwright's own output, read as any file from disk is.
-            return StorageState.parse(await context.storageState());
-          },
-        ),
+        inContext(runOf(browser, proxy, reach, signal), {}, async (context) => {
+          const page = await context.newPage();
+          if (held !== undefined && !(await stillHeld()))
+            throw new SignInError(APP_NOT_HELD_PROBLEM);
+          let response: Response | null;
+          try {
+            response = await page.goto(target.href, {
+              waitUntil: 'load',
+              timeout: LOAD_TIMEOUT_MS,
+            });
+          } catch (error) {
+            throw new SignInError(`the dev login's address did not load: ${loadFailure(error)}`);
+          }
+          if (unanswered(response)) throw new SignInError(APP_DID_NOT_ANSWER);
+          const status = response?.status() ?? null;
+          if (status !== null && status >= 500) {
+            throw new SignInError(`the dev login's address answered ${String(status)}`);
+          }
+          await page
+            .waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS })
+            .catch(() => undefined);
+          let landed: string;
+          try {
+            landed = new URL(page.url()).origin;
+          } catch {
+            landed = page.url();
+          }
+          if (landed !== appUrl) {
+            throw new SignInError(`the sign-in left the app's address for ${landed}`);
+          }
+          if (lost) throw new SignInError(APP_NOT_HELD_PROBLEM);
+          // Playwright's own output, read as any file from disk is.
+          return StorageState.parse(await context.storageState());
+        }),
       );
       try {
         return await signedIn;

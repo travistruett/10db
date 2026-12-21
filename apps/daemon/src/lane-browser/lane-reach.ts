@@ -278,14 +278,37 @@ export function portVerdict(input: {
   const runtimeOwned = (): PortJudgement | null => {
     if (session.runtimeApp === null || port !== session.runtimeApp.port) return null;
     if (session.runtimePublisher) {
+      // A publication does not authorize a lane or browser that acquired its port.
+      const independent = (chain: Chain): boolean =>
+        !chain.some((p) => {
+          const key = `${String(p.pid)}:${p.startedAt}`;
+          return (
+            session.members.has(key) ||
+            session.laneMembers.has(key) ||
+            session.browserPids.has(p.pid)
+          );
+        });
+      const listener = listeners[0];
+      const process = listener?.chain[0];
       if (
         listeners.length !== 1 ||
-        bare(listeners[0]?.address ?? '') !== '127.0.0.1' ||
-        listeners.some((l) => l.chain.some((p) => session.browserPids.has(p.pid)))
+        listener === undefined ||
+        process === undefined ||
+        bare(listener.address) !== '127.0.0.1' ||
+        !independent(listener.chain)
       ) {
-        return { kind: 'refused', why: `${String(port)} is not one exact IPv4 loopback listener` };
+        return {
+          kind: 'refused',
+          why: `${String(port)} is not one independent IPv4 loopback listener`,
+        };
       }
-      return accepted('127.0.0.1', isListener);
+      return accepted(
+        '127.0.0.1',
+        (chain) =>
+          chain[0]?.pid === process.pid &&
+          chain[0].startedAt === process.startedAt &&
+          independent(chain),
+      );
     }
     if (!listeners.every((l) => ownedByRuntime(l.chain))) return null;
     const connectTo = addressCovered(listeners.map((l) => bare(l.address)));

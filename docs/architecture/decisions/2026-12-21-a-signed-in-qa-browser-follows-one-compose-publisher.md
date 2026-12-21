@@ -17,12 +17,14 @@ An ambiguous or unreadable engine answer captures nothing.
 The QA lease exposes only a fresh check of that captured publisher. It is false after release, stop, restart or
 replacement, and never discovers a later container on the same port. A signed-in lane browser reads it before
 judging the listener and again after probing the acceptor. Publisher approval is not cached or shared with an
-in-flight request. Exactly one IPv4 loopback listener and the process accepting the probe must agree; fixed-port
-refusals and the exact signed-in origin still apply. Losing proof closes the browser, its cookies, proxy requests
+in-flight request. Exactly one IPv4 loopback listener and the process accepting the probe must agree on PID
+and start time. Neither may belong to a lane or a browser. Fixed-port refusals and the exact signed-in origin
+still apply. Losing proof closes the browser, its cookies, proxy requests
 and active tunnels.
 
-The dev login's credential-bearing address is opened only after another fresh check, and the resulting browser
-state is handed over only after one more. An app without this proof stays signed out. Host-process apps retain the
+The camera rechecks ownership after browser startup, just before opening the credential-bearing address.
+Its proxy checks again before forwarding requests and opening tunnels, including redirects. The resulting
+browser state is handed over only after a final check. An app without this proof stays signed out. Host-process apps retain the
 ledger rule, and unsigned browsers retain the existing ledger, builder-app and Compose rules. This daemon path is
 the same for every account provider.
 

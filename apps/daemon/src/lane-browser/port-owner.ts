@@ -276,7 +276,10 @@ export function createPortOwner(
       registeredCheckouts: session.registeredCheckouts,
       loopback: session.loopback,
       builderAppPort: session.builderApp?.port ?? null,
-      laneMembers: port === session.builderApp?.port ? deps.laneMembers() : new Set<string>(),
+      laneMembers:
+        runtimePublisher || port === session.builderApp?.port
+          ? deps.laneMembers()
+          : new Set<string>(),
       runtimeApp: session.runtimeApp,
       runtimeMembers:
         session.runtimeApp?.ledgerPath != null && port === session.runtimeApp.port

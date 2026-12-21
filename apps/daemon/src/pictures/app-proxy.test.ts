@@ -209,6 +209,12 @@ describe('the app proxy', () => {
     const got = await viaProxy(proxy.port, `http://127.0.0.1:${String(app.port)}/people?tab=all`);
     expect(got).toEqual({ status: 200, body: 'app /people?tab=all', noAnswer: false });
     expect(app.hits).toEqual(['GET /people?tab=all']);
+
+    // An address can stay the same while the copy that owned it is released.
+    const appUrl = `http://127.0.0.1:${String(app.port)}`;
+    proxy.allow({ app: appUrl, daemon: null, held: () => Promise.resolve(false) });
+    expect((await viaProxy(proxy.port, `${appUrl}/login?token=secret`)).status).toBe(403);
+    expect(app.hits).toEqual(['GET /people?tab=all']);
   });
 
   it('answers 403 for another port, which sees nothing', async () => {
@@ -238,6 +244,13 @@ describe('the app proxy', () => {
     const shut = await tunnel(proxy.port, `127.0.0.1:${String(other.port)}`);
     expect(shut.status).toBe(403);
     expect(other.hits).toEqual([]);
+    proxy.allow({
+      app: `http://127.0.0.1:${String(app.port)}`,
+      daemon: null,
+      held: () => Promise.resolve(false),
+    });
+    expect((await tunnel(proxy.port, `127.0.0.1:${String(app.port)}`)).status).toBe(403);
+    expect(tunnels).toHaveLength(1);
   });
 
   it('lets reads of the daemon through while 10db shoots its own dev UI, and nothing that writes', async () => {

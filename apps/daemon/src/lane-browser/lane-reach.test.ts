@@ -742,6 +742,20 @@ describe('portVerdict: the runtime app rule', () => {
       owned('127.0.0.1'),
     ],
     [
+      'a Compose publication with this lane answering its port',
+      { listeners: [listener('127.0.0.1', mine)], compose: null },
+      withRuntime({ signedIn: true, runtimePublisher: true }),
+      8800,
+      refused,
+    ],
+    [
+      'a Compose publication with a different lane answering its port',
+      { listeners: [listener('127.0.0.1', others)], compose: null },
+      withRuntime({ signedIn: true, runtimePublisher: true, laneMembers: new Set(['250:t9']) }),
+      8800,
+      refused,
+    ],
+    [
       'a signed-in browser after the runtime loses the publisher',
       { listeners: [listener('127.0.0.1', others)], compose: null },
       withRuntime({ signedIn: true, runtimeMembers: new Set(), runtimePublisher: false }),

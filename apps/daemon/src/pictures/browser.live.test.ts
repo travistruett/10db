@@ -646,6 +646,15 @@ describe.skipIf(!live)('the pinned browser, live', () => {
   }, 60_000);
 
   it('refuses a sign-in that redirects to another port, which sees nothing', async () => {
+    // Revocation during browser startup must be noticed before opening a credential-bearing URL.
+    await expect(
+      camera.signIn({
+        appUrl,
+        url: '/login',
+        signal: new AbortController().signal,
+        held: () => Promise.resolve(false),
+      }),
+    ).rejects.toThrow(APP_NOT_HELD_PROBLEM);
     await expect(
       camera.signIn({ appUrl, url: '/login-away', signal: new AbortController().signal }),
     ).rejects.toThrow(/left the app's address/);

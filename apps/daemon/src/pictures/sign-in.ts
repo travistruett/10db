@@ -353,7 +353,12 @@ export async function exchangeLogin(
   if (appUrl === null) return failed(SignInStep.Setup, 'The project has no app address');
   let state: StorageState;
   try {
-    state = await deps.camera.signIn({ appUrl, url, signal });
+    state = await deps.camera.signIn({
+      appUrl,
+      url,
+      signal,
+      ...(holdsPublisher === undefined ? {} : { held: holdsPublisher }),
+    });
   } catch {
     // The camera's words may carry the address, and with it the token: none of them is kept.
     return failed(
