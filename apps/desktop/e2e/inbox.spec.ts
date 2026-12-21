@@ -25,6 +25,7 @@ const OpenCards = z.array(
     title: z.string(),
     options: z.array(z.looseObject({ label: z.string() })),
     detail: z.record(z.string(), z.unknown()).nullish(),
+    work: z.looseObject({ title: z.string() }).nullish(),
   }),
 );
 
@@ -964,19 +965,20 @@ test('a cancelled prerequisite: the task waiting on it starts, and the prerequis
 test('a cancelled prerequisite puts its waiting task on one card, and Drop Dependency answers it', async ({
   request,
 }) => {
-  // The pass runs on the cancel: one card, not a Stuck card for the waiting task.
+  // The pass runs on the cancel: one card, not a Stuck card for the waiting task. Its title names no task;
+  // its source line names the one that was cancelled.
   let card: z.infer<typeof OpenCards>[number] | undefined;
   await expect
     .poll(
       async () => {
-        card = (await endedOpenCards(request)).find((c) =>
-          c.title.endsWith('was cancelled; 1 task waits on it'),
+        card = (await endedOpenCards(request)).find(
+          (c) => c.title === '1 task is waiting on a task that was cancelled',
         );
-        return card?.title;
+        return card?.work?.title;
       },
       { timeout: 15_000 },
     )
-    .toContain('Hold the cancelled prerequisite');
+    .toBe('Hold the cancelled prerequisite');
   expect(
     (await endedOpenCards(request)).filter((c) => /stuck|taking too long/.test(c.title)),
   ).toEqual([]);
