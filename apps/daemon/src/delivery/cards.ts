@@ -48,6 +48,7 @@ import { OutOfMovesReason } from './gate-failure-action';
 import type { GateFix } from './gate-fix';
 import {
   BY_ANSWER,
+  blockDetail,
   CardTier,
   decidedByBuilder,
   decidedByRule,
@@ -174,7 +175,12 @@ function branchOffer(batch: BatchDto): Pick<Card, 'options' | 'detail'> {
         undo: 'yes',
       },
     ],
-    detail: { batchId: batch.id, [BRANCH_CARD_DETAIL]: { batchId: batch.id } },
+    detail: {
+      batchId: batch.id,
+      [BRANCH_CARD_DETAIL]: { batchId: batch.id },
+      // Delete Branch deletes it, so its name is read whole above the answers.
+      ...(batch.branch === null ? {} : blockDetail([{ text: batch.branch, note: null }])),
+    },
   };
 }
 
@@ -254,7 +260,7 @@ export function worktreeOffer(
   const lead = first === undefined ? '' : `${first} `;
   const keep = (what: string): InboxOption => ({
     label: WorktreeChoice.Keep,
-    description: `Leaves ${what} where it is.`,
+    description: `Leaves ${what} ${what.startsWith('the folders') ? 'where they are' : 'where it is'}.`,
   });
   const abandon: InboxOption = {
     label: WorktreeChoice.Abandon,
@@ -363,6 +369,31 @@ export function listPaths(paths: readonly string[]): string {
   const shown = paths.slice(0, MAX_LISTED_PATHS).map((p) => `- ${p}`);
   const extra = paths.length - MAX_LISTED_PATHS;
   return [...shown, ...(extra > 0 ? [`- and ${String(extra)} more`] : [])].join('\n');
+}
+
+/**
+ * What a removal answer deletes, whole above the answers: the folder, then the files that would be lost
+ * (capped as `listPaths` caps them) and the git-ignored files its removal takes too.
+ */
+function lossBlock(
+  path: string,
+  files: readonly string[] = [],
+  ignored: readonly string[] = [],
+): Record<string, Json> {
+  const capped = (
+    paths: readonly string[],
+    note: string | null,
+  ): { text: string; note: string | null }[] => [
+    ...paths.slice(0, MAX_LISTED_PATHS).map((text) => ({ text, note })),
+    ...(paths.length > MAX_LISTED_PATHS
+      ? [{ text: `and ${String(paths.length - MAX_LISTED_PATHS)} more`, note }]
+      : []),
+  ];
+  return blockDetail([
+    { text: path, note: 'The folder.' },
+    ...capped(files, 'Changed, and lost with it.'),
+    ...capped(ignored, 'Git-ignored, and lost with it.'),
+  ]);
 }
 
 /** A commit a card names: its id and subject. */
@@ -702,7 +733,10 @@ export const worktreeCards = {
     title: "A given-up task's copy holds uncommitted changes",
     body: `10db never throws away uncommitted work, so it kept the task's copy at ${path} with these changes:\n${listPaths(paths)}${alsoIgnored(ignored)}\n\nCopy what you need, then remove the copy here, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.batchChanges(batch.id),
-    ...worktreeOffer({ kind: 'kept', batchId: batch.id }, { batchId: batch.id }),
+    ...worktreeOffer(
+      { kind: 'kept', batchId: batch.id },
+      { batchId: batch.id, ...lossBlock(path, paths, ignored) },
+    ),
   }),
   /**
    * `paths` is null when 10db won't read the copy's git dir, so it may hold anything. `main` is the
@@ -740,7 +774,10 @@ export const worktreeCards = {
         : ` Its branch ${batch.branch} is checked out there, so 10db leaves the branch too until the copy is gone.`
     }`,
     foldKey: keptWorktreeKey.batchIgnored(batch.id),
-    ...worktreeOffer({ kind: 'kept', batchId: batch.id }, { batchId: batch.id }),
+    ...worktreeOffer(
+      { kind: 'kept', batchId: batch.id },
+      { batchId: batch.id, ...lossBlock(path, [], paths ?? []) },
+    ),
   }),
   /**
    * `paths` is null when git couldn't read the copy, which counts as changed. `main` is the
@@ -774,7 +811,10 @@ export const worktreeCards = {
         : `it holds uncommitted changes:\n${listPaths(paths)}${alsoIgnored(ignored)}`
     }\n\n10db never throws away uncommitted work. Copy what you need, then remove the copy here, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.orphanChanges(path),
-    ...worktreeOffer({ kind: 'orphan', path }, NO_PUSH),
+    ...worktreeOffer(
+      { kind: 'orphan', path },
+      { ...NO_PUSH, ...lossBlock(path, paths ?? [], ignored) },
+    ),
   }),
   /** `main` is the project's main folder, where the removal command runs. */
   orphanIgnored: (main: string, path: string, paths: readonly string[]): Card => ({
@@ -791,7 +831,7 @@ export const worktreeCards = {
     title: 'A task copy nothing uses holds ignored files of yours',
     body: `Nothing uses the task copy at ${path} any more, but it holds git-ignored files 10db didn't put there, such as a hand-made .env:\n${listPaths(paths)}\n\nCopy what you need, then remove the copy here, or remove it yourself with ${worktreeRemovalCommand(main, path)}.`,
     foldKey: keptWorktreeKey.orphanIgnored(path),
-    ...worktreeOffer({ kind: 'orphan', path }, NO_PUSH),
+    ...worktreeOffer({ kind: 'orphan', path }, { ...NO_PUSH, ...lossBlock(path, [], paths) }),
   }),
   leftBehind: (batch: BatchDto, path: string): Card => ({
     tier: CardTier.Ask,
@@ -806,7 +846,7 @@ export const worktreeCards = {
     title: "10db left a folder it doesn't recognise in place",
     body: `The folder ${path} sits in the folder 10db keeps this work's copy in, but git doesn't list it as a task copy, so 10db didn't remove it and no longer treats it as that work's. Look inside first. Deleting it removes everything in it; Keep leaves it for you.`,
     foldKey: keptWorktreeKey.stray(path),
-    ...worktreeOffer({ kind: 'stray', path }, { batchId: batch.id }),
+    ...worktreeOffer({ kind: 'stray', path }, { batchId: batch.id, ...lossBlock(path) }),
   }),
   /** 10db could not carry out a removal the builder asked for: the same offer again. */
   removeFailed: (
@@ -827,7 +867,10 @@ export const worktreeCards = {
     body: `${detailOf(error)}\n\nNothing was removed that the error doesn't name. Answer again once that is fixed, or keep ${path}.`,
     foldKey: keptWorktreeKey.removeFailed(path),
     refresh: true,
-    ...worktreeOffer(offer, 'batchId' in offer ? { batchId: offer.batchId } : {}),
+    ...worktreeOffer(offer, {
+      ...('batchId' in offer ? { batchId: offer.batchId } : {}),
+      ...lossBlock(path),
+    }),
   }),
   /** A removal answer on an orphan's card found the path no longer an orphan, so 10db left it. */
   orphanNotRemoved: (path: string, why: string): DeliveryNotice => ({
@@ -1551,7 +1594,17 @@ export const shipCards = {
           : `${note}\n\nNo gate ran and nothing was pushed. Re-create the migration on its branch and commit it.\n\n${RETRY}`,
       detail:
         unreadable === true
-          ? { ...lostMigrationsOffer(batch).detail, ...answers(batch) }
+          ? {
+              ...lostMigrationsOffer(batch).detail,
+              // The migrations the notice names are what Clear the Notice clears, so they are read whole.
+              ...blockDetail(
+                note
+                  .split('\n')
+                  .filter((line) => line.trim() !== '')
+                  .map((text) => ({ text, note: null })),
+              ),
+              ...answers(batch),
+            }
           : answers(batch),
       ...(unreadable === true ? { options: lostMigrationsOffer(batch).options } : {}),
     }),
@@ -2681,7 +2734,13 @@ export const branchCards = {
         undo: 'yes',
       },
     ],
-    detail: { [STRAY_BRANCHES_DETAIL]: held.map((entry) => entry.branch) },
+    detail: {
+      [STRAY_BRANCHES_DETAIL]: held.map((entry) => entry.branch),
+      // Delete Them deletes exactly these, so each is read whole above the answers.
+      ...blockDetail(
+        held.map(({ branch, commits }) => ({ text: branch, note: commitsOf(commits.length) })),
+      ),
+    },
   }),
 };
 

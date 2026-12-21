@@ -1,4 +1,4 @@
-import { type InboxItemDto, type ProjectId, TaskId, Urgency } from '@10db/contracts';
+import { BuilderOwns, type InboxItemDto, type ProjectId, TaskId, Urgency } from '@10db/contracts';
 import {
   findOpenByFoldKey,
   getTask,
@@ -12,6 +12,8 @@ import { CardTier, decidedByRule } from './card-tier';
 import { fitTitle } from './card-words';
 import { flagCard, withdrawCard } from './service';
 
+/** How long the card stands before it asks the builder to switch the project's folder back. */
+const ASKS_AFTER_MS = 15 * 60_000;
 const RUNS_DETAIL = 'runs';
 
 interface HeldRun {
@@ -64,8 +66,8 @@ function wording(
 
 /**
  * The project's one card for runs whose work can't leave Your folder because it is on another branch:
- * the runs it names, the branch it is on and what 10db waits for. A status card that never asks, since
- * switching the folder's branch has no button; every held run of the project shares it.
+ * the runs it names, the branch it is on and what 10db waits for. A status card that asks the builder only if it
+ * stands long, since switching the folder's branch has no button; every held run of the project shares it.
  */
 export function holdOffBaseCard(
   ctx: WriteContext,
@@ -87,6 +89,18 @@ export function holdOffBaseCard(
     urgency: Urgency.Normal,
     closesWhen: { by: 'withdrawn', when: 'no run is held off its base branch (lane-park)' },
     decision: decidedByRule(),
+    escalation: {
+      afterMs: ASKS_AFTER_MS,
+      owns: BuilderOwns.YourHands,
+      title: fitTitle("Switch the project's folder back to its branch so tasks can go on"),
+      options: [
+        {
+          label: 'Keep Waiting',
+          description:
+            "Changes nothing. Switch the project's folder back to its branch and 10db goes on by itself.",
+        },
+      ],
+    },
     title,
     body,
     detail: { ...runsDetail(runs), branch: input.branch, base: input.base },

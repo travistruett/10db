@@ -132,7 +132,11 @@ export function autoCeilingCard(input: {
   // says only what they don't, which tasks are held.
   const body = `Waiting: ${input.waiting.map((run) => run.title).join('; ')}.`;
   return {
-    title: fitTitle(`${notice}. Carry on?`),
+    title: fitTitle(
+      onFallback
+        ? `Auto-start has spent ${dollars(Math.round(today.usd * 100) / 100)} today. Carry on?`
+        : `${notice}. Carry on?`,
+    ),
     notice,
     body,
     options: [

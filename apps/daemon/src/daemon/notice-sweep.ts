@@ -1,6 +1,6 @@
 import { CardType, isEarlierCardTitle } from '@10db/contracts';
 import { listOpenFlagRows, type DbReader, type OpenFlagRow } from '@10db/db';
-import { CardTier, FOREIGN_CLAIM_TITLE, type InboxService } from '../inbox';
+import { CardTier, type InboxService } from '../inbox';
 import { isGuardrailPath, isSensitivePath } from '../watcher';
 
 /** The reason a swept card carries in its resolution. */
@@ -92,8 +92,8 @@ const NOTICE_TYPES: readonly {
     matches: (c: OpenFlagRow) => {
       const path = c.foldKey?.match(/^stray-write:[^:]+:(?!bulk)(.+)$/)?.[1];
       return (
-        // The card's words changed once; one raised before still carries the earlier title.
-        (c.title === FOREIGN_CLAIM_TITLE || c.title === "Write inside another task's claim") &&
+        // These rows read no detail, so a card is told by the title it carried before its writer set the marker.
+        isEarlierCardTitle(c.title, CardType.ForeignClaimWrite) &&
         path !== undefined &&
         !isSensitivePath(path) &&
         !isGuardrailPath(path)

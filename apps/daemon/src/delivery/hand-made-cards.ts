@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { BuilderOwns, CardDecider, DecisionRule, Urgency, type ProjectId } from '@10db/contracts';
-import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
+import { BY_ANSWER, blockDetail, CardTier, decidedByBuilder } from '../inbox';
 import {
   askBrief,
   detailOf,
@@ -119,7 +119,7 @@ export const handMadeCards = {
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OneWayDoor),
     brief: askBrief(
-      `${String(worktrees.length)} working ${worktrees.length === 1 ? 'folder' : 'folders'} you made with git worktree ${worktrees.length === 1 ? 'has' : 'have'} a merged pull request and nothing left to keep.`,
+      `${String(worktrees.length)} working ${worktrees.length === 1 ? 'folder' : 'folders'} you made ${worktrees.length === 1 ? 'has' : 'have'} a merged pull request and nothing left to keep.`,
       "They are your folders, and removing one can't be undone, so 10db asks first.",
       'The folders stay, and so does the load their node_modules and build output add to your editor and Spotlight.',
     ),
@@ -127,7 +127,14 @@ export const handMadeCards = {
     body: `Each pull request below merged, the branch holds nothing the pull request lacks, and the folder has no uncommitted changes or loose files. Every one keeps a copy of node_modules and build output that the editor, Spotlight and the file watcher keep reading, which adds to the load. They are in ${folder}.\n\n${listPaths(worktrees.map((w) => `${w.path} (${w.branch})`))}\n\nRemoving them keeps the branches.`,
     foldKey: handMadeKey.merged,
     refresh: true,
-    ...worktreeOffer({ kind: 'merged-hand-made' }, { paths: worktrees.map((w) => w.path) }),
+    ...worktreeOffer(
+      { kind: 'merged-hand-made' },
+      {
+        paths: worktrees.map((w) => w.path),
+        // Removing deletes each folder, so every one is read whole above the answers.
+        ...blockDetail(worktrees.map((w) => ({ text: w.path, note: w.branch }))),
+      },
+    ),
   }),
   spotlight: (folder: string): Card => ({
     tier: CardTier.Ask,

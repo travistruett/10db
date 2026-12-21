@@ -9,7 +9,6 @@ import {
   SHARED_ASK_REPLY_CHOICE,
   sharedAskFoldKey,
   TakeOutStep,
-  clipText,
   Urgency,
   withBrief,
   type InboxAnswer,
@@ -38,7 +37,7 @@ import {
   openPassTurn,
   passHoldingTask,
 } from '@10db/db';
-import { fitSentence, fitTitle, type InboxService } from '../inbox';
+import { fitSentence, fitTitle, nameIn, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import type { SharedDeps } from './shared-hold';
 
@@ -121,6 +120,11 @@ const keepInstruction = (area: string, note?: string): string =>
     note !== undefined && note.trim() !== '' ? ` The builder added: "${note.trim()}"` : ''
   }`;
 
+/** The question's title: the area is cut short enough that the question always fits whole. */
+function sharedAskTitle(area: string): string {
+  return fitTitle(`A page wants to change shared code in ${nameIn(area, 20)}. Allow it?`);
+}
+
 /**
  * Asks the builder before the task changes shared `area` (spec §7.2 step 3), when another task of
  * the pass changed it or holds it; null when nobody did. The question, on the task, folds by task
@@ -196,7 +200,7 @@ export function askShared(
     workstreamId: input.workstreamId,
     sessionId: input.sessionId,
     kind: 'question',
-    title: fitTitle(`A page wants to change shared code in ${clipText(input.area, 30)}. Allow it?`),
+    title: sharedAskTitle(input.area),
     body: [...lines, `Reason given: ${input.reason}`].join('\n'),
     options,
     recommendation: null,

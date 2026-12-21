@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { CheckoutPin, GitTrustError, trustCard, type Git } from '../git';
 import {
   BY_ANSWER,
+  blockDetail,
   CardTier,
   cardsResolvedByEvent,
   decidedByBuilder,
@@ -71,6 +72,17 @@ export function createGitRefusalHandler(deps: {
             options: OPTIONS,
             detail: {
               [GIT_TRUST_DETAIL]: { repo: error.repo, candidate: { ...card.candidate } },
+              // What Trust the checkout as it is now records, read whole above the answers.
+              ...blockDetail([
+                { text: card.candidate.gitDir, note: 'Git dir' },
+                ...(card.candidate.commonDir === card.candidate.gitDir
+                  ? []
+                  : [{ text: card.candidate.commonDir, note: 'Common git dir' }]),
+                { text: card.candidate.fetchUrl ?? 'no origin', note: 'Origin fetch URL' },
+                ...(card.candidate.pushUrl === card.candidate.fetchUrl
+                  ? []
+                  : [{ text: card.candidate.pushUrl ?? 'no push URL', note: 'Origin push URL' }]),
+              ]),
             },
           }
         : {

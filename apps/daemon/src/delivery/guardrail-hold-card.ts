@@ -74,7 +74,7 @@ export function guardrailHoldCard(root: BatchDto, prUrl: string, reading: Guardr
     decision: decidedByBuilder(BuilderOwns.Guardrails),
     brief: askBrief(
       readable
-        ? `This pull request changes ${String(hits.length)} ${hits.length === 1 ? 'file' : 'files'} that guard your machine, so 10db left auto-merge off.`
+        ? `This pull request changes ${hits.length === 1 ? 'a file that guards' : `${String(hits.length)} files that guard`} your machine, so 10db left auto-merge off.`
         : "10db couldn't read what this pull request changes, so it left auto-merge off.",
       'These files guard your machine, so only you can approve a change to them.',
       'The pull request stays open and nothing is merged.',

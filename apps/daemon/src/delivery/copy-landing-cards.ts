@@ -26,7 +26,14 @@ import {
 import { areaMatches } from '../guard';
 import type { StateStore } from '../events';
 import type { GateResult } from '../verify';
-import { BY_ANSWER, CardTier, decidedByBuilder, decidedByRule, type InboxService } from '../inbox';
+import {
+  BY_ANSWER,
+  blockDetail,
+  CardTier,
+  decidedByBuilder,
+  decidedByRule,
+  type InboxService,
+} from '../inbox';
 import {
   askBrief,
   COULDNT_SHIP,
@@ -139,7 +146,11 @@ function waitCard(
         body: `${editsText(detail, edits)}\n\nCommit, stash or discard them and shipping goes on by itself. Or set them aside here: 10db copies exactly the files listed to ~/.10db/kept/, checks each copy, then puts each back as ${batch.baseBranch} has it (a new file is removed). It touches no other file.`,
         ...worktreeOffer(
           { kind: 'folder-edits', batchId: batch.id, paths: [...detail] },
-          { batchId: batch.id },
+          {
+            batchId: batch.id,
+            // Save and Clear touches exactly these files, so they are read whole above the answers.
+            ...blockDetail(detail.map((text) => ({ text, note: null }))),
+          },
         ),
       };
     case CopyWait.IndexLocked:

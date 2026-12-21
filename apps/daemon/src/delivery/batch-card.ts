@@ -46,21 +46,22 @@ const OPTIONS: readonly InboxOption[] = [
     // The card is not rewritten when the task's placement changes, and `BatchStarter.retry` refuses
     // a task that moved, so the offer says so itself.
     description:
-      'Runs this task again with the rest of the work; refused if it has since been moved elsewhere',
+      'Runs this task again with the rest of the work. 10db refuses if the task has since been moved elsewhere.',
   },
   {
     label: BatchCardChoice.ShipAnyway,
     description:
-      "Puts this task's commits in the pull request anyway, once the rest is done or cancelled",
+      "Puts this task's commits in the pull request anyway, once the rest is done or cancelled.",
   },
   {
     label: BatchCardChoice.ShipWithout,
     description:
-      "Reverts every failed task's commits, then ships the finished tasks; needs one finished",
+      "Reverts every failed task's commits, then ships the finished tasks. At least one task must be finished.",
   },
   {
     label: BatchCardChoice.Later,
-    description: "Leaves the work open; decide in the task's drawer",
+    description:
+      'Closes this card. The task stays failed on the Board, where you can try it again.',
   },
 ];
 
@@ -73,16 +74,17 @@ const REVERTED_OPTIONS: readonly InboxOption[] = [
   {
     label: BatchCardChoice.ShipAnyway,
     description:
-      "Ships the branch as it stands: this task's work stays reverted, and nothing says why",
+      "Ships the branch as it stands. This task's work stays reverted, and nothing says why.",
   },
   {
     label: BatchCardChoice.ShipWithout,
     description:
-      'Keeps the revert, says in the pull request the work was left out, then ships the rest',
+      'Keeps the revert, says in the pull request that the work was left out, then ships the rest.',
   },
   {
     label: BatchCardChoice.Later,
-    description: 'Closes this card and leaves the work open, with the revert on the branch',
+    description:
+      'Closes this card. The work stays open with the revert on the branch, and the task stays failed on the Board.',
   },
 ];
 
@@ -132,10 +134,11 @@ export function loneRunCardFields(id: WorkstreamId): {
 } {
   return {
     options: [
-      { label: BatchCardChoice.Retry, description: 'Runs this task again' },
+      { label: BatchCardChoice.Retry, description: 'Runs this task again.' },
       {
         label: BatchCardChoice.Later,
-        description: "Closes this card; retry the task from its drawer when you're ready",
+        description:
+          'Closes this card. The task stays failed on the Board, where you can try it again.',
       },
     ],
     detail: { [LONE_RUN_CARD_DETAIL]: { workstreamId: id } },

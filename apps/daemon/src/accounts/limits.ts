@@ -3,7 +3,7 @@ import { findOpenByFoldKey, getAccountRow } from '@10db/db';
 import { storedModelNames } from '../catalogue';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
-import type { InboxService } from '../inbox';
+import { CardTier, type InboxService } from '../inbox';
 import {
   accountFoldKey,
   cardFields,
@@ -59,7 +59,14 @@ export function createAccountLimits(opts: {
     if (open) opts.inbox.withdraw(open.id);
   };
   const raise = (projectId: ProjectId, card: AccountCard): void => {
-    opts.inbox.flag({ projectId, workstreamId: null, ...cardFields(card) });
+    // An ask that folds into a status already open (the earlier crossing had nowhere to move) replaces it, so
+    // the builder is asked; a status repeating a status stays a no-op.
+    opts.inbox.flag({
+      projectId,
+      workstreamId: null,
+      ...cardFields(card),
+      ...(card.tier === CardTier.Ask ? { refresh: true } : {}),
+    });
   };
 
   return {

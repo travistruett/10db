@@ -186,7 +186,6 @@ export {
 } from './failed-card';
 export {
   CARD_TITLE_LIMIT,
-  clipAtWord,
   firstSentence,
   fitSentence,
   fitTitle,

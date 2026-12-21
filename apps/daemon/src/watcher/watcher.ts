@@ -124,6 +124,7 @@ import {
 import { describeStray, strayExplanation } from './stray-describe';
 import {
   BY_ANSWER,
+  blockDetail,
   CardTier,
   decidedByBuilder,
   DISMISS_OPTION,
@@ -867,6 +868,7 @@ export function createWatcher(deps: {
           }`,
           detail: {
             ...cardType(shown === undefined ? CardType.StrayWrite : CardType.GuardrailStray),
+            ...blockDetail([{ text: rel, note: null }]),
             path: rel,
             candidates: leavers.length === 0 ? [...candidates] : named,
             ...(isSensitivePath(rel) ? sensitiveDetail : {}),
@@ -1255,6 +1257,8 @@ export function createWatcher(deps: {
           brief: foreignBrief(path),
           body: labelled(site, path),
           detail: {
+            ...cardType(CardType.ForeignClaimWrite),
+            ...blockDetail([{ text: path, note: null }]),
             path,
             candidates: writers,
             claimedBy,

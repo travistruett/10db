@@ -125,6 +125,7 @@ const CHOICE_WORDS: Readonly<Record<string, string>> = {
   'Remove Merged Worktrees': 'Remove the Merged Folders',
   'Switch to the base branch': 'Switch Branch',
   'Leave it': 'Leave It Here',
+  'Switch back': 'Switch Back',
   'Delete Them': 'Delete the Branches',
 };
 
