@@ -117,7 +117,8 @@ export function pagesShowing<A extends Pick<AreaDef, 'role' | 'globs'>>(
 /** A file no page shows: a test, an end-to-end spec, Markdown, or CI configuration. */
 const UNSHOWN = [
   /\.(test|spec)\.[^/]+$/,
-  /(^|\/)tests?\/(?:[^/]+\/)*(?:test_[^/]+|[^/]+_test)\.py$/,
+  /(^|\/)tests?\/(?:[^/]+\/)*[^/]+\.py$/,
+  /(^|\/)conftest\.py$/,
   /(^|\/)e2e\//,
   /\.md$/,
   /^\.github\//,
