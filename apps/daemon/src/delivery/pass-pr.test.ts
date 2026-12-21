@@ -1177,6 +1177,10 @@ describe('a task whose page looks the same', () => {
     expect(lone).not.toContain('No story was recorded');
     expect(lone).not.toContain('After only');
 
+    // A late report can still show the change once its missing story is supplied.
+    await announced(finished('New page with a story', { '/people': 'new' }, '/people'));
+    expect(slack.uploads.map((u) => u.names)).toEqual([['1-people-steps.gif']]);
+
     await announced(finished('Drag to reorder', { '/people': 'changed' }, null, 'waived'));
     expect(slack.uploads.at(-1)?.names).toEqual(['1-people-change.png']);
     const waived = slack.uploads.at(-1)?.comment ?? '';

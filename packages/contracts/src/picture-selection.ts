@@ -62,10 +62,9 @@ export function selectPictureRoutes(input: {
   let overFallbackCap: string[] = [];
   let overAfterCap: string[] = [];
   if (changed !== undefined) {
-    const files = changed ?? [];
+    const files = (changed ?? []).filter((file) => !isUnshownFile(file));
     matched = routesOf(pagesShowing(pages, files, input.covers));
-    const shown = files.some((file) => !isUnshownFile(file));
-    if (matched.length === 0 && shown) {
+    if (matched.length === 0 && files.length > 0) {
       fallback = named.slice(0, NAMED_FALLBACK_MAX);
       overFallbackCap = named.slice(NAMED_FALLBACK_MAX);
     }
