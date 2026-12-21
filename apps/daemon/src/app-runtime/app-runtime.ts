@@ -140,6 +140,8 @@ export interface AppLease {
   readonly dockerRefused?: true;
   /** Fresh proof of the exact Compose publisher captured for this launch; absent for other app starts. */
   readonly holdsPublisher?: () => Promise<boolean>;
+  /** The launch explicitly used or exposed Compose, but its publication did not pass exact verification. */
+  readonly publisherRefused?: true;
   release(): void;
 }
 

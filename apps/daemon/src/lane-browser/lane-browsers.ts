@@ -228,6 +228,7 @@ export function createLaneBrowsers(deps: {
     readonly note: string | null;
     /** The one origin a browser seeded with a copy's sign-in reaches; null when it reaches as before. */
     readonly pin: SignedInPin | null;
+    readonly held?: () => Promise<boolean>;
   }> {
     const unsigned = { state: undefined, note: null, pin: null } as const;
     const builderApp = session.builderApp;
@@ -253,7 +254,7 @@ export function createLaneBrowsers(deps: {
     ) {
       const pin = signedInPin(copySite.appUrl);
       // The address to sign in at must be the one whose listeners the runtime's ledger can prove.
-      if (pin === null || pin.port !== runtimeApp.port) {
+      if (pin === null || pin.port !== runtimeApp.port || runtimeApp.publisherRefused === true) {
         return { ...unsigned, note: `${COULD_NOT_SIGN_IN}${APP_NOT_HELD_PROBLEM}` };
       }
       // Each proof reads afresh, under the signed-in rule: the lane's own allowance, a builder's app, a
@@ -301,6 +302,7 @@ export function createLaneBrowsers(deps: {
             ? `10db signed this browser in to ${app.appUrl} as the copy's dev-login test user; while signed in it reaches only that address, written exactly so`
             : `10db signed this browser in to ${app.appUrl} as the project's dev-login test user`,
           pin: app.pin,
+          ...(app.held === null ? {} : { held: app.held }),
         };
       case 'failed':
         return {
@@ -367,9 +369,9 @@ export function createLaneBrowsers(deps: {
       // next call launches afresh, where the sign-in's own proof decides.
       const onLost = (): void => {
         entry.carry.push(APP_LOST);
-        // End established CONNECT tunnels immediately. Waiting behind the browser call would leave a signed-in
+        // End active upstream requests and CONNECT tunnels immediately. Waiting behind the browser call would leave a signed-in
         // channel open after the publisher proof that authorized it was lost.
-        proxy?.dropTunnels();
+        proxy?.revoke();
         void enqueue(entry, () =>
           shutBrowser(entry, session.sessionId, "the copy's app is no longer held"),
         );
@@ -383,6 +385,11 @@ export function createLaneBrowsers(deps: {
       const options = launchOptions(exe, proxy.port, artifactsDir, env);
       await launches.one(async () => {
         await ledger.mark();
+        // Filesystem setup and another browser's launch can outlast this app or the session.
+        if (signedIn.held !== undefined && !(await signedIn.held().catch(() => false)))
+          throw new LaneBrowserError(APP_NOT_HELD_PROBLEM);
+        if (signal.aborted || isClosed() || isEnded(entry))
+          throw new LaneBrowserError('the session ended');
         made.driver = await deps.launch(options, deps.clock, signedIn.state, signedIn.pin);
         await ledger.track(exe);
       });

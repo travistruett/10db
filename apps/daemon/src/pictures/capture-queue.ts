@@ -29,6 +29,8 @@ export interface CaptureRequest {
   readonly turnId: PassTurnId | null;
   /** A rehearsal's story row; a newer story of the same row replaces a waiting one. */
   readonly reportId?: TaskPageReportId;
+  /** A delayed retry may replace this unsettled after only. */
+  readonly retryAfterId?: string;
 }
 
 export interface CaptureQueue {

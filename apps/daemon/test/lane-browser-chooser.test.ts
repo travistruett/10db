@@ -129,7 +129,7 @@ beforeEach(async () => {
 
   const browsers: LaneBrowsers = {
     use: (_session, _signal, fn) =>
-      fn(driver, { port: 0, takeRefused: () => [], dropTunnels: () => undefined, close }, []),
+      fn(driver, { port: 0, takeRefused: () => [], revoke: () => undefined, close }, []),
     end: () => Promise.resolve(),
     close: () => driver.close(),
   };

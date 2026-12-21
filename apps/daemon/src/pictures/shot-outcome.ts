@@ -67,6 +67,9 @@ export function shotOutcome(appUrl: string, route: string, load: PageLoad): Outc
   if (bare(new URL(load.landedUrl).pathname) !== bare(new URL(asked).pathname)) {
     return { outcome: ShotOutcome.Elsewhere, reason: null };
   }
+  if (load.status === 401 || load.status === 403) {
+    return { outcome: ShotOutcome.Failed, reason: `the page answered ${String(load.status)}` };
+  }
   if (load.overlayText !== null) return { outcome: ShotOutcome.Overlay, reason: null };
   if (load.status === 404 || load.status === 410) {
     return { outcome: ShotOutcome.NotFound, reason: `the page answered ${String(load.status)}` };

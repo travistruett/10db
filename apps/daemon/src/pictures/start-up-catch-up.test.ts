@@ -1,6 +1,15 @@
 import { readAppPreviewHealth } from '../app-preview-health';
 import { AppUrl } from '@10db/contracts';
-import { getPictureVerdict, insertTaskScreen, patchProject, setTaskStatus } from '@10db/db';
+import {
+  getPictureVerdict,
+  insertTaskScreen,
+  patchProject,
+  setTaskStatus,
+  insertBatch,
+  insertLocalCopy,
+  insertWorkstream,
+  listPairedScreenRows,
+} from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -19,7 +28,11 @@ afterEach(() => {
 });
 
 /** The service on the harness, its start-up catch-up included. */
-function start(camera: FakeCamera, changedFiles?: PicturesDeps['changedFiles']): Pictures {
+function start(
+  camera: FakeCamera,
+  changedFiles?: PicturesDeps['changedFiles'],
+  clock = new ManualClock(),
+): Pictures {
   return startPictures({
     state: h.ctx.state,
     bus: h.bus,
@@ -46,13 +59,60 @@ function start(camera: FakeCamera, changedFiles?: PicturesDeps['changedFiles']):
     signInReporter: createSignInReporter({ state: h.ctx.state }),
     appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
     dataDir: h.dataDir,
-    clock: new ManualClock(),
+    clock,
     logger: silentLogger,
     devUi: null,
     picturesNeed: () => null,
     ...(changedFiles === undefined ? {} : { changedFiles }),
   });
 }
+
+it('retries a local copy whose two early afters only showed loading', async () => {
+  h = createDeliveryHarness({});
+  const clock = new ManualClock();
+  const task = h.addTask('People list', { areas: ['api'] });
+  h.state.write((w) => {
+    patchProject(w, h.project.id, {
+      appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+      areas: [{ name: 'api', role: 'page', route: '/people', globs: ['src/api/**'] }],
+      copiesRunApp: true,
+      appStartCommand: 'echo "$TENDB_APP_URL"',
+    });
+    const batch = insertBatch(w, {
+      projectId: h.project.id,
+      title: 'copy',
+      baseBranch: 'main',
+      worktreePath: h.repo,
+    });
+    insertLocalCopy(w, { batchId: batch.id, teardownCommand: 'true' });
+    insertWorkstream(w, task.id, {
+      batchId: batch.id,
+      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+    });
+    setTaskStatus(w, task.id, 'done');
+  });
+  const camera = new FakeCamera();
+  const shoot = camera.shoot.bind(camera);
+  camera.shoot = async (input) => {
+    const shot = await shoot(input);
+    return camera.shots.length <= 2
+      ? { ...shot, settled: false, settleReason: 'loading text' }
+      : shot;
+  };
+  const pictures = start(camera, undefined, clock);
+  try {
+    const verdict = () => getPictureVerdict(h.state.db, task.id);
+    const initial = await waitFor(() => verdict() ?? undefined);
+    expect(initial.routes[0]?.verdict).toBe('unsettled');
+    expect(camera.shots).toHaveLength(2);
+    clock.advance(60_000);
+    await waitFor(() => verdict()?.afterId !== initial.afterId || undefined);
+    expect(verdict()?.routes[0]?.verdict).toBe('after_only');
+    expect(listPairedScreenRows(h.state.db, task.id)).toHaveLength(3);
+  } finally {
+    await pictures.stop();
+  }
+});
 
 // Value: protects=start-up's catch-up composes a pending verdict and keeps it instead of crashing the
 // daemon; fails_when=the catch-up reads state the service declares after it runs;

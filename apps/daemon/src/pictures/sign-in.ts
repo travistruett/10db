@@ -185,6 +185,8 @@ export function devLoginProblem(
  * runs in the copy's folder with the copy's id so it signs in to the copy's databases.
  */
 export interface PictureSite {
+  /** A copy's Compose publisher belongs to one launch, not to every session with this copy id. */
+  readonly held?: () => Promise<boolean>;
   readonly appUrl: AppUrl;
   readonly copy: TaskCopy | null;
 }
@@ -325,8 +327,8 @@ async function signInOnce(
   signal: AbortSignal,
   site?: PictureSite,
 ): Promise<SignInResult> {
-  const result = await exchangeLogin(deps, project, signal, site);
-  if (result.ok)
+  const result = await exchangeLogin(deps, project, signal, site, site?.held);
+  if (result.ok && site?.held === undefined)
     writeStorageState(deps.dataDir, project.id, result.state, site?.copy?.copyId ?? null);
   return result;
 }
@@ -343,6 +345,8 @@ export async function exchangeLogin(
   holdsPublisher?: () => Promise<boolean>,
 ): Promise<SignInResult> {
   const appUrl = site?.appUrl ?? project.appUrl;
+  if (site?.held !== undefined && !(await site.held().catch(() => false)))
+    return failed(SignInStep.Setup, APP_NOT_HELD_PROBLEM);
   const login = await runDevLogin(deps, project, signal, site);
   if (!login.ok) return login;
   // The command's address carries a credential. Proof from before the command never authorizes opening it.

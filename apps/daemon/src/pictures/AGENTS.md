@@ -53,6 +53,11 @@
   with `prPictures`), a finished task's pair in its Linear `ended` comment (`linear/reporter-pictures.ts`) and a `lane` screen taken by a lane's own browser, which goes to that
   session's model as an image block when it fits the account's limits
   (`decisions/2026-11-24-lane-screenshots-go-to-the-lanes-model.md`).
+- Task cameras keep the runtime's copy identity and checked Compose publisher through sign-in, every
+  proxied request, screenshots, rehearsal and replay. A publisher-bound session is fresh and in memory
+  for that capture. A refused or lost publisher cannot fall back to a session saved under the copy id.
+  Refusal logs for logins omit paths as well as queries. A denied document or a page that left its
+  route during settling cannot supply a comparison. The stored revision comes from the captured folder.
 - The story player (`story-player.ts`, `PageCamera.playStory`): a story is loaded as a shot is (same context, reach, viewport,
   storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
   again) and run by `runSteps` under 20 s for the steps and 5 s a step to find then act. Each step finds one element by role, label, text or
@@ -62,7 +67,9 @@
   first visit), not a step's 5 s, within the story's 20 s.
   Draw a `wait_for` frame immediately. When another step leaves the next target still missing, use the next
   step's wait, then let the newly arrived page settle within the story deadline before drawing the previous frame.
-  Recheck the route and outbound text at capture time. Otherwise a slow tab can pass the replay with a loading screen in the GIF.
+  A deferred target must be visible. Recheck the route after waits and verify the route and outbound
+  text after scrolling and around frame capture. Keep the caption clear of a bottom control and
+  account for fractional CSS pixels when encoding all frames at the same size. Otherwise a slow tab can pass the replay with a loading screen in the GIF.
   A step's `why` is a `StoryFailure` key, never an error message, target or page text (message logged, masked).
   `awaitedBox` rechecks the last `wait_for` (`decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`).
 - The sign-in check (`app-verify/` runs it; `sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
@@ -223,15 +230,16 @@
   page's after still take every page area the task names. `report_pages` is
   accepted for any task that takes pictures, a task in a local copy included.
 - The verdict (`verdict.ts` `taskVerdicts`, run by `judgeAfter` in `pictures.ts` when an After capture that kept
-  pictures ends, written to `task_picture_verdicts`): per route, in the viewport and theme it was first pictured
-  in, the first settled before against the newest after: `same` (one file, or no cluster, `clusterChanges`, of ten
+  pictures ends, written to `task_picture_verdicts`): per route, in its original viewport and theme if
+  captured again, otherwise the first current one, the first matching settled before against the newest after: `same` (one file, or no cluster, `clusterChanges`, of ten
   pixels once the two shots' motion cells are ignored, pixelmatch threshold 0.1), `changed`, `after_only` (no
   settled before, with why) or `unsettled` (the after's reason). A before counts only when `usableBefore`: settled,
   with a `page_time` (rows from before readiness checks have none), and, outside a pass, taken after the task's
   first run began (`runStartOf`). A capture with an unsettled after is asked once more at the back of the queue
   (`afterRetries`, `afterTried`) and fires nothing; that verdict is final, except that an `isAppNotReady` after is
   asked again after 1, 5 and 15 minutes (`scheduleNotReadyRetry`, `NOT_READY_DELAYS_MS`, cancelled by `stop`,
-  cleared by any other verdict). `afterFailedWhy` (in memory) holds the capture's own reason when an after kept
+  cleared by any other verdict). This retry is tied to the specific after. A local copy's earlier
+  run cannot satisfy a new run, and an older replay cannot replace the latest verdict. `afterFailedWhy` (in memory) holds the capture's own reason when an after kept
   nothing, with its `OutlookCause`; `outlook` answers them as `skipped`, ahead of the project's last sign-in failure.
   Live text is set aside (`live-text.ts`, `decisions/2026-12-01-a-verdict-sets-aside-live-text.md`): a shot with
   `keepPage` also keeps `Shot.liveBoxes` from 10db's own `LIVE_TEXT_SCRIPT` (never page code): every element the page

@@ -10,6 +10,8 @@ export interface RuntimeApp {
   readonly ledgerPath: string | null;
   /** Fresh proof that the runtime still holds the exact Compose container publication captured at launch. */
   readonly holdsPublisher?: () => Promise<boolean>;
+  /** Compose was explicit or observed, but the launch could not prove one exact publisher. */
+  readonly publisherRefused?: true;
 }
 
 /**

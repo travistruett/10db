@@ -81,6 +81,7 @@ export const FULL_PAGE_MAX_HEIGHT = 8_000;
 export const ARIA_TEXT_MAX_BYTES = 200_000;
 
 export interface ShootInput {
+  readonly held?: () => Promise<boolean>;
   readonly appUrl: AppUrl;
   readonly route: string;
   readonly viewport: ScreenViewport;
@@ -134,6 +135,7 @@ export interface CropInput {
 }
 
 export interface StoryInput {
+  readonly held?: () => Promise<boolean>;
   readonly appUrl: AppUrl;
   /** The route the story starts on. */
   readonly route: string;

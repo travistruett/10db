@@ -95,6 +95,7 @@ function startBrowsers(
     held: () => Promise<boolean>,
     signal: AbortSignal,
   ) => Promise<LaneSignIn>,
+  launches = createBrowserLaunches(),
 ) {
   const ledgerRoot = join(root, 'ledgers');
   mkdirSync(ledgerRoot);
@@ -119,7 +120,7 @@ function startBrowsers(
     dataDir: root,
     ledgers: { sweep, root: ledgerRoot },
     processes,
-    launches: createBrowserLaunches(),
+    launches,
     build: { ready: () => Promise.resolve(exe), fetching: () => false },
     // A browser that is a real child process of the daemon, whose page loads go through the proxy it is
     // launched with, in the absolute form a browser sends, as the real one does.
@@ -403,6 +404,35 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
   expect(seeded).toHaveLength(6);
 });
 
+it('does not launch with cookies after losing the publisher while waiting for another browser', async () => {
+  const launches = createBrowserLaunches();
+  let held = true;
+  const { seeded, session, openFor } = startBrowsers(
+    () => Promise.resolve({ kind: 'signed-in', state: SIGNED_IN }),
+    {
+      ...launches,
+      one(fn) {
+        held = false;
+        return launches.one(fn);
+      },
+    },
+  );
+  const appUrl = AppUrl.parse(`http://127.0.0.1:${String(b.port)}`);
+  const browser = openFor({
+    ...session,
+    docker: true,
+    runtimeApp: runtimeAppOn(b.port, [], 'c', () => Promise.resolve(held)),
+    copySignIn: {
+      taskId: session.taskId,
+      appUrl,
+      copy: { copyId: CopyId.parse('4f2a9c4b7e1d'), folder: root, appUrl: null },
+    },
+  });
+  await browser.run({ url: `${appUrl}/` });
+  expect(seeded).toEqual([]);
+  expect(b.requests).toEqual([]);
+});
+
 it("a copy's signed-in QA browser follows only the runtime's exact Compose publisher", async () => {
   let held = true;
   let checks = 0;
@@ -415,6 +445,7 @@ it("a copy's signed-in QA browser follows only the runtime's exact Compose publi
   const browser = openFor({
     ...session,
     sessionId: mintId('Session'),
+    docker: true,
     runtimeApp: runtimeAppOn(b.port, [], 'c', () => {
       checks += 1;
       return Promise.resolve(held);

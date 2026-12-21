@@ -94,13 +94,17 @@ async function guard(
   // No reach at all (a drawn mock-up): the page's own blank page and data: URLs, nothing else.
   const allowed = (url: string): boolean =>
     reach === null ? url === 'about:blank' || url.startsWith('data:') : requestAllowed(reach, url);
+  const hidePath = reach?.signIn === true || reach?.held !== undefined;
   await context.route('**/*', async (route, request) => {
     const url = request.url();
     if (allowed(url)) {
       await route.continue();
       return;
     }
-    logger.info({ url: addressForLog(url) }, 'the pictures browser refused a request off the app');
+    logger.info(
+      { url: addressForLog(url, hidePath) },
+      'the pictures browser refused a request off the app',
+    );
     await route.abort('blockedbyclient');
   });
   await context.routeWebSocket(
@@ -112,7 +116,7 @@ async function guard(
         return;
       }
       logger.info(
-        { url: addressForLog(url) },
+        { url: addressForLog(url, hidePath) },
         'the pictures browser refused a WebSocket off the app',
       );
       void socket.close({ code: 1008, reason: 'off the app' });
@@ -409,6 +413,30 @@ async function pageKept(page: Page): Promise<{
 }
 
 /** What one shot or sign-in runs with. */
+/** One lost proof ends this use, including simultaneous requests that answer out of order. */
+function guardedReach(
+  app: string,
+  daemon: string | null,
+  signal: AbortSignal,
+  held?: () => Promise<boolean>,
+): CameraReach {
+  if (held === undefined) return { app, daemon };
+  let lost = false;
+  return {
+    app,
+    daemon,
+    async held() {
+      if (lost || signal.aborted) return false;
+      try {
+        if (!(await held())) lost = true;
+      } catch {
+        lost = true;
+      }
+      return !lost && !signal.aborted;
+    },
+  };
+}
+
 interface ContextRun {
   readonly browser: CameraBrowser;
   readonly proxy: AppProxy;
@@ -431,6 +459,8 @@ async function inContext<T>(
   fn: (context: CameraContext) => Promise<T>,
 ): Promise<T> {
   run.signal.throwIfAborted();
+  if (run.reach?.held !== undefined && !(await run.reach.held()))
+    throw new SignInError(APP_NOT_HELD_PROBLEM);
   run.proxy.allow(run.reach);
   const context = await run.browser.newContext({
     ...options,
@@ -609,7 +639,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
       });
       const url = storyUrl(input, route);
       if (url === null) return ended(StoryFailure.NotLoaded);
-      const reach: CameraReach = { app: appUrl, daemon: devUi?.url ?? null };
+      const reach = guardedReach(appUrl, devUi?.url ?? null, signal, input.held);
       signal.throwIfAborted();
       const played = host.use((browser, proxy) =>
         inContext(
@@ -645,8 +675,11 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         ),
       );
       try {
-        return await played;
+        const result = await played;
+        if (reach.held !== undefined && !(await reach.held())) return ended(StoryFailure.NotLoaded);
+        return result;
       } catch (error) {
+        if (error instanceof SignInError) return ended(StoryFailure.NotLoaded);
         if (error instanceof DeadlineError) {
           return ended(StoryFailure.TimedOut, { cameraFailed: true });
         }
@@ -665,6 +698,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
       storageState,
       devUi,
       signal,
+      held,
       readySelector = null,
       settleMs = READY_BUDGET_MS,
       fixedTime,
@@ -694,7 +728,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
       if (routed === null) return failed(`${route} is not a route on ${appUrl}`, null, true);
       // 10db's own dev UI reads the daemon, so it is handed the read-only token as Open Page hands it.
       const url = devUi === null ? routed : handOffTo(routed, new URL(appUrl).origin, devUi);
-      const reach: CameraReach = { app: appUrl, daemon: devUi?.url ?? null };
+      const reach = guardedReach(appUrl, devUi?.url ?? null, signal, held);
       // Aborted already: never wait for the browser, nor launch it.
       signal.throwIfAborted();
       const shot = host.use((browser, proxy) =>
@@ -726,9 +760,23 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
               signal,
               calls,
             });
+            // An SPA can send the browser to sign-in after navigation has already succeeded.
+            const landed = (): Shot | null => {
+              const landedUrl = page.url();
+              const final = shotOutcome(appUrl, route, { ...loaded, landedUrl });
+              return final.outcome === outcome
+                ? null
+                : { ...failed(final.reason ?? '', landedUrl), outcome: final.outcome };
+            };
+            const moved = landed();
+            if (moved !== null) return moved;
             const kept = keepPage
               ? await pageKept(page)
               : { fullPng: null, ariaText: null, liveBoxes: [] };
+            if (keepPage) {
+              const changed = landed();
+              if (changed !== null) return changed;
+            }
             return {
               outcome,
               png: settled.png,
@@ -747,8 +795,11 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         ),
       );
       try {
-        return await shot;
+        const result = await shot;
+        if (reach.held !== undefined && !(await reach.held())) return failed(APP_NOT_HELD_PROBLEM);
+        return result;
       } catch (error) {
+        if (error instanceof SignInError) return failed(APP_NOT_HELD_PROBLEM);
         if (error instanceof DeadlineError) return failed(`the page ${settleLine}`, null, true);
         if (error instanceof BrowserStuckError) {
           return failed('the page would not close, so the browser was closed', null, true);
@@ -923,21 +974,11 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
       signal.throwIfAborted();
       // A browser may have waited in the host queue. Recheck before navigation and on every
       // proxy hop, including a same-origin redirect that Playwright's route hook never sees.
-      let lost = false;
-      const stillHeld = async (): Promise<boolean> => {
-        if (lost || signal.aborted || held === undefined) return false;
-        if (!(await held().catch(() => false))) lost = true;
-        return !lost && !signal.aborted;
-      };
-      const reach = {
-        app: appUrl,
-        daemon: null,
-        ...(held === undefined ? {} : { held: stillHeld }),
-      };
+      const reach: CameraReach = { ...guardedReach(appUrl, null, signal, held), signIn: true };
       const signedIn = host.use((browser, proxy) =>
         inContext(runOf(browser, proxy, reach, signal), {}, async (context) => {
           const page = await context.newPage();
-          if (held !== undefined && !(await stillHeld()))
+          if (reach.held !== undefined && !(await reach.held()))
             throw new SignInError(APP_NOT_HELD_PROBLEM);
           let response: Response | null;
           try {
@@ -950,9 +991,6 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
           }
           if (unanswered(response)) throw new SignInError(APP_DID_NOT_ANSWER);
           const status = response?.status() ?? null;
-          if (status !== null && status >= 500) {
-            throw new SignInError(`the dev login's address answered ${String(status)}`);
-          }
           await page
             .waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS })
             .catch(() => undefined);
@@ -965,13 +1003,18 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
           if (landed !== appUrl) {
             throw new SignInError(`the sign-in left the app's address for ${landed}`);
           }
-          if (lost) throw new SignInError(APP_NOT_HELD_PROBLEM);
+          if (status !== null && status >= 400) {
+            throw new SignInError(`the dev login's address answered ${String(status)}`);
+          }
           // Playwright's own output, read as any file from disk is.
           return StorageState.parse(await context.storageState());
         }),
       );
       try {
-        return await signedIn;
+        const state = await signedIn;
+        if (reach.held !== undefined && !(await reach.held()))
+          throw new SignInError(APP_NOT_HELD_PROBLEM);
+        return state;
       } catch (error) {
         if (error instanceof DeadlineError) {
           throw new SignInError(`the dev login's address ${settleLine}`);

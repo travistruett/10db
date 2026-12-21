@@ -1,9 +1,10 @@
 // A dev login's address carries a token that signs a browser in. What the pictures browser loads or
-// refuses is named in logs and in status lines by origin and path only, never by its query.
+// refuses during sign-in is named by origin only. A token can live in the path too.
 
 /** An address as a log may name it: origin and path, or the `host:port` of a tunnel; never a query. */
-export function addressForLog(raw: string): string {
-  if (raw.startsWith('/')) return raw.split(/[?#]/, 1)[0] ?? '/';
+export function addressForLog(raw: string, hidePath = false): string {
+  if (raw.startsWith('/'))
+    return hidePath ? '(relative address)' : (raw.split(/[?#]/, 1)[0] ?? '/');
   if (/^[^/?#@\s]+:\d+$/.test(raw)) return raw;
   let url: URL;
   try {
@@ -13,7 +14,7 @@ export function addressForLog(raw: string): string {
   }
   if (url.protocol === 'data:' || url.protocol === 'blob:') return url.protocol;
   const origin = url.origin === 'null' ? `${url.protocol}//${url.host}` : url.origin;
-  return `${origin}${url.pathname}`;
+  return hidePath ? origin : `${origin}${url.pathname}`;
 }
 
 /**
