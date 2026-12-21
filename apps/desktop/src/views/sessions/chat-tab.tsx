@@ -798,7 +798,8 @@ export function ChatTab({
                 <WorkingLine
                   conversation={conversation}
                   streaming={streaming}
-                  stopKey="Esc"
+                  // Esc stops the turn only when nothing before it takes the key (see the listener above).
+                  {...(why === null && !changesOpen && open.length === 0 ? { stopKey: 'Esc' } : {})}
                   {...(tool === undefined ? {} : { tool })}
                 />
                 <PermissionRequest items={open} />

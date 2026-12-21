@@ -169,6 +169,9 @@ function WindowedArticles({
 
   // Whether the builder reads at the end: a scroll of their own takes them off it, and reaching it puts them back.
   const atEnd = useRef(true);
+  // When the reader's hand was last on the list, and whether a press is held (the scrollbar's thumb).
+  const handled = useRef(Number.NEGATIVE_INFINITY);
+  const held = useRef(false);
   // Why? scrolls to the article holding the first marked row, then brings that row into view when
   // the article is taller than the viewport.
   useEffect(() => {
@@ -201,10 +204,19 @@ function WindowedArticles({
     const el = viewport.current;
     if (el === null) return;
     const opening = drawn.current === 0;
+    // A new last message, not one that went back to an earlier id (a message removed or redone).
+    const sent =
+      !opening &&
+      lastSent !== null &&
+      lastSent !== sentBefore.current &&
+      entryCount > drawn.current;
     drawn.current = entryCount;
-    const sent = !opening && lastSent !== null && lastSent !== sentBefore.current;
     sentBefore.current = lastSent;
-    if (sent) atEnd.current = true;
+    if (sent) {
+      atEnd.current = true;
+      // The scroll to the end that follows is the list's, not the reader's, whatever they did just before.
+      handled.current = Number.NEGATIVE_INFINITY;
+    }
     // A list opened at a message is not at its end, whatever its geometry says before it scrolls.
     if (opening && pointed) atEnd.current = false;
     // Not the distance from the end as it is now: the window may have shrunk since the entry was drawn.
@@ -235,8 +247,6 @@ function WindowedArticles({
   // list's own scroll to its end, or the browser pulling the position in, is far from the end and would look
   // like a reader who had scrolled up, and nothing would bring the end back. So leaving the end takes the
   // reader's hand on the list: a wheel, a touch or a key just before, or a press still held (a scrollbar's thumb).
-  const handled = useRef(Number.NEGATIVE_INFINITY);
-  const held = useRef(false);
   const onReaderMoves = useCallback(() => {
     handled.current = performance.now();
   }, []);

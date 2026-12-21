@@ -11,9 +11,10 @@
   min-width: min(12ch, 40%);
 }
 
-/* A narrow strip draws its toggles as icons, named by their tooltips and labels, so the place line keeps its room. */
+/* A narrow strip draws its toggles as icons, named by their tooltips and labels, so the place line keeps its room;
+   a toggle that is on keeps its word ("Planning"). */
 @container (max-width: 560px) {
-  .label {
+  .toggle:not([data-on]) .label {
     display: none;
   }
 }

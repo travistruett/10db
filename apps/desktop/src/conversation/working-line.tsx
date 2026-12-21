@@ -59,7 +59,7 @@ function useTurnElapsed(inTurn: boolean, startedAt: string | undefined): number 
 }
 
 /** A running clock as the line reads it: "8s", "1m 12s", "1h 4m". */
-export function clockDuration(ms: number): string {
+function clockDuration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60) return `${String(seconds)}s`;
   const minutes = Math.floor(seconds / 60);
@@ -150,15 +150,15 @@ export function toolDoing(call: ToolCallView): string {
 }
 
 /** 10db's own tools a session calls often, in the builder's words; the rest read as their name. */
-const OWN_TOOL_WORDS: Readonly<Record<string, string>> = {
-  set_title: 'naming the session',
-  create_task: 'making a task',
-  edit_task: 'editing a task',
-  list_tasks: 'reading the Board',
-  search_knowledge: 'searching Knowledge',
-  save_decision: 'saving a decision',
-  find_knowledge: 'searching Knowledge',
-};
+const OWN_TOOL_WORDS: ReadonlyMap<string, string> = new Map([
+  ['set_title', 'naming the session'],
+  ['create_task', 'making a task'],
+  ['edit_task', 'editing a task'],
+  ['list_tasks', 'reading the Board'],
+  ['search_knowledge', 'searching Knowledge'],
+  ['save_decision', 'saving a decision'],
+  ['find_knowledge', 'searching Knowledge'],
+]);
 
 /** The server 10db's own tools are served under. */
 const OWN_SERVER = '10db';
@@ -166,23 +166,27 @@ const OWN_SERVER = '10db';
 /** What an MCP call does: 10db's own in words, another server's as "using github: create issue". */
 function mcpDoing(server: string, tool: string): string {
   const words = tool.replaceAll('_', ' ');
-  if (server === OWN_SERVER) return OWN_TOOL_WORDS[tool] ?? `using ${words}`;
+  if (server === OWN_SERVER) return OWN_TOOL_WORDS.get(tool) ?? `using ${words}`;
   return server === '' ? `using ${words}` : `using ${server}: ${words}`;
 }
 
-/** The words, with their ellipsis drawn as three dots that light in turn. */
+/**
+ * The words, the state's own ellipsis drawn as three dots that light in turn. Only the state's: what
+ * follows its first " · " (the clock, a tool's words) is drawn as it is.
+ */
 function LineWords({ words }: { readonly words: string }): ReactNode {
-  const at = words.indexOf('…');
-  if (at === -1) return words;
+  const cut = words.indexOf(' · ');
+  const state = cut === -1 ? words : words.slice(0, cut);
+  if (!state.endsWith('…')) return words;
   return (
     <>
-      {words.slice(0, at)}
+      {state.slice(0, -1)}
       <span className={classes['ellipsis']}>
         <span>.</span>
         <span>.</span>
         <span>.</span>
       </span>
-      {words.slice(at + 1)}
+      {cut === -1 ? null : words.slice(cut)}
     </>
   );
 }

@@ -1,5 +1,7 @@
-import { CodeHighlightTabs } from '@mantine/code-highlight';
-import { Box } from '@mantine/core';
+import { CodeHighlight } from '@mantine/code-highlight';
+import { ActionIcon, Box, CopyButton, Group, Text } from '@mantine/core';
+import { IconCheck, IconCopy } from '@tabler/icons-react';
+import classes from './code-block.module.css';
 
 /**
  * The most code a fence highlights, in UTF-16 code units. Shiki runs in render, and some grammars
@@ -37,21 +39,34 @@ export function CodeBlock({
 }) {
   const name = language?.trim().toLowerCase() ?? '';
   const highlighted = name !== '' && highlightable(code);
-  const label =
-    name === ''
-      ? 'code'
-      : name.length > LABEL_MAX_CHARS
-        ? `${name.slice(0, LABEL_MAX_CHARS - 1)}…`
-        : name;
   return (
-    <Box my={6}>
-      <CodeHighlightTabs
-        code={[{ fileName: label, code, ...(highlighted ? { language: name } : {}) }]}
-        withBorder
-        withCopyButton
-        copyLabel="Copy"
-        copiedLabel="Copied"
-        radius="sm"
+    <Box my={6} className={classes['fence']}>
+      <Group justify="space-between" wrap="nowrap" gap="xs" className={classes['header']}>
+        <Text size="xs" c="dimmed" ff="monospace" truncate>
+          {name === ''
+            ? 'code'
+            : name.length > LABEL_MAX_CHARS
+              ? `${name.slice(0, LABEL_MAX_CHARS - 1)}…`
+              : name}
+        </Text>
+        <CopyButton value={code}>
+          {({ copied, copy }) => (
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              size="sm"
+              aria-label={copied ? 'Copied' : 'Copy'}
+              onClick={copy}
+            >
+              {copied ? <IconCheck size={14} stroke={1.5} /> : <IconCopy size={14} stroke={1.5} />}
+            </ActionIcon>
+          )}
+        </CopyButton>
+      </Group>
+      <CodeHighlight
+        code={code}
+        {...(highlighted ? { language: name } : {})}
+        withCopyButton={false}
       />
     </Box>
   );

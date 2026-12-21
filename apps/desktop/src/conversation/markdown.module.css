@@ -10,9 +10,14 @@
 }
 
 /* A streaming reply's caret: a dot after its last line of prose that breathes while words arrive. A last
-   block that is code or a table takes none; the working line says the reply is still being written. */
+   block that is code, a table, or a list whose last item holds blocks of its own takes none; the working
+   line says the reply is still being written. */
 .streaming > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
-.streaming > :last-child:is(ul, ol) > li:last-child :global(.mantine-List-itemLabel)::after {
+.streaming
+  > :last-child:is(ul, ol)
+  > li:last-child
+  > :global(.mantine-List-itemWrapper)
+  > :global(.mantine-List-itemLabel):not(:has(ul, ol, p))::after {
   content: '';
   display: inline-block;
   width: 0.5em;
@@ -38,7 +43,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .streaming > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
-  .streaming > :last-child:is(ul, ol) > li:last-child :global(.mantine-List-itemLabel)::after {
+  .streaming
+    > :last-child:is(ul, ol)
+    > li:last-child
+    > :global(.mantine-List-itemWrapper)
+    > :global(.mantine-List-itemLabel):not(:has(ul, ol, p))::after {
     animation: none;
   }
 }
