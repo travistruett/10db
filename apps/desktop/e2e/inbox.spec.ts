@@ -342,7 +342,7 @@ test('a product call reads as the builder’s call, and an unproven out of moves
   await expect(
     page
       .getByRole('region', { name: 'Details' })
-      .getByText('they are still unproven after 3 attempts'),
+      .getByText('they are still not met after 3 attempts'),
   ).toBeVisible();
   await expect(page.getByRole('radio', { name: /File a Fix Task/ })).toBeVisible();
   await expect(page.getByRole('radio', { name: /File a Fix With a Note/ })).toBeVisible();
