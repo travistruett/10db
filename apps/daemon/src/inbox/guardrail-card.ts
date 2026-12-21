@@ -33,10 +33,12 @@ export type GuardrailHoldDetail = z.infer<typeof GuardrailHoldDetail>;
  * The title of the card for a pull request that changes guardrails: the label of the first kind, in the
  * list's order, and how many more kinds the pull request touches.
  */
-export function guardrailPrTitle(labels: readonly string[]): string {
+export function guardrailPrTitle(labels: readonly string[], readable = true): string {
   const [first, ...more] = labels;
   const name = first ?? 'guardrails';
-  return `A change to your ${name}${more.length === 0 ? '' : ` and ${String(more.length)} more`} is ready`;
+  const said = `A pull request changes your ${name}${more.length === 0 ? '' : ` and ${String(more.length)} more`}`;
+  // A diff that could not be read offers only Close, so the title asks nothing.
+  return fitTitle(readable ? `${said}. Merge it?` : said);
 }
 
 /**
@@ -46,13 +48,14 @@ export function guardrailPrTitle(labels: readonly string[]): string {
 export function guardrailPrOptions(readable: boolean): InboxOption[] {
   const close: InboxOption = {
     label: GuardrailPrChoice.Close,
-    description: 'Close the pull request without merging it',
+    description: 'Closes the pull request without merging it.',
   };
   if (!readable) return [close];
   return [
     {
       label: GuardrailPrChoice.Merge,
-      description: 'Approve this diff and let the pull request merge as planned',
+      description:
+        'Approves exactly the change shown above and lets the pull request merge as planned.',
     },
     close,
   ];

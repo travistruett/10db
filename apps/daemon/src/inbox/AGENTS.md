@@ -214,7 +214,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   Revert runs as a job once the answer commits, never inside the transaction (`createGuardrailAnswers(...).onAnswer`
   from `onFlagAnswerInWrite` in `daemon/start.ts`), and raises the card again when the file changed or could not be
   put back.
-- A pull request that touches a guardrail path is held with one flag card, "A change to your `<label>` is ready"
+- A pull request that touches a guardrail path is held with one flag card, "A pull request changes your `<label>`. Merge it?"
   (`delivery/guardrail-hold-card.ts`), offering Merge and Close; a diff that could not be read offers only Close,
   since no hash can be approved.
 - A Look card (`InboxKind.Watchpoint`) that holds a pull request carries `detail.held` and offers Merge and Send Back:

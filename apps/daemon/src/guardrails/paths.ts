@@ -16,7 +16,7 @@ export type GuardrailKind = (typeof GuardrailKind)[keyof typeof GuardrailKind];
 
 export interface GuardrailRow {
   readonly kind: GuardrailKind;
-  /** How a card names it: "git guard", as in "A change to your git guard is ready". */
+  /** How a card names it: "git guard", as in "A pull request changes your git guard". */
   readonly label: string;
   matches(rel: string): boolean;
 }

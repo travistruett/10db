@@ -79,7 +79,7 @@ export function guardrailHoldCard(root: BatchDto, prUrl: string, reading: Guardr
       'These files guard your machine, so only you can approve a change to them.',
       'The pull request stays open and nothing is merged.',
     ),
-    title: guardrailPrTitle(labelsOf(reading)),
+    title: guardrailPrTitle(labelsOf(reading), readable),
     body,
     foldKey: guardrailHoldCardKey(root.id),
     options: guardrailPrOptions(readable),
