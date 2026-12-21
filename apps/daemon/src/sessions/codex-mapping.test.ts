@@ -149,6 +149,37 @@ describe('mapCodexNotification', () => {
       [{ type: 'usage', ...NO_USAGE }],
     ],
     [
+      'an error Codex retries',
+      {
+        method: 'error',
+        params: {
+          error: { message: 'stream disconnected' },
+          willRetry: true,
+          threadId: 't',
+          turnId: 'u',
+        },
+      },
+      [
+        {
+          type: 'status',
+          status: { kind: 'retrying', attempt: null, retryInMs: null, reason: null },
+        },
+      ],
+    ],
+    [
+      'an error Codex does not retry',
+      {
+        method: 'error',
+        params: { error: { message: 'bad' }, willRetry: false, threadId: 't', turnId: 'u' },
+      },
+      [],
+    ],
+    [
+      'a compaction starting',
+      itemStarted({ type: 'contextCompaction', id: 'c1' }),
+      [{ type: 'status', status: { kind: 'compacting' } }],
+    ],
+    [
       'compaction',
       itemCompleted({ type: 'contextCompaction', id: 'c1' }),
       [{ type: 'compacted', trigger: 'auto' }],

@@ -1,4 +1,5 @@
 import {
+  COMPACTED_NOTICE,
   ConversationState,
   FolderHolderKind,
   FolderWhileHeld,
@@ -591,6 +592,7 @@ export function ChatTab({
   const failureId =
     ended &&
     lastItem?.kind === 'notice' &&
+    lastItem.text !== COMPACTED_NOTICE &&
     lastItem.change === undefined &&
     lastItem.handedTo === undefined
       ? lastItem.id
@@ -607,6 +609,20 @@ export function ChatTab({
           id: 'ended',
           text: 'The session stopped. Send a message to start it again.',
           tone: 'info' as const,
+          // Off while a send is on its way, so a second press sends nothing.
+          ...(send.isPending
+            ? {}
+            : {
+                action: {
+                  label: 'Continue',
+                  onClick: () => {
+                    // The same send as the composer's, so the message is the builder's own.
+                    void post({ ...EMPTY_DRAFT, text: 'Continue' }).catch((error: unknown) => {
+                      setSendError(error instanceof Error ? error.message : String(error));
+                    });
+                  },
+                },
+              }),
         },
       ]
     : entries;
@@ -814,6 +830,7 @@ export function ChatTab({
                 <WorkingLine
                   conversation={conversation}
                   streaming={streaming}
+                  agentLabel={caps.label}
                   // Esc stops the turn only when nothing before it takes the key (see the listener above).
                   {...(why === null && !changesOpen && open.length === 0 ? { stopKey: 'Esc' } : {})}
                   {...(tool === undefined ? {} : { tool })}

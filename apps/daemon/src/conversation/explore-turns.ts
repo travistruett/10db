@@ -144,6 +144,7 @@ export function createTurns(core: EngineCore): ExploreTurns {
       }
       rt.starters = [...earlier, ...pushed];
       rt.inTurn = true;
+      core.beginTurn(rt);
       session.open.newTurn();
     },
     handBack(rt) {

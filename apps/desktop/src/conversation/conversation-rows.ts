@@ -221,6 +221,7 @@ function endsRun(row: ConversationRow): boolean {
     case 'reasoning':
     case 'tool':
     case 'notice':
+    case 'turn_length':
       return false;
   }
 }

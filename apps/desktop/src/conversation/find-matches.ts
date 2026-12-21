@@ -16,6 +16,7 @@ function searchableText(entry: ConversationEntry): string | null {
     case 'builder':
     case 'reply':
     case 'divider':
+    case 'turn_length':
       return entry.text;
     case 'notice':
       return [entry.text, entry.call, entry.tail].filter((part) => part !== undefined).join(' ');

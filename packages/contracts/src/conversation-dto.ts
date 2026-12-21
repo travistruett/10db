@@ -53,6 +53,28 @@ export const AgentCommandDto = z.object({
 });
 export type AgentCommandDto = z.infer<typeof AgentCommandDto>;
 
+/** What the agent is doing besides working, while a turn runs: kept in memory, never stored. */
+export const ConversationStatusKind = {
+  Retrying: 'retrying',
+  Compacting: 'compacting',
+} as const;
+export type ConversationStatusKind =
+  (typeof ConversationStatusKind)[keyof typeof ConversationStatusKind];
+
+export const ConversationStatus = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal(ConversationStatusKind.Retrying),
+    /** Which try the agent is on; null when the provider doesn't count them. */
+    attempt: z.int().positive().nullable(),
+    /** When the next try starts; null when the provider doesn't say. */
+    retryAt: Timestamp.nullable(),
+    /** A short, safe word for why ("overloaded"); null when there is none. */
+    reason: z.string().nullable(),
+  }),
+  z.object({ kind: z.literal(ConversationStatusKind.Compacting) }),
+]);
+export type ConversationStatus = z.infer<typeof ConversationStatus>;
+
 export const ConversationDto = z.object({
   id: ConversationId,
   owner: z.object({ kind: z.enum(ConversationOwnerKind), id: z.string() }),
@@ -74,6 +96,10 @@ export const ConversationDto = z.object({
   commands: z.array(AgentCommandDto).nullable(),
   /** What the open session runs in the background now; empty when none, or when no session is open. */
   backgroundTasks: z.array(BackgroundTaskDto).default([]),
+  /** When the running turn began; null when none runs. Kept in memory, so it holds across a remount of the screen. */
+  turnStartedAt: Timestamp.nullable().default(null),
+  /** Retrying or compacting, while the turn runs; null otherwise. */
+  status: ConversationStatus.nullable().default(null),
 });
 export type ConversationDto = z.infer<typeof ConversationDto>;
 
