@@ -1,4 +1,6 @@
 import {
+  ACCOUNT_CARD_DETAIL,
+  AccountCardChoice,
   AcceptanceChoice,
   ASSUMED_OPTION_DETAIL,
   BuilderOwns,
@@ -115,6 +117,8 @@ const CHOICE_WORDS: Readonly<Record<string, string>> = {
   // The hazard card.
   'Remove them': 'Remove Them',
   'Keep them': 'Keep Them',
+  'Retry delivery': 'Send the Answer Again',
+  sign_off: 'Commit the Page',
 };
 
 /** A held run's answers, which share their stored labels with no other card's. */
@@ -122,6 +126,15 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
   'Run These Now': 'Run the Skipped Calls',
   'Send Back': 'Tell It What to Do',
   'Cancel the Task': 'Stop the Task',
+};
+
+const ACCOUNT_WORDS: Readonly<Record<string, string>> = {
+  [AccountCardChoice.Later]: 'Keep Waiting',
+  [AccountCardChoice.CheckAgain]: 'Check Again',
+  [AccountCardChoice.Stay]: 'Keep It There',
+  [AccountCardChoice.MoveBack]: 'Move It Back',
+  [AccountCardChoice.Confirm]: 'Confirm This Login',
+  [AccountCardChoice.ClearModelAndMove]: 'Let 10db Choose Their Models',
 };
 
 /** Answers whose stored label is shared with other cards and means something on this one. */
@@ -138,6 +151,11 @@ function cardTypeWords(item: InboxItemDto, label: string): string | null {
     return 'Run the Failed Task Again';
   if (item.detail?.['stallCard'] !== undefined && label === 'Drop Dependency')
     return 'Stop the Wait';
+  // An account card's answers read as what they do to the account's work.
+  if (item.detail?.[ACCOUNT_CARD_DETAIL] !== undefined) {
+    const words = ACCOUNT_WORDS[label];
+    if (words !== undefined) return words;
+  }
   if (label === 'Cancel task') {
     const ids: unknown = item.detail?.['taskIds'];
     return Array.isArray(ids) && ids.length > 1 ? 'Remove the Tasks' : null;

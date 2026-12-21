@@ -1,5 +1,4 @@
 import {
-  BuilderOwns,
   CARD_RELEASED_WORKSTREAMS,
   isBuilderCard,
   CARD_RESOLVES_WHEN,
@@ -24,7 +23,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
-import { CardTier, decidedByBuilder } from './card-tier';
+import { CardTier } from './card-tier';
 import { CAUSE_SYMPTOMS, causeSymptomsOf, withHoldingUp } from './cause-detail';
 import {
   FAILED_CARD_KEY_PREFIX,
@@ -131,10 +130,9 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
   const { options, detail: stored } = failedCardChoices(content.options ?? [], detail);
   // A card the builder was already asked stays theirs, its answers replaced by this run's (`flagCard` would keep the
   // earlier run's answers on a builder card a status repeats).
-  const { tier, decision } =
-    open !== undefined && isBuilderCard(open)
-      ? { tier: CardTier.Ask, decision: decidedByBuilder(BuilderOwns.OutOfMoves) }
-      : failedCardStanding(options);
+  const { tier, decision } = failedCardStanding(
+    options.length > 0 || (open !== undefined && isBuilderCard(open)),
+  );
   const title = fitTitle(content.title ?? 'A task failed');
   const card = flagCard(ctx, {
     projectId: run.projectId,

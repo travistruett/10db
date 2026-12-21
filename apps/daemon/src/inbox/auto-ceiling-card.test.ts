@@ -25,24 +25,22 @@ const today = (over: Partial<AutoCeilingTodayDto>): AutoCeilingTodayDto => ({
 const waiting = [{ title: 'Fix the gate' }, { title: 'Fix CI' }];
 
 describe('the daily ceiling card', () => {
-  it('says the limit in the brief, the waiting runs in the body and what each answer does in the options, once each, for each measure', () => {
+  it('says the limit in the brief, the waiting tasks in the body and what each answer does in the options, once each, for each measure', () => {
     const usd = autoCeilingCard({
       project,
       accountLabel: 'Bedrock',
       today: today({ usd: 20, carryOns: 1, measure: CeilingMeasure.Usd, reached: 'usd' }),
       waiting,
     });
-    expect(usd.title).toBe('10db reached its daily limit in Acme');
-    // The body names only the held runs: the limit is the brief's, the reset its ifLeft's, and each
+    expect(usd.title).toBe("Auto-start hit today's limit. Carry on?");
+    // The body names only the held tasks: the limit is the brief's, the reset its ifLeft's, and each
     // answer's effect the option's.
     expect(usd.body).toBe('Waiting: Fix the gate; Fix CI.');
-    expect(usd.brief.happened).toBe(
-      '10db has spent $20 by itself in Acme today, its limit of $20.',
-    );
+    expect(usd.brief.happened).toBe('It has spent $20 today, its limit of $20.');
     expect(usd.brief.ifLeft).toContain('local midnight');
     expect(usd.options.map((o) => o.description)).toEqual([
-      'Starts the waiting runs now and lets 10db do another $10 by itself today',
-      'Leaves the waiting runs waiting until local midnight, then they start',
+      'Starts the 2 waiting tasks now and lets Auto-start do another $10 today.',
+      'Keeps the tasks waiting. They start at local midnight, when the limit resets.',
     ]);
 
     const share = autoCeilingCard({
@@ -52,10 +50,10 @@ describe('the daily ceiling card', () => {
       waiting,
     });
     expect(share.brief.happened).toContain(
-      "10db has used 20% of the plan's limit by itself in Acme today, its limit of 20%.",
+      "It has used 20% of the plan's limit today, up to its own limit of 20%.",
     );
     expect(share.options[0]?.description).toContain(
-      "lets 10db do another 20% of the plan's limit by itself today",
+      "lets Auto-start do another 20% of the plan's limit today",
     );
 
     const sessions = autoCeilingCard({
@@ -64,11 +62,9 @@ describe('the daily ceiling card', () => {
       today: today({ unmeasured: 20, reached: 'sessions' }),
       waiting,
     });
-    expect(sessions.brief.happened).toContain(
-      '10db has started 20 runs by itself in Acme today, its limit.',
-    );
+    expect(sessions.brief.happened).toContain('It has started 20 sessions today, its limit.');
     expect(sessions.options[0]?.description).toContain(
-      'lets 10db do another 20 runs by itself today',
+      'lets Auto-start do another 20 sessions today',
     );
 
     const one = autoCeilingCard({
@@ -77,9 +73,7 @@ describe('the daily ceiling card', () => {
       today: today({ unmeasured: 1, reached: 'sessions' }),
       waiting,
     });
-    expect(one.brief.happened).toContain(
-      '10db has started 1 run by itself in Acme today, its limit.',
-    );
-    expect(one.options[0]?.description).toContain('lets 10db do another 1 run by itself today');
+    expect(one.brief.happened).toContain('It has started 1 session today, its limit.');
+    expect(one.options[0]?.description).toContain('lets Auto-start do another 1 session today');
   });
 });

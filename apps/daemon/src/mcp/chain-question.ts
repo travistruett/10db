@@ -1,5 +1,4 @@
 import {
-  clipText,
   QuestionCategory,
   Urgency,
   type InboxItemDto,
@@ -8,10 +7,18 @@ import {
   type SessionId,
   type TaskDto,
   type WorkstreamId,
+  withBrief,
+  type CardBrief,
 } from '@10db/contracts';
 import type { WriteContext } from '@10db/db';
 import { recordAssumption } from '../assumptions';
-import { lanePrerequisiteDetail, taskFieldsFromProposal, type InboxService } from '../inbox';
+import {
+  fitSentence,
+  fitTitle,
+  lanePrerequisiteDetail,
+  taskFieldsFromProposal,
+  type InboxService,
+} from '../inbox';
 import { ChainStopWhy, type ChainStop } from './prerequisite-chain';
 
 /** The answers of the card a stopped prerequisite raises; 10db adds "Park the task". */
@@ -22,18 +29,13 @@ export const ChainChoice = {
 } as const;
 
 const OPTIONS: readonly InboxOption[] = [
-  { label: ChainChoice.ThereNow, description: 'It exists now: the run goes on and looks again' },
-  {
-    label: ChainChoice.FileIt,
-    description: '10db files it as a task, and this one waits for it',
-  },
-  { label: ChainChoice.DoWithout, description: 'The run goes on without it' },
+  { label: ChainChoice.ThereNow, description: 'The task goes on and looks for it again.' },
+  { label: ChainChoice.FileIt, description: 'Files it as a task, and this task waits for it.' },
+  { label: ChainChoice.DoWithout, description: 'The task goes on without it.' },
 ];
 
 /** The fold key of a lane task's card, so its lane asking again joins the one card. */
 const FOLD_PREFIX = 'prerequisite-chain';
-
-const TITLE_ROOM = 200;
 
 /** What the lane is told once its prerequisite went to the builder. */
 export const CHAIN_STOP_NOTE =
@@ -43,12 +45,28 @@ export const CHAIN_STOP_NOTE =
 export const CHAIN_STOP_REASON =
   "10db filed nothing for this: the task is in a chain of prerequisites that isn't making progress, so the builder's choice decides whether it is filed.";
 
+/** Why only the builder can settle it, in the card's words. */
+function yoursFor(stop: ChainStop): string {
+  switch (stop.why) {
+    case ChainStopWhy.NeedsBuilder:
+      return 'The task says only you can make this: a plan, a spec or a product decision.';
+    case ChainStopWhy.Nested:
+      return 'It is a prerequisite of a prerequisite, so only you can say whether to file another task for it.';
+    case ChainStopWhy.Repeated:
+      return 'A task in this chain already needs it and nobody has made it, so only you can say whether to file it.';
+    default: {
+      const never: never = stop.why;
+      return never;
+    }
+  }
+}
+
 function whyLine(stop: ChainStop): string {
   const lane = stop.chain[0];
   const laneTitle = lane === undefined ? 'this task' : `"${lane.title}"`;
   switch (stop.why) {
     case ChainStopWhy.NeedsBuilder:
-      return 'The lane says only the builder can make this (a plan, a spec or a product decision), so 10db filed no task.';
+      return 'The task says only the builder can make this (a plan, a spec or a product decision), so 10db filed no task.';
     case ChainStopWhy.Nested:
       return `${laneTitle} is itself a prerequisite 10db filed, so 10db asks before filing a prerequisite of a prerequisite.`;
     case ChainStopWhy.Repeated:
@@ -80,7 +98,15 @@ export function raiseChainQuestion(
   const { laneTask, ask, stop } = input;
   const fields = taskFieldsFromProposal(ask);
   const chain = stop.chain.map((t) => `- ${t.title} (${t.id})`);
-  const question = clipText(`Build "${ask.title}" first?`, TITLE_ROOM);
+  const question = fitTitle('Build a missing piece first?');
+  const brief: CardBrief = {
+    happened: fitSentence(
+      'The task waits on something nobody has built, and 10db asked first instead of filing a task for it.',
+    ),
+    yours: yoursFor(stop),
+    did: ['Filed no task for it.'],
+    ifLeft: 'The task holds on this card until you answer.',
+  };
   const assumption = (inboxId: InboxItemDto['id']) => ({
     projectId: input.projectId,
     taskId: laneTask.id,
@@ -100,7 +126,7 @@ export function raiseChainQuestion(
     kind: 'question',
     title: question,
     body: [
-      `"${laneTask.title}" waits on it.`,
+      `"${laneTask.title}" waits on "${ask.title}".`,
       '',
       ask.body,
       '',
@@ -115,13 +141,17 @@ export function raiseChainQuestion(
     urgency: Urgency.Normal,
     signal: new AbortController().signal,
     foldKey: `${FOLD_PREFIX}:${laneTask.id}`,
-    detail: lanePrerequisiteDetail({
-      option: ChainChoice.FileIt,
-      title: fields.title,
-      description: fields.description === '' ? fields.title : fields.description,
-      existingTaskId: null,
-      cardId: null,
-    }),
+    detail: withBrief(
+      lanePrerequisiteDetail({
+        option: ChainChoice.FileIt,
+        title: fields.title,
+        description: fields.description === '' ? fields.title : fields.description,
+        existingTaskId: null,
+        cardId: null,
+      }),
+      brief,
+      OPTIONS,
+    ),
     onCreated: (inner, created) => {
       recordAssumption(inner, assumption(created.id));
     },

@@ -686,9 +686,9 @@ describe('a pass on a ChatGPT account', () => {
     expect(engine.adapter.prompts[1]?.resume).toBeNull();
     expect(engine.adapter.prompts[1]?.prompt).toContain('Make the form tidy');
     expect(systemNotices(task)).toContain(THREAD_UNREAD_NOTICE);
-    expect(listInbox(engine.store.db, {}).some((i) => i.title.startsWith('Turn failed'))).toBe(
-      false,
-    );
+    expect(
+      listInbox(engine.store.db, {}).some((i) => i.title.endsWith('turn failed. Try again?')),
+    ).toBe(false);
   });
 });
 
@@ -729,7 +729,9 @@ describe('a pass on a ChatGPT account whose Codex drops a message', () => {
     await waitFor(() => listPassTurns(engine.store.db, pass.id)[0]?.settledAt);
     await engine.runner.idle();
 
-    const failed = listInbox(engine.store.db, {}).find((i) => i.title.startsWith('Turn failed'));
+    const failed = listInbox(engine.store.db, {}).find((i) =>
+      i.title.endsWith('turn failed. Try again?'),
+    );
     expect(failed?.options.map((o) => o.label)).toEqual(['retry_turn']);
     expect(row(id)).toMatchObject({
       state: 'WAITING_HUMAN',
@@ -798,7 +800,9 @@ describe('a pass task turn that ends otherwise', () => {
     await waitFor(() => listPassTurns(engine.store.db, pass.id)[0]?.settledAt);
     await engine.runner.idle();
 
-    const failed = listInbox(engine.store.db, {}).find((i) => i.title.startsWith('Turn failed'));
+    const failed = listInbox(engine.store.db, {}).find((i) =>
+      i.title.endsWith('turn failed. Try again?'),
+    );
     expect(failed).toMatchObject({ kind: 'flag', state: 'OPEN' });
     expect(failed?.options.map((o) => o.label)).toEqual(['retry_turn']);
     expect(failed?.body).toContain('a billing check refused the session');
@@ -852,7 +856,9 @@ describe('a pass task turn that ends otherwise', () => {
     ]);
     await waitFor(() => listPassTurns(engine.store.db, pass.id)[0]?.settledAt);
     await engine.runner.idle();
-    const failed = listInbox(engine.store.db, {}).find((i) => i.title.startsWith('Turn failed'));
+    const failed = listInbox(engine.store.db, {}).find((i) =>
+      i.title.endsWith('turn failed. Try again?'),
+    );
     if (!failed) throw new Error('no failed turn flag');
     engine.state.write((ctx) => {
       setAbandonStep(ctx, pass.id, AbandonStep.Abandoning);
@@ -907,7 +913,7 @@ describe('a pass task turn that ends otherwise', () => {
       });
       expect
         .soft(
-          listInbox(engine.store.db, {}).filter((i) => i.title.startsWith('Turn failed')),
+          listInbox(engine.store.db, {}).filter((i) => i.title.endsWith('turn failed. Try again?')),
           name,
         )
         .toHaveLength(1);
@@ -1649,7 +1655,7 @@ describe('a pass page across a restart', () => {
       recoveryAttempts: 0,
     });
     expect(
-      listInbox(engine.store.db, {}).filter((i) => i.title.startsWith('Turn failed')),
+      listInbox(engine.store.db, {}).filter((i) => i.title.endsWith('turn failed. Try again?')),
     ).toHaveLength(1);
   });
 });

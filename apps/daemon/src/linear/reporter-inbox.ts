@@ -1,6 +1,5 @@
 import {
   BuilderOwns,
-  clipText,
   Urgency,
   type InboxAnswer,
   type InboxItemDto,
@@ -12,7 +11,6 @@ import {
   findOpenByFoldKey,
   linearPostCounts,
   linearPostProblems,
-  getProject,
   getTask,
   retryLinearPosts,
   type DbReader,
@@ -24,6 +22,8 @@ import {
   CardTier,
   decidedByBuilder,
   decidedByRule,
+  fitSentence,
+  fitTitle,
   STATUS_ESCALATES_AFTER_MS,
   type InboxService,
 } from '../inbox';
@@ -44,8 +44,6 @@ export const linearReporterFoldKey = (projectId: ProjectId): string =>
   `linear-reporter:${projectId}`;
 
 const LISTED_ROWS = 10;
-/** The most characters of a reason the title carries. */
-const TITLE_REASON_MAX = 90;
 
 /** One line per row the card counts: the task, its issue, the event and the post id, so each can be found on the issue. */
 function problemLines(db: DbReader, rows: readonly LinearPostDto[]): string[] {
@@ -87,15 +85,11 @@ export function refreshReporterCard(
       ? `${String(withheld)} withheld${latest?.withheldPattern ? ` (${latest.withheldPattern})` : ''}`
       : null,
   ].filter((part) => part !== null);
-  const titleReason = clipText(
-    (reason ?? counts.join(', ')).replace(/\s+/g, ' ').trim(),
-    TITLE_REASON_MAX,
-  );
   const options = [
-    { label: ReporterChoice.Retry, description: 'Try every failed update again now' },
+    { label: ReporterChoice.Retry, description: 'Sends every failed update to Linear again now.' },
     {
       label: ReporterChoice.Dismiss,
-      description: 'Close this card and stop retrying; the updates stay on the task',
+      description: 'Closes this card and stops retrying. The updates stay on the task.',
     },
   ];
   // Held updates wait on the builder's hands. Any other problem is 10db's retrying, and
@@ -105,7 +99,9 @@ export function refreshReporterCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     workstreamId: null,
-    title: `Linear updates for ${getProject(deps.state.db, projectId).name} ${held > 0 ? 'are held' : 'are not going through'}: ${titleReason}`,
+    title: fitTitle(
+      held > 0 ? 'Linear updates are held. Try them again?' : "Linear updates aren't going through",
+    ),
     body: [
       reason === null
         ? counts.join(', ')
@@ -122,6 +118,14 @@ export function refreshReporterCard(
       ...card,
       tier: CardTier.Ask,
       decision: decidedByBuilder(BuilderOwns.YourHands),
+      brief: {
+        happened: fitSentence(
+          `${String(held)} ${held === 1 ? 'update' : 'updates'} to Linear ${held === 1 ? 'is' : 'are'} held until Linear can be reached.`,
+        ),
+        yours: 'Only you can fix what holds them, such as the Linear sign-in or your network.',
+        did: ['Kept every update on its task.'],
+        ifLeft: 'The updates stay held, and Linear stays behind the Board.',
+      },
       options,
     });
   else

@@ -13,9 +13,13 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import { endedPrerequisites, findOpenByFoldKey, type DbReader, type Json } from '@10db/db';
-import { CardTier, decidedByBuilder, decidedByRule } from './card-tier';
+import { CardTier, decidedByBuilder, decidedByRule, type StoredTier } from './card-tier';
 import { fitSentence } from './card-words';
 import { CauseChoice, causeSymptomsOf, withCauseOptions } from './cause-detail';
+
+// Read by name, so a standing is not taken for a card's own literal.
+const ASK = CardTier.Ask;
+const STATUS = CardTier.Status;
 
 /** The fold key prefix of every failure card. */
 export const FAILED_CARD_KEY_PREFIX = 'failed:';
@@ -66,13 +70,14 @@ export function failedCardIfLeft(waitedOn: boolean, hasAnswers: boolean): string
  * session stopped with an error, say) is a status in Activity and the Report, and the task's drawer starts it
  * again; a task that comes to wait on it gives it the waiting tasks' answers, which make it the builder's.
  */
-export function failedCardStanding(answers: readonly InboxOption[]): {
-  readonly tier: typeof CardTier.Ask | typeof CardTier.Status;
+export function failedCardStanding(asks: boolean): {
+  readonly tier: StoredTier;
   readonly decision: CardDecision;
 } {
-  return answers.length > 0
-    ? { tier: CardTier.Ask, decision: decidedByBuilder(BuilderOwns.OutOfMoves) }
-    : { tier: CardTier.Status, decision: decidedByRule() };
+  return {
+    tier: asks ? ASK : STATUS,
+    decision: asks ? decidedByBuilder(BuilderOwns.OutOfMoves) : decidedByRule(),
+  };
 }
 
 /**
@@ -85,12 +90,12 @@ export function failedCardRewrite(
 ): {
   readonly options: InboxOption[];
   readonly detail: Record<string, Json>;
-  readonly tier: typeof CardTier.Ask | typeof CardTier.Status;
+  readonly tier: StoredTier;
   readonly decider: CardDecider;
   readonly nowAsks: boolean;
 } {
   const chosen = failedCardChoices(card.options, detail);
-  const { tier, decision } = failedCardStanding(chosen.options);
+  const { tier, decision } = failedCardStanding(chosen.options.length > 0);
   // A status names no owner, so the owner an ask stored goes with it.
   const rest = Object.fromEntries(
     Object.entries(chosen.detail).filter(([key]) => key !== CARD_OWNS),
@@ -100,7 +105,7 @@ export function failedCardRewrite(
     detail: { ...rest, ...decisionDetail(decision) },
     tier,
     decider: decision.decider,
-    nowAsks: tier === CardTier.Ask && !isBuilderCard(card),
+    nowAsks: tier === ASK && !isBuilderCard(card),
   };
 }
 

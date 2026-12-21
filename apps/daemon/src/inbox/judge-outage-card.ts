@@ -6,6 +6,7 @@ import type { StateStore } from '../events';
 import type { JudgeOutage, JudgeOutageSink } from '../judge';
 import type { InboxService } from './service';
 import { CardTier, decidedByBuilder } from './card-tier';
+import { fitSentence, fitTitle } from './card-words';
 
 const FOLD_KEY = 'judge-outage';
 const RESOLVED = "10db's judge answers again, or is off";
@@ -118,12 +119,22 @@ export function createJudgeOutageCard(deps: {
         urgency: Urgency.High,
         closesWhen: { by: 'withdrawn', when: 'the judge answers again (judge/outage)' },
         decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: `Unattended work skips more: ${outageCause(outage)}`,
+        title: fitTitle("10db's call check is down, so unattended tasks skip more"),
+        brief: {
+          happened: fitSentence(`${outageCause(outage)}, so rules decide in its place for now.`),
+          yours:
+            'Only you can fix the account the call check runs on, or pick another in Settings › Decisions.',
+          did: [
+            `Fell back to rules, which skip any call they are unsure of. ${failedCalls === 1 ? '1 call has' : `${String(failedCalls)} calls have`} failed over ${lasted(now.getTime() - since.getTime())}.`,
+          ],
+          ifLeft:
+            'Unattended tasks keep skipping what the rules are unsure of. The card closes itself once the check answers.',
+        },
         body: [
           `Decisions run on ${outage.provider === 'the provider' ? '' : `${outage.provider}, `}${outage.model}.`,
           `${outage.provider === 'the provider' ? 'The provider' : outage.provider} ${outage.cause}.`,
           `Down for ${lasted(now.getTime() - since.getTime())}; ${failedCalls === 1 ? '1 call has' : `${String(failedCalls)} calls have`} failed.`,
-          'Until it does, the rules decide each case, so more actions are skipped than usually would be.',
+          'Until it answers, the rules decide each case, so more calls are skipped than usually would be.',
           `To fix it: ${outage.fix}, or pick another account or model for Decisions in Settings › Decisions. This card closes itself once the judge answers.`,
         ].join('\n'),
         detail: {

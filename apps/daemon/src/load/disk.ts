@@ -102,6 +102,13 @@ export function createDiskHold(opts: DiskHoldOptions): DiskHold {
         decision: decidedByBuilder(BuilderOwns.YourHands),
         title: content.title,
         body: content.body,
+        brief: {
+          happened: 'Free disk has fallen below the floor, so no new task has started.',
+          yours:
+            'Only you can free the space: delete files or empty the Trash, or lower the floor in Capacity settings.',
+          did: ['Held new tasks.', 'Left checks and ships running.'],
+          ifLeft: 'New tasks wait until more space is free, then start by themselves.',
+        },
         foldKey: content.foldKey,
         refresh: true,
       });

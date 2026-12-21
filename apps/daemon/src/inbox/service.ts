@@ -1147,12 +1147,19 @@ export function createInboxService(deps: {
           urgency: Urgency.High,
           closesWhen: BY_ANSWER,
           decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-          title: 'An answer was stored but not delivered',
-          body: `The answer to “${now.title}” was recorded, but handing it to the session failed, so the session may still be waiting. Retry delivery once the cause is fixed.`,
+          title: fitTitle("Your answer didn't reach the task. Send it again?"),
+          brief: {
+            happened: '10db saved your answer, but handing it to the agent failed.',
+            yours:
+              'The task may still be waiting for it, and only you can send it again once the cause is fixed.',
+            did: ['Saved your answer.', 'Tried to hand it to the agent, and it failed.'],
+            ifLeft: 'The task may keep waiting for an answer it never got.',
+          },
+          body: `The answer to “${now.title}” was recorded, but handing it to the agent failed, so the task may still be waiting. Send it again once the cause is fixed.`,
           detail: { [REDELIVER_KEY]: now.id },
           foldKey: `${REDELIVER_KEY}:${now.id}`,
           options: [
-            { label: 'Retry delivery', description: 'Hand the stored answer to the lane again' },
+            { label: 'Retry delivery', description: 'Hands your saved answer to the agent again.' },
           ],
           recommendation: 'Retry delivery',
         }),
