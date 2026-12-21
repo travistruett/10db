@@ -11,7 +11,7 @@ export interface TrustCard {
 }
 
 const RETRUST =
-  'Look at it yourself first. If everything there is yours, answer Trust the checkout as it is now: 10db records the state this card describes and carries on. If the checkout changed again since, 10db refuses once more with a new card.';
+  'Look at it yourself first. If everything there is yours, answer Trust It as It Is: 10db records the state this card describes and carries on. If the checkout changed again since, 10db refuses once more with a new card.';
 
 /** `value` quoted for a POSIX shell, so a pasted command passes it as one word, whatever it holds. */
 export function shellQuote(value: string): string {
@@ -99,26 +99,26 @@ function body(error: GitTrustError): string {
       const how = pasted
         ? `for example ${pasted}`
         : 'with git config --unset-all, naming the file and key shown above';
-      return `10db's fetch and push take no program or redirect from config a lane could have written.\n\n${lines}\n\nIf you set a key yourself and trust it, move it to your global config (~/.gitconfig). Otherwise remove it, ${how}. Then retry what stopped.`;
+      return `10db's fetch and push take no program or redirect from config a task could have written.\n\n${lines}\n\nIf you set a key yourself and trust it, move it to your global config (~/.gitconfig). Otherwise remove it, ${how}. Then retry what stopped.`;
     }
     case GitTrustFailure.Moved:
-      return `Something replaced the repository${here} after 10db recorded it; a lane can do that by moving .git. Until you decide, 10db's git won't touch it: lanes in this project can't commit and nothing ships. Check what git rev-parse --git-dir --git-common-dir prints there, and what is in it. ${RETRUST}`;
+      return `Something replaced the repository${here} after 10db recorded it; a task can do that by moving .git. Until you decide, 10db's git won't touch it: tasks in this project can't commit and nothing ships. Check what git rev-parse --git-dir --git-common-dir prints there, and what is in it. ${RETRUST}`;
     case GitTrustFailure.Writable:
-      return `${codeSpan(detail.gitDir)} is inside a project's checkout or a lane's temp dir, where a lane could plant hooks, config or refs that 10db's git would then use. 10db trusts a git dir only at .git in the checkout or outside every place a lane writes. Move the repository's git dir there${here} (git rev-parse --git-dir --git-common-dir shows where it is now), then retry what stopped.`;
+      return `${codeSpan(detail.gitDir)} is inside a project's checkout or a task's temp dir, where a task could plant hooks, config or refs that 10db's git would then use. 10db trusts a git dir only at .git in the checkout or outside every place a task writes. Move the repository's git dir there${here} (git rev-parse --git-dir --git-common-dir shows where it is now), then retry what stopped.`;
     case GitTrustFailure.Branch:
       return detail.committed
-        ? `The commit is on ${codeSpan(detail.expected)}, where it belongs, but the checkout is now on ${detail.found === null ? 'a detached HEAD' : codeSpan(detail.found)}. Switch back to ${codeSpan(detail.expected)}${here} before the lane goes on.`
-        : `A lane may have switched branches; 10db commits only to the lane's branch. Switch back to ${codeSpan(detail.expected)}${here}, then let the lane retry its commit.`;
+        ? `The commit is on ${codeSpan(detail.expected)}, where it belongs, but the checkout is now on ${detail.found === null ? 'a detached HEAD' : codeSpan(detail.found)}. Switch back to ${codeSpan(detail.expected)}${here} before the task goes on.`
+        : `A task may have switched branches; 10db commits only to the task's branch. Switch back to ${codeSpan(detail.expected)}${here}, then let the task retry its commit.`;
     case GitTrustFailure.Ref:
       return detail.reason === 'symbolic'
-        ? `${codeSpan(detail.ref)} points at another branch, so a commit to it would land there. Recreate it as an ordinary branch (git branch -f)${here}, then let the lane retry its commit.`
-        : `Something moved ${codeSpan(detail.ref)} while 10db committed, so 10db left it where it was. Look at its log${here}, then let the lane retry its commit.`;
+        ? `${codeSpan(detail.ref)} points at another branch, so a commit to it would land there. Recreate it as an ordinary branch (git branch -f)${here}, then let the task retry its commit.`
+        : `Something moved ${codeSpan(detail.ref)} while 10db committed, so 10db left it where it was. Look at its log${here}, then let the task retry its commit.`;
     case GitTrustFailure.Attributes:
       return `10db's git reads no attributes, so no filter or line-ending conversion it doesn't trust can run, and ${codeSpan(detail.file)} is the one attributes file it can't switch off. Move what it sets into .gitattributes in the repository (or delete it if you didn't write it), then retry what stopped.`;
     case GitTrustFailure.Alternates:
       return `10db reads and writes only objects this repository holds. Remove ${codeSpan(detail.file)} (git repack -a -d first if you made it on purpose), then retry what stopped.`;
     case GitTrustFailure.Origin:
-      return `10db ${detail.direction === 'fetch' ? 'fetches from' : 'pushes to'} the URL it recorded for origin, never one read from config a lane could have written. If you changed origin yourself, check it with git remote -v${here}. ${RETRUST}`;
+      return `10db ${detail.direction === 'fetch' ? 'fetches from' : 'pushes to'} the URL it recorded for origin, never one read from config a task could have written. If you changed origin yourself, check it with git remote -v${here}. ${RETRUST}`;
     case GitTrustFailure.Remote:
       return `10db never sends credentials written into a remote URL, and fetches and pushes only to a URL that parses one way. Put the token where git keeps credentials instead: run gh auth login and then gh auth setup-git, use a credential helper, or switch origin to ssh (git@github.com:owner/repo.git) with git remote set-url origin${here}. Then retry what stopped.`;
     case GitTrustFailure.Filter:

@@ -7,7 +7,10 @@ import {
   Verdict,
   WorkstreamState,
   decisionDetail,
+  withBrief,
   type BuilderCall,
+  type CardBrief,
+  type InboxOption,
   type InboxItemDto,
   type ProjectId,
   type WorkstreamId,
@@ -21,7 +24,7 @@ import {
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { raisedAsCardLine } from '../inbox';
+import { fitSentence, fitTitle, raisedAsCardLine } from '../inbox';
 
 /** What the builder is asked to approve before a task's Build starts. */
 export interface PlanApproval {
@@ -47,6 +50,19 @@ export function livePlanCard(db: DbReader, workstreamId: WorkstreamId): InboxIte
   return openItemsForWorkstream(db, workstreamId).find((item) => item.kind === 'plan');
 }
 
+const OPTIONS: readonly InboxOption[] = [
+  { label: PlanChoice.Approve, description: 'Starts the agent building to this plan.' },
+  { label: PlanChoice.SendBack, description: 'Has the agent plan it again with your note.' },
+];
+
+/** What the card opens with; why the plan came to the builder is the body's line, which may quote the plan's own calls. */
+const PLAN_BRIEF: CardBrief = {
+  happened: fitSentence('The plan is written, and nothing is built until you say so.'),
+  yours: 'Building follows the plan, so only you can say whether it is the right one.',
+  did: ['Ran the plan step to the end.'],
+  ifLeft: 'The task waits, with no agent running, until you answer.',
+};
+
 const planBody = (approval: PlanApproval): string =>
   [
     approval.plan,
@@ -68,22 +84,23 @@ export function raisePlanApproval(ctx: WriteContext, approval: PlanApproval): In
   return insertInboxItem(ctx, {
     projectId: approval.projectId,
     kind: 'plan',
-    title: `Plan ready for you to approve: ${approval.taskTitle}`,
+    title: fitTitle("A task's plan is ready. Start building?"),
     body: planBody(approval),
-    options: [
-      { label: PlanChoice.Approve, description: 'Start building to this plan' },
-      { label: PlanChoice.SendBack, description: 'Plan it again with your note' },
-    ],
+    options: [...OPTIONS],
     recommendation: null,
     category: 'product',
     urgency: 'normal',
-    detail: {
-      workstreamId: approval.workstreamId,
-      ...decisionDetail({
-        decider: CardDecider.Builder,
-        owns: approval.owns ?? BuilderOwns.ProductAndTaste,
-      }),
-    },
+    detail: withBrief(
+      {
+        workstreamId: approval.workstreamId,
+        ...decisionDetail({
+          decider: CardDecider.Builder,
+          owns: approval.owns ?? BuilderOwns.ProductAndTaste,
+        }),
+      },
+      PLAN_BRIEF,
+      OPTIONS,
+    ),
     foldKey: null,
     targets: [{ workstreamId: approval.workstreamId, sessionId: null }],
   });

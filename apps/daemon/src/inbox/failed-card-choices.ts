@@ -1,14 +1,25 @@
 import {
+  BuilderOwns,
   CARD_BRIEF,
+  CARD_OWNS,
   CardBrief,
+  type CardDecider,
+  type CardDecision,
+  decisionDetail,
+  isBuilderCard,
   InboxAnswerRefused,
   InboxOption,
   type InboxItemDto,
   type TaskId,
 } from '@10db/contracts';
 import { endedPrerequisites, findOpenByFoldKey, type DbReader, type Json } from '@10db/db';
+import { CardTier, decidedByBuilder, decidedByRule, type StoredTier } from './card-tier';
 import { fitSentence } from './card-words';
 import { CauseChoice, causeSymptomsOf, withCauseOptions } from './cause-detail';
+
+// Read by name, so a standing is not taken for a card's own literal.
+const ASK = CardTier.Ask;
+const STATUS = CardTier.Status;
 
 /** The fold key prefix of every failure card. */
 export const FAILED_CARD_KEY_PREFIX = 'failed:';
@@ -51,7 +62,51 @@ export function failedCardIfLeft(waitedOn: boolean, hasAnswers: boolean): string
     return "Nothing runs until you answer. The waiting tasks stay paused, and this task's work stays in its drawer.";
   return hasAnswers
     ? 'Stays here, and the task goes no further, until you answer.'
-    : 'Stays here until you dismiss it; nothing more runs for the task meanwhile.';
+    : 'Nothing more runs for the task until you start it again from the Board.';
+}
+
+/**
+ * Whether a failed card asks: only while it has an answer to give. A failure with none (a task in no batch whose
+ * session stopped with an error, say) is a status in Activity and the Report, and the task's drawer starts it
+ * again; a task that comes to wait on it gives it the waiting tasks' answers, which make it the builder's.
+ */
+export function failedCardStanding(asks: boolean): {
+  readonly tier: StoredTier;
+  readonly decision: CardDecision;
+} {
+  return {
+    tier: asks ? ASK : STATUS,
+    decision: asks ? decidedByBuilder(BuilderOwns.OutOfMoves) : decidedByRule(),
+  };
+}
+
+/**
+ * A stored failed card's answers, detail and standing for what is attached to it now (`failedCardChoices`, then
+ * `failedCardStanding`), and whether that made it the builder's: a status a waiting task turned into an ask.
+ */
+export function failedCardRewrite(
+  card: Pick<InboxItemDto, 'options' | 'detail'>,
+  detail: Readonly<Record<string, Json>>,
+): {
+  readonly options: InboxOption[];
+  readonly detail: Record<string, Json>;
+  readonly tier: StoredTier;
+  readonly decider: CardDecider;
+  readonly nowAsks: boolean;
+} {
+  const chosen = failedCardChoices(card.options, detail);
+  const { tier, decision } = failedCardStanding(chosen.options.length > 0);
+  // A status names no owner, so the owner an ask stored goes with it.
+  const rest = Object.fromEntries(
+    Object.entries(chosen.detail).filter(([key]) => key !== CARD_OWNS),
+  );
+  return {
+    options: chosen.options,
+    detail: { ...rest, ...decisionDetail(decision) },
+    tier,
+    decider: decision.decider,
+    nowAsks: tier === ASK && !isBuilderCard(card),
+  };
 }
 
 /**

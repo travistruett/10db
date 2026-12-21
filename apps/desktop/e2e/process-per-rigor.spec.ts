@@ -53,11 +53,11 @@ async function startCritical(
 }
 
 /** The one plan card, opened in the Inbox. */
-async function openPlanCard(page: Page, title: string, planText: string) {
+async function openPlanCard(page: Page, planText: string) {
   // A sent-back plan's row stays until its answer lands, and the newest is first in the list; the plan itself
   // is read in the content beside it.
   const row = page
-    .getByRole('option', { name: new RegExp(`Plan ready for you to approve: ${title}`) })
+    .getByRole('option', { name: /A task's plan is ready\. Start building\?/ })
     .first();
   await row.click();
   await expect(page.getByRole('main').getByText(planText)).toBeVisible();
@@ -135,8 +135,10 @@ test('a Critical task waits for the plan to be approved, then builds and finishe
 
   // Plan and Plan Review approved; Build has not started, so the plan is the only card for the task.
   const planText = 'PLAN ONE: write notes/pair.txt.';
-  await openPlanCard(page, title, planText);
-  await expect(page.getByRole('option', { name: /Plan ready for you to approve/ })).toHaveCount(1);
+  await openPlanCard(page, planText);
+  await expect(
+    page.getByRole('option', { name: /A task's plan is ready\. Start building\?/ }),
+  ).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Start Building', exact: true })).toBeVisible();
   // The bar says what each answer does, and Send Back is named by its effect.
   await expect(
@@ -146,10 +148,10 @@ test('a Critical task waits for the plan to be approved, then builds and finishe
   // A held run holds no lane: the board says what the task waits on.
   await page.goto('/board');
   await expect(
-    page.getByText(`Waiting on your answer to "Plan ready for you to approve: ${title}"`).first(),
+    page.getByText('Waiting on your answer to "A task\'s plan is ready. Start building?"').first(),
   ).toBeVisible();
   await openPage(page, '/inbox', projectId);
-  await openPlanCard(page, title, planText);
+  await openPlanCard(page, planText);
 
   await page.getByRole('button', { name: 'Start Building', exact: true }).click();
   await expect(page.getByRole('main').getByText(planText)).toBeHidden();
@@ -166,7 +168,7 @@ test('Send Back needs a note, and with one plans again', async ({ page, request 
   const projectId = await startCritical(request, 'prr-send-back', title);
   await page.setViewportSize({ width: 1280, height: 900 });
   await openPage(page, '/inbox', projectId);
-  await openPlanCard(page, title, 'PLAN FIRST: write notes/second.txt.');
+  await openPlanCard(page, 'PLAN FIRST: write notes/second.txt.');
 
   await page.getByRole('button', { name: 'Re-plan', exact: true }).click();
   const send = page.getByRole('button', { name: 'Send It Back' });
@@ -182,8 +184,10 @@ test('Send Back needs a note, and with one plans again', async ({ page, request 
 
   // Plan runs again with the note, and Plan Review approves it; the new plan is a new card, whose
   // row is opened to read it.
-  await openPlanCard(page, title, 'PLAN REVISED: write notes/second.txt with a header.');
-  await expect(page.getByRole('option', { name: /Plan ready for you to approve/ })).toHaveCount(1);
+  await openPlanCard(page, 'PLAN REVISED: write notes/second.txt with a header.');
+  await expect(
+    page.getByRole('option', { name: /A task's plan is ready\. Start building\?/ }),
+  ).toHaveCount(1);
 
   // Finish the task so no card is left for the specs after this one.
   await page.getByRole('button', { name: 'Start Building', exact: true }).click();

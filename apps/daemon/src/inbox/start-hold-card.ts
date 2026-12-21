@@ -5,8 +5,9 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { findOpenByFoldKey, getTask, type WriteContext } from '@10db/db';
+import { findOpenByFoldKey, type WriteContext } from '@10db/db';
 import { CardTier, decidedByBuilder } from './card-tier';
+import { fitSentence, fitTitle } from './card-words';
 import { flagCard, withdrawCard } from './service';
 
 /** A task has one card for a run held because it was starting when 10db went down. */
@@ -28,7 +29,6 @@ export function raiseStartHoldCard(
   run: StartHeldRun,
   cause: { readonly frozen: boolean },
 ): void {
-  const task = getTask(ctx.tx, run.taskId);
   const happened = cause.frozen
     ? '10db stopped answering and the app restarted it'
     : '10db stopped unexpectedly';
@@ -42,11 +42,23 @@ export function raiseStartHoldCard(
       when: 'the task is started again (startTask) or the run is cancelled (cancelForWorkstream)',
     },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: `Held: ${task.title} stopped 10db while starting`,
+    title: fitTitle("A task may be crashing 10db, so it didn't start"),
+    // No answer here does what Start It Again or Remove would: both are the Board's, so the card says so.
+    brief: {
+      happened: fitSentence(
+        `${cause.frozen ? '10db stopped answering' : '10db stopped unexpectedly'} twice in a row while this task was starting.`,
+      ),
+      yours:
+        'The task may be what brings 10db down, so only you can say when it is safe to start it again, or whether to remove it.',
+      did: [
+        'Held the task instead of starting it a third time, and counted no recovery against it.',
+      ],
+      ifLeft: 'The task stays held. Nothing starts it until you start it again from the Board.',
+    },
     body: [
-      `${happened}, the second time in a row while this run was starting, so the run may be what brings 10db down.`,
+      `${happened}, the second time in a row while this task was starting, so the task may be what brings 10db down.`,
       'It is held instead of starting a third time, and no recovery attempt was counted against it.',
-      'Start it again from the board once the cause is fixed, or remove it.',
+      'Start it again from the Board once the cause is fixed, or remove it there.',
     ].join(' '),
     foldKey: startHoldKey(run.taskId),
     refresh: true,

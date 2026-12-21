@@ -1,6 +1,7 @@
 import {
   BuilderOwns,
   CARD_RESOLUTION,
+  clipText,
   ConflictError,
   DISMISS_CHOICES,
   InboxState,
@@ -40,6 +41,7 @@ import {
 } from '@10db/db';
 import { LIMITS } from '../trust';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
+import { fitSentence, fitTitle, nameIn } from './card-words';
 import { storedBody } from './cause-detail';
 import { postNotice } from './notice';
 import { precedentAdvice } from './precedent-advice';
@@ -70,7 +72,9 @@ export type PrecedentConflictChoice =
 const CONFLICT_CALLS_SHOWN = 3;
 /** The most characters of an agent's call or a key a card's text quotes. */
 const QUOTED_MAX = 200;
-const TITLE_KEY_MAX = 80;
+/** The room a kind of command gets in a title, and the room a body gives it. */
+const TITLE_KEY_MAX = 24;
+const BODY_KEY_MAX = 80;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const quoted = (text: string): string => JSON.stringify(oneLine(text).slice(0, QUOTED_MAX));
@@ -83,7 +87,7 @@ function candidateLines(c: PrecedentCandidateDto): string[] {
   const where = c.scope === PrecedentScope.Copy ? 'in a copy' : 'in the project';
   const { does, advice } = precedentAdvice(c);
   const lines = [
-    `- \`${oneLine(c.programKey).slice(0, TITLE_KEY_MAX)}\`: ${oneLine(does)}`,
+    `- \`${oneLine(c.programKey).slice(0, BODY_KEY_MAX)}\`: ${oneLine(does)}`,
     `  Recommended: ${PRECEDENT_CHOICE_LABELS[advice.choice]}. ${advice.reason}`,
     ...(c.skips === 0 ? [`  ${PRECEDENT_NOTHING_SKIPPED}`] : []),
     `  ${String(c.skips)} ${plural(c.skips, 'skip', 'skips')}, ${String(c.runCount)} ${plural(c.runCount, 'run', 'runs')}, ${String(c.taskCount)} ${plural(c.taskCount, 'task', 'tasks')}, ${where}`,
@@ -159,13 +163,13 @@ export function refreshPrecedentCard(
   const asked =
     only === undefined
       ? `${String(offered.length)} kinds of command`
-      : `\`${oneLine(only.programKey).slice(0, TITLE_KEY_MAX)}\``;
+      : `"${nameIn(oneLine(only.programKey), TITLE_KEY_MAX)}"`;
   const { name } = getProject(ctx.tx, projectId);
   // With nothing skipped there is nothing to stop: the question is only whether the kind becomes routine.
-  const title =
-    skips === 0
-      ? `Make ${asked} routine in ${name}? Nothing is skipped today`
-      : `Stop skipping ${asked} in ${name}? ${String(skips)} ${plural(skips, 'skip', 'skips')} in ${String(runs)} ${plural(runs, 'run', 'runs')}`;
+  const where = nameIn(name, 20);
+  const title = fitTitle(
+    skips === 0 ? `Always allow ${asked} in ${where}?` : `Stop skipping ${asked} in ${where}?`,
+  );
   const body = [
     skips === 0
       ? PRECEDENT_NOTHING_SKIPPED
@@ -188,6 +192,21 @@ export function refreshPrecedentCard(
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
     title,
+    brief: {
+      happened:
+        skips === 0
+          ? PRECEDENT_NOTHING_SKIPPED
+          : fitSentence(
+              `10db's check was unsure about ${String(skips)} ${plural(skips, 'call', 'calls')} in ${String(runs)} ${plural(runs, 'run', 'runs')} and skipped ${plural(skips, 'it', 'them')}.`,
+            ),
+      yours:
+        "Allowing a kind of command makes 10db's check weigh your yes; it never lets a call cross a hard limit.",
+      did:
+        skips === 0
+          ? ['Grouped the commands it was unsure about by kind.']
+          : ['Grouped the skipped calls by kind and counted them.'],
+      ifLeft: 'Calls of these kinds keep being judged one by one, as they are today.',
+    },
     body,
     options: [],
     recommendation: null,
@@ -245,15 +264,15 @@ export function applyPrecedentAnswer(
 const CONFLICT_OPTIONS: readonly InboxOption[] = [
   {
     label: PrecedentConflictChoice.Keep,
-    description: 'Keep it standing; the count of stops starts again from none',
+    description: 'Allows this kind again, and the count of stopped calls starts again from none.',
   },
   {
     label: PrecedentConflictChoice.Edit,
-    description: 'Say in the note what kind of command it should be, then keep it standing',
+    description: 'Say in your note what kind of command it should be, then it is allowed again.',
   },
   {
     label: PrecedentConflictChoice.Remove,
-    description: 'Stop treating this kind of command as routine',
+    description: 'Takes the standing approval away, so calls of this kind are judged one by one.',
   },
 ];
 
@@ -283,7 +302,7 @@ export function raisePrecedentConflict(
     CONFLICT_CALLS_SHOWN,
   );
   const limits = [...new Set(stops.map((s) => limitLabel(s.limit)))];
-  const key = oneLine(row.programKey).slice(0, TITLE_KEY_MAX);
+  const key = oneLine(row.programKey).slice(0, BODY_KEY_MAX);
   flagCard(ctx, {
     projectId,
     workstreamId: null,
@@ -291,7 +310,21 @@ export function raisePrecedentConflict(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: `The standing approval for \`${key}\` matched ${String(row.conflicts)} calls 10db stopped${limits.length === 0 ? '' : ` at ${limits.join(', ')}`}`,
+    title: fitTitle(`Keep allowing \`${nameIn(key, TITLE_KEY_MAX)}\`? It is paused`),
+    brief: {
+      happened: fitSentence(
+        `A standing approval matched ${String(row.conflicts)} calls that 10db stopped, so it is paused.`,
+      ),
+      yours:
+        'Whether a kind of command stays routine is yours to say: while it is paused, its calls are judged one by one.',
+      did: [
+        clipText(
+          `Stopped ${String(row.conflicts)} calls of this kind${limits.length === 0 ? '' : ` at ${limits.join(', ')}`}.`,
+          200,
+        ),
+      ],
+      ifLeft: 'The approval stays paused, and calls of this kind keep being judged one by one.',
+    },
     body: [
       `The standing approval for ${quoted(row.kind)} is paused: calls of this kind go back to being judged without it.`,
       ...(stops.length === 0
@@ -366,7 +399,7 @@ export function postPrecedentChanged(
     taskId: null,
     key: `precedent-changed:${precedent.id}:${hash}`,
     tone: 'warning',
-    line: `What the standing approval for ${oneLine(precedent.programKey).slice(0, TITLE_KEY_MAX)} runs has changed`,
+    line: `What the standing approval for ${oneLine(precedent.programKey).slice(0, BODY_KEY_MAX)} runs has changed`,
     body: `The committed text of ${quoted(precedent.kind)} is not what you approved, and the judge is told so. Remove the standing approval, or Keep it for the new text, in Settings › This Project › Trust.`,
   });
 }

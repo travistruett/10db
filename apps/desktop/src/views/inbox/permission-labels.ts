@@ -1,4 +1,6 @@
 import {
+  ACCOUNT_CARD_DETAIL,
+  AccountCardChoice,
   AcceptanceChoice,
   ASSUMED_OPTION_DETAIL,
   BuilderOwns,
@@ -107,6 +109,24 @@ const CHOICE_WORDS: Readonly<Record<string, string>> = {
   Later: 'Decide Later',
   'Run these now': 'Run the Calls',
   'Run and Make Routine': 'Run Them and Stop Asking',
+  // The git trust card, which names a folder where the stored label says checkout.
+  'Trust the checkout as it is now': 'Trust It as It Is',
+  // The Docker card.
+  'Turn Docker on': 'Turn Docker On',
+  'Keep it off': 'Keep It Off',
+  // The hazard card.
+  'Remove them': 'Remove Them',
+  'Keep them': 'Keep Them',
+  'Retry delivery': 'Send the Answer Again',
+  sign_off: 'Commit the Page',
+  'Remove worktree': 'Remove the Copy',
+  'Remove anyway': 'Remove It Anyway',
+  'Delete directory': 'Delete the Folder',
+  'Remove Merged Worktrees': 'Remove the Merged Folders',
+  'Switch to the base branch': 'Switch Branch',
+  'Leave it': 'Leave It Here',
+  'Switch back': 'Switch Back',
+  'Delete Them': 'Delete the Branches',
 };
 
 /** A held run's answers, which share their stored labels with no other card's. */
@@ -114,6 +134,15 @@ const HELD_WORDS: Readonly<Record<string, string>> = {
   'Run These Now': 'Run the Skipped Calls',
   'Send Back': 'Tell It What to Do',
   'Cancel the Task': 'Stop the Task',
+};
+
+const ACCOUNT_WORDS: Readonly<Record<string, string>> = {
+  [AccountCardChoice.Later]: 'Keep Waiting',
+  [AccountCardChoice.CheckAgain]: 'Check Again',
+  [AccountCardChoice.Stay]: 'Keep It There',
+  [AccountCardChoice.MoveBack]: 'Move It Back',
+  [AccountCardChoice.Confirm]: 'Confirm This Login',
+  [AccountCardChoice.ClearModelAndMove]: 'Let 10db Choose Their Models',
 };
 
 /** Answers whose stored label is shared with other cards and means something on this one. */
@@ -130,11 +159,35 @@ function cardTypeWords(item: InboxItemDto, label: string): string | null {
     return 'Run the Failed Task Again';
   if (item.detail?.['stallCard'] !== undefined && label === 'Drop Dependency')
     return 'Stop the Wait';
+  // An account card's answers read as what they do to the account's work.
+  if (item.detail?.[ACCOUNT_CARD_DETAIL] !== undefined) {
+    const words = ACCOUNT_WORDS[label];
+    if (words !== undefined) return words;
+  }
   if (label === 'Cancel task') {
     const ids: unknown = item.detail?.['taskIds'];
     return Array.isArray(ids) && ids.length > 1 ? 'Remove the Tasks' : null;
   }
   if (isCardType(item, CardType.SkippedCalls) && label === 'Dismiss') return 'Leave Them Skipped';
+  // A task changed a guardrail file: its two answers keep the change or put the file back.
+  if (isCardType(item, CardType.GuardrailStray)) {
+    if (label === 'Keep') return 'Keep the Change';
+    if (label === 'Revert') return 'Put It Back';
+  }
+  // A claim deadlock: its answers are lettered for the tasks the card names.
+  if (isCardType(item, CardType.ClaimDeadlock)) {
+    const waits = /^(.+) Waits$/.exec(label)?.[1];
+    if (waits !== undefined) return `Make ${waits} Wait`;
+    const cancel = /^Cancel (.+)$/.exec(label)?.[1];
+    if (cancel !== undefined) return `Stop Task ${cancel}`;
+  }
+  // A paused standing approval: its stored answers are one word each.
+  if (item.detail?.['precedentConflict'] !== undefined) {
+    if (label === 'Keep') return 'Allow It Again';
+    if (label === 'Edit') return 'Change It';
+    if (label === 'Remove') return 'Take It Away';
+  }
+  if (item.detail?.['passLocalhost'] === true && label === 'Discard') return 'Leave It Off';
   // A held run's card: its Run These Now, Send Back and Cancel the Task are its own.
   if (item.detail?.['heldRun'] !== undefined) return HELD_WORDS[label] ?? null;
   return null;

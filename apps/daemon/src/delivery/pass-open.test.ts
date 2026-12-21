@@ -579,7 +579,8 @@ describe('a pass opens in its own copy', () => {
     await waitFor(() => copyOf(opened.pass.id).state === 'failed');
     expect(getBatch(h.store.db, opened.batch.id).state).toBe('CUTTING');
     // One card names the step that failed and why.
-    const failedCards = () => h.cards().filter((card) => card.title.includes('Polish pages'));
+    const failedCards = () =>
+      h.cards().filter((card) => card.title.startsWith("A pass's copy stopped"));
     expect(failedCards()).toHaveLength(1);
     expect(failedCards()[0]?.title).toContain('the Copy step');
     expect(failedCards()[0]?.body).toContain('git filters');
@@ -648,7 +649,8 @@ describe('a pass opens in its own copy', () => {
       failedStep: 'setup_action',
       tail: 'no lockfile',
     });
-    const failedCards = () => h.cards().filter((card) => card.title.includes('Polish pages'));
+    const failedCards = () =>
+      h.cards().filter((card) => card.title.startsWith("A pass's copy stopped"));
     expect(failedCards()).toHaveLength(1);
     expect(failedCards()[0]?.title).toContain('the Setup action step');
     expect(failedCards()[0]?.body).toContain('no lockfile');

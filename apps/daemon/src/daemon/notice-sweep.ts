@@ -92,7 +92,8 @@ const NOTICE_TYPES: readonly {
     matches: (c: OpenFlagRow) => {
       const path = c.foldKey?.match(/^stray-write:[^:]+:(?!bulk)(.+)$/)?.[1];
       return (
-        c.title === "Write inside another task's claim" &&
+        // These rows read no detail, so a card is told by the title it carried before its writer set the marker.
+        isEarlierCardTitle(c.title, CardType.ForeignClaimWrite) &&
         path !== undefined &&
         !isSensitivePath(path) &&
         !isGuardrailPath(path)

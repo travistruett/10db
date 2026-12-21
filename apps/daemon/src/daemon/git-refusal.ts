@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { CheckoutPin, GitTrustError, trustCard, type Git } from '../git';
 import {
   BY_ANSWER,
+  blockDetail,
   CardTier,
   cardsResolvedByEvent,
   decidedByBuilder,
@@ -20,15 +21,17 @@ import {
 } from '../inbox';
 import type { Logger } from '../log';
 import { projectAt } from './checkout-pins';
+import { gitRefusalWords } from './git-refusal-words';
 
 const GIT_TRUST_DETAIL = 'gitTrust';
 const TRUST = 'Trust the checkout as it is now';
 const OPTIONS: readonly InboxOption[] = [
   {
     label: TRUST,
-    description: "10db records the checkout's git dirs and origin as they are now and carries on.",
+    description:
+      "10db records the folder's git dirs and origin as they are now and carries on. Look at it first.",
   },
-  { label: 'Later', description: 'Nothing changes; 10db keeps refusing until you choose.' },
+  { label: 'Later', description: 'Nothing changes, and 10db keeps refusing until you choose.' },
 ];
 const GitTrustDetail = z.object({ repo: z.string().startsWith('/'), candidate: CheckoutPin });
 
@@ -46,6 +49,7 @@ export function createGitRefusalHandler(deps: {
     const project = projectAt(deps.db, error.repo);
     if (!project) return;
     const card = trustCard(error);
+    const words = gitRefusalWords(error, card.candidate !== null);
     const closesWhen: CardClosesWhen = card.candidate
       ? // Trusting the checkout again, by whichever card, settles every card that offers it.
         { by: 'event', when: { event: 'checkout_trusted', repo: error.repo } }
@@ -55,8 +59,9 @@ export function createGitRefusalHandler(deps: {
     deps.inbox.flag({
       projectId: project.id,
       workstreamId: null,
-      title: card.title,
-      body: card.body,
+      title: words.title,
+      brief: words.brief,
+      body: `${error.message}\n\n${card.body}`,
       foldKey: card.foldKey,
       tier: CardTier.Ask,
       urgency: Urgency.High,
@@ -67,6 +72,17 @@ export function createGitRefusalHandler(deps: {
             options: OPTIONS,
             detail: {
               [GIT_TRUST_DETAIL]: { repo: error.repo, candidate: { ...card.candidate } },
+              // What Trust the checkout as it is now records, read whole above the answers.
+              ...blockDetail([
+                { text: card.candidate.gitDir, note: 'Git dir' },
+                ...(card.candidate.commonDir === card.candidate.gitDir
+                  ? []
+                  : [{ text: card.candidate.commonDir, note: 'Common git dir' }]),
+                { text: card.candidate.fetchUrl ?? 'no origin', note: 'Origin fetch URL' },
+                ...(card.candidate.pushUrl === card.candidate.fetchUrl
+                  ? []
+                  : [{ text: card.candidate.pushUrl ?? 'no push URL', note: 'Origin push URL' }]),
+              ]),
             },
           }
         : {

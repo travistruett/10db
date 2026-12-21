@@ -1,6 +1,5 @@
 import {
   BuilderOwns,
-  clipText,
   TaskId,
   Urgency,
   WorkstreamId,
@@ -26,6 +25,7 @@ import {
   withHoldingUp,
   type CauseSymptoms,
 } from './cause-detail';
+import { fitSentence, fitTitle } from './card-words';
 import { FAILED_CARD_KEY_PREFIX } from './failed-card-choices';
 import { flagCard, resolveCard } from './service';
 
@@ -60,14 +60,21 @@ const runKey = (runId: WorkstreamId): string => `stuck:run:${runId}`;
 const endedTitle: Readonly<Record<PrerequisiteEnd, string>> = {
   failed: 'failed',
   cancelled: 'was cancelled',
-  unmerged: "won't reach the base",
+  unmerged: "won't be merged",
+};
+
+/** The brief's sentence: how the task they need ended, which the title says only in a word. */
+const endedHappened: Readonly<Record<PrerequisiteEnd, string>> = {
+  failed: 'The task they need failed, and its failure card is closed.',
+  cancelled: 'The task they need was cancelled, so it will never finish by itself.',
+  unmerged: 'The task they need finished, but its pull request closed unmerged or its batch ended.',
 };
 
 const endedBody: Readonly<Record<PrerequisiteEnd, (name: string) => string>> = {
   failed: (name) => `${name} failed, and its failure card is closed.`,
-  cancelled: (name) => `${name} was cancelled, so it will never land by itself.`,
+  cancelled: (name) => `${name} was cancelled, so it will never finish by itself.`,
   unmerged: (name) =>
-    `${name} finished, but its pull request closed without merging or its batch was abandoned, so its work will not reach the base by itself. Drop it to let the waiting tasks go on without it, or cancel what waits.`,
+    `${name} finished, but its pull request closed without merging or its batch was abandoned, so its work will not be merged by itself. Let the waiting tasks go on without it, or cancel what waits.`,
 };
 
 /**
@@ -100,8 +107,12 @@ export function raiseEndedPrerequisiteCard(
       unmerged: ended.ended === 'unmerged',
     },
     [CAUSE_SYMPTOMS]: symptoms,
+    // The row's source line names the task they wait on.
+    taskIds: [ended.prerequisite.id],
   };
-  const title = `"${name}" ${endedTitle[ended.ended]}; ${String(count)} ${count === 1 ? 'task waits' : 'tasks wait'} on it`;
+  const title = fitTitle(
+    `${count === 1 ? '1 task is' : `${String(count)} tasks are`} waiting on a task that ${endedTitle[ended.ended]}`,
+  );
   const body = withHoldingUp(endedBody[ended.ended](name), detail);
   // A finished task is not run again, so an unmerged one offers no Retry: the builder answers for what waits.
   const options = withCauseOptions([], detail).filter(
@@ -114,13 +125,15 @@ export function raiseEndedPrerequisiteCard(
     urgency: Urgency.Normal,
     closesWhen: { by: 'event', when: { event: 'stall_cleared', key } },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: clipText(title, 200),
+    title,
     brief: {
-      happened: clipText(title, 200),
+      happened: fitSentence(
+        `${endedHappened[ended.ended]} Nothing runs the waiting tasks until you choose.`,
+      ),
       yours:
         'Only you can say whether the task runs again, the waiting tasks go on without it, or they are cancelled.',
       did: ['Kept the waiting tasks queued behind it.'],
-      ifLeft: 'The tasks keep waiting here until you answer.',
+      ifLeft: 'The waiting tasks stay waiting until you answer.',
     },
     body,
     options,

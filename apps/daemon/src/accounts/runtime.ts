@@ -18,7 +18,14 @@ import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { storedBody, type InboxService } from '../inbox';
 import { capStatus } from './cap';
-import { accountFoldKey, capCard, refusedCard, usageLimitCard } from './cards';
+import {
+  accountFoldKey,
+  capCard,
+  cardFields,
+  refusedCard,
+  rewordedDetail,
+  usageLimitCard,
+} from './cards';
 import { moveTargets, projectsWithWork } from './moves';
 import { usageLimitEnd, type AccountPause, type AccountPauses, type PauseRequest } from './pauses';
 import { unready } from './readiness';
@@ -99,15 +106,7 @@ export function createAccountRuntime(opts: {
     const item = opts.inbox.flag({
       projectId: project.id,
       workstreamId: null,
-      tier: card.tier,
-      urgency: card.urgency,
-      closesWhen: card.closesWhen,
-      decision: card.decision,
-      title: card.title,
-      body: card.body,
-      detail: card.detail,
-      foldKey: card.foldKey,
-      ...(card.options ? { options: card.options } : {}),
+      ...cardFields(card),
     });
     // A card still open folds this one in. The cards of one account's projects all show the pause in
     // force and the accounts free now, so one raised earlier is rewritten.
@@ -115,9 +114,14 @@ export function createAccountRuntime(opts: {
     if (
       item.body !== storedBody(card.body, card.detail) ||
       JSON.stringify(item.options) !== JSON.stringify(options) ||
-      JSON.stringify(item.detail) !== JSON.stringify(card.detail)
+      item.title !== card.title ||
+      JSON.stringify(item.detail) !== JSON.stringify(rewordedDetail(card))
     )
-      opts.inbox.reword(item.id, card.body, { options, detail: card.detail });
+      opts.inbox.reword(item.id, card.body, {
+        title: card.title,
+        options,
+        detail: rewordedDetail(card),
+      });
   }
 
   return {
@@ -194,12 +198,17 @@ export function createAccountRuntime(opts: {
           const cap = capStatus(db, account, opts.clock.now());
           if (!cap) return;
           // The raise it offers follows the spend too, so the option and detail are rewritten with the body.
-          const { body, options = [], detail } = capCard(account, cap);
+          const card = capCard(account, cap);
           const foldKey = accountFoldKey(account.id, AccountPauseReason.MonthlyCap);
           for (const project of listProjects(db)) {
             if (project.accountId !== account.id) continue;
             const open = findOpenByFoldKey(db, project.id, foldKey);
-            if (open) opts.inbox.reword(open.id, body, { options, detail });
+            if (open)
+              opts.inbox.reword(open.id, card.body, {
+                title: card.title,
+                options: card.options ?? [],
+                detail: rewordedDetail(card),
+              });
           }
           return;
         }

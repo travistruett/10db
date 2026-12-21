@@ -137,16 +137,16 @@ describe('a model the account refuses at the first reply', () => {
     expect(engine.accounts.isPaused(engine.project.accountId)).toBe(true);
     const cards = openCards();
     expect(cards.map((c) => c.title).sort()).toEqual([
-      `Claude plan cannot run ${only}`,
-      'Claude plan: sessions refused',
+      "A task needs a model its account can't run",
+      'Sessions on Claude plan are being refused',
     ]);
     // The step still names what was planned, so a later resolve says why it changed.
     expect(ws(workstream.id).steps[0]?.model).toBe(only);
     // The model's own card says nothing is left, not that the step runs on a next model.
-    const own = cards.find((c) => c.title === `Claude plan cannot run ${only}`);
+    const own = cards.find((c) => c.title === "A task needs a model its account can't run");
     expect(own?.body).toMatch(/nothing left to run/);
     expect(own?.body).not.toMatch(/running the step on/);
-    const refusal = cards.find((c) => c.title === 'Claude plan: sessions refused');
+    const refusal = cards.find((c) => c.title === 'Sessions on Claude plan are being refused');
     expect(JSON.stringify(refusal?.detail)).toContain(AccountProblem.NoUsableModel);
     expect(refusal?.body).toMatch(/Settings › Accounts › Claude plan/);
   });

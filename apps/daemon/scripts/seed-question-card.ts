@@ -4,6 +4,8 @@ import {
   AcceptanceDetail,
   BuilderOwns,
   CardBrief,
+  cardType,
+  CardType,
   CardDecider,
   decisionDetail,
   GUARDRAIL_DIFF_DETAIL,
@@ -97,6 +99,7 @@ const seed = {
 };
 const store = createStore(openDatabase(databasePath));
 const strayDetail = (stray: NonNullable<typeof seed.stray>): Record<string, Json> => ({
+  ...cardType(CardType.GuardrailStray),
   path: stray.path,
   root: stray.root,
   sha256: String(stampFile(stray.root, stray.path)),
@@ -181,7 +184,7 @@ if (seed.repeated) {
       title: seed.title,
       brief,
       body: [
-        `The change is landed. 10db filed fix tasks for these checks, and they are still unproven after ${attempts} attempts:`,
+        `The change is merged. 10db filed fix tasks for these checks, and they are still not met after ${attempts} attempts:`,
         ...unproven.criteria.map((c) => `- ${c}`),
       ].join('\n'),
       options,

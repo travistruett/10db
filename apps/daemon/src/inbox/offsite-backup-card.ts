@@ -48,7 +48,8 @@ export function createOffsiteBackupCard(deps: {
         decision: decidedByBuilder(BuilderOwns.YourHands),
         brief: {
           happened: `The last ${String(failures)} nightly copies of your backup to Google Drive failed.`,
-          yours: 'Only you can fix it: Google Drive signed in and running, with room, on this Mac.',
+          yours:
+            'Only you can fix it: sign in to Google Drive on this Mac and free some room, or pick another folder in Settings › Backups.',
           did: ['Tried the copy each night and kept the backup on this Mac.'],
           ifLeft: 'Your backup and notes stay on this Mac only, with no copy off it.',
         },

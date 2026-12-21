@@ -1,11 +1,15 @@
 import {
   CheckChoice,
   WorkstreamState,
+  withBrief,
+  type CardBrief,
   type InboxItemDto,
+  type InboxOption,
   type ProjectId,
   type WorkstreamId,
 } from '@10db/contracts';
 import { coverageSection } from '../evals';
+import { fitSentence, fitTitle } from '../inbox';
 import {
   insertInboxItem,
   openItemsForWorkstream,
@@ -32,6 +36,29 @@ function commitsReady(count: number): string {
   return count === 1 ? '1 commit is ready.' : `${String(count)} commits are ready.`;
 }
 
+const OPTIONS: readonly InboxOption[] = [
+  { label: CheckChoice.Approve, description: 'Finishes the task and ships its commits.' },
+  {
+    label: CheckChoice.SendBack,
+    description: 'Sends the task back to the agent with your note, to fix and show you again.',
+  },
+];
+
+/** What the card opens with. The row's source line names the task, so no sentence does. */
+function checkBrief(check: BuilderCheck): CardBrief {
+  const count = check.commits.length;
+  return {
+    happened: fitSentence(
+      count === 0
+        ? 'It finished with no commits, and 10db has no checks to run on it.'
+        : `Its ${count === 1 ? '1 commit is' : `${String(count)} commits are`} ready, and 10db has no checks to run on ${count === 1 ? 'it' : 'them'}.`,
+    ),
+    yours: 'No checks can tell whether this is what you wanted, so only you can.',
+    did: ['Ran the task to the end of its steps.'],
+    ifLeft: 'The task waits on its branch until you answer.',
+  };
+}
+
 /** The live `check` card of a workstream, if the builder has not finished with it. */
 export function liveCheckCard(db: DbReader, workstreamId: WorkstreamId): InboxItemDto | undefined {
   return openItemsForWorkstream(db, workstreamId).find((item) => item.kind === 'check');
@@ -39,7 +66,7 @@ export function liveCheckCard(db: DbReader, workstreamId: WorkstreamId): InboxIt
 
 function checkBody(check: BuilderCheck): string {
   return [
-    `${commitsReady(check.commits.length)} Land it if it looks right, or send it back with a note.`,
+    `${commitsReady(check.commits.length)} Ship it if it looks right, or send it back with a note.`,
     ...coverageSection(check.evalLines),
   ].join('\n');
 }
@@ -64,22 +91,19 @@ export function raiseBuilderCheck(ctx: WriteContext, check: BuilderCheck): Inbox
     if (existing.detail?.['head'] === check.head) return existing;
     return updateInboxItem(ctx, existing.id, {
       body: checkBody(check),
-      detail: checkDetail(check),
+      detail: withBrief(checkDetail(check), checkBrief(check), OPTIONS),
     });
   }
   return insertInboxItem(ctx, {
     projectId: check.projectId,
     kind: 'check',
-    title: `Ready for you to check: ${check.taskTitle}`,
+    title: fitTitle('A task is ready for you to check'),
     body: checkBody(check),
-    options: [
-      { label: CheckChoice.Approve, description: 'It looks right: land it and finish the task' },
-      { label: CheckChoice.SendBack, description: 'It needs work: send it back with a note' },
-    ],
+    options: [...OPTIONS],
     recommendation: null,
     category: 'product',
     urgency: 'normal',
-    detail: checkDetail(check),
+    detail: withBrief(checkDetail(check), checkBrief(check), OPTIONS),
     foldKey: null,
     targets: [{ workstreamId: check.workstreamId, sessionId: null }],
   });

@@ -263,13 +263,13 @@ describe('the sweep of changes that landed', () => {
     expect(chain()).toHaveLength(3);
     const [card, ...others] = unprovenCards();
     expect(others).toEqual([]);
-    expect(card?.title).toMatch(/^Did this work\? \S/);
+    expect(card?.title).toMatch(/^1 check on merged work isn't met\. Fix it\?$/);
     // The card says what was found, not only the check's words.
     expect(card?.body).toContain(`- ${LANE}: not met`);
     // Three runs landed unproven: the original and both fix tasks.
-    expect(card?.body).toContain('still unproven after 3 attempts');
+    expect(card?.body).toContain('still not met after 3 attempts');
     expect(card?.detail?.['brief']).toMatchObject({
-      happened: '1 check is still unproven on landed work, 1 change',
+      happened: '1 check is still not met on merged work, across 1 change.',
       yours:
         'The change stays merged. Only you can say whether to start a fix task for these checks or stop checking them.',
       did: ["Started fix tasks. The checks still aren't met after 3 attempts."],
@@ -326,7 +326,7 @@ describe('the sweep of changes that landed', () => {
     // A cancelled fix is told as cancelled, never as attempts that ran and failed.
     expect(again.body).toContain('The fix task for these checks was cancelled');
     expect(again.detail?.['brief']).toMatchObject({
-      happened: '1 check is still unproven on landed work, 1 change',
+      happened: '1 check is still not met on merged work, across 1 change.',
       did: ['Started a fix task. It was cancelled.'],
     });
 
@@ -454,10 +454,10 @@ describe('the sweep of changes that landed', () => {
       criteria: [{ criterion: GATE, verdict: AcceptanceVerdict.NotMet }],
     });
     expect(unprovenCards()).toHaveLength(1);
-    expect(unprovenCards()[0]?.title).toMatch(/^Did this work\? \S/);
+    expect(unprovenCards()[0]?.title).toMatch(/^1 check on merged work isn't met\. Fix it\?$/);
     expect(unprovenCards()[0]?.body).toContain('the full check took 20m 0s, limit 15m 0s');
     expect(unprovenCards()[0]?.detail?.['brief']).toMatchObject({
-      happened: '1 check is still unproven on landed work, 1 change',
+      happened: '1 check is still not met on merged work, across 1 change.',
       did: ['Measured the change after it merged and started no fix task.'],
     });
     expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
@@ -494,7 +494,7 @@ describe('the sweep of changes that landed', () => {
       c.body.includes("10db can't time the full check"),
     );
     if (untimedCard === undefined) throw new Error('no untimed card');
-    expect(untimedCard.title).toBe('Did this work? 2 checks on landed work');
+    expect(untimedCard.title).toBe("2 checks on merged work aren't met. Fix them?");
 
     // Drop on its row takes the untimed measurement off the task, so the run is not left unverified for good.
     // The other row is still open on the same card.
@@ -505,7 +505,7 @@ describe('the sweep of changes that landed', () => {
     );
     expect(getTask(state.db, other.id).acceptanceCriteria).toEqual([]);
     expect(stays.state).toBe(InboxState.Open);
-    expect(stays.title).toMatch(/^Did this work\? \S/);
+    expect(stays.title).toMatch(/^1 check on merged work isn't met\. Fix it\?$/);
     expect(stays.body).not.toContain("10db can't time the full check");
   });
 
@@ -531,7 +531,7 @@ describe('the sweep of changes that landed', () => {
       OutOfMovesDetail.parse(card?.detail?.['outOfMoves']).rows?.map((r) => r.workstreamId);
     const [card, ...others] = unprovenCards();
     expect(others).toEqual([]);
-    expect(card?.title).toBe('Did this work? 3 checks on landed work');
+    expect(card?.title).toBe("3 checks on merged work aren't met. Fix them?");
     expect(rowsOf(card)).toEqual([a, b, c]);
     if (card === undefined) throw new Error('no card');
 
@@ -542,7 +542,7 @@ describe('the sweep of changes that landed', () => {
       Answerer.Builder,
     );
     expect(left.state).toBe(InboxState.Open);
-    expect(left.title).toBe('Did this work? 2 checks on landed work');
+    expect(left.title).toBe("2 checks on merged work aren't met. Fix them?");
     expect(rowsOf(left)).toEqual([a, c]);
     expect(sweep(a, b, c)).toEqual({ steps: 0, followUps: 0, cards: 0 });
     expect(unprovenCards()).toHaveLength(1);
@@ -589,7 +589,7 @@ describe('the sweep of changes that landed', () => {
     if (retry === undefined) throw new Error('no second fix task');
     expect(sweep(landRun(retry, LANE))).toEqual({ steps: 0, followUps: 0, cards: 1 });
     // Two runs landed: the original and the second fix task. The cancelled one never ran.
-    expect(unprovenCards()[0]?.body).toContain('still unproven after 2 attempts');
+    expect(unprovenCards()[0]?.body).toContain('still not met after 2 attempts');
   });
 
   it('still files a fix for a landed run whose last acceptance read was a send-back', () => {

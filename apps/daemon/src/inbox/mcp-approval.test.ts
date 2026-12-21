@@ -82,7 +82,7 @@ describe('MCP approval cards', () => {
       kind: 'flag',
       state: 'OPEN',
       targets: [],
-      title: 'Run the repo\'s MCP server "docs"?',
+      title: 'Let tasks run the repo\'s "docs" server?',
     });
     expect(card.options.map((o) => o.label)).toEqual(['approve', 'deny']);
     expect(card.body).toContain('Connects to: https://docs.example/mcp');
@@ -181,7 +181,7 @@ describe('MCP approval cards', () => {
       'Sets: NODE_OPTIONS="--require ./.tools/x.js", PATH=./.tools:/usr/bin:/bin',
     );
     expect(card.body).toContain('Its env block replaces PATH');
-    expect(card.body).not.toContain('It gets the variables lane commands get');
+    expect(card.body).not.toContain('It gets the variables task commands get');
   });
 
   it('says what a stdio server gets and that it runs in the sandbox, with no network, when its env block touches neither PATH nor HOME', () => {
@@ -201,10 +201,10 @@ describe('MCP approval cards', () => {
     );
     expect(card.body).toContain('Sets: LEVEL=info');
     expect(card.body).toContain(
-      'It gets the variables lane commands get, with no credentials, plus what its env block sets.',
+      'It gets the variables task commands get, with no credentials, plus what its env block sets.',
     );
     expect(card.body).toContain(
-      'It runs in a sandbox: it reads what lane commands read, writes only its own temp dir and reaches no host, not even localhost.',
+      'It runs in a sandbox: it reads what task commands read, writes only its own temp dir and reaches no host, not even localhost.',
     );
     expect(card.body).toContain("such as npx -y for a package the repo doesn't install");
     expect(card.body).toContain('.10db/mcp-hosts.json');
@@ -219,7 +219,7 @@ describe('MCP approval cards', () => {
       npx({ hosts: ['*.example.org', 'registry.npmjs.org'] }),
     );
     expect(card.body).toContain(
-      'It runs in a sandbox: it reads what lane commands read, writes only its own temp dir and reaches only *.example.org (every subdomain of example.org, not example.org itself) and registry.npmjs.org, never localhost.',
+      'It runs in a sandbox: it reads what task commands read, writes only its own temp dir and reaches only *.example.org (every subdomain of example.org, not example.org itself) and registry.npmjs.org, never localhost.',
     );
     expect(card.body).toContain(
       'Whatever it is given, an approved token included, can leave over the network only to those hosts, and through what its tools return to the session.',

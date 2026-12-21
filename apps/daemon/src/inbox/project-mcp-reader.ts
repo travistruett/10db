@@ -22,6 +22,7 @@ import {
   type RepoMcp,
 } from '../sessions';
 import { earlierMcpApproval, requestMcpApproval } from './mcp-approval';
+import { fitTitle, nameIn } from './card-words';
 import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { resolveStaleCards } from './resolve-cards';
@@ -86,7 +87,15 @@ export function flagMcpFailure(
     urgency: Urgency.Normal,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
     ...configCard(projectId, repoPath),
-    title: `The repo's MCP server "${failure.name}" can't run as written`,
+    title: fitTitle(`The repo's "${nameIn(failure.name, 30)}" server can't run as written`),
+    brief: {
+      happened:
+        'An approved MCP server could not start from its config, so sessions run without it.',
+      yours:
+        "The fix is in the repo's .mcp.json or in the environment it reads, which only you can change.",
+      did: ['Tried to start the server from the config you approved.'],
+      ifLeft: 'Sessions keep running without it until its config changes; this card closes then.',
+    },
     body: failure.message,
     foldKey: `project-mcp-failure:${projectId}:${failure.name}`,
   });
@@ -137,7 +146,13 @@ export function createProjectMcpReader(deps: ProjectMcpReaderDeps): ProjectMcpRe
             urgency: Urgency.High,
             decision: decidedByBuilder(BuilderOwns.Guardrails),
             ...configCard(project.id, project.repoPath),
-            title: "The repo's MCP config stops sessions from starting",
+            title: "The repo's .mcp.json can't be read, so sessions can't start",
+            brief: {
+              happened: '10db could not read .mcp.json, so this session did not start.',
+              yours: "The file is the repo's and the fix is yours: edit it so 10db can read it.",
+              did: ['Read .mcp.json and stopped the session before it started.'],
+              ifLeft: 'Every session in this project fails to start until the file is fixed.',
+            },
             body: error.message,
             foldKey: `project-mcp-error:${project.id}`,
           });
@@ -165,6 +180,12 @@ export function createProjectMcpReader(deps: ProjectMcpReaderDeps): ProjectMcpRe
           decision: decidedByBuilder(BuilderOwns.Guardrails),
           ...configCard(project.id, project.repoPath),
           title: "Check the repo's MCP config",
+          brief: {
+            happened: '10db read .mcp.json and found something to check; Details says what.',
+            yours: "The file is the repo's and any change to it is yours to make.",
+            did: ['Read .mcp.json and let the session start.'],
+            ifLeft: 'Nothing is blocked; this card closes when the config changes.',
+          },
           body: warning,
           foldKey: `project-mcp-warning:${project.id}`,
         });

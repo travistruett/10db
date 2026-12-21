@@ -182,9 +182,7 @@ function expectCutDeleted(batch: BatchDto, cardTitle: string): void {
   const ws = h.only(listWorkstreams(h.store.db, {}));
   expect(ws).toMatchObject({ state: 'CANCELLED', batchId: null });
   // A branch the crash left behind has no batch any more, and is listed in a card of its own.
-  expect(h.only(h.cards().filter((c) => !c.title.includes('without a task'))).title).toBe(
-    cardTitle,
-  );
+  expect(h.only(h.cards().filter((c) => !c.title.includes('no task owns'))).title).toBe(cardTitle);
   expect(getAppSetting(h.store.db, `checkout_pin.${batch.id}`)).toBeUndefined();
 }
 
@@ -337,7 +335,7 @@ describe('recoverBatches with worktrees', () => {
     h.starter.startTask(ws.taskId);
     await h.jobs.idle();
     // The branch with the commit stays, and is listed in a card of its own.
-    expect(h.cards().map((c) => c.title)).toEqual(['1 local branch under 10db/ without a task']);
+    expect(h.cards().map((c) => c.title)).toEqual(['Delete 1 local branch no task owns?']);
     expect(h.only(listInbox(h.store.db, { states: ['RESOLVED'] }))).toMatchObject({
       id: card.id,
       detail: { resolution: { by: '10db', reason: 'Alpha started' } },
@@ -408,7 +406,7 @@ describe('recoverBatches with worktrees', () => {
         mkdirSync(path, { recursive: true });
         writeFileSync(join(path, 'notes.txt'), 'mine\n');
         await recover();
-        expectCutDeleted(batch, `10db left ${path} in place`);
+        expectCutDeleted(batch, "10db left a folder it doesn't recognise in place");
         expect(existsSync(join(path, 'notes.txt'))).toBe(true);
       },
     },
@@ -425,7 +423,7 @@ describe('recoverBatches with worktrees', () => {
           worktreePath: path,
         });
         const card = h.only(h.cards());
-        expect(card.title).toBe(`"Alpha" failed: its worktree ${path} is missing`);
+        expect(card.title).toBe('The folder this work ran in is gone');
       },
     },
     {
@@ -599,9 +597,7 @@ describe('recoverBatches with worktrees', () => {
         expect(report.retired).toEqual([]);
         expect(getBatch(h.store.db, batch.id).worktreePath).toBe(path);
         expect(existsSync(join(path, 'README.md'))).toBe(true);
-        expect(h.only(h.cards()).title).toBe(
-          `"Alpha" given up: uncommitted changes kept in ${path}`,
-        );
+        expect(h.only(h.cards()).title).toBe("A given-up task's copy holds uncommitted changes");
       },
     },
   ])('recovers $name', async ({ check }) => {
@@ -813,7 +809,7 @@ describe('sweepWorktrees', () => {
         writeFileSync(join(path, 'README.md'), '# edited, not committed\n');
       },
       shown: '- README.md',
-      why: 'it has uncommitted changes',
+      why: 'A task copy nothing uses holds uncommitted changes',
     },
     {
       name: 'an untracked file',
@@ -821,7 +817,7 @@ describe('sweepWorktrees', () => {
         writeFileSync(join(path, 'notes.txt'), 'mine\n');
       },
       shown: '- notes.txt',
-      why: 'it has uncommitted changes',
+      why: 'A task copy nothing uses holds uncommitted changes',
     },
     {
       // A batch titled "Gate the release" is on `10db/gate-the-release-<8 hex>`: not a scratch branch name.
@@ -831,7 +827,7 @@ describe('sweepWorktrees', () => {
         writeFileSync(join(path, 'notes.txt'), 'mine\n');
       },
       shown: '- notes.txt',
-      why: 'it has uncommitted changes',
+      why: 'A task copy nothing uses holds uncommitted changes',
     },
     {
       name: 'a git-ignored file 10db did not seed',
@@ -840,7 +836,7 @@ describe('sweepWorktrees', () => {
         writeFileSync(join(path, '.env'), 'mine\n');
       },
       shown: '- .env',
-      why: 'it holds git-ignored files',
+      why: 'A task copy nothing uses holds ignored files of yours',
     },
     {
       name: 'a git-ignored file beside build info',
@@ -851,7 +847,7 @@ describe('sweepWorktrees', () => {
       },
       shown: '- .env',
       hidden: 'tsbuildinfo',
-      why: 'it holds git-ignored files',
+      why: 'A task copy nothing uses holds ignored files of yours',
     },
     {
       name: 'an untracked file beside a git-ignored one',
@@ -861,7 +857,7 @@ describe('sweepWorktrees', () => {
         writeFileSync(join(path, 'notes.txt'), 'mine\n');
       },
       shown: '- .env',
-      why: 'it has uncommitted changes',
+      why: 'A task copy nothing uses holds uncommitted changes',
     },
     {
       name: 'an untracked file beside build info',
@@ -871,7 +867,7 @@ describe('sweepWorktrees', () => {
         writeFileSync(join(path, 'notes.txt'), 'mine\n');
       },
       shown: '- tsconfig.tsbuildinfo',
-      why: 'it has uncommitted changes',
+      why: 'A task copy nothing uses holds uncommitted changes',
     },
     {
       name: 'a git file git cannot read',
@@ -879,7 +875,7 @@ describe('sweepWorktrees', () => {
         writeFileSync(join(path, '.git'), 'not a gitfile\n');
       },
       shown: "10db couldn't read",
-      why: "it can't be read",
+      why: "A task copy nothing uses can't be read",
     },
   ])('keeps an orphan with $name and names it once', async ({ change, shown, hidden, why }) => {
     mkdirSync(h.worktreeRoot, { recursive: true });
@@ -890,7 +886,7 @@ describe('sweepWorktrees', () => {
     expect(listed()).toContain(comparable(path));
     expect(existsSync(path)).toBe(true);
     const card = h.only(h.cards());
-    expect(card.title).toBe(`10db kept ${path}: ${why}`);
+    expect(card.title).toBe(why);
     expect(card.body).toContain(shown);
     if (hidden !== undefined) expect(card.body).not.toContain(hidden);
     expect(card.body).toContain(`git -C '${h.repo}' worktree remove --force --force '${path}'`);

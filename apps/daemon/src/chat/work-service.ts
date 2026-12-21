@@ -31,7 +31,15 @@ import {
 import { BUSY, type ExploreEngine } from '../conversation';
 import type { StateStore } from '../events';
 import type { FolderHold } from '../folder-hold';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, withdrawCard } from '../inbox';
+import {
+  BY_ANSWER,
+  CardTier,
+  decidedByBuilder,
+  fitSentence,
+  fitTitle,
+  flagCard,
+  withdrawCard,
+} from '../inbox';
 import type { Logger } from '../log';
 
 import {
@@ -161,13 +169,13 @@ export function chatWorkOptions(branch: string | null): readonly InboxOption[] {
       label: 'Your Checkout',
       description:
         branch === null
-          ? 'The session changes files in your checkout, as a chat does today.'
-          : `The session changes files in your checkout, on ${branch}.`,
+          ? "The session changes files in the project's folder, as a chat does today."
+          : `The session changes files in the project's folder, on ${branch}.`,
     },
     {
       label: 'A New Branch',
       description:
-        'The same conversation goes on in its own worktree, on a new branch cut from the commit you are on.',
+        'The same conversation goes on in its own copy of the project, on a new branch cut from the commit you are on.',
     },
   ];
 }
@@ -190,10 +198,21 @@ function raiseChoiceCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.ProductAndTaste),
-    title: 'Where should this session change files?',
+    title: fitTitle('Where should this session change files?'),
+    brief: {
+      happened: fitSentence(
+        kind === FirstChangeKind.Command
+          ? 'A session wants to run a command outside its sandbox, and has only read so far.'
+          : 'A session wants to change files, and has only read so far.',
+      ),
+      yours:
+        "Where its changes go decides whether they touch the project's folder, so only you can choose.",
+      did: ['Held the session until you choose.'],
+      ifLeft: 'The session waits and changes nothing.',
+    },
     body:
       kind === FirstChangeKind.Command
-        ? `The session “${chat.title ?? 'New session'}” wants to run a command outside its sandbox in ${project.name}. It has only read so far, and a command outside the sandbox runs only in your checkout.`
+        ? `The session “${chat.title ?? 'New session'}” wants to run a command outside its sandbox in ${project.name}. It has only read so far, and a command outside the sandbox runs only in the project's folder.`
         : `The session “${chat.title ?? 'New session'}” wants to change files in ${project.name}. It has only read so far.`,
     foldKey: chatWorkCardKey(chat.id),
     options: chatWorkOptions(branch),

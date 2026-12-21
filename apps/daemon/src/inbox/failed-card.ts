@@ -1,6 +1,6 @@
 import {
-  BuilderOwns,
   CARD_RELEASED_WORKSTREAMS,
+  isBuilderCard,
   CARD_RESOLVES_WHEN,
   ReleasedWorkstreams,
   type CardBrief,
@@ -23,13 +23,14 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
-import { CardTier, decidedByBuilder } from './card-tier';
+import { CardTier } from './card-tier';
 import { CAUSE_SYMPTOMS, causeSymptomsOf, withHoldingUp } from './cause-detail';
 import {
   FAILED_CARD_KEY_PREFIX,
   failedCardChoices,
   failedCardIfLeft,
   failedCardKey,
+  failedCardStanding,
   waitingSentence,
 } from './failed-card-choices';
 import { fitSentence, fitTitle, firstSentence } from './card-words';
@@ -127,17 +128,22 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
       : { [CARD_RESOLVES_WHEN]: { event: 'batch_over', batchId: run.batchId } }),
   };
   const { options, detail: stored } = failedCardChoices(content.options ?? [], detail);
+  // A card the builder was already asked stays theirs, its answers replaced by this run's (`flagCard` would keep the
+  // earlier run's answers on a builder card a status repeats).
+  const { tier, decision } = failedCardStanding(
+    options.length > 0 || (open !== undefined && isBuilderCard(open)),
+  );
   const title = fitTitle(content.title ?? 'A task failed');
   const card = flagCard(ctx, {
     projectId: run.projectId,
     workstreamId: run.id,
-    tier: CardTier.Ask,
+    tier,
     urgency: Urgency.High,
     closesWhen: {
       by: 'withdrawn',
       when: 'the run is retried, cancelled or shipped (cancelForWorkstream), or a later run of the task finishes',
     },
-    decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+    decision,
     title,
     brief: failedBrief({
       happened: waitingSentence(content.happened ?? firstSentence(content.body)),
@@ -152,7 +158,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     foldKey,
     refresh: true,
     // 10db and the agents get 30 minutes to settle a first failure before it is the builder's.
-    waits: true,
+    waits: tier === CardTier.Ask,
   });
   if (earlier.length > 0)
     updateInboxItem(ctx, card.id, { targets: [{ workstreamId: run.id, sessionId: null }] });

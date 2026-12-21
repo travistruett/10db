@@ -214,7 +214,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   Revert runs as a job once the answer commits, never inside the transaction (`createGuardrailAnswers(...).onAnswer`
   from `onFlagAnswerInWrite` in `daemon/start.ts`), and raises the card again when the file changed or could not be
   put back.
-- A pull request that touches a guardrail path is held with one flag card, "A change to your `<label>` is ready"
+- A pull request that touches a guardrail path is held with one flag card, "A pull request changes your `<label>`. Merge it?"
   (`delivery/guardrail-hold-card.ts`), offering Merge and Close; a diff that could not be read offers only Close,
   since no hash can be approved.
 - A Look card (`InboxKind.Watchpoint`) that holds a pull request carries `detail.held` and offers Merge and Send Back:
@@ -264,7 +264,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
      reads `detail.taskIds`, `detail.batchId`, or the run's task), a branch, a hash, a tool name with JSON, or a path
      past its last two parts (`lastParts`); the body keeps the whole path.
   2. `brief.happened` is one sentence of at most 140 characters (`fitSentence`) on every card that asks. It adds to the
-     title and never repeats it. A date in it is relative to the card ("had not moved for 40 minutes when this was
+     title and never repeats it, holds no unbounded text (a title, an error, a long path), and never ends in "…":
+     `fitSentence` ends a long one at its last clause that fits. A date in it is relative to the card ("had not moved for 40 minutes when this was
      raised", `spanWords`), not a clock time.
   3. Words: say task or agent, checks, main branch, the project's folder, "10db tried three times". "Ship" is a Board
      button and what a pull-request project does, so it stays. Not: lane, gate, land, fold, parked, base, checkout,
@@ -274,6 +275,11 @@ Longer explanations, catalogues and histories for this module: docs/architecture
      (`views/inbox/out-of-moves-words.ts`), since `Drop It` is stored on cards that do four different things.
   5. Evidence (calls, logs, findings, paths) is the body, which Details holds. Nothing the builder needs before
      answering moves into Details.
+- A name a builder, a repo or an agent wrote (a project, an MCP server, a command, a task in a claim deadlock) enters a
+  title or a sentence through `nameIn`, so a long one is cut at the name and never at the end of the sentence. A file
+  enters a sentence only by its last two parts and only when that fits (`stray-words.ts`); otherwise the sentence says
+  "a file" and Details holds the path. A refused git call's title and sentence are fixed per kind
+  (`daemon/git-refusal-words.ts`); git's own message is the first line of its body.
 - **A card says what it is in `detail.cardType`** (`CardType`, `cardType()`, `isCardType()` in contracts): the failed,
   skipped, settings-changed, stray-write, guardrail-stray, claim-deadlock, setting-up and app-proof cards. Code finds
   them by the marker or the fold key, never the title. A card raised before markers has none, so `isCardType` also
@@ -282,4 +288,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - A refused start folds under `start-refused:<task ids>:<cause>` (`StartRefusalCause`, `delivery/start-refusal-key.ts`),
   never its title; `closeStartRefusalsUnderTitleKeys` closes, once at start, a card still open under an older key.
 - A card with a sentence and nothing to answer is a status; a Stuck card whose only answer is Keep Waiting stays one and
-  never escalates.
+  never escalates. A failed card with no answer (a task in no batch whose session errored, was blocked or ended
+  without a result) is a status too (`failedCardStanding`); a task that comes to wait on it adds the waiting tasks'
+  answers and makes it the builder's ask, with an `inbox.triaged` event, and it is a status again once none wait
+  (`failedCardRewrite`, from `causeFor` and `pruneCause`). One the builder was already asked stays an ask.
+- A new status about a run files its Activity notice under the run's task.

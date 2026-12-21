@@ -97,11 +97,7 @@ describe('without a gate command', () => {
     await engine.runner.idle();
   };
 
-  const expectWaitingForTheBuilder = (
-    id: Parameters<typeof ws>[0],
-    title: string,
-    commits: number,
-  ) => {
+  const expectWaitingForTheBuilder = (id: Parameters<typeof ws>[0], commits: number) => {
     const [card] = openChecks();
     expect(openChecks()).toHaveLength(1);
     expect(ws(id)).toMatchObject({
@@ -111,7 +107,7 @@ describe('without a gate command', () => {
     });
     expect(card).toMatchObject({
       kind: 'check',
-      title: `Ready for you to check: ${title}`,
+      title: 'A task is ready for you to check',
       options: [{ label: 'approve' }, { label: 'send_back' }],
       targets: [{ workstreamId: id }],
     });
@@ -136,10 +132,10 @@ describe('without a gate command', () => {
 
   /** The last step without a gate waits for the builder, with one check card and no lane held. */
   const waitsForTheBuilder = (id: Parameters<typeof ws>[0], task: ReturnType<typeof getTask>) => {
-    expectWaitingForTheBuilder(id, 'Alpha', 1);
+    expectWaitingForTheBuilder(id, 1);
     expect(countLanes(engine.store.db).byProject.get(task.projectId) ?? 0).toBe(0);
     expect(openChecks()[0]?.body).toBe(
-      '1 commit is ready. Land it if it looks right, or send it back with a note.',
+      '1 commit is ready. Ship it if it looks right, or send it back with a note.',
     );
     neverDone(id, task.id);
   };

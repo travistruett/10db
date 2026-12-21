@@ -87,7 +87,7 @@ describe('recoverBatches', () => {
         'SHIPPING',
       ),
     );
-    const waiting = h.only(h.cards().filter((c) => c.title.includes('revert')));
+    const waiting = h.only(h.cards().filter((c) => c.title.includes('left out')));
     expect(waiting.options).toEqual([]);
     h.git$('switch', '-q', 'main');
 

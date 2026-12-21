@@ -10,6 +10,7 @@ import {
   sharedAskFoldKey,
   TakeOutStep,
   Urgency,
+  withBrief,
   type InboxAnswer,
   type InboxItemId,
   type PassHoldDto,
@@ -36,7 +37,7 @@ import {
   openPassTurn,
   passHoldingTask,
 } from '@10db/db';
-import type { InboxService } from '../inbox';
+import { fitSentence, fitTitle, nameIn, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import type { SharedDeps } from './shared-hold';
 
@@ -119,6 +120,11 @@ const keepInstruction = (area: string, note?: string): string =>
     note !== undefined && note.trim() !== '' ? ` The builder added: "${note.trim()}"` : ''
   }`;
 
+/** The question's title: the area is cut short enough that the question always fits whole. */
+function sharedAskTitle(area: string): string {
+  return fitTitle(`A page wants to change shared code in ${nameIn(area, 20)}. Allow it?`);
+}
+
 /**
  * Asks the builder before the task changes shared `area` (spec §7.2 step 3), when another task of
  * the pass changed it or holds it; null when nobody did. The question, on the task, folds by task
@@ -175,31 +181,41 @@ export function askShared(
       holdsNow: o.holdsNow,
     })),
   };
+  const options = [
+    {
+      label: SHARED_ASK_ALLOW_CHOICE,
+      description: `Lets the page change ${input.area} for its turn. The change is for every page.`,
+    },
+    {
+      label: SHARED_ASK_KEEP_CHOICE,
+      description: `Has the agent keep the change inside its own page and leave ${input.area} alone.`,
+    },
+    {
+      label: SHARED_ASK_REPLY_CHOICE,
+      description: 'Sends your note to the agent instead. It does not get the area.',
+    },
+  ];
   const { item, answer } = deps.inbox.ask({
     projectId: pass.projectId,
     workstreamId: input.workstreamId,
     sessionId: input.sessionId,
     kind: 'question',
-    title: `${task.title} wants to change shared code in ${input.area}`,
+    title: sharedAskTitle(input.area),
     body: [...lines, `Reason given: ${input.reason}`].join('\n'),
-    options: [
-      {
-        label: SHARED_ASK_ALLOW_CHOICE,
-        description: `This change is for every page: ${task.title} gets ${input.area} for its turn`,
-      },
-      {
-        label: SHARED_ASK_KEEP_CHOICE,
-        description: `The agent keeps the change inside its own page and leaves ${input.area} alone`,
-      },
-      {
-        label: SHARED_ASK_REPLY_CHOICE,
-        description: 'Your note goes to the agent instead, and it does not get the area',
-      },
-    ],
+    options,
     recommendation: null,
     category: QuestionCategory.Other,
     urgency: Urgency.High,
-    detail,
+    detail: withBrief(
+      detail,
+      {
+        happened: fitSentence('A page needs to change code that every page of the pass shares.'),
+        yours: 'Shared code changes every page of the pass, so only you can allow it.',
+        did: ['Held the change until you answer.'],
+        ifLeft: 'The page waits for your answer.',
+      },
+      options,
+    ),
     signal: input.signal,
     foldKey: sharedAskFoldKey(input.workstreamId, input.area),
   });

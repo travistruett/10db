@@ -40,6 +40,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
+import { fitSentence, fitTitle } from '../inbox';
 import { checkTarget } from './targets';
 
 const Verdict = z.enum(PrincipleVerdict);
@@ -81,19 +82,22 @@ function draftTarget(
 /** A principle proposal card's options (spec §9 "with a choice of scope"); the area one only when it names one. */
 function principleCardOptions(principle: Pick<PrincipleDto, 'area'>): InboxOption[] {
   return [
-    { label: PrincipleVerdict.AcceptProject, description: 'Confirm it for this project' },
-    { label: PrincipleVerdict.AcceptYou, description: 'Confirm it for you, in every project' },
+    { label: PrincipleVerdict.AcceptProject, description: 'Makes it a rule for this project.' },
+    {
+      label: PrincipleVerdict.AcceptYou,
+      description: 'Makes it a rule for you, in every project.',
+    },
     ...(principle.area === null
       ? []
       : [
           {
             label: PrincipleVerdict.AcceptArea,
-            description: `Confirm it for the ${principle.area} area of this project`,
+            description: `Makes it a rule for the ${principle.area} area of this project.`,
           },
         ]),
     {
       label: PrincipleVerdict.Reject,
-      description: 'Reject it; it stays on record as withdrawn',
+      description: 'Keeps it off. It stays on record as withdrawn.',
     },
   ];
 }
@@ -156,7 +160,7 @@ export function proposePrinciple(
   const card = insertInboxItem(ctx, {
     projectId: input.projectId,
     kind: InboxKind.Proposal,
-    title: input.title,
+    title: fitTitle(`Keep this as a rule: ${clipText(principle.statement, 44)}?`),
     body: cardBody(principle, input.body, input.cardNote ?? null),
     options,
     recommendation: VERDICT_FOR_SCOPE[principle.scope],
@@ -165,11 +169,11 @@ export function proposePrinciple(
     detail: withBrief(
       { proposalId, principleId: principle.id },
       {
-        happened: clipText(`An agent proposed a rule: ${principle.statement}`, 200),
+        happened: fitSentence(`An agent proposed this rule for ${SCOPE_WORDS[principle.scope]}.`),
         yours:
           'A rule steers every later session it covers, so only you can say whether it holds and how far it reaches.',
         did: ['Changed nothing: the rule is not active until you accept it.'],
-        ifLeft: 'Stays here. The rule stays off until you answer.',
+        ifLeft: 'The rule stays off until you answer.',
       },
       options,
     ),

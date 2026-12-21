@@ -69,13 +69,13 @@ const notices = () => noticesPosted(state.db).filter((n) => n.key === 'judge-out
 
 const cards = () =>
   listInbox(state.db, { states: [InboxState.Open, InboxState.Resolved] }).filter((c) =>
-    c.title.startsWith('Unattended work skips more: '),
+    c.title.startsWith("10db's call check is down"),
   );
 
 const allCards = () =>
   listInbox(state.db, {
     states: [InboxState.Open, InboxState.Resolved, InboxState.Cancelled],
-  }).filter((c) => c.title.startsWith('Unattended work skips more: '));
+  }).filter((c) => c.title.startsWith("10db's call check is down"));
 
 beforeEach(() => {
   ({ store, close } = createTestStore());

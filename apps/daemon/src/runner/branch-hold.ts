@@ -38,7 +38,6 @@ import type { StateStore } from '../events';
 import {
   BY_ANSWER,
   CardTier,
-  clipAtWord,
   decidedByBuilder,
   firstSentence,
   fitSentence,
@@ -156,9 +155,9 @@ export function raiseHeldCard(
     recommendation: null,
     brief: {
       happened: fitSentence(
-        // The reason is whole in the body; with skips the sentence says what they were and is never cut mid-clause.
+        // The reason is whole in the body; the sentence is its first, ended at a clause when it is long.
         skips.length === 0
-          ? clipAtWord(firstSentence(reason), 90)
+          ? firstSentence(reason)
           : `It stopped because ${String(skips.length)} ${skips.length === 1 ? 'call it needed was' : 'calls it needed were'} skipped.`,
       ),
       yours:

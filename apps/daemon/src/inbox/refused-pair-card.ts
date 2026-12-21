@@ -1,6 +1,7 @@
 import { Urgency, type ProjectId } from '@10db/contracts';
 import { findOpenByFoldKey, type DbReader, type WriteContext } from '@10db/db';
 import { CardTier, decidedByRule } from './card-tier';
+import { fitTitle, nameIn } from './card-words';
 import { storedBody } from './cause-detail';
 import { flagCard, withdrawCard } from './service';
 
@@ -38,7 +39,7 @@ export function raiseRefusedPairCard(
       when: 'no stored harness choice of the project is refused any more (reconcileRefusedPairs)',
     },
     decision: decidedByRule(),
-    title: `${input.projectName} has a harness choice its account no longer allows`,
+    title: fitTitle(`${nameIn(input.projectName)}'s account no longer allows a harness choice`),
     body,
     foldKey: refusedPairCardKey(input.projectId),
     refresh: true,

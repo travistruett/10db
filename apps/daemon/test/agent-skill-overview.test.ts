@@ -450,7 +450,7 @@ describe('10db-task and the Inbox, over a check that a later run passed', () => 
     const id = shippedAs(openBatch(project, 'Two runs'), 1);
     const cards = async () =>
       (await api.get('/inbox?state=OPEN', z.array(InboxItemDto))).filter((card) =>
-        card.title.startsWith('Pull request checks failed'),
+        card.title.startsWith("A pull request's checks failed"),
       );
 
     await waitForAsync(async () => (await cards()).length === 1);
@@ -460,7 +460,7 @@ describe('10db-task and the Inbox, over a check that a later run passed', () => 
     });
     expect((await overview('alpha')).inbox).toContainEqual(
       expect.objectContaining({
-        title: 'Pull request checks failed for "Two runs": backend-static',
+        title: "A pull request's checks failed: 1 check",
       }),
     );
     const [card] = await cards();

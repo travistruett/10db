@@ -23,6 +23,7 @@ import { readRepoFileBytesIn } from '../sessions';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { GuardrailStrayChoice } from './guardrail-card';
 import type { FlagInput } from './service';
+import { changedSinceBrief } from './stray-words';
 
 /** The answers a single stray-write card offers, shown as written. Dismiss closes only that card. */
 export const TrustChoice = {
@@ -141,6 +142,12 @@ export function stampOf(detail: InboxItemDto['detail']): string | null {
   return typeof sha === 'string' ? sha : null;
 }
 
+export const DISMISS_OPTION: InboxOption = {
+  label: TrustChoice.Dismiss,
+  description:
+    'Closes this card and leaves the file as it is. A later change to it is flagged again.',
+};
+
 /** The two options of a single stray-write card; `trust` is Trust This Version, or Keep It on a foreign write. */
 export function trustOptions(
   trust: typeof TrustChoice.Trust | typeof TrustChoice.Keep,
@@ -149,9 +156,9 @@ export function trustOptions(
     {
       label: trust,
       description:
-        'Stop flagging this exact content at this path. A different write there is flagged again.',
+        '10db stops flagging this exact content at this path. A different write there is flagged again.',
     },
-    { label: TrustChoice.Dismiss, description: 'Close this card only' },
+    DISMISS_OPTION,
   ];
 }
 
@@ -194,12 +201,10 @@ export function changedSinceCard(
     decision: decidedByBuilder(BuilderOwns.Guardrails),
     workstreamId: item.targets[0]?.workstreamId ?? null,
     title: item.title,
+    brief: changedSinceBrief(),
     body: now === null ? body : `${body}\nVersion ${shortSha(now)}`,
     detail: now === null ? rest : { ...rest, ...stampDetail(root, now, foldKey) },
-    options:
-      now === null
-        ? [{ label: TrustChoice.Dismiss, description: 'Close this card only' }]
-        : item.options,
+    options: now === null ? [DISMISS_OPTION] : item.options,
     foldKey,
   };
 }
