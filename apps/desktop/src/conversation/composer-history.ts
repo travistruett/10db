@@ -15,12 +15,18 @@ export interface HistoryStep {
   readonly text: string;
 }
 
+/** The fields of a conversation item that the history reads. */
+export type HistorySource = Pick<ConversationItemDto, 'kind'> & {
+  readonly text?: string;
+  readonly purpose?: string | undefined;
+};
+
 /** The messages the builder sent, newest first, one for a run of the same text. */
-export function sentHistory(items: readonly ConversationItemDto[]): readonly string[] {
+export function sentHistory(items: readonly HistorySource[]): readonly string[] {
   const history: string[] = [];
   for (const item of items.toReversed()) {
     if (item.kind !== 'message' || item.purpose !== undefined) continue;
-    const text = item.text.trim();
+    const text = item.text?.trim() ?? '';
     if (text === '' || history.at(-1) === text) continue;
     history.push(text);
   }

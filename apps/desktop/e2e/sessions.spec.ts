@@ -115,10 +115,10 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page.getByText(/searched/i).first()).toBeVisible();
   await expectAccessible(page, 'sessions, the conversation');
 
-  // ↑ in the empty composer recalls the sent line, and Esc puts the empty draft back without stopping the turn.
+  // ↑ in the empty composer recalls the sent line, and Esc puts the empty draft back.
   await composer.click();
   await composer.press('ArrowUp');
-  await expect(composer).toHaveValue(new RegExp(FIRST_LINE));
+  await expect(composer).toHaveValue(/^Why does login fail after sleep\? @\S*login\.ts$/);
   await composer.press('Escape');
   await expect(composer).toHaveValue('');
 

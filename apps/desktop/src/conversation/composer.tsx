@@ -167,7 +167,13 @@ export function Composer({
     const at = caret.current === 'start' ? 0 : input.value.length;
     input.setSelectionRange(at, at);
     caret.current = null;
-  }, [draft.text, field]);
+  });
+  // A walk begins from an empty input or the caret at its very start, so a soft-wrapped paragraph keeps
+  // its arrow keys; once walking, the first line is enough.
+  const startsWalk = (input: HTMLTextAreaElement): boolean =>
+    input.value === '' ||
+    input.selectionStart === 0 ||
+    (walk.current !== null && !input.value.slice(0, input.selectionStart).includes('\n'));
   const recall = (step: HistoryStep, place: 'start' | 'end'): void => {
     walk.current = step.walk;
     caret.current = place;
@@ -215,7 +221,10 @@ export function Composer({
     setFailure(null);
     // What goes leaves the input as Send is pressed, so the message never shows in the list and the
     // input at once; a send that fails puts it back.
-    if (sent !== null) onDraft(afterSend(current.current, sent));
+    if (sent !== null) {
+      walk.current = null;
+      onDraft(afterSend(current.current, sent));
+    }
     try {
       // Files added before Send was pressed reach the conversation before the message does.
       if (sent !== null && uploading.current !== null) await uploading.current;
@@ -324,10 +333,8 @@ export function Composer({
               const step =
                 event.key === 'Escape'
                   ? walkAbandoned(walk.current)
-                  : event.key === 'ArrowUp' &&
-                      collapsed &&
-                      !input.value.slice(0, input.selectionStart).includes('\n')
-                    ? walkBack(walk.current, history, input.value)
+                  : event.key === 'ArrowUp' && collapsed && startsWalk(input)
+                    ? walkBack(walk.current, history, current.current.text)
                     : event.key === 'ArrowDown' &&
                         collapsed &&
                         !input.value.slice(input.selectionEnd).includes('\n')

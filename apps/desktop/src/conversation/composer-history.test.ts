@@ -1,11 +1,23 @@
 import type { ConversationItemDto } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { sentHistory, walkAbandoned, walkBack, walkForward } from './composer-history';
+import {
+  sentHistory,
+  type HistorySource,
+  walkAbandoned,
+  walkBack,
+  walkForward,
+} from './composer-history';
 
 describe('composer history', () => {
-  // The items' other fields are not read; the cast is a fixture of the fields that are.
-  const item = (kind: string, text: string, purpose?: string): ConversationItemDto =>
-    ({ kind, text, purpose }) as unknown as ConversationItemDto;
+  const item = (
+    kind: ConversationItemDto['kind'],
+    text: string,
+    purpose?: string,
+  ): HistorySource => ({
+    kind,
+    text,
+    purpose,
+  });
   const history = sentHistory([
     item('message', 'first'),
     item('agent_message', 'reply'),
