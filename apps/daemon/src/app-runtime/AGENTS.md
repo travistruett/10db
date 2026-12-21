@@ -55,6 +55,10 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass runs its own app,
   lease ends, the entry stops or any field changes; a profile additionally fixes the service and private port. A
   later lease never discovers a replacement
   (`decisions/2026-12-21-a-signed-in-qa-browser-follows-one-compose-publisher.md`).
+  The app must actually answer at the assigned numeric `127.0.0.1` origin. An explicit or observed Compose
+  publication that cannot be proved is carried as `publisherRefused`, distinct from an ordinary host app, so
+  automated sign-in and capture stop while process-ledger reach stays available. Each proof use rereads the
+  project's Docker switch; a stop or permission loss during an engine read cannot reopen the launch.
 - `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`), the measured time
   (`coldMs`/`warmMs`), whether the figure was measured, and whether `admitStart` would let it in now. Try It and Open the
   App say it under their buttons.

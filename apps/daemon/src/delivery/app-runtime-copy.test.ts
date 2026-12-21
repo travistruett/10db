@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AppTargetKind,
+  AppOpenHow,
   CopyStep,
   HoldFor,
   VerifyThrough,
@@ -363,8 +364,10 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
   const task = h.addTask('Publisher proof', { workspaceMode: 'worktree' });
   h.starter.startTask(task.id);
   await h.jobs.idle();
+  const target = { kind: AppTargetKind.Task, taskId: task.id } as const;
 
   let current: StackContainer[] = [];
+  let printedOrigin: 'assigned' | 'alias' = 'assigned';
   let holdPortRead = false;
   let portReadEntered: (() => void) | null = null;
   let allowPortRead = (): void => undefined;
@@ -412,10 +415,12 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
           ],
         };
         current = [publisher];
+        const printed = printedOrigin === 'alias' ? `http://localhost:${String(port)}\n` : '';
+        writeFileSync(request.logPath, printed);
         return {
           exitCode: 0,
           durationMs: 1,
-          tail: '',
+          tail: printed,
           logPath: request.logPath,
           timedOut: false,
           aborted: false,
@@ -425,7 +430,7 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
     }),
   });
   const held = await runtime.hold(
-    { kind: AppTargetKind.Task, taskId: task.id },
+    target,
     { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
     new AbortController().signal,
   );
@@ -435,12 +440,6 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
   expect(runtimeAppFor(held.lease)).toMatchObject({ port: held.lease.port });
   await expect(proof?.()).resolves.toBe(true);
 
-  const [captured] = current;
-  if (captured === undefined) throw new Error('the start captured no container');
-  current = current.map((container) => ({ ...container, id: 'fedcba9876543210'.repeat(4) }));
-  await expect(proof?.()).resolves.toBe(false);
-
-  current = [captured];
   holdPortRead = true;
   const entered = new Promise<void>((resolve) => {
     portReadEntered = resolve;
@@ -450,4 +449,54 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
   held.lease.release();
   allowPortRead();
   await expect(waiting).resolves.toBe(false);
+
+  holdPortRead = false;
+  const permitted = await runtime.hold(
+    target,
+    { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
+    new AbortController().signal,
+  );
+  if (!permitted.ok) throw new Error(permitted.problem);
+  const currentProof = permitted.lease.holdsPublisher;
+  expect(currentProof).toBeTypeOf('function');
+  h.store.write((w) => patchProject(w, h.project.id, { sandboxDocker: false }));
+  await expect(currentProof?.()).resolves.toBe(false);
+  permitted.lease.release();
+
+  h.store.write((w) => patchProject(w, h.project.id, { sandboxDocker: true }));
+  await runtime.stop(target);
+  printedOrigin = 'alias';
+  const mismatched = await runtime.hold(
+    target,
+    { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
+    new AbortController().signal,
+  );
+  if (!mismatched.ok) throw new Error(mismatched.problem);
+  expect(mismatched.lease.holdsPublisher).toBeUndefined();
+  expect(mismatched.lease.publisherRefused).toBe(true);
+  expect(runtimeAppFor(mismatched.lease)).toMatchObject({ publisherRefused: true });
+  mismatched.lease.release();
+  const openedMismatch = await runtime.open(
+    target,
+    AppOpenHow.Browser,
+    new AbortController().signal,
+  );
+  expect(openedMismatch).toMatchObject({
+    ok: true,
+    signedIn: false,
+    signedOutBecause: "10db no longer holds the copy's app",
+  });
+
+  await runtime.stop(target);
+  printedOrigin = 'assigned';
+  holdPortRead = true;
+  const captureEntered = new Promise<void>((resolve) => {
+    portReadEntered = resolve;
+  });
+  const opening = runtime.open(target, AppOpenHow.Browser, new AbortController().signal);
+  await captureEntered;
+  runtime.stopAll();
+  allowPortRead();
+  await expect(opening).resolves.toMatchObject({ ok: false });
+  expect(runtime.appUrlOf(held.lease.copy.copyId)).toBeNull();
 });

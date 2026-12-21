@@ -10,6 +10,8 @@ export interface RuntimeApp {
   readonly ledgerPath: string | null;
   /** Fresh proof that the runtime still holds the exact Compose container publication captured at launch. */
   readonly holdsPublisher?: () => Promise<boolean>;
+  /** Compose was explicit or observed, but the launch could not prove one exact publisher. */
+  readonly publisherRefused?: true;
 }
 
 /**
@@ -20,14 +22,17 @@ export function runtimeAppFor(app: {
   readonly appUrl: AppUrl;
   readonly ledgerPath: string | null;
   readonly holdsPublisher?: () => Promise<boolean>;
+  readonly publisherRefused?: true;
 }): RuntimeApp | null {
   const target = laneUrlTarget(app.appUrl);
-  if (app.ledgerPath === null && app.holdsPublisher === undefined) return null;
+  if (app.ledgerPath === null && app.holdsPublisher === undefined && app.publisherRefused !== true)
+    return null;
   return target.kind === 'port'
     ? {
         port: target.port,
         ledgerPath: app.ledgerPath,
         ...(app.holdsPublisher === undefined ? {} : { holdsPublisher: app.holdsPublisher }),
+        ...(app.publisherRefused === true ? { publisherRefused: true } : {}),
       }
     : null;
 }
