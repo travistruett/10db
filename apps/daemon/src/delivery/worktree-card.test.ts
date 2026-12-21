@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { comparablePath, samePath } from '../git';
-import { createInboxService, type InboxService } from '../inbox';
+import { createInboxService, lastParts, type InboxService } from '../inbox';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import { checkoutCards, CheckoutChoice, WorktreeChoice, worktreeCards } from './cards';
@@ -130,7 +130,7 @@ describe('a worktree 10db kept', () => {
     writeFileSync(join(path, '.env'), 'mine\n');
     h.shipper.abandon(batch.id);
     await h.jobs.idle();
-    const card = h.only(h.cards().filter((c) => c.title.includes('git-ignored')));
+    const card = h.only(h.cards().filter((c) => c.title.includes('ignored files')));
     expect(labels(card)).toEqual([WorktreeChoice.Remove, WorktreeChoice.Keep]);
 
     inbox.answer(card.id, { choice: WorktreeChoice.Remove });
@@ -188,7 +188,7 @@ describe('a worktree no batch uses any more', () => {
     expect(await listed(path)).toBe(true);
     expect(h.cards()).toEqual([]);
     const notice = h.only(h.notices());
-    expect(notice.line).toBe(`10db removed nothing at ${path}`);
+    expect(notice.line).toBe(`10db removed nothing at ${lastParts(path)}`);
     expect(notice.body).toContain('a batch uses it');
     expect(notice.tone).toBe('warning');
     expect(notice.key).toBe(`worktree-remove-failed:${path}`);
@@ -207,7 +207,7 @@ describe('a worktree no batch uses any more', () => {
 
     expect(h.cards()).toEqual([]);
     const notice = h.only(h.notices());
-    expect(notice.line).toBe(`10db removed nothing at ${path}`);
+    expect(notice.line).toBe(`10db removed nothing at ${lastParts(path)}`);
     expect(notice.body).toContain('git no longer lists');
   });
 
@@ -224,7 +224,7 @@ describe('a worktree no batch uses any more', () => {
     expect(await listed(path)).toBe(true);
     expect(h.cards()).toEqual([]);
     const notice = h.only(h.notices());
-    expect(notice.line).toBe(`10db removed nothing at ${path}`);
+    expect(notice.line).toBe(`10db removed nothing at ${lastParts(path)}`);
     expect(notice.body).toContain('10db no longer has it locked');
   });
 });
@@ -282,7 +282,7 @@ describe('a checkout left on the batch branch', () => {
     writeFileSync(join(h.repo, 'notes.txt'), 'mine\n');
     h.shipper.abandon(started.id);
     await h.jobs.idle();
-    const card = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
+    const card = h.only(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")));
     return { batch: getBatch(h.store.db, started.id), card };
   }
 
@@ -296,7 +296,7 @@ describe('a checkout left on the batch branch', () => {
     await h.jobs.idle();
 
     expect(h.git$('branch', '--show-current')).toBe('main');
-    expect(h.cards().filter((c) => c.title.startsWith('Your checkout'))).toEqual([]);
+    expect(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't"))).toEqual([]);
     expect(getBatchRow(h.store.db, batch.id)).toMatchObject({
       returnBranch: null,
       returnSha: null,
@@ -310,7 +310,9 @@ describe('a checkout left on the batch branch', () => {
     await h.jobs.idle();
 
     expect(h.git$('branch', '--show-current')).toBe(batch.branch);
-    const again = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
+    const again = h.only(
+      h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")),
+    );
     expect(again.id).not.toBe(card.id);
     expect(labels(again)).toEqual([CheckoutChoice.SwitchBack, CheckoutChoice.Leave]);
   });
@@ -322,7 +324,7 @@ describe('a checkout left on the batch branch', () => {
     await h.jobs.idle();
 
     expect(h.git$('branch', '--show-current')).toBe(batch.branch);
-    expect(h.cards().filter((c) => c.title.startsWith('Your checkout'))).toEqual([]);
+    expect(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't"))).toEqual([]);
   });
 
   it('offers the base branch when the place it came from is gone, and switches to it', async () => {
@@ -341,7 +343,7 @@ describe('a checkout left on the batch branch', () => {
     // The base branch is where the checkout can go; raise the card for the batch as returnCheckout would.
     rmSync(join(h.repo, 'notes.txt'));
     raise(h.inbox, batch.projectId, gone);
-    const card = h.only(h.cards().filter((c) => c.title.includes('no longer exists')));
+    const card = h.only(h.cards().filter((c) => c.title.includes('its branch is gone')));
 
     inbox.answer(card.id, { choice: CheckoutChoice.SwitchBase });
     await h.jobs.idle();

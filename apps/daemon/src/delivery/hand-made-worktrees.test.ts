@@ -112,7 +112,7 @@ describe('the hand-made worktree folder', () => {
     expect(existsSync(open.path)).toBe(true);
     expect(h.git$('branch', '--list', merged.branch)).toContain(merged.branch);
     const removed = h.only(h.notices());
-    expect(removed.line).toBe('Removed 1 merged worktree from ' + folder);
+    expect(removed.line).toBe('Removed 1 merged working folder from ' + folder);
     expect(removed.body).toContain(merged.path);
     expect(removed.key).toBe(`hand-made-removed:${folder}`);
     expect(titles().filter((t) => t.startsWith('Removed'))).toEqual([]);
@@ -290,7 +290,7 @@ describe('the rule that removes merged hand-made worktrees nobody is using', () 
     expect(existsSync(done.path)).toBe(false);
     expect(h.git$('branch', '--list', done.branch)).toContain(done.branch);
     const notice = h.only(h.notices());
-    expect(notice.line).toBe('Removed the merged worktree done; its branch is kept');
+    expect(notice.line).toBe('Removed the merged working folder done; its branch is kept');
     expect(notice.key).toBe(`hand-made-removed:${done.path}`);
     expect(notice.decision).toMatchObject({ by: 'rule', rule: DecisionRule.MergedWorktree });
     const action = undoOf(notice.decision);

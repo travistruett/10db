@@ -408,7 +408,7 @@ describe('joining a batch', () => {
       `folder is on main, and the work's branch is ${batch.branch ?? ''}`,
     );
     expect(card.body).toContain(
-      `Start the task again once the checkout is on ${batch.branch ?? ''}`,
+      `Start the task again once the project's folder is on ${batch.branch ?? ''}`,
     );
     expect(card.detail).toMatchObject({ batchId: batch.id, taskIds: [beta.id] });
     expect(getBatch(h.store.db, batch.id).state).toBe('OPEN');

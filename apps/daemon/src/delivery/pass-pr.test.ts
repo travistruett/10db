@@ -878,7 +878,7 @@ describe('Pictures to Slack', () => {
     post.announceTask(task.id);
     await waitFor(() => h.cards().some((c) => c.title.includes('pictures did not reach Slack')));
     await settled();
-    expect(h.cards().map((c) => c.title)).toEqual(["A pass's pictures did not reach Slack"]);
+    expect(h.cards().map((c) => c.title)).toEqual(["A task's pictures did not reach Slack"]);
     expect(slack.uploads).toHaveLength(0);
 
     // The retry posts one message with the before and after, the project and the task, and withdraws the item.

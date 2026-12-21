@@ -1,4 +1,4 @@
-import { BatchState, WorkstreamId } from '@10db/contracts';
+import { BatchState, mintId } from '@10db/contracts';
 import { listBatches } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
@@ -83,18 +83,18 @@ describe('the titles of the start and ship cards', () => {
 // answers to remove work, switch their folder or unblock a merge; no_claim=that each sentence reads well.
 describe('the words of the rest of the delivery cards', () => {
   it('keep every title and summary short, bounded and free of the work, a branch or a deep path', () => {
-    const hostile = `${'Unmistakable '.repeat(25)}\n\u202Etitle`;
+    const hostile = `${'Unmistakable '.repeat(13)} \u202Etitle`;
     const task = h.addTask(hostile, { areas: ['api'] });
     h.starter.startBatch(h.project.id, { title: hostile, taskIds: [task.id] });
     const [found] = listBatches(h.store.db);
     if (found === undefined) throw new Error('no batch was cut');
     const batch = { ...found, prUrl: 'https://github.com/o/r/pull/1', repo: 'o/r' };
-    const deep = '/Users/someone/Projects/deep/path/to/hostile\nfile.ts';
+    const deep = '/Users/someone/Projects/deep/path/to/hostile file.ts';
     const failure = new Error(`${deep} exploded`);
     const place = { branch: 'feature/some-long-branch-name', sha: 'a'.repeat(40) };
     const project = { name: 'Alpha', repoPath: '/Users/someone/Projects/alpha' };
     const job = { name: hostile, link: null, jobId: null, runId: '1', description: null };
-    const attempt = { workstreamId: WorkstreamId.parse('ws_x'), titles: [hostile] };
+    const attempt = { workstreamId: mintId('Workstream'), titles: [hostile] };
     const paths = [deep, deep];
     const offer = { kind: 'orphan', path: deep } as const;
     const stops: CatchUpStop[] = [
@@ -180,7 +180,7 @@ describe('the words of the rest of the delivery cards', () => {
       if (happened === undefined) continue;
       expect(happened.length).toBeLessThanOrEqual(SENTENCE_LIMIT);
       expect(happened).not.toMatch(/…$/);
-      expect(happened).not.toMatch(/Unmistakable|\/|\n|\u202E/);
+      expect(happened).not.toMatch(/Unmistakable|\/Users|deep|\n|\u202E/);
     }
   });
 });

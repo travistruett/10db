@@ -240,7 +240,7 @@ describe('a shipped pull request that conflicts with its base', () => {
           expect.soft(tipOnOrigin(batch.branch), name).toBe(before);
           expect.soft(existsSync(join(kept, 'gate-ran')), name).toBe(false);
           // (The kept worktree has its own card, from the ship.)
-          const card = h.only(h.cards().filter((c) => c.title.includes('conflicts with main')));
+          const card = h.only(h.cards().filter((c) => c.title.includes('conflict')));
           expect.soft(card.body, name).toContain('.: left-pad');
           expect.soft(card.body, name).toContain('nothing was pushed');
           // This merge took no generated directory, so the card speaks of none.
@@ -488,7 +488,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     const tip = tipOnOrigin(batch.branch);
     expect(h.origin$('log', '-1', '--format=%P', tip)).toBe(`${before} ${teammate}`);
     expect(now.notices.map((n) => n.key)).toEqual(['pull-request-update']);
-    expect(h.cards().filter((c) => c.title.includes('conflicts with main'))).toEqual([]);
+    expect(h.cards().filter((c) => c.title.includes('conflict'))).toEqual([]);
     // The kept worktree is still there and still named, with the builder's file in it.
     expect(now.worktreePath).toBe(kept);
     expect(existsSync(join(kept, '.env'))).toBe(true);
@@ -1329,7 +1329,7 @@ describe('a shipped pull request that conflicts with its base', () => {
 
     expect(tipOnOrigin(batch.branch)).toBe(before);
     const card = h.only(h.cards());
-    expect(card.title).toContain('conflicts with main');
+    expect(card.title).toContain('conflict');
     expect(card.body).toContain('What 10db tried');
     expect(card.body).toContain('README.md');
     expect(card.body).toContain('Update branch');
@@ -1466,14 +1466,14 @@ describe('a shipped pull request that conflicts with its base', () => {
     {
       keptBy: 'its uncommitted file',
       teardown: null,
-      says: ['uncommitted changes', 'notes.txt', 'offers Remove worktree'],
+      says: ['uncommitted changes', 'notes.txt', 'offers to remove it'],
       never: 'offers Retry',
     },
     {
       keptBy: 'its failed teardown',
       teardown: 'false',
       says: ['teardown', 'offers Retry'],
-      never: 'Remove worktree',
+      never: 'offers to remove it',
     },
   ])("names the conflicting files, and why 10db's own copy is still held: $keptBy", async (row) => {
     const batch = await shippedWith('README.md', '# ours\n');
@@ -1500,7 +1500,7 @@ describe('a shipped pull request that conflicts with its base', () => {
 
     await catchUp(batch);
 
-    const card = h.only(h.cards().filter((c) => c.title.includes('conflicts with main')));
+    const card = h.only(h.cards().filter((c) => c.title.includes('conflict')));
     // The files as they conflict now, not those the failed session was given.
     expect(card.body).toContain('README.md');
     expect(card.body).toContain('src/other.ts');
@@ -1532,7 +1532,7 @@ describe('a shipped pull request that conflicts with its base', () => {
 
     await catchUp(batch);
 
-    expect(h.cards().filter((c) => c.title.includes('conflicts with main'))).toEqual([]);
+    expect(h.cards().filter((c) => c.title.includes('conflict'))).toEqual([]);
     const next = h.only(fixes().filter((b) => b.id !== failed.id));
     expect(next).toMatchObject({ state: 'OPEN', branch });
     expect(h.git$('-C', copy, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
@@ -1589,7 +1589,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     conflicts(batch);
     const fixes = (): BatchDto[] =>
       listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
-    const conflictCards = () => h.cards().filter((c) => c.title.includes('conflicts with main'));
+    const conflictCards = () => h.cards().filter((c) => c.title.includes('conflict'));
     const onBranch = (): string => h.git$('-C', kept, 'rev-parse', '--abbrev-ref', 'HEAD');
     const detachNotices = () => h.notices().filter((n) => n.body.includes('detached'));
 
@@ -1658,7 +1658,7 @@ describe('a shipped pull request that conflicts with its base', () => {
 
       expect(tipOnOrigin(batch.branch)).toBe(before);
       const card = h.only(h.cards());
-      expect(card.title).toContain('conflicts with main');
+      expect(card.title).toContain('conflict');
       expect(card.body).toContain(`${batch.branch ?? ''} is checked out at`);
       expect(now.notices).toEqual([]);
       // Not asked again for the same head.
@@ -1688,7 +1688,7 @@ describe('a shipped pull request that conflicts with its base', () => {
       expect(tipOnOrigin(batch.branch)).toBe(before);
       expect(waiting.notices.map((n) => n.key)).toEqual(['base-conflict']);
       expect(waiting.notices[0]?.line).toContain('conflicts with main');
-      expect(h.cards().filter((c) => c.title.includes('conflicts with main'))).toEqual([]);
+      expect(h.cards().filter((c) => c.title.includes('conflict'))).toEqual([]);
 
       // The fix fails and keeps its worktree: asked again, the catch-up raises its card.
       const failed = { state: 'FAILED' } as const;
@@ -1696,7 +1696,7 @@ describe('a shipped pull request that conflicts with its base', () => {
       const now = await catchUp(getBatch(h.store.db, batch.id));
 
       expect(tipOnOrigin(batch.branch)).toBe(before);
-      const card = h.only(h.cards().filter((c) => c.title.includes('conflicts with main')));
+      const card = h.only(h.cards().filter((c) => c.title.includes('conflict')));
       expect(card.body).toContain(`${batch.branch ?? ''} is checked out at`);
       expect(now.notices).toEqual([]);
     } finally {

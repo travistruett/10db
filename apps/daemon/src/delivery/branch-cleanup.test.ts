@@ -90,7 +90,7 @@ function holdingOwn(name: string, subject: string): string {
 
 /** The open cards that name the branch. */
 const cardsAbout = (branch: string | null): InboxItemDto[] =>
-  h.cards().filter((c) => c.title.includes(branch ?? '?'));
+  h.cards().filter((c) => c.body.includes(branch ?? '?'));
 
 /** Startup batch recovery as the daemon runs it, with this test's inbox. */
 const recover = () =>
@@ -213,7 +213,8 @@ describe('a pull request closed without merging', () => {
     const w = watch();
     w.start();
     await w.idle();
-    const closedCards = () => h.cards().filter((c) => c.title.startsWith('Pull request closed'));
+    const closedCards = () =>
+      h.cards().filter((c) => c.title.startsWith('Delete the branch of a pull request closed'));
     const cards = closedCards();
     expect(cards).toHaveLength(2);
     for (const card of cards)
@@ -232,8 +233,8 @@ describe('a pull request closed without merging', () => {
     expect(exists(first.batch.branch)).toBe(true);
     expect(exists(second.batch.branch)).toBe(true);
     const [a, b] = [
-      cards.find((c) => c.title.includes('"Alpha"')),
-      cards.find((c) => c.title.includes('"Beta"')),
+      cards.find((c) => c.body.includes(first.batch.branch ?? '?')),
+      cards.find((c) => c.body.includes(second.batch.branch ?? '?')),
     ];
     if (!a || !b) throw new Error('a card per pull request expected');
     expect(leftOf(first.batch.branch)).toEqual(pushed(first.batch.branch));

@@ -701,7 +701,7 @@ describe('the failed workstream card', () => {
       expect(h.git$('rev-parse', 'HEAD')).toBe(tip);
       expect(getWorkstream(h.store.db, merge).notice).toBeNull();
       const stopped = h.only(h.cards().filter((c) => c.title.includes('task out')));
-      expect(stopped.title).toBe('Alpha was not left out: its commits resolved conflict markers');
+      expect(stopped.title).toBe('Leaving a task out would bring back conflict markers');
       expect(stopped.body).toContain('- src/api/merged.txt');
       expect(stopped.options.map((o) => o.label)).toContain('Ship without it');
     });
@@ -722,7 +722,7 @@ describe('the failed workstream card', () => {
         expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
         expect(h.git$('rev-parse', 'HEAD')).toBe(tip);
         const stopped = h.only(h.cards().filter((c) => c.title.includes('task out')));
-        expect(stopped.title).toMatch(/waiting update/);
+        expect(stopped.body).toMatch(/waiting update/);
         expect(stopped.body).toMatch(/Nothing was shipped and the branch is unchanged/);
         expect(stopped.options.map((o) => o.label)).toContain('Ship without it');
 
@@ -741,7 +741,7 @@ describe('the failed workstream card', () => {
         await h.jobs.idle();
 
         const stopped = h.only(h.cards().filter((c) => c.title.includes('task out')));
-        expect(stopped.title).toMatch(/abandoned/);
+        expect(stopped.body).toMatch(/abandoned/);
         expect(stopped.options).toEqual([]);
       });
 
@@ -752,7 +752,7 @@ describe('the failed workstream card', () => {
 
         expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
         const stopped = h.only(h.cards().filter((c) => c.title.includes('task out')));
-        expect(stopped.title).toMatch(/stopping/);
+        expect(stopped.body).toMatch(/stopping/);
         expect(stopped.options.map((o) => o.label)).toContain('Ship without it');
       });
 
@@ -811,7 +811,7 @@ describe('the failed workstream card', () => {
 
         expect(h.git$('rev-parse', 'HEAD')).toBe(tip);
         const stopped = h.only(h.cards().filter((c) => c.title.includes('task out')));
-        expect(stopped.title).toMatch(/the work is abandoned/);
+        expect(stopped.body).toMatch(/the work is abandoned/);
         expect(stopped.options).toEqual([]);
       });
 
@@ -1214,7 +1214,7 @@ describe('the failed workstream card', () => {
           await h.jobs.stop();
 
           expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
-          const stopped = h.only(h.cards().filter((c) => c.title.includes('stopping')));
+          const stopped = h.only(h.cards().filter((c) => c.title.includes('task out')));
           expectNamesRevert(stopped, revert);
           expect(stopped.options.map((o) => o.label)).toContain('Ship without it');
 
@@ -1301,14 +1301,14 @@ describe('the failed workstream card', () => {
           inbox.answer(card.id, { choice: 'Ship without it' });
           await h.jobs.idle();
           const revert = h.git$('rev-parse', 'HEAD');
-          const waiting = h.only(h.cards().filter((c) => c.title.includes('revert')));
+          const waiting = h.only(h.cards().filter((c) => c.title.includes('A failed task was')));
           expect.soft(waiting.options, `${name}: no answer while it waits`).toEqual([]);
 
           h.shipper.resume(batchId);
           await h.jobs.idle();
 
           expect.soft(getBatch(h.store.db, batchId).state, `${name}: batch state`).toBe(state);
-          const again = h.only(h.cards().filter((c) => c.title.includes('revert')));
+          const again = h.only(h.cards().filter((c) => c.title.includes('A failed task was')));
           expect.soft(again.id, `${name}: the same card`).toBe(waiting.id);
           expect.soft(again.body, `${name}: body`).not.toMatch(/nothing to answer/i);
           expect
@@ -1389,15 +1389,13 @@ describe('the failed workstream card', () => {
 
             expect.soft(getBatch(h.store.db, batchId).state, `${name}: batch`).toBe('ABANDONED');
             const stopped = h.only(h.cards().filter((c) => c.title.includes('task out')));
-            expect.soft(stopped.title, `${name}: title`).toMatch(/abandoned/);
+            expect.soft(stopped.body, `${name}: why`).toMatch(/abandoned/);
             expect
               .soft(stopped.body, `${name}: body`)
               .not.toMatch(/answer Ship without it|Ship anyway/);
             expect.soft(stopped.options, `${name}: options`).toEqual([]);
-            // No answer-offering fields: only the decider declaration every builder card carries.
-            expect
-              .soft(stopped.detail, `${name}: detail`)
-              .toEqual({ decider: 'builder', owns: 'out_of_moves' });
+            // A status: no answer-offering fields, only the rule that decided it.
+            expect.soft(stopped.detail, `${name}: detail`).toEqual({ decider: 'rule' });
           }
         });
         it('keeps one ship-failure card when the failure repeats, and closes it when the batch is abandoned', async () => {
@@ -1532,7 +1530,7 @@ describe('the failed workstream card', () => {
         await h.jobs.idle();
 
         // The revert is on the run's record already, and the new commit is not undone by it.
-        const card = h.only(h.cards().filter((c) => c.title.includes('conflicts')));
+        const card = h.only(h.cards().filter((c) => c.title.includes('conflict')));
         expect(card.options.map((o) => o.label)).toContain('Retry');
         expect(JSON.stringify(card.detail)).not.toContain('"revert"');
         expect(card.body).toContain('Ship It As It Is would put the commits of "Alpha"');

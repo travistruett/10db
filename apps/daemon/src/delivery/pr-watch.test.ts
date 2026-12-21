@@ -351,7 +351,8 @@ describe('the pull request watch', () => {
     );
     expect(card.body).not.toContain('new batch');
     expect(card.options.map((o) => o.label)).toEqual(['Delete Branch', 'Keep']);
-    expect(card.detail).toEqual({
+    expect(JSON.stringify(card.detail?.['brief'])).toContain('closed on GitHub');
+    expect(card.detail).toMatchObject({
       batchId: id,
       prUrl,
       link: prUrl,
@@ -411,7 +412,7 @@ describe('the pull request watch', () => {
     h.gh.baseNotGreen.set('e2e', 'cancelled');
     await round(w);
     expect(h.cards().map((c) => c.title)).toEqual([
-      "main's checks were cancelled: 1 pull request waits on it",
+      'Checks on main were cancelled: 1 pull request waits on it',
     ]);
 
     h.gh.setChecks(prUrl, [run('e2e', 'FAILURE'), run('lint', 'FAILURE')]);

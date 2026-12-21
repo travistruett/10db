@@ -485,9 +485,7 @@ describe('what keeps the checkout where it is', () => {
     await endLive(batch, 'ABANDONED');
     expect(where().branch).toBe(batch.branch);
     const card = h.only(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")));
-    expect(card.title).toBe(
-      "The project's folder wasn't switched back: ignored files are in the way",
-    );
+    expect(card.title).toBe("The project's folder wasn't switched back: ignored files in the way");
     expect(card.body).toContain('- README.md');
   });
 });

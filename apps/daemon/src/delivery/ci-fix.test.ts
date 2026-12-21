@@ -109,7 +109,8 @@ const rollup = (prUrl: string, conclusion: string | null): void => {
     },
   ]);
 };
-const checksCards = () => h.cards().filter((c) => c.title.startsWith('Pull request checks failed'));
+const checksCards = () =>
+  h.cards().filter((c) => c.title.startsWith("A pull request's checks failed"));
 
 const linkIn = (runId: string, jobId: string, repo = 'acme/widgets'): string =>
   `https://github.com/${repo}/actions/runs/${runId}/job/${jobId}`;
@@ -651,7 +652,7 @@ describe('one check failing for one cause on several pull requests', () => {
     h.gh.baseNotGreen.set('deny', 'failing');
     const [first, second] = await twoFailingAlike(w);
 
-    const red = cardBody(/^main is red/);
+    const red = cardBody(/^Checks fail on main/);
     expect(red).toContain(first.prUrl);
     expect(red).toContain(second.prUrl);
     expect(started).toEqual([]);
@@ -946,7 +947,7 @@ describe('a failing check a fix of this head owns', () => {
     await round(w);
 
     expect(getWorkstream(h.store.db, fixRun(root)).state).toBe('QUEUED');
-    expect(h.only(checksCards()).title).toContain(': ci/status');
+    expect(h.only(checksCards()).body).toContain('ci/status');
     expect(h.only(checksCards()).body).not.toMatch(/- (build|shard)/);
     expect(asks()).toHaveLength(1);
     expect(repairNotice(root)?.line).toContain('waiting for tomorrow');
@@ -988,7 +989,7 @@ describe('a failing check a fix of this head owns', () => {
     await round(w);
 
     expect(fixBatches(root)).toHaveLength(1);
-    expect(h.only(checksCards()).title).toContain(': ci/status');
+    expect(h.only(checksCards()).body).toContain('ci/status');
     expect(h.only(checksCards()).body).not.toContain('- build');
 
     // Someone else's commit: the fix was made for the head before it.

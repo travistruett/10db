@@ -1207,7 +1207,8 @@ describe('Retry of a FAILED worktree batch', () => {
 
     expect(getBatch(h.store.db, batch.id)).toMatchObject({ state: 'FAILED', worktreePath: wt });
     const card = h.only(h.cards());
-    expect(card.title).toContain(`${wt} is in the way`);
+    expect(card.title).toContain('a folder is in the way');
+    expect(card.body).toContain(wt);
     expect(card.body).toContain('git lists no worktree there');
     expect(card.body).toContain('press Try Again');
     expect(readFileSync(join(wt, 'mine.txt'), 'utf8')).toBe('the builder put this here\n');
@@ -1660,13 +1661,13 @@ describe('a finished worktree with git-ignored files', () => {
         name: 'git-ignored files',
         to: 'CLOSED',
         files: ['.env'],
-        why: 'it holds git-ignored files',
+        why: 'ignored files',
       },
       {
         name: 'uncommitted changes',
         to: 'ABANDONED',
         files: ['notes.txt'],
-        why: 'uncommitted changes kept',
+        why: 'given-up task',
       },
     ];
     for (const { name, to, files, why } of kinds) {
@@ -1809,6 +1810,6 @@ describe('a finished worktree whose own files are saved first', () => {
 
     expect(getBatch(h.store.db, batch.id).worktreePath).toBe(wt);
     expect(existsSync(h.keptRoot)).toBe(false);
-    expect(h.only(h.cards()).title).toContain('it holds git-ignored files');
+    expect(h.only(h.cards()).title).toContain('ignored files');
   });
 });

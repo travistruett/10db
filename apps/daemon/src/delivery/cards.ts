@@ -1724,7 +1724,7 @@ function leftCard(
 /** The project as these cards name it. */
 type Checkout = Pick<ProjectDto, 'name' | 'repoPath'>;
 
-const SWITCHES_BACK = "10db switches the project's folder back to where it was when work ends, but";
+const SWITCHES_BACK = "10db couldn't switch the project's folder back:";
 
 export const checkoutCards = {
   dirty: (
@@ -1746,7 +1746,7 @@ export const checkoutCards = {
     paths: readonly string[],
   ): Card =>
     leftCard(batch, place, {
-      title: "The project's folder wasn't switched back: ignored files are in the way",
+      title: "The project's folder wasn't switched back: ignored files in the way",
       happened: `${SWITCHES_BACK} ${String(paths.length)} git-ignored ${paths.length === 1 ? 'file' : 'files'} there would be overwritten or deleted.`,
       body: `The work ${ended(batch)}. Switching the project's folder back to ${placeName(place)} would overwrite or delete these git-ignored files, which git treats as disposable:\n${listPaths(paths)}\n\nMove what you need out of the way, then switch back here, or switch back yourself with ${checkoutSwitchCommand(project.repoPath, place)}.`,
       first: 'First move the listed files out of the way.',
@@ -1754,7 +1754,7 @@ export const checkoutCards = {
   checkedOut: (batch: BatchDto, place: CheckoutPlace, path: string): Card =>
     leftCard(batch, place, {
       title: "The project's folder wasn't switched back: its branch is in use",
-      happened: `${SWITCHES_BACK} the branch it was on is checked out in another folder, and git allows one at a time.`,
+      happened: `${SWITCHES_BACK} the branch it was on is open in another folder.`,
       body: `The work ${ended(batch)}. 10db switches the project's folder back to ${placeName(place)} when work ends, but ${placeName(place)} is checked out at ${path}, and git checks a branch out in one folder at a time. Switch that folder to another branch or remove it, then switch back here.`,
       first: 'First switch the other folder to another branch, or remove it.',
     }),
