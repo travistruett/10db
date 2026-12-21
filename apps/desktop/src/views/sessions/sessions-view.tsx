@@ -352,6 +352,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
       }
       // The selected session hears these.
       case 'changes':
+      case 'find':
       case 'stop':
         return false;
     }

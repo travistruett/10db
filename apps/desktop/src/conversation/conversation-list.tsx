@@ -15,7 +15,9 @@ import {
 import { useHiddenEdges, type HiddenEdges } from '../shell/use-hidden-edges';
 import type { ConversationEntry } from './entry';
 import { ConversationEntryView } from './entry-view';
-import { RowStateProvider } from './row-state';
+import { RowStateProvider, useOpenRow } from './row-state';
+import type { FindTarget } from './find-bar';
+import { clearMatches, FIND_SKIP_ATTRIBUTE, paintMatches, textRanges } from './find-highlight';
 import { useListScrolled } from './list-scrolled';
 import { EditGroupRow, ToolCallCard, ToolGroupRow } from './tool-call-card';
 import { WorkRow } from './work-row';
@@ -30,6 +32,8 @@ const estimateArticleSize = (): number => 72;
 const FOLLOW_DISTANCE = 120;
 /** How long after the reader's wheel, touch or key a scroll of the list is taken as theirs. */
 const READER_SCROLL_MS = 1000;
+/** Frames find waits for a scrolled-to article to mount before it gives up painting its matches. */
+const FIND_FRAMES = 20;
 
 type LoadFull = (callId: string) => Promise<string>;
 
@@ -49,6 +53,44 @@ export interface ConversationListProps {
   readonly unfolded?: boolean;
   /** Which ends of the list have content scrolled out of view, as it changes (a pane draws edge shadows from it). */
   readonly onEdges?: (edges: HiddenEdges) => void;
+  /** The find bar's match to scroll to and mark; each new `nonce` goes to it again. */
+  readonly find?: FindTarget | null;
+}
+
+/** Where find sends the list: the article holding the match, which match it is there, and the runs to open. */
+interface Reveal {
+  readonly nonce: number;
+  readonly query: string;
+  readonly articleIndex: number;
+  /** The match's place among the matches in its article, counted from 0. */
+  readonly rank: number;
+  readonly openIds: readonly string[];
+}
+
+/** The ids of the work runs, outermost first, whose rows draw entry `id`. */
+function runsHolding(rows: readonly ConversationRow[], id: string): string[] {
+  return rows.flatMap((row) =>
+    row.kind === 'work' && idsOf(row).includes(id) ? [row.id, ...runsHolding(row.rows, id)] : [],
+  );
+}
+
+function revealFor(articles: readonly ConversationArticle[], find: FindTarget): Reveal | null {
+  const match = find.matches[find.current];
+  if (match === undefined) return null;
+  const articleIndex = articles.findIndex((a) =>
+    a.rows.some((r) => idsOf(r).includes(match.entryId)),
+  );
+  const article = articles[articleIndex];
+  if (article === undefined) return null;
+  const ids = new Set(article.rows.flatMap(idsOf));
+  const rank = find.matches.slice(0, find.current).filter((m) => ids.has(m.entryId)).length;
+  return {
+    nonce: find.nonce,
+    query: find.query,
+    articleIndex,
+    rank,
+    openIds: runsHolding(article.rows, match.entryId),
+  };
 }
 
 /** The entry ids a row draws. */
@@ -94,6 +136,7 @@ export function ConversationList({
   busy = false,
   unfolded = false,
   onEdges,
+  find = null,
 }: ConversationListProps) {
   const rows = conversationRows(entries);
   const articles = conversationArticles(unfolded ? rows : collapseWork(rows));
@@ -115,6 +158,7 @@ export function ConversationList({
         agentLabel={agentLabel}
         busy={busy}
         onEdges={onEdges}
+        reveal={find === null ? null : revealFor(articles, find)}
       />
     </RowStateProvider>
   );
@@ -133,6 +177,7 @@ interface WindowedArticlesProps {
   readonly agentLabel: string;
   readonly busy: boolean;
   readonly onEdges: ((edges: HiddenEdges) => void) | undefined;
+  readonly reveal: Reveal | null;
 }
 
 function WindowedArticles({
@@ -146,6 +191,7 @@ function WindowedArticles({
   agentLabel,
   busy,
   onEdges,
+  reveal,
 }: WindowedArticlesProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const [aboveTail, setAboveTail] = useState(false);
@@ -184,6 +230,51 @@ function WindowedArticles({
       cancelAnimationFrame(frame);
     };
   }, [virtualizer, highlightNonce, targetIndex]);
+
+  // Find scrolls to the article holding the match, opens the run it is in, and paints the matches the
+  // mounted article shows. The article mounts and measures over the next frames, so this waits for text.
+  const openRow = useOpenRow();
+  const revealNonce = reveal === null ? null : reveal.nonce;
+  useEffect(() => {
+    if (reveal === null) return;
+    atEnd.current = false;
+    for (const id of reveal.openIds) openRow(id);
+    virtualizer.scrollToIndex(reveal.articleIndex, { align: 'center' });
+    let frame = 0;
+    let waited = 0;
+    const settle = (): void => {
+      const el = viewport.current;
+      if (el === null) return;
+      const article = el.querySelector(`[data-index="${String(reveal.articleIndex)}"]`);
+      const ranges = article === null ? [] : textRanges(article, reveal.query);
+      if (ranges.length === 0 && waited < FIND_FRAMES) {
+        waited += 1;
+        frame = requestAnimationFrame(settle);
+        return;
+      }
+      const active = paintMatches(ranges, reveal.rank);
+      if (active === null) return;
+      const box = active.getBoundingClientRect();
+      const pane = el.getBoundingClientRect();
+      if (box.top < pane.top || box.bottom > pane.bottom)
+        el.scrollTop += box.top - pane.top - (pane.height - box.height) / 2;
+    };
+    frame = requestAnimationFrame(settle);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+    // A press of the find bar's keys is a new nonce; the rest of `reveal` is read as it stands then.
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [virtualizer, revealNonce]);
+  useEffect(
+    () => () => {
+      clearMatches();
+    },
+    [],
+  );
+  useEffect(() => {
+    if (revealNonce === null) clearMatches();
+  }, [revealNonce]);
 
   // A conversation opens at its newest message, as a chat does, unless Why? points elsewhere. After
   // that a new entry scrolls into view, unless the builder has scrolled up to read.
@@ -367,7 +458,7 @@ function Article({ article, marked, loadFull, onAllow, agentLabel }: ArticleProp
   const heading = useId();
   return (
     <article aria-labelledby={heading}>
-      <VisuallyHidden>
+      <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: true }}>
         <h2 id={heading}>
           {article.speaker === 'builder'
             ? 'You'

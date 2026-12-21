@@ -20,6 +20,7 @@ import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { ConversationLayout } from '../../conversation/conversation-layout';
+import { useConversationFind } from '../../conversation/find-bar';
 import { ContextRing } from '../../conversation/context-ring';
 import { composerPhase } from '../../conversation/composer-phase';
 import { afterFailedSend, EMPTY_DRAFT, hasContent, type Draft } from '../../conversation/drafts';
@@ -608,6 +609,13 @@ export function ChatTab({
       ]
     : entries;
 
+  const find = useConversationFind(shown, input);
+  useSessionKeys((key) => {
+    if (key.kind !== 'find') return false;
+    find.show();
+    return true;
+  });
+
   const lastLive = [...live.values()].at(-1);
   const streaming: Streaming =
     lastLive === undefined
@@ -791,7 +799,12 @@ export function ChatTab({
           )}
           <ConversationLayout
             label="Conversation"
-            header={<JudgeLine judge={caps.judge} />}
+            header={
+              <>
+                <JudgeLine judge={caps.judge} />
+                {find.bar}
+              </>
+            }
             footer={
               <>
                 {caps.plan ? (
@@ -986,6 +999,7 @@ export function ChatTab({
               onAllow={allow}
               agentLabel={caps.label}
               busy={streaming !== null}
+              find={find.target}
             />
           </ConversationLayout>
         </Box>

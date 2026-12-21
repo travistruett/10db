@@ -125,6 +125,19 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
+  // ⌘F finds a word of the reply: the bar counts the matches, Enter walks them and Esc returns to the composer.
+  await page.keyboard.press('Meta+f');
+  const find = page.getByRole('search', { name: 'Find in conversation' });
+  await expect(find).toBeVisible();
+  await find.getByRole('textbox').fill('retry');
+  await expect(find.getByText(/^1 of \d+$/)).toBeVisible();
+  await find.getByRole('textbox').press('Enter');
+  await expect(find.getByText(/^2 of \d+$/)).toBeVisible();
+  await expect(reply.getByText('const retry = once;')).toBeInViewport();
+  await find.getByRole('textbox').press('Escape');
+  await expect(find).toHaveCount(0);
+  await expect(composer).toBeFocused();
+
   // The builder asks for the tasks in words: the task row, its start row, then the judge's card for the builder's own task.
   await sendLine(page, 'File the work we agreed on as tasks on the Board.');
   await expect(page.getByText('Retry login once on a 401').first()).toBeVisible();
