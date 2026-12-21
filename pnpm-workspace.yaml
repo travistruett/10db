@@ -23,7 +23,7 @@ overrides:
   # The UI's axe checks drive the e2e's own Playwright; left free, the peer takes the daemon's newer
   # playwright-core and its Page type no longer matches @playwright/test's. It moves together with the
   # e2e's @playwright/test pin.
-  '@axe-core/playwright>playwright-core': 1.64.1
+  '@axe-core/playwright>playwright-core': 1.66.1
 strictDepBuilds: true
 allowBuilds:
   # Its install script fetches the platform binary.
