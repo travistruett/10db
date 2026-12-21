@@ -97,8 +97,13 @@ describe('a chat message while the reply streams', () => {
     say('three');
     endFirst();
     await answering;
-    // Let the second turn's first output reach the engine.
-    for (let i = 0; i < 20; i += 1) await new Promise<void>((r) => setImmediate(r));
+    // The engine has the second turn's first output once its text shows in the live buffer.
+    await vi.waitFor(
+      () => {
+        expect(JSON.stringify(w.engine.live(chat.conversationId).items)).toContain('Working on it');
+      },
+      { timeout: 10_000 },
+    );
 
     const [, two, three] = messages(chat.conversationId);
     expect([two?.deliveredAt, three?.deliveredAt]).toEqual([null, null]);
