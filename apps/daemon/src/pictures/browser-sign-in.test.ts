@@ -186,7 +186,8 @@ it("signs a copy's QA browser in to the copy's app and keeps nothing", async () 
       signal,
     ),
   ).toEqual(notHeld);
-  expect(camera.signIns).toHaveLength(2);
+  // Proof is read again after the command prints its credential, before that address reaches a browser.
+  expect(camera.signIns).toHaveLength(1);
   // No kept state, no token log left and no run recorded for Settings.
   expect(readdirSync(join(h.dataDir, 'browser', h.project.id))).toEqual([]);
   expect(ran).toEqual([]);
@@ -218,6 +219,6 @@ it("signs a copy's QA browser in to the copy's app and keeps nothing", async () 
     kind: 'failed',
     problem: 'The copy is gone',
   });
-  expect(camera.signIns).toHaveLength(2);
+  expect(camera.signIns).toHaveLength(1);
   expect(readdirSync(join(h.dataDir, 'browser', h.project.id))).toEqual([]);
 });

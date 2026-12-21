@@ -86,6 +86,7 @@ const session = (over: Partial<PortSession> = {}): PortSession => ({
   laneMembers: new Set(),
   runtimeApp: null,
   runtimeMembers: new Set(),
+  runtimePublisher: false,
   signedIn: false,
   ...over,
 });
@@ -730,6 +731,20 @@ describe('portVerdict: the runtime app rule', () => {
         compose: [{ workingDir: '/work/copy', hostIp: '127.0.0.1' }],
       },
       withRuntime({ signedIn: true }),
+      8800,
+      refused,
+    ],
+    [
+      'a signed-in browser and the exact publisher held by the runtime',
+      { listeners: [listener('127.0.0.1', others)], compose: null },
+      withRuntime({ signedIn: true, runtimeMembers: new Set(), runtimePublisher: true }),
+      8800,
+      owned('127.0.0.1'),
+    ],
+    [
+      'a signed-in browser after the runtime loses the publisher',
+      { listeners: [listener('127.0.0.1', others)], compose: null },
+      withRuntime({ signedIn: true, runtimeMembers: new Set(), runtimePublisher: false }),
       8800,
       refused,
     ],

@@ -255,9 +255,12 @@ export function createPortOwner(
 ): PortOwner {
   const cache = new Map<number, { verdict: PortVerdict; until: number; ledger: string | null }>();
   let lost = false;
+  const publisher = pin === null ? undefined : session.runtimeApp?.holdsPublisher;
+  const publisherPort = publisher === undefined ? null : (session.runtimeApp?.port ?? null);
+  const publisherPinned = publisher !== undefined;
   /** The runtime ledger's members as one string, for a pinned owner to see them change; null unpinned. */
   const ledgerNow = (): string | null =>
-    pin === null || session.runtimeApp === null
+    pin === null || session.runtimeApp?.ledgerPath == null
       ? null
       : [...ledgerFileMemberKeys(session.runtimeApp.ledgerPath)].sort().join(' ');
   const inFlight = new Map<number, Promise<PortVerdict>>();
@@ -265,7 +268,7 @@ export function createPortOwner(
   let fresh: { port: number; at: number }[] = [];
 
   const read = async (port: number): Promise<PortVerdict> => {
-    const portSession: PortSession = {
+    const portSession = (runtimePublisher: boolean): PortSession => ({
       members: new Set(session.members().map((m) => `${String(m.pid)}:${m.startedAt}`)),
       browserPids: deps.browserPids(),
       copy: session.copy,
@@ -276,17 +279,26 @@ export function createPortOwner(
       laneMembers: port === session.builderApp?.port ? deps.laneMembers() : new Set<string>(),
       runtimeApp: session.runtimeApp,
       runtimeMembers:
-        session.runtimeApp !== null && port === session.runtimeApp.port
+        session.runtimeApp?.ledgerPath != null && port === session.runtimeApp.port
           ? ledgerFileMemberKeys(session.runtimeApp.ledgerPath)
           : new Set<string>(),
+      runtimePublisher,
       signedIn: pin !== null,
+    });
+    const publisherNow = async (): Promise<boolean> => {
+      if (publisher === undefined || port !== publisherPort) return false;
+      try {
+        return await publisher();
+      } catch {
+        return false;
+      }
     };
-    const judge = (readings: PortReadings): PortJudgement =>
+    const judge = (readings: PortReadings, runtimePublisher: boolean): PortJudgement =>
       portVerdict({
         port,
         daemonPort: deps.daemonPort(),
         proxyPorts: deps.proxyPorts(),
-        session: portSession,
+        session: portSession(runtimePublisher),
         readings,
       });
     let rows: ReadonlyMap<number, { pid: number; ppid: number; startedAt: string }> | null = null;
@@ -329,7 +341,8 @@ export function createPortOwner(
       } catch {
         acceptors = 'unread';
       }
-      const final = judge({ ...readings, acceptors });
+      // The acceptor wait may outlive the captured publication. No proof from before it crosses that wait.
+      const final = judge({ ...readings, acceptors }, await publisherNow());
       // A probe answer is final: asking for it again would loop.
       return final.kind === 'probe'
         ? { kind: 'refused', why: 'the probe was not answered' }
@@ -337,7 +350,8 @@ export function createPortOwner(
     };
 
     const base: PortReadings = { listeners, acceptors: 'pending', compose: null };
-    const first = judge(base);
+    // The listener read may outlive the captured publication. Read the publisher immediately before judging it.
+    const first = judge(base, await publisherNow());
     const compose = deps.readers.compose;
     if (
       first.kind !== 'refused' ||
@@ -355,7 +369,7 @@ export function createPortOwner(
       publications = 'unanswered';
     }
     const withCompose: PortReadings = { ...base, compose: publications };
-    return probed(judge(withCompose), withCompose);
+    return probed(judge(withCompose, await publisherNow()), withCompose);
   };
 
   return {
@@ -373,10 +387,16 @@ export function createPortOwner(
       // Read before the listeners are: a ledger that changes during the read fails the next comparison.
       const ledger = ledgerNow();
       const cached = cache.get(port);
-      if (cached !== undefined && now < cached.until && cached.ledger === ledger) {
+      if (
+        !publisherPinned &&
+        cached !== undefined &&
+        now < cached.until &&
+        cached.ledger === ledger
+      ) {
         return cached.verdict;
       }
-      const pending = inFlight.get(port);
+      // Compose publisher proof belongs to one request. It is neither cached nor shared with an in-flight ask.
+      const pending = publisherPinned ? undefined : inFlight.get(port);
       if (pending !== undefined) return pending;
       fresh = fresh.filter((entry) => now - entry.at < MINUTE_MS);
       // A port this lane owned in the last minute is its own server read again: it costs nothing.
@@ -394,26 +414,31 @@ export function createPortOwner(
       if (!free && !counted) fresh.push(entry);
       const reading = read(port).then((verdict) => {
         const done = deps.clock.now().getTime();
-        if (verdict.kind === 'owned') {
+        // Another publisher read may have lost the pin while this one was in flight. Loss is permanent for this
+        // browser, so no late positive answer can reopen it.
+        const settled: PortVerdict =
+          pin !== null && lost ? { kind: 'refused', why: SIGNED_IN_APP_LOST } : verdict;
+        if (settled.kind === 'owned') {
           ownedAt.set(port, done);
           fresh = fresh.filter((e) => e.port !== port);
         }
-        cache.set(port, {
-          verdict,
-          until: done + (verdict.kind === 'owned' ? PORT_CACHE_MS : PORT_REFUSAL_CACHE_MS),
-          ledger,
-        });
-        if (pin !== null && verdict.kind === 'refused' && !lost) {
+        if (!publisherPinned)
+          cache.set(port, {
+            verdict: settled,
+            until: done + (settled.kind === 'owned' ? PORT_CACHE_MS : PORT_REFUSAL_CACHE_MS),
+            ledger,
+          });
+        if (pin !== null && settled.kind === 'refused' && !lost) {
           lost = true;
           onLost?.();
         }
-        return verdict;
+        return settled;
       });
-      inFlight.set(port, reading);
+      if (!publisherPinned) inFlight.set(port, reading);
       try {
         return await reading;
       } finally {
-        inFlight.delete(port);
+        if (!publisherPinned) inFlight.delete(port);
       }
     },
   };

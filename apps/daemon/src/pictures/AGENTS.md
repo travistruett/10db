@@ -148,6 +148,8 @@
   uses `laneCopySignIn`, `copySignInCommand` and `exchangeLogin`. Only a temporary 0600 browser
   output file is written. For 10db itself, shots, CORS and /health use `devUiOrigins` on each
   request. Exclude closed passes and other projects' copies.
+  The held-app proof is read after `runDevLogin`, before its credential-bearing address reaches the browser, and
+  again after the browser returns state, before cookies can seed the lane browser. A failed read returns no state.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
   copies serve an app turns on Copies Run Their Own App (`copiesRunApp`), and its `appStartCommand` then runs in
   copies too (`copyStartCommand`, every copy path's one reader). `resolveSite` (`pictures.ts`) gives every picture of a

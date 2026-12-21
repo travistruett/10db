@@ -222,7 +222,12 @@ function startBrowsers(
  * A runtime ledger outside the lanes' ledger root, naming the process that serves `b` unless `pids` says
  * otherwise; writing it again under the same `tag` changes what a session already holding it reads.
  */
-function runtimeAppOn(port: number, pids: number[] = [OTHER_PID], tag = 'a'): RuntimeApp {
+function runtimeAppOn(
+  port: number,
+  pids: number[] = [OTHER_PID],
+  tag = 'a',
+  holdsPublisher?: () => Promise<boolean>,
+): RuntimeApp {
   const dir = join(root, 'runtime');
   mkdirSync(dir, { recursive: true });
   const ledgerPath = join(dir, `10db-proc-${String(process.pid)}-${tag.repeat(12)}.json`);
@@ -236,7 +241,7 @@ function runtimeAppOn(port: number, pids: number[] = [OTHER_PID], tag = 'a'): Ru
     }),
     { mode: 0o600 },
   );
-  return { port, ledgerPath };
+  return { port, ledgerPath, ...(holdsPublisher === undefined ? {} : { holdsPublisher }) };
 }
 
 it('a lane browser reaches the server its lane started and is refused one that is not its own', async () => {
@@ -396,6 +401,40 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
   await browsers.end(pending.sessionId);
   expect(asked.at(-1)?.signal.aborted).toBe(true);
   expect(seeded).toHaveLength(6);
+});
+
+it("a copy's signed-in QA browser follows only the runtime's exact Compose publisher", async () => {
+  let held = true;
+  let checks = 0;
+  const { seeded, session, openFor } = startBrowsers(async (_projectId, _site, publisher) =>
+    (await publisher())
+      ? { kind: 'signed-in', state: SIGNED_IN }
+      : { kind: 'failed', problem: APP_NOT_HELD_PROBLEM },
+  );
+  const appUrl = AppUrl.parse(`http://127.0.0.1:${String(b.port)}`);
+  const browser = openFor({
+    ...session,
+    sessionId: mintId('Session'),
+    runtimeApp: runtimeAppOn(b.port, [], 'c', () => {
+      checks += 1;
+      return Promise.resolve(held);
+    }),
+    copySignIn: {
+      taskId: session.taskId,
+      appUrl,
+      copy: { copyId: CopyId.parse('4f2a9c4b7e1d'), folder: root, appUrl: null },
+    },
+  });
+
+  expect(await browser.run({ url: `${appUrl}/` })).toMatchObject({ page: { status: 200 } });
+  expect(seeded).toEqual([SIGNED_IN]);
+  const afterFirst = checks;
+  expect(afterFirst).toBeGreaterThanOrEqual(4);
+
+  held = false;
+  expect(await browser.run({ url: `${appUrl}/again` })).toMatchObject({ page: { status: 403 } });
+  expect(checks).toBeGreaterThan(afterFirst);
+  expect(b.requests).toEqual(['/']);
 });
 
 it('a session ends at once while the browser is still downloading', async () => {
