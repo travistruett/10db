@@ -6724,6 +6724,8 @@ export function createRunner(opts: RunnerOptions): Runner {
             writes.call(event.call);
             // Here, in the stream's order, so an edit after the commit shows its file is the run's again.
             if (isFinishedCommit(event.call)) takeCommits(id, writes);
+            // A call shown while its input streamed is not yet the call: its use is the first sighting.
+            if (event.provisional === true) break;
             // A call is the live line's once, when first seen: a Codex command reports each piece of output.
             if (seenCalls.has(event.call.id)) break;
             seenCalls.add(event.call.id);

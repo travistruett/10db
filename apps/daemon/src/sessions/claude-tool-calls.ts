@@ -8,8 +8,10 @@ import {
   type ToolCallHunk,
   type ToolCallView,
 } from '@10db/contracts';
+import { isAbsolute, relative } from 'node:path';
 import { z } from 'zod';
 import { BEFORE_TEXT_MAX_BYTES, type BeforeText } from './before-text';
+import { partialStrings } from './claude-partial-input';
 import { EDIT_LINES_CAP, hunksOfTexts, unifiedPatch, type EditHunks } from './hunks';
 import { titled, type UntitledToolCall } from './tool-target';
 import { PlanStepStatus, type PlanStep, type SessionEvent } from './types';
@@ -23,6 +25,15 @@ export interface ClaudeToolUse {
   /** The tool use of the subagent that made this call; null for the session's own. */
   readonly parentId: string | null;
 }
+
+/** A tool use that has begun streaming: what its block's start names. */
+export type ClaudeToolStart = Pick<ClaudeToolUse, 'id' | 'name' | 'parentId'>;
+
+/** The shortest time between two provisional updates of one call; input deltas can come per token. */
+export const PROVISIONAL_UPDATE_MS = 100;
+
+/** The most of a streaming input kept to read its target from; the target leads the input. */
+export const PROVISIONAL_INPUT_CHARS = 16_384;
 
 /** Who denied a call and why; `limit` and `soft` only when the judge did. */
 export interface ClaudeDenial {
@@ -448,6 +459,8 @@ export function claudeToolCall(
     readonly before: (path: string) => BeforeText;
     /** Takes an edit's whole patch when its hunks were cut. */
     readonly patch?: (patch: string) => void;
+    /** The session's working directory: a path inside it is shown relative to it. */
+    readonly cwd?: string;
   },
 ): ToolCallView {
   const common: Common = {
@@ -463,7 +476,27 @@ export function claudeToolCall(
     soft: null,
     failure: null,
   };
-  return titled(untitled(use, common, ctx.before, ctx.patch ?? (() => undefined)));
+  const call = untitled(use, common, ctx.before, ctx.patch ?? (() => undefined));
+  return titled(ctx.cwd === undefined ? call : withRelativePaths(call, ctx.cwd));
+}
+
+/** `path` relative to `cwd` when it is inside it, else as it is. */
+function insideOf(path: string, cwd: string): string {
+  if (!isAbsolute(path) || !isAbsolute(cwd)) return path;
+  const rel = relative(cwd, path);
+  return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? path : rel;
+}
+
+/** A file call's paths as the builder knows them: relative to the checkout the session works in. */
+function withRelativePaths(call: UntitledToolCall, cwd: string): UntitledToolCall {
+  if (call.kind === 'edit')
+    return {
+      ...call,
+      path: insideOf(call.path, cwd),
+      movePath: call.movePath === null ? null : insideOf(call.movePath, cwd),
+    };
+  if (call.kind === 'read') return { ...call, path: insideOf(call.path, cwd) };
+  return call;
 }
 
 /** A result's text: the string, or its text blocks joined by newlines. */
@@ -595,6 +628,18 @@ export interface ClaudeToolCalls {
    */
   use(use: ClaudeToolUse): SessionEvent[];
   /**
+   * A tool use whose block has begun streaming: a running call at once, then again as the streamed
+   * input names its target. `json` is the input's JSON so far. At most one update per
+   * `PROVISIONAL_UPDATE_MS` per call unless `last`, the block's end, which sends what the input
+   * named at once; the call's whole `use` replaces it under the same id.
+   */
+  starting(start: ClaudeToolStart, json: string, last?: boolean): SessionEvent[];
+  /**
+   * Ends the calls shown for a parent's streaming blocks whose use never came, as a stream that
+   * began again leaves them.
+   */
+  abandon(parentId: string | null): SessionEvent[];
+  /**
    * Reads the file a writing call is about to change, in the PreToolUse hook. Gives the call's
    * running view when its use was already waiting for this.
    */
@@ -608,9 +653,11 @@ export interface ClaudeToolCalls {
   deny(toolUseId: string, denial: ClaudeDenial): SessionEvent[];
   /**
    * A turn ended: the calls that never reported a result are forgotten, except those started in the
-   * background, whose result may come in a later turn.
+   * background, whose result may come in a later turn. The calls shown while their input streamed,
+   * or while they waited for the before-text, whose result never came end failed, except a
+   * background subagent's, which may still be streaming.
    */
-  turnEnded(): void;
+  turnEnded(): SessionEvent[];
   /** The session ended: nothing is kept. */
   clear(): void;
 }
@@ -627,6 +674,60 @@ function remember<V>(map: Map<string, V>, key: string, value: V, kept: number): 
   }
 }
 
+/**
+ * A streaming tool input as a complete one, with what is known of its target and a blank for the
+ * rest, so `claudeToolCall` gives the real kind once the target is read and `other` before.
+ */
+function provisionalInput(name: string, json: string): unknown {
+  const fields = partialStrings(json);
+  const done = (key: string): string | undefined => {
+    const field = fields.get(key);
+    return field?.complete === true && field.value !== '' ? field.value : undefined;
+  };
+  switch (name) {
+    case 'Write': {
+      const file_path = done('file_path');
+      return file_path === undefined ? {} : { file_path, content: '' };
+    }
+    case 'Edit': {
+      const file_path = done('file_path');
+      return file_path === undefined ? {} : { file_path, old_string: '', new_string: '' };
+    }
+    case 'MultiEdit': {
+      const file_path = done('file_path');
+      return file_path === undefined ? {} : { file_path, edits: [] };
+    }
+    case 'NotebookEdit': {
+      const notebook_path = done('notebook_path');
+      return notebook_path === undefined ? {} : { notebook_path };
+    }
+    case 'Read': {
+      const file_path = done('file_path');
+      return file_path === undefined ? {} : { file_path };
+    }
+    case 'Bash': {
+      const command = fields.get('command')?.value;
+      return command === undefined || command === '' ? {} : { command };
+    }
+    case 'Grep':
+    case 'Glob': {
+      const pattern = done('pattern');
+      const path = done('path');
+      return pattern === undefined ? {} : { pattern, ...(path === undefined ? {} : { path }) };
+    }
+    case 'WebFetch': {
+      const url = done('url');
+      return url === undefined ? {} : { url };
+    }
+    case 'WebSearch': {
+      const query = done('query');
+      return query === undefined ? {} : { query };
+    }
+    default:
+      return {};
+  }
+}
+
 const BackgroundInput = z.looseObject({ run_in_background: z.literal(true) });
 
 /** One session's tool calls, from each use to its result. */
@@ -634,14 +735,37 @@ export function createClaudeToolCalls(deps: {
   now(): Date;
   /** Reads the file a call is about to write, relative to the call's cwd. */
   read(cwd: string, path: string): BeforeText;
+  /** The session's working directory, which a call's paths are shown relative to. */
+  readonly cwd?: string;
 }): ClaudeToolCalls {
   const texts = createBeforeTexts((cwd, path) => deps.read(cwd, path));
   const running = new Map<string, ToolCallView>();
   /** The ids in `running` that were started in the background. */
   const background = new Set<string>();
   /** Writing calls whose use came before their before-text, with when it came. */
-  const waiting = new Map<string, { readonly use: ClaudeToolUse; readonly startedAt: Date }>();
+  const waiting = new Map<
+    string,
+    {
+      readonly use: ClaudeToolUse;
+      readonly startedAt: Date;
+      /** The provisional view shown for it, if one was. */
+      readonly shown: ToolCallView | null;
+    }
+  >();
   const plans = new Set<string>();
+  /**
+   * Calls shown while their input still streams: when each began, when it was last sent and the
+   * title it was sent with. A call leaves this at its `use`, or at the turn's end.
+   */
+  const provisional = new Map<
+    string,
+    {
+      readonly start: ClaudeToolStart;
+      readonly startedAt: Date;
+      lastAt: number;
+      sent: ToolCallView;
+    }
+  >();
   /** The whole patch of each running edit whose hunks were cut. */
   const patches = new Map<string, string>();
   const denials = new Map<string, ClaudeDenial>();
@@ -657,6 +781,7 @@ export function createClaudeToolCalls(deps: {
   const begin = (use: ClaudeToolUse, startedAt: Date): ToolCallView => {
     const call = claudeToolCall(use, {
       startedAt,
+      ...(deps.cwd === undefined ? {} : { cwd: deps.cwd }),
       before: () => texts.take(use.id),
       patch: (patch) => {
         remember(patches, use.id, patch, DENIALS_KEPT);
@@ -669,21 +794,63 @@ export function createClaudeToolCalls(deps: {
   const start = (use: ClaudeToolUse, startedAt: Date): SessionEvent[] => [
     { type: 'tool_call', call: begin(use, startedAt) },
   ];
+  const failedUnseen = (call: ToolCallView): SessionEvent => ({
+    type: 'tool_call',
+    call: {
+      ...call,
+      status: ToolCallStatus.Failed,
+      durationMs: Math.max(0, deps.now().getTime() - Date.parse(call.startedAt)),
+    },
+    provisional: true,
+  });
   return {
+    abandon(parentId) {
+      const events: SessionEvent[] = [];
+      for (const [id, held] of provisional) {
+        if (held.start.parentId !== parentId) continue;
+        provisional.delete(id);
+        events.push(failedUnseen(held.sent));
+      }
+      return events;
+    },
+    starting(start, json, last = false) {
+      if (running.has(start.id) || plans.has(start.id) || waiting.has(start.id)) return [];
+      // A plan shows as its steps, never as a call.
+      if (start.name === 'TodoWrite') return [];
+      const held = provisional.get(start.id);
+      const at = deps.now();
+      if (!last && held !== undefined && at.getTime() - held.lastAt < PROVISIONAL_UPDATE_MS)
+        return [];
+      const startedAt = held?.startedAt ?? at;
+      const call = claudeToolCall(
+        { ...start, input: provisionalInput(start.name, json) },
+        { startedAt, before: () => UNREAD, ...(deps.cwd === undefined ? {} : { cwd: deps.cwd }) },
+      );
+      if (held !== undefined) {
+        held.lastAt = at.getTime();
+        if (held.sent.kind === call.kind && held.sent.title === call.title) return [];
+        held.sent = call;
+      } else {
+        provisional.set(start.id, { start, startedAt, lastAt: at.getTime(), sent: call });
+      }
+      return [{ type: 'tool_call', call, provisional: true }];
+    },
     use(use) {
+      const began = provisional.get(use.id);
+      provisional.delete(use.id);
       if (running.has(use.id) || plans.has(use.id) || waiting.has(use.id)) return [];
       if (use.name === 'TodoWrite') {
         plans.add(use.id);
         const steps = claudePlanSteps(use.input);
         return steps === null ? [] : [{ type: 'plan_update', steps }];
       }
-      const startedAt = deps.now();
+      const startedAt = began?.startedAt ?? deps.now();
       if (
         DIFFED.has(use.name) &&
         FilePathInput.safeParse(use.input).success &&
         !texts.has(use.id)
       ) {
-        remember(waiting, use.id, { use, startedAt }, DENIALS_KEPT);
+        remember(waiting, use.id, { use, startedAt, shown: began?.sent ?? null }, DENIALS_KEPT);
         return [];
       }
       return start(use, startedAt);
@@ -741,6 +908,17 @@ export function createClaudeToolCalls(deps: {
       ];
     },
     turnEnded() {
+      const abandoned = [
+        ...[...provisional.values()]
+          .filter((held) => held.start.parentId === null || !background.has(held.start.parentId))
+          .map((held) => failedUnseen(held.sent)),
+        ...[...waiting.values()].flatMap((held) =>
+          held.shown === null ? [] : [failedUnseen(held.shown)],
+        ),
+      ];
+      for (const [id, held] of provisional)
+        if (held.start.parentId === null || !background.has(held.start.parentId))
+          provisional.delete(id);
       for (const id of [...running.keys()]) {
         if (background.has(id)) continue;
         running.delete(id);
@@ -749,8 +927,10 @@ export function createClaudeToolCalls(deps: {
       }
       for (const id of waiting.keys()) texts.discard(id);
       waiting.clear();
+      return abandoned;
     },
     clear() {
+      provisional.clear();
       running.clear();
       patches.clear();
       background.clear();

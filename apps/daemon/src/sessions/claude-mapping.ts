@@ -156,7 +156,7 @@ const ToolResultBlock = z.looseObject({
  * `if` rather than `switch`: the SDK adds message types often, and every other type maps to nothing.
  */
 export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEvent[] {
-  if (msg.type === 'stream_event') return mapClaudeStreamEvent(msg, ctx.stream);
+  if (msg.type === 'stream_event') return mapClaudeStreamEvent(msg, ctx.stream, ctx.calls);
   if (msg.type === 'user') {
     const content = msg.message.content;
     if (!Array.isArray(content)) return [];
@@ -238,7 +238,7 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
     return events;
   }
   if (msg.type === 'result') {
-    ctx.calls.turnEnded();
+    const abandoned = ctx.calls.turnEnded();
     const usage = msg.usage;
     const result: TurnResult =
       msg.subtype === 'error_max_turns'
@@ -252,6 +252,7 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
     // which no later assistant message stamps; it comes first, so the turn's end sees it taken.
     const taken = consumedBy(msg);
     return [
+      ...abandoned,
       ...(taken.length > 0 ? [{ type: 'consumed' as const, uuids: taken }] : []),
       {
         type: 'turn_complete',

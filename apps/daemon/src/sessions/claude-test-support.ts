@@ -212,6 +212,21 @@ export const blockStart = (
           ? { type, thinking: '' }
           : { type, id: 'toolu_1', name: 'Bash', input: {} },
   }) as unknown as StreamEventBody;
+/** The start of a tool use block, which names the call before its input streams. */
+export const toolUseStart = (index: number, id: string, name: string): StreamEventBody =>
+  ({
+    type: 'content_block_start',
+    index,
+    content_block: { type: 'tool_use', id, name, input: {} },
+  }) as unknown as StreamEventBody;
+export const inputJsonDelta = (index: number, partialJson: string): StreamEventBody =>
+  ({
+    type: 'content_block_delta',
+    index,
+    delta: { type: 'input_json_delta', partial_json: partialJson },
+  }) as unknown as StreamEventBody;
+export const blockStop = (index: number): StreamEventBody =>
+  ({ type: 'content_block_stop', index }) as unknown as StreamEventBody;
 export const textDelta = (index: number, text: string): StreamEventBody =>
   ({
     type: 'content_block_delta',

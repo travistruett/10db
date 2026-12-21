@@ -182,7 +182,7 @@ export function createItemRecorder(deps: ItemRecorderDeps): ItemRecorder {
         }
         case 'tool_call':
           nextItem(event.call.id);
-          buffers.call(event.call, event.appended);
+          buffers.call(event.call, event.appended, event.provisional === true);
           if (event.call.status !== ToolCallStatus.Running) finishedCall(event.call, event.full);
           return;
         case 'plan_update': {
