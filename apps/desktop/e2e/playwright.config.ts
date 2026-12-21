@@ -65,8 +65,9 @@ export default defineConfig({
     // The built UI, not the dev server: nothing is transformed on first load or on each page load. prepare.ts
     // built it once, for every worker; the page asks its preview server where its daemon is, and the server
     // answers with this worker's (vite.config.ts). Development mode, because only a dev build reads a
-    // connection that way (resolveConnection); this copy is never shipped.
-    command: `pnpm vite preview --outDir ${UI_BUILD_DIR} --port ${String(ports.ui)} --strictPort`,
+    // connection that way (resolveConnection); this copy is never shipped. Every worker runs its own
+    // preview of the same project, so Vite's one-process-per-project lock is bypassed.
+    command: `pnpm vite preview --outDir ${UI_BUILD_DIR} --port ${String(ports.ui)} --strictPort --bypass-lock`,
     cwd: DESKTOP_DIR,
     url: `http://localhost:${String(ports.ui)}`,
     reuseExistingServer: false,
