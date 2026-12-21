@@ -82,8 +82,10 @@
   routes are `task_page_reports` rows, matched again by `keptRoute` (contracts' `page-routes.ts`, whose
   `judgePageRoute` the 10db-task CLI's `pages` also asks) when the
   picture is taken: `pictureRoutes` adds the turn's to its turn picture, and to the after a pass page's last
-  turn's or another task's run's. The brief of a pass page and
-  of a pictured Your-folder task (`PromptInput.pictures`) names the tool.
+  turn's or another task's run's. The implement and QA briefs name the configured paths.
+  For ordinary tasks `pictureCoverage` also lists usable befores and pages missing both a before
+  and a story. The accepted subset of the latter comes back as `needsStory` so the caller can
+  add a story. See `decisions/2026-12-21-a-late-page-report-can-still-get-a-replay.md`.
   A separate copy's task is accepted when the project's start command runs in copies (`copyStartCommand`). Optional `stories` (up to 12 steps a
   route) are judged by `judgeStories`: a story starts on a kept route, every `goto` stays on the page areas, and
   `scanOutbound` finds nothing in a caption, a value or a target string; a refusal's `why` names the step number and

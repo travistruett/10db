@@ -1,5 +1,6 @@
 import {
   ConflictError,
+  EventType,
   ConversationOwnerKind,
   ConversationItemAuthor,
   ConversationItemKind,
@@ -251,10 +252,24 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     };
   };
 
+  const beginTurn = (rt: Runtime): void => {
+    rt.turnStartedAt = clock.now();
+    // Not stored: the view reads it from the runtime, and this tells the screen to read the view.
+    state.write((ctx) => {
+      ctx.emit({
+        type: EventType.ConversationState,
+        entityType: 'conversation',
+        entityId: rt.id,
+        data: { turnStartedAt: true },
+      });
+    });
+  };
+
   const setState = (rt: Runtime, next: ConversationState): void => {
     if (rt.state === next) return;
     const was = rt.state;
     rt.state = next;
+    if (!BUSY.has(next)) rt.turnStartedAt = null;
     state.write((ctx) => {
       patchConversation(ctx, rt.id, { state: next });
     });
@@ -447,6 +462,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     handed,
     reduce,
     setState,
+    beginTurn,
     enqueue,
     notice,
   };
@@ -868,6 +884,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
             : null,
         commands: conv.commands,
         backgroundTasks: [...(rt.session?.open.backgroundTasks() ?? [])],
+        turnStartedAt: rt.turnStartedAt?.toISOString() ?? null,
+        status: rt.session?.open.status() ?? null,
       };
     },
     live(id) {

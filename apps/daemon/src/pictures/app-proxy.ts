@@ -2,6 +2,8 @@ import {
   createServer,
   request as httpRequest,
   type ClientRequest,
+  type IncomingMessage,
+  type ServerResponse,
   type OutgoingHttpHeaders,
 } from 'node:http';
 import { connect, type Socket } from 'node:net';
@@ -59,10 +61,23 @@ export async function startAppProxy(options: AppProxyOptions = {}): Promise<AppP
     options.onRefused?.(`${method} ${addressForLog(target)}`);
   };
 
-  const server = createServer((req, res) => {
+  // A proof that finished after this browser context closed cannot authorize a later one.
+  const current = async (reach: CameraReach): Promise<boolean> => {
+    try {
+      return (reach.held === undefined || (await reach.held())) && reach === allowed;
+    } catch {
+      return false;
+    }
+  };
+
+  const forward = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const method = req.method ?? 'GET';
     const target = req.url ?? '';
-    if (!proxyAllows(allowed, { method, target })) {
+    const reach = allowed;
+    if (
+      !proxyAllows(reach, { method, target }) ||
+      (reach?.held !== undefined && (!(await current(reach)) || reach !== allowed || res.destroyed))
+    ) {
       refused(method, target);
       res.writeHead(403, { 'content-length': '0', connection: 'close' });
       res.end();
@@ -128,11 +143,16 @@ export async function startAppProxy(options: AppProxyOptions = {}): Promise<AppP
       noAnswer();
     });
     req.pipe(upstream);
+  };
+
+  const server = createServer((req, res) => {
+    void forward(req, res).catch(() => res.destroy());
   });
 
   server.on('connect', (req, client: Duplex, head: Buffer) => {
     const target = req.url ?? '';
-    if (!proxyAllows(allowed, { method: 'CONNECT', target })) {
+    const reach = allowed;
+    if (!proxyAllows(reach, { method: 'CONNECT', target })) {
       refused('CONNECT', target);
       refuse(client);
       return;
@@ -140,12 +160,23 @@ export async function startAppProxy(options: AppProxyOptions = {}): Promise<AppP
     const url = new URL(`http://${target}`);
     // The port as written: a URL drops 80, the default.
     const port = Number(/:(\d+)$/.exec(target)?.[1]);
-    const upstream: Socket = connect(port, socketHost(url.hostname), () => {
+    const open = async (): Promise<void> => {
+      if (
+        reach?.held !== undefined &&
+        (!(await current(reach)) || reach !== allowed || client.destroyed)
+      ) {
+        refused('CONNECT', target);
+        refuse(client);
+        return;
+      }
       options.onTunnel?.(target);
       client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length > 0) upstream.write(head);
       upstream.pipe(client);
       client.pipe(upstream);
+    };
+    const upstream: Socket = connect(port, socketHost(url.hostname), () => {
+      void open().catch(done);
     });
     tunnels.add(client);
     tunnels.add(upstream);

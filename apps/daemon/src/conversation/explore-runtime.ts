@@ -143,6 +143,8 @@ export interface Runtime {
   ended: TurnEnd['how'];
   idle: Timer | null;
   idleSince: number | null;
+  /** When the turn under way began (the state turned busy); null while none runs. Never stored. */
+  turnStartedAt: Date | null;
   /** A starter waits on a hold. */
   parked: boolean;
   /** Convert's hold on this conversation. */
@@ -196,6 +198,7 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
     ended: 'complete',
     idle: null,
     idleSince: null,
+    turnStartedAt: null,
     parked: false,
     held: false,
     cancelled: false,
@@ -239,6 +242,8 @@ export interface EngineCore {
   /** Reduces `event` and applies what it says; answers the outcome. */
   reduce(rt: Runtime, event: ExploreEvent): ExploreOutcome;
   setState(rt: Runtime, next: ConversationState): void;
+  /** A turn begins now: the clock the working line counts from, whether or not the state moved. */
+  beginTurn(rt: Runtime): void;
   /** Runs `work` on the conversation's chain, after every effect before it. */
   enqueue(rt: Runtime, work: () => Promise<void> | void): void;
   notice(rt: Runtime, text: string): void;

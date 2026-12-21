@@ -209,6 +209,12 @@ const Turn = z.looseObject({
 
 export const TurnStartResponse = z.looseObject({ turn: Turn });
 
+/** The `error` notification: a failure the turn may retry on its own (`willRetry`). */
+export const ErrorNotice = z.looseObject({
+  error: z.looseObject({ message: z.string() }),
+  willRetry: z.boolean(),
+});
+
 export const TurnCompleted = z.looseObject({ threadId: z.string(), turn: Turn });
 
 /** `review/start` answers the turn the review runs in. */

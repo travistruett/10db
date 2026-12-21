@@ -20,6 +20,8 @@ export interface LaneProxy {
   readonly port: number;
   /** The refusals since the last call, worded for the answer; empties the list. */
   takeRefused(): string[];
+  /** Ends established tunnels without interrupting the refusal that discovered a lost signed-in app. */
+  dropTunnels(): void;
   close(): Promise<void>;
 }
 
@@ -45,6 +47,7 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
   const tunnels = new Set<Duplex>();
   const forwards = new Set<ClientRequest>();
   let refusals: string[] = [];
+  let closing: Promise<void> | null = null;
   const refused = (method: string, target: string, why: string): void => {
     const line = `${method} ${describe(target)}: ${why}`;
     refusals.push(line);
@@ -202,6 +205,20 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
     throw new Error('the lane browser proxy has no port');
   }
 
+  const close = (): Promise<void> => {
+    closing ??= new Promise<void>((resolve) => {
+      for (const socket of tunnels) socket.destroy();
+      tunnels.clear();
+      for (const forward of forwards) forward.destroy();
+      forwards.clear();
+      server.closeAllConnections();
+      server.close(() => {
+        resolve();
+      });
+    });
+    return closing;
+  };
+
   return {
     port: address.port,
     takeRefused() {
@@ -209,16 +226,10 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
       refusals = [];
       return taken;
     },
-    close: () =>
-      new Promise<void>((resolve) => {
-        for (const socket of tunnels) socket.destroy();
-        tunnels.clear();
-        for (const forward of forwards) forward.destroy();
-        forwards.clear();
-        server.closeAllConnections();
-        server.close(() => {
-          resolve();
-        });
-      }),
+    dropTunnels() {
+      for (const socket of tunnels) socket.destroy();
+      tunnels.clear();
+    },
+    close,
   };
 }

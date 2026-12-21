@@ -105,6 +105,7 @@ import {
   type CopyId,
   type PassId,
   type TaskId,
+  WorkspaceMode,
   type TaskDto,
   Urgency,
   HandoffArm,
@@ -709,8 +710,9 @@ import {
 import { endedExit, neverStarted, START_WAITS_BEFORE_ASK, startWait } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
 import {
-  afterMayFollowChange,
-  takesPictures,
+  isUnshownFile,
+  pageAreaRoutes,
+  pictureCoverage,
   taskInPicturedCopy,
   type LaneCopySite,
 } from '../pictures';
@@ -2521,7 +2523,7 @@ export function createRunner(opts: RunnerOptions): Runner {
 
   /**
    * The steps of `row`, an implement step that has just passed, with the steps the change forced: a Review
-   * (`forced`, why) when none follows, a QA step (`qa.forcedBy`, the frontend file) when none follows, and
+   * (`forced`, why) when none follows, a QA step (`qa.reason`, why) when none follows, and
    * no QA step directly after a change that is only documentation. Each added step is planned for the task's
    * rigor like any added step. `added` is why the Review was added, null when it was not; `qaStep` is the QA
    * step added, if any, with `qaWhy` saying why; `qaDropped` is whether a planned QA step was left out.
@@ -2557,8 +2559,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
     }
     let qaStep: WorkstreamStep | null = null;
-    const qaWhy = qa.forcedBy === null ? '' : `the change edits the frontend file ${qa.forcedBy}`;
-    if (qa.forcedBy !== null && !steps.slice(at + 1).some((s) => s.role === StepRole.Qa)) {
+    const qaWhy = qa.reason ?? '';
+    if (qa.reason !== null && !steps.slice(at + 1).some((s) => s.role === StepRole.Qa)) {
       const planned = planAddedStep(input, StepRole.Qa);
       if (planned !== undefined) {
         qaStep = { ...planned, reason: `QA added: ${qaWhy}; ${planned.reason}` };
@@ -2587,9 +2589,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * What the change to the frontend means for QA after the implement step that just passed: the first
-   * frontend file it edits (QA is added when the plan has none after it), and whether it is documentation
-   * only (a QA step planned straight after it is left out). Nothing when the step is not the build, the
+   * A frontend edit or a reported page with neither a before nor a story gets QA when none follows.
+   * Documentation alone drops an immediate QA step. Nothing when the step is not the build, the
    * plan is fixed or the changed files cannot be read; a read failure is logged and never fails the step.
    */
   async function qaRoutingAfter(
@@ -2598,7 +2599,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     row: WorkstreamRow,
     checkout: string,
   ): Promise<QaRouting> {
-    const none: QaRouting = { forcedBy: null, docsOnly: false };
+    const none: QaRouting = { reason: null, docsOnly: false };
     const now = withCurrentPlan(db, id, ctl.accountId);
     if (
       now.steps[now.stepIndex]?.role !== StepRole.Implement ||
@@ -2607,8 +2608,21 @@ export function createRunner(opts: RunnerOptions): Runner {
       return none;
     const files = await changedFilesOf(row, checkout);
     if (files === null || files.length === 0) return none;
-    if (files.every((f) => f.endsWith('.md'))) return { forcedBy: null, docsOnly: true };
-    return { forcedBy: qaForcedBy(files, getProject(db, row.projectId).areas), docsOnly: false };
+    if (files.every((f) => f.endsWith('.md'))) return { reason: null, docsOnly: true };
+    const project = getProject(db, row.projectId);
+    const file = qaForcedBy(files, project.areas);
+    if (file !== null)
+      return { reason: `the change edits the frontend file ${file}`, docsOnly: false };
+    if (project.appUrl === null || files.every(isUnshownFile)) return none;
+    const task = getTask(db, row.taskId);
+    if (
+      task.passId != null ||
+      (task.workspaceMode !== WorkspaceMode.Shared && !taskInPicturedCopy(db, task.id))
+    )
+      return none;
+    return pictureCoverage(db, project, task.id, id).needsStory.length > 0
+      ? { reason: 'a reported page has no before picture or story', docsOnly: false }
+      : none;
   }
 
   /**
@@ -5504,6 +5518,14 @@ export function createRunner(opts: RunnerOptions): Runner {
         opts.logger.warn({ workstreamId: id, err }, "could not read the fix's own commits");
       }
     }
+    const pictureRoutes =
+      project.appUrl !== null &&
+      (step.role === StepRole.Implement || step.role === StepRole.Qa) &&
+      (pass !== null ||
+        task.workspaceMode === WorkspaceMode.Shared ||
+        taskInPicturedCopy(db, task.id))
+        ? pageAreaRoutes(project.areas)
+        : [];
     const prompt = buildSessionPrompt({
       provider,
       linearIssue: linearIssue === null ? null : snapshotSection(linearIssue),
@@ -5511,12 +5533,14 @@ export function createRunner(opts: RunnerOptions): Runner {
       brief: opts.laneBrief ?? LaneBrief.Full,
       inPass: pass !== null,
       attended: policy.attended,
-      // A task that names no page is told too: its after follows its change, and a change only in
-      // shared code reaches a page through report_pages alone.
-      pictures:
-        project.appUrl !== null &&
-        (takesPictures(project, task, [], taskInPicturedCopy(db, task.id)) ||
-          afterMayFollowChange(project, task, taskInPicturedCopy(db, task.id))),
+      ...(pictureRoutes.length === 0
+        ? {}
+        : {
+            pictures: {
+              routes: pictureRoutes,
+              ...(pass === null ? pictureCoverage(db, project, task.id, id) : {}),
+            },
+          }),
       browser: laneSession !== null && opts.endLaneBrowser !== undefined,
       ...(qaAppCommand === null ? {} : { qaAppCommand }),
       ...(qaApp === null
@@ -6861,6 +6885,9 @@ export function createRunner(opts: RunnerOptions): Runner {
             });
             break;
           }
+          // A board lane shows no retry or compaction status.
+          case 'status':
+            break;
           case 'compacted': {
             st.compacted = true;
             const pack = buildContextPack(db, getWorkstream(db, id));

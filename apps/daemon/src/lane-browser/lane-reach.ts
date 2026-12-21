@@ -172,9 +172,11 @@ export interface PortSession {
   /** `${pid}:${startedAt}` of every process in any lane session's ledger, this one's and the others'. */
   readonly laneMembers: ReadonlySet<string>;
   /** A QA step in a copy: the app 10db's runtime holds for it, fixed at session start; null otherwise. */
-  readonly runtimeApp: { readonly port: number; readonly ledgerPath: string } | null;
+  readonly runtimeApp: { readonly port: number; readonly ledgerPath: string | null } | null;
   /** `${pid}:${startedAt}` of every process the runtime app's ledger names now; empty off its port. */
   readonly runtimeMembers: ReadonlySet<string>;
+  /** Fresh proof of the exact Compose publisher captured by this runtime launch. */
+  readonly runtimePublisher: boolean;
   /**
    * The browser holds, or is about to be given, a sign-in to the runtime app: only the runtime app rule
    * owns a port. A server the lane, the builder or a compose stack runs on that port is not the app the
@@ -275,6 +277,39 @@ export function portVerdict(input: {
   // whatever the project's localhost switch says, since the lane starts nothing.
   const runtimeOwned = (): PortJudgement | null => {
     if (session.runtimeApp === null || port !== session.runtimeApp.port) return null;
+    if (session.runtimePublisher) {
+      // A publication does not authorize a lane or browser that acquired its port.
+      const independent = (chain: Chain): boolean =>
+        !chain.some((p) => {
+          const key = `${String(p.pid)}:${p.startedAt}`;
+          return (
+            session.members.has(key) ||
+            session.laneMembers.has(key) ||
+            session.browserPids.has(p.pid)
+          );
+        });
+      const listener = listeners[0];
+      const process = listener?.chain[0];
+      if (
+        listeners.length !== 1 ||
+        listener === undefined ||
+        process === undefined ||
+        bare(listener.address) !== '127.0.0.1' ||
+        !independent(listener.chain)
+      ) {
+        return {
+          kind: 'refused',
+          why: `${String(port)} is not one independent IPv4 loopback listener`,
+        };
+      }
+      return accepted(
+        '127.0.0.1',
+        (chain) =>
+          chain[0]?.pid === process.pid &&
+          chain[0].startedAt === process.startedAt &&
+          independent(chain),
+      );
+    }
     if (!listeners.every((l) => ownedByRuntime(l.chain))) return null;
     const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
     if (connectTo === null) {

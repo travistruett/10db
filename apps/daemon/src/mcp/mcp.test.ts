@@ -1842,6 +1842,8 @@ describe('a QA step on a change that could show on a page', () => {
     expect(recorded()).toBe('Every criterion is met.\n\nNothing changed on screen: A file moved.');
     expect(result()?.pageAnswer).toBe('unchanged');
 
+    const late = await qa.call('report_pages', { opId: 'pages-late', routes: ['/'] });
+    expect(late.json).toMatchObject({ accepted: ['/'], needsStory: ['/'] });
     const named = await qa.call('report_pages', {
       opId: 'pages-shown',
       routes: ['/'],
@@ -1856,6 +1858,7 @@ describe('a QA step on a change that could show on a page', () => {
       ],
     });
     expect(named.text).toContain('"accepted":["/"]');
+    expect(named.json).toMatchObject({ needsStory: [] });
     // A rehearsal still running has not spent the one correction: QA waits for its result.
     awaitRehearsals = () => Promise.resolve(false);
     const early = await qa.call('complete_step', { opId: 'complete-early', ...approve });

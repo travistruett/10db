@@ -206,6 +206,59 @@ export function liveEntries(live: LiveItems, stored: ReadonlySet<string>): Conve
   });
 }
 
+/** "1m 12s", "45s": a turn's length. */
+function turnLength(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes === 0 ? `${String(seconds)}s` : `${String(minutes)}m ${String(seconds % 60)}s`;
+}
+
+/** A turn shorter than this has no "Worked for" line. */
+const TURN_LENGTH_MIN_MS = 2_000;
+
+/**
+ * The "Worked for" line closing each settled agent turn, keyed by the id of the turn's last agent item:
+ * from the turn's first builder message to that item's creation, the span the working line's clock
+ * counted. A message sent while the conversation was idle starts its turn when it was sent, since the
+ * provider confirms it (`deliveredAt`) seconds later, after a cold start; one sent behind a turn still
+ * running started its own when that turn ended, so it counts from `deliveredAt`. A turn still running
+ * has none, nor one whose times don't read.
+ */
+function turnLengths(items: readonly ConversationItemDto[], working: boolean): Map<string, string> {
+  const out = new Map<string, string>();
+  let began: number | null = null;
+  let last: ConversationItemDto | null = null;
+  let earlierEnd = Number.NEGATIVE_INFINITY;
+  const settle = (): void => {
+    if (began !== null && last !== null) {
+      const ms = Date.parse(last.createdAt) - began;
+      if (ms >= TURN_LENGTH_MIN_MS) out.set(last.id, turnLength(ms));
+    }
+    if (last !== null) earlierEnd = Date.parse(last.createdAt);
+    began = null;
+    last = null;
+  };
+  for (const item of items) {
+    if (item.kind === 'message' && item.purpose !== 'carry_on') {
+      // Queued messages in a row belong to one turn: it began with the first.
+      if (last !== null) settle();
+      if (began === null) {
+        const sent = Date.parse(item.createdAt);
+        const at = sent < earlierEnd ? Date.parse(item.deliveredAt ?? item.createdAt) : sent;
+        began = Number.isNaN(at) ? null : at;
+      }
+    } else if (
+      item.kind === 'agent_message' ||
+      item.kind === 'reasoning' ||
+      item.kind === 'tool_call'
+    ) {
+      last = item;
+    }
+  }
+  if (!working) settle();
+  return out;
+}
+
 /** The longest thinking a duration is believed for; a longer gap is a pause, not thought. */
 const LONGEST_THOUGHT_MS = 60 * 60 * 1000;
 
@@ -229,15 +282,23 @@ export function itemEntries(
   opts: ItemEntryOptions,
 ): readonly ConversationEntry[] {
   const stored = new Set<string>(items.map((item) => item.id));
+  const lengths = turnLengths(items, opts.working);
+  const closing = (item: ConversationItemDto): ConversationEntry[] => {
+    const length = lengths.get(item.id);
+    return length === undefined
+      ? []
+      : [{ kind: 'turn_length', id: `worked:${item.id}`, text: `Worked for ${length}` }];
+  };
   return [
     ...items.flatMap((item, i) => {
       const own = opts.own?.(item);
       const entry = own === undefined ? itemEntry(item, opts) : own;
-      if (entry === null) return [];
+      if (entry === null) return closing(item);
       return [
         entry.kind === 'reasoning' && item.kind === 'reasoning'
           ? { ...entry, durationMs: thoughtMs(items[i - 1], item) }
           : entry,
+        ...closing(item),
       ];
     }),
     ...liveEntries(live, stored),

@@ -8,6 +8,8 @@
 
 /** What one shot may reach: the app, and the daemon's origin while the app is 10db's own dev UI. */
 export interface CameraReach {
+  /** Recheck the runtime lease before forwarding a QA sign-in request or tunnel. */
+  readonly held?: () => Promise<boolean>;
   readonly app: string;
   /** The daemon's origin, for 10db's own dev UI only; null for every other app. */
   readonly daemon: string | null;

@@ -136,7 +136,7 @@ export function DiscussionThread({
     sendNow: () => undefined,
     label: caps.label,
     receipts: caps.receipts,
-    working: false,
+    working: WORKING.has(conversation.state),
     cards: open,
   });
   const last = [...live.values()].at(-1);
@@ -223,6 +223,7 @@ export function DiscussionThread({
         <WorkingLine
           conversation={conversation}
           streaming={streaming}
+          agentLabel={caps.label}
           starting="Working…"
           {...(tool === undefined ? {} : { tool })}
         />

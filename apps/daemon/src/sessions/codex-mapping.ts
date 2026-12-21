@@ -10,6 +10,7 @@ import {
   RateLimitsUpdated,
   ReasoningSummaryDelta,
   TokenUsageUpdated,
+  ErrorNotice,
   TurnCompleted,
   TurnPlanUpdated,
   TurnStarted,
@@ -236,6 +237,7 @@ function finalCalls(
 const SHAPES = {
   'turn/started': TurnStarted,
   'turn/completed': TurnCompleted,
+  error: ErrorNotice,
   'item/started': ItemStarted,
   'item/completed': ItemCompleted,
   'item/agentMessage/delta': AgentMessageDelta,
@@ -281,10 +283,24 @@ export function mapCodexNotification(
       // The turn is a call: reported now, since its first token report may come after its first tool call.
       return [sessionUsage(state)];
     }
+    case 'error': {
+      const parsed = ErrorNotice.safeParse(n.params);
+      // Codex gives no count or delay, and its message is free text: only the fact of the retry shows.
+      return parsed.success && parsed.data.willRetry
+        ? [
+            {
+              type: 'status',
+              status: { kind: 'retrying', attempt: null, retryInMs: null, reason: null },
+            },
+          ]
+        : [];
+    }
     case 'item/started': {
       const parsed = ItemStarted.safeParse(n.params);
       if (!parsed.success) return [];
       const { item, startedAtMs } = parsed.data;
+      if (item.type === 'contextCompaction')
+        return [{ type: 'status', status: { kind: 'compacting' } }];
       if (item.id === undefined || item.id === '') return [];
       const started = ProcessCommand.safeParse(item);
       if (started.success && !NOT_SESSION_COMMANDS.has(started.data.source ?? '')) {

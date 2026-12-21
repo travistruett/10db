@@ -111,6 +111,8 @@ export interface DrawInput {
 }
 
 export interface SignInInput {
+  /** A copy login must still belong to its runtime after the browser has started. */
+  readonly held?: () => Promise<boolean>;
   readonly appUrl: AppUrl;
   readonly url: string;
   readonly signal: AbortSignal;

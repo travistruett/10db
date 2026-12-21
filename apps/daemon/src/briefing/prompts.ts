@@ -182,11 +182,12 @@ export interface PromptInput {
    * builder writes again, so the step's rules for ending, committing and the gate do not apply.
    */
   readonly inPass?: boolean;
-  /**
-   * 10db takes pictures of the task's pages for the builder (Workbench spec §10): a pass page, or a
-   * task in Your folder naming a routed page, on a project with an app address.
-   */
-  readonly pictures?: boolean;
+  /** Pages available to the camera, and the current run's coverage outside pass turns. */
+  readonly pictures?: {
+    readonly routes: readonly string[];
+    readonly before?: readonly string[];
+    readonly needsStory?: readonly string[];
+  };
   /**
    * The session's checkout is not the folder the project's dev stack runs from, and Docker and the project's
    * compose services are open to it (`devStackElsewhere`): it is told where to run the project's generators.
@@ -674,9 +675,23 @@ const browserRule = (provider: Provider | undefined): string =>
     ? BROWSER_RULE + CODEX_IMAGE_SENTENCE
     : BROWSER_RULE;
 
-/** Told to a session whose pages 10db pictures for the builder (Workbench spec §10 "Which pages"). */
-const PICTURES_RULE =
-  "10db takes pictures of the pages your change shows for the builder, by their routes: the page areas your changed files fall in, else the ones your task names. When a page you changed has no route of its own here (a route with a parameter, or a change only in shared code or the backend that another page shows), name it with report_pages: a page area's route with its parameter filled in, such as /people/42 for /people/[id]. Any other path is refused; at most four routes a turn.";
+/** Show only paths. The project supplies its own queries and the lane cannot override them. */
+function pictureRules(pictures: NonNullable<PromptInput['pictures']>): string[] {
+  const paths = (routes: readonly string[]) =>
+    JSON.stringify([...new Set(routes.map((r) => r.split('?')[0]))].slice(0, 40)).slice(0, 1600);
+  return [
+    `10db can picture these paths (up to 40 shown): ${paths(pictures.routes)}.`,
+    ...(pictures.before === undefined
+      ? []
+      : [
+          `Usable before pictures so far: ${paths(pictures.before)}. Reporting a path adds an after and cannot create a missing before. browser_screenshot stays private to the task.`,
+        ]),
+    ...(pictures.needsStory?.length
+      ? [`Reported pages still missing both a before and a story: ${paths(pictures.needsStory)}.`]
+      : []),
+    'For a visible change, including one in shared or backend code, use report_pages with up to four paths. Fill in parameters from the test app, such as /people/42 for /people/[id]. If the change needs interaction, the opening view looks the same, or there is no before, include a safe, repeatable story starting at a page the dev login can reach. Open the changed tab or dialog and end with wait_for naming the changed control or text. A visible result can use wait_for alone. Check the rehearsal and correct failures. Never invent a flow for a change that does not show.',
+  ];
+}
 
 /**
  * Told to a session in its own checkout whose project's dev stack runs from the builder's folder: the judge
@@ -1373,7 +1388,7 @@ function checklistSection(role: StepRole, criteria: readonly string[]): string[]
 
 /** What every driving QA step is told about the flows it names, and about naming none. */
 const NAME_EACH_FLOW =
-  "name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, its steps reaching the screen that changed (the tab, dialog or editor, not only its page) and ending with a wait_for that names what shows the change. 10db pictures those routes before and after the change and replays each story into a step GIF on the task, that last state first; a flow that only looked around or could not reach the change is not named. A change only in shared code or the backend can still show on a page; moved or renamed files alone change nothing on screen. When nothing on screen differs, say why in complete_step's nothingChanged; when it differs but no story can show it, say why in noPageStory.";
+  "name each flow that shows the change working with report_pages: one story per flow, at most 12 steps, safe to repeat, its steps reaching the screen that changed (the tab, dialog or editor, not only its page) and ending with a wait_for that names what shows the change. 10db replays each verified story into a GIF on the task, that last state first. Leave out a flow that only looked around or could not reach the change. A change only in shared code or the backend can still show on a page; moved or renamed files alone change nothing on screen. When nothing on screen differs, say why in complete_step's nothingChanged; when it differs but no story can show it, say why in noPageStory.";
 
 /**
  * What a QA step does with the lane browser: start the app in its copy with the project's start command
@@ -1531,9 +1546,9 @@ export function buildSessionPrompt(input: PromptInput): string {
         ? readOnlyRules(input.step.role)
         : [
             ...(input.inPass === true ? PASS_RULES : briefRules(RULES, brief, input.provider)),
-            ...(input.pictures === true ? [PICTURES_RULE] : []),
             ...(input.generators === true ? [GENERATORS_RULE] : []),
           ]),
+      ...(input.pictures === undefined ? [] : pictureRules(input.pictures)),
       ...(input.browser === true ? [browserRule(input.provider)] : []),
       // A read-only step runs no tests or builds, but QA starts the project's app.
       ...(input.coreBudget !== undefined &&

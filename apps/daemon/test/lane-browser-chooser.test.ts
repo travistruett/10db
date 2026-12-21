@@ -128,7 +128,8 @@ beforeEach(async () => {
   await driver.open('http://127.0.0.1:1/', undefined, new AbortController().signal);
 
   const browsers: LaneBrowsers = {
-    use: (_session, _signal, fn) => fn(driver, { port: 0, takeRefused: () => [], close }, []),
+    use: (_session, _signal, fn) =>
+      fn(driver, { port: 0, takeRefused: () => [], dropTunnels: () => undefined, close }, []),
     end: () => Promise.resolve(),
     close: () => driver.close(),
   };

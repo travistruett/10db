@@ -187,7 +187,7 @@ import { proposeWatchpointChange } from '../watchpoints';
 import { storedHarnessTraits } from '../environment';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
-import { keptRoute, pageAreaRoutes, taskInLocalCopy } from '../pictures';
+import { keptRoute, pageAreaRoutes, pictureCoverage, taskInLocalCopy } from '../pictures';
 import { needsPageStory, picturesTaken, unprovenStories } from './page-story';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {
@@ -543,7 +543,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Put files of a hazard back as they were last committed, undoing your own uncommitted change to them; no claim is needed. Use it when a hazard file you changed by mistake (a migration journal, a generated snapshot) blocks a claim or a commit. A file the last commit lacks is removed. It refuses, in the result, a file outside every hazard, one that held changes when your task started, one another task in your checkout holds, a secret file, and one git ignores; name each file, not a folder. Call again with a new opId after a refusal.',
   record_evidence: 'Attach verification output: a command you ran, its exit code and a summary.',
   report_pages:
-    "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it, except QA, which names the flows it drove that show the change. 10db only takes pictures for the builder; nothing is sent back to you. Optional stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. A story reaches the screen that changed (a tab or dialog included) and ends with a wait_for naming what shows the change, or 10db refuses it. When the task is done it is replayed into a GIF whose first frame, labeled the result, is that state: 10db looks for the element again before drawing it, and a story that no longer shows it proves nothing. When no steps can reach the change (it needs a file upload, or data the dev login lacks), name the route with no story. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
+    "Name the app's routes this turn's pictures should load, beyond the page areas your task names: a page area's route with its parameter filled in (/people/42 for /people/[id]), or the pages a change only in shared code shows. Only a page area's route is loaded: each parameter one plain value of letters, digits, _ or -, and your query dropped (the area route's own query is kept); any other path is refused. At most four a turn (a task outside a Workbench pass: a run); a read-only step can't call it, except QA, which names the flows it drove that show the change. A path only adds an after. For each needsStory route there is no usable before or replay. If the change can be shown, call report_pages again with a new opId and a story. Stories: up to 12 steps a route (click, fill, select, press, wait_for, goto), each with a caption of at most 80 characters, targets by role and name, label, text or test id. 10db rehearses a story at once and answers each step's result; a story it could not finish in time is answered in your next tool call. A story reaches the screen that changed (a tab or dialog included) and ends with a wait_for naming what shows the change, or 10db refuses it. When the task is done it is replayed into a GIF whose first frame, labeled the result, is that state: 10db looks for the element again before drawing it, and a story that no longer shows it proves nothing. When no steps can reach the change (it needs a file upload, or data the dev login lacks), name the route with no story. The steps run as the app's dev login test user and must be safe to repeat: they run at least twice (a rehearsal and a replay), and again whenever another picture interrupts a run.",
   write_handoff:
     "Write the six-part handoff when 10db asks you to hand off (a 10db message about your context or account, or a tool's answer that says to write the handoff): name the work left under progress.notDone. 10db adds the git facts. End your turn after calling it. Never call it to finish a step, to checkpoint or to report progress: ending your turn finishes the step, and 10db may refuse a handoff it did not ask for and record nothing. When the step can't go on, call wait_on_prerequisite or report_blocked instead.",
   keep_context:
@@ -2133,9 +2133,16 @@ export function createToolHandlers(
           if (report?.story != null && !byRoute.has(report.route))
             clearTaskPageStory(ctx, { reportId: report.id });
         }
-        const out = { ...judged, stories: judgedStories.refused };
+        const needsStory =
+          inPass || judged.accepted.length === 0
+            ? []
+            : pictureCoverage(ctx.tx, project, task.id, workstreamId).needsStory.filter((route) =>
+                judged.accepted.includes(route),
+              );
+        const answer = { ...judged, needsStory };
+        const out = { ...answer, stories: judgedStories.refused };
         return {
-          judged,
+          judged: answer,
           // A separate copy's app starts first (up to 120 s): its rehearsal answers at once.
           separateCopy:
             !inPass && task.workspaceMode !== WorkspaceMode.Shared && !taskInLocalCopy(db, task.id),

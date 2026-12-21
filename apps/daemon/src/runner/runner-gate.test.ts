@@ -3,6 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  AppUrl,
+  AreaRole,
   ConflictError,
   ConversationOwnerKind,
   ConversationProfile,
@@ -35,6 +37,7 @@ import {
   listInbox,
   listSessions,
   listWorkstreams,
+  patchProject,
   patchWorkstream,
   setAppSetting,
   transitionBatch,
@@ -741,6 +744,48 @@ describe("a Light task's review safety net", () => {
       true,
     );
     expect(ws(docs.id).steps.map((s) => s.role)).toEqual(['implement']);
+  });
+
+  it('adds QA for a reported backend change missing both a before and a story, once', async () => {
+    const report = (opId: string) => ({
+      do: 'mcp' as const,
+      tool: 'report_pages',
+      args: { opId, routes: ['/inbox'] },
+    });
+    const approveQa = approve('op-late-qa');
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          [report('op-late-page'), ...implement('op-late-commit')],
+          [
+            { ...approveQa, args: { ...approveQa.args, noPageStory: 'Needs a file upload.' } },
+            turn,
+          ],
+        ],
+        Beta: [
+          [report('op-test-page'), ...implement('op-test-commit', 'src/api/tests/test_schema.py')],
+        ],
+      },
+      {
+        areas: [
+          { name: 'api', globs: ['src/api/**'] },
+          { name: 'ui', globs: ['src/ui/**'], role: AreaRole.Page, route: '/inbox' },
+        ],
+      },
+    );
+    engine.state.write((ctx) =>
+      patchProject(ctx, engine.project.id, { appUrl: AppUrl.parse('http://127.0.0.1:8801') }),
+    );
+    const visible = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
+    const tests = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    await until(visible.id, (s) => s === 'DONE');
+    await until(tests.id, (s) => s === 'DONE');
+    expect(ws(visible.id).steps.map((s) => [s.role, s.status])).toEqual([
+      ['implement', 'done'],
+      ['qa', 'done'],
+    ]);
+    expect(step(visible.id, 1)?.reason).toContain('a reported page has no before picture or story');
+    expect(ws(tests.id).steps.map((s) => s.role)).toEqual(['implement']);
   });
 
   it('runs QA for a UI task and leaves it out when the build changed only Markdown', async () => {
