@@ -367,6 +367,9 @@ export function createLaneBrowsers(deps: {
       // next call launches afresh, where the sign-in's own proof decides.
       const onLost = (): void => {
         entry.carry.push(APP_LOST);
+        // End established CONNECT tunnels immediately. Waiting behind the browser call would leave a signed-in
+        // channel open after the publisher proof that authorized it was lost.
+        proxy?.dropTunnels();
         void enqueue(entry, () =>
           shutBrowser(entry, session.sessionId, "the copy's app is no longer held"),
         );

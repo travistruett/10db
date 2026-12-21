@@ -25,7 +25,7 @@ import type { GateResult, GateRunner } from '../verify';
 import type { PageCamera } from './camera';
 import type { CommandRecorder } from './command-runs';
 import type { TaskCopy } from './copy-task';
-import { loginOutputTail } from './sign-in-output';
+import { APP_NOT_HELD_PROBLEM, loginOutputTail } from './sign-in-output';
 import { browserDir, writeStorageState, type StorageState } from './storage-state';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §13: signing the
@@ -340,10 +340,15 @@ export async function exchangeLogin(
   project: SignInProject,
   signal: AbortSignal,
   site?: PictureSite,
+  holdsPublisher?: () => Promise<boolean>,
 ): Promise<SignInResult> {
   const appUrl = site?.appUrl ?? project.appUrl;
   const login = await runDevLogin(deps, project, signal, site);
   if (!login.ok) return login;
+  // The command's address carries a credential. Proof from before the command never authorizes opening it.
+  if (holdsPublisher !== undefined && !(await holdsPublisher().catch(() => false))) {
+    return failed(SignInStep.Browser, APP_NOT_HELD_PROBLEM, { exitCode: 0, output: '' });
+  }
   const { url } = login;
   if (appUrl === null) return failed(SignInStep.Setup, 'The project has no app address');
   let state: StorageState;
@@ -356,6 +361,10 @@ export async function exchangeLogin(
       'The browser could not sign in at the address the dev login printed',
       { exitCode: 0, output: '' },
     );
+  }
+  // The browser state contains the app's session. It is returned only to the launch still holding its publisher.
+  if (holdsPublisher !== undefined && !(await holdsPublisher().catch(() => false))) {
+    return failed(SignInStep.Browser, APP_NOT_HELD_PROBLEM, { exitCode: 0, output: '' });
   }
   // A run the project's change aborted holds a state for another address or command: none is kept.
   if (signal.aborted) {

@@ -172,9 +172,11 @@ export interface PortSession {
   /** `${pid}:${startedAt}` of every process in any lane session's ledger, this one's and the others'. */
   readonly laneMembers: ReadonlySet<string>;
   /** A QA step in a copy: the app 10db's runtime holds for it, fixed at session start; null otherwise. */
-  readonly runtimeApp: { readonly port: number; readonly ledgerPath: string } | null;
+  readonly runtimeApp: { readonly port: number; readonly ledgerPath: string | null } | null;
   /** `${pid}:${startedAt}` of every process the runtime app's ledger names now; empty off its port. */
   readonly runtimeMembers: ReadonlySet<string>;
+  /** Fresh proof of the exact Compose publisher captured by this runtime launch. */
+  readonly runtimePublisher: boolean;
   /**
    * The browser holds, or is about to be given, a sign-in to the runtime app: only the runtime app rule
    * owns a port. A server the lane, the builder or a compose stack runs on that port is not the app the
@@ -275,6 +277,16 @@ export function portVerdict(input: {
   // whatever the project's localhost switch says, since the lane starts nothing.
   const runtimeOwned = (): PortJudgement | null => {
     if (session.runtimeApp === null || port !== session.runtimeApp.port) return null;
+    if (session.runtimePublisher) {
+      if (
+        listeners.length !== 1 ||
+        bare(listeners[0]?.address ?? '') !== '127.0.0.1' ||
+        listeners.some((l) => l.chain.some((p) => session.browserPids.has(p.pid)))
+      ) {
+        return { kind: 'refused', why: `${String(port)} is not one exact IPv4 loopback listener` };
+      }
+      return accepted('127.0.0.1', isListener);
+    }
     if (!listeners.every((l) => ownedByRuntime(l.chain))) return null;
     const connectTo = addressCovered(listeners.map((l) => bare(l.address)));
     if (connectTo === null) {

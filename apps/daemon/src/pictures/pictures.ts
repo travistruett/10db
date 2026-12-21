@@ -3850,10 +3850,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (stopped()) return problem('The dev login was stopped');
       // The lease holds the copy's app up: it is not started here. The state is the lane's alone and
       // is never written to the project's browser folder, nor is the run recorded for Settings.
-      const result = await exchangeLogin({ ...deps.signIn, camera: deps.camera }, project, joined, {
-        appUrl: site.appUrl,
-        copy: site.copy,
-      });
+      const result = await exchangeLogin(
+        { ...deps.signIn, camera: deps.camera },
+        project,
+        joined,
+        { appUrl: site.appUrl, copy: site.copy },
+        isHeld,
+      );
       if (stopped() || copySignInCommand(getProject(db, projectId)) !== command)
         return problem('The dev login was stopped');
       if (!stands()) return problem(COPY_GONE_PROBLEM);

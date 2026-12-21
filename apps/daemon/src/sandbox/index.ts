@@ -44,6 +44,7 @@ export {
   strayWorkingDir,
   webBinding,
   type CopyStacks,
+  type StackContainer,
 } from './copy-stack';
 export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';
 export { packageCacheEnv } from './package-cache';

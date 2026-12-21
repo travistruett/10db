@@ -19,6 +19,10 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   loopback address, and the probe's acceptors pass the same test. It needs neither the localhost switch nor a
   process of the lane's own ledger, since the lane starts nothing
   (`decisions/2026-12-08-a-qa-lane-reaches-the-runtimes-app.md`).
+  A signed-in Compose app may instead carry the launch's private `holdsPublisher` proof. It is read before
+  the listener judgement and again after the acceptor wait, never cached or shared in flight; exactly one
+  `127.0.0.1` listener and its matching acceptor must agree. A loss closes the browser and proxy, including active
+  tunnels (`decisions/2026-12-21-a-signed-in-qa-browser-follows-one-compose-publisher.md`).
 - **The probe** (`PortReaders.acceptors`), only after a rule passes: the daemon makes a byteless connection to
   exactly the address the proxy would use and holds it. The acceptor exists only once the server calls accept,
   so `lsof -nP -iTCP:<the probe's local port> -F pn` is polled up to about a second, and only a socket named

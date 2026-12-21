@@ -7,7 +7,9 @@ import { laneUrlTarget } from './lane-reach';
  */
 export interface RuntimeApp {
   readonly port: number;
-  readonly ledgerPath: string;
+  readonly ledgerPath: string | null;
+  /** Fresh proof that the runtime still holds the exact Compose container publication captured at launch. */
+  readonly holdsPublisher?: () => Promise<boolean>;
 }
 
 /**
@@ -17,8 +19,15 @@ export interface RuntimeApp {
 export function runtimeAppFor(app: {
   readonly appUrl: AppUrl;
   readonly ledgerPath: string | null;
+  readonly holdsPublisher?: () => Promise<boolean>;
 }): RuntimeApp | null {
-  if (app.ledgerPath === null) return null;
   const target = laneUrlTarget(app.appUrl);
-  return target.kind === 'port' ? { port: target.port, ledgerPath: app.ledgerPath } : null;
+  if (app.ledgerPath === null && app.holdsPublisher === undefined) return null;
+  return target.kind === 'port'
+    ? {
+        port: target.port,
+        ledgerPath: app.ledgerPath,
+        ...(app.holdsPublisher === undefined ? {} : { holdsPublisher: app.holdsPublisher }),
+      }
+    : null;
 }

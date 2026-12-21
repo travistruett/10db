@@ -6,6 +6,7 @@ import { silentLogger } from '../src/log';
 import { createCommandRecorder, type SignInDeps } from '../src/pictures';
 import { createGateRunner, type GateRequest, type GateRunner } from '../src/verify';
 import type { DeliveryHarness } from './delivery-harness';
+import type { CopyNameOf, CopyStacks } from '../src/sandbox';
 
 /**
  * The app runtime of a daemon over the harness's repository: the real gate runner runs the project's commands,
@@ -28,6 +29,12 @@ export function copyAppRuntime(
     readonly refusesDocker?: (command: string) => boolean;
     /** The ledger of a pass's running app; absent, no pass app has one. */
     readonly passLedger?: Parameters<typeof createAppRuntime>[0]['passLedger'];
+    /** The Compose stacks the runtime's sign-in and publisher proof read. */
+    readonly stacks?: CopyStacks;
+    /** The readable copy name used for its Compose project. */
+    readonly copyName?: CopyNameOf;
+    /** Opens the app process ledger; absent, a test app has no host process proof. */
+    readonly openLedger?: Parameters<typeof createAppRuntime>[0]['openLedger'];
   } = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
   const real = createGateRunner({ sandbox: null, logger: silentLogger });
@@ -53,11 +60,11 @@ export function copyAppRuntime(
     rules: () => [],
     checkouts: () => [h.repo],
     answers: () => Promise.resolve(true),
-    stacks: {
+    stacks: extra.stacks ?? {
       containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
       stackOnPort: () => Promise.resolve([]),
     },
-    copyName: () => null,
+    copyName: extra.copyName ?? (() => null),
     statusAt: () => Promise.resolve(200),
     ran,
   };
@@ -82,7 +89,7 @@ export function copyAppRuntime(
     signIn: signInDeps,
     camera: extra.camera ?? { shoot: unused },
     daemonPort: () => 4000,
-    openLedger: () => null,
+    openLedger: extra.openLedger ?? (() => null),
     passLedger: extra.passLedger ?? (() => null),
     // An idle Mac with no engine and no process to measure.
     memory:

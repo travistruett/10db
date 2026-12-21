@@ -48,6 +48,13 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass runs its own app,
   own app from any other server on its port (`lane-browser/AGENTS.md`). A pass's task gets its pass's ledger
   (`passLedger`, read at each lease), null while that app is not healthy
   (`decisions/2026-12-11-a-pass-qa-step-drives-the-passs-own-app.md`).
+- A Docker-enabled non-pass task app also captures its one exact Compose web publication after start, whether its
+  app command is an action or comes from a copy profile: project, copy real root, engine socket, full container id,
+  nonempty service, private TCP port and the assigned
+  `127.0.0.1` host port. `AppLease.holdsPublisher` only rechecks that captured launch and returns false after the
+  lease ends, the entry stops or any field changes; a profile additionally fixes the service and private port. A
+  later lease never discovers a replacement
+  (`decisions/2026-12-21-a-signed-in-qa-browser-follows-one-compose-publisher.md`).
 - `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`), the measured time
   (`coldMs`/`warmMs`), whether the figure was measured, and whether `admitStart` would let it in now. Try It and Open the
   App say it under their buttons.
