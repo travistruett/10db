@@ -1112,7 +1112,7 @@ describe('a refused fix cut', () => {
     expect(readdirSync(join(realpathSync(h.ctx.worktreeRoot), 'ci-logs'))).toEqual([]);
     // The cut's own refusal card, and the stop card in the write that deleted the batch.
     expect(h.cards()).toHaveLength(2);
-    expect(h.cards().filter((c) => c.title.startsWith('CI still failing on'))).toHaveLength(1);
+    expect(h.cards().filter((c) => c.title.startsWith('CI still fails'))).toHaveLength(1);
     const task = h.only(fixTasks());
 
     await round(w);

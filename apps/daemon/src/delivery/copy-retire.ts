@@ -25,7 +25,7 @@ import {
 } from '@10db/db';
 import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
 import { copyAppPort, removeCopyStack } from '../sandbox';
-import { worktreeOffer, type Card } from './cards';
+import { askBrief, worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
 import { post, withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
@@ -55,8 +55,13 @@ function teardownFailed(batch: BatchDto, what: string): Card {
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: `The copy of "${batch.title}" was not cleaned up: its teardown did not finish`,
-    body: `10db kept the copy's worktree until the command that drops the copy's databases succeeds. The command must be safe to run again. Remove anyway removes the copy without running it, and what it would drop stays.\n\n${what}`,
+    brief: askBrief(
+      "The command that drops the copy's databases did not succeed, so 10db kept the copy.",
+      'Skipping the teardown leaves what it would drop, so only you can say whether to try again or skip it.',
+      'The copy stays where it is until you answer.',
+    ),
+    title: "A task's copy wasn't cleaned up: its teardown didn't finish",
+    body: `10db kept the task's copy until the command that drops the copy's databases succeeds. The command must be safe to run again. Removing the copy anyway skips it, and what it would drop stays.\n\n${what}`,
     foldKey: teardownFoldKey(batch.id),
     refresh: true,
     ...worktreeOffer({ kind: 'teardown', batchId: batch.id }, { batchId: batch.id }),
@@ -95,7 +100,7 @@ export async function skipTeardown(ctx: DeliveryContext, batchId: BatchId): Prom
         key: `copy-left-running:${batchId}`,
         tone: 'warning',
         line: `${name} was left running`,
-        body: `Remove anyway skips its containers: ${name}'s Docker stack and what it holds stay until you remove them yourself.`,
+        body: `Removing the copy anyway skips its containers: ${name}'s Docker stack and what it holds stay until you remove them yourself.`,
       });
     }
     return Promise.resolve();

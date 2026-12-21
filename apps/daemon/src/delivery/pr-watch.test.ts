@@ -306,7 +306,7 @@ describe('the pull request watch', () => {
 
     const checksCard = h.only(h.cards());
     const lintUrl = 'https://github.com/acme/widgets/actions/runs/lint';
-    expect(checksCard.title).toBe('Pull request checks failed for "Alpha": lint and 1 more');
+    expect(checksCard.title).toBe("A pull request's checks failed: 2 checks");
     expect(checksCard.body.startsWith(lintUrl)).toBe(true);
     expect(checksCard.body).toContain('https://github.com/acme/widgets/actions/runs/test');
     expect(checksCard.body).toContain(prUrl);
@@ -336,7 +336,7 @@ describe('the pull request watch', () => {
     h.gh.setState(prUrl, 'CLOSED');
     await round(w);
     const card = h.only(h.cards());
-    expect(card.title).toBe('Pull request closed without merging: "Alpha"');
+    expect(card.title).toBe('Delete the branch of a pull request closed unmerged?');
     expect(card.body).toContain(prUrl);
     expect(card.body).toContain('main');
     expect(card.body).toContain('10db/Alpha');
@@ -416,7 +416,7 @@ describe('the pull request watch', () => {
 
     h.gh.setChecks(prUrl, [run('e2e', 'FAILURE'), run('lint', 'FAILURE')]);
     await round(w);
-    expect(h.cards().map((c) => c.title)).toContain('Pull request checks failed for "Alpha": lint');
+    expect(h.cards().map((c) => c.title)).toContain("A pull request's checks failed: 1 check");
     // A check the base fails too is never run again.
     expect(h.gh.reruns).toEqual([]);
 
@@ -911,7 +911,7 @@ describe('restart and stop', () => {
     allowCards();
     await round(first);
     expect(pr(id)).toMatchObject({ checks: 'failing' });
-    expect(h.only(h.cards()).title).toBe('Pull request checks failed for "Alpha": build');
+    expect(h.only(h.cards()).title).toBe("A pull request's checks failed: 1 check");
     await first.stop();
     const card = h.only(h.cards());
 

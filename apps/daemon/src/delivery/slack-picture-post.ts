@@ -34,6 +34,7 @@ import {
   type SlackClient,
   type SlackUploadFile,
 } from '../slack';
+import { askBrief } from './cards';
 import { raise, type DeliveryContext } from './context';
 import { signedOffTasks } from './pass-signed-off';
 import {
@@ -145,7 +146,15 @@ function retriesCannotFix(error: unknown): boolean {
  */
 function whoSettles(error: unknown) {
   return retriesCannotFix(error)
-    ? ({ tier: CardTier.Ask, decision: decidedByBuilder(BuilderOwns.Promise) } as const)
+    ? ({
+        tier: CardTier.Ask,
+        decision: decidedByBuilder(BuilderOwns.Promise),
+        brief: askBrief(
+          'Slack refused the post in a way retrying will not clear, so the pictures were not shared.',
+          'Only you can fix the Slack token, scope or channel, since you promised the pictures to Slack.',
+          'Stays here, and the pictures are not posted until it is fixed.',
+        ),
+      } as const)
     : ({ tier: CardTier.Status, decision: decidedByRule() } as const);
 }
 
@@ -327,7 +336,8 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       ...whoSettles(error),
       urgency: Urgency.Low,
       closesWhen: { by: 'withdrawn', when: 'the post lands (slack-picture-post)' },
-      title: `The pictures of "${pass.name}" did not reach Slack`,
+      title: "A pass's pictures did not reach Slack",
+      detail: { batchId: pass.batchId },
       body: `The pull request is open and unaffected. Slack's reason: ${reasonOf(error)}. 10db tries again at the pass's next push to the pull request.`,
       foldKey: foldKeyOf(passId),
       refresh: true,
@@ -481,7 +491,8 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       ...whoSettles(error),
       urgency: Urgency.Low,
       closesWhen: { by: 'withdrawn', when: 'the post lands (slack-picture-post)' },
-      title: `The pictures of "${task.title}" did not reach Slack`,
+      title: "A task's pictures did not reach Slack",
+      detail: { taskIds: [taskId] },
       body,
       foldKey,
       ...(repeat && open?.body === storedBody(body) ? {} : { refresh: true }),

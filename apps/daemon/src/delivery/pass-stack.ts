@@ -31,7 +31,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import type { Card } from './cards';
+import { askBrief, type Card } from './cards';
 import { ghCall, networkCall, raise, withdraw, type DeliveryContext } from './context';
 import { pushBranch } from './ship';
 import { CardTier, decidedByBuilder } from '../inbox';
@@ -286,18 +286,23 @@ function retargetCard(above: PassDto, below: PassDto, base: string, prUrl: strin
       when: 'the pass settles or the pull request is already on its base',
     },
     decision: decidedByBuilder(BuilderOwns.Promise),
-    title: `Retarget "${above.name}" to ${base}`,
+    brief: askBrief(
+      'The pass this one is built on was closed without merging, so this pull request still targets its branch.',
+      "Retargeting puts both passes' work in this pull request, so only you can decide it.",
+      "Nothing is retargeted by itself. The pull request stays on the closed pass's branch.",
+    ),
+    title: "Retarget a stacked pass's pull request?",
     body: [
       `Pass "${below.name}", which pass "${above.name}" is built on, closed without merging${prUrl === null ? '' : ` (${prUrl})`}.`,
       '',
       `Retarget bases the pull request of "${above.name}" on ${base}; it then carries the work of "${below.name}" as well as its own. Nothing is retargeted by itself.`,
     ].join('\n'),
     foldKey: passRetargetKey(above.id),
-    detail,
+    detail: { ...detail, batchId: above.batchId },
     options: [
       {
         label: PASS_RETARGET_CHOICE,
-        description: `Bases the pull request on ${base}, with both passes' work in it`,
+        description: `Moves the pull request onto ${base}, with both passes' work in it.`,
       },
     ],
   };

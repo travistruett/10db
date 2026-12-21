@@ -8,7 +8,7 @@ import {
   type PassDto,
   type PassId,
 } from '@10db/contracts';
-import { getProject, patchPassCopy, type PassCopyPatch, type WriteContext } from '@10db/db';
+import { patchPassCopy, type PassCopyPatch, type WriteContext } from '@10db/db';
 import { CardTier, decidedByBuilder } from '../inbox';
 import type { Card } from './cards';
 import { raiseIn, withdrawIn } from './context';
@@ -28,23 +28,22 @@ function failedCopyFoldKey(passId: PassId): string {
   return `pass-copy-failed:${passId}`;
 }
 
-function failedCopyCard(pass: PassDto, projectName: string): Card {
+function failedCopyCard(pass: PassDto): Card {
   const { failedStep, problem, tail } = pass.copy;
   const step = failedStep === null ? 'a step' : `the ${STEP_LABELS[failedStep]} step`;
   const output = tail === null || tail.trim() === '' ? '' : `\n\nWhat it printed:\n${tail}`;
   return {
-    title: `The copy of ${projectName} for "${pass.name}" stopped at ${step}`,
+    title: `A pass's copy stopped at ${step}`,
     body: `${problem ?? 'It stopped.'} Press Try Again on the pass once it is fixed.${output}`,
     foldKey: failedCopyFoldKey(pass.id),
     refresh: true,
+    detail: { batchId: pass.batchId },
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
     closesWhen: { by: 'withdrawn', when: 'the copy moves on from failed, or goes' },
     decision: decidedByBuilder(BuilderOwns.YourHands),
     brief: {
-      happened: clip(
-        `The copy for "${pass.name}" stopped at ${step}, so its app and pictures are not ready.`,
-      ),
+      happened: clip(`The pass's copy stopped at ${step}, so its app and pictures are not ready.`),
       yours:
         failedStep === PassCopyStep.PutBack
           ? 'Your saved edits are still kept. Try Again restores them in this copy before page work starts.'
@@ -75,7 +74,6 @@ export function writeCopy(w: WriteContext, passId: PassId, patch: PassCopyPatch)
     data: { projectId: pass.projectId, copyState: pass.copy.state },
   });
   if (patch.state === undefined) return;
-  if (patch.state === PassCopyState.Failed)
-    raiseIn(w, pass.projectId, failedCopyCard(pass, getProject(w.tx, pass.projectId).name));
+  if (patch.state === PassCopyState.Failed) raiseIn(w, pass.projectId, failedCopyCard(pass));
   else withdrawIn(w, pass.projectId, [failedCopyFoldKey(passId)]);
 }

@@ -107,6 +107,13 @@ const CHOICE_WORDS: Readonly<Record<string, string>> = {
   Later: 'Decide Later',
   'Run these now': 'Run the Calls',
   'Run and Make Routine': 'Run Them and Stop Asking',
+  'Remove worktree': 'Remove the Copy',
+  'Remove anyway': 'Remove It Anyway',
+  'Delete directory': 'Delete the Folder',
+  'Remove Merged Worktrees': 'Remove the Merged Folders',
+  'Switch to the base branch': 'Switch Branch',
+  'Leave it': 'Leave It Here',
+  'Delete Them': 'Delete the Branches',
 };
 
 /** A held run's answers, which share their stored labels with no other card's. */

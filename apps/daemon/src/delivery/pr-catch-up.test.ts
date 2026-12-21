@@ -284,7 +284,7 @@ describe('a shipped pull request that conflicts with its base', () => {
       expect(tipOnOrigin(batch.branch)).toBe(before);
       expect(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`)).toBe(before);
       const card = h.only(h.cards());
-      expect(card.title).toContain("conflicts with main and 10db couldn't update it");
+      expect(card.title).toContain("couldn't bring main into a conflicting pull request");
       expect(card.body).toContain('.: left-pad');
       expect(card.body).toContain(`${GENERATED}/ could not be regenerated`);
       // The merge was put back and the directory was never regenerated, so the card says neither was done.
@@ -379,10 +379,10 @@ describe('a shipped pull request that conflicts with its base', () => {
             expect.soft(tipOnOrigin(batch.branch), name).toBe(before);
             expect.soft(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`), name).toBe(before);
             // (A kept worktree has its own card, from the ship.)
-            const card = h.only(h.cards().filter((c) => !c.title.includes('kept the worktree')));
+            const card = h.only(h.cards().filter((c) => !c.title.includes('finished task')));
             expect
               .soft(card.title, name)
-              .toContain("conflicts with main and 10db couldn't update it");
+              .toContain("couldn't bring main into a conflicting pull request");
             expect.soft(card.body, name).toContain(why);
             expect.soft(card.body, name).toContain(`${GENERATED}/`);
             expect.soft(card.body, name).not.toContain('regenerated from its sources');
@@ -435,7 +435,7 @@ describe('a shipped pull request that conflicts with its base', () => {
             expect.soft(h.git$('log', '-1', '--format=%s', tip), name).toBe('Add src/builder.ts');
             expect.soft(tipOnOrigin(branch), name).toBe(before);
             // (A kept worktree has its own card, from the ship.)
-            const card = h.only(h.cards().filter((c) => !c.title.includes('kept the worktree')));
+            const card = h.only(h.cards().filter((c) => !c.title.includes('finished task')));
             expect.soft(card.body, name).toContain('the branch moved to');
             expect.soft(card.body, name).toContain('nothing was pushed');
             expect.soft(card.body, name).not.toMatch(SAYS_PUT_BACK);
@@ -505,7 +505,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     const failed = await catchUp(batch);
     expect(tipOnOrigin(branch)).toBe(before);
     const card = h.only(h.cards());
-    expect(card.title).toContain('gate failed');
+    expect(card.title).toContain('checks failed');
     expect(card.body).toContain('main');
     expect(failed.notices.map((n) => n.key)).not.toContain('pull-request-update');
     expect(failed.worktreePath).toBeNull();
@@ -683,7 +683,7 @@ describe('a shipped pull request that conflicts with its base', () => {
           .not.toBe('Add src/builder.ts');
         expect
           .soft(
-            h.cards().filter((c) => c.title.includes('gate failed')),
+            h.cards().filter((c) => c.title.includes('checks failed')),
             name,
           )
           .toHaveLength(1);
@@ -822,7 +822,7 @@ describe('a shipped pull request that conflicts with its base', () => {
           // The fixture keeps the worktree, which has a card of its own.
           expect
             .soft(
-              h.cards().filter((c) => !c.title.includes('kept the worktree')),
+              h.cards().filter((c) => !c.title.includes('finished task')),
               name,
             )
             .toEqual([]);
@@ -923,8 +923,8 @@ describe('a shipped pull request that conflicts with its base', () => {
 
       expect(h.origin$('rev-parse', tipOnOrigin(batch.branch))).toBe(pushed);
       // The fixture keeps the worktree, which has a card of its own.
-      const cards = h.cards().filter((c) => !c.title.includes('kept the worktree'));
-      expect(h.only(cards).title).toContain("couldn't update it");
+      const cards = h.cards().filter((c) => !c.title.includes('finished task'));
+      expect(h.only(cards).title).toContain('into a conflicting pull request');
       expect(h.only(cards).body).toContain('0001_mine');
     });
 
@@ -1020,8 +1020,8 @@ describe('a shipped pull request that conflicts with its base', () => {
             expect.soft(tipOnOrigin(batch.branch), name).toBe(pushed);
             expect.soft(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`), name).toBe(pushed);
             // The fixture keeps the worktree, which has a card of its own.
-            const card = h.only(h.cards().filter((c) => !c.title.includes('kept the worktree')));
-            expect.soft(card.title, name).toContain("couldn't update it");
+            const card = h.only(h.cards().filter((c) => !c.title.includes('finished task')));
+            expect.soft(card.title, name).toContain('into a conflicting pull request');
             expect.soft(card.body, name).toContain('0001_mine');
             expect.soft(card.body, name).toContain(why);
             checkRun();
@@ -1113,7 +1113,7 @@ describe('a shipped pull request that conflicts with its base', () => {
       it('is left as it was when the check fails and the merge is put back, and lists the migration once when a catch-up starts over from the same branch', async () => {
         const batch = await renumbering('false');
         await catchUp(batch);
-        expect(h.cards().some((c) => c.title.includes('gate failed'))).toBe(true);
+        expect(h.cards().some((c) => c.title.includes('checks failed'))).toBe(true);
         expect(renumbered(batch)).toEqual([]);
         // The catch-up waits out its retry time before it tries the same head again.
         h.shipClock.advance(31 * 60_000);
@@ -1134,7 +1134,7 @@ describe('a shipped pull request that conflicts with its base', () => {
 
         await catchUp(batch);
 
-        expect(h.cards().some((c) => c.title.includes('gate failed'))).toBe(true);
+        expect(h.cards().some((c) => c.title.includes('checks failed'))).toBe(true);
         expect(renumbered(batch)).toEqual([]);
 
         // The check is fixed and the retry time passes.
@@ -1166,8 +1166,8 @@ describe('a shipped pull request that conflicts with its base', () => {
             expect.soft(tipOnOrigin(batch.branch), name).toBe(pushed);
             expect.soft(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`), name).toBe(pushed);
             // (The kept worktree has its own card, from the ship.)
-            const card = h.only(h.cards().filter((c) => !c.title.includes('kept the worktree')));
-            expect.soft(card.title, name).toContain("couldn't update it");
+            const card = h.only(h.cards().filter((c) => !c.title.includes('finished task')));
+            expect.soft(card.title, name).toContain('into a conflicting pull request');
             expect.soft(card.body, name).toContain(`${SCHEMAS}/`);
             expect.soft(card.body, name).toContain('regenerating changed nothing');
             expect.soft(renumbered(batch), name).toEqual([]);

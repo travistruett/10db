@@ -54,7 +54,7 @@ describe('a landing that brings migrations', () => {
     await land(l);
 
     const card = h.only(h.cards());
-    expect(card.title).toContain('failed after "Notes" landed');
+    expect(card.title).toBe('Your migrate command failed after shipping');
     expect(card.body).toContain('exited 3');
     expect(card.body).toContain('relation notes already exists');
     expect(h.notices().filter((n) => n.key.startsWith('migrate-after-landing:'))).toEqual([]);
@@ -82,7 +82,7 @@ describe('a landing that brings migrations', () => {
   it('asks once per project how it migrates when no command is declared', async () => {
     await land(await landing('Notes', 'db/migrations/0042_notes.sql'));
     const asked = h.only(h.cards());
-    expect(asked.title).toBe(`Tell 10db how ${h.project.name} migrates`);
+    expect(asked.title).toBe('Tell 10db how to migrate your dev database');
     h.inbox.resolve(asked.id, 'answered');
 
     await land(await landing('Tags', 'db/migrations/0043_tags.sql'));

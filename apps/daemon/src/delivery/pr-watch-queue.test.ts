@@ -200,7 +200,7 @@ describe('a pull request the merge queue removed', () => {
     expect(root.ciStopped).toBe('no_log');
     expect(fixes()).toEqual([]);
     const card = h.only(h.cards());
-    expect(card.title).toContain('CI still failing on Alpha: Merge queue');
+    expect(card.title).toBe('CI still fails and 10db stopped fixing it');
     expect(card.body).toContain('- Merge queue: https://github.com/acme/widgets/pull/1');
   });
 

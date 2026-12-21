@@ -98,7 +98,7 @@ function fails(prUrl: string, ...jobs: RequiredCheckJobDto[]): void {
 const fixBatches = (root: BatchDto): BatchDto[] =>
   listBatches(h.store.db, {}).filter((b) => b.ciFixOf === root.id);
 const stopCards = (): InboxItemDto[] =>
-  h.cards().filter((c) => c.title.startsWith('CI still failing on'));
+  h.cards().filter((c) => c.title.startsWith('CI still fails'));
 const outOfMovesCards = (): InboxItemDto[] =>
   h.cards().filter((c) => c.detail?.['outOfMoves'] !== undefined);
 /** Whether the root's tasks show that 10db will ask about the stop later. */

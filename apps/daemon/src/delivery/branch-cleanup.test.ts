@@ -167,7 +167,7 @@ describe('an abandoned task whose branch holds commits', () => {
     expect(notice.line).toBe(`"${batch.title}" given up: ${batch.branch ?? ''} deleted`);
     expect(notice.body).toContain('no commits');
     // 10db removed the worktree (the check above), so the notice says it went with the branch.
-    expect(notice.body).toContain('deleted it along with its worktree');
+    expect(notice.body).toContain("deleted it along with the task's copy");
     expect(notice.tone).toBe('info');
     expect(notice.taskId).toBeNull();
 
@@ -187,7 +187,9 @@ describe('an abandoned task whose branch holds commits', () => {
     expect(deleted.body).toContain('no commits');
     expect(deleted.body).not.toMatch(/worktree/i);
     // The card that says the worktree stays is still there.
-    expect(h.cards().some((c) => c.title === `10db left ${leftPath} in place`)).toBe(true);
+    expect(
+      h.cards().some((c) => c.title === "10db left a folder it doesn't recognise in place"),
+    ).toBe(true);
 
     // A closed batch whose branch moved off its base keeps it, without a card.
     const closed = (await opened(h, { title: 'Gamma' })).batch;
@@ -439,7 +441,7 @@ describe('the sweep at startup', () => {
     await listStrayBranches(h.ctx);
     await listStrayBranches(h.ctx);
     const card = h.only(h.cards());
-    expect(card.title).toBe('2 local branches under 10db/ without a task');
+    expect(card.title).toBe('Delete 2 local branches no task owns?');
     expect(card.body).toContain('10db/stray-one (1 commit)');
     expect(card.body).toContain('only on stray one');
     expect(card.body).toContain('10db/stray-two');

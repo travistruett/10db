@@ -96,7 +96,7 @@ describe('a worktree 10db kept', () => {
     writeFileSync(join(path, 'notes.txt'), 'not committed\n');
     h.shipper.abandon(batch.id);
     await h.jobs.idle();
-    const card = h.cards().find((c) => c.title.includes('uncommitted changes kept'));
+    const card = h.cards().find((c) => c.title.includes('given-up task'));
     if (!card) throw new Error('no kept-dirty worktree card');
     return { batch, path, card };
   }
@@ -110,7 +110,7 @@ describe('a worktree 10db kept', () => {
 
     expect(existsSync(path)).toBe(false);
     expect(getBatch(h.store.db, batch.id).worktreePath).toBeNull();
-    expect(h.cards().filter((c) => c.title.includes('uncommitted changes kept'))).toEqual([]);
+    expect(h.cards().filter((c) => c.title.includes('given-up task'))).toEqual([]);
   });
 
   it('leaves the worktree on Keep', async () => {
@@ -263,7 +263,7 @@ describe('a directory 10db left in place', () => {
 
     expect(existsSync(join(dir, 'a.txt'))).toBe(true);
     const again = h.only(h.cards());
-    expect(again.title).toBe(`10db could not remove ${dir}`);
+    expect(again.title).toBe('A folder you asked 10db to remove is still there');
     expect(labels(again)).toEqual([WorktreeChoice.Delete, WorktreeChoice.Keep]);
   });
 });

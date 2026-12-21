@@ -720,7 +720,7 @@ describe('Pictures to Slack', () => {
     channel = { teamId: 'T1', channelId: 'C1', enabledAt: '2000-01-01T00:00:00.000Z' };
     slack.joinError = 'method_not_supported_for_channel_type';
     await push();
-    await waitFor(() => h.cards().some((c) => c.title.includes('did not reach Slack')));
+    await waitFor(() => h.cards().some((c) => c.title.includes('pictures did not reach Slack')));
     expect(slack.uploads).toHaveLength(0);
 
     // The next push retries, joins, and posts one message with both pictures and the link.
@@ -739,7 +739,9 @@ describe('Pictures to Slack', () => {
     );
     expect(slack.uploads[0]?.comment).toContain(`<${off?.url ?? 'missing'}|PR #`);
     expect(slack.uploads[0]?.comment).toContain('Polish pages');
-    expect(h.cards().filter((c) => c.title.includes('did not reach Slack'))).toHaveLength(0);
+    expect(h.cards().filter((c) => c.title.includes('pictures did not reach Slack'))).toHaveLength(
+      0,
+    );
 
     // Marked posted for the pass (the post runs detached, so the mark is what keeps the next push from posting
     // again): another push to the same pull request posts nothing.
@@ -874,11 +876,9 @@ describe('Pictures to Slack', () => {
     // On since long ago and refused: one Inbox item says why, and nothing was uploaded.
     channel = { teamId: 'T1', channelId: 'C1', enabledAt: '2000-01-01T00:00:00.000Z' };
     post.announceTask(task.id);
-    await waitFor(() => h.cards().some((c) => c.title.includes('did not reach Slack')));
+    await waitFor(() => h.cards().some((c) => c.title.includes('pictures did not reach Slack')));
     await settled();
-    expect(h.cards().map((c) => c.title)).toEqual([
-      'The pictures of "Billing page" did not reach Slack',
-    ]);
+    expect(h.cards().map((c) => c.title)).toEqual(["A pass's pictures did not reach Slack"]);
     expect(slack.uploads).toHaveLength(0);
 
     // The retry posts one message with the before and after, the project and the task, and withdraws the item.
@@ -893,7 +893,9 @@ describe('Pictures to Slack', () => {
         '1 run · review approved · checks passed',
       ].join('\n'),
     );
-    expect(h.cards().filter((c) => c.title.includes('did not reach Slack'))).toHaveLength(0);
+    expect(h.cards().filter((c) => c.title.includes('pictures did not reach Slack'))).toHaveLength(
+      0,
+    );
     expect(getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`)).toHaveProperty(
       task.id,
     );
