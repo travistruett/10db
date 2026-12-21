@@ -316,7 +316,10 @@ const SessionContextData = z.object({ workstreamId: WorkstreamId, percentage: z.
 function isStateReport(event: DaemonEvent): boolean {
   return (
     event.type === EventType.ConversationState &&
-    (event.data['backgroundTasks'] === true || event.data['commands'] === true)
+    (event.data['backgroundTasks'] === true ||
+      event.data['commands'] === true ||
+      event.data['status'] === true ||
+      event.data['turnStartedAt'] === true)
   );
 }
 

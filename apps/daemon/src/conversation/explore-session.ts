@@ -1,12 +1,18 @@
 import {
+  COMPACTED_NOTICE,
+  ConversationItemAuthor,
+  ConversationItemKind,
+  ConversationStatusKind,
   EventType,
   type BackgroundTaskDto,
+  type ConversationStatus,
   type ConversationId,
   type ConversationItemId,
   type SessionId,
 } from '@10db/contracts';
 import { taskKind } from './background-task-kind';
 import {
+  insertItem,
   markSessionStarted,
   patchConversation,
   priceSessionAtListing,
@@ -51,6 +57,8 @@ export interface OpenSession {
   readonly commands: () => readonly AgentCommand[];
   /** The background commands and subagents the session reports as running. */
   readonly backgroundTasks: () => readonly BackgroundTaskDto[];
+  /** Retrying or compacting now; null when neither. */
+  readonly status: () => ConversationStatus | null;
   /** Reads no more events but `ended`. */
   detach(): void;
   /**
@@ -97,6 +105,21 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   let answered = false;
   let commands: readonly AgentCommand[] = [];
   let backgroundTasks: readonly BackgroundTaskDto[] = [];
+  let status: ConversationStatus | null = null;
+
+  /** Not stored: the view reads it from the open session, and this tells the screen to read the view. */
+  const setStatus = (next: ConversationStatus | null): void => {
+    if (status === null && next === null) return;
+    status = next;
+    state.write((ctx) => {
+      ctx.emit({
+        type: EventType.ConversationState,
+        entityType: 'conversation',
+        entityId: conversationId,
+        data: { status: true },
+      });
+    });
+  };
 
   const onEvent = (event: SessionEvent): void => {
     if (detached && event.type !== 'ended') return;
@@ -122,6 +145,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       if (event.type === 'turn_complete') skipping -= 1;
       return;
     }
+    if (status !== null && event.type !== 'status') setStatus(null);
     switch (event.type) {
       case 'started':
         state.write((ctx) => {
@@ -199,9 +223,34 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
       case 'ended':
         sink.ended(event);
         return;
+      case 'status':
+        setStatus(
+          event.status === null
+            ? null
+            : event.status.kind === ConversationStatusKind.Compacting
+              ? { kind: ConversationStatusKind.Compacting }
+              : {
+                  kind: ConversationStatusKind.Retrying,
+                  attempt: event.status.attempt,
+                  retryAt:
+                    event.status.retryInMs === null
+                      ? null
+                      : new Date(deps.clock.now().getTime() + event.status.retryInMs).toISOString(),
+                  reason: event.status.reason,
+                },
+        );
+        return;
+      case 'compacted':
+        state.write((ctx) => {
+          insertItem(ctx, conversationId, {
+            author: ConversationItemAuthor.System,
+            kind: ConversationItemKind.Notice,
+            body: { text: COMPACTED_NOTICE },
+          });
+        });
+        return;
       // A turn's text is in its `message` events; a conversation keeps none of these.
       case 'activity':
-      case 'compacted':
       case 'plan_usage':
       case 'judge_denied':
         return;
@@ -234,14 +283,17 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
     fresh: deps.fresh,
     commands: () => commands,
     backgroundTasks: () => backgroundTasks,
+    status: () => status,
     detach() {
       detached = true;
     },
     skipTurn() {
+      setStatus(null);
       skipping += 1;
     },
     storePartial: () => items.storePartial(),
     newTurn() {
+      setStatus(null);
       answered = false;
       items.newTurn();
     },

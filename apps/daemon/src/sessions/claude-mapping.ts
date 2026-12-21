@@ -151,6 +151,20 @@ const ToolResultBlock = z.looseObject({
   content: z.unknown(),
 });
 
+/** An `api_retry` message read tolerantly: every field may be missing or odd, and then says nothing. */
+const ApiRetryReport = z.looseObject({
+  attempt: z.number().optional(),
+  retry_delay_ms: z.number().optional(),
+  error: z.string().optional(),
+});
+
+/** The retry reasons short and safe to show; any other error says nothing. */
+const RETRY_REASONS: Partial<Record<string, string>> = {
+  overloaded: 'overloaded',
+  rate_limit: 'rate limited',
+  server_error: 'server error',
+};
+
 /**
  * Maps one SDK message to session events. Never emits `context` or `ended`; the adapter owns those.
  * `if` rather than `switch`: the SDK adds message types often, and every other type maps to nothing.
@@ -181,6 +195,29 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
       return [{ type: 'started', providerSessionId: msg.session_id, pid: ctx.pid }];
     if (msg.subtype === 'compact_boundary')
       return [{ type: 'compacted', trigger: msg.compact_metadata.trigger }];
+    if (msg.subtype === 'api_retry') {
+      const retry = ApiRetryReport.safeParse(msg);
+      const { attempt, retry_delay_ms: delay, error } = retry.success ? retry.data : {};
+      return [
+        {
+          type: 'status',
+          status: {
+            kind: 'retrying',
+            attempt: Number.isInteger(attempt) && (attempt ?? 0) > 0 ? (attempt ?? null) : null,
+            retryInMs:
+              typeof delay === 'number' && Number.isFinite(delay) && delay >= 0 ? delay : null,
+            reason: (typeof error === 'string' ? RETRY_REASONS[error] : undefined) ?? null,
+          },
+        },
+      ];
+    }
+    if (msg.subtype === 'status') {
+      if (msg.status === 'compacting') return [{ type: 'status', status: { kind: 'compacting' } }];
+      // A compaction that ended without a boundary (it failed) is over; `requesting` says nothing.
+      return msg.status === null && msg.compact_result !== undefined
+        ? [{ type: 'status', status: null }]
+        : [];
+    }
     if (msg.subtype === 'background_tasks_changed') {
       const report = BackgroundTasksReport.safeParse(msg);
       if (!report.success) return [];

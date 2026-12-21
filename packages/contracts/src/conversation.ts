@@ -74,6 +74,9 @@ export const ConversationItemKind = {
 } as const;
 export type ConversationItemKind = ValueOf<typeof ConversationItemKind>;
 
+/** The notice a compaction leaves in the transcript. */
+export const COMPACTED_NOTICE = 'Conversation compacted';
+
 /** A mark in the transcript that waits on the builder: "Send now" after a restart left messages queued. */
 export const TurnMarker = { SendNow: 'send_now' } as const;
 export type TurnMarker = ValueOf<typeof TurnMarker>;
