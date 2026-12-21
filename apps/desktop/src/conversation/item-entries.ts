@@ -197,13 +197,29 @@ export function liveEntries(live: LiveItems, stored: ReadonlySet<string>): Conve
       case 'agent_message':
         return [{ kind: 'reply', id, text: item.text, partial: false, streaming: true }];
       case 'reasoning':
-        return [{ kind: 'reasoning', id, text: item.text, durationMs: null }];
+        return [{ kind: 'reasoning', id, text: item.text, durationMs: null, streaming: true }];
       case 'tool_call':
         return item.call === null
           ? []
           : [{ kind: 'tool', id, call: withOutput(item.call, item.output) }];
     }
   });
+}
+
+/** The longest thinking a duration is believed for; a longer gap is a pause, not thought. */
+const LONGEST_THOUGHT_MS = 60 * 60 * 1000;
+
+/**
+ * How long the agent thought: thinking starts when the item before it lands. Null for the first item
+ * of a conversation or a gap that is negative or longer than an hour.
+ */
+export function thoughtMs(
+  before: ConversationItemDto | undefined,
+  item: ConversationItemDto,
+): number | null {
+  if (before === undefined) return null;
+  const ms = Date.parse(item.createdAt) - Date.parse(before.createdAt);
+  return Number.isFinite(ms) && ms >= 0 && ms <= LONGEST_THOUGHT_MS ? ms : null;
 }
 
 /** The entries a conversation draws as: its stored items in `seq` order, then what streams. */
@@ -214,10 +230,15 @@ export function itemEntries(
 ): readonly ConversationEntry[] {
   const stored = new Set<string>(items.map((item) => item.id));
   return [
-    ...items.flatMap((item) => {
+    ...items.flatMap((item, i) => {
       const own = opts.own?.(item);
       const entry = own === undefined ? itemEntry(item, opts) : own;
-      return entry === null ? [] : [entry];
+      if (entry === null) return [];
+      return [
+        entry.kind === 'reasoning' && item.kind === 'reasoning'
+          ? { ...entry, durationMs: thoughtMs(items[i - 1], item) }
+          : entry,
+      ];
     }),
     ...liveEntries(live, stored),
   ];

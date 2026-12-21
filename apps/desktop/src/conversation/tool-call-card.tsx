@@ -7,6 +7,7 @@ import {
   EditBody,
   EditPeek,
   FailureText,
+  LiveTail,
   McpBody,
   PreviewBody,
   ReadDetail,
@@ -165,6 +166,7 @@ function CallRow({
   const [open, setOpen] = useRowOpen(call.id, 'closed');
   const openable = hasBody(call, nested);
   const [allowed, allow] = useAllowed(call.id);
+  const running = call.status === 'running';
   const words = toolRowWords(call, callCount ?? nested.length);
   const canAllow =
     call.status === 'denied' &&
@@ -177,7 +179,8 @@ function CallRow({
         <Box style={{ flex: 1, minWidth: 0 }}>
           <ToolRow
             {...words}
-            running={call.status === 'running'}
+            running={running}
+            {...(running ? { since: Date.parse(call.startedAt) } : {})}
             open={open !== 'closed' && openable}
             openable={openable}
             onToggle={() => {
@@ -212,12 +215,14 @@ function CallRow({
           onAllow={onAllow}
         />
       ) : (
-        peek &&
-        call.kind === 'edit' && (
-          <Box pl={28} pb={4}>
-            <EditPeek call={call} />
-          </Box>
-        )
+        <>
+          {peek && call.kind === 'edit' && (
+            <Box pl={28} pb={4}>
+              <EditPeek call={call} />
+            </Box>
+          )}
+          {running && call.kind === 'command' && <LiveTail call={call} />}
+        </>
       )}
     </Box>
   );

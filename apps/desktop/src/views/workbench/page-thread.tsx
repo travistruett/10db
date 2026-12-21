@@ -34,6 +34,8 @@ export interface PageThreadProps {
   readonly live: LiveItems;
   /** A reply is streaming: the list is busy. */
   readonly busy: boolean;
+  /** A turn is running: its latest run of work shows open. */
+  readonly working: boolean;
   /** The page takes a message: its pass is open, so a notice may be sent to its agent. */
   readonly canSend: boolean;
   /** Sends the builder's go-ahead for a call the judge held back softly, as their message. */
@@ -160,6 +162,7 @@ export function PageThread({
   turns,
   live,
   busy,
+  working,
   canSend,
   onAllow,
   editFiles,
@@ -248,6 +251,7 @@ export function PageThread({
       {...(canSend ? { onAllow } : {})}
       agentLabel="Agent"
       busy={busy}
+      working={working}
     />
   );
 }

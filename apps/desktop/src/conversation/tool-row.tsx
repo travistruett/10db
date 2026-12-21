@@ -12,6 +12,7 @@ import {
   IconWorld,
   type Icon,
 } from '@tabler/icons-react';
+import { Elapsed } from './elapsed';
 import { ToolIcon } from './tool-words';
 
 const ICONS: Readonly<Record<ToolIcon, Icon>> = {
@@ -34,6 +35,8 @@ export interface ToolRowProps {
   /** The whole row as a screen reader says it. */
   readonly name: string;
   readonly running: boolean;
+  /** When a running call started, in epoch milliseconds: its time counts up after the meta. */
+  readonly since?: number;
   readonly open: boolean;
   readonly onToggle: () => void;
   /** Whether opening shows anything: a row with nothing to show has no chevron and is not a button. */
@@ -53,6 +56,7 @@ export function ToolRow({
   meta,
   name,
   running,
+  since,
   open,
   onToggle,
   openable = true,
@@ -97,16 +101,18 @@ export function ToolRow({
         </Text>
       )}
       {target === null && <Box style={{ flex: 1 }} />}
-      {meta !== null && (
+      {(meta !== null || since !== undefined) && (
         // A refusal can run long: the meta gives up width after the target has, and ends in an ellipsis.
         <Text
           size="xs"
           c="dimmed"
           truncate="end"
-          title={meta}
+          {...(meta === null ? {} : { title: meta })}
           style={{ flex: '0 1 auto', minWidth: 0 }}
         >
           {meta}
+          {meta !== null && since !== undefined ? ' · ' : null}
+          {since === undefined ? null : <Elapsed since={since} />}
         </Text>
       )}
       {openable ? (

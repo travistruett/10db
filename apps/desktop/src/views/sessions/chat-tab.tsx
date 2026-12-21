@@ -19,6 +19,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
+import { sentHistory } from '../../conversation/composer-history';
 import { ConversationLayout } from '../../conversation/conversation-layout';
 import { useConversationFind } from '../../conversation/find-bar';
 import { ContextRing } from '../../conversation/context-ring';
@@ -922,6 +923,7 @@ export function ChatTab({
                     disabledReason={disabledReason}
                     error={sendError}
                     inputRef={input}
+                    history={sentHistory(items)}
                     modelControl={
                       <Group gap={4} wrap="nowrap">
                         {caps.modelSwitch === 'none' || offered.length === 0 ? (
@@ -998,6 +1000,7 @@ export function ChatTab({
               agentLabel={caps.label}
               busy={streaming !== null}
               find={find.target}
+              working={working}
             />
           </ConversationLayout>
         </Box>
