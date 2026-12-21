@@ -115,6 +115,13 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await expect(page.getByText(/searched/i).first()).toBeVisible();
   await expectAccessible(page, 'sessions, the conversation');
 
+  // ↑ in the empty composer recalls the sent line, and Esc puts the empty draft back.
+  await composer.click();
+  await composer.press('ArrowUp');
+  await expect(composer).toHaveValue(/^Why does login fail after sleep\? @\S*login\.ts$/);
+  await composer.press('Escape');
+  await expect(composer).toHaveValue('');
+
   // A link asks first, in the builder's words, and Cancel leaves the page alone. The dialog's enter animation
   // moves Cancel for its first frames, so Cancel is clicked once the dialog is fully opaque. Its title blanks as
   // it closes, so the wait is for the dialog to unmount, not for a locator by its name to stop matching.

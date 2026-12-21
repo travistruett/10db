@@ -1,8 +1,22 @@
 import type { AgentCapabilitiesDto } from '@10db/contracts';
 import { ActionIcon, Box, Group, Stack, Text } from '@mantine/core';
 import { IconCornerDownLeft, IconPaperclip, IconPlayerStopFilled } from '@tabler/icons-react';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { AttachOverlay, AttachRefusals, AttachTarget, FileChip } from '../attach';
+import {
+  walkAbandoned,
+  walkBack,
+  walkForward,
+  type HistoryStep,
+  type HistoryWalk,
+} from './composer-history';
 import { ComposerInput, type ComposerMentions } from './composer-mentions';
 import { DictationButton } from './dictation-button';
 import type { ComposerPhase } from './composer-phase';
@@ -84,6 +98,8 @@ export interface ComposerProps {
   readonly modelControl?: ReactNode;
   /** The screen's own items waiting to go, drawn above the input (a page's picks). */
   readonly pending?: ReactNode;
+  /** What the builder sent here, newest first: ↑ in the input recalls it, ↓ walks forward, Esc leaves it. */
+  readonly history?: readonly string[];
 }
 
 /** Whether the input's suggestion list is open: the list it controls is in the page only then. */
@@ -121,6 +137,7 @@ export function Composer({
   notes,
   onFailure,
   pending,
+  history = [],
 }: ComposerProps) {
   // A send and a Stop are on their way on their own: each clears only its own mark. The refs answer a
   // second press before the screen has drawn the first.
@@ -141,6 +158,27 @@ export function Composer({
   useEffect(() => {
     current.current = draft;
   });
+  // A walk through `history` and where the caret goes once its text is in the input.
+  const walk = useRef<HistoryWalk | null>(null);
+  const caret = useRef<'start' | 'end' | null>(null);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (caret.current === null || input === null) return;
+    const at = caret.current === 'start' ? 0 : input.value.length;
+    input.setSelectionRange(at, at);
+    caret.current = null;
+  });
+  // A walk begins from an empty input or the caret at its very start, so a soft-wrapped paragraph keeps
+  // its arrow keys; once walking, the first line is enough.
+  const startsWalk = (input: HTMLTextAreaElement): boolean =>
+    input.value === '' ||
+    input.selectionStart === 0 ||
+    (walk.current !== null && !input.value.slice(0, input.selectionStart).includes('\n'));
+  const recall = (step: HistoryStep, place: 'start' | 'end'): void => {
+    walk.current = step.walk;
+    caret.current = place;
+    onDraft((now) => ({ ...now, text: step.text, mentions: mentionText(step.text).mentions }));
+  };
   // The screen's uploads still on their way.
   const uploading = useRef<Promise<unknown> | null>(null);
 
@@ -183,7 +221,10 @@ export function Composer({
     setFailure(null);
     // What goes leaves the input as Send is pressed, so the message never shows in the list and the
     // input at once; a send that fails puts it back.
-    if (sent !== null) onDraft(afterSend(current.current, sent));
+    if (sent !== null) {
+      walk.current = null;
+      onDraft(afterSend(current.current, sent));
+    }
     try {
       // Files added before Send was pressed reach the conversation before the message does.
       if (sent !== null && uploading.current !== null) await uploading.current;
@@ -263,6 +304,7 @@ export function Composer({
         <ComposerInput
           value={draft.text}
           onValue={(text) => {
+            walk.current = null;
             onDraft((now) => ({ ...now, text, mentions: mentionText(text).mentions }));
           }}
           mentions={mentions}
@@ -283,6 +325,27 @@ export function Composer({
               event.preventDefault();
               onShiftTab();
               return;
+            }
+            const input = event.currentTarget;
+            const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey;
+            if (plain && !suggestionsOpen(input)) {
+              const collapsed = input.selectionStart === input.selectionEnd;
+              const step =
+                event.key === 'Escape'
+                  ? walkAbandoned(walk.current)
+                  : event.key === 'ArrowUp' && collapsed && startsWalk(input)
+                    ? walkBack(walk.current, history, current.current.text)
+                    : event.key === 'ArrowDown' &&
+                        collapsed &&
+                        !input.value.slice(input.selectionEnd).includes('\n')
+                      ? walkForward(walk.current, history)
+                      : null;
+              if (step !== null) {
+                // Esc here is the walk's own: it must not also stop the turn.
+                event.preventDefault();
+                recall(step, event.key === 'ArrowUp' ? 'start' : 'end');
+                return;
+              }
             }
             if (!isSendKey(event)) return;
             // With a suggestion list open Enter belongs to the list, which picks the highlighted one.
