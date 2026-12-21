@@ -77,9 +77,9 @@ jobs:
         with:
           persist-credentials: false
       - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.10.25
+          version: 2026.12.12
           install_args: node pnpm
       - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
         run: pnpm install --frozen-lockfile
@@ -128,9 +128,9 @@ jobs:
         with:
           persist-credentials: false
       - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.10.25
+          version: 2026.12.12
           # tests/repo runs here: the hook and policy tests spawn gitleaks, actionlint, zizmor and
           # lefthook, and mise-action creates shims only for installed tools.
           install_args: node pnpm gitleaks actionlint zizmor lefthook
@@ -198,9 +198,9 @@ jobs:
         with:
           persist-credentials: false
       - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.10.25
+          version: 2026.12.12
           install_args: node pnpm
       - if: ${{ needs.release-scope.outputs.release_only != 'true' }}
         run: pnpm install --frozen-lockfile
@@ -274,9 +274,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.10.25
+          version: 2026.12.12
           install_args: node pnpm rust
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -304,9 +304,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.10.25
+          version: 2026.12.12
           install_args: node pnpm rust gitleaks actionlint zizmor
       - run: pnpm install --frozen-lockfile
       - name: Secrets, hygiene and workflow lint over the pushed commits
@@ -361,7 +361,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-1.0-only, AGPL-1.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0, EUPL-1.2, OSL-3.0
@@ -378,9 +378,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.10.25
+          version: 2026.12.12
           install_args: rust cargo-deny
       # A release-please pull request skips desktop, which would catch a Cargo.lock that its Cargo.toml
       # version bump left out of step; this does, without building the crate.
@@ -456,9 +456,9 @@ jobs:
           persist-credentials: false
       - continue-on-error: true
         timeout-minutes: 2
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.10.25
+          version: 2026.12.12
           install_args: node pnpm
       - continue-on-error: true
         timeout-minutes: 3
