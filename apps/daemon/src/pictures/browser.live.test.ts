@@ -198,7 +198,12 @@ function appHandler(daemonPort: number, udpPort: number) {
             `<script>
               let opened = 0;
               function drawTab() {
-                document.documentElement.style.background = 'rgb(28, 91, 144)';
+                // The navigation appears first. Its data arrives in a separate request.
+                document.body.setAttribute('aria-busy', 'true');
+                setTimeout(() => {
+                  document.body.removeAttribute('aria-busy');
+                  document.documentElement.style.background = 'rgb(28, 91, 144)';
+                }, 1100);
                 const tab = document.createElement('button');
                 tab.textContent = 'Documents';
                 tab.onclick = () => { document.getElementById('docs').textContent = 'Opened ' + ++opened; };

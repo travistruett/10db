@@ -182,6 +182,8 @@ export async function runSteps(
   // Navigation can leave an apparently quiet loading screen until the next control arrives.
   // Use that step's existing wait before drawing the preceding action, without acting twice.
   let pendingFrame: (() => Promise<void>) | null = null;
+  const settleStep = () =>
+    host.settle(Math.min(STEP_SETTLE_MS, Math.max(0, until - clock.now().getTime())));
   const checkedRoute = async (): Promise<string> => {
     const landed = landedRoute(input.appUrl, page.url(), input.areaRoutes);
     if (landed === null) throw new StepFailure(StoryFailure.LandedOff);
@@ -263,7 +265,7 @@ export async function runSteps(
       } else if (step.action === 'press') {
         await page.keyboard.press(step.key);
       }
-      await host.settle(Math.min(STEP_SETTLE_MS, Math.max(0, until - clock.now().getTime())));
+      await settleStep();
       const landed = await checkedRoute();
       const draw = async () => {
         let box: Box | null = null;
@@ -282,9 +284,11 @@ export async function runSteps(
       results.push({ step: n, ok: true, landed, why: null });
       if (input.frames) {
         const next = input.steps[index + 1];
-        if (step.action !== 'wait_for' && next !== undefined && targetOf(next) !== null) {
+        const nextTarget = next === undefined || step.action === 'wait_for' ? null : targetOf(next);
+        if (nextTarget !== null && !(await locate(page, nextTarget).first().isVisible())) {
           pendingFrame = async () => {
-            // A late navigation can change both the address and the text that would leave the Mac.
+            // A late control can appear before its data. Settle that new screen before scanning it.
+            await settleStep();
             results[index] = { step: n, ok: true, landed: await checkedRoute(), why: null };
             await draw();
           };
