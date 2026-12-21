@@ -1,6 +1,6 @@
 [package]
 name = "tendb-desktop"
-version = "0.10.3"
+version = "0.11.0"
 description = "10db desktop shell"
 edition = "2024"
 rust-version = "1.99"
