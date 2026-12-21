@@ -97,7 +97,7 @@ function shippingBatch() {
     batch,
     sweep,
     stuck: () => open((c) => /stuck|taking too long/.test(c.title)),
-    waitCards: () => open((c) => c.title.startsWith('"')),
+    waitCards: () => open((c) => c.title.startsWith('Shipping waits: ')),
   };
 }
 
@@ -203,7 +203,9 @@ describe('a task queued behind a failed one', () => {
     // With the failure card closed, the task has the card of its prerequisite instead of one of its own.
     sweep.sweep();
     expect(open().filter((c) => /stuck|taking too long/.test(c.title))).toEqual([]);
-    expect(open().filter((c) => c.title.endsWith('failed; 1 task waits on it'))).toHaveLength(1);
+    expect(
+      open().filter((c) => c.title === '1 task is waiting on a task that failed'),
+    ).toHaveLength(1);
   });
 
   it('offers one Retry when the failure card has its own', () => {

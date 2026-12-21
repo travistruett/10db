@@ -26,6 +26,7 @@ import {
   insertBatch,
   insertKind,
   listEvidence,
+  findOpenByFoldKey,
   listInbox,
   insertPass,
   listSessions,
@@ -1511,9 +1512,12 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     expect(ws(second.workstream.id).state).toBe('DONE');
     expect(Object.keys(specs[1]?.projectMcpServers ?? {})).toEqual(['mantine']);
     expect(specs[1]?.prompt).toContain("broken (its config can't be used as written)");
-    const card = listInbox(engine.store.db, { states: ['OPEN'] }).find(
-      (item) => item.title === `The repo's MCP server "broken" can't run as written`,
+    const card = findOpenByFoldKey(
+      engine.store.db,
+      engine.project.id,
+      `project-mcp-failure:${engine.project.id}:broken`,
     );
+    expect(card?.title).toBe(`The repo's "broken" server can't run as written`);
     expect(card?.body).toContain('DOCS_TOKEN');
     expect(JSON.stringify(card)).not.toContain('line-one');
     expect(readdirSync(probe.tmpRoot)).toEqual([]);

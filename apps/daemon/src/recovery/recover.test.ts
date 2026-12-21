@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import {
   Answerer,
   TaskStatus,
+  briefOf,
   mintId,
   type NextAction,
   type ProjectDto,
@@ -544,7 +545,7 @@ describe('recoverOnStartup', () => {
     const cards = openCards();
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ kind: 'flag' });
-    expect(cards[0]?.title).toContain('Fix CI');
+    expect(cards[0]?.work?.title).toBe('Fix CI');
     expect(cards[0]?.targets.map((t) => t.workstreamId)).toEqual([looping.workstream.id]);
     // A later restart leaves the held run, and its one card, as they are.
     await recover();
@@ -953,7 +954,7 @@ describe('recoverOnStartup for a project without a gate command', () => {
       expect(report.requeued).toEqual([]);
     }
     const live = findOpenByFoldKey(state.db, project.id, baseRedKey(project.id, 'main'));
-    expect(live?.title).toContain('2 tasks wait');
+    expect(live && briefOf(live)?.happened).toMatch(/^2 tasks wait/);
     for (const ws of held)
       expect(getWorkstreamRow(state.db, ws.workstream.id)).toMatchObject({
         state: 'WAITING_HUMAN',
