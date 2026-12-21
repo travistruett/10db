@@ -1089,7 +1089,10 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
       }),
     );
     await page.goto(inboxUrl(''));
-    const row = rowsOf(page).filter({ hasText: `Migrations: ${HELD_TASK}` });
+    // The title says what the change touches; the row's second line names the task.
+    const row = rowsOf(page)
+      .filter({ hasText: /A change touches .Migrations.\. Let it merge\?/ })
+      .filter({ hasText: HELD_TASK });
     await row.click();
     // A held card names the pull request and the watchpoint's verdict, and answers Merge or Send Back.
     await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(
