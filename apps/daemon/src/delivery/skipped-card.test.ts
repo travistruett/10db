@@ -101,6 +101,11 @@ describe('the skipped-calls item of a run', () => {
     expect(open[0]?.body).toContain('fetch https://example.com');
     // Run These Now approves every call listed, so a long list is never cut.
     expect(open[0]?.body).toContain('/29.html');
+    // The calls are drawn above the answers as a block of their own, each whole, under the failure, so none
+    // folds out of sight with the body.
+    const block = open[0]?.detail?.['blockRows'];
+    expect(Array.isArray(block) ? block.length : 0).toBe(31);
+    expect(open[0]?.detail?.['blockHead']).toBe('The gate failed 4 times');
     expect(open[0]?.options.map((o) => o.label)).toEqual([
       SkippedChoice.RunTheseNow,
       SkippedChoice.Dismiss,

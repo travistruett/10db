@@ -11,6 +11,12 @@ const BLOCK_NOTE_DETAIL = 'blockNote';
 const BLOCK_HEAD_DETAIL = 'blockHead';
 const BLOCK_TAIL_DETAIL = 'blockTail';
 
+/** The text a card's block stands under, when it has one. */
+export function blockHeadOf(detail: Readonly<Record<string, unknown>> | null): string | null {
+  const head = detail?.[BLOCK_HEAD_DETAIL];
+  return typeof head === 'string' ? head : null;
+}
+
 export interface BlockRow {
   readonly text: string;
   readonly note: string | null;

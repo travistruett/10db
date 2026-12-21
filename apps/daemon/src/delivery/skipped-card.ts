@@ -76,6 +76,7 @@ import {
   decidedByRule,
   WHOLE_BODY,
   blockDetail,
+  blockHeadOf,
   inputLines,
   type BlockRow,
   type InboxService,
@@ -440,6 +441,11 @@ export async function raiseSkippedCard(
           )
         : undefined;
     if (failed !== undefined) {
+      // The calls an answer runs are drawn whole above the answers, under the failure they came with; the body
+      // keeps them as text for a reader that draws no block. A card listed before keeps its first failure.
+      const parts = skippedParts(skips, written);
+      const evals = coverageSection(coverageLinesOf(ctx.tx, workstreamId));
+      const head = blockHeadOf(failed.detail) ?? failed.body;
       rewordCard(
         ctx,
         failed.id,
@@ -463,6 +469,13 @@ export async function raiseSkippedCard(
             [SKIPPED_DETAIL]: workstreamId,
             skipIds,
             ...(approves ? { [WHOLE_BODY]: true } : {}),
+            ...(approves && parts.rows.length > 0
+              ? blockDetail(
+                  parts.rows,
+                  [parts.tail ?? '', ...evals].filter((part) => part !== '').join('\n') || null,
+                  head,
+                )
+              : {}),
           },
         },
       );

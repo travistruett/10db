@@ -107,6 +107,7 @@ function broker(opts: {
     decide: (toolName: string, input: Record<string, unknown>, escalated = false) =>
       decide(request(toolName, input, escalated)),
     kinds: () => listSkipsForWorkstream(state.db, ws.workstream.id).map((s) => s.kind),
+    summaries: () => listSkipsForWorkstream(state.db, ws.workstream.id).map((s) => s.summary),
   };
 }
 
@@ -170,6 +171,16 @@ describe('an unattended lane', () => {
       expect(decision.behavior === 'deny' ? decision.message : '').toContain(
         'install_dependencies',
       );
+  });
+
+  it('a skipped edit keeps its whole input, so a card never shows its path alone', async () => {
+    const b = broker({ sandbox: true });
+    const input = {
+      file_path: `${fileAccess.checkout}/.vscode/tasks.json`,
+      content: '{"tasks":[]}',
+    };
+    await b.decide('Write', input);
+    expect(b.summaries()).toEqual([`Write ${JSON.stringify(input)}`]);
   });
 
   it.each([JudgeKind.Rules, JudgeKind.Native])(

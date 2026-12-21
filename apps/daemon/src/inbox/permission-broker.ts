@@ -81,6 +81,7 @@ import { readCheckoutText, type ToolDecision, type ToolRequest } from '../sessio
 import { AGENT_NAME, closedReason } from './card-reason';
 import {
   callKey,
+  callSummary,
   grantCallSummary,
   grantTargetOf,
   isGrantedCall,
@@ -434,12 +435,13 @@ function unattendedReason(kind: SkipKind, path: string | null): string {
 }
 
 /**
- * A skip's one line: a read of several paths names its first and counts the rest, where the card it stands
- * for would have listed them all.
+ * A skip's record of the call an approval would run, whole: an edit's whole input, since its content is part of
+ * what runs; a read's every path, one a line; any other call as its card names it.
  */
-function skipSummary(ask: Ask): string {
-  const more = (ask.realPaths?.length ?? 0) - 1;
-  return more > 0 ? `${ask.summary} and ${String(more)} more` : ask.summary;
+function skipSummary(req: ToolRequest, ask: Ask): string {
+  if (isEditTool(req.toolName)) return callSummary(req.toolName, req.input).text;
+  const paths = ask.realPaths ?? [];
+  return paths.length > 1 ? paths.join('\n') : ask.summary;
 }
 
 const unattendedLimit = (kind: SkipKind): LimitName | null => {
@@ -663,7 +665,7 @@ export function createPermissionBroker(
       toolName: req.toolName,
       toolUseId: req.toolUseId,
       callKey: key,
-      summary: ask === null ? summarize(req) : skipSummary(ask),
+      summary: ask === null ? summarize(req) : skipSummary(req, ask),
       kind,
       limit,
       reason,
