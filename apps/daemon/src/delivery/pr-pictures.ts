@@ -23,6 +23,7 @@ import {
   type PictureCompositeRow,
 } from '@10db/db';
 import { isAppNotReady } from '../pictures';
+import { scanOutbound } from '../stakeholders';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
 // setting on, a pass's pull request shows each signed-off page's first before and last after, side by
@@ -146,12 +147,24 @@ export interface PictureNotes {
 
 /** A route as a file name's word: `/settings/[id]` is `settings-id`, `/` is `home`. */
 function routeWord(route: string): string {
+  if (!routeMayLeave(route)) return 'route-withheld';
   const word = route
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return word === '' ? 'home' : word;
 }
+
+/** A product route may look like a file path; only another outbound finding makes its metadata private. */
+const routeMayLeave = (route: string): boolean =>
+  scanOutbound(route).every((hit) => hit.pattern === 'file_path');
+
+const pictureName = (
+  index: number,
+  route: string,
+  kind: string,
+  format: PictureFormat = PictureFormat.Png,
+): string => `${String(index + 1)}-${routeWord(route)}-${kind}.${format}`;
 
 /**
  * The pictures each page's pull request shows: per route of the page's verdict, the changed ones' before and
@@ -166,13 +179,14 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
 /** One page's part of the plan; `index` is its place among the pages, which its file names carry. */
 function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
   const name = (route: string, kind: string, format: PictureFormat = PictureFormat.Png) =>
-    `${String(index + 1)}-${routeWord(route)}-${kind}.${format}`;
+    pictureName(index, route, kind, format);
   const byId = (id: string | null): TaskScreenDto | undefined =>
     id === null ? undefined : page.screens.find((s) => s.id === id);
   const { verdict } = page;
   if (page.pending || page.answer === PageAnswer.Unchanged) return [];
   if (verdict !== null)
     return verdict.routes.flatMap((r): PagePicturePair[] => {
+      if (!routeMayLeave(r.route)) return [];
       const after = byId(r.afterId);
       const before = byId(r.beforeId);
       if (after === undefined) return [];
@@ -232,7 +246,7 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
             },
           }));
     });
-  const routes = [...new Set(page.screens.map((s) => s.route))];
+  const routes = [...new Set(page.screens.map((s) => s.route))].filter(routeMayLeave);
   return routes.flatMap((route) => {
     const first = page.screens.find((s) => s.route === route);
     if (first === undefined) return [];
@@ -271,7 +285,10 @@ function withoutSteps(page: PageScreens): PageScreens {
 const replayed = (pages: readonly PageScreens[], route?: string): boolean =>
   pages.some((page) =>
     page.composites.some(
-      (c) => c.format === PictureFormat.Gif && (route === undefined || c.route === route),
+      (c) =>
+        routeMayLeave(c.route) &&
+        c.format === PictureFormat.Gif &&
+        (route === undefined || c.route === route),
     ),
   );
 
@@ -330,10 +347,49 @@ export function slackPlan(
     const withAfter = (p: PagePicturePair): boolean => p.after !== null && keep(p);
     const planned = pagePlan(page, index).filter(withAfter);
     const still = pagePlan(withoutSteps(page), index).filter(withAfter);
-    return [...new Set(planned.map((p) => p.route))].map((route): SlackRoute => {
-      const story = planned.find(
-        (p) => p.route === route && p.composite?.format === PictureFormat.Gif,
-      );
+    const stories =
+      page.pending || page.answer === PageAnswer.Unchanged || page.verdict === null
+        ? []
+        : page.verdict.routes.flatMap((r): PagePicturePair[] => {
+            if (!routeMayLeave(r.route) || r.steps?.shown !== true) return [];
+            const steps = page.composites.find(
+              (c) =>
+                c.route === r.route &&
+                c.afterId === r.afterId &&
+                c.viewport.width === r.viewport.width &&
+                c.viewport.height === r.viewport.height &&
+                c.theme === r.theme &&
+                c.format === PictureFormat.Gif,
+            );
+            if (steps === undefined) return [];
+            const before = page.screens.find((s) => s.id === r.beforeId);
+            const after = page.screens.find((s) => s.id === r.afterId);
+            return [
+              {
+                title: page.title,
+                route: r.route,
+                before:
+                  r.verdict === PictureVerdict.Changed && before !== undefined
+                    ? { name: pictureName(index, r.route, 'before'), screen: before }
+                    : null,
+                after:
+                  after === undefined
+                    ? null
+                    : { name: pictureName(index, r.route, 'after'), screen: after },
+                verdict: r.verdict,
+                why: r.reason,
+                composite: {
+                  name: pictureName(index, r.route, 'steps', PictureFormat.Gif),
+                  storedPath: steps.storedPath,
+                  format: PictureFormat.Gif,
+                  caption: steps.caption,
+                  alsoIn: null,
+                },
+              },
+            ];
+          });
+    return [...new Set([...planned, ...stories].map((p) => p.route))].map((route): SlackRoute => {
+      const story = stories.find((p) => p.route === route);
       return {
         route,
         stills: still
@@ -380,6 +436,7 @@ export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = fal
     // A replay can start on a list and show a change pictured on a different route.
     const missingStory = page.answer !== PageAnswer.Waived && !replayed([page]);
     for (const r of page.verdict.routes) {
+      if (!routeMayLeave(r.route)) continue;
       if (r.verdict === PictureVerdict.Unsettled) {
         const reason = r.reason ?? 'still loading';
         if (isAppNotReady(reason)) notReady.push(`${routeCode(r.route)} (${reasonWords(reason)})`);
@@ -436,6 +493,7 @@ export const MAX_POSTED_IMAGES = 4;
  */
 export function postedImages(plan: readonly PagePicturePair[]): PostedImage[] {
   return plan.flatMap((pair): PostedImage[] => {
+    if (!routeMayLeave(pair.route)) return [];
     // Slack shows the title and alt text as plain text, so they are not Markdown-escaped; the label goes to Linear.
     const title = `${pair.title}: ${pair.route}`;
     const { composite } = pair;
@@ -505,6 +563,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
     if (page.answer === PageAnswer.Waived && !replayed([page]))
       waived.push(...verdict.routes.map((r) => ({ route: r.route })));
     for (const r of verdict.routes) {
+      if (!routeMayLeave(r.route)) continue;
       if (r.steps?.shown === false)
         stepsFailed.push({
           title: page.title,
@@ -572,6 +631,7 @@ function stepsLines(notes: Pick<PictureNotes, 'stepsFailed'>): string[] {
  * the span and write Markdown of its own into a pull request, a Slack post or a Linear comment.
  */
 export function routeCode(route: string): string {
+  if (!routeMayLeave(route)) return '`route withheld`';
   return `\`${route.replace(/`/g, '')}\``;
 }
 
@@ -592,14 +652,22 @@ export function markdownText(text: string): string {
  * Markdown that Slack, GitHub and Linear all read (the routes are in code spans).
  */
 export function noteLines(notes: PictureNotes, afterOnlyLabel = 'After only'): string[] {
+  const safe = <T extends { readonly route: string }>(list: readonly T[]): T[] =>
+    list.filter((item) => routeMayLeave(item.route));
   const routes = (list: readonly { readonly route: string }[]): string =>
-    [...new Set(list.map((n) => n.route))].map(routeCode).join(', ');
-  const loading = new Set(notes.loading.map((n) => n.route));
-  const loadingWhy = notes.loading
+    [...new Set(safe(list).map((n) => n.route))].map(routeCode).join(', ');
+  const same = safe(notes.same);
+  const afterOnly = safe(notes.afterOnly);
+  const safeLoading = safe(notes.loading);
+  const safeStepsFailed = safe(notes.stepsFailed);
+  const loading = new Set(safeLoading.map((n) => n.route));
+  const loadingWhy = safeLoading
     .map((n) => `${routeCode(n.route)} (${reasonWords(n.reason)})`)
     .join(', ');
-  const fixable = notes.loading.some((n) => n.reason === 'busy marker' || n.reason === 'animation');
-  const { unchanged = [], unproven = [], waived = [] } = notes;
+  const fixable = safeLoading.some((n) => n.reason === 'busy marker' || n.reason === 'animation');
+  const unchanged = safe(notes.unchanged ?? []);
+  const unproven = safe(notes.unproven ?? []);
+  const waived = safe(notes.waived ?? []);
   const differs = unchanged.filter((n) => n.differs);
   const withWhy = (list: PictureNotes['afterOnly'] | NonNullable<PictureNotes['unproven']>) =>
     list.map((n) => `${routeCode(n.route)} (${n.why})`).join(', ');
@@ -609,8 +677,8 @@ export function noteLines(notes: PictureNotes, afterOnlyLabel = 'After only'): s
           `QA says nothing changed on screen at ${routes(unchanged)}, so no picture is posted${differs.length > 0 ? `; 10db's comparison differs on ${routes(differs)}` : ''}`,
         ]
       : []),
-    ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
-    ...(notes.afterOnly.length > 0 ? [`${afterOnlyLabel}: ${withWhy(notes.afterOnly)}`] : []),
+    ...(same.length > 0 ? [`Looked the same: ${routes(same)}`] : []),
+    ...(afterOnly.length > 0 ? [`${afterOnlyLabel}: ${withWhy(afterOnly)}`] : []),
     ...(unproven.length > 0
       ? [`Not pictured, with no before and no verified replay: ${withWhy(unproven)}`]
       : []),
@@ -622,7 +690,7 @@ export function noteLines(notes: PictureNotes, afterOnlyLabel = 'After only'): s
           `Not pictured, ${loading.size === 1 ? 'it' : 'they'} did not settle within ${String(SETTLE_SECONDS)} s: ${loadingWhy}${fixable ? '; set a ready selector in Settings › App Preview' : ''}`,
         ]
       : []),
-    ...stepsLines(notes),
+    ...stepsLines({ stepsFailed: safeStepsFailed }),
   ];
 }
 
@@ -656,6 +724,7 @@ export function picturesSection(
   notes: PictureNotes = { same: [], afterOnly: [], loading: [], stepsFailed: [] },
   more = 0,
 ): string {
+  const safePlan = plan.filter((pair) => routeMayLeave(pair.route));
   const lines = [
     ...noteLines(notes),
     ...(more > 0
@@ -667,7 +736,7 @@ export function picturesSection(
     picture === null
       ? `No ${kind.toLowerCase()} picture`
       : `![${kind}](https://github.com/${repo}/blob/${sha}/${picture.name}?raw=true)`;
-  const pages = plan.map((pair) => {
+  const pages = safePlan.map((pair) => {
     const heading = `**${markdownText(pair.title)}** ${routeCode(pair.route)}`;
     if (pair.composite === null)
       return [

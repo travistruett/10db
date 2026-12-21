@@ -126,8 +126,11 @@ export function taskVerdicts(
   const routes: RoutePictureVerdict[] = [];
   for (const route of new Set(shot.map((r) => r.route))) {
     const first = rows.find((r) => r.route === route);
-    if (first === undefined) continue;
-    const same = rows.filter((r) => r.route === route && sameLook(r, first));
+    const current = shot.filter((r) => r.route === route);
+    const look =
+      first !== undefined && current.some((r) => sameLook(r, first)) ? first : current[0];
+    if (look === undefined) continue;
+    const same = rows.filter((r) => r.route === route && sameLook(r, look));
     // Within a capture and its retry, a settled after beats a newer one that was not.
     const afters = same.filter((r) => r.kind === ScreenKind.After && r.createdAt >= since);
     const after = afters.findLast((r) => r.settled) ?? afters.at(-1);
@@ -140,8 +143,8 @@ export function taskVerdicts(
       clusters = 0,
     ): RoutePictureVerdict => ({
       route,
-      viewport: first.viewport,
-      theme: first.theme,
+      viewport: look.viewport,
+      theme: look.theme,
       verdict: kind,
       beforeId,
       afterId: after.id,
