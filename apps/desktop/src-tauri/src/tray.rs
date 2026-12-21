@@ -130,8 +130,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<TrayItems> {
         });
     // A template image: macOS tints the black wordmark to match the menu bar, like its neighbours.
     let tray = builder
-        .icon(tauri::include_image!("tray-icon.png"))
-        .icon_as_template(true)
+        .icon_templated(tauri::include_image!("tray-icon.png"))
         .build(app)?;
     Ok(TrayItems {
         tray,
