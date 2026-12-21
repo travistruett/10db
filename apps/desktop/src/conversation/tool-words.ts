@@ -108,7 +108,11 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
       };
     }
     case 'edit': {
-      const counts = `+${String(call.addedLines)} −${String(call.removedLines)}`;
+      // A call still running with no hunks is shown before its input has streamed: no counts yet.
+      const counts =
+        call.status === 'running' && call.hunks.length === 0
+          ? null
+          : `+${String(call.addedLines)} −${String(call.removedLines)}`;
       switch (call.change) {
         case 'add':
           return {

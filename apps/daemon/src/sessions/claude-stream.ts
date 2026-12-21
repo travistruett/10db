@@ -185,6 +185,9 @@ const StreamEvent = z.union([
   }),
 ]);
 
+/** The streaming tool use blocks a session remembers at most. */
+const TOOL_USES_KEPT = 256;
+
 const toolUseKey = (parentId: string | null, index: number): string =>
   `${parentId ?? ''}:${String(index)}`;
 
@@ -201,6 +204,11 @@ function mapToolUseFrame(
       if (!block.success) return null;
       const held = { id: block.data.id, name: block.data.name, parentId, json: '' };
       state.toolUses.set(toolUseKey(parentId, event.index), held);
+      // A subagent's stream that was cut leaves its block here: the oldest go past the bound.
+      if (state.toolUses.size > TOOL_USES_KEPT) {
+        const oldest = state.toolUses.keys().next();
+        if (oldest.done !== true) state.toolUses.delete(oldest.value);
+      }
       return calls.starting(held, '');
     }
     case 'content_block_delta': {
@@ -211,9 +219,15 @@ function mapToolUseFrame(
       held.json = (held.json + delta.data.partial_json).slice(0, PROVISIONAL_INPUT_CHARS);
       return calls.starting(held, held.json);
     }
-    case 'content_block_stop':
-      // The call stays as shown until the complete message's tool use replaces it.
-      return state.toolUses.delete(toolUseKey(parentId, event.index)) ? [] : null;
+    case 'content_block_stop': {
+      const key = toolUseKey(parentId, event.index);
+      const held = state.toolUses.get(key);
+      if (held === undefined) return null;
+      state.toolUses.delete(key);
+      // What the input named last is shown at once; the call stays until the complete message's tool
+      // use replaces it.
+      return calls.starting(held, held.json, true);
+    }
     case 'message_start':
     case 'message_delta':
       return null;
@@ -246,7 +260,9 @@ export function mapClaudeStreamEvent(
         const oldest = state.streamed.values().next();
         if (oldest.done !== true) state.streamed.delete(oldest.value);
       }
-      return [];
+      // A message that begins again, as a retry or a fallback does, leaves the calls shown for the
+      // blocks of the one that died.
+      return calls.abandon(null);
     }
     case 'content_block_start': {
       const kind = event.content_block.type;

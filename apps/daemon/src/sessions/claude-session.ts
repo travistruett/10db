@@ -853,6 +853,7 @@ function startSession(
   const toolCalls = createClaudeToolCalls({
     now: () => clock.now(),
     read: (cwd, path) => readCheckoutText(spec.cwd, resolve(cwd, path)),
+    cwd: spec.cwd,
   });
   const beforeCall = (hookInput: PreToolUseHookInput): void => {
     for (const event of toolCalls.capture(
