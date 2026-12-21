@@ -184,10 +184,14 @@ const described = (item: Item): string => `${capital(item.role)} ${item.label}`.
 function wordsOf(hunk: Hunk): string[] {
   const removed = [...hunk.removed];
   const words: string[] = [];
-  for (const added of hunk.added) {
+  for (const [index, added] of hunk.added.entries()) {
     const at = removed.findIndex((r) => r.role === added.role);
     const match = at < 0 ? undefined : removed.splice(at, 1)[0];
     if (match === undefined) {
+      // A named section and its heading often describe the same addition.
+      const next = hunk.added[index + 1];
+      if (added.role === 'region' && next?.role === 'heading' && next.label === added.label)
+        continue;
       if (added.label !== '') words.push(`New: ${described(added)}`);
     } else if (match.label !== added.label)
       words.push(`${described(match)} is now ${added.label === '' ? 'empty' : added.label}`);
@@ -228,9 +232,14 @@ export function ariaCaption(
   after: string,
   live: LiveTexts = NO_LIVE,
 ): string | null {
-  const words = ariaWords(before, after, live).slice(0, MAX_CHANGES).join('; ');
+  const changes = ariaWords(before, after, live).slice(0, MAX_CHANGES);
+  const words = changes.join('; ');
   if (words === '') return null;
   // Scanned whole, before any cut: a secret split by the cut would no longer match its pattern.
   if (scanOutbound(words).length > 0) return null;
-  return words.length > MAX_CAPTION_CHARS ? `${words.slice(0, MAX_CAPTION_CHARS - 1)}…` : words;
+  if (words.length <= MAX_CAPTION_CHARS) return words;
+  // Prefer one complete change to a second cut in the middle of a sentence.
+  const first = changes[0];
+  if (first !== undefined && first.length <= MAX_CAPTION_CHARS) return first;
+  return `${words.slice(0, MAX_CAPTION_CHARS - 1)}…`;
 }

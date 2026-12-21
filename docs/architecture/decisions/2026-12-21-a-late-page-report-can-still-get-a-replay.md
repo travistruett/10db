@@ -31,6 +31,16 @@ to named pages. This includes pytest modules under test directories. Explicit pa
 reports keep their existing precedence. Count actual PNG and GIF uploads in the
 delivery log and distinguish a text-only post from an upload.
 
+A replay can start on a list and end on a detail page shown in the comparison. When
+a task has a replay, omit the generic missing-story notice for its other changed
+routes. Keep specific failures, missing files and waivers. A replay without a
+before is labeled as a replay. The comparison caption names a section once when
+its heading repeats the region name and favors one complete change over two cut short.
+
+Keep record choice explicit. A page pattern like `/accounts/[id]` cannot supply a
+before until a concrete path is known. Loading an arbitrary record may trigger app
+actions. For a detail first reached during QA, replay the steps from the list.
+
 ## Evidence
 
 - `runner/runner-gate.test.ts` exercises the missing QA step and a Python test-only repair.

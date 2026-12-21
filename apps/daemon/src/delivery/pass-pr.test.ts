@@ -1119,7 +1119,8 @@ describe('a task whose page looks the same', () => {
     expect(slack.uploads).toHaveLength(1);
     expect(slack.uploads[0]?.names.sort()).toEqual(['1-people-change.png', '1-settings-steps.gif']);
     const comment = slack.uploads[0]?.comment ?? '';
-    expect(comment).toContain('No story was recorded for `/people`');
+    // One story can start at the list and end on the detail shown in a separate comparison.
+    expect(comment).not.toContain('No story was recorded for `/people`');
     expect(comment).not.toContain('No story was recorded for `/settings`');
     expect(comment).toContain('Looked the same: `/that`');
     expect(comment).not.toContain('No story was recorded for `/that`');
@@ -1180,6 +1181,7 @@ describe('a task whose page looks the same', () => {
     // A late report can still show the change once its missing story is supplied.
     await announced(finished('New page with a story', { '/people': 'new' }, '/people'));
     expect(slack.uploads.map((u) => u.names)).toEqual([['1-people-steps.gif']]);
+    expect(slack.uploads[0]?.comment).toContain('Replay: `/people` (no before was taken)');
 
     await announced(finished('Drag to reorder', { '/people': 'changed' }, null, 'waived'));
     expect(slack.uploads.at(-1)?.names).toEqual(['1-people-change.png']);

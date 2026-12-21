@@ -367,7 +367,7 @@ export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
 
 /**
  * What Slack says beside a task's pictures: QA's word that nothing changed or that it waived the replay, the
- * changed routes with no recorded story, the routes with no before and why, the routes that look the same (and,
+ * changed routes when the task has no replay, the routes with no before and why, the routes that look the same (and,
  * when nothing else is pictured, that the change was not), the steps of a story that were not shown, an app that
  * was not ready (once, unless `notReadySaid`), and any other page that did not settle.
  */
@@ -377,14 +377,15 @@ export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = fal
   const other: PictureNotes['loading'][number][] = [];
   for (const page of pages) {
     if (page.pending || page.verdict === null || page.answer === PageAnswer.Unchanged) continue;
-    const waived = page.answer === PageAnswer.Waived && !replayed([page]);
+    // A replay can start on a list and show a change pictured on a different route.
+    const missingStory = page.answer !== PageAnswer.Waived && !replayed([page]);
     for (const r of page.verdict.routes) {
       if (r.verdict === PictureVerdict.Unsettled) {
         const reason = r.reason ?? 'still loading';
         if (isAppNotReady(reason)) notReady.push(`${routeCode(r.route)} (${reasonWords(reason)})`);
         else other.push({ title: page.title, route: r.route, reason });
         // A route with no before is said on its own line, and a waived replay has its own too.
-      } else if (r.verdict === PictureVerdict.Changed && r.steps === null && !waived)
+      } else if (r.verdict === PictureVerdict.Changed && r.steps === null && missingStory)
         noStory.push(routeCode(r.route));
     }
   }
@@ -404,6 +405,7 @@ export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = fal
         loading: other,
         stepsFailed: [],
       }),
+      'Replay',
     ),
     ...(notes.same.length > 0 && slackPlan(pages, showsAChange).length === 0
       ? ['The change was not pictured']
@@ -589,7 +591,7 @@ export function markdownText(text: string): string {
  * The words for the routes that are not shown as a changed pair, one line for each kind that has any:
  * Markdown that Slack, GitHub and Linear all read (the routes are in code spans).
  */
-export function noteLines(notes: PictureNotes): string[] {
+export function noteLines(notes: PictureNotes, afterOnlyLabel = 'After only'): string[] {
   const routes = (list: readonly { readonly route: string }[]): string =>
     [...new Set(list.map((n) => n.route))].map(routeCode).join(', ');
   const loading = new Set(notes.loading.map((n) => n.route));
@@ -608,7 +610,7 @@ export function noteLines(notes: PictureNotes): string[] {
         ]
       : []),
     ...(notes.same.length > 0 ? [`Looked the same: ${routes(notes.same)}`] : []),
-    ...(notes.afterOnly.length > 0 ? [`After only: ${withWhy(notes.afterOnly)}`] : []),
+    ...(notes.afterOnly.length > 0 ? [`${afterOnlyLabel}: ${withWhy(notes.afterOnly)}`] : []),
     ...(unproven.length > 0
       ? [`Not pictured, with no before and no verified replay: ${withWhy(unproven)}`]
       : []),

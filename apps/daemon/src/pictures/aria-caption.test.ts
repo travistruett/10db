@@ -17,9 +17,14 @@ describe('the caption of a text change', () => {
       caption: 'Button New is now Create Invoice',
     },
     {
-      name: 'an added heading',
+      name: 'an added heading also used as the accessible name of its section',
       before: page('- button "Save"'),
-      after: page('- heading "Billing" [level=2]', '- button "Save"'),
+      after: page(
+        '- region "Billing":',
+        '  - heading "Billing" [level=2]',
+        `  - paragraph: ${'a'.repeat(MAX_CAPTION_CHARS)}`,
+        '- button "Save"',
+      ),
       caption: 'New: Heading Billing',
     },
     {
