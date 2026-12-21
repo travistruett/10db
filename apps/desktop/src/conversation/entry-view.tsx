@@ -21,7 +21,7 @@ import {
 } from '@tabler/icons-react';
 import type { ConversationEntry } from './entry';
 import classes from './entry-view.module.css';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRowOpen } from './row-state';
 import { Markdown } from './markdown';
 import { formatDuration } from './tool-words';
@@ -134,6 +134,10 @@ function Reasoning({ entry }: { readonly entry: Entry<'reasoning'> }) {
 }
 
 function ThoughtRow({ entry }: { readonly entry: Entry<'reasoning'> }) {
+  // The thought has settled: its first-seen time is no longer needed.
+  useEffect(() => {
+    firstSeen.delete(entry.id);
+  }, [entry.id]);
   const [opened, setOpened] = useRowOpen(entry.id, 'closed');
   const open = opened !== 'closed';
   const took = formatDuration(entry.durationMs);
