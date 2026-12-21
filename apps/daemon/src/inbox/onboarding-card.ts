@@ -15,6 +15,7 @@ import { findOpenByFoldKey, type Json } from '@10db/db';
 import type { StateStore } from '../events';
 import type { FlagInput, InboxService } from './service';
 import { CardTier, decidedByBuilder, decidedByRule } from './card-tier';
+import { fitSentence, fitTitle, nameIn } from './card-words';
 
 const MAX_SENTENCE_CHARS = 600;
 
@@ -67,7 +68,9 @@ export function onboardingCardInput(
       urgency: Urgency.Normal,
       closesWhen,
       decision: decidedByRule(),
-      title: closed ? "10db.json's pull request was closed" : `${projectName}'s app is set up`,
+      title: closed
+        ? "10db.json's pull request was closed"
+        : fitTitle(`${nameIn(projectName)}'s app is set up`),
       body: closed
         ? `${projectName}'s 10db.json was closed without merging. The proof stands: Commit opens it again.`
         : `Proved in a copy${run.proof === null ? '' : ` at ${run.proof.sha.slice(0, 7)}`}. See the proof: a picture of the signed-in first page and what 10db worked out.`,
@@ -84,10 +87,12 @@ export function onboardingCardInput(
     urgency: Urgency.Normal,
     closesWhen,
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `App setup failed for ${projectName}: ${STEP_WORDS[step]}`,
+    title: fitTitle(`Setting up ${nameIn(projectName)}'s app failed`),
     body: flat(run.failure?.sentence ?? '', MAX_SENTENCE_CHARS),
     brief: {
-      happened: `${projectName}'s app could not be started and checked in a copy.`.slice(0, 200),
+      happened: fitSentence(
+        `${nameIn(projectName)}'s app could not be started and checked in a copy, at the ${STEP_WORDS[step]} step.`,
+      ),
       yours:
         "Your app's setup is yours: 10db drafted one from your repository and it did not work.",
       did: ['Read the repository.', 'Tried the draft in a throwaway copy.'],
@@ -146,7 +151,7 @@ export function projectFileChangedCardInput(
       when: 'the onboarding run is committed, run again or removed (onboarding)',
     },
     decision: decidedByRule(),
-    title: `10db.json changed on ${base}: Set Up Again to use it`,
+    title: "The project's 10db.json changed. Set the app up again to use it",
     body: `${projectName}'s ${base} branch holds a 10db.json that 10db did not commit. Its commands would run in your folder, so 10db keeps using the last one until you set the app up again.`,
     detail: {
       [CARD_OPENS]: { to: 'onboarding', projectId, label: 'Set Up the App' },

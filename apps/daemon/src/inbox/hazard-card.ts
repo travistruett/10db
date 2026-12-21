@@ -19,6 +19,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { CardTier, decidedByBuilder } from './card-tier';
+import { fitSentence, fitTitle, nameIn } from './card-words';
 import type { FlagInput } from './service';
 
 const HAZARD_DETAIL = 'hazardRemovals';
@@ -58,11 +59,11 @@ export function hazardRemovalCard(
   const options: InboxOption[] = [
     {
       label: HazardChoice.Remove,
-      description: 'These stop being one-at-a-time, so tasks can run them side by side',
+      description: 'These stop making tasks take turns, so tasks can run them side by side.',
     },
     {
       label: HazardChoice.Keep,
-      description: 'Leave the hazards as they are; 10db will not suggest these again',
+      description: 'The hazards stay as they are, and 10db does not suggest these again.',
     },
   ];
   return {
@@ -72,7 +73,17 @@ export function hazardRemovalCard(
     urgency: Urgency.Normal,
     closesWhen: { by: 'withdrawn', when: 'no hazard removal is pending (removal-card)' },
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: `Loosen ${removals.length === 1 ? 'a hazard' : `${String(removals.length)} hazards`} in ${project.name}?`,
+    title: fitTitle(
+      `Stop guarding ${removals.length === 1 ? 'one thing' : `${String(removals.length)} things`} in ${nameIn(project.name)}?`,
+    ),
+    brief: {
+      happened: fitSentence(
+        `A re-read of the project found no reason left for ${removals.length === 1 ? 'one protection' : `${String(removals.length)} protections`}.`,
+      ),
+      yours: 'A hazard makes tasks take turns on it, so taking one out is only done with your yes.',
+      did: ['Read the repository again.', 'Found nothing in it that still needs each one.'],
+      ifLeft: 'The hazards stay, and tasks keep taking turns on them.',
+    },
     body: [
       '10db read the repository again and found hazard entries it no longer sees a reason for. A hazard makes tasks take turns, so taking one out is only done with your yes.',
       ...removals.map(change),

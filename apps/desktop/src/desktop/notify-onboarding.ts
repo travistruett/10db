@@ -1,6 +1,5 @@
 import {
   OnboardingState,
-  OnboardingStep,
   OnboardingStopReason,
   type OnboardingRunDto,
   type ProjectId,
@@ -68,17 +67,6 @@ export function listenForOnboardingClicks(onClick: (projectId: ProjectId) => voi
   };
 }
 
-/** What each step is called in "App setup failed for <project>: <step>", as the Inbox item names it. */
-const FAILED_STEP_WORDS: Readonly<Record<OnboardingStep, string>> = {
-  [OnboardingStep.Read]: 'repository',
-  [OnboardingStep.Copy]: 'copy',
-  [OnboardingStep.Setup]: 'setup',
-  [OnboardingStep.Start]: 'app start',
-  [OnboardingStep.SignIn]: 'sign-in',
-  [OnboardingStep.Page]: 'first page',
-  [OnboardingStep.CleanUp]: 'clean-up',
-};
-
 /** What a run's end says: a title and a line, in the Inbox item's words. */
 export function onboardingEndedWords(
   run: OnboardingRunDto,
@@ -99,7 +87,7 @@ export function onboardingEndedWords(
       // A run the builder stopped needs no telling.
       if (run.failure?.stopReason === OnboardingStopReason.ByYou) return null;
       return {
-        title: `App setup failed for ${projectName}: ${FAILED_STEP_WORDS[run.failure?.step ?? OnboardingStep.Page]}`,
+        title: `Setting up ${projectName}'s app failed`,
         body: run.failure?.sentence ?? 'A step failed.',
       };
     case OnboardingState.Noticing:

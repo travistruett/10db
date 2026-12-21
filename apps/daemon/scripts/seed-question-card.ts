@@ -4,6 +4,8 @@ import {
   AcceptanceDetail,
   BuilderOwns,
   CardBrief,
+  cardType,
+  CardType,
   CardDecider,
   decisionDetail,
   GUARDRAIL_DIFF_DETAIL,
@@ -97,6 +99,7 @@ const seed = {
 };
 const store = createStore(openDatabase(databasePath));
 const strayDetail = (stray: NonNullable<typeof seed.stray>): Record<string, Json> => ({
+  ...cardType(CardType.GuardrailStray),
   path: stray.path,
   root: stray.root,
   sha256: String(stampFile(stray.root, stray.path)),

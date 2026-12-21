@@ -258,7 +258,7 @@ describe('watcher', () => {
     // Agent instructions keep the card they had: the builder's, with Trust This Version and no diff.
     const instructions = open.find((card) => card.body === 'docs/AGENTS.md');
     expect(instructions).toMatchObject({
-      title: 'A file changed that no task was working on: docs/AGENTS.md',
+      title: 'A file changed that no task was working on',
       targets: [{ workstreamId: workstream.id, sessionId: null }],
     });
     expect(instructions?.detail).toMatchObject({
@@ -270,7 +270,7 @@ describe('watcher', () => {
     // A path on the guardrail list is a card with the file's text, and Keep or Revert.
     const guarded = open.find((card) => card.body === '.github/workflows/x.yml');
     expect(guarded).toMatchObject({
-      title: 'A task edited your CI workflows',
+      title: 'A task changed your CI workflows. Keep the change?',
       targets: [{ workstreamId: workstream.id, sessionId: null }],
     });
     expect(guarded?.detail).toMatchObject({ path: '.github/workflows/x.yml' });
@@ -650,7 +650,7 @@ describe('watcher', () => {
       expect(flags()).toEqual([]);
 
       await rewrite('two\n');
-      expect(flags().map((f) => f.title)).toEqual(['A task edited your hooks']);
+      expect(flags().map((f) => f.title)).toEqual(['A task changed your hooks. Keep the change?']);
       await rewrite('one\n');
       expect(flags()).toEqual([]);
 

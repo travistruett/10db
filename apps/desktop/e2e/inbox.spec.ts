@@ -538,7 +538,7 @@ test('a lane edit to a guardrail file shows its diff, and Revert puts the commit
   const root = join(E2E_DIR, `${PROJECT_NAME}-repo`);
   const file = join(root, WORKFLOW);
   writeFileSync(file, 'on: pull_request\n');
-  const title = 'A task edited your CI workflows';
+  const title = 'A task changed your CI workflows. Keep the change?';
   runSeed(
     'seed-question-card',
     resolve(E2E_DATA, '10db.sqlite'),
@@ -568,7 +568,7 @@ test('a lane edit to a guardrail file shows its diff, and Revert puts the commit
   await rowsOf(page).filter({ hasText: title }).click();
   await expect(page.getByLabel('Diff')).toContainText('+on: pull_request');
   // The option's shortcut digit leads its accessible name, so the label is matched anywhere in it.
-  await page.getByRole('radio', { name: /Revert/ }).click();
+  await page.getByRole('radio', { name: /Put It Back/ }).click();
   await page.getByRole('button', { name: /^Send Answer/ }).click();
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
   // The card closes before the restore ends, and git can leave the path absent while it writes it back.
@@ -1153,7 +1153,9 @@ test('a stop skipping card says what each command does and what to press, and Sa
   });
   await row.click();
   const main = page.getByRole('main');
-  await expect(main.getByText('Approve never lets a call cross a hard limit')).toHaveCount(1);
+  await expect(main.getByText('Allowing a kind never lets a call cross a hard limit')).toHaveCount(
+    1,
+  );
   await expect(
     main.getByText("Runs the project's browser tests in your project folder."),
   ).toBeVisible();

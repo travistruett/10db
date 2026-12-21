@@ -129,7 +129,7 @@ describe('standing approvals proposed on one card', () => {
     });
     const card = openCard(project.id);
     if (card === undefined) throw new Error('the card is raised');
-    expect(card.title).toBe('Stop skipping 3 kinds of command in demo? 9 skips in 6 runs');
+    expect(card.title).toBe('Stop skipping 3 kinds of command in demo?');
     expect(card.body).not.toContain('curl');
     expect(listPrecedents(store.db, project.id)).toEqual([]);
 
@@ -149,8 +149,8 @@ describe('standing approvals proposed on one card', () => {
     expect(answered.candidates.map((c) => c.programKey)).toEqual(['node scripts/x.js']);
     const reworded = getInboxItem(store.db, card.id);
     expect(reworded.state).toBe('OPEN');
-    expect(reworded.title).toBe('Stop skipping `node scripts/x.js` in demo? 3 skips in 2 runs');
-    expect(reworded.body).toContain('Recommended: Keep Skipping.');
+    expect(reworded.title).toBe('Stop skipping `node scripts/x.js` in demo?');
+    expect(reworded.body).toContain('Recommended: Keep Skipping It.');
     expect(reworded.body).not.toContain('pnpm test');
 
     // A refresh computed before the answer writes after it: the answered kinds stay off.
@@ -158,7 +158,7 @@ describe('standing approvals proposed on one card', () => {
       refreshPrecedentCard(ctx, project.id, first);
     });
     const afterStale = getInboxItem(store.db, card.id);
-    expect(afterStale.title).toBe('Stop skipping `node scripts/x.js` in demo? 3 skips in 2 runs');
+    expect(afterStale.title).toBe('Stop skipping `node scripts/x.js` in demo?');
     expect(afterStale.body).toBe(reworded.body);
 
     // The same answer again changes nothing.
@@ -230,7 +230,7 @@ describe('standing approvals proposed on one card', () => {
     await service.refresh(project.id);
     const again = openCard(project.id);
     expect(again?.id).not.toBe(first.id);
-    expect(again?.title).toContain('4 skips');
+    expect(again?.body).toContain('4 skipped calls');
   });
 
   it('offers no key the store would refuse, and a default kind that always fits', async () => {

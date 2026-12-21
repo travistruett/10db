@@ -1,4 +1,4 @@
-export { createClaimDeadlockAnswers } from './claim-deadlock';
+export { createClaimDeadlockAnswers, DEADLOCK_TITLE } from './claim-deadlock';
 export {
   dropPair,
   endTurn,

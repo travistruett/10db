@@ -18,8 +18,8 @@
   for now the paths the spec `2026-11-27-what-reaches-the-builder-design.md` §1 point 3 names that a project holds
   in its own checkout; the full list is a later stage.
 - **A stray write onto a path of the guardrail list is a card with its diff** (`guardrailOf`, `guardrails/paths.ts`): a
-  single stamped file, outside a bulk card, gets "A task edited your `<label>`" (marked `CardType.GuardrailStray`; cards raised as "A lane edited your …" still match by their old title) (`inbox/guardrail-card.ts`) in place of
-  "A file changed that no task was working on". The body and fold key are today's; `detail.guardrailDiff` (`GUARDRAIL_DIFF_DETAIL`,
+  single stamped file, outside a bulk card, gets "A task changed your `<label>`. Keep the change?" (marked `CardType.GuardrailStray`; cards raised as "A task edited your …" or "A lane edited your …" still match by their old title) (`inbox/guardrail-card.ts`) in place of
+  "A file changed that no task was working on". Neither title names the file: the source line and the body do, and the card's brief names its last two parts when that fits a sentence (`inbox/stray-words.ts`). The body and fold key are today's; `detail.guardrailDiff` (`GUARDRAIL_DIFF_DETAIL`,
   `GuardrailDiffDetail` in contracts) holds the file's diff against `HEAD` (`inbox/guardrail-diff.ts`), or its whole
   text as new when git does not hold it, cut at `GUARDRAIL_DIFF_MAX_LINES` lines with `cut` saying so, or a reason
   when it is not text. `raise` is async for it: the diff is read before the cards are flagged. The options are Keep

@@ -43,3 +43,10 @@ export function spanWords(ms: number): string {
   if (hours < 48) return `${String(hours)} ${hours === 1 ? 'hour' : 'hours'}`;
   return `${String(Math.round(hours / 24))} days`;
 }
+
+/** The longest a project's or task's name runs inside a title or sentence. */
+const NAME_ROOM = 24;
+
+/** A name a builder or an agent wrote, as one visible line short enough to sit inside a sentence. */
+export const nameIn = (name: string, room = NAME_ROOM): string =>
+  clipAtWord(visibleLine(name), room);

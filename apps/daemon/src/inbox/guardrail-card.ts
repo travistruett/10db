@@ -6,10 +6,11 @@ import {
   type InboxOption,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { fitTitle } from './card-words';
 
 export { GUARDRAIL_DIFF_DETAIL };
 
-/** The answers a card for a lane's stray write to a guardrail file offers, shown as written. */
+/** The answers a card for a task's stray write to a guardrail file offers, shown as written. */
 export const GuardrailStrayChoice = { Keep: 'Keep', Revert: 'Revert' } as const;
 export type GuardrailStrayChoice = (typeof GuardrailStrayChoice)[keyof typeof GuardrailStrayChoice];
 
@@ -57,8 +58,9 @@ export function guardrailPrOptions(readable: boolean): InboxOption[] {
   ];
 }
 
-/** The title of the card for the guardrail `label` names, as in "A task edited your git guard". */
-export const guardrailStrayTitle = (label: string): string => `A task edited your ${label}`;
+/** The title of the card for the guardrail `label` names: "A task changed your git guard. Keep the change?". */
+export const guardrailStrayTitle = (label: string): string =>
+  fitTitle(`A task changed your ${label}. Keep the change?`);
 
 /** Whether a card is one of the guardrail stray-write cards: its marker, or the title of one raised before markers. */
 export const isGuardrailStrayCard = (card: Parameters<typeof isCardType>[0]): boolean =>
@@ -69,11 +71,14 @@ export function guardrailStrayOptions(tracked: boolean): InboxOption[] {
   return [
     {
       label: GuardrailStrayChoice.Keep,
-      description: 'Stop flagging this exact content at this path',
+      description:
+        'Leaves the file as the task wrote it. 10db stops flagging this exact text at this path, and flags any other change.',
     },
     {
       label: GuardrailStrayChoice.Revert,
-      description: tracked ? 'Put back the committed file' : 'Remove it; a copy is kept',
+      description: tracked
+        ? 'Puts back the committed file, so the task’s change is gone.'
+        : 'Removes the file and keeps a copy of it in your home folder.',
     },
   ];
 }

@@ -46,7 +46,7 @@ import {
 import { claimScopeOf, laneBranchOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import type { InboxService } from '../inbox';
-import { DEADLOCK_DETAIL, deadlockAnswers, taskLetter } from './claim-deadlock';
+import { DEADLOCK_DETAIL, DEADLOCK_TITLE, deadlockAnswers, taskLetter } from './claim-deadlock';
 import {
   addContested,
   deadlockNoticeKey,
@@ -57,7 +57,7 @@ import {
   type DeadlockPair,
 } from './claim-deadlock-pairs';
 import { DeadlockMove, deadlockMove } from './claim-deadlock-rule';
-import { CardTier, decidedByBuilder, postNotice } from '../inbox';
+import { CardTier, decidedByBuilder, fitSentence, nameIn, postNotice } from '../inbox';
 
 /** How often a task waiting for a claim looks again; the holder's release is not pushed to it. */
 export const CLAIM_POLL_MS = 2_000;
@@ -779,7 +779,16 @@ function deadlock(a: Asking, heldBy: WorkstreamId, waits: ClaimWaits): InboxItem
     urgency: Urgency.High,
     closesWhen: { by: 'withdrawn', when: 'the deadlock clears (claim-wait)' },
     decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-    title: `Claim deadlock: ${a.kind} ${a.name}`,
+    title: DEADLOCK_TITLE,
+    brief: {
+      happened: fitSentence(
+        `"${nameIn(asker, 35)}" and "${nameIn(holder, 35)}" each wait for a claim the other holds.`,
+      ),
+      yours:
+        'Which task gives up its claim, or is stopped, decides what is built first, so only you can settle it.',
+      did: ['Saw each task wait for a claim the other holds.'],
+      ifLeft: 'Both tasks stay stopped, waiting on this card, until you answer.',
+    },
     body,
     options,
     detail: { ...cardType(CardType.ClaimDeadlock), heldBy, asker: a.workstreamId, ...detail },
