@@ -501,7 +501,7 @@ describe('edits left behind in a shared checkout', () => {
       (c) => c.label.endsWith(' Waits') && c.workstreamId === yielder.workstream.id,
     )?.label;
     const yieldOption = card.options.find((o) => o.label === yieldLabel);
-    expect(yieldOption?.description).toContain('remain its own');
+    expect(yieldOption?.description).toContain('Its uncommitted edits stay as they are');
     inbox.answer(card.id, { choice: yieldOption?.label ?? '' });
     expect((await yielderAsks).json).toMatchObject({ granted: false });
     const granted = (await takerAsks).json;

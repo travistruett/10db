@@ -118,7 +118,7 @@ describe('a start behind a prerequisite whose pull request is open', () => {
     settlePrerequisiteCards(h.state, h.project.id);
     expect(getBatch(h.store.db, held.id).state).toBe('CUTTING');
     expect(states(held.id)).toEqual(['QUEUED']);
-    expect(h.only(h.cards()).title).toBe(`"Alpha" won't reach the base; 1 task waits on it`);
+    expect(h.only(h.cards()).title).toBe("1 task is waiting on a task that won't be merged");
 
     h.settle(h.only(listWorkstreams(h.store.db, { batchId: held.id })).id, 'CANCELLED');
     await advance();
