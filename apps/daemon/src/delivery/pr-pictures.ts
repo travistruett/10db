@@ -6,6 +6,7 @@ import {
   StepRole,
   StepStatus,
   STORY_FAILURE_TEXT,
+  StoryFailure,
   type TaskPictureVerdict,
   type TaskScreenDto,
   type TaskScreenId,
@@ -22,7 +23,7 @@ import {
   type DbReader,
   type PictureCompositeRow,
 } from '@10db/db';
-import { isAppNotReady } from '../pictures';
+import { isAppNotReady, taskStories } from '../pictures';
 import { scanOutbound } from '../stakeholders';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
@@ -89,6 +90,12 @@ export function pageScreensOf(
     screens: listTaskScreens(db, task.id),
     composites: verdict === null ? [] : listPictureComposites(db, task.id),
     verdict,
+    missingStories:
+      verdict === null
+        ? []
+        : [...taskStories(db, task.id).keys()].filter(
+            (route) => routeMayLeave(route) && !verdict.routes.some((r) => r.route === route),
+          ),
     pending: newest !== undefined && verdict === null && newest.pageTime !== null,
     answer: pageAnswerOf(db, task.workstreamId),
   };
@@ -102,6 +109,8 @@ function pageAnswerOf(db: DbReader, run: WorkstreamId | null): PageAnswer | null
 }
 
 export interface PageScreens {
+  /** A current story for which another route's after was the only evidence. */
+  readonly missingStories?: readonly string[];
   readonly title: string;
   /** What its QA step said in place of a story: nothing changed on screen, or the replay is waived. */
   readonly answer: PageAnswer | null;
@@ -416,7 +425,11 @@ export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
       !page.pending &&
       page.answer !== PageAnswer.Unchanged &&
       page.verdict?.routes.some(
-        (r) => r.verdict === PictureVerdict.Unsettled && isAppNotReady(r.reason),
+        (r) =>
+          routeMayLeave(r.route) &&
+          r.verdict === PictureVerdict.Unsettled &&
+          isAppNotReady(r.reason) &&
+          !replayed([page], r.route),
       ) === true,
   );
 }
@@ -438,6 +451,7 @@ export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = fal
     for (const r of page.verdict.routes) {
       if (!routeMayLeave(r.route)) continue;
       if (r.verdict === PictureVerdict.Unsettled) {
+        if (replayed([page], r.route)) continue;
         const reason = r.reason ?? 'still loading';
         if (isAppNotReady(reason)) notReady.push(`${routeCode(r.route)} (${reasonWords(reason)})`);
         else other.push({ title: page.title, route: r.route, reason });
@@ -559,6 +573,15 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
         })),
       );
       continue;
+    }
+    for (const route of page.missingStories ?? []) {
+      if (routeMayLeave(route))
+        stepsFailed.push({
+          title: page.title,
+          route,
+          failedStep: null,
+          why: STORY_FAILURE_TEXT[StoryFailure.NoAfter],
+        });
     }
     if (page.answer === PageAnswer.Waived && !replayed([page]))
       waived.push(...verdict.routes.map((r) => ({ route: r.route })));

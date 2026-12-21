@@ -1202,6 +1202,24 @@ describe('a task whose page looks the same', () => {
     expect(slack.uploads).toHaveLength(1);
   });
 
+  it('says which story lacked an after when another page was pictured', async () => {
+    const slack = slackOver();
+    const task = finished('Settings', { '/settings': 'changed' }, '/people');
+    const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
+    try {
+      await waitFor(() => slack.uploads.length > 0 || undefined);
+      expect(getPictureVerdict(h.state.db, task.id)?.routes.map((v) => v.route)).toEqual([
+        '/settings',
+      ]);
+      expect(slack.uploads[0]?.names).toEqual(['1-settings-change.png']);
+      expect(slack.uploads[0]?.comment).toContain(
+        'Steps on `/people` were not shown: the route had no after picture',
+      );
+    } finally {
+      await pictures.stop();
+    }
+  });
+
   it('posts the current verified GIF without the unsettled after it belongs to', async () => {
     const slack = slackOver();
     const task = h.addTask('Late editor', { areas: ['people'] });
@@ -1224,7 +1242,7 @@ describe('a task whose page looks the same', () => {
         storedPath: afterFile.storedPath,
         keptSha: null,
         settled: false,
-        settleReason: 'still changing',
+        settleReason: 'loading text',
         pageTime: '2000-01-01T00:00:00.000Z',
       });
       if (after === null) throw new Error('the unsettled after was not stored');
@@ -1239,7 +1257,7 @@ describe('a task whose page looks the same', () => {
             verdict: PictureVerdict.Unsettled,
             beforeId: null,
             afterId: after.id,
-            reason: 'still changing',
+            reason: 'loading text',
             pixels: 0,
             clusters: 0,
             steps: { shown: true, failedStep: null, why: null },
@@ -1272,6 +1290,7 @@ describe('a task whose page looks the same', () => {
     expect(slack.uploads[0]?.names).toEqual(['1-people-steps.gif']);
     expect(slack.bytes.get('1-people-steps.gif')?.subarray(0, 6).toString()).toBe('GIF89a');
     expect(slack.uploads[0]?.comment).not.toContain('the after');
+    expect(slack.uploads[0]?.comment).not.toContain('No picture was taken');
   });
 
   // The bug that escaped: a page that looked the same was posted as the change.

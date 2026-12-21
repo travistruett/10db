@@ -648,6 +648,26 @@ function runStartOf(db: DbReader, taskId: TaskId): string | undefined {
   return listWorkstreams(db, { taskId })[0]?.createdAt;
 }
 
+/** The current run's reported stories, including routes where the after never loaded. */
+export function taskStories(
+  db: DbReader,
+  taskId: TaskId,
+): ReadonlyMap<string, readonly StoryStep[]> {
+  const task = getTask(db, taskId);
+  const inPass = task.passId != null;
+  const lastTurn = inPass ? latestPassTurn(db, task.id) : undefined;
+  const rows =
+    lastTurn !== undefined
+      ? listTaskPageReports(db, { taskId: task.id, turnId: lastTurn.id })
+      : !inPass && task.workstreamId !== null
+        ? listTaskPageReports(db, { taskId: task.id, workstreamId: task.workstreamId })
+        : [];
+  const newest = new Map<string, readonly StoryStep[]>();
+  for (const row of rows)
+    if (row.story !== null && row.story.length > 0) newest.set(row.route, row.story);
+  return newest;
+}
+
 /** What this run can still pair, and which reported pages need a story to show anything. */
 export function pictureCoverage(
   db: DbReader,
@@ -1184,35 +1204,18 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * The task's stories to replay: the newest story of each route its verdict names, in that route's
    * first look. A story route with no verdict route has no after to key a GIF on; it is only named.
    */
-  function storiesOf(
-    taskId: TaskId,
-    verdicts: TaskVerdicts,
-  ): { readonly replay: ReplayRoute[]; readonly noAfter: string[] } {
-    const task = getTask(db, taskId);
-    const inPass = task.passId != null;
-    const lastTurn = inPass ? latestPassTurn(db, task.id) : undefined;
-    const rows =
-      lastTurn !== undefined
-        ? listTaskPageReports(db, { taskId: task.id, turnId: lastTurn.id })
-        : !inPass && task.workstreamId !== null
-          ? listTaskPageReports(db, { taskId: task.id, workstreamId: task.workstreamId })
-          : [];
-    const newest = new Map<string, readonly StoryStep[]>();
-    for (const row of rows)
-      if (row.story !== null && row.story.length > 0) newest.set(row.route, row.story);
+  function storiesOf(taskId: TaskId, verdicts: TaskVerdicts): ReplayRoute[] {
     const replay: ReplayRoute[] = [];
-    const noAfter: string[] = [];
-    for (const [route, steps] of newest) {
+    for (const [route, steps] of taskStories(db, taskId)) {
       const look = verdicts.routes.find((r) => r.route === route);
       if (look === undefined) {
-        noAfter.push(route);
         log.info(
           { taskId, route, why: StoryFailure.NoAfter },
           'a story was not replayed: no after',
         );
       } else replay.push({ route, viewport: look.viewport, theme: look.theme, steps });
     }
-    return { replay, noAfter };
+    return replay;
   }
 
   /**
@@ -2595,19 +2598,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     const stories = storiesOf(taskId, verdicts);
     if (
-      stories.replay.length === 0 &&
+      stories.length === 0 &&
       !verdicts.routes.some((r) => r.verdict === PictureVerdict.Changed)
     ) {
       keepVerdict(taskId, verdicts, []);
       return;
     }
-    const done: Promise<void> = composeAndKeep(taskId, verdicts, since, stories.replay).finally(
-      () => {
-        // Only this compose's own entry: a newer one for the task stays.
-        if (composing.get(taskId) === done) composing.delete(taskId);
-        wakeCopyWaiters();
-      },
-    );
+    const done: Promise<void> = composeAndKeep(taskId, verdicts, since, stories).finally(() => {
+      // Only this compose's own entry: a newer one for the task stays.
+      if (composing.get(taskId) === done) composing.delete(taskId);
+      wakeCopyWaiters();
+    });
     composing.set(taskId, done);
   }
 
