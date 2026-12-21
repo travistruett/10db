@@ -25,6 +25,7 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GateRequest } from '../verify';
+import { ManualClock } from '../clock';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
@@ -389,10 +390,14 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
       );
     },
   };
-  const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
+  const clock = new ManualClock();
+  const runtime = copyAppRuntime(h, () => Promise.resolve({ cookies: [], origins: [] }), {
+    clock,
     stacks,
     wrapGate: (inner) => ({
       run: async (request) => {
+        if (request.command === 'make dev-login')
+          return inner.run({ ...request, command: 'echo "$TENDB_APP_URL/dev-login"' });
         if (request.command !== 'make up') return inner.run(request);
         const copyId = request.copyId;
         const port = request.appPort;
@@ -440,6 +445,12 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
   expect(runtimeAppFor(held.lease)).toMatchObject({ port: held.lease.port });
   await expect(proof?.()).resolves.toBe(true);
 
+  const file = join(h.dataDir, 'browser', h.project.id, `copy-${held.lease.copy.copyId}.json`);
+  expect(existsSync(file)).toBe(false);
+  const preview = await runtime.open(target, AppOpenHow.Preview, new AbortController().signal);
+  expect(preview).toMatchObject({ ok: true, signedIn: true });
+  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ cookies: [], origins: [] });
+
   holdPortRead = true;
   const entered = new Promise<void>((resolve) => {
     portReadEntered = resolve;
@@ -459,11 +470,20 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
   if (!permitted.ok) throw new Error(permitted.problem);
   const currentProof = permitted.lease.holdsPublisher;
   expect(currentProof).toBeTypeOf('function');
+  holdPortRead = true;
+  const pending = new Promise<void>((resolve) => {
+    portReadEntered = resolve;
+  });
+  const checked = currentProof?.();
+  await pending;
   h.store.write((w) => patchProject(w, h.project.id, { sandboxDocker: false }));
+  allowPortRead();
+  holdPortRead = false;
+  await expect(checked).resolves.toBe(false);
+  h.store.write((w) => patchProject(w, h.project.id, { sandboxDocker: true }));
   await expect(currentProof?.()).resolves.toBe(false);
   permitted.lease.release();
-
-  h.store.write((w) => patchProject(w, h.project.id, { sandboxDocker: true }));
+  clock.advance(151_000);
   await runtime.stop(target);
   printedOrigin = 'alias';
   const mismatched = await runtime.hold(
@@ -476,6 +496,9 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
   expect(mismatched.lease.publisherRefused).toBe(true);
   expect(runtimeAppFor(mismatched.lease)).toMatchObject({ publisherRefused: true });
   mismatched.lease.release();
+  const refused = await runtime.open(target, AppOpenHow.Preview, new AbortController().signal);
+  expect(refused).toMatchObject({ ok: true, signedIn: false });
+  expect(existsSync(file)).toBe(false);
   const openedMismatch = await runtime.open(
     target,
     AppOpenHow.Browser,
@@ -487,6 +510,7 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
     signedOutBecause: "10db no longer holds the copy's app",
   });
 
+  clock.advance(151_000);
   await runtime.stop(target);
   printedOrigin = 'assigned';
   holdPortRead = true;

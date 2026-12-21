@@ -6,6 +6,7 @@ import {
   type ProjectId,
   type TaskId,
   type TaskPageReportId,
+  type WorkstreamId,
 } from '@10db/contracts';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §12: the daemon's one
@@ -29,6 +30,8 @@ export interface CaptureRequest {
   readonly turnId: PassTurnId | null;
   /** A rehearsal's story row; a newer story of the same row replaces a waiting one. */
   readonly reportId?: TaskPageReportId;
+  /** A local after belongs to the run that asked for it, even when a later run uses the same copy. */
+  readonly afterRun?: WorkstreamId | null;
   /** A delayed retry may replace this unsettled after only. */
   readonly retryAfterId?: string;
 }
@@ -194,6 +197,7 @@ function ask(queue: CaptureQueue, request: CaptureRequest): CaptureStep {
 
 const sameAsk = (x: CaptureRequest, y: CaptureRequest): boolean =>
   x.kind === y.kind &&
+  x.afterRun === y.afterRun &&
   (x.kind === StoryRun.Rehearsal ? x.reportId === y.reportId : x.taskId === y.taskId);
 
 /** One event's effect on the queue: what it holds after, and whether the load in flight must stop. */

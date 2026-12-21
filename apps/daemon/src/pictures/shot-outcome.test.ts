@@ -22,13 +22,13 @@ describe('shotOutcome', () => {
     ['a page that loaded', LOADED, ShotOutcome.Clean, null],
     [
       'a page whose own data request answered 500',
-      { ...LOADED, dataError: { status: 500, path: '/api/accounts/' } },
+      { ...LOADED, dataError: { status: 500 } },
       ShotOutcome.Failed,
-      "the app's /api/accounts/ answered 500",
+      "the app's data request answered 500",
     ],
     [
       "a dev server's overlay over a page whose data failed",
-      { ...LOADED, overlayText: 'Build error', dataError: { status: 500, path: '/api/accounts/' } },
+      { ...LOADED, overlayText: 'Build error', dataError: { status: 500 } },
       ShotOutcome.Overlay,
       null,
     ],

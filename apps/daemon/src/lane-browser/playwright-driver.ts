@@ -56,10 +56,12 @@ export const launchPlaywrightDriver = async (
   clock: Clock,
   storageState?: Parameters<LaunchLaneDriver>[2],
   pin: SignedInPin | null = null,
+  beforeSeed?: () => Promise<void>,
   launch: typeof launchChromium = launchChromium,
 ): Promise<LaneDriver> => {
   const browser = await launch(options);
   try {
+    await beforeSeed?.();
     const context = await browser.newContext({
       acceptDownloads: false,
       serviceWorkers: 'block',

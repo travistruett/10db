@@ -102,7 +102,7 @@ const BAR_HEIGHT = 44;
 const BAR_FONT = 17;
 
 /**
- * Fixed-position HTML for the caption bar along the bottom edge of `window`. Its height and font are
+ * The caption sits at the bottom of the window or above a control it would hide. Its height and font are
  * scaled by `window.width / GIF_WIDTH`, so it reads the same once the picture is scaled to the GIF.
  * `n` null is the result frame.
  */
@@ -187,15 +187,14 @@ export function stepGif(frames: readonly DecodedPicture[]): Uint8Array {
   if (first === undefined) throw new StepGifError('A step GIF needs at least one frame');
   const sizes = frames.map((frame) => {
     const width = Math.min(GIF_WIDTH, frame.width);
-    return {
-      width,
-      height: Math.max(1, Math.round((frame.height * width) / frame.width)),
-    };
+    const scaled = Math.max(1, Math.round((frame.height * width) / frame.width));
+    // Opposite fractional CSS edges can round to 499 and 501 in a single 16:10 story.
+    const height = width === GIF_WIDTH && Math.abs(scaled - GIF_HEIGHT) <= 1 ? GIF_HEIGHT : scaled;
+    return { width, height };
   });
   const width = sizes[0]?.width ?? 0;
-  const heights = sizes.map((size) => size.height);
-  const height = Math.max(...heights);
-  if (sizes.some((size) => size.width !== width) || height - Math.min(...heights) > 1)
+  const height = sizes[0]?.height ?? 0;
+  if (sizes.some((size) => size.width !== width || size.height !== height))
     throw new StepGifError('The frames of a step GIF differ in size');
   const gif = GIFEncoder();
   frames.forEach((frame, i) => {

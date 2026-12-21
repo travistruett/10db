@@ -55,4 +55,5 @@ export type LaunchLaneDriver = (
   clock: Clock,
   storageState?: StorageState,
   pin?: SignedInPin | null,
+  beforeSeed?: () => Promise<void>,
 ) => Promise<LaneDriver>;

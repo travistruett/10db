@@ -163,6 +163,17 @@ describe('a runtime launch Compose publisher', () => {
       ),
     ).resolves.toEqual({ kind: 'refused' });
 
+    await expect(
+      capturePublisher(
+        stacks(() => [changedPort({ publicPort: 18881 })]),
+        {
+          ...input,
+          profile: null,
+          appUrl: AppUrl.parse('http://127.0.0.1:18881'),
+        },
+      ),
+    ).resolves.toEqual({ kind: 'refused' });
+
     const second = {
       ...exact(),
       id: 'fedcba9876543210'.repeat(4),

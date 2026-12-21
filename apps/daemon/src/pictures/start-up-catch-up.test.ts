@@ -67,14 +67,16 @@ function start(
   });
 }
 
-it('retries a local copy whose two early afters only showed loading', async () => {
+function finishedCopy() {
   h = createDeliveryHarness({});
-  const clock = new ManualClock();
-  const task = h.addTask('People list', { areas: ['api'] });
-  h.state.write((w) => {
+  const task = h.addTask('People list', { areas: ['api', 'ui'] });
+  const run = h.state.write((w) => {
     patchProject(w, h.project.id, {
       appUrl: AppUrl.parse('http://127.0.0.1:8801'),
-      areas: [{ name: 'api', role: 'page', route: '/people', globs: ['src/api/**'] }],
+      areas: [
+        { name: 'api', role: 'page', route: '/people', globs: ['src/api/**'] },
+        { name: 'ui', role: 'page', route: '/settings', globs: ['src/ui/**'] },
+      ],
       copiesRunApp: true,
       appStartCommand: 'echo "$TENDB_APP_URL"',
     });
@@ -85,17 +87,54 @@ it('retries a local copy whose two early afters only showed loading', async () =
       worktreePath: h.repo,
     });
     insertLocalCopy(w, { batchId: batch.id, teardownCommand: 'true' });
-    insertWorkstream(w, task.id, {
+    return insertWorkstream(w, task.id, {
       batchId: batch.id,
       first: { model: 'claude-sonnet-5-5', effort: 'medium' },
     });
-    setTaskStatus(w, task.id, 'done');
   });
+  h.settle(run.id, 'DONE');
+  return { task, run };
+}
+
+it('only keeps the newer run when the same copy reopens during a capture', async () => {
+  const { task, run } = finishedCopy();
   const camera = new FakeCamera();
   const shoot = camera.shoot.bind(camera);
   camera.shoot = async (input) => {
     const shot = await shoot(input);
-    return camera.shots.length <= 2
+    if (camera.shots.length === 1) {
+      const newer = h.state.write((w) => {
+        setTaskStatus(w, task.id, 'open');
+        return insertWorkstream(w, task.id, {
+          batchId: run.batchId,
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        });
+      });
+      h.settle(newer.id, 'DONE');
+    }
+    return shot;
+  };
+  const pictures = start(camera);
+  try {
+    await waitFor(() => getPictureVerdict(h.state.db, task.id) ?? undefined);
+    expect(camera.shots.filter((shot) => shot.route === '/people')).toHaveLength(2);
+    expect(listPairedScreenRows(h.state.db, task.id).map((row) => row.route)).toEqual([
+      '/people',
+      '/settings',
+    ]);
+  } finally {
+    await pictures.stop();
+  }
+});
+
+it('retries a local copy when an early route is loading and a later one is ready', async () => {
+  const { task } = finishedCopy();
+  const clock = new ManualClock();
+  const camera = new FakeCamera();
+  const shoot = camera.shoot.bind(camera);
+  camera.shoot = async (input) => {
+    const shot = await shoot(input);
+    return input.route === '/people' && camera.shots.length <= 4
       ? { ...shot, settled: false, settleReason: 'loading text' }
       : shot;
   };
@@ -104,11 +143,11 @@ it('retries a local copy whose two early afters only showed loading', async () =
     const verdict = () => getPictureVerdict(h.state.db, task.id);
     const initial = await waitFor(() => verdict() ?? undefined);
     expect(initial.routes[0]?.verdict).toBe('unsettled');
-    expect(camera.shots).toHaveLength(2);
+    expect(camera.shots).toHaveLength(4);
     clock.advance(60_000);
     await waitFor(() => verdict()?.afterId !== initial.afterId || undefined);
     expect(verdict()?.routes[0]?.verdict).toBe('after_only');
-    expect(listPairedScreenRows(h.state.db, task.id)).toHaveLength(3);
+    expect(listPairedScreenRows(h.state.db, task.id)).toHaveLength(6);
   } finally {
     await pictures.stop();
   }

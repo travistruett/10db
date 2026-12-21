@@ -259,6 +259,16 @@ function appHandler(daemonPort: number, udpPort: number) {
           ),
         );
         return;
+      case 'denied-late':
+        if (url.search) html(page('<h1>Sign in again</h1>'), 403);
+        else
+          html(
+            page(`<script>setTimeout(()=>location.replace('/denied-late?expired=1'),100)</script>`),
+          );
+        return;
+      case 'failed-data':
+        html(page(`<script>fetch('/boom/token=demo-value')</script>`));
+        return;
       case 'denied':
         html(page('<h1>Sign in again</h1>'), 403);
         return;
@@ -619,6 +629,15 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       camera.signIn({ appUrl, url: '/denied', signal: new AbortController().signal }),
     ).rejects.toThrow(/403/);
     expect(await shoot('/denied')).toMatchObject({ outcome: ShotOutcome.Failed, png: null });
+    await expect(
+      camera.signIn({ appUrl, url: '/denied-late', signal: new AbortController().signal }),
+    ).rejects.toThrow(/403/);
+    expect(await shoot('/denied-late')).toMatchObject({ outcome: ShotOutcome.Failed, png: null });
+    expect(await shoot('/failed-data')).toMatchObject({
+      outcome: ShotOutcome.Failed,
+      png: null,
+      reason: "the app's data request answered 500",
+    });
     const moved = await shoot('/moved-late', null, { readySelector: '#ready', keepPage: true });
     expect(moved).toMatchObject({ outcome: ShotOutcome.Elsewhere, png: null, fullPng: null });
   }, 60_000);
@@ -1307,8 +1326,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
         JSON.stringify({ version: 1, kind: 'preview', daemonGroup: null, members: [] }),
         { mode: 0o600 },
       );
-      const retired = await open(`${ownUrl}/`);
-      expect(retired.page?.title).not.toBe('A page');
+      await expect(open(`${ownUrl}/`)).rejects.toThrow(APP_NOT_HELD_PROBLEM);
       expect(await hits(own.port)).toBe(ownHits);
       const relaunched = await open(`${ownUrl}/`);
       expect(relaunched.notes).toEqual(

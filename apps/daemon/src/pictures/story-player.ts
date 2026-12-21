@@ -31,6 +31,8 @@ export const STEP_SETTLE_MS = 3_000;
 
 /** What the camera gives the player: its own settle and load, so the player never reaches into the camera. */
 export interface StoryHost {
+  /** The response of the most recent main-frame navigation, including an app redirect. */
+  documentFailed?(): boolean;
   /** Waits up to `budgetMs` for the page to go quiet. */
   settle(budgetMs: number): Promise<void>;
   /** Loads `url`, within `budgetMs`, and reads how it went. */
@@ -187,6 +189,7 @@ export async function runSteps(
   const settleStep = () =>
     host.settle(Math.min(STEP_SETTLE_MS, Math.max(0, until - clock.now().getTime())));
   const checkedRoute = async (): Promise<string> => {
+    if (host.documentFailed?.()) throw new StepFailure(StoryFailure.NotLoaded);
     const landed = landedRoute(input.appUrl, page.url(), input.areaRoutes);
     if (landed === null) throw new StepFailure(StoryFailure.LandedOff);
     const left = until - clock.now().getTime();
@@ -229,17 +232,27 @@ export async function runSteps(
         }
       } else if (locator !== null) {
         let stepUntil = clock.now().getTime() + timeout;
-        if (step.action === 'wait_for') {
+        // A premounted control can stay hidden behind a skeleton. Share the wait with the action.
+        try {
           await locator.first().waitFor({ state: 'visible', timeout });
-        } else {
-          // A premounted control can stay hidden behind a skeleton. Its visibility and action share this step.
-          await locator.first().waitFor({ state: 'visible', timeout });
+        } catch (error) {
           input.signal.throwIfAborted();
+          // A missing action target and a timed-out wait_for are distinct failures.
+          if (
+            step.action !== 'wait_for' &&
+            kindOf(error) === StoryFailure.TimedOut &&
+            clock.now().getTime() < until &&
+            (await locator.count()) === 0
+          )
+            return stopped(n, StoryFailure.NoMatch);
+          throw error;
         }
-        await checkedRoute();
+        input.signal.throwIfAborted();
         if (pendingFrame !== null) {
           const started = clock.now().getTime();
           try {
+            // This is still the preceding action's result, including any late sensitive text.
+            await checkedRoute();
             await pendingFrame();
           } catch (error) {
             input.signal.throwIfAborted();
@@ -264,6 +277,7 @@ export async function runSteps(
           else await locator.press(step.key, { timeout: rest });
         }
       } else if (step.action === 'press') {
+        await checkedRoute();
         await page.keyboard.press(step.key);
       }
       await settleStep();

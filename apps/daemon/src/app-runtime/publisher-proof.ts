@@ -124,7 +124,16 @@ export async function capturePublisher(
 ): Promise<PublisherCapture> {
   try {
     const onPort = await stacks.stackOnPort(input.port, { requireAll: true });
-    if (onPort.length === 0) return input.profile === null ? { kind: 'none' } : { kind: 'refused' };
+    if (onPort.length === 0) {
+      if (input.profile !== null) return { kind: 'refused' };
+      // An action can print an address on a different port. A Compose service there is
+      // never the assigned publisher, even when the assigned port itself is empty.
+      const origin = new URL(input.appUrl);
+      const port = Number(origin.port || (origin.protocol === 'https:' ? '443' : '80'));
+      if (port !== input.port && (await stacks.stackOnPort(port, { requireAll: true })).length > 0)
+        return { kind: 'refused' };
+      return { kind: 'none' };
+    }
     if (!exactOrigin(input) || onPort.length !== 1) return { kind: 'refused' };
     const [only] = onPort;
     if (only === undefined) return { kind: 'refused' };

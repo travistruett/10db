@@ -87,7 +87,8 @@ describe('stepGif', () => {
   });
 
   it('encodes adjacent one-pixel aspect rounding at one stable height', () => {
-    const gif = stepGif([picture(801, 500), picture(800, 500)]);
+    const gif = stepGif([picture(801, 500), picture(802, 502), picture(800, 500)]);
+    expect(Buffer.from(gif).readUInt16LE(8)).toBe(500);
 
     expect(Buffer.from(gif).subarray(0, 6).toString()).toBe('GIF89a');
   });

@@ -146,6 +146,17 @@ async function overlayOn(page: Page): Promise<string | null> {
   return null;
 }
 
+/** A bootstrap page can navigate again while the camera waits for the actual app. */
+function documentStatus(page: Page): () => number | null {
+  let status: number | null = null;
+  page.on('response', (response) => {
+    const request = response.request();
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+      status = response.status();
+  });
+  return () => status;
+}
+
 /**
  * Loads `url` and waits, within bounds, for the page to go quiet and its fonts to load; all of it
  * within `budgetMs` when one is given.
@@ -154,6 +165,7 @@ async function load(
   page: Page,
   url: string,
   budgetMs: number = Number.POSITIVE_INFINITY,
+  latestStatus = documentStatus(page),
 ): Promise<PageLoad> {
   const startedAt = Date.now();
   const left = (cap: number): number =>
@@ -166,8 +178,7 @@ async function load(
     const kind = response.request().resourceType();
     if (kind !== 'fetch' && kind !== 'xhr') return;
     const at = new URL(response.url());
-    // The path only: a query may carry what must not be kept.
-    if (at.origin === appOrigin) dataError = { status: response.status(), path: at.pathname };
+    if (at.origin === appOrigin) dataError = { status: response.status() };
   };
   page.on('response', onResponse);
   try {
@@ -213,7 +224,9 @@ async function load(
     return {
       error: null,
       landedUrl: page.url(),
-      status,
+      get status() {
+        return latestStatus() ?? status;
+      },
       overlayText: await overlayOn(page),
       unanswered: false,
       dataError,
@@ -654,7 +667,8 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
           async (context): Promise<StoryPlay> => {
             const page = await context.newPage();
             if (fixedTime !== undefined) await page.clock.setFixedTime(fixedTime);
-            const loaded = await load(page, url);
+            const latestStatus = documentStatus(page);
+            const loaded = await load(page, url, undefined, latestStatus);
             const { outcome } = shotOutcome(appUrl, route, loaded);
             if (outcome !== ShotOutcome.Clean) {
               return ended(StoryFailure.NotLoaded, {
@@ -667,7 +681,8 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             await settleFor(SETTLE_TIMEOUT_MS);
             const run = await runSteps(page, input, clock, {
               settle: settleFor,
-              load: (to, budgetMs) => load(page, to, budgetMs),
+              documentFailed: () => (latestStatus() ?? 0) >= 400,
+              load: (to, budgetMs) => load(page, to, budgetMs, latestStatus),
               logger: log,
             });
             return { ...run, elsewhere: false, cameraFailed: false };
@@ -980,6 +995,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
           const page = await context.newPage();
           if (reach.held !== undefined && !(await reach.held()))
             throw new SignInError(APP_NOT_HELD_PROBLEM);
+          const latestStatus = documentStatus(page);
           let response: Response | null;
           try {
             response = await page.goto(target.href, {
@@ -990,7 +1006,6 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             throw new SignInError(`the dev login's address did not load: ${loadFailure(error)}`);
           }
           if (unanswered(response)) throw new SignInError(APP_DID_NOT_ANSWER);
-          const status = response?.status() ?? null;
           await page
             .waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS })
             .catch(() => undefined);
@@ -1003,6 +1018,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
           if (landed !== appUrl) {
             throw new SignInError(`the sign-in left the app's address for ${landed}`);
           }
+          const status = latestStatus() ?? response?.status() ?? null;
           if (status !== null && status >= 400) {
             throw new SignInError(`the dev login's address answered ${String(status)}`);
           }

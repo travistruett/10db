@@ -72,6 +72,8 @@ export interface LaneBrowsers {
 }
 
 interface Running {
+  readonly revoked: () => boolean;
+  readonly check: () => Promise<void>;
   readonly driver: LaneDriver;
   readonly proxy: LaneProxy;
   readonly ledger: BrowserLedger;
@@ -364,18 +366,33 @@ export function createLaneBrowsers(deps: {
     });
     let proxy: LaneProxy | null = null;
     const made: { driver: LaneDriver | null } = { driver: null };
+    let revoked = false;
+    // A signed-in browser whose app stopped or changed hands is closed, and its session with it: the
+    // next call launches afresh, where the sign-in's own proof decides.
+    const onLost = (): void => {
+      if (revoked) return;
+      revoked = true;
+      entry.carry.push(APP_LOST);
+      // End active upstream requests and CONNECT tunnels immediately. Waiting behind the browser call would leave a signed-in
+      // channel open after the publisher proof that authorized it was lost.
+      proxy?.revoke();
+      void enqueue(entry, async () => {
+        if (entry.running?.proxy === proxy)
+          await shutBrowser(entry, session.sessionId, "the copy's app is no longer held");
+      });
+    };
+    // An action on an already loaded page need not make a single proxy request.
+    const check = async (): Promise<void> => {
+      if (!revoked && signedIn.held !== undefined && !(await signedIn.held().catch(() => false)))
+        onLost();
+      if (revoked) throw new LaneBrowserError(APP_NOT_HELD_PROBLEM);
+    };
+    const beforeSeed = async (): Promise<void> => {
+      await check();
+      if (signal.aborted || isClosed() || isEnded(entry))
+        throw new LaneBrowserError('the session ended');
+    };
     try {
-      // A signed-in browser whose app stopped or changed hands is closed, and its session with it: the
-      // next call launches afresh, where the sign-in's own proof decides.
-      const onLost = (): void => {
-        entry.carry.push(APP_LOST);
-        // End active upstream requests and CONNECT tunnels immediately. Waiting behind the browser call would leave a signed-in
-        // channel open after the publisher proof that authorized it was lost.
-        proxy?.revoke();
-        void enqueue(entry, () =>
-          shutBrowser(entry, session.sessionId, "the copy's app is no longer held"),
-        );
-      };
       proxy = await startLaneProxy(ownerFor(session, ledgers.root, signedIn.pin, onLost), logger);
       const env: Record<string, string> = {};
       for (const name of ['HOME', 'TMPDIR']) {
@@ -386,12 +403,16 @@ export function createLaneBrowsers(deps: {
       await launches.one(async () => {
         await ledger.mark();
         // Filesystem setup and another browser's launch can outlast this app or the session.
-        if (signedIn.held !== undefined && !(await signedIn.held().catch(() => false)))
-          throw new LaneBrowserError(APP_NOT_HELD_PROBLEM);
-        if (signal.aborted || isClosed() || isEnded(entry))
-          throw new LaneBrowserError('the session ended');
-        made.driver = await deps.launch(options, deps.clock, signedIn.state, signedIn.pin);
+        await beforeSeed();
+        made.driver = await deps.launch(
+          options,
+          deps.clock,
+          signedIn.state,
+          signedIn.pin,
+          beforeSeed,
+        );
         await ledger.track(exe);
+        await beforeSeed();
       });
     } catch (error) {
       try {
@@ -412,7 +433,7 @@ export function createLaneBrowsers(deps: {
     }
     if (signedIn.note !== null) entry.carry.push(signedIn.note);
     logger.info({ sessionId: session.sessionId }, 'launched the lane browser');
-    return { driver: made.driver, proxy, ledger };
+    return { driver: made.driver, proxy, ledger, check, revoked: () => revoked };
   }
 
   function armIdle(entry: Entry, sessionId: SessionId): void {
@@ -434,12 +455,15 @@ export function createLaneBrowsers(deps: {
     fn: (driver: LaneDriver, proxy: LaneProxy, notes: string[]) => Promise<T>,
   ): Promise<T> {
     const sessionId = session.sessionId;
-    if (call.aborted) throw new LaneBrowserError('timed out');
+    const stopped = () => call.aborted;
+    if (stopped()) throw new LaneBrowserError('timed out');
     if (isClosed() || isEnded(entry)) throw new LaneBrowserError('the session ended');
     entry.idle?.cancel();
     entry.idle = null;
     const notes: string[] = [];
     try {
+      if (entry.running?.revoked())
+        await shutBrowser(entry, sessionId, "the copy's app is no longer held");
       if (entry.running !== null && !entry.running.driver.isConnected()) {
         entry.carry.push(STOPPED);
         await shutBrowser(entry, sessionId, 'the browser stopped');
@@ -457,7 +481,12 @@ export function createLaneBrowsers(deps: {
       if (isEnded(entry)) throw new LaneBrowserError('the session ended');
       const running = entry.running;
       try {
-        return await fn(boundTo(running.driver, call), running.proxy, notes);
+        await running.check();
+        if (stopped() || isEnded(entry)) throw new LaneBrowserError('the session ended');
+        const answer = await fn(boundTo(running.driver, call), running.proxy, notes);
+        await running.check();
+        if (stopped() || isEnded(entry)) throw new LaneBrowserError('the session ended');
+        return answer;
       } catch (error) {
         if (error instanceof BrowserStuckError) {
           entry.carry.push(RESTARTED);

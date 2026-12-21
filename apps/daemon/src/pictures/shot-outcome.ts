@@ -15,9 +15,9 @@ export interface PageLoad {
   readonly unanswered: boolean;
   /**
    * The first of the page's own data requests (fetch or XHR, on the app's origin) that answered 500 or more
-   * while it loaded, as its status and path; null when none did.
+   * while it loaded, as its status only. Its path may contain a credential.
    */
-  readonly dataError: { readonly status: number; readonly path: string } | null;
+  readonly dataError: { readonly status: number } | null;
 }
 
 export interface Outcome {
@@ -80,7 +80,7 @@ export function shotOutcome(appUrl: string, route: string, load: PageLoad): Outc
   if (load.dataError !== null) {
     return {
       outcome: ShotOutcome.Failed,
-      reason: `the app's ${load.dataError.path} answered ${String(load.dataError.status)}`,
+      reason: `the app's data request answered ${String(load.dataError.status)}`,
     };
   }
   return { outcome: ShotOutcome.Clean, reason: null };

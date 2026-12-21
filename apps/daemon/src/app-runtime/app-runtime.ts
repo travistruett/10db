@@ -55,6 +55,8 @@ import type { PassAdmitted, PassStart, PreviewLedger } from '../preview';
 import {
   copyOfPass,
   copyOfTask,
+  forgetCopyStorageState,
+  writeStorageState,
   passOfTask,
   APP_NOT_HELD_PROBLEM,
   refusedCamera,
@@ -1580,32 +1582,30 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     const publisher = entry.publisher;
     if (publisher === null) return undefined;
     let lost = false;
-    return async (): Promise<boolean> => {
-      if (lost) return false;
-      const sameLaunch = (): boolean =>
-        !ended() &&
-        entry.state === EntryState.Running &&
-        entry.publisher === publisher &&
-        entry.appUrl === appUrl &&
-        entry.appUrl === publisher.appUrl;
-      let dockerAllowed: boolean;
+    const sameLaunch = (): boolean => {
       try {
-        dockerAllowed = getProject(db, entry.projectId).sandboxDocker;
+        return (
+          !lost &&
+          !ended() &&
+          entry.state === EntryState.Running &&
+          entry.publisher === publisher &&
+          entry.appUrl === appUrl &&
+          entry.appUrl === publisher.appUrl &&
+          getProject(db, entry.projectId).sandboxDocker
+        );
       } catch {
-        dockerAllowed = false;
-      }
-      if (
-        !dockerAllowed ||
-        !sameLaunch() ||
-        !(await publisherStillHeld(deps.signIn.stacks, publisher))
-      ) {
-        lost = true;
         return false;
       }
-      // Release, stop or restart may have crossed the engine waits.
-      const held = sameLaunch();
-      if (!held) lost = true;
-      return held;
+    };
+    return async (): Promise<boolean> => {
+      // Permissions, lease lifetime and a concurrent proof can all change during the engine reads.
+      if (
+        !sameLaunch() ||
+        !(await publisherStillHeld(deps.signIn.stacks, publisher)) ||
+        !sameLaunch()
+      )
+        lost = true;
+      return !lost;
     };
   }
 
@@ -1790,6 +1790,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const plain = new URL('/', appUrl).href;
       const base = { copyId: entry.copyId, notesTo: null } as const;
       const held = operationPublisherCheck(entry, appUrl);
+      // The desktop Preview loads the copy's cookie file even for a signed-out result.
+      if (how === AppOpenHow.Preview && held !== undefined)
+        forgetCopyStorageState(deps.dataDir, project.id, entry.copyId);
       if (!hasCopySignIn(project))
         return { ok: true, url: plain, signedIn: false, signedOutBecause: null, ...base };
       if (held !== undefined && !(await held()))
@@ -1808,6 +1811,18 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (how === AppOpenHow.Preview) {
         // A Preview window signs in by its copy's own cookie file, which a sign-in writes: no address is opened.
         const result = await signIn(commandDeps(entry, false), project, signal, guardedSite);
+        if (result.ok && held !== undefined) {
+          // Only an explicit Preview hands this launch's fresh session to the desktop.
+          if (!(await held()) || signal.aborted)
+            return {
+              ok: true,
+              url: plain,
+              signedIn: false,
+              signedOutBecause: APP_NOT_HELD_PROBLEM,
+              ...base,
+            };
+          writeStorageState(deps.dataDir, project.id, result.state, entry.copyId);
+        }
         return result.ok
           ? { ok: true, url: plain, signedIn: true, signedOutBecause: null, ...base }
           : {
@@ -1821,7 +1836,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       // A dev login that fails still leaves the app to open, as the builder's own sign-in.
       const login = await runDevLogin(commandDeps(entry, true), project, signal, guardedSite);
       const stillHeld = held === undefined || (await held());
-      return login.ok && stillHeld
+      return login.ok && stillHeld && !signal.aborted
         ? { ok: true, url: login.url, signedIn: true, signedOutBecause: null, ...base }
         : {
             ok: true,

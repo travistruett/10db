@@ -100,6 +100,8 @@ The browser a lane drives against its own servers: its reach (what a page may lo
     the pinned port is refused the owner refuses every later check (`SIGNED_IN_APP_LOST`) and the browser is
     closed with a note that its cookies were cleared; the next call relaunches and the proof decides.
     A copy with no saved dev login and a failed one launch unsigned and unpinned, each with its own fixed note.
+    A signed-in copy is checked after Chromium starts, before seeding, and on either side of each
+    browser call. Lost ownership retires that browser immediately, including its queued reads.
 - **The driver** (`playwright-driver.ts`, `launchPlaywrightDriver`): one context per launched browser (its
   cookie jar; seeded with the sign-in's `storageState` for a builder-app or copy sign-in session), downloads refused, service workers blocked. Playwright's routing is the first check and the
   proxy is what holds: an http(s) request passes when `laneUrlTarget` names a port; `data:` and `blob:`

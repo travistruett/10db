@@ -59,6 +59,9 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass runs its own app,
   publication that cannot be proved is carried as `publisherRefused`, distinct from an ordinary host app, so
   automated sign-in and capture stop while process-ledger reach stays available. Each proof use rereads the
   project's Docker switch; a stop or permission loss during an engine read cannot reopen the launch.
+  An action that prints a different port must also have no Compose publisher on that port before
+  it can use the host process path. Explicit Preview clears its last copy session and writes a fresh
+  one for the desktop only after checking the publisher and cancellation again.
 - `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`), the measured time
   (`coldMs`/`warmMs`), whether the figure was measured, and whether `admitStart` would let it in now. Try It and Open the
   App say it under their buttons.
