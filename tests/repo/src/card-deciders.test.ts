@@ -16,15 +16,7 @@ const SOURCE = 'apps/daemon/src/**/*.ts';
  * builder card has one.
  */
 const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
-  'apps/daemon/src/delivery/cards.ts': 26,
-  'apps/daemon/src/delivery/copy-landing-cards.ts': 5,
-  'apps/daemon/src/delivery/copy-retire.ts': 1,
-  'apps/daemon/src/delivery/guardrail-hold-card.ts': 2,
-  'apps/daemon/src/delivery/hand-made-cards.ts': 3,
-  'apps/daemon/src/delivery/pass-stack.ts': 1,
   'apps/daemon/src/delivery/skipped-card.ts': 1,
-  'apps/daemon/src/delivery/slack-picture-post.ts': 1,
-  'apps/daemon/src/delivery/worktree-repair.ts': 1,
 };
 
 /** Builders that insert a card of their own instead of a flag literal; each must call `withBrief`. */

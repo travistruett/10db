@@ -98,7 +98,7 @@ function fails(prUrl: string, ...jobs: RequiredCheckJobDto[]): void {
 const fixBatches = (root: BatchDto): BatchDto[] =>
   listBatches(h.store.db, {}).filter((b) => b.ciFixOf === root.id);
 const stopCards = (): InboxItemDto[] =>
-  h.cards().filter((c) => c.title.startsWith('CI still failing on'));
+  h.cards().filter((c) => c.title.startsWith('CI still fails'));
 const outOfMovesCards = (): InboxItemDto[] =>
   h.cards().filter((c) => c.detail?.['outOfMoves'] !== undefined);
 /** Whether the root's tasks show that 10db will ask about the stop later. */
@@ -206,8 +206,8 @@ describe('stopping after fixes that did not help', () => {
     const card = h.only(outOfMovesCards());
     expect(hasStopKey(root)).toBe(true);
     expect(hasPendingNotice(root)).toBe(false);
-    expect(card.title).toContain('Alpha');
-    expect(card.title).toContain('typecheck');
+    expect(card.title).toBe('Checks still fail after 2 fixes');
+    expect(card.body).toContain('typecheck');
     expect(card.body).toContain('build');
     expect(card.body).toContain('https://github.com/acme/widgets/actions/runs/1/job/81');
     expect(card.body).not.toContain('preview');

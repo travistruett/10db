@@ -119,6 +119,13 @@ const CHOICE_WORDS: Readonly<Record<string, string>> = {
   'Keep them': 'Keep Them',
   'Retry delivery': 'Send the Answer Again',
   sign_off: 'Commit the Page',
+  'Remove worktree': 'Remove the Copy',
+  'Remove anyway': 'Remove It Anyway',
+  'Delete directory': 'Delete the Folder',
+  'Remove Merged Worktrees': 'Remove the Merged Folders',
+  'Switch to the base branch': 'Switch Branch',
+  'Leave it': 'Leave It Here',
+  'Delete Them': 'Delete the Branches',
 };
 
 /** A held run's answers, which share their stored labels with no other card's. */

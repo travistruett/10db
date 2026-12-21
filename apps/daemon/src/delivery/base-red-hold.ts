@@ -251,9 +251,9 @@ export function applyBaseRedAnswer(
   if (source === undefined) return false;
   const keys = seen.keys.map((key) => `- ${key.replace('\0', ' > ')}`).join('\n');
   insertFollowUpTask(write, source.taskId, {
-    title: `${seen.branch} passes its gate again`,
-    description: `${seen.branch} fails its gate on its own, and tasks wait on it without a fix attempt. Its failures:\n${keys}\n\nWhen ${seen.branch} changes, 10db runs a waiting task's gate again by itself.`,
-    acceptanceCriteria: [`The gate passes on ${seen.branch} with none of these failures`],
+    title: `${seen.branch} passes its checks again`,
+    description: `${seen.branch} fails its checks on its own, and tasks wait on it without a fix attempt. Its failures:\n${keys}\n\nWhen ${seen.branch} changes, 10db runs a waiting task's checks again by itself.`,
+    acceptanceCriteria: [`The checks pass on ${seen.branch} with none of these failures`],
   });
   return true;
 }

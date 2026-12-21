@@ -74,7 +74,7 @@ function handMade(name: string, state: PrState): { path: string; branch: string 
 
 const titles = (): string[] => h.cards().map((c) => c.title);
 /** The titles of the open cards that offer merged worktrees for removal. */
-const offers = (): string[] => titles().filter((t) => t.endsWith(' merged'));
+const offers = (): string[] => titles().filter((t) => t.startsWith('Remove '));
 const cardTitled = (start: string): InboxItemDto => {
   const found = h.cards().find((c) => c.title.startsWith(start));
   if (!found) throw new Error(`no card starts with ${start}: ${titles().join(' | ')}`);
@@ -97,7 +97,7 @@ describe('the hand-made worktree folder', () => {
     await offerHandMadeFolders(h.ctx, signal);
 
     expect(cardTitled('Spotlight indexes').body).toContain('-worktrees.noindex');
-    const card = cardTitled('1 worktree in');
+    const card = cardTitled('Remove 1 merged working folder');
     expect(card.options.map((o) => o.label)).toEqual([
       WorktreeChoice.RemoveMerged,
       WorktreeChoice.Keep,
@@ -112,7 +112,7 @@ describe('the hand-made worktree folder', () => {
     expect(existsSync(open.path)).toBe(true);
     expect(h.git$('branch', '--list', merged.branch)).toContain(merged.branch);
     const removed = h.only(h.notices());
-    expect(removed.line).toBe('Removed 1 merged worktree from ' + folder);
+    expect(removed.line).toBe('Removed 1 merged working folder from ' + folder);
     expect(removed.body).toContain(merged.path);
     expect(removed.key).toBe(`hand-made-removed:${folder}`);
     expect(titles().filter((t) => t.startsWith('Removed'))).toEqual([]);
@@ -128,7 +128,7 @@ describe('the hand-made worktree folder', () => {
     h.gh.setHead(h.gh.openPr(branch, PrState.Merged), h.git$('rev-parse', branch));
     try {
       await offerHandMadeFolders(h.ctx, signal);
-      expect(cardTitled('1 worktree in').body).toContain(path);
+      expect(cardTitled('Remove 1 merged working folder').body).toContain(path);
       expect(titles().filter((t) => t.startsWith('Spotlight indexes'))).toEqual([]);
     } finally {
       rmSync(noindex, { recursive: true, force: true });
@@ -139,7 +139,7 @@ describe('the hand-made worktree folder', () => {
     const one = handMade('one', PrState.Merged);
     const two = handMade('two', PrState.Merged);
     await offerHandMadeFolders(h.ctx, signal);
-    const card = cardTitled('2 worktrees in');
+    const card = cardTitled('Remove 2 merged working folders');
 
     rmSync(one.path, { recursive: true, force: true });
     h.git$('worktree', 'prune');
@@ -157,16 +157,16 @@ describe('the hand-made worktree folder', () => {
     const one = handMade('one', PrState.Merged);
     const two = handMade('two', PrState.Merged);
     await offerHandMadeFolders(h.ctx, signal);
-    const card = cardTitled('2 worktrees in');
-    expect(card.title).toBe(`2 worktrees in ${folder} have merged`);
+    const card = cardTitled('Remove 2 merged working folders');
+    expect(card.title).toBe('Remove 2 merged working folders of yours?');
 
     rmSync(one.path, { recursive: true, force: true });
     h.git$('worktree', 'prune');
     const three = handMade('three', PrState.Merged);
     await offerHandMadeFolders(h.ctx, signal);
-    const [only, ...others] = h.cards().filter((c) => c.title.endsWith(' merged'));
+    const [only, ...others] = h.cards().filter((c) => c.title.startsWith('Remove '));
     expect(others).toEqual([]);
-    expect(only).toMatchObject({ id: card.id, title: `2 worktrees in ${folder} have merged` });
+    expect(only).toMatchObject({ id: card.id, title: 'Remove 2 merged working folders of yours?' });
     expect(only?.body).toContain(two.path);
     expect(only?.body).toContain(three.path);
     expect(only?.body).not.toContain(one.path);
@@ -218,20 +218,22 @@ describe('the hand-made worktree folder', () => {
   it('does not offer the same worktrees again once the builder answered Keep, but offers a new one', async () => {
     handMade('one', PrState.Merged);
     await offerHandMadeFolders(h.ctx, signal);
-    inbox.answer(cardTitled('1 worktree in').id, { choice: WorktreeChoice.Keep });
+    inbox.answer(cardTitled('Remove 1 merged working folder').id, { choice: WorktreeChoice.Keep });
     await offerHandMadeFolders(h.ctx, signal);
     expect(offers()).toEqual([]);
 
     handMade('two', PrState.Merged);
     await offerHandMadeFolders(h.ctx, signal);
-    expect(cardTitled('2 worktrees in').body).toContain('two');
+    expect(cardTitled('Remove 2 merged working folders').body).toContain('two');
   });
 
   it('removes nothing the answer finds changed since the offer', async () => {
     const worktree = handMade('late', PrState.Merged);
     await offerHandMadeFolders(h.ctx, signal);
     writeFileSync(join(worktree.path, 'wip.txt'), 'x');
-    inbox.answer(cardTitled('1 worktree in').id, { choice: WorktreeChoice.RemoveMerged });
+    inbox.answer(cardTitled('Remove 1 merged working folder').id, {
+      choice: WorktreeChoice.RemoveMerged,
+    });
     await h.jobs.idle();
     expect(existsSync(worktree.path)).toBe(true);
     expect(h.only(h.notices()).body).toContain('Nothing was removed');
@@ -288,7 +290,7 @@ describe('the rule that removes merged hand-made worktrees nobody is using', () 
     expect(existsSync(done.path)).toBe(false);
     expect(h.git$('branch', '--list', done.branch)).toContain(done.branch);
     const notice = h.only(h.notices());
-    expect(notice.line).toBe('Removed the merged worktree done; its branch is kept');
+    expect(notice.line).toBe('Removed the merged working folder done; its branch is kept');
     expect(notice.key).toBe(`hand-made-removed:${done.path}`);
     expect(notice.decision).toMatchObject({ by: 'rule', rule: DecisionRule.MergedWorktree });
     const action = undoOf(notice.decision);
@@ -365,8 +367,8 @@ describe('the rule that removes merged hand-made worktrees nobody is using', () 
     await offerHandMadeFolders(h.ctx, signal);
     await h.jobs.idle();
     expect(existsSync(plain.path)).toBe(true);
-    expect(cardTitled('1 worktree in').body).toContain(plain.path);
-    expect(cardTitled('1 worktree in').body).not.toContain(holding.path);
+    expect(cardTitled('Remove 1 merged working folder').body).toContain(plain.path);
+    expect(cardTitled('Remove 1 merged working folder').body).not.toContain(holding.path);
 
     await expect(mergedHandMadeWorktrees(h.ctx, h.project, signal)).resolves.toEqual([plain]);
     await removeMergedHandMade(h.ctx, h.project, signal);

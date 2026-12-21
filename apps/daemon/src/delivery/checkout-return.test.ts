@@ -145,7 +145,7 @@ const CHECKOUTS: readonly {
       writeFileSync(join(h.repo, 'notes.txt'), 'mine\n');
     },
     ends: 'batch',
-    card: /^Your checkout stays on 10db\/greetings-[0-9a-f]{8}: it has uncommitted changes$/,
+    card: /^The project's folder wasn't switched back: it has changes$/,
   },
   {
     name: 'moved to another branch by the builder',
@@ -174,7 +174,7 @@ function expectCheckout(
     case 'elsewhere':
       expect.soft(now.branch, label).toBe('elsewhere');
   }
-  const cards = h.cards().filter((card) => card.title.startsWith('Your checkout'));
+  const cards = h.cards().filter((card) => card.title.startsWith("The project's folder wasn't"));
   if (row.card) {
     expect.soft(cards, label).toHaveLength(1);
     for (const card of cards) {
@@ -277,8 +277,8 @@ describe('when a batch ends', () => {
     h.git$('branch', '-D', 'main');
     await endLive(batch, 'ABANDONED');
     expect(where().branch).toBe(batch.branch);
-    const card = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
-    expect(card.title).toBe(`Your checkout stays on ${batch.branch ?? ''}: main no longer exists`);
+    const card = h.only(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")));
+    expect(card.title).toBe("The project's folder wasn't switched back: its branch is gone");
     expect(card.detail).toMatchObject({ batchId: batch.id });
   });
 });
@@ -332,10 +332,8 @@ describe('a batch that ended while the daemon was down', () => {
     writeFileSync(alternates, '/elsewhere/objects\n');
     expect((await recover()).switchedBack).toEqual([]);
     expect(h.gitRefusals.map((e) => e.detail.kind)).toContain('alternates');
-    const card = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
-    expect(card.title).toBe(
-      `Your checkout stays on ${batch.branch ?? ''}: 10db could not switch it back to main`,
-    );
+    const card = h.only(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")));
+    expect(card.title).toBe("The project's folder wasn't switched back: the switch failed");
     expect(getBatchRow(h.store.db, batch.id)).toMatchObject({
       returnBranch: null,
       returnSha: null,
@@ -402,10 +400,8 @@ describe('a batch that ended while the daemon was down', () => {
     h.settle(ws.id, 'RUNNING');
     await recover();
     expect(where().branch).toBe(batch.branch);
-    const card = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
-    expect(card.title).toBe(
-      `Your checkout stays on ${batch.branch ?? ''}: work is running in ${h.project.name}`,
-    );
+    const card = h.only(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")));
+    expect(card.title).toBe("The project's folder wasn't switched back: a task is running in it");
   });
 });
 
@@ -425,13 +421,11 @@ describe('what keeps the checkout where it is', () => {
       .soft(
         h
           .cards()
-          .filter((c) => c.title.startsWith('Your checkout'))
+          .filter((c) => c.title.startsWith("The project's folder wasn't"))
           .map((c) => c.title),
         state,
       )
-      .toEqual([
-        `Your checkout stays on ${batch.branch ?? ''}: work is running in ${h.project.name}`,
-      ]);
+      .toEqual(["The project's folder wasn't switched back: a task is running in it"]);
   });
 
   it('its branch checked out in another worktree, which git would refuse to check out twice', async () => {
@@ -443,10 +437,10 @@ describe('what keeps the checkout where it is', () => {
       h.git$('worktree', 'add', '-q', other, 'main');
       await endLive(batch, 'ABANDONED');
       expect(where().branch).toBe(batch.branch);
-      const card = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
-      expect(card.title).toBe(
-        `Your checkout stays on ${batch.branch ?? ''}: main is checked out in another worktree`,
+      const card = h.only(
+        h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")),
       );
+      expect(card.title).toBe("The project's folder wasn't switched back: its branch is in use");
       expect(card.body).toContain(realpathSync(other));
       // No command to paste: git would refuse it.
       expect(card.body).not.toContain('git -C');
@@ -475,10 +469,8 @@ describe('what keeps the checkout where it is', () => {
     }
     await endLive(batch, 'ABANDONED');
     expect(where().branch).toBe(batch.branch);
-    const card = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
-    expect(card.title).toBe(
-      `Your checkout stays on ${batch.branch ?? ''}: it has uncommitted changes`,
-    );
+    const card = h.only(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")));
+    expect(card.title).toBe("The project's folder wasn't switched back: it has changes");
     expect(card.body).toContain('- README.md');
   });
 
@@ -492,10 +484,8 @@ describe('what keeps the checkout where it is', () => {
     writeFileSync(join(h.repo, 'README.md'), 'mine\n');
     await endLive(batch, 'ABANDONED');
     expect(where().branch).toBe(batch.branch);
-    const card = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
-    expect(card.title).toBe(
-      `Your checkout stays on ${batch.branch ?? ''}: ignored files are where main has files`,
-    );
+    const card = h.only(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")));
+    expect(card.title).toBe("The project's folder wasn't switched back: ignored files in the way");
     expect(card.body).toContain('- README.md');
   });
 });

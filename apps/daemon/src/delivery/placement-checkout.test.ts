@@ -115,7 +115,7 @@ describe('the switch back counts only lanes in the main checkout', () => {
     h.shipper.abandon(batch.id);
     await h.jobs.idle();
     expect(h.git$('branch', '--show-current')).toBe('main');
-    expect(h.cards().filter((c) => c.title.startsWith('Your checkout'))).toEqual([]);
+    expect(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't"))).toEqual([]);
   });
 
   it('leaves the checkout, with a card, while a shared lane runs beside a copy lane', async () => {
@@ -125,10 +125,8 @@ describe('the switch back counts only lanes in the main checkout', () => {
     h.shipper.abandon(batch.id);
     await h.jobs.idle();
     expect(h.git$('branch', '--show-current')).toBe(batch.branch);
-    const card = h.only(h.cards().filter((c) => c.title.startsWith('Your checkout')));
-    expect(card.title).toBe(
-      `Your checkout stays on ${batch.branch ?? ''}: work is running in ${h.project.name}`,
-    );
+    const card = h.only(h.cards().filter((c) => c.title.startsWith("The project's folder wasn't")));
+    expect(card.title).toBe("The project's folder wasn't switched back: a task is running in it");
   });
 });
 

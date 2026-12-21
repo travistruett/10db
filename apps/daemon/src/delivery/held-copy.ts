@@ -29,7 +29,7 @@ async function whyKept(ctx: DeliveryContext, owner: BatchDto, path: string): Pro
     keptWorktreeKey.batchIgnored(owner.id),
     keptWorktreeKey.removeFailed(owner.worktreePath ?? path),
   ].some(open)
-    ? ' The Inbox card about that copy offers Remove worktree.'
+    ? ' The Inbox card about that copy offers to remove it.'
     : '';
   const project = getProject(ctx.state.db, owner.projectId);
   try {
@@ -71,7 +71,7 @@ export async function heldCopyRefusal(
     reason: 'a kept copy of its branch has uncommitted changes',
     happened:
       "10db's kept copy of the pull request's branch holds uncommitted changes, so no fix could start.",
-    body: `${branch} is checked out in 10db's kept worktree at ${path}, which has uncommitted changes. 10db started no CI fix, and nothing was pushed. ${why.trim()}\n\nOnce that copy is gone or has no uncommitted changes, Try Again on the pull request's "CI still failing" card reruns the failed jobs, and 10db starts a fix if they fail again.`,
+    body: `${branch} is checked out in 10db's kept copy at ${path}, which has uncommitted changes. 10db started no CI fix, and nothing was pushed. ${why.trim()}\n\nOnce that copy is gone or has no uncommitted changes, Try Again on the pull request's "CI still fails" card reruns the failed jobs, and 10db starts a fix if they fail again.`,
   };
 }
 

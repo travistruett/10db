@@ -90,7 +90,7 @@ function holdingOwn(name: string, subject: string): string {
 
 /** The open cards that name the branch. */
 const cardsAbout = (branch: string | null): InboxItemDto[] =>
-  h.cards().filter((c) => c.title.includes(branch ?? '?'));
+  h.cards().filter((c) => c.body.includes(branch ?? '?'));
 
 /** Startup batch recovery as the daemon runs it, with this test's inbox. */
 const recover = () =>
@@ -167,7 +167,7 @@ describe('an abandoned task whose branch holds commits', () => {
     expect(notice.line).toBe(`"${batch.title}" given up: ${batch.branch ?? ''} deleted`);
     expect(notice.body).toContain('no commits');
     // 10db removed the worktree (the check above), so the notice says it went with the branch.
-    expect(notice.body).toContain('deleted it along with its worktree');
+    expect(notice.body).toContain("deleted it along with the task's copy");
     expect(notice.tone).toBe('info');
     expect(notice.taskId).toBeNull();
 
@@ -187,7 +187,9 @@ describe('an abandoned task whose branch holds commits', () => {
     expect(deleted.body).toContain('no commits');
     expect(deleted.body).not.toMatch(/worktree/i);
     // The card that says the worktree stays is still there.
-    expect(h.cards().some((c) => c.title === `10db left ${leftPath} in place`)).toBe(true);
+    expect(
+      h.cards().some((c) => c.title === "10db left a folder it doesn't recognise in place"),
+    ).toBe(true);
 
     // A closed batch whose branch moved off its base keeps it, without a card.
     const closed = (await opened(h, { title: 'Gamma' })).batch;
@@ -211,7 +213,8 @@ describe('a pull request closed without merging', () => {
     const w = watch();
     w.start();
     await w.idle();
-    const closedCards = () => h.cards().filter((c) => c.title.startsWith('Pull request closed'));
+    const closedCards = () =>
+      h.cards().filter((c) => c.title.startsWith('Delete the branch of a pull request closed'));
     const cards = closedCards();
     expect(cards).toHaveLength(2);
     for (const card of cards)
@@ -230,8 +233,8 @@ describe('a pull request closed without merging', () => {
     expect(exists(first.batch.branch)).toBe(true);
     expect(exists(second.batch.branch)).toBe(true);
     const [a, b] = [
-      cards.find((c) => c.title.includes('"Alpha"')),
-      cards.find((c) => c.title.includes('"Beta"')),
+      cards.find((c) => c.body.includes(first.batch.branch ?? '?')),
+      cards.find((c) => c.body.includes(second.batch.branch ?? '?')),
     ];
     if (!a || !b) throw new Error('a card per pull request expected');
     expect(leftOf(first.batch.branch)).toEqual(pushed(first.batch.branch));
@@ -439,7 +442,7 @@ describe('the sweep at startup', () => {
     await listStrayBranches(h.ctx);
     await listStrayBranches(h.ctx);
     const card = h.only(h.cards());
-    expect(card.title).toBe('2 local branches under 10db/ without a task');
+    expect(card.title).toBe('Delete 2 local branches no task owns?');
     expect(card.body).toContain('10db/stray-one (1 commit)');
     expect(card.body).toContain('only on stray one');
     expect(card.body).toContain('10db/stray-two');
