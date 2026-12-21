@@ -252,6 +252,14 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
               markItemsDelivered(ctx, rt.id, ids);
             });
         },
+        answering: () => {
+          if (self === null || rt.session !== self || !rt.inTurn) return;
+          const starters = rt.starters;
+          if (starters.length > 0)
+            state.write((ctx) => {
+              markItemsDelivered(ctx, rt.id, starters);
+            });
+        },
         rateLimited: (resetsAt) => {
           rt.rateReset = resetsAt;
         },

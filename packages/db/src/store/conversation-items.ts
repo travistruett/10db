@@ -460,7 +460,7 @@ export function markItemsDelivered(
   ids: readonly ConversationItemId[],
 ): ConversationItemId[] {
   if (ids.length === 0) return [];
-  return markWhere(
+  const marked = markWhere(
     ctx,
     and(
       ofConversation(conversationId),
@@ -469,6 +469,15 @@ export function markItemsDelivered(
     ),
     { deliveredAt: ctx.now },
   );
+  // The screen rereads the items on this event, as it does for any change to one.
+  for (const id of marked)
+    ctx.emit({
+      type: EventType.ConversationItemUpdated,
+      entityType: 'conversation',
+      entityId: conversationId,
+      data: { id },
+    });
+  return marked;
 }
 
 /**
