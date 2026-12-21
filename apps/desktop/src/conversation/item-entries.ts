@@ -218,18 +218,23 @@ const TURN_LENGTH_MIN_MS = 2_000;
 
 /**
  * The "Worked for" line closing each settled agent turn, keyed by the id of the turn's last agent item:
- * from the turn's first builder message (delivered, else created) to that item's creation. A turn still
- * running has none, nor one whose times don't read.
+ * from the turn's first builder message to that item's creation, the span the working line's clock
+ * counted. A message sent while the conversation was idle starts its turn when it was sent, since the
+ * provider confirms it (`deliveredAt`) seconds later, after a cold start; one sent behind a turn still
+ * running started its own when that turn ended, so it counts from `deliveredAt`. A turn still running
+ * has none, nor one whose times don't read.
  */
 function turnLengths(items: readonly ConversationItemDto[], working: boolean): Map<string, string> {
   const out = new Map<string, string>();
   let began: number | null = null;
   let last: ConversationItemDto | null = null;
+  let earlierEnd = Number.NEGATIVE_INFINITY;
   const settle = (): void => {
     if (began !== null && last !== null) {
       const ms = Date.parse(last.createdAt) - began;
       if (ms >= TURN_LENGTH_MIN_MS) out.set(last.id, turnLength(ms));
     }
+    if (last !== null) earlierEnd = Date.parse(last.createdAt);
     began = null;
     last = null;
   };
@@ -238,7 +243,8 @@ function turnLengths(items: readonly ConversationItemDto[], working: boolean): M
       // Queued messages in a row belong to one turn: it began with the first.
       if (last !== null) settle();
       if (began === null) {
-        const at = Date.parse(item.deliveredAt ?? item.createdAt);
+        const sent = Date.parse(item.createdAt);
+        const at = sent < earlierEnd ? Date.parse(item.deliveredAt ?? item.createdAt) : sent;
         began = Number.isNaN(at) ? null : at;
       }
     } else if (

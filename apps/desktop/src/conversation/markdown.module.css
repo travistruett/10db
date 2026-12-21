@@ -18,14 +18,13 @@
   > li:last-child
   > :global(.mantine-List-itemWrapper)
   > :global(.mantine-List-itemLabel):not(:has(ul, ol, p))::after {
-  content: '';
-  display: inline-block;
-  width: 0.5em;
-  height: 0.5em;
-  margin-left: 0.3em;
-  border-radius: 50%;
-  background: currentColor;
-  vertical-align: 0.05em;
+  /* A word joiner glues the dot to the word before it, so a line that is full wraps the last word
+     and the dot together rather than leaving the dot alone on a line of its own. It is drawn as a
+     background on an inline box, since a box of its own would be a place to break. */
+  content: '\2060';
+  padding-left: 0.8em;
+  background: radial-gradient(circle at 0.55em 50%, currentColor 0.25em, transparent 0.27em)
+    no-repeat;
   opacity: 0.6;
   animation: caret 1.2s ease-in-out infinite;
 }
