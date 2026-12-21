@@ -299,6 +299,7 @@ export function PagePane(props: PagePaneProps) {
           turns={turns}
           live={live}
           busy={streaming.streaming === 'text'}
+          working={status === PageStatus.Working}
           canSend={passOpen}
           editFiles={{ passId, taskId: page.taskId, working: status === PageStatus.Working }}
           onAllow={(call: ToolCallView) => {

@@ -279,6 +279,7 @@ export function TopicConversation({
         highlight={null}
         agentLabel={caps.label}
         busy={streaming !== null}
+        working={working}
       />
     </ConversationLayout>
   );

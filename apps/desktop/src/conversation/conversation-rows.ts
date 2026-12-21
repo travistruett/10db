@@ -9,7 +9,7 @@ export type ConversationRow =
   | { readonly kind: 'tool'; readonly entry: ToolEntry; readonly nested: readonly ToolEntry[] }
   | { readonly kind: 'tool_group'; readonly id: string; readonly entries: readonly ToolEntry[] }
   | { readonly kind: 'edit_group'; readonly id: string; readonly entries: readonly ToolEntry[] }
-  /** A run of the agent's settled work, closed until the builder opens it (see `collapseWork`). */
+  /** A run of the agent's work: closed until the builder opens it, open while live (see `collapseWork`). */
   | {
       readonly kind: 'work';
       readonly id: string;
@@ -18,6 +18,8 @@ export type ConversationRow =
       readonly steps: number;
       /** How many of those failed. */
       readonly failed: number;
+      /** The turn is still going and no reply follows the run: it shows open while it grows. */
+      readonly live: boolean;
     };
 
 type Fold = 'tool_group' | 'edit_group';
@@ -166,12 +168,15 @@ function stepsOf(row: ConversationRow): number {
 }
 
 /**
- * Each run of consecutive work rows becomes one closed row, so the replies and what needs the builder
- * (a denied call, a notice, a screen's own row) stay in view among them; a failed call folds, counted. Every
- * screen that draws a conversation gets it, so a long turn reads as the messages between builder and
- * agent with the work behind a click.
+ * Each run of consecutive work rows becomes one row, closed unless it is the live run of a turn that is
+ * running. The replies and what needs the builder (a denied call, a notice, a screen's own row) stay in
+ * view among them; a failed call folds, counted. Every screen that draws a conversation gets it, so a
+ * long turn reads as the messages between builder and agent with the work behind a click.
  */
-export function collapseWork(rows: readonly ConversationRow[]): readonly ConversationRow[] {
+export function collapseWork(
+  rows: readonly ConversationRow[],
+  working = false,
+): readonly ConversationRow[] {
   const out: ConversationRow[] = [];
   let run: ConversationRow[] = [];
   const close = () => {
@@ -185,6 +190,7 @@ export function collapseWork(rows: readonly ConversationRow[]): readonly Convers
         rows: run,
         steps: run.reduce((sum, row) => sum + stepsOf(row), 0),
         failed: run.reduce((sum, row) => sum + failedOf(row), 0),
+        live: false,
       });
     run = [];
   };
@@ -196,7 +202,33 @@ export function collapseWork(rows: readonly ConversationRow[]): readonly Convers
     }
   }
   close();
-  return out;
+  return working ? withLiveRun(out) : out;
+}
+
+/**
+ * Whether the row ends the turn's work before it: a message either side wrote, a divider, or a screen's
+ * own row closing a turn (the Workbench's `turn-<id>` rows).
+ */
+function endsRun(row: ConversationRow): boolean {
+  if (row.kind !== 'entry') return false;
+  switch (row.entry.kind) {
+    case 'reply':
+    case 'builder':
+    case 'divider':
+      return true;
+    case 'custom':
+      return row.entry.id.startsWith('turn-');
+    case 'reasoning':
+    case 'tool':
+    case 'notice':
+      return false;
+  }
+}
+
+/** Marks the run after the last row that ends one: what the agent is doing in the turn now. */
+function withLiveRun(rows: readonly ConversationRow[]): readonly ConversationRow[] {
+  const spoke = rows.findLastIndex(endsRun);
+  return rows.map((row, i) => (row.kind === 'work' && i > spoke ? { ...row, live: true } : row));
 }
 
 /**
