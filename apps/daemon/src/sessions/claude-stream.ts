@@ -1,10 +1,13 @@
 import type { SDKPartialAssistantMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { PROVISIONAL_INPUT_CHARS, type ClaudeToolCalls } from './claude-tool-calls';
 import type { SessionEvent } from './types';
 
 // Sessions spec §5.4: Claude Code's partial messages as text and reasoning deltas, and each text
 // block's message once it stops. Claude gives text no item id of its own, so a block's is
-// `<message id>:<block index>`.
+// `<message id>:<block index>`. A tool use block shows as a running call from its start, under its
+// own id, and its streamed input names the call's target as it arrives; the complete message's
+// tool use then replaces it (`ClaudeToolCalls.starting`).
 
 interface StreamBlock {
   readonly kind: 'text' | 'thinking';
@@ -12,7 +15,18 @@ interface StreamBlock {
   text: string;
 }
 
+/** A tool use block whose input is streaming. */
+interface StreamToolUse {
+  readonly id: string;
+  readonly name: string;
+  readonly parentId: string | null;
+  /** The input's JSON so far, up to `PROVISIONAL_INPUT_CHARS`. */
+  json: string;
+}
+
 export interface ClaudeStreamState {
+  /** The tool use blocks streaming now, by the block's parent tool use and index. */
+  readonly toolUses: Map<string, StreamToolUse>;
   /** The message the frames are streaming now. */
   messageId: string | null;
   readonly blocks: Map<number, StreamBlock>;
@@ -53,6 +67,7 @@ const STREAMED_KEPT = 256;
 export function createClaudeStreamState(): ClaudeStreamState {
   return {
     messageId: null,
+    toolUses: new Map(),
     blocks: new Map(),
     streamed: new Set(),
     textFrames: new Map(),
@@ -135,6 +150,15 @@ function sumOf(a: UsageFigures, b: UsageFigures): UsageFigures {
 
 // The Messages API's streaming events, checked loosely: only the fields 10db reads.
 const Index = z.int().nonnegative();
+const ToolUseStart = z.looseObject({
+  type: z.literal('tool_use'),
+  id: z.string().min(1),
+  name: z.string().min(1),
+});
+const InputJsonDelta = z.looseObject({
+  type: z.literal('input_json_delta'),
+  partial_json: z.string(),
+});
 const StreamEvent = z.union([
   z.looseObject({
     type: z.literal('message_start'),
@@ -161,19 +185,62 @@ const StreamEvent = z.union([
   }),
 ]);
 
-/** One partial-message frame as session events; a subagent's frames, and every other event, give none. */
+const toolUseKey = (parentId: string | null, index: number): string =>
+  `${parentId ?? ''}:${String(index)}`;
+
+/** A tool use block's start, input or end as the call it is; null for a block of any other kind. */
+function mapToolUseFrame(
+  event: z.infer<typeof StreamEvent>,
+  parentId: string | null,
+  state: ClaudeStreamState,
+  calls: ClaudeToolCalls,
+): SessionEvent[] | null {
+  switch (event.type) {
+    case 'content_block_start': {
+      const block = ToolUseStart.safeParse(event.content_block);
+      if (!block.success) return null;
+      const held = { id: block.data.id, name: block.data.name, parentId, json: '' };
+      state.toolUses.set(toolUseKey(parentId, event.index), held);
+      return calls.starting(held, '');
+    }
+    case 'content_block_delta': {
+      const held = state.toolUses.get(toolUseKey(parentId, event.index));
+      if (held === undefined) return null;
+      const delta = InputJsonDelta.safeParse(event.delta);
+      if (!delta.success || held.json.length >= PROVISIONAL_INPUT_CHARS) return [];
+      held.json = (held.json + delta.data.partial_json).slice(0, PROVISIONAL_INPUT_CHARS);
+      return calls.starting(held, held.json);
+    }
+    case 'content_block_stop':
+      // The call stays as shown until the complete message's tool use replaces it.
+      return state.toolUses.delete(toolUseKey(parentId, event.index)) ? [] : null;
+    case 'message_start':
+    case 'message_delta':
+      return null;
+  }
+}
+
+/**
+ * One partial-message frame as session events; every event but a subagent's tool use blocks gives
+ * none of a subagent's.
+ */
 export function mapClaudeStreamEvent(
   msg: SDKPartialAssistantMessage,
   state: ClaudeStreamState,
+  calls: ClaudeToolCalls,
 ): SessionEvent[] {
-  if (msg.parent_tool_use_id !== null) return [];
   const parsed = StreamEvent.safeParse(msg.event);
   if (!parsed.success) return [];
   const event = parsed.data;
+  const toolUse = mapToolUseFrame(event, msg.parent_tool_use_id, state, calls);
+  if (toolUse !== null) return toolUse;
+  if (msg.parent_tool_use_id !== null) return [];
   switch (event.type) {
     case 'message_start': {
       state.messageId = event.message.id;
       state.blocks.clear();
+      for (const [key, held] of state.toolUses)
+        if (held.parentId === null) state.toolUses.delete(key);
       state.streamed.add(event.message.id);
       if (state.streamed.size > STREAMED_KEPT) {
         const oldest = state.streamed.values().next();

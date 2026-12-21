@@ -140,7 +140,11 @@ export function createLiveBuffers(deps: {
         timer: null,
       };
       buffers.set(view.id, buffer);
-      const statusChanged = known?.view.status !== view.status;
+      // A running call whose title or kind changed is sent again: its input streamed in and named its target.
+      const statusChanged =
+        known?.view.status !== view.status ||
+        known.view.kind !== view.kind ||
+        known.view.title !== view.title;
       buffer.view = view;
       if (statusChanged) {
         flush(buffer);
