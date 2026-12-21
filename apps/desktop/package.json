@@ -64,7 +64,7 @@
     "@10db/daemon": "workspace:*",
     "@axe-core/playwright": "4.14.1",
     "@babel/core": "8.1.9",
-    "@playwright/test": "1.66.1",
+    "@playwright/test": "1.64.1",
     "@rolldown/plugin-babel": "0.3.2",
     "@tauri-apps/cli": "2.13.1",
     "@testing-library/dom": "10.4.2",

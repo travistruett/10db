@@ -52,10 +52,10 @@ const RestoreProgress = z
     suffixes: z.array(SideSuffix),
   })
   .refine((value) => new Set(value.suffixes).size === value.suffixes.length, {
-    message: 'duplicate database suffix',
+    error: 'duplicate database suffix',
   })
   .refine((value) => value.suffixes.includes('') === (value.kept !== null), {
-    message: 'backup name and database files disagree',
+    error: 'backup name and database files disagree',
   });
 type RestoreProgress = z.infer<typeof RestoreProgress>;
 
