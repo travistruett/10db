@@ -25,6 +25,8 @@ export type ConversationEntry =
       readonly id: string;
       readonly text: string;
       readonly durationMs: number | null;
+      /** Still arriving: drawn as dim live text under "Thinking" until the stored item replaces it. */
+      readonly streaming?: boolean;
     }
   | { readonly kind: 'tool'; readonly id: string; readonly call: ToolCallView }
   | {

@@ -8,7 +8,11 @@ const TERMINAL_CODE =
   // oxlint-disable-next-line no-control-regex -- the escape character is what this matches.
   /\u001b\][^\u0007\u001b\n]*(?:\u0007|\u001b\\)?|\u001b\[[0-?]*[ -/]*[@-~]|\u001b[ -/]*[0-~]/g;
 
+// An escape sequence the stream has not finished yet: it ends the text with no final byte.
+// oxlint-disable-next-line no-control-regex -- the escape character is what this matches.
+const UNFINISHED_CODE = /\u001b(?:\[[0-?]*[ -/]*)?$/;
+
 /** The text as the terminal would show it, less its colours and cursor moves. */
 export function withoutTerminalCodes(text: string): string {
-  return text.replace(TERMINAL_CODE, '');
+  return text.replace(UNFINISHED_CODE, '').replace(TERMINAL_CODE, '');
 }

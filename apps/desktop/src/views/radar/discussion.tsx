@@ -215,6 +215,7 @@ export function DiscussionThread({
             highlight={null}
             agentLabel={caps.label}
             busy={streaming !== null}
+            working={WORKING.has(conversation.state)}
             onEdges={setEdges}
           />
           <EdgeShadows edges={edges} />

@@ -21,9 +21,11 @@ import {
 } from '@tabler/icons-react';
 import type { ConversationEntry } from './entry';
 import classes from './entry-view.module.css';
+import { useEffect, useState } from 'react';
 import { useRowOpen } from './row-state';
 import { Markdown } from './markdown';
 import { formatDuration } from './tool-words';
+import { Elapsed } from './elapsed';
 
 type Entry<K extends ConversationEntry['kind']> = Extract<ConversationEntry, { kind: K }>;
 
@@ -74,8 +76,68 @@ function Reply({ entry }: { readonly entry: Entry<'reply'> }) {
   );
 }
 
-/** The agent's thinking, closed until the builder opens it. */
+/** The lines of live thinking the row shows, at the text's own line height. */
+const THINKING_LINES = 4;
+
+/** The most of the thinking text drawn; the box shows its last lines. */
+const THINKING_CHARS = 600;
+
+/** When each streaming thought was first drawn, by entry id. */
+const firstSeen = new Map<string, number>();
+
+function seenSince(id: string): number {
+  const since = firstSeen.get(id) ?? Date.now();
+  firstSeen.set(id, since);
+  return since;
+}
+
+/** The last `count` characters of `text`, never starting inside a surrogate pair. */
+function lastChars(text: string, count: number): string {
+  const tail = text.slice(-count);
+  const first = tail.charCodeAt(0);
+  return first >= 0xdc00 && first <= 0xdfff ? tail.slice(1) : tail;
+}
+
+/** Thinking as it streams: "Thinking · 7s" from when it was first seen, and its last few lines, dim. */
+function ThinkingNow({ entry }: { readonly entry: Entry<'reasoning'> }) {
+  // Kept by id, so a windowed list that unmounts the row and draws it again keeps counting.
+  const [since] = useState(() => seenSince(entry.id));
+  return (
+    <Stack gap={4}>
+      <Group gap={8} wrap="nowrap" px={4} h={28}>
+        <IconBrain size={16} stroke={1.5} color="var(--mantine-color-dimmed)" aria-hidden="true" />
+        <Text size="sm" c="dimmed">
+          Thinking · <Elapsed since={since} />
+        </Text>
+      </Group>
+      <Box
+        pl={28}
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'flex-end',
+          overflow: 'hidden',
+          maxHeight: `calc(${String(THINKING_LINES)} * 1.45 * var(--mantine-font-size-sm))`,
+        }}
+      >
+        <Text size="sm" c="dimmed" lh={1.45} style={{ whiteSpace: 'pre-wrap', flex: 'none' }}>
+          {lastChars(entry.text, THINKING_CHARS)}
+        </Text>
+      </Box>
+    </Stack>
+  );
+}
+
+/** The agent's thinking, closed until the builder opens it; live thinking shows as it streams. */
 function Reasoning({ entry }: { readonly entry: Entry<'reasoning'> }) {
+  return entry.streaming === true ? <ThinkingNow entry={entry} /> : <ThoughtRow entry={entry} />;
+}
+
+function ThoughtRow({ entry }: { readonly entry: Entry<'reasoning'> }) {
+  // The thought has settled: its first-seen time is no longer needed.
+  useEffect(() => {
+    firstSeen.delete(entry.id);
+  }, [entry.id]);
   const [opened, setOpened] = useRowOpen(entry.id, 'closed');
   const open = opened !== 'closed';
   const took = formatDuration(entry.durationMs);
