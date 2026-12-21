@@ -249,7 +249,7 @@ pub async fn open_preview(
     .title(&title)
     .inner_size(1280.0, 860.0)
     .min_inner_size(420.0, 400.0)
-    .data_store_identifier(data_store_id(&project_id, copy_id.as_deref()))
+    .profile_identifier(data_store_id(&project_id, copy_id.as_deref()))
     .initialization_script(init_script(&origin, &repo_path, &picker))
     // The preview browses like a browser: only the app's own origin reaches the pick channel, and a
     // new window loads in the preview itself, never in the builder's own browser.
