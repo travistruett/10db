@@ -23,6 +23,8 @@ export interface RecordedSkip {
   readonly toolUseId: string | null;
   readonly callKey: string | null;
   readonly summary: string;
+  /** A shell call's command, when the summary is its whole input rather than the command alone. */
+  readonly command?: string | null;
   readonly kind: SkipKind;
   readonly limit: LimitName | null;
   readonly reason: string;
@@ -79,13 +81,13 @@ export function createSkipRecorder(
   const laneCantRun = (skip: RecordedSkip): RecordedSkip =>
     deps.runnable !== undefined &&
     skip.toolName === 'Bash' &&
-    skip.summary.length <= SKIP_SUMMARY_MAX &&
+    (skip.command ?? skip.summary).length <= SKIP_SUMMARY_MAX &&
     // Only a call that would have run on approval, with no limit named: a hazard, secret or safety skip
     // keeps its own kind and reason.
     skip.limit === null &&
     (approvalOf(skip.kind, false) === Approval.Intent ||
       approvalOf(skip.kind, false) === Approval.Exact) &&
-    !deps.runnable(skip.summary)
+    !deps.runnable(skip.command ?? skip.summary)
       ? { ...skip, kind: SkipKind.CantRunInLane, reason: `${CANT_RUN_REASON} (${skip.reason})` }
       : skip;
   return {

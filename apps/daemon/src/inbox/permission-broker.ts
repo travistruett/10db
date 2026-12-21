@@ -1,3 +1,4 @@
+import { inputLines } from './call-rows';
 import {
   Approval,
   approvalOf,
@@ -80,6 +81,7 @@ import { readCheckoutText, type ToolDecision, type ToolRequest } from '../sessio
 import { AGENT_NAME, closedReason } from './card-reason';
 import {
   callKey,
+  callSummary,
   grantCallSummary,
   grantTargetOf,
   isGrantedCall,
@@ -99,7 +101,12 @@ import {
   NOTE_NEEDED_DETAIL,
 } from './limit-card';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
-import { permissionBrief, WhenLeft, type PermissionSubject } from './permission-brief';
+import {
+  permissionBrief,
+  permissionTitle,
+  WhenLeft,
+  type PermissionSubject,
+} from './permission-brief';
 import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
 import { ParkedError, type InboxService } from './service';
 
@@ -250,20 +257,22 @@ const AskUserQuestionInput = z.looseObject({
     .max(4),
 });
 
-const ONLY_ONCE = 'This command has no safe rule to store, so it can only be allowed once';
-
-function permissionOptions(storable: boolean): InboxOption[] {
+function permissionOptions(): InboxOption[] {
   return [
-    { label: PermissionChoice.AllowOnce, description: 'Allow this call once' },
+    {
+      label: PermissionChoice.AllowOnce,
+      description: 'Runs this one call. It asks again next time.',
+    },
     {
       label: PermissionChoice.AllowWorkstream,
-      description: storable ? 'Allow for the rest of this task' : ONLY_ONCE,
+      description: 'Calls like this run without asking until the task ends.',
     },
     {
       label: PermissionChoice.AllowProject,
-      description: storable ? 'Always allow in this project (records a decision)' : ONLY_ONCE,
+      description:
+        'Calls like this never ask again in this project, and 10db remembers your answer.',
     },
-    { label: PermissionChoice.Deny, description: 'Deny; your note is passed to the agent' },
+    { label: PermissionChoice.Deny, description: 'Tells the agent no. Your note goes with it.' },
   ];
 }
 
@@ -271,23 +280,23 @@ function permissionOptions(storable: boolean): InboxOption[] {
 function serverOption(grant: McpToolGrant): InboxOption {
   return {
     label: PermissionChoice.AllowMcpServer,
-    description: `Always allow every ${grant.name} tool in this project: the ${String(grant.tools.length)} it lists now. A tool it adds later, or a change to its approved config, asks again (records a decision)`,
+    description: `Every tool ${grant.name.charAt(0).toUpperCase()}${grant.name.slice(1)} has now, in this project. A tool it adds later still asks.`,
   };
 }
 
 /** A card whose call is never stored as a rule: allow it this once, or deny it. */
-const ONCE_OPTIONS: readonly InboxOption[] = permissionOptions(false).filter(
+const ONCE_OPTIONS: readonly InboxOption[] = permissionOptions().filter(
   (o) => o.label === PermissionChoice.AllowOnce || o.label === PermissionChoice.Deny,
 );
 
 /** A chat's card for a command outside the sandbox: allow once, for this exact command again in this turn, or deny. */
 const chatOnceOptions = (agent: string): readonly InboxOption[] => [
-  { label: PermissionChoice.AllowOnce, description: 'Run this command outside the sandbox once' },
+  { label: PermissionChoice.AllowOnce, description: 'Runs this command outside the sandbox once.' },
   {
     label: PermissionChoice.AllowChat,
-    description: `Again in this turn, until your checkout changes or ${agent} runs another command`,
+    description: `Runs it again this turn, until the project's folder changes or ${agent} runs another command.`,
   },
-  { label: PermissionChoice.Deny, description: 'Deny; your note is passed to the agent' },
+  { label: PermissionChoice.Deny, description: 'Tells the agent no. Your note goes with it.' },
 ];
 
 const OUTSIDE_CARD_TITLE = 'Run this outside the sandbox?';
@@ -426,12 +435,13 @@ function unattendedReason(kind: SkipKind, path: string | null): string {
 }
 
 /**
- * A skip's one line: a read of several paths names its first and counts the rest, where the card it stands
- * for would have listed them all.
+ * A skip's record of the call an approval would run, whole: an edit's whole input, since its content is part of
+ * what runs; a read's every path, one a line; any other call as its card names it.
  */
-function skipSummary(ask: Ask): string {
-  const more = (ask.realPaths?.length ?? 0) - 1;
-  return more > 0 ? `${ask.summary} and ${String(more)} more` : ask.summary;
+function skipSummary(req: ToolRequest, ask: Ask): string {
+  if (isEditTool(req.toolName)) return callSummary(req.toolName, req.input).text;
+  const paths = ask.realPaths ?? [];
+  return paths.length > 1 ? paths.join('\n') : ask.summary;
 }
 
 const unattendedLimit = (kind: SkipKind): LimitName | null => {
@@ -460,6 +470,16 @@ function unlessTooDeep<T>(read: () => T, fallback: T): T {
 /** The key a chat's remembered command is looked up by: the tool and the call as the card shows it. */
 const chatCallKey = (toolName: string, summary: string, cwd: string | undefined): string =>
   `${toolName}\u0000${cwd ?? ''}\u0000${summary}`;
+
+/**
+ * What an MCP tool's card shows of the call: each input as a line of its name and value, not the JSON the
+ * rule matches on. Any other call, or one with no input, shows `summary` as it is.
+ */
+function callLines(req: ToolRequest, summary: string): string {
+  if (!req.toolName.startsWith('mcp__')) return summary;
+  const lines = inputLines(req.input);
+  return lines.length === 0 ? summary : lines.join('\n');
+}
 
 function summarize(req: ToolRequest): string {
   return grantCallSummary(req.toolName, req.input);
@@ -528,8 +548,9 @@ export function createPermissionBroker(
         }
       : { workstreamId: ctx.workstreamId };
   // A conversation has no workstream, so it is never offered a rule for one.
+  // A call that can't be kept as a rule is offered only the answers that do what they say.
   const optionsFor = (storable: boolean): InboxOption[] =>
-    permissionOptions(storable).filter(
+    (storable ? permissionOptions() : ONCE_OPTIONS).filter(
       (o) => ctx.workstreamId !== null || o.label !== PermissionChoice.AllowWorkstream,
     );
 
@@ -644,7 +665,7 @@ export function createPermissionBroker(
       toolName: req.toolName,
       toolUseId: req.toolUseId,
       callKey: key,
-      summary: ask === null ? summarize(req) : skipSummary(ask),
+      summary: ask === null ? summarize(req) : skipSummary(req, ask),
       kind,
       limit,
       reason,
@@ -802,8 +823,10 @@ export function createPermissionBroker(
       sessionId: ctx.sessionId,
       kind: 'permission',
       ...(readFold === null ? {} : { foldKey: readFold }),
-      title: ask?.title ?? (noted === undefined ? `Allow ${req.toolName}?` : limitCardTitle(noted)),
-      body: noted === undefined ? (ask?.body ?? summary) : summary,
+      title:
+        ask?.title ??
+        (noted === undefined ? permissionTitle(subjectOf(req, ask)) : limitCardTitle(noted)),
+      body: noted === undefined ? (ask?.body ?? callLines(req, summary)) : summary,
       options: offered,
       recommendation: null,
       category: QuestionCategory.Access,
@@ -887,7 +910,7 @@ export function createPermissionBroker(
       await takeFoundHostsReading(deps, ctx.projectId);
       // A project file that needs the host is a reason to allow it, not a grant.
       const file = foundHostFile(deps.state.db, ctx.projectId, host);
-      const options = permissionOptions(true).filter(
+      const options = permissionOptions().filter(
         (o) => o.label !== PermissionChoice.AllowWorkstream,
       );
       const brief = permissionBrief({
@@ -900,8 +923,12 @@ export function createPermissionBroker(
         ...owner,
         sessionId: ctx.sessionId,
         kind: 'permission',
-        title: `Allow network access to ${host}?`,
-        body: file === null ? HOST_CARD_BODY : `${foundHostReason(file, host)}\n${HOST_CARD_BODY}`,
+        title: permissionTitle({ kind: 'host', host }),
+        // The host is what is allowed, so it leads the body, which the card draws whole above the answers.
+        body: [
+          host,
+          file === null ? HOST_CARD_BODY : `${foundHostReason(file, host)}\n${HOST_CARD_BODY}`,
+        ].join('\n\n'),
         options,
         recommendation: file === null ? null : PermissionChoice.AllowProject,
         category: QuestionCategory.Access,
@@ -1137,7 +1164,7 @@ export function createPermissionBroker(
       ...owner,
       sessionId: ctx.sessionId,
       kind: 'permission',
-      title: `Allow ${called}?`,
+      title: permissionTitle({ kind: 'git', call: called }),
       body: `${line}\n\n${passGitCardBody(call)}`,
       options: ONCE_OPTIONS,
       recommendation: null,

@@ -21,15 +21,16 @@ function newsProjects(report: ReportDto): string[] {
 /**
  * The quiet half of the row: where the news is, not how much of it. A count of lines grows with every lane and
  * reads as a backlog; the projects it came from stay few and say where to look. After decisions it reads on from
- * them: "3 decisions and updates in 2 projects".
+ * them as a separate part ("3 decisions", "Updates in 2 projects"): the decisions come from every project, so
+ * the sentence never makes them read as the news of the projects named.
  */
 function newsWords(report: ReportDto): string {
   const projects = newsProjects(report);
   const [only] = projects;
   const afterDecisions = report.counts.decisions > 0;
-  if (only === undefined) return afterDecisions ? 'and nothing else new' : 'Nothing new';
+  if (only === undefined) return afterDecisions ? 'Nothing else new' : 'Nothing new';
   const where = projects.length === 1 ? only : `${String(projects.length)} projects`;
-  return afterDecisions ? `and updates in ${where}` : `Updates in ${where}`;
+  return `Updates in ${where}`;
 }
 
 /**
@@ -67,7 +68,12 @@ export function ReportRow({ onOpen }: { readonly onOpen: () => void }) {
           ) : (
             <>
               {decisions === 0 ? null : (
-                <span className={classes['decisions']}>{decisionsWord(decisions)}</span>
+                <>
+                  <span className={classes['decisions']}>{decisionsWord(decisions)}</span>
+                  <Text span fz={12} c="dimmed" aria-hidden>
+                    ·
+                  </Text>
+                </>
               )}
               <Text span fz={12} c="dimmed" truncate>
                 {news}

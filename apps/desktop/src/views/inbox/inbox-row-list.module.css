@@ -104,6 +104,12 @@
   background: linear-gradient(to right, transparent, var(--inbox-row-fill) 20px);
 }
 
+/* A row with no button keeps its age on hover: nothing is drawn over it. */
+.control:empty {
+  padding: 0;
+  background: none;
+}
+
 .control > * {
   pointer-events: auto;
 }

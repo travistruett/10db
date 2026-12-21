@@ -1,7 +1,10 @@
+import { skippedBrief, skippedTitle } from './skipped-words';
 import {
   Approval,
   CARD_NO_PUSH,
   CARD_RESOLUTION,
+  cardType,
+  CardType,
   type BatchDto,
   type CardResolution,
   type DaemonEvent,
@@ -11,12 +14,15 @@ import {
   InboxKind,
   InboxState,
   isBuilderCard,
-  isFailedRunTitle,
+  isCardType,
+  isFailedRunCard,
   NotFoundError,
   PrecedentScope,
   PrecedentState,
   isJudgeDoubt,
-  SETTINGS_ONLY_TITLE_PREFIX,
+  visibleBlock,
+  visibleLine,
+  LimitName,
   SkipKind,
   SkippedActionId,
   TaskStatus,
@@ -69,10 +75,14 @@ import {
   decidedByBuilder,
   decidedByRule,
   WHOLE_BODY,
+  blockDetail,
+  blockHeadOf,
+  inputLines,
+  type BlockRow,
   type InboxService,
 } from '../inbox';
 import type { Logger } from '../log';
-import { defaultPrecedentKind, isStorableProgramKey, LIMITS, writtenConfig } from '../trust';
+import { defaultPrecedentKind, isStorableProgramKey, writtenConfig } from '../trust';
 import { ownChangedPaths } from './run-commits';
 import { checkoutOf } from './checkout';
 import { guardrailHoldCardKey, holdRootOf } from './guardrail-hold';
@@ -174,79 +184,113 @@ function clearedBy(kind: SkipKind): string {
 /** Agent-written text as one line of the item: a newline can't start a line of its own. */
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-/** The input fields that say where a call reaches, best first. */
-const REACH_FIELDS = ['file_path', 'notebook_path', 'path', 'url', 'host'] as const;
-
 /**
- * A call as its tool and the path or host it reaches. A tool without a deciding field is summarised as its name
- * and JSON input (`call-summary.ts`); the card keeps the name and that one field, and the task's drawer keeps
- * the whole call. The JSON may be cut, so the field is read from its text, not parsed.
+ * A call as its lines: a program's command whole, or a tool's name over every input it was given, one line
+ * each. The summary a skip keeps is the whole input unless it was too long, and a cut one is never approvable,
+ * so every call that can be run shows all it will run; a cut one says so.
  */
-function withoutArguments(skip: SkippedActionDto): string {
+function callText(skip: SkippedActionDto): { readonly text: string; readonly cut: boolean } {
+  if (skip.kind === SkipKind.Host)
+    return { text: `reach ${visibleLine(skip.summary)}`, cut: false };
   const text = skip.summary;
   const rest = text.startsWith(`${skip.toolName} `)
     ? text.slice(skip.toolName.length + 1).trimStart()
     : null;
-  if (rest === null || !(rest.startsWith('{') || rest.startsWith('['))) return text;
-  for (const field of REACH_FIELDS) {
-    const found = new RegExp(`"${field}":\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(rest)?.[1];
-    if (found === undefined) continue;
-    let value = found;
-    try {
-      // The text is a JSON string literal's body: unescape it as JSON does.
-      const parsed: unknown = JSON.parse(`"${found}"`);
-      if (typeof parsed === 'string') value = parsed;
-    } catch {
-      // Cut mid-escape: the raw text still names the place.
-    }
-    return `${skip.toolName} ${value}`;
+  if (rest === null || !(rest.startsWith('{') || rest.startsWith('[')))
+    return { text: visibleBlock(text), cut: false };
+  try {
+    const parsed = z.record(z.string(), z.unknown()).safeParse(JSON.parse(rest));
+    if (parsed.success)
+      return {
+        text: [skip.toolName, ...inputLines(parsed.data).map((l) => `  ${l}`)].join('\n'),
+        cut: false,
+      };
+  } catch {
+    // A cut summary is not JSON; what it holds is shown as it is, and said to be partial.
   }
-  return skip.toolName;
+  return { text: visibleBlock(text), cut: true };
 }
-
-const named = (skip: SkippedActionDto): string =>
-  oneLine(skip.kind === SkipKind.Host ? `reach ${skip.summary}` : withoutArguments(skip));
 
 /** A card body with the eval suites the run's change touched closing it. */
 function withEvals(db: DbReader, workstreamId: WorkstreamId, body: string): string {
   return [body, ...coverageSection(coverageLinesOf(db, workstreamId))].join('\n');
 }
 
-/** The item's body, every row shown. `config` is null when the run's changed paths couldn't be read. */
-export function skippedBody(
+/** What a limit would do, as a sentence ends. */
+const LIMIT_PHRASE: Readonly<Record<LimitName, string>> = {
+  [LimitName.DestroysData]: "destroy data it didn't create",
+  [LimitName.SendsDataOut]: 'send data out of this Mac',
+  [LimitName.ReadsSecrets]: 'read secrets',
+  [LimitName.WritesLive]: 'change a live system',
+};
+
+/** Why a call was skipped, in words: no limit's name and no judge's percentage, which the record keeps. */
+function skipWhy(skip: SkippedActionDto): string {
+  if (skip.limit !== null)
+    return `10db wasn't sure this was safe: it may ${LIMIT_PHRASE[skip.limit]}`;
+  const reason = oneLine(skip.reason);
+  return /\d+% likely/.test(reason) ? "10db wasn't sure this was safe" : reason;
+}
+
+/** Why one call was skipped, or that only part of it was kept. */
+function noteOf(skip: SkippedActionDto, cut: boolean, runnable: boolean): string {
+  if (cut) return '10db kept only part of this call, so it cannot be run from here.';
+  return runnable ? skipWhy(skip) : `Not something a follow-up can run: ${clearedBy(skip.kind)}.`;
+}
+
+/** What a shared reason says of several calls. */
+const manyOf = (note: string): string =>
+  note.replace('this was safe', 'these were safe').replace('it may', 'they may');
+
+/** The skipped calls as rows of a block, and the settings text that goes with them. `config` is null when unread. */
+export function skippedParts(
   skips: readonly SkippedActionDto[],
   config: readonly string[] | null,
-): string {
-  const skipped = skips.filter((s) => s.kind !== SkipKind.Question);
-  const approvable = skipped.filter((s) => s.approval !== Approval.None);
-  const not = skipped.filter((s) => s.approval === Approval.None);
+): { readonly rows: BlockRow[]; readonly tail: string | null } {
+  const rows = skips
+    .filter((s) => s.kind !== SkipKind.Question)
+    .map((s) => {
+      const { text, cut } = callText(s);
+      return { text, note: noteOf(s, cut, s.approval !== Approval.None && !cut) };
+    });
+  const shared = new Set(rows.map((row) => row.note));
+  const [only] = [...shared];
+  const rowsOut =
+    shared.size === 1 && rows.length > 1 && typeof only === 'string'
+      ? rows.map((row) => ({ ...row, note: manyOf(only) }))
+      : rows;
   const lines: string[] = [];
-  if (approvable.length > 0) {
-    const n = approvable.length;
-    lines.push(
-      `10db skipped ${String(n)} ${n === 1 ? 'call' : 'calls'} this task would have needed you for:`,
-    );
-    for (const s of approvable)
-      lines.push(`- ${named(s)} (${s.limit === null ? oneLine(s.reason) : LIMITS[s.limit].label})`);
-  }
-  if (not.length > 0) {
-    lines.push('', 'Skipped, and not something a follow-up can run:');
-    for (const s of not) lines.push(`- ${named(s)}: ${clearedBy(s.kind)}`);
-  }
-  if (config === null) lines.push('', "10db couldn't read which config files this task changed.");
+  if (config === null) lines.push("10db couldn't read which config files this task changed.");
   else if (config.length > 0) {
     lines.push(
-      '',
       'Settings files this task changed, which run programs on your machine once they are in place:',
     );
     for (const path of config) lines.push(`- ${oneLine(path)}`);
   }
-  return lines.join('\n').replace(/^\n+/, '');
+  return { rows: rowsOut, tail: lines.length === 0 ? null : lines.join('\n') };
+}
+
+/** The same as plain text, for a reader that draws no block: each call whole, its reason under it. */
+export function skippedBody(
+  skips: readonly SkippedActionDto[],
+  config: readonly string[] | null,
+): string {
+  const { rows, tail } = skippedParts(skips, config);
+  const notes = new Set(rows.map((row) => row.note));
+  const [shared] = [...notes];
+  // One reason for every call is said once, above them.
+  const once = notes.size === 1 && rows.length > 1 && typeof shared === 'string' ? shared : null;
+  const calls = rows.map((row) =>
+    row.note === null || once !== null ? row.text : `${row.text}\n  (${row.note})`,
+  );
+  return [once, calls.join('\n\n'), tail]
+    .filter((part) => part !== null && part !== '')
+    .join('\n\n');
 }
 
 const DISMISS: InboxOption = {
   label: SkippedChoice.Dismiss,
-  description: 'Leave the work as it is',
+  description: 'The calls stay skipped and the task stays as it is.',
 };
 
 /** Run these now, worded by whether the follow-up would start now or wait for the source to ship. */
@@ -254,8 +298,8 @@ function runOption(waits: boolean): InboxOption {
   return {
     label: SkippedChoice.RunTheseNow,
     description: waits
-      ? 'Waits for the task to finish shipping, then starts a follow-up that runs the calls above, approved'
-      : 'Start a follow-up task that runs the calls above, approved',
+      ? 'Starts a follow-up that runs them with your approval once the task is merged.'
+      : 'Starts a follow-up task that runs them with your approval.',
   };
 }
 
@@ -275,8 +319,7 @@ export const approvableOf = (skips: readonly SkippedActionDto[]): SkippedActionD
 /** Run and Make Routine: Run these now, and a standing approval for the kind of each call it runs. */
 const ROUTINE_OPTION: InboxOption = {
   label: SkippedChoice.RunAndMakeRoutine,
-  description:
-    'Run the calls above, approved, and treat each kind of command as routine in this project from now on',
+  description: 'Runs them, and treats each kind of command as routine in this project from now on.',
 };
 
 /** The options that run a run's skips: Run these now, and Run and Make Routine where every skip allows it. */
@@ -394,11 +437,15 @@ export async function raiseSkippedCard(
     const failed =
       row.state === WorkstreamState.Failed
         ? openItemsForWorkstream(ctx.tx, workstreamId).find(
-            (i) =>
-              i.kind === InboxKind.Flag && i.state === InboxState.Open && isFailedRunTitle(i.title),
+            (i) => i.kind === InboxKind.Flag && i.state === InboxState.Open && isFailedRunCard(i),
           )
         : undefined;
     if (failed !== undefined) {
+      // The calls an answer runs are drawn whole above the answers, under the failure they came with; the body
+      // keeps them as text for a reader that draws no block. A card listed before keeps its first failure.
+      const parts = skippedParts(skips, written);
+      const evals = coverageSection(coverageLinesOf(ctx.tx, workstreamId));
+      const head = blockHeadOf(failed.detail) ?? failed.body;
       rewordCard(
         ctx,
         failed.id,
@@ -422,6 +469,13 @@ export async function raiseSkippedCard(
             [SKIPPED_DETAIL]: workstreamId,
             skipIds,
             ...(approves ? { [WHOLE_BODY]: true } : {}),
+            ...(approves && parts.rows.length > 0
+              ? blockDetail(
+                  parts.rows,
+                  [parts.tail ?? '', ...evals].filter((part) => part !== '').join('\n') || null,
+                  head,
+                )
+              : {}),
           },
         },
       );
@@ -436,26 +490,40 @@ export async function raiseSkippedCard(
     // Any skip, runnable or not, keeps the skipped heading.
     const settingsOnly = skips.length === 0 && listsConfig;
     const listing = skippedBody(skips, written);
+    const parts = skippedParts(skips, written);
+    const evals = coverageSection(coverageLinesOf(ctx.tx, workstreamId));
     const card = {
       projectId: row.projectId,
       workstreamId: null,
       urgency: Urgency.Normal,
-      title: settingsOnly
-        ? `${SETTINGS_ONLY_TITLE_PREFIX}${task.title}`
-        : `${SKIPPED_TITLE_PREFIX}${task.title}`,
+      title: skippedTitle(settingsOnly, skips.length, skipIds.length, asks),
       body: withEvals(
         ctx.tx,
         workstreamId,
         settingsOnly ? `${SETTINGS_ONLY_LEAD}\n\n${listing}` : listing,
       ),
       recommendation: null,
+      brief: skippedBrief({
+        settingsOnly,
+        skipped: skips.length,
+        listsConfig,
+        asks,
+      }),
       detail: {
+        ...cardType(settingsOnly ? CardType.SettingsChanged : CardType.SkippedCalls),
         [SKIPPED_DETAIL]: workstreamId,
         skipIds,
         // Only config waiting on the builder's approval is worth a push; skipped calls are in the task's
         // drawer too, which offers Run These Now.
         ...(listsConfig ? { [CONFIG_DETAIL]: true } : { [CARD_NO_PUSH]: true }),
         ...(asks ? { [WHOLE_BODY]: true } : {}),
+        // The calls an answer approves are drawn as one block, each whole, above the answers.
+        ...(asks && !settingsOnly && parts.rows.length > 0
+          ? blockDetail(
+              parts.rows,
+              [parts.tail ?? '', ...evals].filter((part) => part !== '').join('\n') || null,
+            )
+          : {}),
       },
       foldKey: `skipped:${workstreamId}:${through ?? 'none'}:${configHead ?? 'none'}`,
     };
@@ -549,9 +617,6 @@ export function closeFinishedSkippedCards(
   return closed;
 }
 
-/** The title a skipped-calls listing opens with. */
-const SKIPPED_TITLE_PREFIX = 'Skipped while you were away: ';
-
 /**
  * Closes, once at start, each open skipped-calls card of an earlier daemon that is a status now: no config
  * waits on approval and no doubt holds a lane. The calls stay in the task's drawer and the Report. A card that
@@ -563,7 +628,7 @@ export function closeSkippedCardsThatTell(
 ): number {
   let closed = 0;
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
-    if (item.kind !== InboxKind.Flag || !item.title.startsWith(SKIPPED_TITLE_PREFIX)) continue;
+    if (item.kind !== InboxKind.Flag || !isCardType(item, CardType.SkippedCalls)) continue;
     if (!isBuilderCard(item) || item.detail?.[CONFIG_DETAIL] === true) continue;
     // The detail is JSON read back from the database: a boundary, so parse it.
     const listed = SkippedDetail.safeParse(item.detail);

@@ -1889,6 +1889,17 @@ export const InboxTarget = z.object({
 });
 export type InboxTarget = z.infer<typeof InboxTarget>;
 
+/**
+ * The work a card is about, read by the daemon with the list: the task (or, for a card about a batch with no
+ * task, the batch's title), and how many more tasks the card names. Null when the work is gone or unknown.
+ */
+export const InboxWork = z.object({
+  taskId: TaskId.nullable(),
+  title: z.string(),
+  more: z.int().min(0),
+});
+export type InboxWork = z.infer<typeof InboxWork>;
+
 export const InboxItemDto = z
   .object({
     id: InboxItemId,
@@ -1919,6 +1930,8 @@ export const InboxItemDto = z
     detail: z.record(z.string(), z.json()).nullable(),
     answer: RecordedAnswer.nullable(),
     targets: z.array(InboxTarget),
+    /** What the card is about, so a row and a card's source line draw it with no read of their own. */
+    work: InboxWork.nullable().default(null),
     createdAt: Timestamp,
     updatedAt: Timestamp,
   })

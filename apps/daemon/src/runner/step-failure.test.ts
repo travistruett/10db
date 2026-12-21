@@ -52,7 +52,7 @@ describe('the judge choosing what a failed step does', () => {
   it('raises a card instead of retrying when it sends the failure to the builder', async () => {
     const { task, ws, calls, cards } = await failedOnce('ask_builder', 0.95);
     expect(ws).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
-    expect(cards.map((c) => c.title.includes(task.title))).toEqual([true]);
+    expect(cards).toHaveLength(1);
     expect(cards[0]?.options.map((o) => o.label)).toEqual([
       'Spend More Attempts',
       'Change the Task',

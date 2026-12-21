@@ -15,7 +15,6 @@ import {
 import {
   clearLease,
   getBatch,
-  getTask,
   getWorkstream,
   getWorkstreamRow,
   lastListed,
@@ -27,9 +26,27 @@ import {
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
-import { approvableOf, keptRevertOf, leftOut, skippedBody, type BatchStarter } from '../delivery';
+import {
+  approvableOf,
+  keptRevertOf,
+  leftOut,
+  skippedBody,
+  skippedParts,
+  type BatchStarter,
+} from '../delivery';
 import type { StateStore } from '../events';
-import { BY_ANSWER, CardTier, decidedByBuilder, flagCard, heldCardKey } from '../inbox';
+import {
+  BY_ANSWER,
+  CardTier,
+  clipAtWord,
+  decidedByBuilder,
+  firstSentence,
+  fitSentence,
+  flagCard,
+  heldCardKey,
+  WHOLE_BODY,
+  blockDetail,
+} from '../inbox';
 import type { Logger } from '../log';
 import { yieldClaimsWhileWaiting, type ClaimGit } from './claim-yield';
 import type { AfterCommit } from './runner';
@@ -103,12 +120,12 @@ export function raiseHeldCard(
   reason: string,
   again = false,
 ): InboxItemDto {
-  const task = getTask(ctx.tx, run.taskId);
   const last = lastListed(ctx.tx, run.id);
   // A card raised again lists the calls the closed one listed, which are marked listed already.
   const skips = listSkipsForWorkstream(ctx.tx, run.id, again ? undefined : (last ?? undefined));
   const skipIds = approvableOf(skips).map((s) => s.id);
   const shown = skippedBody(skips, []);
+  const parts = skippedParts(skips, []);
   const item = flagCard(ctx, {
     projectId: run.projectId,
     workstreamId: run.id,
@@ -116,7 +133,10 @@ export function raiseHeldCard(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: `Needs you to go on: ${task.title}`,
+    title:
+      skipIds.length === 0
+        ? 'A task stopped and is waiting on you. What should it do?'
+        : 'A task stopped and is waiting on you. Go on?',
     body: shown === '' ? reason : `${reason}\n\n${shown}`,
     options: [
       ...(skipIds.length === 0
@@ -124,24 +144,38 @@ export function raiseHeldCard(
         : [
             {
               label: HeldChoice.RunTheseNow,
-              description: 'Run the skipped calls above, approved, and carry on',
+              description: `Runs the ${skipIds.length === 1 ? 'call' : `${String(skipIds.length)} calls`} with your approval and the task carries on.`,
             },
           ]),
-      { label: HeldChoice.SendBack, description: 'Tell the run what to do instead, and carry on' },
-      { label: HeldChoice.Cancel, description: 'Stop the task' },
+      {
+        label: HeldChoice.SendBack,
+        description: 'Your note goes to the task and it carries on.',
+      },
+      { label: HeldChoice.Cancel, description: 'Stops it. Its work so far is kept.' },
     ],
     recommendation: null,
     brief: {
-      happened: `${task.title} stopped and is held on its branch.`.slice(0, 200),
+      happened: fitSentence(
+        // The reason is whole in the body; with skips the sentence says what they were and is never cut mid-clause.
+        skips.length === 0
+          ? clipAtWord(firstSentence(reason), 90)
+          : `It stopped because ${String(skips.length)} ${skips.length === 1 ? 'call it needed was' : 'calls it needed were'} skipped.`,
+      ),
       yours:
-        'Only you can say whether a call 10db skipped runs: 10db never guesses at a call that crosses a limit.',
+        'Only you can allow a call that crosses one of your limits, so the task waits for you.',
       did: [
-        'Kept the work on its branch and freed its lane.',
-        ...(skipIds.length === 0 ? [] : ['Listed the calls it skipped.']),
+        "Kept the task's work and stopped its session.",
+        ...(skips.length === 0 ? [] : ['Listed the calls it skipped.']),
       ],
-      ifLeft: 'The task stays held here until you answer.',
+      ifLeft: 'The task waits here until you answer.',
     },
-    detail: { [HELD_RUN_DETAIL]: run.id, [HELD_SKIPS_DETAIL]: skipIds },
+    // The calls it lists are what Run Them Now approves, so the body is never cut.
+    detail: {
+      [HELD_RUN_DETAIL]: run.id,
+      [HELD_SKIPS_DETAIL]: skipIds,
+      [WHOLE_BODY]: true,
+      ...(parts.rows.length === 0 ? {} : blockDetail(parts.rows, null, reason)),
+    },
     foldKey: heldCardKey(run.id),
   });
   markListed(ctx, run.id, skips.at(-1)?.id ?? last ?? null, item.id, null);

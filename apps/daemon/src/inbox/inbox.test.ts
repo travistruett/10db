@@ -307,7 +307,7 @@ describe('permission broker', () => {
         'deny',
       ]);
       expect(card?.options.find((o) => o.label === SERVER_OPTION)?.description).toContain(
-        'aws-billing',
+        'Aws-billing',
       );
       expect(card?.detail?.['mcpToolGrant']).toEqual({
         name: 'aws-billing',
@@ -476,10 +476,8 @@ describe('permission broker without a storable pattern', () => {
     });
     const [card] = listInbox(state.db, { states: ['OPEN'] });
     if (!card) throw new Error('expected a card');
-    expect(card.options.find((o) => o.label === 'allow_project')?.description).toContain(
-      'only be allowed once',
-    );
-    inbox.answer(card.id, { choice: 'allow_project' });
+    expect(card.options.map((o) => o.label)).toEqual(['allow_once', 'deny']);
+    inbox.answer(card.id, { choice: 'allow_once' });
     expect(await pending).toEqual({ behavior: 'allow' });
     expect(listPermissionRules(state.db, ws.project.id, ws.workstream.id)).toEqual([]);
     expect(searchDecisions(state.db, ws.project.id, 'allow', 5)).toEqual([]);
@@ -795,7 +793,7 @@ describe('permission broker in a sandboxed lane', () => {
       const ws = seedWorkstream(base);
       void noted(ws)(request('Bash', { command: 'ls' }));
       await settle();
-      expect(onlyOpenCard().title).toBe('Allow this? It may write to a live system');
+      expect(onlyOpenCard().title).toBe('Let the agent change a live system?');
     });
 
     it('a once-only call never offers Always in this project', async () => {
@@ -1494,8 +1492,8 @@ describe('permission broker in a sandboxed lane', () => {
     const card = onlyOpenCard();
     expect(card).toMatchObject({
       kind: 'permission',
-      title: 'Allow network access to example.com?',
-      body: HOST_BODY,
+      title: 'Let tasks reach example.com?',
+      body: `example.com\n\n${HOST_BODY}`,
       detail: { toolName: 'SandboxNetworkAccess', summary: 'example.com' },
     });
     expect(card.options.map((o) => o.label)).toEqual(['allow_once', 'allow_project', 'deny']);
@@ -1556,9 +1554,7 @@ describe('permission broker in a sandboxed lane', () => {
         DEFAULT_HAZARDS,
         createGit(),
       )(request('SandboxNetworkAccess', { host: 'exfil.example.net' }));
-      const cards = openCards().filter(
-        (c) => c.title === 'Allow network access to exfil.example.net?',
-      );
+      const cards = openCards().filter((c) => c.title === 'Let tasks reach exfil.example.net?');
       expect(cards.map((c) => c.recommendation)).toEqual([null]);
     } finally {
       remote.cleanup();
@@ -1607,9 +1603,7 @@ describe('permission broker in a sandboxed lane', () => {
         DEFAULT_HAZARDS,
         git,
       )(request('SandboxNetworkAccess', { host: 'index.crates.io' }));
-      const crates = openCards().filter(
-        (c) => c.title === 'Allow network access to index.crates.io?',
-      );
+      const crates = openCards().filter((c) => c.title === 'Let tasks reach index.crates.io?');
       expect(crates.map((c) => c.recommendation)).toEqual(['allow_project']);
       expect(listNetworkHosts(state.db, project.id)).toEqual([]);
     } finally {
@@ -1622,7 +1616,7 @@ describe('permission broker in a sandboxed lane', () => {
     allowFoundHosts(state, ws.project.id, [{ host: 'index.crates.io', file: 'Cargo.lock' }]);
     await sandboxed(ws)(request('SandboxNetworkAccess', { host: 'example.com' }));
     expect(onlyOpenCard().recommendation).toBeNull();
-    expect(onlyOpenCard().body).toBe(HOST_BODY);
+    expect(onlyOpenCard().body).toBe(`example.com\n\n${HOST_BODY}`);
   });
 
   it('denies a network ask that names no host, with no card', async () => {
@@ -2641,7 +2635,7 @@ describe('permission broker in a sandboxed lane', () => {
     const ws = seedWorkstream(base);
     void sandboxed(ws)(request('WebFetch', { url: 'https://example.com' })).catch(() => undefined);
     expect(onlyOpenCard()).toMatchObject({
-      title: 'Allow WebFetch?',
+      title: 'Let the agent open a web page?',
       body: '{"url":"https://example.com"}',
     });
   });
@@ -2655,9 +2649,12 @@ describe('permission broker in a sandboxed lane', () => {
     );
     void decide(request('SandboxNetworkAccess', { host: 'example.com' })).catch(() => undefined);
     expect(openCards().map((card) => [card.title, card.body])).toEqual([
-      ['Allow Bash?', 'pnpm test'],
-      ['Allow Read?', JSON.stringify({ file_path: join(fileAccess.home, '.claude.json') })],
-      ['Allow SandboxNetworkAccess?', '{"host":"example.com"}'],
+      ['Run this command?', 'pnpm test'],
+      [
+        'Let the agent read something outside its folder?',
+        JSON.stringify({ file_path: join(fileAccess.home, '.claude.json') }),
+      ],
+      ['Let a command reach the network?', '{"host":"example.com"}'],
     ]);
   });
 });
@@ -2721,7 +2718,7 @@ describe('permission broker without a sandbox keeps its Read and Edit cards', ()
     const [card] = listInbox(state.db, { states: ['OPEN'] });
     if (!card) throw new Error('expected a card');
     expect(card.options.find((o) => o.label === 'allow_project')?.description).toBe(
-      'Always allow in this project (records a decision)',
+      'Calls like this never ask again in this project, and 10db remembers your answer.',
     );
     inbox.answer(card.id, { choice: 'allow_project' });
     expect(await pending).toEqual({ behavior: 'allow' });
@@ -2820,7 +2817,7 @@ describe('permission broker in a pass', () => {
       git('add', 'page.ts');
       const decision = decide(bash("git commit -m 'Add the page'"));
       const item = card();
-      expect(item.title).toBe('Allow git commit?');
+      expect(item.title).toBe('Let the agent run git commit as you?');
       expect(item.body).toContain("inside the sandbox, where the repository's hooks run too");
       expect(item.options.map((o) => o.label)).toEqual(['allow_once', 'deny']);
       inbox.answer(item.id, { choice: 'allow_once' });
@@ -2849,7 +2846,7 @@ describe('permission broker in a pass', () => {
       const { decide } = passBroker(ws, repo.path, limits);
       const decision = decide(bash('git commit --allow-empty -m x'));
       const item = card();
-      expect(item.title).toBe('Allow git commit?');
+      expect(item.title).toBe('Let the agent run git commit as you?');
       inbox.answer(item.id, { choice: 'allow_once' });
       await decision;
       expect(listInbox(state.db, { states: ['OPEN'] })).toEqual([]);

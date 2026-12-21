@@ -51,6 +51,7 @@ import {
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import {
+  failedTitle,
   flagFailedRun,
   OutOfMovesKind,
   outOfMovesFields,
@@ -556,6 +557,11 @@ export async function recoverOnStartup(opts: {
       });
       opts.state.write((ctx) => {
         flagFailedRun(ctx, row, {
+          title: failedTitle({
+            kind: WorkstreamFailure.RetryLimit,
+            timedOutOnly: false,
+            ask: 'more',
+          }),
           body: 'A daemon restart interrupted this run after its automatic recovery was used up.',
           // `recoveryAttempts` also grows on session crashes and stalls, so it is not a count of restarts.
           yours: `This run has no automatic recovery left (limit ${String(opts.maxRecoveryAttempts)}). Session failures, stalls and daemon restarts all count toward it, and the last was a daemon restart. What keeps interrupting the run has to be cleared before it can finish.`,

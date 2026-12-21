@@ -270,7 +270,7 @@ describe('cutting a fix batch', () => {
     expect(listBatches(h.store.db, {}).map((b) => b.id)).toEqual([root.id]);
     expect(gitIn(kept, 'branch', '--show-current')).toBe(branch);
     expect(readFileSync(join(kept, 'notes.txt'), 'utf8')).toBe('half done\n');
-    expect(h.cards().some((c) => c.title.includes('uncommitted changes'))).toBe(true);
+    expect(h.cards().some((c) => c.body.includes('uncommitted changes'))).toBe(true);
 
     rmSync(join(kept, 'notes.txt'));
     const { fix } = await cutFix(root, head);
@@ -290,7 +290,7 @@ describe('cutting a fix batch', () => {
 
     await cutWorktree(h.ctx, next.fix.id, next.plans, new AbortController().signal);
 
-    const card = h.only(h.cards().filter((c) => c.title.includes(`at ${ended},`)));
+    const card = h.only(h.cards().filter((c) => c.body.includes(`at ${ended},`)));
     expect(card.body).toContain('notes.txt');
     // A CI fix has no start of its own to repeat.
     expect(card.body).not.toContain('start again');

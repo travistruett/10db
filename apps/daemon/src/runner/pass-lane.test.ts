@@ -944,7 +944,7 @@ describe('the guard of a pass lane', () => {
     const card = await waitFor(() =>
       listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'permission'),
     );
-    expect(card).toMatchObject({ title: 'Allow WebFetch?' });
+    expect(card).toMatchObject({ title: 'Let the agent open a web page?' });
     expect(listSkipsForWorkstream(engine.store.db, id)).toEqual([]);
     await engine.runner.cancel(id);
   });
