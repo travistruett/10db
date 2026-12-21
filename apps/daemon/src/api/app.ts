@@ -100,6 +100,9 @@ import {
   SlackTokenInput,
   LinearLinkRequest,
   LinearReporterSettings,
+  LinearImportRequest,
+  LinearImportUndoRequest,
+  LinearPlanImportRequest,
   LinearReadsInput,
   ConnectableService,
   ConnectServiceInput,
@@ -3035,8 +3038,42 @@ export function createApp(deps: ApiDeps) {
         ),
     );
   const app = front
-    .post('/projects/:projectId/integrations/linear/import', async (c) =>
-      c.json(await deps.services.importFromLinear(ProjectId.parse(c.req.param('projectId')))),
+    .post(
+      '/projects/:projectId/integrations/linear/import',
+      // The body is optional: none opens the chat that asks which issues, ids open a Plan over them.
+      validator('json', (value): LinearPlanImportRequest => LinearPlanImportRequest.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.importFromLinear(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json').issueIds,
+          ),
+        ),
+    )
+    .get('/projects/:projectId/linear/issues', async (c) =>
+      c.json(await deps.services.listLinearIssues(ProjectId.parse(c.req.param('projectId')))),
+    )
+    .post(
+      '/projects/:projectId/linear/issues/import',
+      validator('json', (value): LinearImportRequest => LinearImportRequest.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.importLinearIssues(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+          ),
+        ),
+    )
+    .post(
+      '/projects/:projectId/linear/issues/import/undo',
+      validator('json', (value): LinearImportUndoRequest => LinearImportUndoRequest.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.undoLinearImport(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json').taskIds,
+          ),
+        ),
     )
     .post('/projects/:projectId/integrations/linear/convention', async (c) =>
       c.json(await deps.services.readLinearConvention(ProjectId.parse(c.req.param('projectId')))),

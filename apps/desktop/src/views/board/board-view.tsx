@@ -65,6 +65,8 @@ import { LoadMoreRow } from './load-more-row';
 import { menuMoves, resolveDrop, startedDependents, type DropTarget } from './drop-rules';
 import { landingLine } from './landing-draft';
 import { NewTaskForm } from './new-task-form';
+import { ImportFromLinearItem } from './linear-import/import-linear-entry';
+import { ImportLinearModal } from './linear-import/import-linear-modal';
 import { InboxLink } from './inbox-link';
 import { withFixTaskTitles } from './ci-line';
 import { placementLabel, placementOpen } from './placement';
@@ -633,6 +635,7 @@ export function BoardView() {
   const batches = useBatches(project?.id ?? null, reach);
   const linked = useLinkedTask(task, projects.data ?? [], project?.id ?? null, select);
   const [taskOpen, taskModal] = useDisclosure(false);
+  const [linearOpen, linearModal] = useDisclosure(false);
   // The title a link asked New Task to open with; the link is dropped once it has been read.
   const [taskTitle, setTaskTitle] = useState<string | null>(null);
   const [titleLinkedFor, setTitleLinkedFor] = useState<string | undefined>(undefined);
@@ -765,6 +768,7 @@ export function BoardView() {
                           </Text>
                         </Group>
                       </Menu.Item>
+                      <ImportFromLinearItem project={project} onOpenList={linearModal.open} />
                       <Menu.Item
                         leftSection={<IconColumns size={16} stroke={1.5} />}
                         onClick={() => {
@@ -877,6 +881,17 @@ export function BoardView() {
           goal={{ id: sheetGoal.goal.id, title: sheetGoal.goal.title }}
           onClose={() => {
             setSheetGoalId(null);
+          }}
+        />
+      ) : null}
+      {project && linearOpen ? (
+        <ImportLinearModal
+          key={`linear-import-${project.id}`}
+          project={project}
+          opened
+          onClose={linearModal.close}
+          onOpenTask={(id) => {
+            void navigate({ to: '/board', search: { task: id } });
           }}
         />
       ) : null}

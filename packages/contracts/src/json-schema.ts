@@ -346,6 +346,14 @@ import {
 } from './slack';
 import { ConnectServiceDto } from './connect-service';
 import { LinearSignInsDto } from './linear-sign-ins';
+import {
+  LinearImportRequest,
+  LinearImportResult,
+  LinearImportUndoRequest,
+  LinearImportUndoResult,
+  LinearIssuesDto,
+  LinearPlanImportRequest,
+} from './linear-issues';
 import { LinearReadCheckDto, LinearReadsDto, LinearReadsInput } from './linear-reads';
 import { FigmaPressInput, FigmaSignInsDto } from './figma';
 import {
@@ -734,6 +742,12 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'linear-read-check-dto': LinearReadCheckDto,
   'linear-reads-dto': LinearReadsDto,
   'linear-reads-input': LinearReadsInput,
+  'linear-issues-dto': LinearIssuesDto,
+  'linear-import-request': LinearImportRequest,
+  'linear-import-result': LinearImportResult,
+  'linear-import-undo-request': LinearImportUndoRequest,
+  'linear-import-undo-result': LinearImportUndoResult,
+  'linear-plan-import-request': LinearPlanImportRequest,
   'connect-service-dto': ConnectServiceDto,
   'figma-sign-ins-dto': FigmaSignInsDto,
   'figma-press-input': FigmaPressInput,

@@ -13,9 +13,51 @@ const MAX_REQUESTS = 100;
 /** Issues asked for at once: a project can link hundreds, and one check has `ACTION_TIMEOUT_MS` for all of them. */
 const ISSUE_BATCH_SIZE = 100;
 const SNAPSHOT_COMMENT_LIMIT = 50;
+/** One list read has this long for every page: past it the issues read so far are the list, marked truncated. */
+const LIST_TIMEOUT_MS = 30_000;
+/** Issues a page of the list or an import read asks for: its cost is `ISSUE_PAGE_COST`. */
+const IMPORT_PAGE_SIZE = 100;
+/** Sub-issues counted per issue before the count reads "or more". */
+const SUB_ISSUE_COUNT_CAP = 10;
+/** Linear's state types of an open issue. */
+const OPEN_STATE_TYPES = ['triage', 'backlog', 'unstarted', 'started'];
+const OPEN_STATES_LITERAL = JSON.stringify(OPEN_STATE_TYPES);
+
+/** One issue as the import reads it: what the list shows and what an import writes. */
+export interface LinearImportIssue {
+  readonly id: string;
+  readonly key: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly url: string;
+  readonly createdAt: string;
+  readonly archived: boolean;
+  readonly status: { readonly name: string; readonly type: string };
+  readonly labels: readonly string[];
+  readonly project: { readonly id: string; readonly name: string } | null;
+  readonly milestone: { readonly id: string; readonly name: string } | null;
+  readonly parentKey: string | null;
+  readonly openSubIssues: number;
+  readonly subIssuesMore: boolean;
+  readonly assignee: { readonly id: string; readonly name: string } | null;
+  /** The open issues that block this one. */
+  readonly blockedBy: readonly string[];
+}
+
+export interface LinearOpenIssues {
+  readonly issues: readonly LinearImportIssue[];
+  /** More open issues exist than were returned, or Linear did not answer for all of them in time. */
+  readonly truncated: boolean;
+  /** What cut it short: the list's own size, Linear's rate limit, or Linear not answering in time. */
+  readonly cutBy: 'count' | 'rate' | 'time' | null;
+}
 
 export interface LinearReadClient {
   identity(): Promise<LinearReadIdentity>;
+  /** The open issues (triage, backlog, unstarted, started), newest first, up to `limit`. */
+  openIssues(limit: number): Promise<LinearOpenIssues>;
+  /** The issues with these ids, in any state; one Linear no longer returns is missing from the answer. */
+  importIssues(ids: readonly string[]): Promise<LinearImportIssue[]>;
   teams(): Promise<LinearReadTeam[]>;
   issues(ids: readonly string[]): Promise<LinearReadIssue[]>;
   snapshot(issueId: string, workspaceId: string): Promise<LinearSnapshot>;
@@ -26,6 +68,7 @@ export type LinearReadErrorCode =
   | 'incomplete'
   | 'network'
   | 'quota'
+  | 'requests'
   | 'response'
   | 'timeout'
   | 'unauthorized';
@@ -315,6 +358,189 @@ const SNAPSHOT_ISSUE_QUERY = /* GraphQL */ `
   }
 `;
 
+/**
+ * Linear's complexity of one `IMPORT_ISSUES_QUERY` node, by its documented formula (a scalar 0.1, an object 1,
+ * a connection its children times `first`, summed and rounded up): the issue 1 + six scalars 0.6, state,
+ * assignee, project and milestone 1.2 each, parent 1.1, labels(10) 10 x 1.1 + 2.2, children(10) 10 x 1.1 + 2.2,
+ * inverseRelations(5) 5 x 3.3 + 2.2 (the relation, its issue and that issue's state). That is 52.6 an issue, so
+ * a page of 100 is 5,263 against the limit of 10,000 for one query.
+ */
+const IMPORT_ISSUE_FIELDS = /* GraphQL */ `
+  id
+  identifier
+  title
+  description
+  url
+  createdAt
+  archivedAt
+  state {
+    name
+    type
+  }
+  assignee {
+    id
+    name
+  }
+  project {
+    id
+    name
+  }
+  projectMilestone {
+    id
+    name
+  }
+  parent {
+    identifier
+  }
+  labels(first: 10) {
+    nodes {
+      name
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+  children(first: ${String(SUB_ISSUE_COUNT_CAP)}, filter: { state: { type: { in: ${OPEN_STATES_LITERAL} } } }) {
+    nodes {
+      id
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+  inverseRelations(first: 5) {
+    nodes {
+      type
+      issue {
+        identifier
+        state {
+          type
+        }
+      }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+`;
+
+const OPEN_ISSUES_QUERY = /* GraphQL */ `
+  query LinearImportOpenIssues($after: String) {
+    issues(
+      first: ${String(IMPORT_PAGE_SIZE)}
+      after: $after
+      filter: { state: { type: { in: ${OPEN_STATES_LITERAL} } } }
+    ) {
+      nodes {
+        ${IMPORT_ISSUE_FIELDS}
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`;
+
+const IMPORT_ISSUES_QUERY = /* GraphQL */ `
+  query LinearImportIssues($ids: [ID!]!, $after: String) {
+    issues(first: ${String(IMPORT_PAGE_SIZE)}, after: $after, includeArchived: true, filter: { id: { in: $ids } }) {
+      nodes {
+        ${IMPORT_ISSUE_FIELDS}
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`;
+
+const ImportIssueNode = z.object({
+  id: z.string().min(1),
+  identifier: z.string().min(1),
+  title: z.string(),
+  description: z.string().nullable(),
+  url: z.string().min(1),
+  createdAt: z.string(),
+  archivedAt: z.string().nullable(),
+  state: z.object({ name: z.string(), type: z.string() }),
+  assignee: z.object({ id: z.string().min(1), name: z.string() }).nullable(),
+  project: z.object({ id: z.string().min(1), name: z.string() }).nullable(),
+  projectMilestone: z.object({ id: z.string().min(1), name: z.string() }).nullable(),
+  parent: z.object({ identifier: z.string().min(1) }).nullable(),
+  labels: z.object({ nodes: z.array(z.object({ name: z.string() })), pageInfo: PageInfo }),
+  children: z.object({ nodes: z.array(z.object({ id: z.string().min(1) })), pageInfo: PageInfo }),
+  inverseRelations: z.object({
+    nodes: z.array(
+      z.object({
+        type: z.string(),
+        issue: z.object({ identifier: z.string().min(1), state: z.object({ type: z.string() }) }),
+      }),
+    ),
+    pageInfo: PageInfo,
+  }),
+});
+const RELATIONS_PAGE_SIZE = 50;
+
+/** The relations past an issue's first five, read for the few issues that have more. */
+const INVERSE_RELATIONS_QUERY = /* GraphQL */ `
+  query LinearImportRelations($id: String!, $after: String) {
+    issue(id: $id) {
+      id
+      inverseRelations(first: ${String(RELATIONS_PAGE_SIZE)}, after: $after) {
+        nodes {
+          type
+          issue {
+            identifier
+            state {
+              type
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+`;
+const InverseRelationsData = z.object({
+  issue: z
+    .object({ id: z.string().min(1), inverseRelations: ImportIssueNode.shape.inverseRelations })
+    .nullable(),
+});
+const ImportIssuesData = z.object({
+  issues: z.object({ nodes: z.array(ImportIssueNode), pageInfo: PageInfo }),
+});
+
+function importIssueOf(node: z.infer<typeof ImportIssueNode>): LinearImportIssue {
+  return {
+    id: node.id,
+    key: node.identifier,
+    title: node.title,
+    description: node.description,
+    url: node.url,
+    createdAt: node.createdAt,
+    archived: node.archivedAt !== null,
+    status: node.state,
+    labels: node.labels.nodes.map(({ name }) => name),
+    project: node.project,
+    milestone: node.projectMilestone,
+    parentKey: node.parent?.identifier ?? null,
+    openSubIssues: node.children.nodes.length,
+    subIssuesMore: node.children.pageInfo.hasNextPage,
+    assignee: node.assignee,
+    blockedBy: node.inverseRelations.nodes
+      .filter(({ type, issue }) => type === 'blocks' && OPEN_STATE_TYPES.includes(issue.state.type))
+      .map(({ issue }) => issue.identifier),
+  };
+}
+
 interface RequestBudget {
   count: number;
   readonly signal: AbortSignal;
@@ -358,8 +584,11 @@ function uniqueById(values: readonly { readonly id: string }[]): void {
   }
 }
 
-function action<T>(run: (budget: RequestBudget) => Promise<T>): Promise<T> {
-  const signal = AbortSignal.timeout(ACTION_TIMEOUT_MS);
+function action<T>(
+  run: (budget: RequestBudget) => Promise<T>,
+  timeoutMs: number = ACTION_TIMEOUT_MS,
+): Promise<T> {
+  const signal = AbortSignal.timeout(timeoutMs);
   return run({ count: 0, signal }).catch((error: unknown) => {
     if (error instanceof LinearReadError) throw error;
     if (signal.aborted) throw new LinearReadError('timeout', 'Linear did not answer in time.');
@@ -421,6 +650,46 @@ function snapshotText(issue: NonNullable<z.infer<typeof SnapshotIssueData>['issu
 }
 
 export function createLinearReadClient(send: typeof fetch, apiKey: string): LinearReadClient {
+  /**
+   * Each issue of `nodes` with all its inverse relations: the first five came with it, and the rest are read here.
+   * With `cutAtLimit`, running out of requests ends the list at the last issue read whole (`cut`) instead of failing.
+   */
+  const withAllRelations = async (
+    budget: RequestBudget,
+    nodes: readonly z.infer<typeof ImportIssueNode>[],
+    cutAtLimit = false,
+  ): Promise<{ nodes: z.infer<typeof ImportIssueNode>[]; cut: boolean }> => {
+    const complete: z.infer<typeof ImportIssueNode>[] = [];
+    for (const node of nodes) {
+      const relations = [...node.inverseRelations.nodes];
+      let after = cursorOf(node.inverseRelations.pageInfo);
+      while (after !== null) {
+        let page: z.infer<typeof InverseRelationsData>;
+        try {
+          page = await request(
+            budget,
+            INVERSE_RELATIONS_QUERY,
+            { id: node.id, after },
+            InverseRelationsData,
+          );
+        } catch (error) {
+          if (cutAtLimit && error instanceof LinearReadError && error.code === 'requests')
+            return { nodes: complete, cut: true };
+          throw error;
+        }
+        if (page.issue?.id !== node.id)
+          throw new LinearReadError('identity', 'Linear returned a different issue.');
+        relations.push(...page.issue.inverseRelations.nodes);
+        after = cursorOf(page.issue.inverseRelations.pageInfo);
+      }
+      complete.push({
+        ...node,
+        inverseRelations: { nodes: relations, pageInfo: { hasNextPage: false, endCursor: null } },
+      });
+    }
+    return { nodes: complete, cut: false };
+  };
+
   const request = async <T>(
     budget: RequestBudget,
     query: string,
@@ -429,7 +698,7 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
   ): Promise<T> => {
     budget.count += 1;
     if (budget.count > MAX_REQUESTS)
-      throw new LinearReadError('incomplete', 'Linear read exceeded its request limit.');
+      throw new LinearReadError('requests', 'Linear read exceeded its request limit.');
 
     let response: Response;
     try {
@@ -455,6 +724,9 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
     try {
       raw = JSON.parse(await response.text());
     } catch {
+      // The time ran out while the body was still arriving: a timeout, so a list cut off here keeps its pages.
+      if (budget.signal.aborted)
+        throw new LinearReadError('timeout', 'Linear did not answer in time.');
       throw new LinearReadError('response', 'Linear returned an invalid response.');
     }
     const envelope = Envelope.safeParse(raw);
@@ -481,6 +753,76 @@ export function createLinearReadClient(send: typeof fetch, apiKey: string): Line
           viewerName: data.viewer.name,
         };
       }),
+
+    openIssues: (limit) =>
+      action(async (budget) => {
+        const issues: LinearImportIssue[] = [];
+        let after: string | null = null;
+        let cutBy: LinearOpenIssues['cutBy'] = null;
+        do {
+          let page: z.infer<typeof ImportIssuesData>;
+          try {
+            page = await request(budget, OPEN_ISSUES_QUERY, { after }, ImportIssuesData);
+            const whole = await withAllRelations(budget, page.issues.nodes, true);
+            page = { issues: { ...page.issues, nodes: whole.nodes } };
+            if (whole.cut) {
+              // The extra relations used up the request limit: the issues read whole are the list, cut short.
+              for (const node of page.issues.nodes) issues.push(importIssueOf(node));
+              cutBy = 'count';
+              break;
+            }
+          } catch (error) {
+            // The time or the requests ran out, or Linear limited the rate, part way: the pages read so far are the
+            // list, cut short.
+            if (
+              error instanceof LinearReadError &&
+              (error.code === 'timeout' || error.code === 'quota' || error.code === 'requests') &&
+              issues.length > 0
+            ) {
+              cutBy = error.code === 'quota' ? 'rate' : error.code === 'timeout' ? 'time' : 'count';
+              break;
+            }
+            throw error;
+          }
+          for (const node of page.issues.nodes) issues.push(importIssueOf(node));
+          after = cursorOf(page.issues.pageInfo);
+          if (after !== null && issues.length >= limit) {
+            cutBy = 'count';
+            after = null;
+          }
+        } while (after !== null);
+        uniqueById(issues);
+        issues.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+        if (issues.length > limit) cutBy ??= 'count';
+        return { issues: issues.slice(0, limit), truncated: cutBy !== null, cutBy };
+      }, LIST_TIMEOUT_MS),
+
+    importIssues: (ids) =>
+      action(async (budget) => {
+        const requested = [...new Set(ids)];
+        const issues: LinearImportIssue[] = [];
+        for (let offset = 0; offset < requested.length; offset += IMPORT_PAGE_SIZE) {
+          const batch = requested.slice(offset, offset + IMPORT_PAGE_SIZE);
+          const allowed = new Set(batch);
+          let after: string | null = null;
+          do {
+            const page = await request(
+              budget,
+              IMPORT_ISSUES_QUERY,
+              { ids: batch, after },
+              ImportIssuesData,
+            );
+            for (const node of page.issues.nodes)
+              if (!allowed.has(node.id))
+                throw new LinearReadError('identity', 'Linear returned an unrequested issue.');
+            for (const node of (await withAllRelations(budget, page.issues.nodes)).nodes)
+              issues.push(importIssueOf(node));
+            after = cursorOf(page.issues.pageInfo);
+          } while (after !== null);
+        }
+        uniqueById(issues);
+        return issues;
+      }, LIST_TIMEOUT_MS),
 
     teams: () =>
       action(async (budget) => {

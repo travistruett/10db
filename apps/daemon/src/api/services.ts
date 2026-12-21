@@ -318,6 +318,10 @@ import type {
   FigmaPressInput,
   FigmaSignInsDto,
   LinearSignInsDto,
+  LinearImportRequest,
+  LinearImportResult,
+  LinearImportUndoResult,
+  LinearIssuesDto,
   LinearReadCheckDto,
   LinearReadsDto,
   LinearReadsInput,
@@ -1498,7 +1502,19 @@ export interface ApiServices extends PlanRecordServices {
   /** The GitHub login a project uses and the Slack workspace it is bound to. */
   projectIntegrations(projectId: ProjectId): Promise<ProjectIntegrationsDto>;
   /** From Linear: a Plan session that imports issues through the project's account; ConflictError when the account has no Linear. */
-  importFromLinear(projectId: ProjectId): Promise<ChatDto>;
+  importFromLinear(projectId: ProjectId, issueIds?: readonly string[]): Promise<ChatDto>;
+  /** The open issues the project's key sees; ConflictError without a usable key. */
+  listLinearIssues(projectId: ProjectId): Promise<LinearIssuesDto>;
+  /** Imports the chosen issues as tasks, all or none, parked or on the board; nothing is written to Linear. */
+  importLinearIssues(
+    projectId: ProjectId,
+    request: LinearImportRequest,
+  ): Promise<LinearImportResult>;
+  /** Removes tasks an import made that never started. */
+  undoLinearImport(
+    projectId: ProjectId,
+    taskIds: readonly TaskId[],
+  ): Promise<LinearImportUndoResult> | LinearImportUndoResult;
   /** Turns the project's Linear reporting on or off and keeps its note; off drops the updates still owed. */
   setLinearReporter(
     projectId: ProjectId,

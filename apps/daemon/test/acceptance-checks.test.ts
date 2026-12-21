@@ -107,10 +107,11 @@ beforeAll(async () => {
   }
   // Beta asks a question and then calls a repo MCP tool. Nobody watches a Board task, so the
   // question is answered by going ahead on an assumption and the tool call skipped, both kept.
+  // Two whole runs can take over ten seconds on CI's runners, so the wait has most of the hook's own minute.
   await waitForAsync(async () => {
     const all = await api.get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
     return all.length === 2 && all.every((w) => w.state === 'DONE') ? all : undefined;
-  });
+  }, 45_000);
   await daemon.stop();
 }, 60_000);
 
