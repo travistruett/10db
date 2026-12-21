@@ -293,14 +293,17 @@ export function createPortOwner(
         return false;
       }
     };
+    // A publisher-bound login never transfers to a process that later appears in the runtime ledger.
     const judge = (readings: PortReadings, runtimePublisher: boolean): PortJudgement =>
-      portVerdict({
-        port,
-        daemonPort: deps.daemonPort(),
-        proxyPorts: deps.proxyPorts(),
-        session: portSession(runtimePublisher),
-        readings,
-      });
+      publisherPinned && !runtimePublisher
+        ? { kind: 'refused', why: SIGNED_IN_APP_LOST }
+        : portVerdict({
+            port,
+            daemonPort: deps.daemonPort(),
+            proxyPorts: deps.proxyPorts(),
+            session: portSession(runtimePublisher),
+            readings,
+          });
     let rows: ReadonlyMap<number, { pid: number; ppid: number; startedAt: string }> | null = null;
     const chainOf = async (pid: number): Promise<{ pid: number; startedAt: string }[]> => {
       rows ??= new Map((await deps.readers.table()).map((row) => [row.pid, row]));
@@ -355,6 +358,7 @@ export function createPortOwner(
     const compose = deps.readers.compose;
     if (
       first.kind !== 'refused' ||
+      publisherPinned ||
       !session.docker ||
       compose === null ||
       listeners === 'unread' ||

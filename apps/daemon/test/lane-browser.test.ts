@@ -432,6 +432,8 @@ it("a copy's signed-in QA browser follows only the runtime's exact Compose publi
   expect(afterFirst).toBeGreaterThanOrEqual(4);
 
   held = false;
+  // A host process in the runtime ledger now answers the port. It cannot inherit this login.
+  runtimeAppOn(b.port, [OTHER_PID], 'c');
   expect(await browser.run({ url: `${appUrl}/again` })).toMatchObject({ page: { status: 403 } });
   expect(checks).toBeGreaterThan(afterFirst);
   expect(b.requests).toEqual(['/']);
