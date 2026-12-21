@@ -221,6 +221,15 @@ async function sendToChannel(
   });
 }
 
+/** Count only the files that survived the read and were actually sent. */
+function mediaCounts(files: readonly SlackUploadFile[]) {
+  return {
+    files: files.length,
+    pngs: files.filter((f) => f.name.endsWith('.png')).length,
+    gifs: files.filter((f) => f.name.endsWith('.gif')).length,
+  };
+}
+
 export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicturePost {
   /** Passes with a post under way: a sign-off during an upload never posts twice. */
   const posting = new Set<PassId>();
@@ -314,7 +323,10 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     });
     const open = findOpenByFoldKey(deps.state.db, project.id, foldKeyOf(passId));
     if (open !== undefined) deps.inbox.withdraw(open.id);
-    deps.logger.info({ passId, url }, 'pass pictures posted to Slack');
+    deps.logger.info(
+      { passId, url, ...mediaCounts(files) },
+      files.length ? 'pass pictures posted to Slack' : 'pass note posted to Slack without pictures',
+    );
   }
 
   function fail(passId: PassId, error: unknown): void {
@@ -463,7 +475,10 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       });
     });
     settle(project);
-    deps.logger.info({ taskId, after: newest }, 'task pictures posted to Slack');
+    deps.logger.info(
+      { taskId, after: newest, ...mediaCounts(files) },
+      files.length ? 'task pictures posted to Slack' : 'task note posted to Slack without pictures',
+    );
     return newest;
   }
 

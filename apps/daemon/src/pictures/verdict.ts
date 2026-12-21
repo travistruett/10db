@@ -36,7 +36,10 @@ export const sameLook = (
  * page time its shot read, which a picture taken before readiness was checked lacks) and, when the task's run
  * is known, it was taken after that run began, so it shows the app as the task found it.
  */
-function usableBefore(row: TaskScreenRow, runStart: string | undefined): boolean {
+export function usableBefore(
+  row: Pick<TaskScreenRow, 'kind' | 'settled' | 'pageTime' | 'createdAt'>,
+  runStart: string | undefined,
+): boolean {
   return (
     row.kind === ScreenKind.Before &&
     row.settled &&

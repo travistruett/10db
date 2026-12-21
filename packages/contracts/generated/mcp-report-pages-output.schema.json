@@ -26,6 +26,13 @@
         ]
       }
     },
+    "needsStory": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "stories": {
       "default": [],
       "type": "array",

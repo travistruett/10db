@@ -726,6 +726,8 @@ export const McpToolOutputs = {
     /** The routes kept for this turn's (or this run's) pictures. */
     accepted: z.array(z.string()),
     refused: z.array(z.object({ route: z.string(), reason: z.string() })),
+    /** Accepted pages without a usable before or a story. Only a verified replay can show these. */
+    needsStory: z.array(z.string()).default([]),
     /** Each reported story's rehearsal answer; empty when none was reported. */
     stories: z.array(StoryAnswer).default([]),
   }),

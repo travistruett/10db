@@ -179,6 +179,22 @@ export async function runSteps(
   const total = input.steps.length;
   let last: { readonly box: Box | null; readonly window: Box; readonly caption: string } | null =
     null;
+  // Navigation can leave an apparently quiet loading screen until the next control arrives.
+  // Use that step's existing wait before drawing the preceding action, without acting twice.
+  let pendingFrame: (() => Promise<void>) | null = null;
+  const settleStep = () =>
+    host.settle(Math.min(STEP_SETTLE_MS, Math.max(0, until - clock.now().getTime())));
+  const checkedRoute = async (): Promise<string> => {
+    const landed = landedRoute(input.appUrl, page.url(), input.areaRoutes);
+    if (landed === null) throw new StepFailure(StoryFailure.LandedOff);
+    const left = until - clock.now().getTime();
+    if (left <= 0) throw new StepFailure(StoryFailure.TimedOut);
+    const aria = await page
+      .locator('body')
+      .ariaSnapshot({ timeout: Math.min(STEP_TIMEOUT_MS, left) });
+    if (input.flagged(shownText(aria))) throw new StepFailure(StoryFailure.Flagged);
+    return landed;
+  };
   const stopped = (step: number, why: StoryFailure): StoryRun => {
     results.splice(step - 1, results.length, { step, ok: false, landed: null, why });
     return { ok: false, steps: results, frames: [], why };
@@ -210,7 +226,7 @@ export async function runSteps(
           );
         }
       } else if (locator !== null) {
-        const stepUntil = clock.now().getTime() + timeout;
+        let stepUntil = clock.now().getTime() + timeout;
         if (step.action === 'wait_for') {
           await locator.first().waitFor({ state: 'visible', timeout });
         } else {
@@ -220,6 +236,18 @@ export async function runSteps(
             .waitFor({ state: 'attached', timeout })
             .catch(() => undefined);
           input.signal.throwIfAborted();
+        }
+        if (pendingFrame !== null) {
+          const started = clock.now().getTime();
+          try {
+            await pendingFrame();
+          } catch (error) {
+            input.signal.throwIfAborted();
+            return stopped(n - 1, kindOf(error));
+          }
+          pendingFrame = null;
+          // Charge drawing time to the story and preserve the action's remaining time.
+          stepUntil = Math.min(until, stepUntil + (clock.now().getTime() - started));
         }
         const matches = await locator.count();
         if (matches === 0) return stopped(n, StoryFailure.NoMatch);
@@ -237,19 +265,12 @@ export async function runSteps(
       } else if (step.action === 'press') {
         await page.keyboard.press(step.key);
       }
-      await host.settle(Math.min(STEP_SETTLE_MS, Math.max(0, until - clock.now().getTime())));
-      const landed = landedRoute(input.appUrl, page.url(), input.areaRoutes);
-      if (landed === null) return stopped(n, StoryFailure.LandedOff);
-      const afterLeft = until - clock.now().getTime();
-      if (afterLeft <= 0) return stopped(n, StoryFailure.TimedOut);
-      const aria = await page
-        .locator('body')
-        .ariaSnapshot({ timeout: Math.min(STEP_TIMEOUT_MS, afterLeft) });
-      if (input.flagged(shownText(aria))) return stopped(n, StoryFailure.Flagged);
-      let box: Box | null = null;
-      if (input.frames) {
+      await settleStep();
+      const landed = await checkedRoute();
+      const draw = async () => {
+        let box: Box | null = null;
         const drawLeft = until - clock.now().getTime();
-        if (drawLeft <= 0) return stopped(n, StoryFailure.TimedOut);
+        if (drawLeft <= 0) throw new StepFailure(StoryFailure.TimedOut);
         const drawTimeout = Math.min(STEP_TIMEOUT_MS, drawLeft);
         // A step that removed its own target has nothing to outline, and measuring it would wait for it.
         if (locator !== null && step.action !== 'goto' && (await locator.first().isVisible()))
@@ -258,9 +279,21 @@ export async function runSteps(
         frames.push(
           await drawFrame(page, { n, of: total, caption: step.caption }, box, window, drawTimeout),
         );
-        last = { box, window, caption: step.caption };
-      }
+        return { box, window, caption: step.caption };
+      };
       results.push({ step: n, ok: true, landed, why: null });
+      if (input.frames) {
+        const next = input.steps[index + 1];
+        const nextTarget = next === undefined || step.action === 'wait_for' ? null : targetOf(next);
+        if (nextTarget !== null && !(await locate(page, nextTarget).first().isVisible())) {
+          pendingFrame = async () => {
+            // A late control can appear before its data. Settle that new screen before scanning it.
+            await settleStep();
+            results[index] = { step: n, ok: true, landed: await checkedRoute(), why: null };
+            await draw();
+          };
+        } else last = await draw();
+      }
     } catch (error) {
       // An abort is the caller's, not a failed step.
       input.signal.throwIfAborted();

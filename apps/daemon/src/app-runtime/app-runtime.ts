@@ -90,6 +90,7 @@ import {
 import { batchBusy, busyLaneCount } from './batch-busy';
 import { cutCopy, retireCut, type CutDeps } from './copy-cut';
 import { sweepJournals } from './sweep';
+import { capturePublisher, publisherStillHeld, type PublisherProof } from './publisher-proof';
 
 // One daemon service runs the app of every copy that is not a pass's: a task's, a scratch copy's, an onboarding
 // proof's. Holds of one copy share one start; a copy the runtime made is cut at a commit and journalled, and a
@@ -137,6 +138,8 @@ export interface AppLease {
   readonly shot: Shot | null;
   /** The check failed at a command the sandbox refused Docker. */
   readonly dockerRefused?: true;
+  /** Fresh proof of the exact Compose publisher captured for this launch; absent for other app starts. */
+  readonly holdsPublisher?: () => Promise<boolean>;
   release(): void;
 }
 
@@ -260,6 +263,8 @@ interface Entry {
   leases: number;
   drained: (() => void)[];
   ledger: PreviewLedger | null;
+  /** The Compose publisher captured by this launch; never discovered by a later lease. */
+  publisher: PublisherProof | null;
   release: (() => Promise<void>) | undefined;
   /** Whether the start command has run, so a retirement tears down what it made. */
   everStarted: boolean;
@@ -459,6 +464,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       leases: 0,
       drained: [],
       ledger: null,
+      publisher: null,
       release: undefined,
       everStarted: false,
       parked: false,
@@ -513,6 +519,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   async function endApp(entry: Entry): Promise<void> {
     const { ledger, release } = entry;
     entry.ledger = null;
+    entry.publisher = null;
     entry.release = undefined;
     entry.appUrl = entry.external;
     entry.verified = null;
@@ -598,6 +605,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   async function begin(entry: Entry, project: ProjectDto): Promise<AppStart> {
     const { signal } = entry.abort;
     entry.state = EntryState.Starting;
+    entry.publisher = null;
     // Its containers count again through the start's reservation and samples, not as what a stop left running.
     entry.residual = 0;
     const warm = entry.parked;
@@ -677,6 +685,16 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       );
       entry.release = result.release;
       if (result.ok) {
+        entry.publisher =
+          entry.target.kind === AppTargetKind.Task && project.sandboxDocker
+            ? await capturePublisher(deps.signIn.stacks, {
+                copyId: entry.copyId,
+                copyName: deps.signIn.copyName(entry.copyId),
+                folder: entry.copy.folder,
+                port: entry.port,
+                profile: project.repoFile?.copy ?? null,
+              })
+            : null;
         entry.state = EntryState.Running;
         entry.appUrl = result.appUrl;
         entry.peak = openWindow(now(), warm, now() - began);
@@ -1505,6 +1523,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
 
   const leaseOf = (acquired: Extract<Acquired, { ok: true }>, verdict: AppVerdict): AppLease => {
     const { entry } = acquired;
+    const publisher = entry.publisher;
     let released = false;
     return {
       appUrl: acquired.appUrl,
@@ -1517,6 +1536,21 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       signedIn: acquired.held?.signedIn ?? false,
       shot: acquired.held?.shot ?? null,
       ...(acquired.held?.dockerRefused ? { dockerRefused: acquired.held.dockerRefused } : {}),
+      ...(publisher === null
+        ? {}
+        : {
+            holdsPublisher: async (): Promise<boolean> => {
+              const sameLaunch = (): boolean =>
+                !released &&
+                entry.state === EntryState.Running &&
+                entry.publisher === publisher &&
+                entry.appUrl === acquired.appUrl;
+              if (!sameLaunch() || !(await publisherStillHeld(deps.signIn.stacks, publisher)))
+                return false;
+              // Release, stop or restart may have crossed the engine waits.
+              return sameLaunch();
+            },
+          }),
       release: () => {
         if (released) return;
         released = true;

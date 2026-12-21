@@ -8,6 +8,7 @@ import {
   WorkstreamState,
   CopyId,
   parseProjectFile,
+  composeProjectFor,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -17,6 +18,7 @@ import {
   listWorkstreams,
   patchLocalCopy,
   patchTask,
+  patchProject,
   setAppSetting,
   setProjectFile,
 } from '@10db/db';
@@ -27,6 +29,8 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { tempDir } from '../../test/fixtures';
 import { COPY_JOURNAL_PREFIX } from './copy-journal';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
+import { runtimeAppFor } from '../lane-browser';
+import type { StackContainer } from '../sandbox';
 
 let h: DeliveryHarness;
 let torn: string;
@@ -314,4 +318,136 @@ describe('the app runtime over real worktrees', () => {
     expect(existsSync(leftPath)).toBe(false);
     expect(h.git$('branch', '--list', leftBranch)).toBe('');
   });
+});
+
+// Value: protects=a signed-in QA lease stays bound to the one Compose container publication captured by its
+// runtime launch; fails_when=a replacement container, another project, an ambiguous publisher or a released
+// lease can reuse the proof; why_new=core: sign-in session isolation; no_claim=the real engine or app answers.
+it('binds a task lease to the exact Compose publisher captured by its launch', async () => {
+  h.close();
+  h = createDeliveryHarness(
+    {
+      delivery: 'local',
+      localCopies: true,
+      copiesRunApp: true,
+      sandboxDocker: true,
+      defaultRigor: 'careful',
+      appStartCommand: 'make up',
+      devLoginCommand: 'make dev-login',
+      copyTeardownCommand: 'true',
+    },
+    { trigger: false },
+  );
+  h.store.write((w) => {
+    patchProject(w, h.project.id, {
+      sandboxDocker: true,
+      copiesRunApp: true,
+      appStartCommand: 'make up',
+      devLoginCommand: 'make dev-login',
+      copyTeardownCommand: 'true',
+    });
+    setProjectFile(
+      w,
+      h.project.id,
+      parseProjectFile(
+        JSON.stringify({
+          actions: {
+            app: { name: 'Start', command: 'make up' },
+            signIn: { name: 'Sign in', command: 'make dev-login' },
+            teardown: { name: 'Drop', command: 'true' },
+          },
+        }),
+      ),
+    );
+  });
+  const task = h.addTask('Publisher proof', { workspaceMode: 'worktree' });
+  h.starter.startTask(task.id);
+  await h.jobs.idle();
+
+  let current: StackContainer[] = [];
+  let holdPortRead = false;
+  let portReadEntered: (() => void) | null = null;
+  let allowPortRead = (): void => undefined;
+  const stacks = {
+    containersOf: (project: string) =>
+      Promise.resolve({
+        engineDown: false,
+        containers: current.filter((container) => container.project === project),
+      }),
+    stackOnPort: async (port: number) => {
+      if (holdPortRead) {
+        portReadEntered?.();
+        await new Promise<void>((resolve) => {
+          allowPortRead = resolve;
+        });
+      }
+      return current.filter((container) =>
+        container.ports.some((published) => published.publicPort === port),
+      );
+    },
+  };
+  const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
+    stacks,
+    wrapGate: (inner) => ({
+      run: async (request) => {
+        if (request.command !== 'make up') return inner.run(request);
+        const copyId = request.copyId;
+        const port = request.appPort;
+        if (copyId === null || copyId === undefined || port === undefined)
+          throw new Error('the copy start named no place');
+        const publisher: StackContainer = {
+          id: '0123456789abcdef'.repeat(4),
+          socket: '/engine.sock',
+          project: composeProjectFor(copyId, null),
+          service: 'proxy',
+          workingDir: request.project.repoPath,
+          running: true,
+          ports: [
+            {
+              ip: '127.0.0.1',
+              privatePort: 80,
+              publicPort: port,
+              protocol: 'tcp',
+            },
+          ],
+        };
+        current = [publisher];
+        return {
+          exitCode: 0,
+          durationMs: 1,
+          tail: '',
+          logPath: request.logPath,
+          timedOut: false,
+          aborted: false,
+          blockedHosts: [],
+        };
+      },
+    }),
+  });
+  const held = await runtime.hold(
+    { kind: AppTargetKind.Task, taskId: task.id },
+    { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
+    new AbortController().signal,
+  );
+  if (!held.ok) throw new Error(held.problem);
+  const proof = held.lease.holdsPublisher;
+  expect(proof).toBeTypeOf('function');
+  expect(runtimeAppFor(held.lease)).toMatchObject({ port: held.lease.port });
+  await expect(proof?.()).resolves.toBe(true);
+
+  const [captured] = current;
+  if (captured === undefined) throw new Error('the start captured no container');
+  current = current.map((container) => ({ ...container, id: 'fedcba9876543210'.repeat(4) }));
+  await expect(proof?.()).resolves.toBe(false);
+
+  current = [captured];
+  holdPortRead = true;
+  const entered = new Promise<void>((resolve) => {
+    portReadEntered = resolve;
+  });
+  const waiting = proof?.();
+  await entered;
+  held.lease.release();
+  allowPortRead();
+  await expect(waiting).resolves.toBe(false);
 });

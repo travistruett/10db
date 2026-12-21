@@ -10,8 +10,8 @@ const isUiFile = (path: string): boolean =>
 
 /** What the files an implement step changed mean for the QA step that may follow it. */
 export interface QaRouting {
-  /** The first changed frontend file: a QA step is added when none follows. Null when none changed. */
-  readonly forcedBy: string | null;
+  /** Why to add a QA step if none follows. Null when the plan can stand. */
+  readonly reason: string | null;
   /** Whether the change is documentation only, so a QA step planned straight after it is left out. */
   readonly docsOnly: boolean;
 }

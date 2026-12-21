@@ -127,6 +127,7 @@ import {
   replacePictureComposites,
   savePictureVerdict,
   taskStartFacts,
+  type DbReader,
 } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import type { EventBus, StateStore } from '../events';
@@ -225,7 +226,7 @@ import { cutToApp, forgetStorageState, readStorageState, type StorageState } fro
 import { composeRoutes, type ComposedRoute } from './composite';
 import { decodePicture } from './picture-diff';
 import { GIF_HEIGHT, GIF_MAX_BYTES, GIF_WIDTH, stepGif } from './story-frames';
-import { liveSetAside, taskVerdicts, type TaskVerdicts } from './verdict';
+import { liveSetAside, sameLook, taskVerdicts, usableBefore, type TaskVerdicts } from './verdict';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
 // task's pages, taken by the daemon's browser through one queue. A pass page gets a before when the pass
@@ -639,6 +640,45 @@ function canSignIn(
   copy: unknown,
 ): boolean {
   return copy == null ? project.devLoginCommand !== null : hasCopySignIn(project);
+}
+
+/** A pass takes its befores at opening. A task's befores must come from its first run or later. */
+function runStartOf(db: DbReader, taskId: TaskId): string | undefined {
+  if (getTask(db, taskId).passId != null) return undefined;
+  return listWorkstreams(db, { taskId })[0]?.createdAt;
+}
+
+/** What this run can still pair, and which reported pages need a story to show anything. */
+export function pictureCoverage(
+  db: DbReader,
+  project: ProjectDto,
+  taskId: TaskId,
+  workstreamId: WorkstreamId,
+): { before: string[]; needsStory: string[] } {
+  const routes = pageAreaRoutes(project.areas);
+  const rows = listPairedScreenRows(db, taskId);
+  const start = rows.length === 0 ? undefined : runStartOf(db, taskId);
+  const before = new Set<string>();
+  for (const row of rows) {
+    if (!usableBefore(row, start)) continue;
+    // The verdict pairs only the first viewport and theme that pictured this route.
+    const first = rows.find((r) => r.route === row.route);
+    if (first === undefined || !sameLook(first, row)) continue;
+    if (
+      project.screens.viewports.some((viewport) =>
+        project.screens.themes.some((theme) => sameLook(row, { viewport, theme })),
+      )
+    )
+      before.add(row.route);
+  }
+  const reports = listTaskPageReports(db, { taskId, workstreamId });
+  const needsStory = keptReportedRoutes(
+    routes,
+    reports.map((r) => r.route),
+  ).filter(
+    (route) => !before.has(route) && !reports.some((r) => r.route === route && r.story !== null),
+  );
+  return { before: [...before].filter((route) => routes.includes(route)), needsStory };
 }
 
 /** Builds the service and follows the bus; start-up's catch-up runs before it returns. */
@@ -2292,15 +2332,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   /**
-   * When the task's first run began, so a before older than it (taken for some other state of the app) never
-   * judges the task; undefined for a task on a page of a pass, whose befores come from the pass opening.
-   */
-  function runStartOf(taskId: TaskId): string | undefined {
-    if (getTask(db, taskId).passId != null) return undefined;
-    return listWorkstreams(db, { taskId })[0]?.createdAt;
-  }
-
-  /**
    * Takes the task's after again after a wait, up to `NOT_READY_DELAYS_MS.length` times, when the app showed
    * an error or a loading state: the capture brings the app up and checks it again, so a picture is kept only
    * once the app answers. A task on a pass page is left to its pass.
@@ -2456,7 +2487,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       rows,
       (path) => readFileSync(path),
       afterWindow.get(taskId),
-      runStartOf(taskId),
+      runStartOf(db, taskId),
     );
     if (verdicts === null) return;
     const unsettled = verdicts.routes.filter((r) => r.verdict === PictureVerdict.Unsettled);
@@ -2661,7 +2692,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
             },
           },
           abort.signal,
-          runStartOf(taskId),
+          runStartOf(db, taskId),
         );
       } catch (error) {
         // The composites are lost, not the stories: their routes still show their steps.
@@ -3819,10 +3850,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (stopped()) return problem('The dev login was stopped');
       // The lease holds the copy's app up: it is not started here. The state is the lane's alone and
       // is never written to the project's browser folder, nor is the run recorded for Settings.
-      const result = await exchangeLogin({ ...deps.signIn, camera: deps.camera }, project, joined, {
-        appUrl: site.appUrl,
-        copy: site.copy,
-      });
+      const result = await exchangeLogin(
+        { ...deps.signIn, camera: deps.camera },
+        project,
+        joined,
+        { appUrl: site.appUrl, copy: site.copy },
+        isHeld,
+      );
       if (stopped() || copySignInCommand(getProject(db, projectId)) !== command)
         return problem('The dev login was stopped');
       if (!stands()) return problem(COPY_GONE_PROBLEM);
