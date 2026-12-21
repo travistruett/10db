@@ -7,12 +7,38 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import { endedPrerequisites, findOpenByFoldKey, type DbReader, type Json } from '@10db/db';
-import { causeSymptomsOf, withCauseOptions } from './cause-detail';
+import { fitSentence } from './card-words';
+import { CauseChoice, causeSymptomsOf, withCauseOptions } from './cause-detail';
 
 /** The fold key prefix of every failure card. */
 export const FAILED_CARD_KEY_PREFIX = 'failed:';
 /** A task has one failed card: a later run's failure folds into it. */
 export const failedCardKey = (taskId: TaskId): string => `${FAILED_CARD_KEY_PREFIX}${taskId}`;
+
+/** The answers a failed card keeps for the task itself that run it again, whatever their stored label. */
+const RERUN_LABELS: ReadonlySet<string> = new Set(['Retry', 'Spend More Attempts']);
+/** The answers about the tasks waiting on it. */
+const CAUSE_LABELS: ReadonlySet<string> = new Set([
+  CauseChoice.RetryDependency,
+  CauseChoice.DropDependency,
+  CauseChoice.CancelWaiting,
+]);
+
+const waitingStarts = (n: number): string =>
+  n === 1
+    ? 'The waiting task starts once it passes.'
+    : `The ${String(n)} waiting tasks start once it passes.`;
+/**
+ * A failed card's sentence without any count of the tasks that wait on it: the card lists them under their own
+ * heading above the answers about them, so the sentence does not say it too.
+ */
+export function waitingSentence(happened: string): string {
+  return fitSentence(happened.replace(WAITING_NOW_START, ''));
+}
+
+/** What an earlier attach put at the end of a line, or at the start of the sentence: any count, any number of times. */
+const WAITING_LINE_END = /(?:\s*The (?:\d+ )?waiting tasks? starts? once it passes\.)+$/;
+const WAITING_NOW_START = /^(?:(?:Tasks are|A task is|\d+ tasks are) waiting on it\. )+/;
 
 /** The answer that closes a failed task's card and leaves the work for the task's drawer. */
 export const LATER_CHOICE = 'Later';
@@ -37,11 +63,23 @@ export function failedCardChoices(
   detail: Readonly<Record<string, Json>>,
 ): { options: InboxOption[]; detail: Record<string, Json> } {
   const { [HELD_LATER]: held, ...rest } = detail;
-  const waitedOn = causeSymptomsOf(detail) !== null;
+  const waiting = causeSymptomsOf(detail)?.keys.length ?? 0;
+  const waitedOn = waiting > 0;
   const offered = withCauseOptions(options, detail);
   // The detail is JSON read back from the database: a boundary, so parse it.
   const later = offered.find((o) => o.label === LATER_CHOICE) ?? InboxOption.safeParse(held).data;
-  const others = offered.filter((o) => o.label !== LATER_CHOICE);
+  // The task's own answers come first and the answers about the waiting tasks after them. The line on the answer
+  // that runs the task again is worked out from the tasks that wait now, each time: it says nothing when none do.
+  const kept = offered.filter((o) => o.label !== LATER_CHOICE);
+  const isCause = (o: InboxOption): boolean => CAUSE_LABELS.has(o.label);
+  const others = [...kept.filter((o) => !isCause(o)), ...kept.filter(isCause)].map((o) =>
+    RERUN_LABELS.has(o.label)
+      ? {
+          ...o,
+          description: `${o.description.replace(WAITING_LINE_END, '')}${waitedOn ? ` ${waitingStarts(waiting)}` : ''}`,
+        }
+      : o,
+  );
   const answers = waitedOn || later === undefined ? others : [...others, later];
   const brief = CardBrief.safeParse(rest[CARD_BRIEF]).data;
   return {
@@ -53,7 +91,13 @@ export function failedCardChoices(
         : {}),
       ...(brief === undefined
         ? {}
-        : { [CARD_BRIEF]: { ...brief, ifLeft: failedCardIfLeft(waitedOn, answers.length > 0) } }),
+        : {
+            [CARD_BRIEF]: {
+              ...brief,
+              happened: waitingSentence(brief.happened),
+              ifLeft: failedCardIfLeft(waitedOn, answers.length > 0),
+            },
+          }),
     },
   };
 }

@@ -1,5 +1,7 @@
+import { fitTitle } from './card-words';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  visibleLine,
   type ConversationId,
   type DecisionRule,
   capCardBody,
@@ -362,8 +364,13 @@ export interface InboxService {
  * change it records commits both together, or neither.
  */
 export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
-  // The ceiling applies before a repeat is compared with the stored card, or each repeat would rewrite it.
-  const input: FlagInput = { ...given, body: storedBody(given.body, given.detail) };
+  // The ceiling and the title's limit apply before a repeat is compared with the stored card, or each repeat would rewrite it.
+  const input: FlagInput = {
+    ...given,
+    // A card 10db words itself cuts its title through `fitTitle`; none may add a line or hide a character.
+    title: visibleLine(given.title),
+    body: storedBody(given.body, given.detail),
+  };
   const builderDecides = input.decision.decider === CardDecider.Builder;
   // A status shows what 10db is handling and asks nothing, so it is never the builder's: a builder card is an ask.
   if (input.tier === CardTier.Status && builderDecides)
@@ -393,7 +400,7 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
     if (existing && !builderDecides && hasEscalated(existing)) {
       if (input.refresh)
         updateInboxItem(ctx, existing.id, {
-          title: input.title,
+          title: input.escalation?.title ?? input.title,
           body: input.body,
           detail: { ...existing.detail, ...said },
         });
@@ -1165,7 +1172,9 @@ export function createInboxService(deps: {
   }
 
   const service: InboxService = {
-    raiseQuestion(ctx, raw) {
+    raiseQuestion(ctx, asked) {
+      // A permission's title is 10db's words around what the agent chose, so it is one visible line within the limit.
+      const raw = asked.kind === 'permission' ? { ...asked, title: fitTitle(asked.title) } : asked;
       // A callback that throws must not fail the ask: the card is stored.
       const done = (
         item: InboxItemDto,

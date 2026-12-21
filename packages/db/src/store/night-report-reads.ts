@@ -1,4 +1,5 @@
 import {
+  CARD_TYPE,
   CARD_WAITS_UNTIL,
   EventType,
   EvidenceKind,
@@ -102,6 +103,8 @@ export interface NightReportInputs {
     kind: string;
     foldKey: string | null;
     title: string;
+    /** The card's `detail.cardType` marker, null for a card raised before markers. */
+    cardType: string | null;
     ask: boolean;
     createdAt: string;
   }[];
@@ -177,6 +180,9 @@ export function readMorningInputs(
       kind: schema.inboxItems.kind,
       foldKey: schema.inboxItems.foldKey,
       title: schema.inboxItems.title,
+      cardType: sql<
+        string | null
+      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_TYPE)}')`,
       tier: schema.inboxItems.tier,
       decider: sql<
         string | null

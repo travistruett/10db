@@ -18,6 +18,7 @@ import { and, desc, eq, exists, inArray, not, sql, type SQL } from 'drizzle-orm'
 import * as schema from '../schema';
 import { INBOX_URGENCY_ORDER, toInboxItemDtos } from './inbox';
 import { sendIsOut, textMatches } from './inbox-sql';
+import { workOfCards } from './inbox-work';
 import { ofActiveProject } from './projects';
 import type { DbReader } from './store';
 
@@ -80,6 +81,7 @@ export function openRowsPage(
       body: items.body,
       options: items.options,
       detail: items.detail,
+      targets: items.targets,
       urgency: items.urgency,
       createdAt: items.createdAt,
       updatedAt: items.updatedAt,
@@ -92,12 +94,17 @@ export function openRowsPage(
     .orderBy(INBOX_URGENCY_ORDER, desc(items.createdAt), desc(items.id))
     .all();
 
+  // Cards of different tasks never share a row, so the key holds each card's task: from its run, else its detail.
+  const work = workOfCards(db, cards);
   const rows: OpenRow[] = [];
   const byKey = new Map<string, OpenRow>();
   for (const card of cards) {
     // Open holds the builder's decisions only: a card another decider settles, or one still waiting for 10db, is never a row here.
     if (!isBuilderCard(card) || isWaitingCard(card)) continue;
-    const key = inboxRowKey(card);
+    const key = inboxRowKey(
+      card,
+      work.get(card.id)?.taskId ?? card.targets[0]?.workstreamId ?? null,
+    );
     const counted = card.routedBy !== RoutedBy.TriagePending && !isAssumedQuestion(card);
     const matched = card.hit === 1;
     const same = byKey.get(key);

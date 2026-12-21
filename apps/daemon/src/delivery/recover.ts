@@ -48,6 +48,7 @@ import {
   wrongBranchCard,
   type Card,
   type ShipFailure,
+  refusalReason,
 } from './cards';
 import { copyLandingCards, migrateAfterLanding } from './copy-landing-cards';
 import { waitingForThisMac } from './restored-copies';
@@ -219,7 +220,7 @@ export async function recoverBatches(deps: {
         : worktreeCards.leftBehind(batch, left);
     deps.state.write((w) => {
       // A resolve step's refusal is said on its pull request's conflict card; CI fixing goes on.
-      const resolve = refuseResolve(w, batch.id, card.title);
+      const resolve = refuseResolve(w, batch.id, refusalReason(card));
       deleteCuttingBatch(w, batch.id, reason);
       deleteAppSetting(w, worktreePinKey(batch.id));
       forgetCuttingTasks(w, batch.id);
@@ -227,7 +228,7 @@ export async function recoverBatches(deps: {
       // The row was the guard against making the same fix again, so the root stops fixing; the
       // pull request's CI-stop card has the Retry.
       if (batch.ciFixOf !== null && !resolve)
-        stopCiFixing(w, batch.ciFixOf, CiStopped.NoCut, card.title);
+        stopCiFixing(w, batch.ciFixOf, CiStopped.NoCut, refusalReason(card));
       // The API answered 202 for its tasks; say they didn't start (a later start of them closes
       // the card), or what was left at the path, which only moving it settles. A fix batch's start
       // can't be repeated: a plain start would make a second fix for the pull request. In the same
@@ -273,7 +274,7 @@ export async function recoverBatches(deps: {
       const interrupted = live
         ? withKnownBody(
             copyLandingCards.interruptedLanding(batch, [], batch.baseBranch),
-            `10db restarted while it was writing ${batch.baseBranch} into your folder, and the copy's worktree is missing or off its branch (${card.title}). 10db has not read your folder and touched nothing in it; the copy still has the work. Fix the copy, then press Retry, which reads the folder before anything is written.`,
+            `10db restarted while it was writing ${batch.baseBranch} into your folder, and the copy's worktree is missing or off its branch (${refusalReason(card)}). 10db has not read your folder and touched nothing in it; the copy still has the work. Fix the copy, then press Retry, which reads the folder before anything is written.`,
           )
         : null;
       const reason = (interrupted?.card ?? card).title;

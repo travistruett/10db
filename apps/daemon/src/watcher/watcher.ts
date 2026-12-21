@@ -2,7 +2,10 @@ import { existsSync, lstatSync, realpathSync, watch as fsWatch } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
   ACTIVE_STATES,
+  cardType,
+  CardType,
   ClaimKind,
+  isCardType,
   EventType,
   InboxKind,
   InboxState,
@@ -128,7 +131,7 @@ import {
   guardrailStrayOptions,
   GuardrailStrayChoice,
   guardrailStrayTitle,
-  isGuardrailStrayTitle,
+  isGuardrailStrayCard,
   type GuardrailDiff,
 } from '../inbox';
 import { guardrailOf } from '../guardrails';
@@ -251,17 +254,13 @@ const STRAY_TITLE_PREFIX = 'A file changed that no task was working on';
 /** The title of a card for one stray write, which names its path. */
 const strayTitle = (rel: string): string =>
   `${STRAY_TITLE_PREFIX}: ${rel.replace(/\s+/g, ' ').trim()}`;
-/** The wording cards raised earlier carry; a card still open under it is a stray-write card all the same. */
-const EARLIER_STRAY_TITLE = 'Write outside every claim';
-/** The title of a card for one stray write. */
-const isSingleStrayTitle = (title: string): boolean =>
-  title.startsWith(STRAY_TITLE_PREFIX) ||
-  title === EARLIER_STRAY_TITLE ||
-  isGuardrailStrayTitle(title);
-/** The title of a single stray card, or of a bulk one: "<n> files changed that no task was working on". */
-const isStrayTitle = (title: string): boolean =>
-  isSingleStrayTitle(title) ||
-  /^\d+ (files changed that no task was working on|writes outside every claim)$/.test(title);
+
+/** Whether a card is a stray-write card: single or bulk, plain or a guardrail's (its marker, else its earlier title). */
+const isStrayCard = (card: Parameters<typeof isCardType>[0]): boolean =>
+  isCardType(card, CardType.StrayWrite) || isGuardrailStrayCard(card);
+/** A stray-write card for one path, which names it in its detail; a bulk card lists paths and counts them. */
+const isSingleStrayCard = (card: InboxItemDto): boolean =>
+  isStrayCard(card) && typeof card.detail?.['path'] === 'string';
 
 function isRealDirectory(path: string): boolean {
   try {
@@ -858,6 +857,7 @@ export function createWatcher(deps: {
               : ''
           }`,
           detail: {
+            ...cardType(shown === undefined ? CardType.StrayWrite : CardType.GuardrailStray),
             path: rel,
             candidates: leavers.length === 0 ? [...candidates] : named,
             ...(isSensitivePath(rel) ? sensitiveDetail : {}),
@@ -905,7 +905,12 @@ export function createWatcher(deps: {
           : {}),
         title: `${String(unnamed.length)} files changed that no task was working on`,
         body: `${listed.map((rel) => labelled(site, rel)).join('\n')}\n…and ${String(unnamed.length - listed.length)} more${during}`,
-        detail: { count: unnamed.length, paths: listed, candidates: [...candidates] },
+        detail: {
+          ...cardType(CardType.StrayWrite),
+          count: unnamed.length,
+          paths: listed,
+          candidates: [...candidates],
+        },
         foldKey: bulkFoldKey(site.scope),
       });
       return raised;
@@ -1566,7 +1571,7 @@ export function createWatcher(deps: {
     if (stopped) return;
     const ws = getWorkstream(db, lane);
     const open = listInbox(db, { states: [InboxState.Open], projectId: ws.projectId }).filter(
-      (item) => item.kind === InboxKind.Flag && isStrayTitle(item.title) && names(item, lane),
+      (item) => item.kind === InboxKind.Flag && isStrayCard(item) && names(item, lane),
     );
     if (open.length === 0) return;
     const project = forCheckout(getProject(db, ws.projectId), worktreeBatchOf(ws));
@@ -1615,7 +1620,7 @@ export function createWatcher(deps: {
       return unlistedCovered;
     };
     for (const item of open) {
-      if (isSingleStrayTitle(item.title)) {
+      if (isSingleStrayCard(item)) {
         const path = item.detail?.['path'];
         if (typeof path !== 'string' || isSensitiveStray(item) || !covered([path])) continue;
         if (beforeExplanation(withoutVersion(item.body)) !== labelled(site, path)) continue;
@@ -1758,11 +1763,11 @@ export function createWatcher(deps: {
     for (const row of listOpenFlagRows(db)) {
       if (stopped) break;
       const scope = /^stray-write:([^:]+):/.exec(row.foldKey ?? '')?.[1];
-      if (scope === undefined || !isStrayTitle(row.title)) continue;
+      if (scope === undefined) continue;
       try {
         const item = getInboxItem(db, row.id);
-        if (item.state !== InboxState.Open) continue;
-        const single = isSingleStrayTitle(item.title);
+        if (item.state !== InboxState.Open || !isStrayCard(item)) continue;
+        const single = isSingleStrayCard(item);
         const detailPath = item.detail?.['path'];
         const listed = item.detail?.['paths'];
         const count = item.detail?.['count'];

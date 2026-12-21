@@ -167,10 +167,16 @@ export const MARKDOWN_ELEMENTS: Components = {
   pre: ({ node }) => <CodeBlock {...fenceOf(node)} />,
   code: ({ children }) => <code>{children}</code>,
   a: ({ href, children }) => <Link href={href}>{children}</Link>,
-  // 10db's safety step marks the line it puts in place of an image.
-  span: ({ node, children }) =>
+  // 10db's safety step marks the line it puts in place of an image. Streamdown's fade wraps each new
+  // word of a streaming reply in a span it marks, timed by the custom properties in its style; it runs
+  // after the sanitizer, so no span from the agent's text carries either.
+  span: ({ node, children, style }) =>
     node?.properties['dataBlocked'] === 'image' ? (
       <NotShown>{children}</NotShown>
+    ) : node?.properties['data-sd-animate'] === true ? (
+      <span data-sd-animate="" style={style}>
+        {children}
+      </span>
     ) : (
       <span>{children}</span>
     ),

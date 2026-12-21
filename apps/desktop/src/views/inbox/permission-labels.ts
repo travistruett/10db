@@ -3,8 +3,10 @@ import {
   ASSUMED_OPTION_DETAIL,
   BuilderOwns,
   builderOwnsOf,
+  CardType,
   CheckChoice,
   InboxKind,
+  isCardType,
   MCP_TOOL_GRANT_DETAIL,
   McpToolGrant,
   PermissionChoice,
@@ -18,6 +20,8 @@ import {
   type InboxOption,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { outOfMovesWords } from './out-of-moves-words';
+import { WAITING_TASK_ANSWERS, WAITING_TASK_WORDS } from './waiting-tasks';
 import { HOOK_APPROVAL_LABELS, hookReview } from './hook-approval';
 import { MCP_APPROVAL_LABELS, mcpReview } from './mcp-approval';
 import {
@@ -30,11 +34,11 @@ import {
 export const PERMISSION_LABELS: Readonly<Record<PermissionChoice, string>> = {
   [PermissionChoice.AllowOnce]: 'Allow Once',
   [PermissionChoice.AllowWorkstream]: 'Allow for This Task',
-  [PermissionChoice.AllowProject]: 'Always Allow in This Project',
-  [PermissionChoice.AllowChat]: 'For this command in this turn',
+  [PermissionChoice.AllowProject]: 'Always Allow Here',
+  [PermissionChoice.AllowChat]: 'Allow for This Turn',
   // A card names its server (`permissionWords`); this is the reading when it does not.
   [PermissionChoice.AllowMcpServer]: 'Always allow every tool of this server in this project',
-  [PermissionChoice.AlwaysInProject]: 'Always in This Project',
+  [PermissionChoice.AlwaysInProject]: 'Always Allow Here',
   [PermissionChoice.Deny]: 'Deny',
 };
 
@@ -50,7 +54,7 @@ function permissionWords(item: InboxItemDto, choice: PermissionChoice): string {
   // The detail is JSON read back from the daemon: a boundary, so parse it.
   const grant = McpToolGrant.safeParse(item.detail?.[MCP_TOOL_GRANT_DETAIL]);
   return grant.success
-    ? `Always allow every ${grant.data.name} tool in this project`
+    ? `Always Allow ${grant.data.name.charAt(0).toUpperCase()}${grant.data.name.slice(1)} Tools`
     : PERMISSION_LABELS[choice];
 }
 
@@ -93,11 +97,48 @@ const ANSWER_WORDS: Readonly<Partial<Record<InboxKind, Readonly<Record<string, s
  */
 const CHOICE_WORDS: Readonly<Record<string, string>> = {
   'Spend More Attempts': 'Keep Trying',
-  'Drop It': 'Give Up',
-  'Abandon batch': 'Give Up',
+  'Drop It': 'Drop This Work',
+  'Abandon batch': 'Drop This Work',
   Retry: 'Try Again',
   'Retry start': 'Try Again',
+  'Cancel task': 'Remove the Task',
+  'Ship anyway': 'Ship It As It Is',
+  'Ship without it': 'Ship Without This Task',
+  Later: 'Decide Later',
+  'Run these now': 'Run the Calls',
+  'Run and Make Routine': 'Run Them and Stop Asking',
 };
+
+/** A held run's answers, which share their stored labels with no other card's. */
+const HELD_WORDS: Readonly<Record<string, string>> = {
+  'Run These Now': 'Run the Skipped Calls',
+  'Send Back': 'Tell It What to Do',
+  'Cancel the Task': 'Stop the Task',
+};
+
+/** Answers whose stored label is shared with other cards and means something on this one. */
+function cardTypeWords(item: InboxItemDto, label: string): string | null {
+  // The card that asks to let a host through: its buttons are the permission cards' own.
+  if (item.detail?.['gateHost'] !== undefined) {
+    if (label === 'Allow for the project') return PERMISSION_LABELS[PermissionChoice.AllowProject];
+    if (label === 'Not now') return PERMISSION_LABELS[PermissionChoice.Deny];
+  }
+  // A card that lists waiting tasks, or a stuck card about one: nobody reads "dependency".
+  if (WAITING_TASK_ANSWERS.has(label) && item.detail?.['causeSymptoms'] !== undefined)
+    return WAITING_TASK_WORDS[label] ?? null;
+  if (item.detail?.['stallCard'] !== undefined && label === 'Retry Dependency')
+    return 'Run the Failed Task Again';
+  if (item.detail?.['stallCard'] !== undefined && label === 'Drop Dependency')
+    return 'Stop the Wait';
+  if (label === 'Cancel task') {
+    const ids: unknown = item.detail?.['taskIds'];
+    return Array.isArray(ids) && ids.length > 1 ? 'Remove the Tasks' : null;
+  }
+  if (isCardType(item, CardType.SkippedCalls) && label === 'Dismiss') return 'Leave Them Skipped';
+  // A held run's card: its Run These Now, Send Back and Cancel the Task are its own.
+  if (item.detail?.['heldRun'] !== undefined) return HELD_WORDS[label] ?? null;
+  return null;
+}
 
 function isPermissionChoice(label: string): label is PermissionChoice {
   return Object.hasOwn(PERMISSION_LABELS, label);
@@ -170,7 +211,11 @@ export function optionLabel(
     if (words !== null) return words;
   }
   const words =
-    ANSWER_WORDS[item.kind]?.[option.label] ?? CHOICE_WORDS[option.label] ?? option.label;
+    ANSWER_WORDS[item.kind]?.[option.label] ??
+    outOfMovesWords(item, option.label) ??
+    cardTypeWords(item, option.label) ??
+    CHOICE_WORDS[option.label] ??
+    option.label;
   // A lane's own options are its words, shown as written; every other card's are 10db's stored values.
   return item.kind === InboxKind.Question ? words : plainLabel(words);
 }

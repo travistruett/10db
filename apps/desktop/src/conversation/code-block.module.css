@@ -1,0 +1,12 @@
+/* A fence and its header bar share one border: the header names the language and holds Copy. */
+.fence {
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  overflow: hidden;
+}
+
+.header {
+  min-height: 28px;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}

@@ -9,7 +9,7 @@ import {
   HUMAN_TOUCH_DAYS,
   InboxKind,
   InboxState,
-  isFailedRunTitle,
+  isFailedRunCard,
   TaskStatus,
   WorkstreamState,
   type HumanTouchDayDto,
@@ -89,7 +89,7 @@ function cardWorkstreams(card: CardRow): Set<WorkstreamId> {
 
 /** A flag raised for a failed workstream: the runner and recovery title it with the failure prefix. */
 function isFailureCard(card: CardRow): boolean {
-  return card.kind === InboxKind.Flag && isFailedRunTitle(card.title);
+  return card.kind === InboxKind.Flag && isFailedRunCard(card);
 }
 
 /**

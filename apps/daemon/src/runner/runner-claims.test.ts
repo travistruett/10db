@@ -19,6 +19,8 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  CardType,
+  isCardType,
   McpToolName,
   McpToolOutputs,
   ToolCallKind,
@@ -610,7 +612,7 @@ describe('a step that ends with changes in its claims', () => {
     engine = await createTestEngine(book);
     const failedCards = () =>
       listInbox(engine.store.db, { states: ['OPEN'] }).filter((i) =>
-        i.title.startsWith('Task failed'),
+        isCardType(i, CardType.TaskFailed),
       );
     const { task, workstream } = engine.addTask('Alpha');
     // A run that a start left behind: a new workstream of the same task.
@@ -636,7 +638,7 @@ describe('a step that ends with changes in its claims', () => {
     const [card, ...more] = failedCards();
     expect(more).toEqual([]);
     expect(card).toMatchObject({
-      title: 'Task failed: Alpha (3 runs)',
+      title: "A task's session stopped with an error",
       targets: [{ workstreamId: third.id, sessionId: null }],
     });
 
@@ -1038,7 +1040,7 @@ describe('the session guard', () => {
       },
       {
         toolName: 'WebFetch',
-        summary: 'https://example.net/',
+        summary: 'WebFetch {"url":"https://example.net/","prompt":"x"}',
         kind: 'web_or_mcp',
         source: 'guard',
       },

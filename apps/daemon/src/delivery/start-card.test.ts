@@ -1,10 +1,18 @@
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { BuilderOwns, Urgency } from '@10db/contracts';
 import { getBatch, listBatches, listWorkstreams } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { createInboxService, type InboxService } from '../inbox';
-import { createStartCardAnswers, StartChoice } from './index';
+import {
+  BY_ANSWER,
+  CardTier,
+  createInboxService,
+  decidedByBuilder,
+  type InboxService,
+} from '../inbox';
+import { raise } from './context';
+import { closeStartRefusalsUnderTitleKeys, createStartCardAnswers, StartChoice } from './index';
 
 let h: DeliveryHarness;
 let inbox: InboxService;
@@ -69,5 +77,28 @@ describe('the answers of a refused start', () => {
       fix.id,
     );
     expect(h.cards()).toEqual([]);
+  });
+});
+
+// Value: protects=a refused-start card raised under an older key (one that ended in its title) is closed once at
+// start, while a card under a cause name stays, so a repeat folds into one card; fails_when=the old card is left
+// open beside the new one or a current card is closed; why_new=start refusals keep the builder's tasks from
+// delivery (core: the key is what folds and closes them); no_claim=what text the card shows.
+describe('the refusals an earlier daemon raised under a title key', () => {
+  it('are closed once, and a card under a cause name is kept', async () => {
+    const { tasks, card } = await refusedStart('Alpha');
+    const ids = tasks.map((t) => t.id).join(',');
+    raise(inbox, h.project.id, {
+      title: 'Not started: your checkout has uncommitted changes',
+      body: 'Older words',
+      foldKey: `start-refused:${ids}:Not started: your checkout has uncommitted changes`,
+      tier: CardTier.Ask,
+      urgency: Urgency.Normal,
+      closesWhen: BY_ANSWER,
+      decision: decidedByBuilder(BuilderOwns.YourHands),
+    });
+    expect(h.cards()).toHaveLength(2);
+    expect(closeStartRefusalsUnderTitleKeys(h.store.db, inbox)).toBe(1);
+    expect(h.only(h.cards()).id).toBe(card.id);
   });
 });

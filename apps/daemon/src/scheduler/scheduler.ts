@@ -468,7 +468,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
     const what = folder ? 'Your Folder' : conflict.name;
     const line =
       card !== null
-        ? `Waits for ${what}, still held by ${failedHolderWords(holder.title, card)}`
+        ? `Waits for ${what}, still held by ${failedHolderWords(holder.title)}`
         : folder
           ? `Waits for ${holder.title} in Your Folder`
           : `Waits for ${holder.title} to finish with ${conflict.name}`;

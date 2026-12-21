@@ -626,7 +626,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       expect(skipsOf(workstream.id)).toEqual([
         {
           toolName: 'WebFetch',
-          summary: 'https://example.net/',
+          summary: 'WebFetch {"url":"https://example.net/","prompt":"x"}',
           kind: 'web_or_mcp',
           source: 'guard',
         },
@@ -1724,7 +1724,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     const hostCards = listInbox(engine.store.db, { states: ['OPEN'] }).filter(
       (card) => card.kind === 'permission',
     );
-    expect(hostCards.map((card) => card.title)).toEqual([`Allow network access to ${host}?`]);
+    expect(hostCards.map((card) => card.title)).toEqual([`Let tasks reach ${host}?`]);
 
     const [card] = hostCards;
     if (!card) throw new Error('no host card');

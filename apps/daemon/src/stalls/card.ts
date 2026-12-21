@@ -4,6 +4,7 @@ import {
   InboxKind,
   isTerminal,
   TaskId,
+  withBrief,
   Urgency,
   WorkstreamId,
   type InboxAnswer,
@@ -20,6 +21,8 @@ import {
   decidedByBuilder,
   decidedByRule,
   endedPrerequisiteOf,
+  fitSentence,
+  spanWords,
   OutOfMovesKind,
   STATUS_ESCALATES_AFTER_MS,
   outOfMovesEscalation,
@@ -28,7 +31,7 @@ import {
 } from '../inbox';
 import type { Logger } from '../log';
 import type { StallFault } from './restart-rule';
-import { StallAction, stallKeptKey, type Stall } from './rules';
+import { StallAction, StallKind, stallKeptKey, type Stall } from './rules';
 import { STALL } from './thresholds';
 
 /** The `detail` key of a Stuck card: what it was raised for, which its answers act on. */
@@ -56,18 +59,16 @@ export const StallCardDetail = z.object({
 });
 export type StallCardDetail = z.infer<typeof StallCardDetail>;
 
-const SINCE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-
 const ACTION_WORDS: Readonly<Record<StallAction, string>> = {
-  [StallAction.CancelRun]: 'Stops this run, as Cancel on the Board does.',
+  [StallAction.CancelRun]: 'Stops it, the same as Cancel on the Board.',
   [StallAction.RetryDependency]: 'Runs the failed task it waits for again.',
   [StallAction.CancelWaiting]:
     "Cancels the tasks that can't start, so the rest can ship without them.",
   [StallAction.DropDependency]: 'Takes out the dependency that closes the circle of waits.',
   [StallAction.CancelBlocker]: 'Cancels the run that closes the circle of waits.',
-  [StallAction.AbandonBatch]: "Gives up the work: it doesn't land.",
+  [StallAction.AbandonBatch]: 'Closes the work without merging it.',
   [StallAction.KeepWaiting]:
-    'Changes nothing and loses no work; 10db looks again when it has been quiet as long again.',
+    'Nothing changes and no work is lost. 10db looks again after it has been quiet as long again.',
 };
 
 /** What an answer does. The two that break a cycle name its tasks, which are not the card's own. */
@@ -85,12 +86,50 @@ export function stallCardOf(item: InboxItemDto): StallCardDetail | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** How long a stall had stood, in a sentence, when its card was raised. */
+const stoodFor = (stall: Stall, now: number): string =>
+  spanWords(Math.max(0, now - Date.parse(stall.since)));
+
+/**
+ * The card's title: a question only while the card asks, so a status that has not yet become the builder's says
+ * what is stuck and the ask adds the question.
+ */
+function stuckTitle(stall: Stall, asks: boolean): string {
+  switch (stall.kind) {
+    case StallKind.Batch:
+      return stall.actions.includes(StallAction.CancelWaiting)
+        ? asks
+          ? 'Tasks are stuck waiting. Cancel them?'
+          : 'Tasks are stuck waiting'
+        : asks
+          ? 'Work is taking too long. Drop it?'
+          : 'Work is taking too long';
+    case StallKind.Queued:
+    case StallKind.Active:
+      return asks ? 'A task is stuck. Cancel it?' : 'A task is stuck';
+  }
+}
+
+/** The one sentence of a stuck card, from how long it had stood when raised. */
+function stuckSentence(stall: Stall, now: number): string {
+  const span = stoodFor(stall, now);
+  switch (stall.kind) {
+    case StallKind.Batch:
+      return `${stall.waitingRunIds.length > 0 ? "The rest can't go on. " : ''}It had stood ${span} when this was raised, and 10db changes nothing by itself.`;
+    case StallKind.Queued:
+      return `It had waited ${span} to start when this was raised, and 10db changes nothing by itself.`;
+    case StallKind.Active:
+      return `It had shown no activity for ${span} when this was raised, and 10db changes nothing by itself.`;
+  }
+}
+
 /**
  * The one Stuck card of a stall: what is stuck, why, since when, and the ways out 10db has. It is the
  * builder's ask when `asked` (the builder set the stuck-run rule to ask); otherwise a status that becomes
- * that ask if the stall is still there after `STATUS_ESCALATES_AFTER_MS`.
+ * that ask if the stall is still there after `STATUS_ESCALATES_AFTER_MS`. Every stall the rules raise has an
+ * answer that moves work, so each becomes an ask.
  */
-export function stallCard(stall: Stall, asked: boolean): FlagInput {
+export function stallCard(stall: Stall, asked: boolean, now: number = Date.now()): FlagInput {
   const detail: StallCardDetail = {
     key: stall.key,
     fingerprint: stall.fingerprint,
@@ -105,16 +144,21 @@ export function stallCard(stall: Stall, asked: boolean): FlagInput {
     label,
     description: actionWords(label, detail.cycle),
   }));
+  const brief = {
+    happened: fitSentence(stuckSentence(stall, now)),
+    yours: '10db never cancels work by itself, so whether to wait or stop it is your call.',
+    did: ['Watched it and found no progress.'],
+    ifLeft: 'Stays here, and closes itself if the work starts moving again.',
+  };
   const shared = {
     projectId: stall.projectId,
     urgency: Urgency.High,
     closesWhen: { by: 'event', when: { event: 'stall_cleared', key: stall.key } },
     workstreamId: stall.workstreamId,
-    title: `Stuck: ${stall.title}`,
+    title: stuckTitle(stall, asked),
     body: [
       stall.reason,
-      // A fixed time, in this Mac's own: the card is written once and stays true while it is open.
-      `It has not moved since ${SINCE.format(new Date(stall.since))}.`,
+      `It had not moved for ${stoodFor(stall, now)} when this was raised.`,
       '10db changes nothing by itself; this card closes once it moves.',
     ].join('\n\n'),
     detail: { [STALL_CARD]: detail },
@@ -126,13 +170,20 @@ export function stallCard(stall: Stall, asked: boolean): FlagInput {
       ...shared,
       tier: CardTier.Ask,
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
+      brief,
       options,
     };
   return {
     ...shared,
     tier: CardTier.Status,
     decision: decidedByRule(),
-    escalation: { afterMs: STATUS_ESCALATES_AFTER_MS, owns: BuilderOwns.OutOfMoves, options },
+    escalation: {
+      afterMs: STATUS_ESCALATES_AFTER_MS,
+      owns: BuilderOwns.OutOfMoves,
+      title: stuckTitle(stall, true),
+      options,
+      detail: withBrief(undefined, brief, options),
+    },
   };
 }
 
@@ -148,24 +199,29 @@ export type StallOutOfMovesReason =
   (typeof StallOutOfMovesReason)[keyof typeof StallOutOfMovesReason];
 
 const OUT_OF_MOVES_WORDS: Readonly<
-  Record<StallOutOfMovesReason, { readonly ending: string; readonly sentence: string }>
+  Record<
+    StallOutOfMovesReason,
+    { readonly title: string; readonly sentence: (span: string) => string }
+  >
 > = {
   [StallOutOfMovesReason.StopHung]: {
-    ending: 'would not stop',
-    sentence: '10db tried to stop it to restart it, and the stop did not finish in 2 minutes.',
+    title: "A task won't stop. Cancel it?",
+    sentence: () =>
+      '10db tried to stop it to restart it, and the stop did not finish in 2 minutes.',
   },
   [StallOutOfMovesReason.Again]: {
-    ending: 'stalled again',
-    sentence: '10db restarted it once from its handoff, and it stalled again.',
+    title: 'A task stalled again after a restart. Restart it?',
+    sentence: (span) =>
+      `It had not moved for ${span} when this was raised, even after 10db restarted it once.`,
   },
   [StallOutOfMovesReason.NoAttempts]: {
-    ending: 'stalled with no attempts left',
-    sentence: 'It has used all its recovery attempts, so 10db did not restart it.',
+    title: 'A task stalled and has no restarts left. Restart it?',
+    sentence: () =>
+      'It stalled and has used all its recovery attempts, so 10db did not restart it.',
   },
   [StallOutOfMovesReason.Restarting]: {
-    ending: 'is being restarted',
-    sentence:
-      'You asked 10db to restart it, and it is stopping the run now. If the stop does not finish in 2 minutes, this becomes your ask again.',
+    title: 'A task is being restarted',
+    sentence: () => 'You asked 10db to restart it, and it is stopping it now.',
   },
 };
 
@@ -196,7 +252,11 @@ export function stallOutOfMovesFingerprint(stall: Stall, parts: StallOutOfMovesP
  * The Out of Moves card of a stalled run that will not be restarted again: the Stuck card's detail and
  * closing, with the Out of Moves answers. It closes by `stall_cleared` when the run moves.
  */
-export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): FlagInput {
+export function stallOutOfMovesCard(
+  stall: Stall,
+  parts: StallOutOfMovesParts,
+  now: number = Date.now(),
+): FlagInput {
   const detail: StallCardDetail = {
     key: stall.key,
     fingerprint: stallOutOfMovesFingerprint(stall, parts),
@@ -214,18 +274,20 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
     more: 1,
     batchId: null,
     workstreamId: stall.workstreamId,
-    subject: stall.title,
+    happened: words.sentence(stoodFor(stall, now)),
   });
   const shared = {
     projectId: stall.projectId,
     urgency: Urgency.High,
     closesWhen: { by: 'event', when: { event: 'stall_cleared', key: stall.key } },
     workstreamId: stall.workstreamId,
-    title: `Out of moves: ${stall.title} ${words.ending}`,
+    title: words.title,
     body: [
       stall.reason,
-      `It has not moved since ${SINCE.format(new Date(stall.since))}.`,
-      words.sentence,
+      parts.reason === StallOutOfMovesReason.Again
+        ? null
+        : `It had not moved for ${stoodFor(stall, now)} when this was raised.`,
+      words.sentence(stoodFor(stall, now)),
       defectLine(parts),
       parts.holds,
     ]
@@ -256,6 +318,7 @@ export function stallOutOfMovesCard(stall: Stall, parts: StallOutOfMovesParts): 
         more: 1,
         batchId: null,
         workstreamId: stall.workstreamId,
+        happened: words.sentence(stoodFor(stall, now)),
         afterMs: STALL.againEscalatesMs,
       }),
     };

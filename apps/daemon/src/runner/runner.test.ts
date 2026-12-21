@@ -817,7 +817,7 @@ describe('runner', () => {
           `The gate failed (exit ${String(exitCode)})\n\nCause: not known. The test check failed, which does not show this task caused it.`,
         );
         expect(openCard()?.detail?.['brief']).toMatchObject({
-          happened: 'The test check failed in src/a.test.ts > suite > slow one',
+          happened: '1 test failed in the test check.',
         });
       },
     );
@@ -841,7 +841,7 @@ describe('runner', () => {
       'Cause: not known. The gate failed, which does not show this task caused it.',
     );
     expect(openCard()?.detail?.['brief']).toMatchObject({
-      yours: `This run has no automatic fix attempt left (limit ${String(DEFAULT_RUNNER_LIMITS.maxFixAttempts)}). The failing check has to pass before the work can go on.`,
+      yours: `10db has no automatic fix attempt left for this task (limit ${String(DEFAULT_RUNNER_LIMITS.maxFixAttempts)}). The failing check has to pass before the work can go on.`,
     });
     engine.retry(workstream.id);
     expect(ws(workstream.id)).toMatchObject({
@@ -881,9 +881,9 @@ describe('runner', () => {
     );
     expect(openCard()?.body).not.toContain('Cause:');
     expect(openCard()?.detail?.['brief']).toMatchObject({
-      happened: 'The gate ran past its time limit and was stopped',
+      happened: 'The checks ran past their time limit and were stopped',
       yours:
-        'This run has no automatic fix attempt left (limit 3). The check ran past its time limit and has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.',
+        '10db has no automatic fix attempt left for this task (limit 3). The check ran past its time limit and has to finish in time before the work can go on. That alone does not show what was slow, or that the work caused it.',
     });
   });
 
@@ -919,7 +919,7 @@ describe('runner', () => {
     expect(openCard()).toMatchObject({
       recommendation: 'Spend More Attempts',
       detail: {
-        brief: { happened: 'The lint check failed: error: a.txt is unused' },
+        brief: { happened: 'The lint check failed.' },
         retryNote: {
           choice: 'Spend More Attempts',
           note: expect.stringContaining('Failing check: lint (`pnpm lint`)') as string,
@@ -996,10 +996,10 @@ describe('runner', () => {
     await engine.runner.idle();
 
     const cards = listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-      (c) => c.title === 'Allow network access to index.crates.io?',
+      (c) => c.title === 'Let tasks reach index.crates.io?',
     );
     expect(cards).toHaveLength(1);
-    expect(cards[0]?.body).toContain(
+    expect(JSON.stringify(cards[0]?.detail?.['brief'])).toContain(
       "The project's apps/desktop/src-tauri/Cargo.lock needs index.crates.io",
     );
     expect(cards[0]?.recommendation).toBe('Allow for the project');
@@ -1027,11 +1027,11 @@ describe('runner', () => {
     await engine.runner.idle();
     const hostCards = () =>
       listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-        (c) => c.title === 'Allow network access to index.crates.io?',
+        (c) => c.title === 'Let tasks reach index.crates.io?',
       );
     const cards = hostCards();
     expect(cards).toHaveLength(1);
-    expect(cards[0]?.body).toContain('cargo test');
+    expect(JSON.stringify(cards[0]?.detail?.['brief'])).toContain('cargo test');
     expect(cards[0]?.options.map((o) => o.label)).toContain('Allow for the project');
     // The answer allows the host for the whole project, so the card is the project's, not the lane's.
     expect(cards[0]?.targets).toEqual([]);

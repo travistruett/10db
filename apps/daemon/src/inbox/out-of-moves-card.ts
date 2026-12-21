@@ -15,6 +15,7 @@ import {
 import { getWorkstreamRow, listWorkstreamPlaces, type DbReader, type Json } from '@10db/db';
 import { z } from 'zod';
 import type { Logger } from '../log';
+import { fitSentence } from './card-words';
 import type { StatusEscalation } from './status-escalation';
 
 /** The `detail` key of an out-of-moves card: what stopped, which its answers act on. */
@@ -99,45 +100,47 @@ function options(input: {
       return [
         {
           label: OutOfMovesChoice.More,
-          description: `Files up to ${count(input.more, 'more fix task', 'more fix tasks')}`,
+          description: `Starts up to ${count(input.more, 'more fix task', 'more fix tasks')}, then runs the checks again.`,
         },
-        { label: OutOfMovesChoice.Change, description: 'Files one fix task with your note' },
-        { label: OutOfMovesChoice.Drop, description: 'Gives up the work; nothing is merged' },
+        { label: OutOfMovesChoice.Change, description: 'Starts one fix task that gets your note.' },
+        { label: OutOfMovesChoice.Drop, description: 'Closes this work without merging it.' },
       ];
     case OutOfMovesKind.Ci:
       return [
         {
           label: OutOfMovesChoice.More,
-          description: `Runs the failed checks again, with up to ${count(input.more, 'more fix', 'more fixes')}`,
+          description: `Runs the checks again, with up to ${count(input.more, 'more fix', 'more fixes')}.`,
         },
         {
           label: OutOfMovesChoice.Change,
-          description: 'The same, and the next fix carries your note',
+          description: 'The same, and the next fix gets your note.',
         },
-        { label: OutOfMovesChoice.Drop, description: 'Closes the pull request' },
+        {
+          label: OutOfMovesChoice.Drop,
+          description: 'Closes the pull request without merging it.',
+        },
       ];
     case OutOfMovesKind.Stall:
       return [
         {
           label: OutOfMovesChoice.More,
-          description: 'Stops it and starts it once more from its handoff',
+          description: 'Stops it and starts it once more from where it left off.',
         },
-        { label: OutOfMovesChoice.Change, description: 'The same, with your note in its brief' },
-        { label: OutOfMovesChoice.Drop, description: 'Cancels the run' },
+        { label: OutOfMovesChoice.Change, description: 'The same, and your note goes with it.' },
+        { label: OutOfMovesChoice.Drop, description: 'Cancels it. Its work so far is kept.' },
       ];
     case OutOfMovesKind.NothingBuilt:
       return [
         {
           label: OutOfMovesChoice.Change,
-          description:
-            'Runs the task again with your note, so the next run can start on what blocked this one',
+          description: 'Runs the task again with your note, so it can start on what blocked it.',
         },
         {
           label: OutOfMovesChoice.Drop,
           description:
             input.batchId === null
-              ? 'Leaves the failed task on the Board. Use Close Task there to remove it.'
-              : 'Leaves this task on the Board and ships any finished tasks. With none finished, the batch ends. Use Close Task to remove the failed task.',
+              ? 'Leaves the task on the Board. Close Task there removes it.'
+              : 'Leaves this task on the Board and ships the finished tasks. With none finished, the work ends. Close Task removes it.',
         },
       ];
     case OutOfMovesKind.Unproven:
@@ -145,16 +148,16 @@ function options(input: {
         {
           label: OutOfMovesChoice.More,
           description:
-            'Files one new fix task for the open checks of each change answered; the landed change stays',
+            'Starts one new fix task for the open checks of each change. The merged change stays.',
         },
         {
           label: OutOfMovesChoice.Change,
-          description: 'Files one new fix task with your note for each; the landed change stays',
+          description: 'The same, and each fix task gets your note.',
         },
         {
           label: OutOfMovesChoice.Drop,
           description:
-            'Removes these checks from the task and every task in its fix chain; the change stays landed',
+            'Stops checking these on the task and its fix tasks. The merged change stays.',
         },
       ];
     case OutOfMovesKind.Run:
@@ -162,25 +165,34 @@ function options(input: {
       return [
         {
           label: OutOfMovesChoice.More,
-          description: `Runs the task again, with up to ${count(input.more, 'more attempt', 'more attempts')}`,
+          description: `Runs the task again, with up to ${count(input.more, 'more attempt', 'more attempts')}.`,
         },
-        { label: OutOfMovesChoice.Change, description: 'Runs the task again with your note' },
+        {
+          label: OutOfMovesChoice.Change,
+          description: 'Runs the task again, and your note goes with it.',
+        },
         {
           label: OutOfMovesChoice.Drop,
           description:
             input.batchId === null
-              ? "Cancels the task's run"
-              : 'Leaves this task out and ships the finished tasks; with none finished, cancels it and gives up the work',
+              ? 'Cancels the task. Its work so far is kept.'
+              : 'Leaves this task out and ships the finished tasks. With none finished, cancels it and closes the work.',
         },
       ];
   }
 }
 
-/** Change the Task is refused without a note, and Drop It cannot be taken back; the card says both before the click. */
-function marked(option: InboxOption): InboxOption {
-  if (option.label === OutOfMovesChoice.Change) return { ...option, needsNote: true };
-  if (option.label === OutOfMovesChoice.Drop) return { ...option, undo: 'no' };
-  return option;
+/**
+ * Change the Task is refused without a note, and Drop It cannot be taken back; the card says both before the
+ * click. On a card whose Drop It only leaves the task on the Board, nothing is lost, so it carries no such mark.
+ */
+function marked(kind: OutOfMovesKind): (option: InboxOption) => InboxOption {
+  return (option) => {
+    if (option.label === OutOfMovesChoice.Change) return { ...option, needsNote: true };
+    if (option.label === OutOfMovesChoice.Drop && kind !== OutOfMovesKind.NothingBuilt)
+      return { ...option, undo: 'no' };
+    return option;
+  };
 }
 
 interface Words {
@@ -191,42 +203,42 @@ interface Words {
 }
 
 const SPEND_OR_DROP =
-  'More tries cost money and time, and giving up drops work, so only you can say which. 10db will not spend more on its own.';
+  'More tries cost money and time, and dropping the work loses it, so only you can say which. 10db will not spend more on its own.';
 
 const WORDS: Readonly<Record<Exclude<OutOfMovesKind, 'unproven'>, Words>> = {
   [OutOfMovesKind.Gate]: {
-    happened: "10db used up its fix tries on the batch's ship gate",
-    did: 'Filed fix tasks and ran the gate again after each one.',
+    happened: "The checks before shipping still fail after 10db's fix tries.",
+    did: 'Started fix tasks and ran the checks again after each one.',
     yours: SPEND_OR_DROP,
     ifLeft: 'Stays here. Nothing in this batch ships until you answer.',
   },
   [OutOfMovesKind.Run]: {
-    happened: '10db used up its retries on a run that kept failing',
+    happened: 'A task kept failing, and 10db used up its tries.',
     did: 'Ran the task again as often as its limits allow.',
     yours: SPEND_OR_DROP,
     ifLeft: 'Stays here. The task goes no further until you answer.',
   },
   [OutOfMovesKind.Recovery]: {
-    happened: '10db could not recover a run after restarts',
-    did: 'Tried to bring the run back after each restart.',
+    happened: '10db could not get a task going again after restarts.',
+    did: 'Tried to bring the task back after each restart.',
     yours: SPEND_OR_DROP,
     ifLeft: 'Stays here. The task goes no further until you answer.',
   },
   [OutOfMovesKind.Ci]: {
-    happened: "10db used up its fixes on a pull request's failing checks",
-    did: 'Started fix sessions and reran the checks as often as its limits allow.',
+    happened: "A pull request's checks still fail after 10db's fixes.",
+    did: 'Started fixes and ran the checks again as often as its limits allow.',
     yours: SPEND_OR_DROP,
     ifLeft: 'Stays here. The pull request stays open and unmerged until you answer.',
   },
   [OutOfMovesKind.Stall]: {
-    happened: 'A run stalled again after its one restart',
-    did: 'Restarted the run once from its latest handoff.',
+    happened: 'A task stalled again after its one restart.',
+    did: 'Restarted it once from where it left off.',
     yours: SPEND_OR_DROP,
-    ifLeft: 'Closes itself if the run moves again; until then it waits on you.',
+    ifLeft: 'Closes itself if the task moves again. Until then it waits on you.',
   },
   [OutOfMovesKind.NothingBuilt]: {
-    happened: 'A run ended with no changes at all',
-    did: 'Ran the task and found it changed nothing.',
+    happened: 'A task ended with no changes at all.',
+    did: 'Ran the task, and it changed nothing.',
     yours: SPEND_OR_DROP,
     ifLeft: 'Stays here. The task goes no further until you answer.',
   },
@@ -237,31 +249,31 @@ function unprovenWords(why: UnprovenWhy, attempts: number | null): Words {
   const after = attempts === null ? '' : ` after ${count(attempts, 'attempt', 'attempts')}`;
   const reason: Readonly<Record<UnprovenWhy, Pick<Words, 'happened' | 'did'>>> = {
     [UnprovenWhy.RoundsSpent]: {
-      happened: `Landed, but still unproven${after}`,
-      did: `Filed fix tasks; the checks are still unproven${after}.`,
+      happened: `Merged, but its checks still aren't met${after}.`,
+      did: `Started fix tasks. The checks still aren't met${after}.`,
     },
     [UnprovenWhy.FixCancelled]: {
-      happened: 'Landed. The fix task for its unproven checks was cancelled',
-      did: 'Filed a fix task. It was cancelled.',
+      happened: 'Merged, but the fix task for its unmet checks was cancelled.',
+      did: 'Started a fix task. It was cancelled.',
     },
     [UnprovenWhy.FixMissing]: {
-      happened: 'Landed. The fix task for its unproven checks no longer exists',
-      did: 'Filed a fix task, which is no longer on the board.',
+      happened: 'Merged, but the fix task for its unmet checks is gone.',
+      did: 'Started a fix task, which is no longer on the Board.',
     },
     [UnprovenWhy.Measured]: {
-      happened: 'Landed, but a measured check is not met',
-      did: 'Measured the change when it landed; filed no fix task.',
+      happened: 'Merged, but a measured check is not met.',
+      did: 'Measured the change after it merged and started no fix task.',
     },
     [UnprovenWhy.OpenAtLanding]: {
-      happened: 'Landed, but some checks are not proven',
-      did: 'Checked the change after it landed; filed no fix task.',
+      happened: 'Merged, but some of its checks are not met.',
+      did: 'Checked the change after it merged and started no fix task.',
     },
   };
   return {
     ...reason[why],
     yours:
-      'The change stays landed. Only you can say whether to file a fix task for these checks or drop them.',
-    ifLeft: 'The change stays landed and these checks stay unproven. No run waits on this card.',
+      'The change stays merged. Only you can say whether to start a fix task for these checks or stop checking them.',
+    ifLeft: 'The change stays merged and these checks stay unmet. Nothing waits on this card.',
   };
 }
 
@@ -276,7 +288,8 @@ export function outOfMovesFields(input: {
   readonly batchId: BatchId | null;
   readonly workstreamId: WorkstreamId | null;
   readonly outside?: boolean;
-  readonly subject?: string;
+  /** The card's one sentence when the writer knows more than the kind's own words say. */
+  readonly happened?: string;
   /** Why an unproven card's checks are open; `attempts` is the count of a spent budget. */
   readonly unproven?: { readonly why: UnprovenWhy; readonly attempts: number | null };
 }): { options: InboxOption[]; detail: Record<string, Json>; brief: CardBrief } {
@@ -287,7 +300,6 @@ export function outOfMovesFields(input: {
     workstreamId: input.workstreamId,
     ...(input.outside === undefined ? {} : { outside: input.outside }),
   };
-  const subject = input.subject === undefined ? '' : `: ${input.subject}`;
   const words =
     input.kind === OutOfMovesKind.Unproven
       ? unprovenWords(
@@ -296,10 +308,10 @@ export function outOfMovesFields(input: {
         )
       : WORDS[input.kind];
   return {
-    options: options(input).map(marked),
+    options: options(input).map(marked(input.kind)),
     detail: { [OUT_OF_MOVES_DETAIL]: detail },
     brief: {
-      happened: clipText(`${words.happened}${subject}`, 200),
+      happened: fitSentence(input.happened ?? words.happened),
       yours: words.yours,
       did: [words.did],
       ifLeft: words.ifLeft,

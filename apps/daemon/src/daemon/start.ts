@@ -330,6 +330,7 @@ import {
   keptRoot,
   closeFinishedSkippedCards,
   closeSkippedCardsThatTell,
+  closeStartRefusalsUnderTitleKeys,
   resolveCoveredFindingCards,
   resolveFinishedAssumptionCards,
   resolveFinishedFailedCards,
@@ -3692,6 +3693,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const closedAtStart =
     closeFinishedSkippedCards(state.db, inbox) +
     closeSkippedCardsThatTell(state.db, inbox) +
+    closeStartRefusalsUnderTitleKeys(state.db, inbox) +
     closeGoneMergedWorktreeCards(state.db, inbox) +
     closeGoneOrphanWorktreeCards(state.db, inbox) +
     resolveOverBatchCards(state.db, inbox) +
