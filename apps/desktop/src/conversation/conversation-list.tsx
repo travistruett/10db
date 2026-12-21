@@ -19,7 +19,13 @@ import { RowStateProvider, useOpenRow } from './row-state';
 import type { FindTarget } from './find-bar';
 import { clearMatches, FIND_SKIP_ATTRIBUTE, paintMatches, textRanges } from './find-highlight';
 import { useListScrolled } from './list-scrolled';
-import { EditGroupRow, groupKey, ToolCallCard, ToolGroupRow } from './tool-call-card';
+import {
+  EditGroupRow,
+  ENTRY_ATTRIBUTE,
+  groupKey,
+  ToolCallCard,
+  ToolGroupRow,
+} from './tool-call-card';
 import { WorkRow } from './work-row';
 
 /** Marks a row with the id of the entry it draws, or its group's first. */
@@ -64,6 +70,8 @@ interface Reveal {
   readonly articleIndex: number;
   /** The id of the row that draws the match's entry, the innermost one. */
   readonly rowId: string;
+  /** The match's entry, whose own element is painted when a group or subagent row holds it. */
+  readonly entryId: string;
   /** The match's place among the occurrences in its entry, counted from 0. */
   readonly occurrence: number;
   /** The runs and groups closed around the match. */
@@ -107,6 +115,7 @@ function revealFor(articles: readonly ConversationArticle[], find: FindTarget): 
     query: find.query,
     articleIndex,
     rowId: rowId(leaf.row),
+    entryId: match.entryId,
     occurrence: match.occurrence,
     openIds: [...runsHolding(article.rows, match.entryId), ...leaf.groups],
   };
@@ -275,10 +284,18 @@ function WindowedArticles({
     const el = viewport.current;
     if (at === null || el === null) return { found: false, active: null };
     const article = el.querySelector(`[data-index="${String(at.articleIndex)}"]`);
-    if (article === null) return { found: false, active: null };
-    const row = [...article.querySelectorAll(`[${MESSAGE_ATTRIBUTE}]`)].find(
-      (r) => r.getAttribute(MESSAGE_ATTRIBUTE) === at.rowId,
+    if (article === null) {
+      clearMatches(painter.current);
+      return { found: false, active: null };
+    }
+    const own = [...article.querySelectorAll(`[${ENTRY_ATTRIBUTE}]`)].find(
+      (r) => r.getAttribute(ENTRY_ATTRIBUTE) === at.entryId,
     );
+    const row =
+      own ??
+      [...article.querySelectorAll(`[${MESSAGE_ATTRIBUTE}]`)].find(
+        (r) => r.getAttribute(MESSAGE_ATTRIBUTE) === at.rowId,
+      );
     const rowRanges = row === undefined ? [] : textRanges(row, at.query);
     const active = rowRanges[Math.min(at.occurrence, rowRanges.length - 1)] ?? null;
     paintMatches(painter.current, textRanges(article, at.query), active);

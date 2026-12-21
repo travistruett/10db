@@ -74,16 +74,17 @@ function Body({
         return (
           <Nested label="Calls of this subagent">
             {nested.map((child) => (
-              <CallRow
-                key={child.id}
-                entry={child}
-                nested={[]}
-                peek
-                // A nested subagent's calls are its siblings here, all under the outermost one.
-                callCount={nested.filter((n) => n.call.parentId === child.id).length}
-                {...(loadFull === undefined ? {} : { loadFull })}
-                {...(onAllow === undefined ? {} : { onAllow })}
-              />
+              <div key={child.id} {...{ [ENTRY_ATTRIBUTE]: child.id }}>
+                <CallRow
+                  entry={child}
+                  nested={[]}
+                  peek
+                  // A nested subagent's calls are its siblings here, all under the outermost one.
+                  callCount={nested.filter((n) => n.call.parentId === child.id).length}
+                  {...(loadFull === undefined ? {} : { loadFull })}
+                  {...(onAllow === undefined ? {} : { onAllow })}
+                />
+              </div>
             ))}
           </Nested>
         );
@@ -222,6 +223,9 @@ function CallRow({
   );
 }
 
+/** Marks a call inside a group or under a subagent with its entry's id, so find paints that call's own text. */
+export const ENTRY_ATTRIBUTE = 'data-entry-id';
+
 /** A group's key in the row state, apart from its first call's own. */
 export const groupKey = (entries: readonly ToolEntry[]): string => `${entries[0]?.id ?? ''}\0group`;
 
@@ -248,7 +252,9 @@ export function ToolGroupRow({ entries }: { readonly entries: readonly ToolEntry
       {open && (
         <Stack gap={2} pl={28} pb={4}>
           {entries.map((e) => (
-            <ReadLine key={e.id} call={e.call} />
+            <div key={e.id} {...{ [ENTRY_ATTRIBUTE]: e.id }}>
+              <ReadLine call={e.call} />
+            </div>
           ))}
         </Stack>
       )}
@@ -286,13 +292,14 @@ export function EditGroupRow({
       {open && (
         <Nested label="Edits in this group">
           {entries.map((e, i) => (
-            <CallRow
-              key={e.id}
-              entry={e}
-              nested={[]}
-              peek={i === entries.length - 1}
-              {...(loadFull === undefined ? {} : { loadFull })}
-            />
+            <div key={e.id} {...{ [ENTRY_ATTRIBUTE]: e.id }}>
+              <CallRow
+                entry={e}
+                nested={[]}
+                peek={i === entries.length - 1}
+                {...(loadFull === undefined ? {} : { loadFull })}
+              />
+            </div>
           ))}
         </Nested>
       )}

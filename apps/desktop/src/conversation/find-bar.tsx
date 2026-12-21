@@ -37,6 +37,7 @@ export function useConversationFind(
   const [current, setCurrent] = useState(0);
   const [nonce, setNonce] = useState(0);
   const [focusNonce, setFocusNonce] = useState(0);
+  const barElement = useRef<HTMLDivElement>(null);
   // The list goes to a match only after a keystroke or a step, never on the bar opening with an old query.
   const [walking, setWalking] = useState(false);
 
@@ -56,18 +57,22 @@ export function useConversationFind(
     // A sealed session has no composer; the focus goes to the list, so it never falls to the page.
     (
       composer.current ??
-      document.querySelector<HTMLElement>('[role="group"][aria-label="Messages"]')
+      barElement.current
+        ?.closest('section')
+        ?.querySelector<HTMLElement>('[role="group"][aria-label="Messages"]')
     )?.focus();
   };
 
   return {
     show: () => {
+      // An open bar keeps its place; only a closed one starts again without a scroll.
+      if (!open) setWalking(false);
       setOpen(true);
-      setWalking(false);
       setFocusNonce((n) => n + 1);
     },
     bar: open ? (
       <FindBar
+        rootRef={barElement}
         query={query}
         onQuery={(next) => {
           setQuery(next);
@@ -85,6 +90,7 @@ export function useConversationFind(
 }
 
 interface FindBarProps {
+  readonly rootRef: RefObject<HTMLDivElement | null>;
   readonly query: string;
   readonly onQuery: (query: string) => void;
   readonly position: number;
@@ -95,7 +101,16 @@ interface FindBarProps {
   readonly focusNonce: number;
 }
 
-function FindBar({ query, onQuery, position, total, onStep, onClose, focusNonce }: FindBarProps) {
+function FindBar({
+  rootRef,
+  query,
+  onQuery,
+  position,
+  total,
+  onStep,
+  onClose,
+  focusNonce,
+}: FindBarProps) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     input.current?.focus();
@@ -103,6 +118,7 @@ function FindBar({ query, onQuery, position, total, onStep, onClose, focusNonce 
   }, [focusNonce]);
   return (
     <Group
+      ref={rootRef}
       {...{ [OWNS_ESCAPE_ATTRIBUTE]: true }}
       role="search"
       aria-label="Find in conversation"
