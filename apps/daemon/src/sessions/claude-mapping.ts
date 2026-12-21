@@ -213,8 +213,8 @@ export function mapSdkMessage(msg: SDKMessage, ctx: ClaudeMapContext): SessionEv
     }
     if (msg.subtype === 'status') {
       if (msg.status === 'compacting') return [{ type: 'status', status: { kind: 'compacting' } }];
-      // A retried request that starts, or a compaction that ended without a boundary (it failed), is over.
-      return msg.status === 'requesting' || msg.compact_result !== undefined
+      // A compaction that ended without a boundary (it failed) is over; `requesting` says nothing.
+      return msg.status === null && msg.compact_result !== undefined
         ? [{ type: 'status', status: null }]
         : [];
     }

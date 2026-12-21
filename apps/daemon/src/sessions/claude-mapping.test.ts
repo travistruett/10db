@@ -453,7 +453,7 @@ describe('mapSdkMessage', () => {
     expect(mapSdkMessage(status(null, { compact_result: 'failed' }), ctx)).toEqual([
       { type: 'status', status: null },
     ]);
-    expect(mapSdkMessage(status('requesting'), ctx)).toEqual([{ type: 'status', status: null }]);
+    expect(mapSdkMessage(status('requesting'), ctx)).toEqual([]);
     // A retry whose numbers don't read still shows, with no count or delay.
     expect(
       mapSdkMessage(
