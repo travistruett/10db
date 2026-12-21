@@ -444,12 +444,13 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
   if (input.sentUp) recordRuleMark(ctx, input.projectId, input.sentUp, RuleMark.SentUp);
   if (input.waits === true && input.foldKey !== undefined && !failedRecently(ctx, input))
     stored[CARD_WAITS_UNTIL] = waitsUntilFrom(ctx.now);
-  // A status is not in Open, so a new one says so in Activity, where the builder can read it.
+  // A status is not in Open, so a new one says so in Activity, where the builder can read it, under the task of the
+  // run it is about.
   if (input.tier === CardTier.Status)
     postNotice(ctx, {
       tier: CardTier.Notice,
       projectId: input.projectId,
-      taskId: null,
+      taskId: input.workstreamId ? getWorkstreamRow(ctx.tx, input.workstreamId).taskId : null,
       key: `status:${input.foldKey ?? input.title}`,
       tone: 'info',
       line: input.title,

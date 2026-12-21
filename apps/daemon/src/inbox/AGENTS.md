@@ -282,4 +282,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - A refused start folds under `start-refused:<task ids>:<cause>` (`StartRefusalCause`, `delivery/start-refusal-key.ts`),
   never its title; `closeStartRefusalsUnderTitleKeys` closes, once at start, a card still open under an older key.
 - A card with a sentence and nothing to answer is a status; a Stuck card whose only answer is Keep Waiting stays one and
-  never escalates.
+  never escalates. A failed card with no answer (a task in no batch whose session errored, was blocked or ended
+  without a result) is a status too (`failedCardStanding`); a task that comes to wait on it adds the waiting tasks'
+  answers and makes it the builder's ask, with an `inbox.triaged` event, and it is a status again once none wait
+  (`failedCardRewrite`, from `causeFor` and `pruneCause`). One the builder was already asked stays an ask.
+- A new status about a run files its Activity notice under the run's task.
