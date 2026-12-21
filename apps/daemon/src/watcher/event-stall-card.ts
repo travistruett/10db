@@ -28,8 +28,8 @@ export function raiseEventStallCard(
     title: 'Your Mac has stopped telling 10db about file changes',
     body: [
       `10db writes a small file of its own every 30 seconds to see whether the system reports it, and it last did at ${SINCE.format(input.lastHeard)}.`,
-      'While this lasts, a write a lane makes outside its claims may not be flagged as it happens, and may have been missed. 10db checks every lane again when events come back, and when each step ends, so it is flagged late rather than lost.',
-      "What to do: restarting your Mac clears it, since the system's file-event service can't be restarted from 10db. Lanes keep working meanwhile. This card closes itself once events arrive again.",
+      'While this lasts, a write a task makes outside its claims may not be flagged as it happens, and may have been missed. 10db checks every task’s files again when events come back, and when each step ends, so it is flagged late rather than lost.',
+      "What to do: restarting your Mac clears it, since the system's file-event service can't be restarted from 10db. Tasks keep working meanwhile. This card closes itself once events arrive again.",
     ].join('\n\n'),
     foldKey: eventStallFoldKey(input.projectId),
   });

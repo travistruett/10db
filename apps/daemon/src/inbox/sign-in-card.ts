@@ -46,6 +46,7 @@ import { z } from 'zod';
 import type { StateStore } from '../events';
 import { flagCard, resolveCard, type FlagInput, type InboxService } from './service';
 import { CardTier, decidedByBuilder, decidedByRule } from './card-tier';
+import { fitSentence, fitTitle, nameIn } from './card-words';
 import { postNotice } from './notice';
 
 const RESOLVED = 'The dev login signed the picture browser in';
@@ -191,9 +192,13 @@ function offerOptions(project: ProjectDto): Pick<FlagParts, 'options' | 'recomme
     {
       label: SignInSetupChoice.SetUp,
       description:
-        "Starts a task in this project that reads its sign-in code and fixes the repository's dev-login target or script; 10db saves it only once it signs the picture browser in, in a throwaway copy where the app runs in copies. It commits that change to the project's repository.",
+        "Starts a task that reads the project's sign-in code and fixes its dev-login target or script. 10db saves it only once it signs the picture browser in, and commits that change to the project's repository.",
     },
-    { label: SignInSetupChoice.NotNow, description: 'Leave it; set the dev login yourself' },
+    {
+      label: SignInSetupChoice.NotNow,
+      description:
+        'Leaves it as it is. You can set the dev login yourself in Settings › App Preview.',
+    },
   ];
   return { options, recommendation: SignInSetupChoice.SetUp };
 }
@@ -246,7 +251,18 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
       when: "the project's dev login signs the picture browser in (picture-sign-in)",
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${project.name}'s pictures can't sign in`,
+    title: fitTitle(
+      `${nameIn(project.name)}'s pictures can't sign in${offer.options === undefined ? '' : '. Set it up?'}`,
+    ),
+    brief: {
+      happened:
+        "10db can't sign in to the app, so it takes no pictures of pages behind the sign-in.",
+      yours:
+        'The dev login is a command that signs a fictional user in to your app, and what it may touch is yours to decide.',
+      did: ['Ran the dev login command, and it did not sign the picture browser in.'],
+      ifLeft:
+        'No picture of signed-in pages is taken, and none reaches Slack or Linear, until the dev login works.',
+    },
     body: [
       failure.problem,
       ...setupFound,
@@ -289,7 +305,17 @@ export function raiseNoSignInOffer(deps: CardDeps, projectId: ProjectId): void {
       when: "the project's dev login signs the picture browser in (picture-sign-in)",
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${project.name}'s pictures have no sign-in`,
+    title: fitTitle(
+      `${nameIn(project.name)}'s pictures have no sign-in${offer.options === undefined ? '' : '. Set one up?'}`,
+    ),
+    brief: {
+      happened:
+        'The project has an app address but no dev login, so only pages anyone can see get pictures.',
+      yours:
+        'The dev login is a command that signs a fictional user in to your app, and what it may touch is yours to decide.',
+      did: ['Looked for a dev login command and found none.'],
+      ifLeft: 'Pictures keep to the pages anyone can see until a dev login is set.',
+    },
     body: [
       'The project has an app address but no dev login, so 10db can picture only the pages anyone can see without signing in.',
       SIGN_IN_CONTRACT,
@@ -368,7 +394,7 @@ export function startSignInRepair(
     resolveCard(ctx, failed.id, '10db started a task to repair the sign-in');
   const where =
     project.delivery === Delivery.PullRequest
-      ? 'on a branch, through the gate, like any other task'
+      ? 'on a branch, through the checks, like any other task'
       : 'in your folder, committing there, as 10db does for other fixes it starts itself';
   flagCard(
     ctx,
@@ -456,7 +482,7 @@ function settingUpCard(
       when: "the project's dev login signs the picture browser in (picture-sign-in)",
     },
     decision: decidedByRule(),
-    title: `10db is setting up ${project.name}'s picture sign-in`,
+    title: fitTitle(`10db is setting up ${nameIn(project.name)}'s picture sign-in`),
     body: [SETTING_UP_BODY(title), ...why, ...(attempt === null ? [] : tryLines(attempt))].join(
       '\n',
     ),
@@ -539,6 +565,7 @@ export function settleEndedSignInSetup(
   // The detail is the card's own JSON, read back from the database: a boundary, so parse it.
   const attempt = SignInSetupTry.safeParse(card.detail[SIGN_IN_LAST_TRY]);
   const project = getProject(deps.state.db, task.projectId);
+  const offered = offerOptions(project).options !== undefined;
   deps.inbox.flag({
     projectId: project.id,
     workstreamId: null,
@@ -549,11 +576,12 @@ export function settleEndedSignInSetup(
       when: "the project's dev login signs the picture browser in (picture-sign-in)",
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${project.name}'s sign-in setup ended without a working sign-in`,
+    title: fitTitle(
+      `Setting up ${nameIn(project.name)}'s sign-in did not work${offered ? '. Try again?' : ''}`,
+    ),
     brief: {
-      happened: clipText(
-        `The task setting up ${project.name}'s picture sign-in ${ENDED_AS[ended] ?? 'ended'} without a dev login that signed in.`,
-        200,
+      happened: fitSentence(
+        `The task setting up the picture sign-in ${ENDED_AS[ended] ?? 'ended'} without a dev login that signed in.`,
       ),
       yours:
         'How the app makes a session for a fictional user is your project to decide: you can fix the dev login yourself or let 10db try again.',
@@ -602,7 +630,7 @@ export function unprovenSignInCard(deps: CardDeps, projectId: ProjectId, why: st
       when: "the project's dev login signs in in a copy (clearUnprovenSignInCard)",
     },
     decision: decidedByRule(),
-    title: `${project.name}'s sign-in works in your folder's app, not yet in a copy`,
+    title: fitTitle(`${nameIn(project.name)}'s sign-in isn't proven in a copy yet`),
     body: [
       "10db saved the dev login: it signed the picture browser in at your folder's app.",
       `It is not proven in a copy of the project, because ${why}.`,
@@ -641,7 +669,14 @@ export function cannotSignInCard(
       when: "the project's dev login signs the picture browser in (picture-sign-in)",
     },
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `10db can't sign in to ${project.name}'s app for pictures`,
+    title: fitTitle(`10db can't sign in to ${nameIn(project.name)}'s app for pictures`),
+    brief: {
+      happened: 'The setup task found no dev login can work as the project stands.',
+      yours:
+        'What the dev login would have to do is yours to decide; the card says what it found and what to decide.',
+      did: ['Had a task read the app’s sign-in code and try to make a dev login.'],
+      ifLeft: 'Pictures keep to the pages anyone can see until a dev login works.',
+    },
     body: [
       ...cannotLines(words),
       'Until a dev login works, 10db pictures only the pages anyone can see without signing in. Later, 10db will let you sign in once in a window it opens and keep that sign-in until it expires; that is not built yet.',

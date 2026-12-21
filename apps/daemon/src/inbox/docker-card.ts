@@ -7,6 +7,7 @@ import {
   Urgency,
 } from '@10db/contracts';
 import { patchProject, type WriteContext } from '@10db/db';
+import { fitTitle, nameIn } from './card-words';
 import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 
@@ -22,7 +23,7 @@ export type DockerWhy = (typeof DockerWhy)[keyof typeof DockerWhy];
 
 const REASON: Readonly<Record<DockerWhy, string>> = {
   [DockerWhy.Called]:
-    "The project's gate command (or the Makefile target or script it runs) calls docker, which a sandboxed gate can't run without it.",
+    "The command that runs the project's checks (or the Makefile target or script it runs) calls docker, which sandboxed checks can't run without it.",
 };
 
 /**
@@ -86,21 +87,28 @@ export function raiseDockerMayBeNeededNote(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.YourHands),
-    title: `${input.project.name} may need Docker`,
+    title: fitTitle(`Turn Docker on for ${nameIn(input.project.name)}?`),
+    brief: {
+      happened: 'A check ran docker, the sandbox refused it, and the check failed.',
+      yours:
+        'Docker can mount any folder on this Mac, so a check or task with it can reach outside the sandbox: only you can turn it on.',
+      did: ['Saw a check run docker and the sandbox refuse it.', 'Left Docker off.'],
+      ifLeft: 'Docker stays off, and checks that need it keep failing.',
+    },
     body: [
-      'A gate ran docker, which the sandbox refused, and the gate failed. The gate asked for Docker.',
+      'A check ran docker, which the sandbox refused, and the check failed. The check asked for Docker.',
       'Docker is off for this project. It can mount any host folder into a container, so a check or task with Docker can reach outside the sandbox, and 10db does not turn it on because a check asked.',
       'Settings › Sandbox has the switch, or answer here.',
     ].join('\n'),
     options: [
       {
         label: DockerNeededChoice.TurnOn,
-        description: 'Checks and every task in this project can use docker compose',
+        description:
+          'Checks and every task in this project can use docker compose, which can reach any folder on this Mac.',
       },
       {
         label: DockerNeededChoice.KeepOff,
-        description:
-          'Checks and tasks keep the Docker refusal; 10db does not turn it on or ask again',
+        description: 'Docker stays off, checks keep the refusal, and 10db does not ask again.',
       },
     ],
     recommendation: null,

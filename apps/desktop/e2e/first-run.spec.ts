@@ -118,7 +118,7 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
   await checklist.getByRole('button', { name: 'Details' }).click();
   await expect(checklist.getByText(/pictures need the sandbox's roots/)).toBeVisible();
   await page.goto('/inbox');
-  const item = page.getByRole('button', { name: /App setup failed for e2e-first-run/ });
+  const item = page.getByRole('button', { name: /Setting up e2e-first-run's app failed/ });
   await expect(item).toHaveCount(1);
 
   // A run that proved leaves a picture. No real run can here, so the run is seeded as proved, replacing its
@@ -134,7 +134,7 @@ test('a fresh install walks Welcome, the setup check and Add a project, and land
     JSON.stringify({ projectId, pictureBase64: ONE_PIXEL_PNG.toString('base64') }),
   );
   await page.reload();
-  await expect(page.getByRole('button', { name: /App setup failed for/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Setting up .* app failed/ })).toHaveCount(0);
   // A proof is a status: it is told in Activity and the start page, never the Inbox.
   await expect(page.getByRole('button', { name: /e2e-first-run's app is set up/ })).toHaveCount(0);
   // The start page is mounted with the checklist closed; its line opens the checklist through the address.

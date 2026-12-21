@@ -13,12 +13,15 @@ import { activeClaims, getWorkstreamRow, releaseClaim, type Json } from '@10db/d
 import { laneBranchOf } from '../delivery';
 import { z } from 'zod';
 import type { StateStore } from '../events';
-import { withdrawCard } from '../inbox';
+import { nameIn, withdrawCard } from '../inbox';
 import type { Logger } from '../log';
 import type { ClaimWaits } from './claim-wait';
 
 /** Where a deadlock card keeps what each of its answers does. */
 export const DEADLOCK_DETAIL = 'deadlock';
+
+/** The title of a claim deadlock card: the claim and the tasks are in its sentence and body. */
+export const DEADLOCK_TITLE = 'Two tasks wait on each other. Which goes first?';
 
 const DeadlockChoice = z.object({
   label: z.string(),
@@ -58,10 +61,11 @@ export function deadlockAnswers(tasks: readonly DeadlockTask[]): {
   readonly options: InboxOption[];
   readonly detail: Record<string, Json>;
 } {
+  // A task's title is its own words, so a line names it cut short; the card's body names it whole.
   const whole = (t: DeadlockTask): string =>
-    `${taskLetter(tasks.indexOf(t))}, "${t.title}" (${t.workstreamId})`;
+    `${taskLetter(tasks.indexOf(t))}, "${nameIn(t.title, 35)}"`;
   const claimsOf = (t: DeadlockTask): string =>
-    t.yields.map((c) => `${c.kind} ${c.name}`).join(', ');
+    t.yields.map((c) => nameIn(`${c.kind} ${c.name}`, 50)).join(', ');
   const others = tasks.length > 2 ? 'the other tasks' : 'the other task';
   const choices: { choice: DeadlockChoice; description: string }[] = [];
   // A task with nothing to give up (the waits changed since the deadlock was found) gets no yield:
@@ -74,7 +78,7 @@ export function deadlockAnswers(tasks: readonly DeadlockTask[]): {
         workstreamId: t.workstreamId,
         claims: [...t.yields],
       },
-      description: `Task ${whole(t)} gives up ${claimsOf(t)} so ${others} get${tasks.length > 2 ? '' : 's'} it, and waits. It asks for it again before editing there. Edits it has not committed there stay as they are and remain its own: the other task is not asked to commit them, and this task commits them after it gets ${claimsOf(t)} back.`,
+      description: `Task ${whole(t)} gives up ${claimsOf(t)} so ${others} get${tasks.length > 2 ? '' : 's'} it, and waits. It asks for it again before editing there. Edits it has not committed there stay as they are and remain its own.`,
     });
   }
   for (const t of tasks)
@@ -85,7 +89,7 @@ export function deadlockAnswers(tasks: readonly DeadlockTask[]): {
         workstreamId: t.workstreamId,
         claims: [],
       },
-      description: `Ends task ${whole(t)} and frees every claim it holds, so ${others} go${tasks.length > 2 ? '' : 'es'} on. Its uncommitted edits stay in its folder as they are; the other task is not asked to commit them.`,
+      description: `Ends task ${whole(t)} and frees every claim it holds, so ${others} go${tasks.length > 2 ? '' : 'es'} on. Its uncommitted edits stay in its folder as they are.`,
     });
   return {
     options: choices.map(({ choice, description }) => ({ label: choice.label, description })),

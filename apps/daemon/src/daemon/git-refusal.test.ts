@@ -58,7 +58,7 @@ describe('a refusal of the daemon git', () => {
           kind: 'config',
           keys: [{ key: 'core.sshcommand', file: `${real}/.git/config` }],
         }),
-      title: () => `10db won't fetch or push in ${real}: its config sets core.sshcommand`,
+      title: () => "Git config blocks 10db's fetch and push",
       body: () => `git config --file '${real}/.git/config' --unset-all 'core.sshcommand'`,
       retrust: false,
     },
@@ -72,9 +72,8 @@ describe('a refusal of the daemon git', () => {
           pin: candidate(`${real}/.git`),
           candidate: candidate('/elsewhere/.git'),
         }),
-      title: () =>
-        `10db won't run git in ${real}: its git dir is /elsewhere/.git, not ${real}/.git as 10db recorded`,
-      body: () => 'Trust the checkout as it is now',
+      title: () => "The project's git folder changed. Trust it as it is?",
+      body: () => 'Trust It as It Is',
       retrust: true,
     },
     {
@@ -87,9 +86,8 @@ describe('a refusal of the daemon git', () => {
           pin: candidate(`${real}/.git`, '9:100/9:100'),
           candidate: candidate(`${real}/.git`, '9:200/9:200'),
         }),
-      title: () =>
-        `10db won't run git in ${real}: ${real}/.git is at the same path but is a different repository now (inode 200, was 100)`,
-      body: () => 'Trust the checkout as it is now',
+      title: () => "The project's git folder changed. Trust it as it is?",
+      body: () => 'Trust It as It Is',
       retrust: true,
     },
     {
@@ -108,9 +106,8 @@ describe('a refusal of the daemon git', () => {
             commonDir: `${real}/.git`,
           },
         }),
-      title: () =>
-        `10db won't run git in ${real}: its common git dir ${real}/.git is at the same path but is a different repository now (inode 200, was 100)`,
-      body: () => 'Trust the checkout as it is now',
+      title: () => "The project's git folder changed. Trust it as it is?",
+      body: () => 'Trust It as It Is',
       retrust: true,
     },
     {
@@ -122,8 +119,7 @@ describe('a refusal of the daemon git', () => {
           found: 'main',
           committed: false,
         }),
-      title: () =>
-        `10db won't commit in ${real}: the checkout is on main, the lane's branch is lane`,
+      title: () => "Your folder is on another branch than the task's",
       body: () => `Switch back to \`lane\` in '${real}'`,
       retrust: false,
     },
@@ -136,7 +132,7 @@ describe('a refusal of the daemon git', () => {
           found: 'main',
           committed: true,
         }),
-      title: () => `10db committed on lane in ${real}, but HEAD moved to main while it ran`,
+      title: () => 'Your folder moved to another branch during a commit',
       body: () => 'The commit is on `lane`, where it belongs',
       retrust: false,
     },
@@ -150,16 +146,15 @@ describe('a refusal of the daemon git', () => {
           found: 'git@evil.invalid:x.git',
           candidate: candidate(`${real}/.git`),
         }),
-      title: () =>
-        `10db won't push in ${real}: origin's push URL is git@evil.invalid:x.git, not git@github.com:acme/widgets.git as 10db recorded`,
-      body: () => 'never one read from config a lane could have written',
+      title: () => "Origin's address changed. Trust the new one?",
+      body: () => 'never one read from config a task could have written',
       retrust: true,
     },
     {
       name: 'a filter',
       error: () =>
         new GitTrustError(real, { kind: 'filter', paths: [{ path: 'a.bin', filter: 'lfs' }] }),
-      title: () => `10db won't commit or push in ${real}: a.bin needs the lfs filter`,
+      title: () => 'Some files need a git filter 10db never runs',
       body: () => "A repository that uses Git LFS can't ship through 10db yet",
       retrust: false,
     },
@@ -252,7 +247,7 @@ describe('a refusal of the daemon git', () => {
 
     const open = listInbox(state.db, { states: ['OPEN'] });
     expect(open.map((i) => i.title).sort()).toEqual(
-      [`10db won't fetch or push in ${real}: its config sets core.sshcommand`, 'Elsewhere'].sort(),
+      ["Git config blocks 10db's fetch and push", 'Elsewhere'].sort(),
     );
     const resolved = listInbox(state.db, { states: ['RESOLVED'] });
     expect(resolved).toHaveLength(2);

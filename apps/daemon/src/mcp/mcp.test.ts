@@ -98,7 +98,7 @@ import type { Logger } from '../log';
 import { createSkipRecorder, type AwayLane } from '../trust';
 import { buildContextPack, compactionReinjection, LaneBrief } from '../briefing';
 import { readPair, takenFrom } from './claim-deadlock-pairs';
-import { DEADLOCK_DETAIL } from './claim-deadlock';
+import { DEADLOCK_DETAIL, DEADLOCK_TITLE } from './claim-deadlock';
 import { DEADLOCK_YIELD_AFTER_MS } from './claim-deadlock-rule';
 import {
   ClaimWaits,
@@ -491,13 +491,16 @@ describe('edits left behind in a shared checkout', () => {
       reason: 'needs api',
     });
     const card = await waitFor(() =>
-      listInbox(state.db, { states: [InboxState.Open] }).find((i) =>
-        i.title.startsWith('Claim deadlock:'),
-      ),
+      listInbox(state.db, { states: [InboxState.Open] }).find((i) => i.title === DEADLOCK_TITLE),
     );
-    const yieldOption = card.options.find(
-      (o) => o.label.endsWith(' Waits') && o.description.includes(yielder.workstream.id),
-    );
+    // The card's detail says which answer gives up whose claim; its lines name tasks by title, never id.
+    const choices = z
+      .object({ choices: z.array(z.object({ label: z.string(), workstreamId: z.string() })) })
+      .parse(card.detail?.[DEADLOCK_DETAIL]).choices;
+    const yieldLabel = choices.find(
+      (c) => c.label.endsWith(' Waits') && c.workstreamId === yielder.workstream.id,
+    )?.label;
+    const yieldOption = card.options.find((o) => o.label === yieldLabel);
     expect(yieldOption?.description).toContain('remain its own');
     inbox.answer(card.id, { choice: yieldOption?.label ?? '' });
     expect((await yielderAsks).json).toMatchObject({ granted: false });
@@ -555,9 +558,7 @@ describe('edits left behind in a shared checkout', () => {
       ),
     );
     const deadlockCards = () =>
-      listInbox(state.db, { states: [InboxState.Open] }).filter((i) =>
-        i.title.startsWith('Claim deadlock:'),
-      );
+      listInbox(state.db, { states: [InboxState.Open] }).filter((i) => i.title === DEADLOCK_TITLE);
     expect(deadlockCards()).toEqual([]);
     expect(activeClaims(state.db, alpha.workstream.id).map((c) => c.name)).toContain('api');
 
@@ -837,7 +838,7 @@ describe('claim records after a task ends or the daemon stops', () => {
         }),
       );
     const waitCard = card('Waiting for api', { waitingFor: 'api' });
-    const deadlock = card('Claim deadlock: Waiter and Other', {
+    const deadlock = card(DEADLOCK_TITLE, {
       [DEADLOCK_DETAIL]: { choices: [] },
     });
     const unrelated = card('Needs you', {});

@@ -1948,7 +1948,7 @@ describe('runner', () => {
         (i) => i.kind === 'flag',
       );
       expect(flags).toHaveLength(1);
-      expect(flags[0]?.title).toBe("The repo's MCP config stops sessions from starting");
+      expect(flags[0]?.title).toBe("The repo's .mcp.json can't be read, so sessions can't start");
       expect(flags[0]?.body).toContain('mcp-hosts.json is not a valid MCP hosts file');
     });
 

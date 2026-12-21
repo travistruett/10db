@@ -275,6 +275,11 @@ Longer explanations, catalogues and histories for this module: docs/architecture
      (`views/inbox/out-of-moves-words.ts`), since `Drop It` is stored on cards that do four different things.
   5. Evidence (calls, logs, findings, paths) is the body, which Details holds. Nothing the builder needs before
      answering moves into Details.
+- A name a builder, a repo or an agent wrote (a project, an MCP server, a command, a task in a claim deadlock) enters a
+  title or a sentence through `nameIn`, so a long one is cut at the name and never at the end of the sentence. A file
+  enters a sentence only by its last two parts and only when that fits (`stray-words.ts`); otherwise the sentence says
+  "a file" and Details holds the path. A refused git call's title and sentence are fixed per kind
+  (`daemon/git-refusal-words.ts`); git's own message is the first line of its body.
 - **A card says what it is in `detail.cardType`** (`CardType`, `cardType()`, `isCardType()` in contracts): the failed,
   skipped, settings-changed, stray-write, guardrail-stray, claim-deadlock, setting-up and app-proof cards. Code finds
   them by the marker or the fold key, never the title. A card raised before markers has none, so `isCardType` also

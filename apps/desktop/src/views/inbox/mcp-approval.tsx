@@ -16,8 +16,8 @@ export function mcpReview(item: InboxItemDto): McpServerReview | null {
 
 /** The words for an approval card's two stable choices. */
 export const MCP_APPROVAL_LABELS: Readonly<Record<string, string>> = {
-  [McpApprovalChoice.Approve]: 'Approve for This Project',
-  [McpApprovalChoice.Deny]: 'Deny',
+  [McpApprovalChoice.Approve]: 'Allow It',
+  [McpApprovalChoice.Deny]: 'Leave It Out',
 };
 
 /**
