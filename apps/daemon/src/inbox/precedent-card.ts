@@ -163,7 +163,7 @@ export function refreshPrecedentCard(
   const asked =
     only === undefined
       ? `${String(offered.length)} kinds of command`
-      : `\`${nameIn(oneLine(only.programKey), TITLE_KEY_MAX)}\``;
+      : `"${nameIn(oneLine(only.programKey), TITLE_KEY_MAX)}"`;
   const { name } = getProject(ctx.tx, projectId);
   // With nothing skipped there is nothing to stop: the question is only whether the kind becomes routine.
   const where = nameIn(name, 20);

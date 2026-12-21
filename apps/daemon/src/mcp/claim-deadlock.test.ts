@@ -39,8 +39,8 @@ describe('deadlockAnswers', () => {
     const labels = options.map((o) => o.label);
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels).toEqual(['A Waits', 'B Waits', 'Cancel A', 'Cancel B', 'Cancel C']);
-    // A line under a button names a task cut short; the card's body names it whole.
-    expect(options[0]?.description).toContain('Resolve the open findings of');
-    expect(options[0]?.description).not.toContain(contact);
+    // A line under a button names a task by its letter; the card names each task whole above its answers.
+    expect(options[0]?.description).toContain('Task A');
+    expect(options[0]?.description).not.toContain('Resolve the open findings');
   });
 });

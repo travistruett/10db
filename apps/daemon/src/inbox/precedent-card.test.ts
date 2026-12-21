@@ -149,7 +149,7 @@ describe('standing approvals proposed on one card', () => {
     expect(answered.candidates.map((c) => c.programKey)).toEqual(['node scripts/x.js']);
     const reworded = getInboxItem(store.db, card.id);
     expect(reworded.state).toBe('OPEN');
-    expect(reworded.title).toBe('Stop skipping `node scripts/x.js` in demo?');
+    expect(reworded.title).toBe('Stop skipping "node scripts/x.js" in demo?');
     expect(reworded.body).toContain('Recommended: Keep Skipping It.');
     expect(reworded.body).not.toContain('pnpm test');
 
@@ -158,7 +158,7 @@ describe('standing approvals proposed on one card', () => {
       refreshPrecedentCard(ctx, project.id, first);
     });
     const afterStale = getInboxItem(store.db, card.id);
-    expect(afterStale.title).toBe('Stop skipping `node scripts/x.js` in demo?');
+    expect(afterStale.title).toBe('Stop skipping "node scripts/x.js" in demo?');
     expect(afterStale.body).toBe(reworded.body);
 
     // The same answer again changes nothing.

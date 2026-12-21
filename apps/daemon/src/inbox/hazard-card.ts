@@ -18,6 +18,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
+import { blockDetail } from './call-rows';
 import { CardTier, decidedByBuilder } from './card-tier';
 import { fitSentence, fitTitle, nameIn } from './card-words';
 import type { FlagInput } from './service';
@@ -37,8 +38,8 @@ export const hazardCardFoldKey = (projectId: ProjectId): string => `hazard-remov
 const Removals = z.array(HazardRemoval);
 
 const KIND_WORDS: Readonly<Record<HazardEntryKind, string>> = {
-  glob: 'the path pattern',
-  command: 'the command',
+  glob: 'A path pattern',
+  command: 'A command',
 };
 
 const where = (removal: HazardRemoval): string =>
@@ -48,7 +49,7 @@ const where = (removal: HazardRemoval): string =>
 
 /** What the card says for one change: what leaves which hazard, why, and where 10db looked. */
 function change(removal: HazardRemoval): string {
-  return `• Stop counting ${KIND_WORDS[removal.kind]} ${removal.value} as "${removal.hazard}". ${removal.reason} (${where(removal)})`;
+  return `• Stop counting ${KIND_WORDS[removal.kind].toLowerCase()} ${removal.value} as "${removal.hazard}". ${removal.reason} (${where(removal)})`;
 }
 
 /** The flag card for the removals, ready for `flagCard`. */
@@ -59,7 +60,8 @@ export function hazardRemovalCard(
   const options: InboxOption[] = [
     {
       label: HazardChoice.Remove,
-      description: 'These stop making tasks take turns, so tasks can run them side by side.',
+      description:
+        'Takes the entries above out of their hazards, so tasks no longer take turns on them.',
     },
     {
       label: HazardChoice.Keep,
@@ -90,7 +92,16 @@ export function hazardRemovalCard(
     ].join('\n'),
     options,
     recommendation: null,
-    detail: { [HAZARD_DETAIL]: removals as unknown as Json },
+    // What Remove Them takes out is above the answers, whole: each entry, and why 10db found no reason left for it.
+    detail: {
+      ...blockDetail(
+        removals.map((removal) => ({
+          text: removal.value,
+          note: `${KIND_WORDS[removal.kind]} counted as "${removal.hazard}": ${removal.reason} (${where(removal)})`,
+        })),
+      ),
+      [HAZARD_DETAIL]: removals as unknown as Json,
+    },
     foldKey: hazardCardFoldKey(project.id),
     refresh: true,
   };
