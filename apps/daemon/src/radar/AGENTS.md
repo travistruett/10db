@@ -22,6 +22,9 @@
   lists the report to read. The body of "Report ready: <name>" opens with the counts (`reportCounts`, "1 to act on"),
   then the brief (without the first sentence when the name is that sentence). A report card left open by an earlier version is
   closed when its findings are all acted on (`clearRunCard`) and by the notice sweep at the next start.
+- A finding that asks for a package version the project already has is settled as `done` with no agent
+  (`already-done.ts` is the pure check, `done-findings.ts` reads the project's npm manifests hourly and at the start).
+  It only settles an untouched finding whose words name one package and one version; anything less clear stays open.
 - A finding's size is research output, so it only raises a task's rigor: Core makes it Careful when the project's default is lower; every other size leaves the default alone.
 - A topic (`topics.ts`) is a draft until saved. A draft starts no chat: `conversation()` (`POST /radar/topics/:id/conversation`,
   once, 409 for a saved topic) creates a Plan chat in its first project, links it and titles it, then sends the first message,

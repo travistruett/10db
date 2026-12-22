@@ -1,8 +1,10 @@
+import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { escapeMenu } from './escape-menu';
+import { E2E_DIR } from './paths';
 import { FILES, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
@@ -371,10 +373,21 @@ test.describe.serial('Radar', () => {
     await expect(
       activity.getByRole('button', { name: /Report ready: Lane profile tool list/ }),
     ).toBeVisible();
+    // It is an update in the Inbox too, and no decision: opening it there shows its findings and reads it.
     await page.goto('/inbox');
-    // The list is drawn before its absence means anything.
-    await expect(page.getByRole('radiogroup', { name: 'Inbox state' })).toBeVisible();
+    await expect(page.getByRole('radiogroup', { name: 'Inbox list' })).toBeVisible();
     await expect(page.getByText('Report ready: Lane profile')).toHaveCount(0);
+    await page
+      .getByRole('radiogroup', { name: 'Inbox list' })
+      .locator('label', { hasText: 'Updates' })
+      .click();
+    await page.getByRole('option', { name: /Lane profile tool list/ }).click();
+    await expect(
+      page.getByRole('article', { name: /Drop the lane profile's disallowed list/ }),
+    ).toBeVisible();
+    await page.screenshot({ path: join(E2E_DIR, 'updates-radar.png') });
+    await page.getByRole('button', { name: 'Open in Radar' }).click();
+    await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
   });
 
   test('Radar: a finding becomes a task, a decision and a set-aside, and a topic is drafted, run and discussed', async ({

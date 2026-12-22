@@ -22,7 +22,7 @@ export interface WatchpointTableRow {
   readonly globs: readonly string[];
   readonly coverage: WatchpointCoverage | undefined;
   readonly level: FaderLevel;
-  /** The card comes only on risky changes. */
+  /** Only risky changes get the level. */
   readonly risky: boolean;
   readonly cost: WatchpointCostDto | undefined;
   /** What marks the row beside its name: "This Project", "set here". */
@@ -34,12 +34,7 @@ export interface WatchpointTableRow {
 }
 
 /** The bands that hold rows, loudest first; Off folds at the bottom. */
-const BAND_ORDER: readonly FaderLevel[] = [
-  FaderLevel.Hold,
-  FaderLevel.Ask,
-  FaderLevel.Review,
-  FaderLevel.Show,
-];
+const BAND_ORDER: readonly FaderLevel[] = [FaderLevel.Hold, FaderLevel.Review, FaderLevel.Show];
 
 /** The table's column titles and widths, which its placeholder draws too while the lists are read. */
 export const WATCHPOINT_LOADING_COLUMNS = [

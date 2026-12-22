@@ -117,7 +117,6 @@ export function settleSecondOpinionModel(ctx: WriteContext, account: AccountRow 
     JudgeDecision.StepFailure,
     JudgeDecision.Acceptance,
     JudgeDecision.WatchpointQuestion,
-    JudgeDecision.WatchpointRead,
     JudgeDecision.OwnershipTest,
     JudgeDecision.ProposalMatch,
     JudgeDecision.CapabilityGap,

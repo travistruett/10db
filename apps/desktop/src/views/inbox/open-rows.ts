@@ -1,10 +1,4 @@
-import {
-  InboxListState,
-  isAssumedQuestion,
-  RoutedBy,
-  type ProjectId,
-  type WorkstreamId,
-} from '@10db/contracts';
+import { InboxListState, RoutedBy, type ProjectId, type WorkstreamId } from '@10db/contracts';
 import { useInboxRows, type InboxList } from '../../daemon/inbox-queries';
 import { useSlackStatus } from '../../daemon/people';
 import { useSystemCheck } from '../../daemon/queries';
@@ -32,7 +26,7 @@ export function useOpenRows(list: InboxList) {
 
 /** What the builder has to decide: the rows the Inbox's badge counts. */
 export interface Decisions {
-  /** Open's rows, less the questions a lane already went ahead on and the cards triage has yet to place. */
+  /** Open's rows, less the cards triage has yet to place. */
   readonly rows: readonly OpenRow[];
   /** The runs with a card that asks, so one is told apart from a run that asks nothing. */
   readonly runs: ReadonlySet<WorkstreamId>;
@@ -40,13 +34,10 @@ export interface Decisions {
 
 /** What waits on the builder now, in every project or in one. */
 export function useDecisions(project: ProjectId | null): Decisions {
-  const { rows } = useOpenRows({
+  const { rows: decisions } = useOpenRows({
     state: InboxListState.Open,
     ...(project === null ? {} : { project }),
   });
-  const decisions = rows.filter(
-    (row) => row.kind === OpenRowKind.System || !isAssumedQuestion(row.row.items[0]),
-  );
   return {
     rows: decisions.filter(
       (row) =>

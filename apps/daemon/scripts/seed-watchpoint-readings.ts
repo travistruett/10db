@@ -19,7 +19,7 @@ import { z } from 'zod';
 /**
  * Seeds a finished run with a Migrations watchpoint reading for each task named, as a run's reading leaves it: one
  * hit on one file, classed `risky` or `additive`. The rows are written straight into the database file of a daemon
- * that is idle, for the Report's end-to-end check. Usage: seed-watchpoint-readings.ts <database> <json>
+ * that is idle, for the end-to-end check of the Inbox's Updates. Usage: seed-watchpoint-readings.ts <database> <json>
  */
 const Seed = z.object({
   readings: z.array(
@@ -56,7 +56,7 @@ store.write((ctx) => {
             label: 'Migrations',
             why: 'A revert cannot undo a migration that ran.',
             guidance: 'Check that the migration can run on existing data.',
-            loudness: WatchpointLoudness.Ask,
+            loudness: WatchpointLoudness.Show,
           },
           files: [
             {
@@ -64,7 +64,7 @@ store.write((ctx) => {
               status: WatchpointFileStatus.Added,
               added: 1,
               removed: 0,
-              patch: '@@ -0,0 +1 @@\n+select 1;\n',
+              patch: `diff --git a/${reading.path} b/${reading.path}\nnew file mode 100644\n--- /dev/null\n+++ b/${reading.path}\n@@ -0,0 +1 @@\n+select 1;\n`,
               clipped: false,
             },
           ],

@@ -21,3 +21,18 @@
   gap: 6px;
   min-width: 0;
 }
+
+/* A row that can be unread leaves room for its dot, so read and unread titles start at one edge. */
+.item[data-readable] {
+  padding-left: 12px;
+}
+
+.unread {
+  position: absolute;
+  top: 5px;
+  left: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mantine-primary-color-filled);
+}

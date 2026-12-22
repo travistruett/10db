@@ -174,7 +174,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - A failed run's card and a ship-failed card wait 30 minutes before they are the builder's
   (`decisions/2026-12-19-a-failure-waits-thirty-minutes-before-it-is-the-builders.md`): `FlagInput.waits` stores
   `detail.waitsUntil` at the first insert unless the fold key had a card open or closed within 24 hours, and
-  `openRowsPage`, `shouldNotifyOpened` and the Report's decisions needed leave a card with the key out (they test that
+  `openRowsPage` and `shouldNotifyOpened` leave a card with the key out (they test that
   it is there, never the time). `flagCard` carries it through a refresh; the status sweep (`endDueWaits`,
   `card-waits.ts`) and `causeFor` end the wait with an `inbox.triaged` event in their write. An answer from anyone but the
   builder while it waits posts one `waiting-answer:<card id>` notice.

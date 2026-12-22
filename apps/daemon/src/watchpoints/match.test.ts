@@ -5,9 +5,11 @@ import {
   Watchpoint as WatchpointSchema,
   revisedWatchpoints,
   STARTER_REVISION,
+  STARTER_WATCHPOINT_REVISIONS,
   STARTER_WATCHPOINTS,
   WatchpointFileStatus,
   WatchpointLoudness,
+  YourWatchpoints,
   type Watchpoint,
   type WatchpointFileHit,
 } from '@10db/contracts';
@@ -71,7 +73,7 @@ describe('matchWatchpoints', () => {
   it('keeps a clipped file clipped, and snapshots the watchpoint without its globs', () => {
     const [hit] = matchWatchpoints(
       [file('db/migrations/0001.sql', { patch: '', clipped: true })],
-      [watchpoint('migrations', ['**/migrations/**'], { loudness: WatchpointLoudness.Ask })],
+      [watchpoint('migrations', ['**/migrations/**'], { loudness: WatchpointLoudness.Hold })],
     );
     expect(hit?.files[0]?.clipped).toBe(true);
     expect(hit?.watchpoint).toEqual({
@@ -79,7 +81,7 @@ describe('matchWatchpoints', () => {
       label: 'migrations',
       why: 'why migrations',
       guidance: 'check migrations',
-      loudness: 'ask',
+      loudness: 'hold',
     });
   });
 });
@@ -137,57 +139,55 @@ describe('matchWatchpoints with line patterns', () => {
     ).toEqual(['src/x.ts']);
   });
 
-  it('counts a clipped file with no matching line for an ask watchpoint, and not for a show one', () => {
+  it('counts a clipped file with no matching line for a hold watchpoint, and not for a show one', () => {
     const cut = file('src/d.ts', { patch: patch('src/d.ts', ['+bar']), clipped: true });
     const unread = file('src/e.ts', { patch: '', clipped: true });
-    const asking = { ...lined, loudness: WatchpointLoudness.Ask };
-    expect(hitPaths([cut, unread], asking)).toEqual(['src/d.ts', 'src/e.ts']);
+    const loud = { ...lined, loudness: WatchpointLoudness.Hold };
+    expect(hitPaths([cut, unread], loud)).toEqual(['src/d.ts', 'src/e.ts']);
     expect(hitPaths([cut, unread])).toEqual([]);
-    expect(hitPaths([file('src/f.ts', { patch: patch('src/f.ts', ['+bar']) })], asking)).toEqual(
-      [],
-    );
+    expect(hitPaths([file('src/f.ts', { patch: patch('src/f.ts', ['+bar']) })], loud)).toEqual([]);
   });
 
   it('reads CRLF lines to their end, and fails closed on a cut line or an unanswered pattern', () => {
     const ends = watchpoint('ends', ['src/**'], { lines: ['foo$'] });
     const crlf = file('src/g.ts', { patch: patch('src/g.ts', ['+let foo\r']) });
     expect(hitPaths([crlf], ends)).toEqual(['src/g.ts']);
-    const asking = { ...lined, loudness: WatchpointLoudness.Ask };
+    const loud = { ...lined, loudness: WatchpointLoudness.Hold };
     const long = file('src/h.ts', { patch: patch('src/h.ts', [`+${'x'.repeat(2500)}`]) });
-    expect(hitPaths([long], asking)).toEqual(['src/h.ts']);
+    expect(hitPaths([long], loud)).toEqual(['src/h.ts']);
     expect(hitPaths([long])).toEqual([]);
     const plain = file('src/i.ts', { patch: patch('src/i.ts', ['+bar']) });
-    // No verdict at all, as when the worker timed out: ask counts the file, show does not.
-    expect(matchWatchpoints([plain], [asking]).length).toBe(1);
+    // No verdict at all, as when the worker timed out: hold counts the file, show does not.
+    expect(matchWatchpoints([plain], [loud]).length).toBe(1);
     expect(matchWatchpoints([plain], [lined])).toEqual([]);
   });
 
-  it('counts a binary or hidden file of an ask watchpoint, whose lines could not be read', () => {
-    const asking = { ...lined, loudness: WatchpointLoudness.Ask };
+  it('counts a binary or hidden file of a hold watchpoint, whose lines could not be read', () => {
+    const loud = { ...lined, loudness: WatchpointLoudness.Hold };
     const hidden = (path: string, over: Partial<WatchpointFileHit>) =>
       file(path, {
         patch: `diff --git a/${path} b/${path}\nBinary files a/${path} and b/${path} differ\n`,
         ...over,
       });
     const binary = hidden('src/b.bin', { added: null, removed: null });
-    expect(hitPaths([binary], asking)).toEqual(['src/b.bin']);
+    expect(hitPaths([binary], loud)).toEqual(['src/b.bin']);
     expect(hitPaths([binary])).toEqual([]);
-    expect(hitPaths([hidden('src/mode.sh', { added: 0, removed: 0 })], asking)).toEqual([]);
+    expect(hitPaths([hidden('src/mode.sh', { added: 0, removed: 0 })], loud)).toEqual([]);
   });
 
   it('makes no rule hit for a question watchpoint with no lines, and asks about every file its globs cover', () => {
-    const asking = watchpoint('auth', ['src/**'], {
+    const loud = watchpoint('auth', ['src/**'], {
       question: 'Does this change who can do what?',
-      loudness: WatchpointLoudness.Ask,
+      loudness: WatchpointLoudness.Hold,
     });
     const files = [
       file('src/a.ts', { patch: patch('src/a.ts', ['+bar']) }),
       file('src/b.ts', { patch: '', clipped: true }),
       file('docs/c.md'),
     ];
-    const verdicts = runChecks(lineChecks(files, [asking]));
-    expect(matchWatchpoints(files, [asking], verdicts)).toEqual([]);
-    expect(questionCandidates(files, [asking], verdicts)).toEqual([
+    const verdicts = runChecks(lineChecks(files, [loud]));
+    expect(matchWatchpoints(files, [loud], verdicts)).toEqual([]);
+    expect(questionCandidates(files, [loud], verdicts)).toEqual([
       {
         key: 'auth',
         label: 'auth',
@@ -327,44 +327,20 @@ describe('splitPatch', () => {
 });
 
 describe('revisedWatchpoints', () => {
-  const firstShippedMigrations = (over: Partial<Watchpoint> = {}): Watchpoint => {
-    const starter = STARTER_WATCHPOINTS.find((w) => w.key === 'migrations');
-    if (starter === undefined) throw new Error('no migrations starter');
-    return { ...starter, loudness: WatchpointLoudness.Show, ...over };
-  };
-
-  it('moves a starter unchanged since first shipped to ask and leaves an edited one, and every other watchpoint, alone', () => {
-    const edited = firstShippedMigrations({ guidance: 'my own check' });
+  it('moves an unedited Contracts copy to its current guidance, and leaves an edited one and every other alone', () => {
+    const starter = STARTER_WATCHPOINTS.find((w) => w.key === 'contracts');
+    const shipped = STARTER_WATCHPOINT_REVISIONS.find((r) => r.was.key === 'contracts')?.was;
+    if (starter === undefined || shipped === undefined) throw new Error('no contracts starter');
+    const edited = { ...shipped, guidance: 'my own check' };
     const other = watchpoint('mine', ['**/mine/**']);
-    const [unchanged, kept, untouched] = revisedWatchpoints([
-      firstShippedMigrations(),
-      edited,
-      other,
-    ]);
-    expect(unchanged?.loudness).toBe(WatchpointLoudness.Ask);
-    expect(kept).toEqual(edited);
-    expect(untouched).toEqual(other);
+    expect(revisedWatchpoints([shipped, edited, other], 4)).toEqual([starter, edited, other]);
+    // A list saved since keeps a choice the builder made of the old words.
+    expect(revisedWatchpoints([shipped], STARTER_REVISION)).toEqual([shipped]);
   });
 
-  it('moves an unedited Contracts copy saved at revision 3 to show, and leaves an edited one and Migrations at ask', () => {
-    const starter = (key: string): Watchpoint => {
-      const found = STARTER_WATCHPOINTS.find((w) => w.key === key);
-      if (found === undefined) throw new Error(`no ${key} starter`);
-      return { ...found, loudness: WatchpointLoudness.Ask };
-    };
-    const edited = { ...starter('contracts'), guidance: 'my own check' };
-    const [moved, kept, migrations] = revisedWatchpoints(
-      [starter('contracts'), edited, starter('migrations')],
-      3,
-    );
-    expect(moved?.loudness).toBe(WatchpointLoudness.Show);
-    expect(kept).toEqual(edited);
-    expect(migrations?.loudness).toBe(WatchpointLoudness.Ask);
-  });
-
-  it('leaves a list saved at the current revision alone, so a starter set back to show stays show', () => {
-    const [kept] = revisedWatchpoints([firstShippedMigrations()], STARTER_REVISION);
-    expect(kept?.loudness).toBe(WatchpointLoudness.Show);
+  it('reads a stored watchpoint at the retired ask level as show, so the list still parses', () => {
+    const stored = { ...watchpoint('mine', ['**/mine/**']), loudness: 'ask' };
+    expect(YourWatchpoints.parse([stored])).toMatchObject([{ key: 'mine', loudness: 'show' }]);
   });
 });
 
@@ -423,7 +399,7 @@ describe('watchpointHitsAfter with line patterns', () => {
     const detail = await watchpointHitsAfter({
       watchpoints: [
         watchpoint('indexes', ['db/**'], {
-          loudness: WatchpointLoudness.Ask,
+          loudness: WatchpointLoudness.Hold,
           lines: ['create\\s+index'],
         }),
       ],

@@ -537,7 +537,8 @@
               "principled",
               "discussing",
               "not_doing",
-              "watching"
+              "watching",
+              "done"
             ]
           },
           "taskId": {

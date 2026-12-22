@@ -149,7 +149,6 @@ export function serveJudge(initial: {
             acceptance_second: merged(JudgeDecision.AcceptanceSecond),
             criteria_kind: merged(JudgeDecision.CriteriaKind),
             watchpoint_question: merged(JudgeDecision.WatchpointQuestion),
-            watchpoint_read: merged(JudgeDecision.WatchpointRead),
             ownership_test: merged(JudgeDecision.OwnershipTest),
             proposal_match: merged(JudgeDecision.ProposalMatch),
             capability_gap: merged(JudgeDecision.CapabilityGap),

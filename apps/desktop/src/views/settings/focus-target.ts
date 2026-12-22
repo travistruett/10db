@@ -55,6 +55,9 @@ export function useSettingsTab<T extends string>(
   ];
 }
 
+/** The `focus` that opens a project's watchpoint on the Watchpoints page. */
+export const watchpointFocus = (key: string): string => `watchpoint:${key}`;
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]';
 

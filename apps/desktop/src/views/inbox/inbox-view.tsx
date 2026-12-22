@@ -1,55 +1,51 @@
-import { InboxListState } from '@10db/contracts';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { TitleRow } from '../../shell/title-row';
 import { InboxPanel } from './inbox-panel';
-import { ListedInbox } from './listed-inbox';
 import {
+  InboxTab,
   lastInboxSearch,
   withoutFilters,
   withoutQuery,
-  rememberSelected,
   withoutTask,
-  withReport,
-  withState,
+  withTab,
 } from './inbox-search';
 import { InboxShortcuts } from './inbox-shortcuts';
 import { InboxTaskDrawer } from './inbox-task-drawer';
 import { OpenInbox } from './open-inbox';
-import { ReportView } from './report-view';
+import { ResolvedInbox } from './resolved-inbox';
+import { UpdatesInbox } from './updates-inbox';
 
 /** The content's title: the list the panel shows. */
-const STATE_TITLES: Record<InboxListState, string> = {
-  [InboxListState.Open]: 'Open',
-  [InboxListState.Waiting]: 'Waiting',
-  [InboxListState.Resolved]: 'Resolved',
+const TAB_TITLES: Record<InboxTab, string> = {
+  [InboxTab.Decisions]: 'Decisions',
+  [InboxTab.Updates]: 'Updates',
+  [InboxTab.Resolved]: 'Resolved',
 };
 
 /**
- * The Inbox: its title row, the panel with Open, Waiting and Resolved, the content for the state the URL
- * names, and the drawer of the task a card's View Task opened (`?task=`). Each state's content is its own
- * component, so Open's keys are only live while Open is shown.
+ * The Inbox: its title row, the panel with Decisions, Updates and Resolved, the content for the one the URL
+ * names, and the drawer of the task a card's View Task opened (`?task=`). Each list's content is its own
+ * component, so Decisions' keys are only live while Decisions is shown.
  */
 export function InboxView() {
   const search = useSearch({ from: '/inbox' });
   const navigate = useNavigate({ from: '/inbox' });
   const [helpOpen, setHelpOpen] = useState(false);
   const [listHost, setListHost] = useState<HTMLElement | null>(null);
-  const state = search.state ?? InboxListState.Open;
+  const tab = search.state ?? InboxTab.Decisions;
   // The rail opens the Inbox as it was left, with no task's drawer over it.
   useEffect(() => {
-    lastInboxSearch.set(withReport(withoutTask(search), false));
+    lastInboxSearch.set(withoutTask(search));
   }, [search]);
 
   const clearFilters = (): void => {
     void navigate({ search: withoutFilters(withoutQuery(search)), replace: true });
   };
 
-  // The Report covers the panel and its content; Open's keys and drafts are not live under it.
-  const reporting = search.report === true;
   const content = (() => {
-    switch (state) {
-      case InboxListState.Open:
+    switch (tab) {
+      case InboxTab.Decisions:
         return (
           <OpenInbox
             search={search}
@@ -58,21 +54,12 @@ export function InboxView() {
             onHelp={() => {
               setHelpOpen(true);
             }}
-            onOpenReport={() => {
-              void navigate({ search: withReport(search, true) });
-            }}
           />
         );
-      case InboxListState.Waiting:
-      case InboxListState.Resolved:
-        return (
-          <ListedInbox
-            state={state}
-            search={search}
-            listHost={listHost}
-            onClearFilters={clearFilters}
-          />
-        );
+      case InboxTab.Updates:
+        return <UpdatesInbox search={search} listHost={listHost} onClearFilters={clearFilters} />;
+      case InboxTab.Resolved:
+        return <ResolvedInbox search={search} listHost={listHost} onClearFilters={clearFilters} />;
     }
   })();
 
@@ -86,34 +73,11 @@ export function InboxView() {
       />
     );
 
-  if (reporting)
-    return (
-      <>
-        <ReportView
-          active={search.task === undefined}
-          onBack={() => {
-            void navigate({ search: withReport(search, false) });
-          }}
-          onOpenCard={(id) => {
-            // A single card's row is keyed by its id, so Open lands on it.
-            rememberSelected(InboxListState.Open, id);
-            void navigate({
-              search: withReport(withState(search, InboxListState.Open), false),
-            });
-          }}
-          onOpenTask={(task) => {
-            void navigate({ search: { ...search, task }, replace: true });
-          }}
-        />
-        {drawer}
-      </>
-    );
-
   return (
     <>
       <TitleRow
         // The panel's head already says Inbox, so the content names the list it shows.
-        title={STATE_TITLES[state]}
+        title={TAB_TITLES[tab]}
       />
       <InboxShortcuts
         opened={helpOpen}
@@ -122,10 +86,10 @@ export function InboxView() {
         }}
       />
       <InboxPanel
-        state={state}
+        tab={tab}
         search={search}
-        onState={(next) => {
-          void navigate({ search: withState(search, next) });
+        onTab={(next) => {
+          void navigate({ search: withTab(search, next) });
         }}
         onSearch={(next) => {
           void navigate({ search: next, replace: true });

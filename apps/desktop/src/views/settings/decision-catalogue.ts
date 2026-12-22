@@ -120,7 +120,7 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
   [JudgeDecision.WatchpointRead]: {
     group: DecisionGroup.Delivery,
     label: 'Watchpoint Read',
-    asks: 'After a gate passes: for each file set that hit a watchpoint set to Ask, do the changes meet the watchpoint’s guidance, and is the change destructive? Two yes/no questions in one call per hit.',
+    asks: 'After a gate passes: for each file set that hit a watchpoint set to raise a card, do the changes meet the watchpoint’s guidance, and is the change destructive? Two yes/no questions in one call per hit.',
     onAnswer:
       'Logged, and kept with the task’s watchpoint reading; nothing is shown on the task, and it never changes a card, forces a review or holds anything yet.',
     whenUnsure:

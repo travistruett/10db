@@ -19,7 +19,11 @@ export function useViewTask(): (taskId: TaskId) => void {
  * own, never from the list of every run. `shown` is false for a card outside the Inbox's content (framed),
  * which has no drawer to open.
  */
-export function useViewTaskButton(item: InboxItemDto, shown: boolean): ReactNode {
+export function useViewTaskButton(
+  item: InboxItemDto,
+  shown: boolean,
+  size: 'sm' | 'xs' = 'sm',
+): ReactNode {
   const workstreamId = shown ? item.targets[0]?.workstreamId : undefined;
   const run = useWorkstream(workstreamId);
   const viewTask = useViewTask();
@@ -29,6 +33,7 @@ export function useViewTaskButton(item: InboxItemDto, shown: boolean): ReactNode
   return (
     <CardLinkButton
       label="View Task"
+      size={size}
       loading={taskId === null}
       onClick={() => {
         if (taskId !== null) viewTask(taskId);

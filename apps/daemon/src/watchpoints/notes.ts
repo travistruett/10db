@@ -6,6 +6,7 @@ import {
   StepRole,
   StepStatus,
   type EvidenceDto,
+  type StepResult,
   type WatchpointDetail,
   type WatchpointFileView,
   type WatchpointHitsDto,
@@ -62,18 +63,30 @@ export function warningsIn(notes: readonly WatchpointNote[]): Map<string, string
   return warnings;
 }
 
+/** The latest result of each Review and QA step that finished, in order: never a round that sent the work back. */
+const finishedChecks = (steps: readonly WorkstreamStep[]): StepResult[] =>
+  steps.flatMap((s) =>
+    CHECKING_ROLES.includes(s.role) && s.status === StepStatus.Done && s.result !== null
+      ? [s.result]
+      : [],
+  );
+
 /**
- * The warnings the steps that finished left on files: only each Review or QA step's own latest result counts, never a
- * round that sent the work back, so a warning a fix has cleared leads nothing. Used for a card refreshed after the work
- * shipped, which keeps the lead the step at the round limit gave it.
+ * The warnings the steps that finished left on files, so a warning a fix has cleared leads nothing. Used for a card
+ * refreshed after the work shipped, which keeps the lead the step at the round limit gave it, and for Updates.
  */
 export function finishedWarnings(steps: readonly WorkstreamStep[]): Map<string, string> {
-  return warningsIn(
-    steps.flatMap((s) =>
-      CHECKING_ROLES.includes(s.role) && s.status === StepStatus.Done
-        ? (s.result?.watchpointNotes ?? [])
-        : [],
-    ),
+  return warningsIn(finishedChecks(steps).flatMap((r) => r.watchpointNotes ?? []));
+}
+
+/** When the latest finished Review or QA step that wrote a note on one of the files ended; null when none did. */
+export function warnedAt(
+  steps: readonly WorkstreamStep[],
+  paths: ReadonlySet<string>,
+): string | null {
+  return (
+    finishedChecks(steps).findLast((r) => r.watchpointNotes?.some((n) => paths.has(n.path)))?.at ??
+    null
   );
 }
 

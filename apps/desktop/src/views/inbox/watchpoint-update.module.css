@@ -1,0 +1,30 @@
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  gap: var(--mantine-spacing-sm);
+  color: var(--mantine-color-dimmed);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  line-height: 21px;
+}
+
+/* A long path is cut at its start, so the file's name stays. */
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lines {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}

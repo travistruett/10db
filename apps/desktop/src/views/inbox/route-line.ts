@@ -56,7 +56,7 @@ export function stakeholderMode(
   if (item.routedBy === RoutedBy.TriagePending) return StakeholderMode.Pending;
   if (item.send?.state === SendState.Draft) return StakeholderMode.Draft;
   if (item.send?.state === SendState.Failed) return StakeholderMode.Failed;
-  // Sending, sent or answered: the Waiting tab and Resolved show it, not this card.
+  // Sending, sent or answered: its row at the end of Decisions, or Resolved, shows it, not this card.
   if (item.send !== null && item.send.state !== SendState.Closed) return StakeholderMode.None;
   if (
     item.send === null &&

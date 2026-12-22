@@ -2,6 +2,7 @@ import { hasChangeClassifier, WatchpointLoudness } from '@10db/contracts';
 import type { ProjectDto, ProjectWatchpointEntry, Watchpoint } from '@10db/contracts';
 import { Alert, Button, Stack, Text } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
+import { useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import {
   useProjectWatchpoints,
@@ -19,6 +20,7 @@ import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { SplitButton, SplitButtonLoading } from './split-button';
 import { Pill } from './table-cells';
+import { settingsSearch, watchpointFocus } from './focus-target';
 import { WatchpointDrawer } from './watchpoint-drawer';
 import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
 import {
@@ -65,6 +67,9 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   const [removing, setRemoving] = useState<ProjectRow | null>(null);
   const guide = usePageGuide(WATCHPOINTS_GUIDE);
   const [sorted, setSorted] = useSortByLoudness();
+  // An address that names a watchpoint opens it once the lists are here, and never again after it is closed.
+  const { focus } = settingsSearch(useSearch({ strict: false }));
+  const [arrived, setArrived] = useState<string | null>(null);
   const scope = { project: project.name };
   const header = {
     sectionKey: SettingsSectionKey.Watchpoints,
@@ -100,6 +105,11 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   const entries = here.data.entries;
   const rows = projectRows(yours.data, entries);
   const taken = keysInUse(yours.data, entries);
+  if (focus !== undefined && arrived !== focus) {
+    setArrived(focus);
+    const named = rows.find((row) => watchpointFocus(row.key) === focus);
+    if (named !== undefined) edit.request(named);
+  }
   const save = async (next: ProjectWatchpointEntry[], done: () => void) => {
     edit.setProblem(null);
     try {

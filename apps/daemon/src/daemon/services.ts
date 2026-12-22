@@ -324,7 +324,7 @@ import type { OffsiteBackup } from '../backups';
 import type { BandTrialReview, Runner } from '../runner';
 import type { Admission, QueueWaits, Scheduler } from '../scheduler';
 import type { NightReportService } from '../night-report';
-import type { ReportService } from '../report';
+import type { UpdatesService } from '../updates';
 import type { StatusService } from '../status';
 import { capacitySettings, machineFacts, setCapacitySettings } from '../load';
 import type { GateSlots } from '../verify';
@@ -520,7 +520,7 @@ export function createServices(deps: {
   readonly status: Pick<StatusService, 'current'>;
   /** The night report: computed from the store for a window and saved as Markdown. */
   readonly nightReport: NightReportService;
-  readonly report: ReportService;
+  readonly updates: UpdatesService;
   /** Probes the tools and gh's login; the services keep its last answer. */
   readonly systemCheck: () => Promise<SystemCheckDto>;
   /** The features the pinned Codex lists, or why they can't be read. */
@@ -1643,8 +1643,9 @@ export function createServices(deps: {
     admission: () => deps.admission.status(),
     status: () => deps.status.current(),
     nightReport: (query) => deps.nightReport.report(query),
-    report: (query) => deps.report.report(query),
-    markReportRead: (input) => deps.report.markRead(input),
+    updates: () => deps.updates.updates(),
+    markUpdatesRead: (input) => deps.updates.markRead(input),
+    fixUpdate: (input) => deps.updates.fix(input),
     lanePermissions: () => ({ autoMode: laneAutoMode(db) }),
     setLanePermissions(autoMode) {
       deps.state.write((ctx) => {

@@ -84,14 +84,17 @@ export function CardLinkButton({
   label,
   onClick,
   loading = false,
+  size = 'sm',
 }: {
   readonly label: string;
   readonly onClick: () => void;
   /** Shown but not yet ready, such as View Task while its run is read, so the bar keeps its shape. */
   readonly loading?: boolean;
+  /** Smaller inside a card's own body. */
+  readonly size?: 'sm' | 'xs';
 }) {
   return (
-    <Button variant="default" loading={loading} onClick={onClick}>
+    <Button variant="default" size={size} loading={loading} onClick={onClick}>
       {label}
     </Button>
   );
