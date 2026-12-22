@@ -2,16 +2,10 @@ import { briefOf, type InboxItemDto, type InboxOption } from '@10db/contracts';
 import { List, Stack, Text } from '@mantine/core';
 import { optionLabel } from './permission-labels';
 
-/** What an answer says about being taken back, in words; none for an answer that only records something. */
-const UNDO_WORDS = { yes: 'Can be undone.', no: "Can't be undone." } as const;
-
-/**
- * What an answer says besides its description, so the builder knows before the click: whether it can be taken
- * back and whether it needs a note.
- */
+/** What an answer says besides its description, so the builder knows before the click: no way back, or a note. */
 export function marks(option: InboxOption): string {
   return [
-    option.undo === undefined ? null : UNDO_WORDS[option.undo],
+    option.undo === 'no' ? "Can't be undone." : null,
     option.needsNote === true ? 'Needs your note.' : null,
   ]
     .filter((part) => part !== null)

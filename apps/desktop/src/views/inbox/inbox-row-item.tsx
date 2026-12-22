@@ -4,7 +4,6 @@ import {
   inboxOutcome,
   isAssumedQuestion,
   isDismissable,
-  Urgency,
   type InboxItemDto,
 } from '@10db/contracts';
 import { assumedQuestionsTitle } from './assumed-questions-row';
@@ -146,19 +145,6 @@ function rowAge(state: InboxListState, item: InboxItemDto, now: number): string 
   return shortAgo(state === InboxListState.Resolved ? item.updatedAt : item.createdAt, now);
 }
 
-/**
- * A High marker on an Open row: Open lists the most urgent first, so it says why a row sits above
- * a newer one. Normal and Low rows are the common case and carry none.
- */
-function UrgencyMark({ urgency }: { readonly urgency: Urgency }) {
-  if (urgency !== Urgency.High) return null;
-  return (
-    <Badge size="xs" color="red" variant="light" style={{ flexShrink: 0 }}>
-      High
-    </Badge>
-  );
-}
-
 /** A row's one sentence, none when the title already says it. */
 function rowSentence(item: InboxItemDto): string {
   const sentence = cardSentence(item);
@@ -249,7 +235,6 @@ export function InboxRowItem({
   return (
     <Lines
       titleLines={2}
-      mark={state === InboxListState.Open ? <UrgencyMark urgency={first.urgency} /> : null}
       title={assumed ? assumedQuestionsTitle(items.length) : first.title}
       count={pass || assumed ? 1 : items.length}
       age={rowAge(state, first, now)}

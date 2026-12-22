@@ -1,6 +1,7 @@
 # Factory leads with what needs the builder, then shows each project's work as a bar
 
 - **Date:** 2026-11-25
+- **Amended by:** `decisions/2026-12-21-the-inbox-holds-decisions-and-factory-shows-the-same-ones.md`, what Needs you lists and how a failure shows
 - **Supersedes:** `decisions/2026-11-19-factory-is-a-live-list-across-projects.md` (its list of sections; its
   section rules in `live-groups.ts` stay as the table every part below reads)
 

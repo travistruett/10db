@@ -1,4 +1,5 @@
 import { clipText, WorkstreamFailure } from '@10db/contracts';
+import { CARD_SENTENCE_LIMIT } from './card-words';
 
 /**
  * What a failed run's card says in plain words, built by 10db from what it recorded. The quoted parts are a
@@ -7,7 +8,7 @@ import { clipText, WorkstreamFailure } from '@10db/contracts';
 export interface FailureWords {
   /** The card's first line: what failed, naming the check, finding or file. */
   readonly happened: string;
-  /** What Try Again tells the lane, for the builder to read and edit before it is sent. */
+  /** What Try Again tells the lane, which the builder can read on the card and add to. */
   readonly retryNote: string;
 }
 
@@ -118,11 +119,11 @@ export function reviewWords(input: {
     const text = f.text.replace(/\s+/g, ' ').trim();
     return f.location ? `${f.location}: ${text}` : text;
   });
-  const [first] = lines;
   return words(
-    first === undefined
+    count === 0
       ? `The ${input.role} step rejected the work`
-      : `The ${input.role} step found ${String(count)} blocking issue${count === 1 ? '' : 's'}${count === 1 ? ':' : ', first'} ${first}`,
+      : // A count only: a finding's own words and paths are in the card's details, where they are read whole.
+        `The ${input.role} step found ${String(count)} ${count === 1 ? 'problem' : 'problems'} that must be fixed first`,
     ['These findings still block:', ...lines.map((line, i) => `${String(i + 1)}. ${line}`)],
   );
 }
@@ -314,15 +315,26 @@ export function couldNotFinishWords(
   parked: ParkedRun,
   /** How many times 10db tried it again by itself. */
   tries: number,
-): { readonly title: string; readonly happened: string; readonly yours: string } {
+): {
+  readonly title: string;
+  readonly happened: string;
+  readonly yours: string;
+  /** The question, when it is too long for a card's sentence: the card then shows it whole. */
+  readonly question: string | null;
+} {
   const did =
     tries === 0
       ? ''
       : `10db tried it again ${tries === 1 ? 'once' : tries === 2 ? 'twice' : `${String(tries)} times`} by itself. `;
+  const question =
+    parked.needs === ParkedNeed.Answer && parked.why.length > CARD_SENTENCE_LIMIT
+      ? parked.why
+      : null;
   return {
     title: PARKED_TITLE[parked.needs],
-    happened: parked.why,
+    happened: question === null ? parked.why : "It can't go on without your answer.",
     yours: `${did}${PARKED_YOURS[parked.needs]}`,
+    question,
   };
 }
 

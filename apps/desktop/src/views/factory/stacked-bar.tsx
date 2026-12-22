@@ -7,9 +7,9 @@ export const BAR_LABELS: Readonly<Record<BarPart, string>> = {
   [BarPart.Merged]: 'Merged today',
   [BarPart.Running]: 'Running',
   [BarPart.InReview]: 'In review',
-  [BarPart.NeedsYou]: 'Needs you',
-  [BarPart.Failed]: 'Failed',
+  [BarPart.NeedsYou]: 'Waiting on you',
   [BarPart.Waiting]: 'Waiting',
+  [BarPart.Stopped]: 'Stopped',
 };
 
 /** DESIGN.md's status colors: green only for merged work, in review is running's blue, striped. */
@@ -18,8 +18,8 @@ const PART_COLORS: Readonly<Record<BarPart, MantineColor>> = {
   [BarPart.Running]: 'blue',
   [BarPart.InReview]: 'blue',
   [BarPart.NeedsYou]: 'yellow',
-  [BarPart.Failed]: 'red',
   [BarPart.Waiting]: 'gray',
+  [BarPart.Stopped]: 'dark',
 };
 
 /**

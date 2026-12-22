@@ -7,8 +7,8 @@ import { absoluteTime, fromNow } from '../../shell/relative';
 import classes from './card-header.module.css';
 
 /**
- * A card's head: its title on a line of its own, at most one sentence under it, then one dim line saying where
- * it comes from, how many and how long ago. A card with a `kind` word (a waiting or closed card's head) names it
+ * A card's head: its title on a line of its own, at most one sentence under it, why it is the builder's in a few
+ * words, then one dim line saying where it comes from, how many and how long ago. A card with a `kind` word (a waiting or closed card's head) names it
  * on that line and the tier the builder owns, instead of a source. Where the card stands alone (`framed`) the
  * title is a row title's size, in the Inbox's content a pane's.
  */
@@ -18,6 +18,7 @@ export function CardHeader({
   kind,
   source = null,
   sentence = null,
+  why = null,
   count = 1,
   framed,
   extra = null,
@@ -31,6 +32,8 @@ export function CardHeader({
   readonly source?: ReactNode;
   /** The one sentence under the title, and the test id it carries. */
   readonly sentence?: { readonly text: string; readonly testId: string } | null;
+  /** Why the decision is the builder's, in a few words. */
+  readonly why?: string | null;
   /** How many identical cards the row stands for. */
   readonly count?: number;
   readonly framed: boolean;
@@ -58,6 +61,11 @@ export function CardHeader({
       {sentence === null ? null : (
         <Text size="sm" className={classes['sentence']} data-testid={sentence.testId}>
           {sentence.text}
+        </Text>
+      )}
+      {why === null ? null : (
+        <Text size="sm" c="dimmed" data-testid="card-why">
+          {`Why you: ${why}.`}
         </Text>
       )}
       <Group gap={8} wrap={source === null ? 'wrap' : 'nowrap'} className={classes['meta']}>

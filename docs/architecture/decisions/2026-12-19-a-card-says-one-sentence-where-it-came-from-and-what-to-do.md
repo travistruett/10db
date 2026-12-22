@@ -1,6 +1,7 @@
 # A card says one sentence, where it came from and what to do
 
 - **Date:** 2026-12-19
+- **Amended by:** `decisions/2026-12-21-the-inbox-holds-decisions-and-factory-shows-the-same-ones.md`, the why line, the findings, the note and what is preselected
 - **Amends:** `decisions/2026-12-18-a-card-has-a-short-title-and-a-body-ceiling.md`
 
 ## Decision

@@ -7,6 +7,7 @@ import { dropCard, refreshCard } from '../../daemon/inbox-live';
 import { useDaemon } from '../../daemon/provider';
 import { useAnswerInbox } from '../../daemon/queries';
 import { ProjectLabel } from '../../shell/project-label';
+import type { NoteHandle } from './card-actions';
 import { cardAnswer, recommended } from './card-answer';
 import { CardSurface } from './card-surface';
 import { InboxCard } from './inbox-card';
@@ -32,7 +33,7 @@ function AssumedQuestion({ item }: { readonly item: InboxItemDto }) {
   const answer = useAnswerInbox();
   const queryClient = useQueryClient();
   const { client } = useDaemon();
-  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<NoteHandle>(null);
   const [draft, setDraft] = useState<Draft>(NO_DRAFT);
   const choice = draft.choice ?? recommended(item);
   const recording = draft.recording !== undefined ? draft.recording : defaultRecording(item);

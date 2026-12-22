@@ -1,5 +1,6 @@
 import {
   BoardStatus,
+  RunStopState,
   StepRole,
   TaskStatus,
   WorkstreamState,
@@ -40,7 +41,7 @@ export interface TaskRow {
   readonly running: { readonly step: string; readonly contextPct: number | null } | null;
   /** The first ready task the digest names as next. */
   readonly next: boolean;
-  /** The task's failed latest run, which the Needs you block offers Retry on. */
+  /** The task's failed latest run, which the Stopped block offers Retry on. */
   readonly failed: RunWithSteps | null;
   /** Whether `retryWorkstream` would accept a retry of `failed`; when not, the row offers no Retry and promises none. */
   readonly retryable: boolean;
@@ -103,7 +104,7 @@ const BUCKET: Readonly<Record<BoardStatus, TaskRow['bucket']>> = {
 /**
  * The goal's task list: one row per task that is not cancelled, each with its state said once. The
  * state is the Board card's own line (`taskState`), shortened where the row has a better place for
- * it: a failure is said in Needs you, a step only on a row that is running.
+ * it: a failure is said in Stopped, a step only on a row that is running.
  */
 export function taskRows(input: TaskRowsInput): TaskRow[] {
   const runs = new Map(
@@ -183,11 +184,21 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
       };
     }
     if (ws.state === S.Failed && !(batch?.prUrl && batch.state === 'SHIPPED')) {
+      if (ws.stopped?.state === RunStopState.Working)
+        return {
+          ...common,
+          color: 'blue',
+          state: 'Stopped · 10db is working out why',
+          detail: null,
+          running: null,
+          failed: null,
+          retryable: false,
+        };
       return {
         ...common,
-        color: 'red',
-        state: 'Failed',
-        detail: ws.failureReason,
+        color: ws.stopped === null ? 'red' : 'gray',
+        state: ws.stopped === null ? 'Failed' : "Couldn't finish",
+        detail: ws.stopped?.why ?? ws.failureReason,
         running: null,
         failed: ws,
         retryable: canRetryRun(task, ws, batch),

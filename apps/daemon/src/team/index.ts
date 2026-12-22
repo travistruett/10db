@@ -50,6 +50,7 @@ export {
   MOST_TRIES,
   readStoppedRun,
   recordParked,
+  stopOf,
   StopState,
   TryMove,
   tryOf,

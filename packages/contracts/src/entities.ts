@@ -1529,6 +1529,24 @@ export function fitNotice(notice: Notice): Notice {
   };
 }
 
+/** What 10db is doing about a failed run it is to finish itself. */
+export const RunStopState = {
+  /** Working out why it stopped; it then tries again or gives up. */
+  Working: 'working',
+  /** It gave up, and the work so far is kept. */
+  Parked: 'parked',
+} as const;
+export type RunStopState = (typeof RunStopState)[keyof typeof RunStopState];
+
+export const RunStop = z.object({
+  state: z.enum(RunStopState),
+  /** Why 10db gave up, in the builder's words; null while it works on it. */
+  why: z.string().nullable(),
+  /** How many times 10db tried the run again by itself. */
+  tries: z.int().nonnegative(),
+});
+export type RunStop = z.infer<typeof RunStop>;
+
 export const WorkstreamDto = z.object({
   id: WorkstreamId,
   taskId: TaskId,
@@ -1557,6 +1575,8 @@ export const WorkstreamDto = z.object({
    * gives a kind it doesn't know the generic line. The daemon only writes a `WorkstreamFailure`.
    */
   failureKind: z.string().nullable().default(null),
+  /** Set only on a failed run 10db finishes itself, so a run it has in hand never reads as the builder's. */
+  stopped: RunStop.nullable().default(null),
   lastActivityAt: Timestamp.nullable(),
   /** When the builder put it first in line; null for a workstream that waits in the order it started. */
   runNextAt: Timestamp.nullable(),

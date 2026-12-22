@@ -1,7 +1,6 @@
 import {
-  InboxKind,
+  InboxListState,
   InboxState,
-  isFailedRunCard,
   passHoldsTasks,
   WorkstreamState,
   type ProjectId,
@@ -35,16 +34,20 @@ import { CancelRunModal } from '../board/cancel-run-modal';
 import { ProjectTaskDrawer } from '../board/project-task-drawer';
 import { canCloseRun, canRetryRun } from '../board/task-state';
 import { useNewPlan } from '../sessions/start-fresh-tab';
-import { failureCauses, flatRows, waitsOnSomeoneElse } from './factory-summary';
+import { rememberSelected } from '../inbox/inbox-search';
+import { OpenRowKind, type OpenRow } from '../inbox/inbox-row-item';
+import { useOpenInboxCount } from '../inbox/inbox-count';
+import { useDecisions } from '../inbox/open-rows';
+import { flatRows, waitsOnSomeoneElse } from './factory-summary';
 import { GlanceTiles } from './glance-tiles';
 import { LiveGroup, liveGroups, saysStep } from './live-groups';
 import { livePassesOf } from './live-passes';
-import { NeedsYouPanel, type WaitingPass } from './needs-you-panel';
+import { NeedsYouPanel, WaitingOnOthersPanel } from './needs-you-panel';
 import { ProjectList, type BusyPass } from './project-list';
 
 /**
- * Factory under Live: five figures at a glance, then what needs the builder across projects (answers and
- * failures, grouped by cause), then every shown project as an accordion row with its bar, goals and work.
+ * Factory under Live: figures at a glance, then what needs the builder across projects (the Inbox's own rows),
+ * then every shown project as an accordion row with its bar, goals and work.
  */
 export function FactoryOverview({
   projects,
@@ -72,6 +75,8 @@ export function FactoryOverview({
   const batchLists = useBatchesOfProjects(ids);
   const goalLists = useQueries({ queries: shown.map((p) => goalsQueryOptions(client, p.id)) });
   const inbox = useInbox().data ?? [];
+  const decisions = useDecisions(filter);
+  const badge = useOpenInboxCount();
   const admission = useAdmission().data;
   const tasks = new Map(taskLists.flatMap((q) => q.data ?? []).map((t) => [t.id, t]));
   const batches = new Map(batchLists.flatMap((q) => q.data ?? []).map((b) => [b.id, b]));
@@ -88,15 +93,14 @@ export function FactoryOverview({
     tasks,
     taskLists.every((q) => q.isSuccess),
     heldByPass,
+    decisions.runs,
     now,
   );
   // The run list leaves steps out; the lines of a working or failed run say its step, read from the run.
   const runSteps = useRunSteps(groups.flatMap((g) => g.rows).filter(saysStep));
   const rows = flatRows(groups, runSteps);
   const livePasses = livePassesOf(passes, inbox, now, inView);
-  const waitingPasses: WaitingPass[] = livePasses
-    .filter((p) => p.waiting > 0)
-    .map((p) => ({ key: p.key, projectId: p.projectId, title: p.title, pages: p.waiting }));
+  const waitingPasses = livePasses.filter((p) => p.waiting > 0);
   const busyPasses: BusyPass[] = livePasses.filter((p) => p.waiting === 0);
 
   const nameOf = (id: ProjectId): string => projects.find((p) => p.id === id)?.name ?? '';
@@ -136,8 +140,17 @@ export function FactoryOverview({
     select(projectId);
     void navigate({ to: '/workbench' });
   };
-  const openInbox = (projectId: ProjectId): void => {
-    void navigate({ to: '/inbox', search: { project: projectId } });
+  const openInbox = (): void => {
+    void navigate({ to: '/inbox', search: filter === null ? {} : { project: filter } });
+  };
+  const openDecision = (row: OpenRow): void => {
+    // A pass's pages are signed off in the Workbench; any other row is a card, which the Inbox opens on.
+    if (row.kind === OpenRowKind.Inbox && row.row.passId !== null) {
+      openPass(row.row.items[0].projectId);
+      return;
+    }
+    rememberSelected(InboxListState.Open, row.key);
+    openInbox();
   };
 
   if (runs.isError) {
@@ -158,7 +171,13 @@ export function FactoryOverview({
   }
   const goalsFailed = goalLists.find((q) => q.isError)?.error;
   const anyGoals = goalLists.some((q) => (q.data?.goals.length ?? 0) > 0);
-  if (rows.length === 0 && livePasses.length === 0 && !anyGoals && goalsFailed == null) {
+  if (
+    rows.length === 0 &&
+    livePasses.length === 0 &&
+    decisions.rows.length === 0 &&
+    !anyGoals &&
+    goalsFailed == null
+  ) {
     return (
       <EmptyState
         icon={IconBuildingFactory2}
@@ -172,23 +191,12 @@ export function FactoryOverview({
 
   const of = (group: LiveGroup): RunWithSteps[] =>
     rows.filter((r) => r.group === group).map((r) => r.run);
-  const needsYou = of(LiveGroup.NeedsYou);
-  const failed = of(LiveGroup.Failed);
   const waiting = of(LiveGroup.Waiting);
   const openCards = inbox.filter((card) => card.state === InboxState.Open);
-  // A failed run whose task's failed card is open shows once, as that card's row, never also in a cause.
-  const failedCardOf = (ws: WorkstreamSummaryDto) =>
-    openCards.find(
-      (card) =>
-        card.kind === InboxKind.Flag &&
-        isFailedRunCard(card) &&
-        card.targets.some((t) => t.workstreamId === ws.id),
-    );
-  const carded = failed.flatMap((run) => {
-    const card = failedCardOf(run);
-    return card === undefined ? [] : [{ run, card }];
-  });
-  const causes = failureCauses(failed.filter((run) => failedCardOf(run) === undefined));
+  const asksIn = (id: ProjectId): number =>
+    decisions.rows.filter(
+      (row) => row.kind === OpenRowKind.Inbox && row.row.items[0].projectId === id,
+    ).length;
   // The card the run waits on names it: its next action's, else the first open card that targets it.
   const cardFor = (ws: WorkstreamSummaryDto) => {
     const action = ws.nextAction;
@@ -204,9 +212,9 @@ export function FactoryOverview({
       <Stack gap={32}>
         <GlanceTiles
           figures={{
-            needsYou: needsYou.length + waitingPasses.length,
-            failed: failed.length,
-            causes: carded.length + causes.length,
+            // Across every project it is the Inbox's badge itself.
+            needsYou: filter === null ? badge : decisions.rows.length,
+            stopped: of(LiveGroup.Stopped).length,
             // Across every project the figure is the Mac's lanes in use, out of its cap; for one project, its runs.
             running:
               filter === null && admission !== undefined
@@ -219,18 +227,16 @@ export function FactoryOverview({
           }}
         />
         <NeedsYouPanel
-          waiting={needsYou.map((run) => ({ run, card: cardFor(run) }))}
-          passes={waitingPasses}
-          causes={causes}
-          carded={carded}
-          others={waiting.filter(waitsOnSomeoneElse).map((run) => ({ run, card: cardFor(run) }))}
+          rows={decisions.rows}
+          now={now}
+          onOpen={openDecision}
+          onOpenInbox={openInbox}
+        />
+        <WaitingOnOthersPanel
+          waiting={waiting.filter(waitsOnSomeoneElse).map((run) => ({ run, card: cardFor(run) }))}
           now={now}
           nameOf={nameOf}
-          canRetry={canRetry}
-          canClose={canClose}
           onOpen={open}
-          onOpenInbox={openInbox}
-          onOpenPass={openPass}
         />
         {goalsFailed == null ? null : (
           <Alert color="red" title="Couldn't load the goals">
@@ -242,7 +248,8 @@ export function FactoryOverview({
             project,
             rows: rows.filter((r) => r.run.projectId === project.id),
             passes: busyPasses.filter((p) => p.projectId === project.id),
-            asks: waitingPasses.filter((p) => p.projectId === project.id).length,
+            passesWaiting: waitingPasses.filter((p) => p.projectId === project.id).length,
+            asks: asksIn(project.id),
             goals: goalLists[i]?.data,
           }))}
           goalOf={new Map([...tasks.values()].map((t) => [t.id, t.goalId ?? null]))}

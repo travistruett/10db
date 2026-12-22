@@ -208,17 +208,14 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await inboxLoaded;
   await expect(page.getByRole('option', { name: /Remove “Hold the line”\?/ })).toHaveCount(0);
   await expect(page.getByRole('option', { name: /Retry login once/ })).toHaveCount(0);
-  // Factory shows the failed run once, as its card's row; the card asks nothing, so there is nothing to answer.
+  // Factory shows the failed run once, as a line of its project with Retry; its card asks nothing, so nothing in
+  // Needs you is about it.
   await page
     .getByRole('navigation')
     .getByRole('link', { name: /^Factory/ })
     .click();
-  const failedRow = page
-    .getByRole('region', { name: 'Needs you and waiting on others' })
-    .getByRole('row', { name: /Retry login once on a 401/ });
-  await expect(failedRow).toHaveCount(1);
-  await expect(failedRow.getByRole('button', { name: 'Answer' })).toHaveCount(0);
-  await expect(failedRow.getByRole('button', { name: /Retry/ }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /Retry login once on a 401/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   await page
     .getByRole('navigation')
     .getByRole('link', { name: /^Sessions/ })

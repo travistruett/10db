@@ -41,6 +41,7 @@ import {
   GoalBar,
   GoalFooter,
   NeedsYou,
+  Stopped,
   SinceYouLooked,
   WaitingOnOthers,
   type OpenedDigest,
@@ -49,6 +50,7 @@ import { goalStatusWord } from '../factory/goal-status';
 import { GoalTasks } from '../factory/goal-tasks';
 import { PlannedIn } from '../factory/planned-in';
 import type { TaskRow } from '../factory/task-rows';
+import { useDecisions } from '../inbox/open-rows';
 import { OpenPlanSession } from '../sessions/plan/open-plan-session';
 import { useRemoveDraftGoalAction } from '../sessions/plan/remove-draft-goal';
 import { WorkOnThis } from '../workbench/work-on-this';
@@ -95,6 +97,7 @@ export function GoalPage({
   const look = GOAL_STATUS_LOOK[digest.status];
   const ready = rows.filter((r) => r.bucket === 'ready').length;
   const step = nextStep(digest, ready);
+  const asked = useDecisions(project.id).runs;
   const removal = useRemoveDraftGoalAction(summary);
   const [editing, setEditing] = useState(false);
   const startEditing = () => {
@@ -173,7 +176,8 @@ export function GoalPage({
               />
             </NextStepPanel>
             <GoalBar digest={digest} rows={rows} />
-            <NeedsYou digest={digest} rows={rows} />
+            <NeedsYou digest={digest} />
+            <Stopped rows={rows} asked={asked} />
             <WaitingOnOthers digest={digest} />
             <GoalTasks rows={rows} loading={loading} error={error} />
             <SinceYouLooked opened={opened} />
@@ -208,7 +212,7 @@ export function GoalPage({
   );
 }
 
-/** The next step's one button; a failed run's Retry is in Needs you, beside its reason. */
+/** The next step's one button; a stopped run's Retry is in Stopped, beside its reason. */
 function NextStepAction({
   action,
   ready,

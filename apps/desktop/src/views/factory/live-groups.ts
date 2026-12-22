@@ -1,6 +1,7 @@
 import {
   BoardStatus,
   endedOnBranch,
+  RunStopState,
   TaskStatus,
   WorkstreamState,
   type TaskId,
@@ -14,20 +15,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** The Factory's live sections, in the order they show: what needs the builder first, what finished last. */
 export const LiveGroup = {
   NeedsYou: 'needs_you',
-  Failed: 'failed',
   Running: 'running',
   InReview: 'in_review',
   Waiting: 'waiting',
+  /** Stopped with nothing asked of the builder; its work is kept. */
+  Stopped: 'stopped',
   Done: 'done',
 } as const;
 export type LiveGroup = (typeof LiveGroup)[keyof typeof LiveGroup];
 
 const ORDER: readonly LiveGroup[] = [
   LiveGroup.NeedsYou,
-  LiveGroup.Failed,
   LiveGroup.Running,
   LiveGroup.InReview,
   LiveGroup.Waiting,
+  LiveGroup.Stopped,
   LiveGroup.Done,
 ];
 
@@ -73,6 +75,7 @@ function groupOf(
   ws: WorkstreamSummaryDto,
   task: LiveTask | undefined,
   tasksKnown: boolean,
+  asked: ReadonlySet<WorkstreamId>,
   now: number,
 ): LiveGroup | null {
   // The task lists leave closed tasks out, so once they are read a run whose task is missing was closed.
@@ -83,8 +86,14 @@ function groupOf(
       // A question out with someone else waits on them, not on the builder.
       return ws.waitingOn === null ? LiveGroup.NeedsYou : LiveGroup.Waiting;
     case S.Failed:
-      // A failure stays for a week, unless its task was closed.
-      return task?.status === TaskStatus.Cancelled || age > 7 * DAY_MS ? null : LiveGroup.Failed;
+      if (task !== undefined && task.status !== TaskStatus.Open) return null;
+      if (asked.has(ws.id)) return LiveGroup.NeedsYou;
+      // 10db is working out why it stopped, and goes on by itself.
+      if (ws.stopped?.state === RunStopState.Working) return LiveGroup.Running;
+      // What 10db gave up on stays until its task is dealt with; any other failure stays for a week.
+      return ws.stopped?.state === RunStopState.Parked || age <= 7 * DAY_MS
+        ? LiveGroup.Stopped
+        : null;
     case S.Starting:
     case S.Running:
     case S.Verifying:
@@ -117,6 +126,8 @@ export function liveGroups(
   /** Every shown project's tasks were read, so a task missing from `tasks` was closed. */
   tasksKnown: boolean,
   heldByPass: ReadonlySet<TaskId>,
+  /** The runs an open Inbox card is about: a stopped one waits on that card's answer. */
+  asked: ReadonlySet<WorkstreamId>,
   now: number,
 ): { readonly group: LiveGroup; readonly rows: readonly WorkstreamSummaryDto[] }[] {
   const latest = new Map<TaskId, WorkstreamSummaryDto>();
@@ -137,7 +148,7 @@ export function liveGroups(
   }
   const by = new Map<LiveGroup, WorkstreamSummaryDto[]>();
   for (const ws of latest.values()) {
-    const group = groupOf(ws, tasks.get(ws.taskId), tasksKnown, now);
+    const group = groupOf(ws, tasks.get(ws.taskId), tasksKnown, asked, now);
     if (group !== null) by.set(group, [...(by.get(group) ?? []), ws]);
   }
   const at = (ws: WorkstreamSummaryDto): number => new Date(lastMoment(ws)).getTime();

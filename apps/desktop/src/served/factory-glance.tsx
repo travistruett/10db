@@ -5,13 +5,13 @@ import { useAdmission } from '../daemon/admission-queries';
 import { livePassesOptions } from '../daemon/pass-queries';
 import { useDaemon } from '../daemon/provider';
 import { useInbox, useProjects, useTasksOfProjects, useWorkstreams } from '../daemon/queries';
-import { useRunSteps } from '../daemon/run-steps';
 import { PageLoading, PageLoadingShape } from '../shell/page-loading';
 import { useNow } from '../shell/relative';
 import { TitleRow } from '../shell/title-row';
-import { failureCauses, flatRows } from '../views/factory/factory-summary';
+import { useOpenInboxCount } from '../views/inbox/inbox-count';
+import { useDecisions } from '../views/inbox/open-rows';
 import { GlanceTiles } from '../views/factory/glance-tiles';
-import { LiveGroup, liveGroups, saysStep } from '../views/factory/live-groups';
+import { LiveGroup, liveGroups } from '../views/factory/live-groups';
 import { livePassesOf } from '../views/factory/live-passes';
 
 /**
@@ -26,6 +26,8 @@ export function FactoryGlance() {
   const { client } = useDaemon();
   const passes = useQuery(livePassesOptions(client));
   const inbox = useInbox().data ?? [];
+  const asked = useDecisions(null).runs;
+  const badge = useOpenInboxCount();
   const taskLists = useTasksOfProjects((projects.data ?? []).map((p) => p.id));
   const tasks = new Map(taskLists.flatMap((q) => q.data ?? []).map((t) => [t.id, t]));
   // A page's run is its pass's, never a line of its own.
@@ -39,10 +41,9 @@ export function FactoryGlance() {
     tasks,
     taskLists.every((q) => q.isSuccess),
     heldByPass,
+    asked,
     now,
   );
-  // Failures group by the step they stopped at, which the run list leaves out: read from each failed run.
-  const runSteps = useRunSteps(groups.flatMap((g) => g.rows).filter(saysStep));
   const heading = <TitleRow title="Factory" />;
   const failedToLoad = projects.error ?? runs.error;
   if (failedToLoad !== null) {
@@ -68,22 +69,18 @@ export function FactoryGlance() {
       </>
     );
   }
-  const rows = flatRows(groups, runSteps);
-  // A Workbench pass with ready pages needs the builder as a card does, and one still working is running.
+  // A Workbench pass with no page waiting on the builder is running.
   const livePasses = livePassesOf(passes.data ?? [], inbox, now, () => true);
-  const waitingPasses = livePasses.filter((p) => p.waiting > 0).length;
-  const busyPasses = livePasses.length - waitingPasses;
-  const of = (group: LiveGroup) => rows.filter((r) => r.group === group).map((r) => r.run);
-  const failed = of(LiveGroup.Failed);
+  const busyPasses = livePasses.filter((p) => p.waiting === 0).length;
+  const of = (group: LiveGroup) => groups.find((g) => g.group === group)?.rows ?? [];
   return (
     <Stack gap="md">
       {heading}
       <GlanceTiles
         cols={2}
         figures={{
-          needsYou: of(LiveGroup.NeedsYou).length + waitingPasses,
-          failed: failed.length,
-          causes: failureCauses(failed).length,
+          needsYou: badge,
+          stopped: of(LiveGroup.Stopped).length,
           running: admission?.lanesRunning ?? of(LiveGroup.Running).length + busyPasses,
           laneCap: admission?.machineLaneCap ?? null,
           queued: of(LiveGroup.Waiting).filter((ws) => ws.state === WorkstreamState.Queued).length,
