@@ -8263,6 +8263,21 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * Whether a Commit Directly task's full gate has failed in this run. Its step check then passes on work the full
+   * gate refuses, so that pass keeps the count: without it the two could send the work round for ever.
+   */
+  function fullGateFailedBefore(tx: DbReader, row: WorkstreamRow): boolean {
+    if (row.batchId !== null) return false;
+    const full = finalCheck(getProject(tx, row.projectId));
+    return (
+      full !== null &&
+      listEvidence(tx, row.id).some(
+        (e) => e.kind === EvidenceKind.Gate && e.command === full.command && e.exitCode !== 0,
+      )
+    );
+  }
+
+  /**
    * Checks the work: the step check after an implement step, or with `asked` the full gate a Commit Directly
    * task runs once its steps are done. A run left Verifying with its last step done is that full gate's, so a
    * restart runs it again rather than the step check.
@@ -8794,6 +8809,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (leavesStateAlone(stopRequested(ctl)) || acceptance === ACCEPTANCE_STOPPED) return;
       const landing = opts.state.write((ctx): 'land' | 'full_gate' | null => {
         basePassed(ctx, insertEvidence(ctx, evidence).id);
+        // Tries are for one failing check: a pass ends that count, so a later step's failure gets its own.
+        if (row.attempt > 0 && !fullGateFailedBefore(ctx.tx, row))
+          patchWorkstream(ctx, id, ctl.fence, { attempt: 0 });
         // Before the acceptance card, which names the suites the change touched.
         recordEvalCoverage(ctx, id, evalCoverage);
         // Planned again first, and the move chosen from those steps: a rigor changed while the gate ran
