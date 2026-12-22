@@ -175,7 +175,7 @@ export function Stopped({
               <StatusDot color={ws.stopped === null ? 'red' : 'gray'} />
               <Tooltip
                 label={ws.stopped?.why ?? ws.failureReason}
-                disabled={!ws.failureReason}
+                disabled={!(ws.stopped?.why ?? ws.failureReason)}
                 withArrow
                 multiline
                 maw={360}
