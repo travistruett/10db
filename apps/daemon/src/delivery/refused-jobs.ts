@@ -55,7 +55,10 @@ export interface RefusedJobs {
    * of their runs is asked to run again when due. Throws only when gh is down or the watch stops.
    */
   read(root: BatchDto, found: Found, signal: AbortSignal): Promise<Found>;
-  /** A base's checks with the refused ones still being checked, so no base is red for one. */
+  /**
+   * A base's checks without the refused ones: nothing is known of them there, so no base is red for one and no pull
+   * request's own failure waits on one. 10db reruns nothing on a base.
+   */
   base(repo: string, status: BaseStatus, signal: AbortSignal): Promise<BaseStatus>;
   /** Whether the pull request had a refused job at its last read. */
   holds(rootId: BatchId): boolean;
@@ -209,7 +212,7 @@ export function createRefusedJobs(input: {
       for (const [name, job] of status.failedJobs) {
         if (checks.get(name) !== BaseCheckState.Failing) continue;
         if (!(await isRefused(repo, job.jobId, signal))) continue;
-        checks.set(name, BaseCheckState.Checking);
+        checks.delete(name);
         failedJobs.delete(name);
       }
       return { checks, failedJobs };
