@@ -3,6 +3,7 @@ import {
   EvidenceKind,
   ReviewerVerdict,
   StoredLoudness,
+  TaskStatus,
   WorkstreamState,
   type ProjectId,
   type TaskId,
@@ -10,7 +11,7 @@ import {
   type WorkstreamId,
   type WorkstreamStep,
 } from '@10db/contracts';
-import { and, asc, eq, gte, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import * as schema from '../schema';
 import { ofActiveProject } from './projects';
@@ -118,8 +119,8 @@ const WARNING_MARK = '⚠';
 
 /**
  * Every run whose change was read against the watchpoints since `since`, with all its readings, of active projects and
- * of runs that are in flight or landed: a cancelled or failed run, or one whose batch was abandoned, closed or failed,
- * never reached the base.
+ * of runs that are in flight or landed. A failed run of an open task, or one in a failed batch, is still in flight, since
+ * a retry lands the same change. A cancelled run, or one whose batch was abandoned or closed, never reaches the base.
  */
 export function readWatchedRuns(db: DbReader, since: string): WatchedRun[] {
   const rows = db
@@ -143,14 +144,14 @@ export function readWatchedRuns(db: DbReader, since: string): WatchedRun[] {
       and(
         eq(schema.evidence.kind, EvidenceKind.Watchpoint),
         ofActiveProject(schema.workstreams.projectId),
-        notInArray(schema.workstreams.state, [WorkstreamState.Cancelled, WorkstreamState.Failed]),
+        ne(schema.workstreams.state, WorkstreamState.Cancelled),
+        or(
+          ne(schema.workstreams.state, WorkstreamState.Failed),
+          eq(schema.tasks.status, TaskStatus.Open),
+        ),
         or(
           isNull(schema.batches.state),
-          notInArray(schema.batches.state, [
-            BatchState.Abandoned,
-            BatchState.Closed,
-            BatchState.Failed,
-          ]),
+          notInArray(schema.batches.state, [BatchState.Abandoned, BatchState.Closed]),
         ),
         inArray(
           schema.evidence.workstreamId,

@@ -6,6 +6,7 @@ import {
   LEFT_OUT_NOTICE_KEY,
   REVERT_COMMIT_LINE,
   Urgency,
+  WatchpointLoudness,
   ReviewCardDetail,
   reviewRounds,
   type Rigor,
@@ -28,6 +29,7 @@ import {
 import { assert, describe, expect, it, onTestFinished } from 'vitest';
 import { createBatchCardAnswers } from '../delivery';
 import { RESULT_NUDGE } from '../briefing';
+import { createUpdatesService } from '../updates';
 import { newestWatchpointRow, raiseLookCard } from '../watchpoints';
 import type { GateResult } from '../verify';
 import type { FakeScriptBook } from '../sessions';
@@ -284,7 +286,7 @@ describe('flows', () => {
         (item) => item.kind === InboxKind.Watchpoint,
       );
 
-    it('sends the work back with the warning while its rounds last, with no Look card, then raises one that leads with it at the limit', async () => {
+    it('sends the work back with the warning while its rounds last, then ships at the limit with the warning leading its row in Updates, and leading the card when the watchpoint holds', async () => {
       engine = await createTestEngine({
         Alpha: [
           prompting('op-flow-0601', 'one'),
@@ -312,27 +314,40 @@ describe('flows', () => {
       expect(engine.adapter.prompts[2]?.prompt).toContain('the prompt now contradicts the rule');
       expect(lookCards()).toEqual([]);
       await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
-      // The second review warns again with no round left: the work ships, and its one card leads with the warning.
+      // The second review warns again with no round left: the work ships, no card is raised, and Updates says why.
       expect(ws(workstream.id).state).toBe('DONE');
-      const [card, ...rest] = lookCards();
-      expect(rest).toEqual([]);
-      const lead = new RegExp(`^Reviewer found a problem:\\n${PROMPT}: the prompt now contradicts`);
-      expect(card?.body).toMatch(lead);
-      // The shipper refreshes the card once the pull request is open (`ensureHeldCards`): it keeps the lead.
+      expect(lookCards()).toEqual([]);
+      const { updates } = createUpdatesService({
+        state: engine.state,
+        clock: engine.clock,
+        connectedTeams: () => [],
+      }).updates();
+      expect(updates).toMatchObject([
+        { unread: true, tasks: [{ concern: 'the prompt now contradicts the rule above it' }] },
+      ]);
+      // Were the watchpoint set to Hold, its card would lead with the same warning.
       engine.state.write((ctx) => {
         const task = getTask(ctx.tx, workstream.taskId);
+        const detail = newestWatchpointRow(listEvidence(ctx.tx, workstream.id))?.detail;
+        assert(detail);
+        const held = detail.hits.map((hit) => ({
+          ...hit,
+          watchpoint: { ...hit.watchpoint, loudness: WatchpointLoudness.Hold },
+        }));
         raiseLookCard(ctx, {
           workstreamId: workstream.id,
           projectId: task.projectId,
           taskTitle: task.title,
-          detail: newestWatchpointRow(listEvidence(ctx.tx, workstream.id))?.detail ?? null,
+          detail: { ...detail, hits: held },
           landing: null,
         });
       });
-      const [refreshed, ...others] = lookCards();
+      const [card, ...others] = lookCards();
       expect(others).toEqual([]);
-      expect(refreshed?.body).toMatch(lead);
-      expect(refreshed?.urgency).toBe(Urgency.High);
+      expect(card?.body).toMatch(
+        new RegExp(`^Reviewer found a problem:\\n${PROMPT}: the prompt now contradicts`),
+      );
+      expect(card?.urgency).toBe(Urgency.High);
     });
   });
 

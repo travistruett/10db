@@ -32,9 +32,11 @@ export interface DoneFindingsDeps {
   readonly git: Pick<Git, 'fileAt' | 'trackingTip'>;
 }
 
+/** The manifests the finding is about: those it names, else the project's own. None when there are too many to read. */
 const manifestsOf = (finding: ResearchFindingRow): string[] => {
   const named = finding.evidencePaths.filter((path) => /(?:^|\/)package\.json$/.test(path));
-  return named.length === 0 ? ['package.json'] : named.slice(0, MANIFESTS_READ);
+  if (named.length > MANIFESTS_READ) return [];
+  return named.length === 0 ? ['package.json'] : named;
 };
 
 export function createDoneFindings(deps: DoneFindingsDeps): DoneFindings {
@@ -43,14 +45,18 @@ export function createDoneFindings(deps: DoneFindingsDeps): DoneFindings {
   let stopped = false;
   const isStopped = (): boolean => stopped;
 
-  /** The manifests as the project's base branch has them: at origin when it was fetched, else here. */
+  /**
+   * The manifests as the project's base branch has them: at origin when it was fetched, else here. None when one can't
+   * be read, since it may hold the package at an older version.
+   */
   const read = async (projectId: ProjectId, paths: readonly string[]): Promise<string[]> => {
     const { repoPath, baseBranch } = getProject(state.db, projectId);
     const tip = (await git.trackingTip(repoPath, baseBranch)) ?? `refs/heads/${baseBranch}`;
     const files = await Promise.all(
       paths.map((path) => git.fileAt(repoPath, tip, path, MANIFEST_BYTES)),
     );
-    return files.flatMap((file) => (file.kind === 'file' ? [file.text] : []));
+    const texts = files.flatMap((file) => (file.kind === 'file' ? [file.text] : []));
+    return texts.length === files.length ? texts : [];
   };
 
   const check = async (): Promise<void> => {

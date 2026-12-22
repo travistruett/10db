@@ -1,6 +1,6 @@
 import { UpdateKind, type UpdateDto } from '@10db/contracts';
 import { Alert, Button, Group, Stack, Text } from '@mantine/core';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMarkUpdates, useUpdates } from '../../daemon/updates-queries';
 import { useFrameSlots } from '../../shell/frame-slots';
@@ -110,6 +110,10 @@ export function UpdatesInbox({
   const { closeSheet, panelOverContent } = useFrameSlots();
   const shown = filterUpdates(updates.data ?? [], search);
   const rows = shown.map((update) => ({ key: update.key, element: update.key, update }));
+  // Whether the builder opened the row on show, by coming to the list, a pick or the keys. A row that took the place of
+  // one that left, or the first to land in an empty list, is on show with nobody asking for it.
+  const [asked, setAsked] = useState(() => !document.hidden);
+  if (asked && !updates.isPending && rows.length === 0) setAsked(false);
   const selection = useInboxSelection({
     tab: InboxTab.Updates,
     list: { q: search.q, project: search.project },
@@ -122,6 +126,12 @@ export function UpdatesInbox({
       moreError: null,
       loadMore: () => undefined,
     },
+    onReplaced: () => {
+      setAsked(false);
+    },
+    onMoved: () => {
+      setAsked(true);
+    },
   });
   const selected = selection.row?.update ?? null;
 
@@ -131,8 +141,8 @@ export function UpdatesInbox({
     if (update?.unread === true) mark({ updates: [update], read: true });
   };
   useEffect(() => {
-    if (readKey !== null) read(selected);
-    // Only a row coming into view reads it: not Mark Unread, and not more landing in the row on show.
+    if (readKey !== null && asked) read(selected);
+    // Only the builder opening a row reads it: not Mark Unread, and not more landing in the row on show.
     // oxlint-disable-next-line react/exhaustive-deps
   }, [readKey]);
 

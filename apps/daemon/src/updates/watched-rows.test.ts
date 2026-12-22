@@ -117,12 +117,13 @@ describe('watchpointRows', () => {
     expect(cleared[0]).toMatchObject({ tasks: [{ concern: null, cleared: 'Only adds.' }] });
   });
 
-  it('keeps a match a later reading could not check, and says that reading failed', () => {
+  it('keeps a match later readings could not check, and says so once', () => {
     const rows = watchpointRows(
       [
         run('a', [
           [2, [hit()]],
           [5, null],
+          [9, null],
         ]),
       ],
       SINCE,

@@ -47,14 +47,16 @@ function doubtOf(review: WatchedHit['review']): string | null {
   }
 }
 
-/** The first reading of the run that holds a hit like this one, which is when it became news. */
+/** The first reading of the run that lists a hit like this one, which is when it became news. */
 function firstSeen(
   run: WatchedRun,
   current: WatchedReading,
   key: string,
   like: (hit: WatchedHit) => boolean = () => true,
 ): string {
-  return run.readings.find((r) => r.hits.some((h) => h.key === key && like(h)))?.at ?? current.at;
+  const listed = (hit: WatchedHit): boolean =>
+    hit.key === key && hit.loudness !== WatchpointLoudness.Hold && like(hit);
+  return run.readings.find((r) => r.hits.some(listed))?.at ?? current.at;
 }
 
 /**
@@ -101,12 +103,15 @@ function matchesOf(run: WatchedRun): Match[] {
       },
     });
   }
-  if (newest.unreadable)
+  if (newest.unreadable) {
+    // Dated by the first reading that failed since the last that did not, so failing again is not news.
+    const failed = run.readings[run.readings.findLastIndex((r) => !r.unreadable) + 1] ?? newest;
     matches.push({
       watchpoint: UNREAD_WATCHPOINT,
       run,
-      task: { ...about, at: newest.at, files: [], fileCount: 0, concern: null, cleared: null },
+      task: { ...about, at: failed.at, files: [], fileCount: 0, concern: null, cleared: null },
     });
+  }
   return matches;
 }
 

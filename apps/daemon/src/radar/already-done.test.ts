@@ -54,8 +54,20 @@ describe('an upgrade a project already made', () => {
       { nextStep: 'Update to 16.5.0', about: 'The next step.' },
     ],
     ['an ask not to', { nextStep: 'Do not update `next` to 16.5.0 yet.' }],
-  ])('is not done: %s', (_, finding) => {
-    expect(done(finding)).toBe(false);
+    ['a warning', { nextStep: 'Never upgrade `next` to 16.5.0: it drops the old router.' }],
+    ['a way back', { nextStep: 'Move `next` back to 16.4.0.' }],
+    [
+      'a second package that is behind',
+      { nextStep: 'Update `next` to 16.5.0. Update `react` to 16.5.0, then `eslint` to 16.5.0.' },
+      [manifest({ next: '16.5.1', react: '16.4.0' })],
+    ],
+    [
+      'a package of the named scope that is behind',
+      { nextStep: 'Bump `next` and the `@next/*` packages to 16.5.0.' },
+      [manifest({ next: '16.5.1', '@next/mdx': '16.4.0' })],
+    ],
+  ])('is not done: %s', (_, finding, manifests = [NEXT]) => {
+    expect(done(finding, manifests)).toBe(false);
   });
 
   it('is not done while one manifest is behind, or names no plain version', () => {
