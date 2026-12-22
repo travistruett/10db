@@ -23,7 +23,7 @@ jobs:
   # workflow and for the artifact names unsigned-dmg and signed-dmg, and an installed app runs the
   # script it shipped with: renaming any of the three leaves installed apps with no update.
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
     permissions:
       contents: read
@@ -53,7 +53,7 @@ jobs:
   sign:
     needs: build
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     environment: main-signing
     permissions:
@@ -95,7 +95,7 @@ jobs:
   check:
     needs: sign
     if: needs.sign.outputs.signed == 'true'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read

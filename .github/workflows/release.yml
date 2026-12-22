@@ -18,7 +18,7 @@ concurrency:
 jobs:
   # Runs the build scripts of every dependency, so it sees no secret.
   build:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 60
     permissions:
       contents: read
@@ -51,7 +51,7 @@ jobs:
   # tools. Travis approves every run.
   sign:
     needs: build
-    runs-on: macos-26
+    runs-on: macos-15
     # Apple's notary service usually answers in minutes and may hold a new account's first app for days.
     # A run that ends here is run again, with a new submission, once the log's submission was accepted.
     timeout-minutes: 120
@@ -94,7 +94,7 @@ jobs:
   # in memory, so this never runs in the job that signs.
   check:
     needs: sign
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read

@@ -316,7 +316,7 @@ describe('CI workflow', () => {
     expect(jobs['desktop']?.if).toBe(
       "${{ !cancelled() && needs.desktop-scope.outputs.desktop != 'false' && needs.release-scope.outputs.release_only != 'true' }}",
     );
-    expect(jobs['desktop']?.['runs-on']).toBe('macos-26');
+    expect(jobs['desktop']?.['runs-on']).toBe('macos-15');
     const scope = jobs['desktop-scope'];
     expect(scope?.['runs-on']).toBe('ubuntu-24.04');
     expect(scope?.if).toBeUndefined();

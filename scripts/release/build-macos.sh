@@ -41,6 +41,8 @@ apps=("$mount"/*.app)
 app="${apps[0]}"
 [ -s "$app/Contents/Resources/THIRD-PARTY-NOTICES.txt" ] ||
   fail "the app has no third-party notices in Contents/Resources"
+plutil -extract NSAppleEventsUsageDescription raw -o - "$app/Contents/Info.plist" > /dev/null ||
+  fail "the app's Info.plist lacks what src-tauri/Info.plist adds, so macOS would refuse an agent's AppleScript"
 binaries=("$app"/Contents/MacOS/*)
 [ "${#binaries[@]}" -gt 0 ] || fail "the app has no executables in Contents/MacOS"
 for binary in "${binaries[@]}"; do
