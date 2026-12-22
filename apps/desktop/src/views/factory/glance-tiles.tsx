@@ -47,7 +47,7 @@ export function GlanceTiles({
         label={`${plural(f.inReview, 'pull request')} open`}
       />
       <StatTile n={f.merged} mark={<StatusDot color="green" />} label="merged today" />
-      <StatTile n={f.stopped} mark={<StatusDot color="gray" />} label="couldn't finish" />
+      <StatTile n={f.stopped} mark={<StatusDot color="gray" />} label="stopped" />
     </SimpleGrid>
   );
 }

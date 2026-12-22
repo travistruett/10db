@@ -42,8 +42,8 @@ import { GoalList } from './goal-list';
 import { LiveGroup, lastMoment } from './live-groups';
 import { shortAgo } from './short-ago';
 import { BarBreakdown, StackedBar } from './stacked-bar';
-import { StoppedDot } from './stopped-dot';
-import { doing, LineTone, RunMark, TaskLine, whyStopped } from './task-line';
+import { StoppedLine } from './stopped-line';
+import { doing, LineTone, RunMark, TaskLine } from './task-line';
 import { STATE_COLORS } from './workstream-state';
 
 /** A goal in one of these opens its project's row, as a run that needs the builder or runs would. */
@@ -162,25 +162,29 @@ function Work({
   const line = (run: RunWithSteps, group: LiveGroup) => (
     <TaskLine
       key={run.id}
-      mark={
-        group === LiveGroup.Stopped ? (
-          <StoppedDot run={run} canRetry={canRetry(run)} canClose={canClose(run)} />
-        ) : (
-          <RunMark color={markColor(run, group)} />
-        )
-      }
+      mark={<RunMark color={markColor(run, group)} />}
       title={run.taskTitle}
       run={run}
       detail={
         group === LiveGroup.InReview
           ? 'Pull request open'
-          : group === LiveGroup.Stopped
-            ? whyStopped(run)
-            : group === LiveGroup.NeedsYou && run.state === WorkstreamState.Failed
-              ? 'Waiting on you'
-              : doing(run)
+          : group === LiveGroup.NeedsYou && run.state === WorkstreamState.Failed
+            ? 'Waiting on you'
+            : doing(run)
       }
       tone={group === LiveGroup.NeedsYou ? LineTone.You : LineTone.Plain}
+      when={shortAgo(lastMoment(run), now)}
+      onOpen={() => {
+        onOpen(run);
+      }}
+    />
+  );
+  const stoppedLine = (run: RunWithSteps) => (
+    <StoppedLine
+      key={run.id}
+      run={run}
+      canRetry={canRetry(run)}
+      canClose={canClose(run)}
       when={shortAgo(lastMoment(run), now)}
       onOpen={() => {
         onOpen(run);
@@ -196,7 +200,7 @@ function Work({
         of(group).map((run) => line(run, group)),
       )}
       {/* A failure 10db does not take on has no card and no one on it, so it is never folded away. */}
-      {stopped.filter((run) => run.stopped === null).map((run) => line(run, LiveGroup.Stopped))}
+      {stopped.filter((run) => run.stopped === null).map(stoppedLine)}
       {passes.map((pass) => (
         <TaskLine
           key={pass.key}
@@ -224,7 +228,7 @@ function Work({
           label={`${String(parked.length)} couldn't finish`}
           detail="Nothing needs you now"
         >
-          {parked.map((run) => line(run, LiveGroup.Stopped))}
+          {parked.map(stoppedLine)}
         </Fold>
       ) : null}
       {merged.length > 0 ? (

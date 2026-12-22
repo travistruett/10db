@@ -16,7 +16,7 @@ Goals (`/goals`, the rail's first project item, above Board): the chosen project
   (Failed and Waiting on You first, then moving, then Not Started), the newest first within a status. A row
   click opens the page. The title's `HoverCard` holds the objective and the session it was planned in
   (`useShapeOf`). The action is Start Ready Tasks (the goal's `BatchSheet`), Answer (Inbox), Open Board
-  (`/board?goal=`) or Retry (the goal's page, where Needs you has each failed run's Retry).
+  (`/board?goal=`) or Retry (the goal's page, where Stopped has each failed run's Retry).
 - `goal-next-step.ts` (`nextStep`) is the one rule for what a goal's next step is, by status and ready count:
   a sentence for the page, a few words for the list, and the action. A draft says how many of its tasks are
   ready and what the rest wait on.

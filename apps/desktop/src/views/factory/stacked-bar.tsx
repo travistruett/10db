@@ -9,7 +9,7 @@ export const BAR_LABELS: Readonly<Record<BarPart, string>> = {
   [BarPart.InReview]: 'In review',
   [BarPart.NeedsYou]: 'Waiting on you',
   [BarPart.Waiting]: 'Waiting',
-  [BarPart.Stopped]: "Couldn't finish",
+  [BarPart.Stopped]: 'Stopped',
 };
 
 /** DESIGN.md's status colors: green only for merged work, in review is running's blue, striped. */

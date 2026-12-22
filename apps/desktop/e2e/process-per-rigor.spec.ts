@@ -258,17 +258,30 @@ test('a Standard task 10db cannot finish reaches the builder as one card with th
   const main = page.getByRole('main');
   await expect(main.getByText('10db needs an answer to finish a task').first()).toBeVisible();
   await expect(main.getByText('What should an empty list show?').first()).toBeVisible();
-  await expect(main.getByText('Reviewer found')).toBeVisible();
-  await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(main.getByTestId('card-why')).toContainText('10db tried');
+  // What the review found waits in Details until it is needed to answer.
+  const finding = main.getByText('The empty state still has no test.').first();
+  await expect(finding).toBeHidden();
+  await page.getByRole('button', { name: 'Details · 1 finding' }).click();
+  await expect(finding).toBeVisible();
   await expect(main.getByText(/10db tried it again twice by itself/).first()).toBeVisible();
   // Trying again as it stands is not recommended, and waits for the answer: 10db did that twice.
   const again = page.getByRole('radio', { name: /Try Again/ });
   await expect(again).not.toContainText('Recommended');
   await again.click();
+  await expect(finding).toBeVisible();
   await expect(page.getByRole('button', { name: /Send Answer/ })).toBeDisabled();
   await page.getByRole('textbox', { name: 'Note' }).fill('A short message.');
   await expect(page.getByRole('button', { name: /Send Answer/ })).toBeEnabled();
+  // Factory asks for the same one decision, and its row opens this card.
+  await page
+    .getByRole('navigation')
+    .getByRole('link', { name: /^Factory/ })
+    .click();
+  const decisions = page.getByRole('region', { name: 'Needs you' });
+  await expect(decisions.getByRole('button', { name: new RegExp(title) })).toHaveCount(1);
+  await decisions.getByRole('button', { name: new RegExp(title) }).click();
+  await expect(main.getByText('What should an empty list show?').first()).toBeVisible();
   await page.getByRole('link', { name: /^Board/ }).click();
   await expect(
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: title }),

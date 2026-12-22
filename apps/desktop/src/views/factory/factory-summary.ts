@@ -78,14 +78,14 @@ export function goalBar(progress: {
   };
 }
 
-/** A project's verdict, what needs the builder first: "2 need you · 2 running · 1 couldn't finish · 6 merged today". */
+/** A project's verdict, what needs the builder first: "2 need you · 2 running · 1 stopped · 6 merged today". */
 export function projectLine(counts: BarCounts): string {
   const parts = [
     counts.needs_you > 0 ? `${String(counts.needs_you)} need you` : null,
     counts.running > 0 ? `${String(counts.running)} running` : null,
     counts.in_review > 0 ? `${String(counts.in_review)} in review` : null,
     counts.waiting > 0 ? `${String(counts.waiting)} waiting` : null,
-    counts.stopped > 0 ? `${String(counts.stopped)} couldn't finish` : null,
+    counts.stopped > 0 ? `${String(counts.stopped)} stopped` : null,
     counts.merged > 0 ? `${String(counts.merged)} merged today` : null,
   ].filter((part) => part !== null);
   if (parts.length === 0) return 'Idle · nothing open';

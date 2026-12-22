@@ -1,4 +1,5 @@
 import {
+  ASSUMED_OPTION_DETAIL,
   CARD_TYPE,
   CARD_WAITS_UNTIL,
   EventType,
@@ -241,13 +242,17 @@ export function readMorningInputs(
       waits: sql<
         string | null
       >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_WAITS_UNTIL)}')`,
+      assumed: sql<
+        string | null
+      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(ASSUMED_OPTION_DETAIL)}')`,
     })
     .from(schema.inboxItems)
     .where(eq(schema.inboxItems.state, InboxState.Open))
     .orderBy(schema.inboxItems.createdAt)
     .all()
-    // A failure still waiting for 10db is not yet a decision the builder needs to make.
-    .filter((row) => row.waits === null && isAsk(row.tier, row.decider))
+    // A failure still waiting for 10db is not yet a decision the builder needs to make, and a question its run went
+    // ahead on is no longer one, so the count is the Inbox's.
+    .filter((row) => row.waits === null && row.assumed === null && isAsk(row.tier, row.decider))
     .map(({ id, projectId, title, urgency, owns }) => ({ id, projectId, title, urgency, owns }));
 
   const accountUse = db
