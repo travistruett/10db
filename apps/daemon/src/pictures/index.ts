@@ -21,6 +21,7 @@ export { createSignInReporter } from './sign-in-record';
 export { createSignInRepairStarter, type SignInRepairStarter } from './sign-in-repair-start';
 export { markNotNow } from './sign-in-repair-ledger';
 export { isAppNotReady } from './page-ready';
+export { shownText } from './story-player';
 export {
   BROWSER_CLOSE_MS,
   BROWSER_IDLE_MS,

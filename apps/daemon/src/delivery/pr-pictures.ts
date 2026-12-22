@@ -11,6 +11,7 @@ import {
   type TaskScreenDto,
   type TaskScreenId,
   type TaskDto,
+  type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
@@ -18,13 +19,14 @@ import {
   getTaskScreenRow,
   getWorkstreamRow,
   listPairedScreenRows,
+  listPairedScreenRowsWithText,
   listPictureComposites,
   listTaskScreens,
   type DbReader,
   type PictureCompositeRow,
 } from '@10db/db';
-import { isAppNotReady, runPageReports, taskStories } from '../pictures';
-import { scanOutbound } from '../stakeholders';
+import { isAppNotReady, runPageReports, shownText, taskStories } from '../pictures';
+import { SECRET_PATTERN_NAMES, scanOutbound } from '../stakeholders';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
 // setting on, a pass's pull request shows each signed-off page's first before and last after, side by
@@ -98,13 +100,29 @@ export function pageScreensOf(
     screens: listTaskScreens(db, task.id),
     composites: verdict === null ? [] : listPictureComposites(db, task.id),
     verdict,
+    heldRoutes: secretRoutes(db, task.id),
     missingStories: without(stories.keys()),
     missingRoutes: without(
-      runPageReports(db, task.id).flatMap((r) => (stories.has(r.route) ? [] : [r.route])),
+      // A page reported once the after was taken was never asked for.
+      runPageReports(db, task.id).flatMap((r) =>
+        stories.has(r.route) || newest === undefined || r.createdAt > newest.createdAt
+          ? []
+          : [r.route],
+      ),
     ),
     pending: newest !== undefined && verdict === null && newest.pageTime !== null,
     answer: pageAnswerOf(db, task.workstreamId),
   };
+}
+
+/** The task's routes whose before or after text holds a secret, as a replay's page is judged. */
+function secretRoutes(db: DbReader, taskId: TaskId): string[] {
+  const held = listPairedScreenRowsWithText(db, taskId).filter(
+    ({ ariaText }) =>
+      ariaText !== null &&
+      scanOutbound(shownText(ariaText)).some((hit) => SECRET_PATTERN_NAMES.includes(hit.pattern)),
+  );
+  return [...new Set(held.map((row) => row.route))];
 }
 
 /** What the run's finished QA step said of the screens; null when it said nothing or has not finished. */
@@ -115,6 +133,8 @@ function pageAnswerOf(db: DbReader, run: WorkstreamId | null): PageAnswer | null
 }
 
 export interface PageScreens {
+  /** Routes whose before or after shows what looks like a secret: no still of them leaves the Mac. */
+  readonly heldRoutes?: readonly string[];
   /** A current story for which another route's after was the only evidence. */
   readonly missingStories?: readonly string[];
   /** The other routes the run reported that gave no after picture, where another route did. */
@@ -160,6 +180,8 @@ export interface PictureNotes {
   readonly waived?: readonly { readonly route: string }[];
   /** Reported routes whose page gave no after picture. */
   readonly unopened?: readonly { readonly route: string }[];
+  /** Routes held back for what their page shows. */
+  readonly held?: readonly { readonly route: string }[];
   /** A finished task's routes with no before and no replayed story, so no picture of them is posted. */
   readonly unproven?: readonly { readonly route: string; readonly why: string }[];
 }
@@ -226,16 +248,18 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
       const after = byId(r.afterId);
       const before = byId(r.beforeId);
       const steps = stepsFor(page, r);
+      const held = page.heldRoutes?.includes(r.route) === true;
       if (steps !== undefined)
         return [
           {
             title: page.title,
             route: r.route,
             before:
-              r.verdict === PictureVerdict.Changed && before !== undefined
+              r.verdict === PictureVerdict.Changed && before !== undefined && !held
                 ? { name: name(r.route, 'before'), screen: before }
                 : null,
-            after: after === undefined ? null : { name: name(r.route, 'after'), screen: after },
+            after:
+              after === undefined || held ? null : { name: name(r.route, 'after'), screen: after },
             verdict: r.verdict,
             why: r.reason,
             composite: {
@@ -248,6 +272,7 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
           },
         ];
       if (
+        held ||
         after === undefined ||
         (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
       )
@@ -282,7 +307,9 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
             },
           }));
     });
-  const routes = [...new Set(page.screens.map((s) => s.route))].filter(routeMayLeave);
+  const routes = [...new Set(page.screens.map((s) => s.route))].filter(
+    (route) => routeMayLeave(route) && page.heldRoutes?.includes(route) !== true,
+  );
   return routes.flatMap((route) => {
     const first = page.screens.find((s) => s.route === route);
     if (first === undefined) return [];
@@ -552,6 +579,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
   const unchanged: NonNullable<PictureNotes['unchanged']>[number][] = [];
   const waived: NonNullable<PictureNotes['waived']>[number][] = [];
   const unopened: NonNullable<PictureNotes['unopened']>[number][] = [];
+  const held: NonNullable<PictureNotes['held']>[number][] = [];
   for (const page of pages) {
     const { verdict } = page;
     if (verdict === null) continue;
@@ -565,6 +593,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
       continue;
     }
     unopened.push(...(page.missingRoutes ?? []).map((route) => ({ route })));
+    for (const route of page.heldRoutes ?? []) if (!replayed([page], route)) held.push({ route });
     for (const route of page.missingStories ?? []) {
       if (routeMayLeave(route))
         stepsFailed.push({
@@ -607,6 +636,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
     unchanged,
     waived,
     unopened,
+    held,
   };
 }
 
@@ -683,6 +713,7 @@ export function noteLines(notes: PictureNotes, afterOnlyLabel = 'After only'): s
   const unproven = safe(notes.unproven ?? []);
   const waived = safe(notes.waived ?? []);
   const unopened = safe(notes.unopened ?? []);
+  const held = safe(notes.held ?? []);
   const differs = unchanged.filter((n) => n.differs);
   const withWhy = (list: PictureNotes['afterOnly'] | NonNullable<PictureNotes['unproven']>) =>
     list.map((n) => `${routeCode(n.route)} (${n.why})`).join(', ');
@@ -698,6 +729,9 @@ export function noteLines(notes: PictureNotes, afterOnlyLabel = 'After only'): s
       ? [`Not pictured, with no before and no verified replay: ${withWhy(unproven)}`]
       : []),
     ...(unopened.length > 0 ? [`Not pictured, its page did not open: ${routes(unopened)}`] : []),
+    ...(held.length > 0
+      ? [`Not pictured, the page shows what looks like a key or password: ${routes(held)}`]
+      : []),
     ...(waived.length > 0
       ? [`QA waived the replay on ${routes(waived)}; the QA step summary in 10db says why`]
       : []),

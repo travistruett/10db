@@ -1008,13 +1008,14 @@ describe('a task whose page looks the same', () => {
 
   /**
    * A finished task with a before and an after of each route (a `new` route has no before), a story reported on
-   * `storyRoute` if named, and what its QA step answered of the screens.
+   * `storyRoute` if named, what its QA step answered of the screens, and the text each route's after shows.
    */
   function finished(
     title: string,
     routes: Record<string, 'same' | 'changed' | 'new'>,
     storyRoute: string | null,
     pageAnswer?: PageAnswer,
+    texts: Readonly<Record<string, string>> = {},
   ) {
     const task = h.addTask(title, { areas: ['settings', 'people'] });
     // The run starts before its pictures: a before older than the task's first run judges nothing.
@@ -1043,6 +1044,7 @@ describe('a task whose page looks the same', () => {
           keptSha: null,
           settled: true,
           pageTime: '2000-01-01T00:00:00.000Z',
+          ariaText: (kind === 'after' ? texts[route] : undefined) ?? null,
         }),
       );
     };
@@ -1230,6 +1232,25 @@ describe('a task whose page looks the same', () => {
     poster?.announceTask(task.id);
     await h.jobs.idle();
     expect(slack.uploads).toHaveLength(1);
+  });
+
+  // Core: what leaves the Mac. A replay's page was scanned before it was kept, and a still's was not.
+  it('posts no still of a page that shows a key, and says so without naming it', async () => {
+    const slack = slackOver();
+    const key = ['sk', 'live', 'a1'.repeat(12)].join('_');
+    finished('Keys', { '/people': 'changed', '/settings': 'changed' }, null, undefined, {
+      '/people': `- text: "Key: ${key}"`,
+      '/settings': '- link "Reset":\n  - /url: /reset?token=abc',
+    });
+    const pictures = startPicturesOver(new FakeCamera());
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+    await pictures.stop();
+
+    expect(slack.uploads[0]?.names).toEqual(['1-settings-change.png']);
+    expect(slack.uploads[0]?.comment).toContain(
+      'Not pictured, the page shows what looks like a key or password: `/people`',
+    );
+    expect(JSON.stringify(slack.uploads)).not.toContain(key);
   });
 
   it('says which story lacked an after when another page was pictured', async () => {

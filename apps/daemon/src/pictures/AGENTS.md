@@ -285,7 +285,9 @@
   its PNG composites in the verdict's write; a story that failed or was dropped keeps the composite and a failure
   key. A story route with no verdict route posts nothing, and a newer after's replay supersedes the older. Every
   sentence and caption kept passes `scanOutbound` first. Each story is played on its own, twice at most, and one that
-  fails takes nothing from the others. When a retry of the same run can't play a story an earlier try did, the
-  verified GIF stays (`earlierReplay`), unless the outbound scan is what stopped it.
+  fails takes nothing from the others. When a retry of the same run on the same code (`kept_sha`) can't play a story an
+  earlier try did, the verified GIF stays (`earlierReplay`), unless the outbound scan is what stopped it.
+- A still's page is scanned when it is sent, not when it is taken: `pr-pictures.ts` reads the kept `aria_text`, and a
+  route that shows a secret sends no still (`heldRoutes`).
 - A copy profile (`repoFile.copy`) starts a copy (`copy-stack-ready.ts`): the address is `http://127.0.0.1:<port>`, `webBinding` and each health path replace `answersInTime`, and `lastCommandRuns` reads either command's run.
 - `browserSignIn`: Open in Browser's one-use dev-login link, `next` = route; never logged.

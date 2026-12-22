@@ -1251,15 +1251,23 @@ export function startPictures(deps: PicturesDeps): Pictures {
   }
 
   /**
-   * What an earlier replay of the same story showed, for a replay that failed: the run's work is done, so its
-   * GIF still stands. A story the outbound scan stopped is never stood in for.
+   * What an earlier replay of the same story on the same code showed, for a replay that failed: its GIF still
+   * stands. One of other code does not, since that page may no longer play the story, and a story the outbound
+   * scan stopped is never stood in for.
    */
-  function earlierReplay(taskId: TaskId, failed: ReplayedRoute): ReplayedRoute | null {
+  function earlierReplay(
+    taskId: TaskId,
+    afterId: TaskScreenId,
+    failed: ReplayedRoute,
+  ): ReplayedRoute | null {
     const reportedAt = storyReports(db, taskId).findLast((r) => r.route === failed.route)?.storyAt;
-    if (failed.steps.why === StoryFailure.Flagged || reportedAt == null) return null;
+    const { keptSha } = getTaskScreenRow(db, afterId);
+    if (failed.steps.why === StoryFailure.Flagged || reportedAt == null || keptSha === null)
+      return null;
     const kept = listPictureComposites(db, taskId).find(
       (c) =>
         c.format === PictureFormat.Gif &&
+        getTaskScreenRow(db, c.afterId).keptSha === keptSha &&
         c.createdAt >= reportedAt &&
         c.route === failed.route &&
         c.viewport.width === failed.viewport.width &&
@@ -1539,14 +1547,26 @@ export function startPictures(deps: PicturesDeps): Pictures {
         current = null;
         if (!abort.signal.aborted) endStoryWaiter(request);
         apply({ kind: 'done' });
+        let askedAgain = false;
         if (request.kind === ScreenKind.After) {
-          const retrying =
-            !abort.signal.aborted &&
-            (afterRetries.has(request.taskId) || awaitingRoom(request.taskId));
-          if (abort.signal.aborted) {
-            afterRetries.delete(request.taskId);
-            afterTried.delete(request.taskId);
+          const retryAfterId = afterRetries.get(request.taskId);
+          afterRetries.delete(request.taskId);
+          if (retryAfterId !== undefined && !abort.signal.aborted) {
+            // Its page never settled or loaded: one more try at the back of the queue, and the post waits for it.
+            ask({
+              kind: ScreenKind.After,
+              ...(retryAfterId === null ? {} : { retryAfterId }),
+              ...(request.afterRun === undefined ? {} : { afterRun: request.afterRun }),
+              projectId: request.projectId,
+              passId: request.passId,
+              taskId: request.taskId,
+              turnId: retryAfterId === null ? request.turnId : null,
+            });
+            // Declined when the browser was refused meanwhile: this try is then the last one.
+            askedAgain = afterQueued(request.taskId);
           }
+          const retrying = !abort.signal.aborted && (askedAgain || awaitingRoom(request.taskId));
+          if (!retrying) afterTried.delete(request.taskId);
           // However a capture ended (kept, kept nothing, threw, was stopped), a task left owing its
           // verdict with no capture of its after still to come is judged now: its wait always ends.
           if (!retrying) {
@@ -1568,27 +1588,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
             afterWindow.delete(request.taskId);
           }
         }
-        const retryAfterId = afterRetries.get(request.taskId);
         if (
           request.kind === ScreenKind.After &&
-          !abort.signal.aborted &&
-          retryAfterId !== undefined
-        ) {
-          afterRetries.delete(request.taskId);
-          // Its page never settled or loaded: one more try at the back of the queue, and the post waits for it.
-          ask({
-            kind: ScreenKind.After,
-            ...(retryAfterId === null ? {} : { retryAfterId }),
-            ...(request.afterRun === undefined ? {} : { afterRun: request.afterRun }),
-            projectId: request.projectId,
-            passId: request.passId,
-            taskId: request.taskId,
-            turnId: retryAfterId === null ? request.turnId : null,
-          });
-        } else if (
-          request.kind === ScreenKind.After &&
           request.passId === null &&
-          !abort.signal.aborted
+          !abort.signal.aborted &&
+          !askedAgain
         ) {
           // Announced once its composites are kept with the verdict: the next capture starts first.
           void (composing.get(request.taskId) ?? Promise.resolve()).then(() => {
@@ -2277,7 +2281,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     };
     /**
      * Ends an after that ran and failed. The first failure is asked once more before anyone is told, since an
-     * app that was starting or one lost answer passes; the last one's reason is what says so (`outlook`).
+     * app that was starting or one lost answer passes; the last one's reason is what says so (`outlook`). Its
+     * reason is kept from the first, for a retry the queue declines.
      */
     const failedAfter = (why: string, cause: OutlookCause = OutlookCause.CaptureFailed): number => {
       if (request.kind !== ScreenKind.After) return skip(why);
@@ -2288,10 +2293,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
       ) {
         afterTried.add(task.id);
         afterRetries.set(task.id, null);
-      } else {
-        afterTried.delete(task.id);
-        afterFailedWhy.set(task.id, { why, cause });
       }
+      afterFailedWhy.set(task.id, { why, cause });
       return skip(why);
     };
     const retry = request.kind === ScreenKind.After ? roomRetries.get(task.id) : undefined;
@@ -2906,7 +2909,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
           // Its story did not show: the route keeps its composite and says why.
           replayed = stories.map((r) => notReplayed(r, null, why));
         }
-        replayed = replayed.map((r) => (r.gif === null ? (earlierReplay(taskId, r) ?? r) : r));
+        replayed = replayed.map((r) =>
+          r.gif === null ? (earlierReplay(taskId, verdicts.afterId, r) ?? r) : r,
+        );
       }
     } catch (error) {
       if (!abort.signal.aborted)

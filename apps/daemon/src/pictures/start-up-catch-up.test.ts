@@ -173,10 +173,13 @@ it('asks again for the one route whose page failed to load', async () => {
   }
 });
 
-// Value: protects=a verified replay outlives a later try of the same run that cannot play it;
-// fails_when=a retry's failed replay replaces the kept GIF; why_new=escaped bug: the retry of one slow page
-// deleted another page's verified replay; no_claim=what the GIF shows.
-it('keeps a verified replay when a later try of the same run cannot play it', async () => {
+// Value: protects=a verified replay outlives a later try that cannot play it, on the same code only;
+// fails_when=a retry's failed replay replaces the kept GIF, or a GIF of older code stands for newer code;
+// why_new=escaped bug: the retry of one slow page deleted another page's verified replay; no_claim=what the GIF shows.
+it.each([
+  { what: 'keeps a verified replay a later try of the same code cannot play', moves: false },
+  { what: 'drops a verified replay that newer code cannot play', moves: true },
+])('$what', async ({ moves }) => {
   const { task, run } = finishedCopy();
   h.state.write((w) => {
     insertTaskPageReports(w, {
@@ -212,16 +215,14 @@ it('keeps a verified replay when a later try of the same run cannot play it', as
     camera.story = () => {
       throw new Error('the browser went away');
     };
+    if (moves) h.commit('src/ui/another-task.ts');
     clock.advance(60_000);
     const later = await waitFor(() => {
       const verdict = getPictureVerdict(h.state.db, task.id);
       return verdict === null || verdict.afterId === initial.afterId ? undefined : verdict;
     });
-    expect(gif()).toMatchObject({ sha256: first.sha256 });
-    expect(later.routes.find((r) => r.route === '/people')).toMatchObject({
-      afterId: gif()?.afterId,
-      steps: { shown: true },
-    });
+    expect(gif()?.sha256).toBe(moves ? undefined : first.sha256);
+    expect(later.routes.find((r) => r.route === '/people')?.steps?.shown).toBe(!moves);
   } finally {
     await pictures.stop();
   }

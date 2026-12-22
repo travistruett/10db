@@ -118,7 +118,7 @@ export function pagesShowing<A extends Pick<AreaDef, 'role' | 'globs'>>(
 const UNSHOWN = [
   /\.(test|spec)s?\.[^/]+$/,
   /_(test|spec)\.(go|rb|py|exs?|dart)$/,
-  /(^|\/)(__tests__|__mocks__|__snapshots__|e2e)\//,
+  /(^|\/)(__tests__|__snapshots__|e2e)\//,
   // pytest's layout: anything in a tests folder, and a module it collects or loads by name anywhere.
   /(^|\/)tests?\/(?:[^/]+\/)*[^/]+\.py$/,
   /(^|\/)(test_[^/]*|tests|conftest)\.py$/,

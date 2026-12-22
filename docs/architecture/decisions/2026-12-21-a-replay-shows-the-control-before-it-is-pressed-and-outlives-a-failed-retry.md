@@ -16,8 +16,8 @@
 - A page that says it is loading gets 8 s to finish. A story that ends on one fails with `StillLoading` and posts
   no GIF.
 - An after that failed to load is asked for once more at once, and so is a story that could not be played. When a
-  later try of the same run can't play a story, the GIF an earlier try verified stays, unless the outbound scan is
-  what stopped it.
+  later try of the same run on the same code can't play a story, the GIF an earlier try verified stays, unless the
+  outbound scan is what stopped it.
 - While a task's page is not ready, a retry that shows and says what the last post did is not posted.
 
 ## Why

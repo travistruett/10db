@@ -52,6 +52,13 @@ export const OUTBOUND_PATTERNS: readonly OutboundPattern[] = [
     severity: 'hold',
   },
   {
+    // The keys of services a project's settings page may show: Stripe, Google, Linear and GitLab.
+    name: 'service_key',
+    pattern:
+      /(?<![A-Za-z0-9])(?:(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,}|AIza[A-Za-z0-9_-]{35}|lin_api_[A-Za-z0-9]{32,}|glpat-[A-Za-z0-9_-]{20,})/,
+    severity: 'hold',
+  },
+  {
     name: 'jwt',
     pattern: /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/,
     severity: 'hold',

@@ -229,8 +229,9 @@ export interface PortOwner {
 const MINUTE_MS = 60_000;
 
 /**
- * How many times a pinned owner asks for a reading that failed: a busy Mac's one late answer says nothing of
- * who holds the port, and losing the pin ends the browser's session. An unpinned refusal is only read again.
+ * How many times a pinned owner asks for a reading that failed, or for who accepts a connection nothing took in
+ * time: a busy Mac's or a busy app's one late answer says nothing of who holds the port, and losing the pin ends
+ * the browser's session. An unpinned refusal is only read again.
  */
 const PINNED_LOOKS = 3;
 
