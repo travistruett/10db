@@ -467,8 +467,8 @@ describe('flows', () => {
     });
   });
 
-  // Value: protects=a stopped review's card gives no contradictory count and no unproven blame;
-  // fails_when=it says tries were used up after one, counts two ways, or calls a finding the task's fault;
+  // Value: protects=a run its review stopped is held for 10db with a true reason, and its card keeps the finding;
+  // fails_when=the reason counts wrong, a card comes before 10db gave up, or the finding is lost;
   // why_new=escaped bug in the Inbox's explanation; no_claim=how the card is drawn.
   it.each([
     {
@@ -476,34 +476,18 @@ describe('flows', () => {
       commits: true,
       reason:
         'The review step rejected the work with 1 blocking finding, and this task allows no fix round',
-      yours:
-        'The review step did not accept the work, and this task allows no fix round. Check what the reviewer reported, then retry with a correction, or with evidence that it is wrong.',
     },
-    {
-      rounds: 0,
-      commits: false,
-      reason: null,
-      yours:
-        'The review step found blockers once, and this task allows no fix round. No code changed. Resolve the blocker before retrying.',
-    },
+    { rounds: 0, commits: false, reason: null },
     {
       rounds: 1,
       commits: true,
       reason:
         'The review step still reports 1 blocking finding, after the work was sent back for changes 1 time in this attempt',
-      yours:
-        'The review step did not accept the work. Check what the reviewer reported, then retry with a correction, or with evidence that it is wrong.',
     },
-    {
-      rounds: 1,
-      commits: false,
-      reason: null,
-      yours:
-        'The review step found blockers twice. No code changed. Resolve the blocker before retrying.',
-    },
+    { rounds: 1, commits: false, reason: null },
   ])(
     'says how often review rejected the run (fix rounds: $rounds, commits: $commits)',
-    async ({ rounds, commits, reason, yours }) => {
+    async ({ rounds, commits, reason }) => {
       const sentBack = rounds === 0 ? [] : [[turn], [reject('op-flow-0503'), turn]];
       engine = await createTestEngine(
         {
@@ -551,21 +535,20 @@ describe('flows', () => {
         failureKind: commits ? 'rejected_at_limit' : 'nothing_built',
       });
       if (reason !== null) expect(ws(workstream.id).failureReason).toBe(reason);
-      if (commits) {
-        // The batch has settled, so a second review is due: the rejection posts one notice and raises no
-        // card until that review rejects the work or cannot start.
-        expect(
-          listInbox(engine.store.db, { states: ['OPEN'] }).some((i) => i.kind === 'flag'),
-        ).toBe(false);
-        expect(
-          listEventsAfter(engine.store.db, 0, 1000)
-            .filter((e) => e.data['key'] === `second-review:${workstream.id}`)
-            .map((e) => e.data['line']),
-        ).toEqual(['Reviewing "Alpha" a second time']);
-        engine.runner.raiseRejectedCard(workstream.id);
-      }
+      expect(listInbox(engine.store.db, { states: ['OPEN'] }).some((i) => i.kind === 'flag')).toBe(
+        false,
+      );
+      expect(
+        listEventsAfter(engine.store.db, 0, 1000)
+          .filter((e) => e.data['key'] === `stopped-run:${workstream.id}`)
+          .map((e) => e.data['line']),
+      ).toEqual(['Working out why "Alpha" stopped']);
+      engine.runner.parkStoppedRun(workstream.id, { why: 'It has no test.', asks: true });
       const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'flag');
-      expect(card?.detail?.['brief']).toMatchObject({ yours });
+      expect(card?.detail?.['brief']).toMatchObject({
+        happened: 'It has no test.',
+        yours: '10db stopped here. It needs your answer before another try.',
+      });
       // The finding itself stays readable on the card.
       expect(JSON.stringify(card)).toContain('The empty state has no test.');
     },
@@ -605,6 +588,7 @@ describe('flows', () => {
           'The review step still reports 1 blocking finding, after the work was sent back for changes 3 times in this attempt',
         failureKind: 'rejected_at_limit',
       });
+      engine.runner.parkStoppedRun(workstream.id, { why: 'It hides the finding.', asks: false });
       const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'flag');
       const detail = ReviewCardDetail.parse(card?.detail?.['reviewRejection']);
       expect(detail.at).toBe(ws(workstream.id).steps[1]?.result?.at);
@@ -634,11 +618,11 @@ describe('flows', () => {
       ]);
       expect(step(workstream.id, 1)?.sentBack).toBe(3);
 
-      // Outside a batch the card still recommends trying again, with the note the lane is told.
+      // Outside a batch the card still offers another try, with the note the lane is told.
       assert(card);
       expect(card.options.map((o) => o.label)).toEqual(['Retry', 'Later']);
       expect(card).toMatchObject({
-        recommendation: 'Retry',
+        recommendation: null,
         detail: {
           retryNote: {
             choice: 'Retry',

@@ -1,6 +1,7 @@
 # A blocker at the review limit stops the run
 
 - **Date:** 2026-12-05
+- **Amended by:** `decisions/2026-12-21-10db-finishes-a-stopped-run-itself.md`, for what happens before the failed card
 - **Supersedes:** `decisions/2026-10-31-ship-at-the-review-retry-limit.md`
 - **Amends:** `decisions/2026-11-13-each-rigor-sets-its-review-rounds-and-fix.md` (what happens at a rigor's
   review rounds)

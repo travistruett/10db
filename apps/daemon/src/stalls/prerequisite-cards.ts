@@ -14,6 +14,7 @@ import {
   openFailedCardFor,
   raiseEndedPrerequisiteCard,
 } from '../inbox';
+import { isStopDue } from '../team';
 
 export const ENDED_PREREQUISITE_RESOLVED_REASON =
   'Nothing waits on that task any more: it was retried or started, or the tasks were released';
@@ -38,7 +39,9 @@ export function settlePrerequisiteCards(
       ended.ended === 'failed' &&
       ended.failedRunId !== null &&
       openFailedCardFor(db, getWorkstreamRow(db, ended.failedRunId)) !== undefined;
-    if (!onFailureCard) own.push(ended);
+    // 10db is still deciding what to do about it, so what waits on it is not stuck.
+    const undecided = ended.failedRunId !== null && isStopDue(db, ended.failedRunId);
+    if (!onFailureCard && !undecided) own.push(ended);
     for (const run of ended.waiting) listed.add(run.runId);
   }
   const wanted = new Set(own.map((ended) => endedPrerequisiteKey(ended.prerequisite.id)));

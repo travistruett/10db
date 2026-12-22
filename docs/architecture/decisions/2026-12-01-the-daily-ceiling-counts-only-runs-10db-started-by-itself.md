@@ -1,6 +1,7 @@
 # The daily ceiling counts only runs 10db started by itself, and its card says so plainly
 
 - **Date:** 2026-12-01
+- **Amended by:** `decisions/2026-12-21-10db-finishes-a-stopped-run-itself.md`, for a run 10db tries again after its review stopped it
 - **Amends:** `decisions/2026-11-28-10dbs-own-work-has-a-daily-ceiling.md`
 
 ## Decision

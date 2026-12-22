@@ -57,8 +57,9 @@ import {
   getAccountRow,
 } from '@10db/db';
 import type { StateStore } from '../events';
-import { planSteps, type PlanInput } from '../routing';
+import { escalateStep, planSteps, type PlanInput } from '../routing';
 import { keepRetryContext } from './retry-context';
+import { handOverStoppedRun, recordTry, TryMove } from './stopped-run';
 import { playbookInputs, routingInputs } from './routing-inputs';
 import {
   commitCoveredByRevert,
@@ -322,6 +323,39 @@ export function neverRetried(
   return null;
 }
 
+export interface RetryOptions {
+  /** 10db's note on why the run stopped (`keepRetryContext`). */
+  readonly context?: string | undefined;
+  /** Set when 10db tries a run its review stopped again by itself; absent for everyone else's retry. */
+  readonly own?: { readonly move: TryMove; readonly why: string };
+}
+
+/**
+ * The step 10db's own try restarts: one model up, or on the same one when it is pinned, named or the strongest. A
+ * rebuild plans first, so the plan the step had goes.
+ */
+function ownTryStep(
+  db: DbReader,
+  row: WorkstreamRow,
+  step: WorkstreamStep,
+  move: TryMove,
+): WorkstreamStep {
+  const project = getProject(db, row.projectId);
+  const { profiles, accountModels } = routingInputs(db, {
+    accountId: project.accountId,
+    harness: signInHarnessOf(getAccountRow(db, project.accountId).kind),
+  });
+  const up = escalateStep(step, {
+    budgetCeiling: project.budgetCeiling,
+    profiles,
+    ...(accountModels === undefined ? {} : { accountModels }),
+    why: 'its review stopped the run',
+  }).step;
+  return move === TryMove.Rebuild && step.role === StepRole.Implement
+    ? { ...up, plansFirst: true, result: null }
+    : up;
+}
+
 /**
  * A failed workstream goes back to the queue; its current step restarts clean, from its own handoffs
  * only, except where a revert stands on the batch's branch (see `revertStillOn`). Then a read-only
@@ -342,15 +376,16 @@ export function neverRetried(
  * beside whatever the retry would carry without a note. The retry starts the send-back count over
  * (decisions/2026-10-29-review-findings-on-the-builders-screens.md). `keptRevert` is the revert the
  * batch's open left-out card holds when it covers this run (see `revertStillOn`); the caller reads it.
- * `reviewOnly` is 10db's second review of work a reviewer rejected: only the rejecting step runs again, on the
- * branch as it stands now, and its send-back count is kept so a repeated rejection fails the run again.
+ * `own` is 10db trying a run its review stopped again by itself: the step the rejection goes back to runs one model up,
+ * planning first for a rebuild, and the try is counted in the same write. Any other retry hands the run over to
+ * whoever asked for it.
  */
 export function retryWorkstream(
   state: StateStore,
   id: WorkstreamId,
   note?: string,
   keptRevert: string | null = null,
-  options: { readonly reviewOnly?: boolean; readonly context?: string | undefined } = {},
+  options: RetryOptions = {},
 ): WorkstreamDto {
   const row = getWorkstreamRow(state.db, id);
   const task = getTask(state.db, row.taskId);
@@ -421,11 +456,19 @@ export function retryWorkstream(
     // tells of a revert restarts the implement step before a read-only one, as a rejection would.
     // A step before the first implement step restarts as usual, told only what happened, and the
     // implement step gets the note when the run enters it (`actionEntering`).
-    const reworkAt = options.reviewOnly
-      ? null
-      : (retryTargetAfterRejection(row.steps, row.stepIndex) ??
-        (revert ? implementBefore(row.steps, row.stepIndex) : null));
-    const reworked = reworkAt === null ? undefined : row.steps[reworkAt];
+    const reworkAt =
+      retryTargetAfterRejection(row.steps, row.stepIndex) ??
+      (revert ? implementBefore(row.steps, row.stepIndex) : null);
+    const target = reworkAt === null ? undefined : row.steps[reworkAt];
+    const own = options.own;
+    const reworked =
+      target === undefined || own === undefined
+        ? target
+        : ownTryStep(ctx.tx, row, target, own.move);
+    const sessions = listSessions(ctx.tx, id).length;
+    if (own === undefined) handOverStoppedRun(ctx, id);
+    else recordTry(ctx, id, { move: own.move, why: own.why, sessions });
+    const reason = own === undefined ? 'retried by the builder' : '10db tried again';
     const runsNext = reworked ?? row.steps[row.stepIndex];
     // The builder's note is a fix for whichever step runs next, as when they send the work back. It
     // is stamped in the same write that starts that step, so a fresh session still finds it outstanding.
@@ -467,18 +510,15 @@ export function retryWorkstream(
             ? { kind: 'fix', evidenceId: evidence.id, providerSessionId: null }
             : { kind: 'revise', reviewStep: row.stepIndex, providerSessionId: null },
         },
-        reason: 'retried by the builder',
+        reason,
       });
     }
     // A step restarted to act on an earlier note keeps its start, which is how the note stays
     // outstanding for a session that starts fresh: the note was written after that start.
-    // A second review keeps the send-back count, so a rejection it repeats fails the run at once instead of
-    // starting another round of fixes.
-    const restartedSteps =
+    const restarted =
       row.steps.length > 0
-        ? restartStep(row.steps, row.stepIndex, ctx.now, listSessions(ctx.tx, id).length)
+        ? clearSendBacks(restartStep(row.steps, row.stepIndex, ctx.now, sessions))
         : row.steps;
-    const restarted = options.reviewOnly ? restartedSteps : clearSendBacks(restartedSteps);
     const steps =
       keptFix && !evidence
         ? restarted.map((s, i) =>
@@ -502,7 +542,7 @@ export function retryWorkstream(
           : (keptFix ??
             (latest ? { kind: 'continue_from_handoff', handoffId: latest.id } : { kind: 'start' })),
       },
-      reason: 'retried by the builder',
+      reason,
     });
   });
 }

@@ -280,6 +280,28 @@ export function whyTryAgain(kind: WorkstreamFailure, timedOutOnly = false): stri
   }
 }
 
+/** What the card of a run 10db could not finish says: what stopped it, and what 10db did before it gave up. */
+export function couldNotFinishWords(input: {
+  /** What stopped it, in the builder's words. */
+  readonly why: string;
+  /** How many times 10db tried it again by itself. */
+  readonly tries: number;
+  /** Only the builder can move it on. */
+  readonly asks: boolean;
+}): { readonly title: string; readonly happened: string; readonly yours: string } {
+  const did =
+    input.tries === 0
+      ? '10db stopped here.'
+      : `10db tried it again ${input.tries === 1 ? 'once' : `${String(input.tries)} times`} by itself, then stopped.`;
+  return {
+    title: "10db couldn't finish a task",
+    happened: input.why,
+    yours: input.asks
+      ? `${did} It needs your answer before another try.`
+      : `${did} The work so far is kept. Nothing needs you now: try it again with a note, or close it, when it suits you.`,
+  };
+}
+
 /** What a failed task's card asks: another try, more attempts, a run with a note, or nothing. */
 export type FailedAsk = 'retry' | 'more' | 'change' | null;
 

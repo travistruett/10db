@@ -29,6 +29,7 @@ import {
 import { z } from 'zod';
 import { isChecked } from '../accounts';
 import { checksOfRuns } from '../github';
+import { isStopDue } from '../team';
 import { BATCH_CARD_DETAIL } from './batch-card';
 import { prCardKey, prCards } from './cards';
 import { ciFixesOf } from './ci-stop';
@@ -97,7 +98,7 @@ function runProgress(db: DbReader, run: WorkstreamPlace, holds: QueueHolds): Pro
     case WorkstreamState.Queued:
       if (holds.queueStalled(run)) return Progress.Stopped;
       if (!holds.atCeiling(run.projectId)) return Progress.Working;
-      return isChecked(getWorkstreamRow(db, run.id)) ? Progress.Tomorrow : Progress.Stopped;
+      return isChecked(db, getWorkstreamRow(db, run.id)) ? Progress.Tomorrow : Progress.Stopped;
     case WorkstreamState.Starting:
     case WorkstreamState.Running:
     case WorkstreamState.Verifying:
@@ -117,9 +118,10 @@ function runProgress(db: DbReader, run: WorkstreamPlace, holds: QueueHolds): Pro
     case WorkstreamState.Held:
     case WorkstreamState.WaitingHuman:
     case WorkstreamState.PausedLimit:
-    case WorkstreamState.Failed:
     case WorkstreamState.Cancelled:
       return Progress.Stopped;
+    case WorkstreamState.Failed:
+      return isStopDue(db, run.id) ? Progress.Working : Progress.Stopped;
   }
 }
 

@@ -102,6 +102,12 @@ export function isBuilderCard(card: StoredCard): boolean {
  */
 export const CARD_WAITS_UNTIL = 'waitsUntil';
 
+/**
+ * What `waitsUntil` holds in place of a time on the card of a run 10db could not finish and needs nothing for now:
+ * no time ends that wait. It becomes the builder's once another task waits on it.
+ */
+export const CARD_WAITS_UNASKED = 'unasked';
+
 /** Whether a stored card still waits for 10db before it is the builder's: it is not in Open, counted or pushed. */
 export function isWaitingCard(card: StoredCard): boolean {
   return card.detail?.[CARD_WAITS_UNTIL] !== undefined;

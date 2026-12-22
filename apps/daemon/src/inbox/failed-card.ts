@@ -1,5 +1,6 @@
 import {
   CARD_RELEASED_WORKSTREAMS,
+  CARD_WAITS_UNASKED,
   isBuilderCard,
   CARD_RESOLVES_WHEN,
   ReleasedWorkstreams,
@@ -70,6 +71,8 @@ export interface FailedCardContent {
   readonly recommendation?: string;
   readonly options?: readonly InboxOption[];
   readonly detail?: Record<string, Json>;
+  /** 10db could not finish the run and needs nothing for now: the card is not in Open until a task waits on it. */
+  readonly unasked?: boolean;
 }
 
 /**
@@ -158,7 +161,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     foldKey,
     refresh: true,
     // 10db and the agents get 30 minutes to settle a first failure before it is the builder's.
-    waits: tier === CardTier.Ask,
+    waits: content.unasked === true ? CARD_WAITS_UNASKED : tier === CardTier.Ask,
   });
   if (earlier.length > 0)
     updateInboxItem(ctx, card.id, { targets: [{ workstreamId: run.id, sessionId: null }] });

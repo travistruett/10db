@@ -1130,7 +1130,7 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       // A run 10db started by itself, in a project at today's ceiling, waits for tomorrow or a Carry On
       // Today; runs the builder or their agent started, and every check above, are not touched by it.
       if (opts.ceiling) {
-        if (isChecked(ws) && ceilingReached(project.id)) {
+        if (isChecked(db, ws) && ceilingReached(project.id)) {
           const waiting = ceilingHeld.get(project.id) ?? [];
           waiting.push({ title: task.title });
           ceilingHeld.set(project.id, waiting);

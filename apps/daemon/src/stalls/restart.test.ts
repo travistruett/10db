@@ -181,7 +181,7 @@ describe('a stalled active run', () => {
     expect(listSessions(engine.store.db, id)).toHaveLength(2);
     // The builder's run stays theirs: the daily ceiling never holds it after 10db's restart, and the
     // session the restart launches is not counted as 10db's own.
-    expect(isChecked(row(id))).toBe(false);
+    expect(isChecked(engine.store.db, row(id))).toBe(false);
     engine.launch(id);
     await waitFor(
       () => listSessions(engine.store.db, id).length === 3 && row(id).state === 'RUNNING',

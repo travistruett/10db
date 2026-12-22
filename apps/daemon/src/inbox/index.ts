@@ -195,6 +195,7 @@ export {
 } from './card-words';
 export {
   baseWords,
+  couldNotFinishWords,
   failedTitle,
   failedYours,
   gateWords,
