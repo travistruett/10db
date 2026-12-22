@@ -37,8 +37,8 @@ What 10db works out of a project's app when it is added: one run per project, ke
 - **The draft's commit** (`branch.ts`) is made on `baseSha` by `10db` after a proof and kept at
   `refs/10db/onboarding/<projectId>`; a draft equal to the base's file makes none and the run ends `committed`. The
   record is written first, then the picture (0600), then the ref; `recover` keeps the ref again when only it lags.
-- `halt` ends a run in flight as `failed` at its running row; `forget` (project archived) also retires its copy and
-  keeps the tip under `refs/10db/abandoned/`. `recover` runs after the runtime's sweep: noticing starts again, proving
+- `halt` ends a run in flight as `failed` at the row it was running or fixing; `forget` (project archived) also
+  retires its copy and keeps the tip under `refs/10db/abandoned/`. `recover` runs after the runtime's sweep: noticing starts again, proving
   proves again at the same `sha`.
 - Sentences go through `maskedProse`, never an env value.
 - Keep `copyStartAvailable` (`onboarding.ts`) in step with pass startup (`passStart` in `daemon/services.ts`): both
