@@ -1,6 +1,8 @@
+import { z } from 'zod';
+
 // React's debug data holds what a page's server code read: every value given to a server component, awaited or
 // logged, shown on the page or not. A page takes no click until the data has come, but it needs only its shape. So
-// the shape is passed (rows, references, the names of fields) and each value in it is blanked.
+// the shape is passed (rows, references, React's own names) and every value and every name of the app's is blanked.
 //
 // The data is React's row format: a row's number in hex, a colon, a letter for its kind (none for a plain value), then
 // JSON up to a newline, or a length, a comma and that many bytes. The format is React's to change. Whatever is not
@@ -8,25 +10,29 @@
 
 /** The kinds that give their length: a long text (T), and the kinds of bytes. */
 const LENGTH_KINDS = 'TAOobUSsLlGgMmV';
-const LENGTH_HEAD = new RegExp(`^([0-9a-f]*:[${LENGTH_KINDS}])([0-9a-f]+),$`);
+const LENGTH_HEAD = new RegExp(`^([0-9a-f]*:)[${LENGTH_KINDS}]([0-9a-f]+),$`);
 const LINE_HEAD = new RegExp(`^([0-9a-f]*:)[^${LENGTH_KINDS}]$`);
 const PART_OF_HEAD = new RegExp(`^[0-9a-f]*(?::(?:[${LENGTH_KINDS}][0-9a-f]*)?)?$`);
 /** Two numbers in hex and three marks fit well within it. */
 const LONGEST_HEAD = 40;
+/** React's reader counts a length in 32 bits. */
+const LONGEST_LENGTH = 0x7f_ff_ff_ff;
 /** The longest row kept until its end has come. React leaves out a text of over a million characters. */
 const LONGEST_ROW = 32 * 1024 * 1024;
 
 /**
- * A name as code writes one, or a place in a list. React refers to a value by the names that lead to it, so those stay.
- * Any other name may be a value itself (records kept by email address or by id) and is blanked too.
+ * The names React itself writes: of a component, a wait, a time and an element. Any other name is the app's, and may be a
+ * value too: records are often kept by user name, email address or id.
  */
-const NAME =
-  '(?:(?:aria|data)-[a-z-]{1,40}|(?=[\\w$]{1,40}(?::|$))[A-Za-z_$]+(?:\\d{1,2}[A-Za-z_$]*)?|\\d{1,4})';
-const IS_NAME = new RegExp(`^${NAME}$`);
-/** A string that is React's own and not a value: an element's mark, a reference to a row, or a value with no content. */
-const IS_REFERENCE = new RegExp(
-  `^\\$(?:[L@]?[0-9a-f]+(?::${NAME})*|undefined|NaN|-?Infinity|-0)?$`,
-);
+const REACT_NAMES = 'name|key|env|owner|stack|props|awaited|value|start|end|time|type|_owner';
+const IS_REACT_NAME = new RegExp(`^(?:${REACT_NAMES})$`);
+/**
+ * A string that is React's own and not a value: an element's mark, a reference to a row, or a value that is not there. A
+ * reference that goes on through one of the app's names is blanked as a value is, since that name is not passed.
+ */
+const IS_REFERENCE = new RegExp(`^\\$(?:[L@]?[0-9a-f]+(?::(?:${REACT_NAMES}))*|undefined)?$`);
+/** The address of a browser component's scripts and its name in them, as the bundler writes them. */
+const BrowserComponent = z.array(z.union([z.string(), z.number(), z.array(z.string())]));
 
 function blank(value: unknown): unknown {
   if (typeof value === 'string') return IS_REFERENCE.test(value) ? value : '';
@@ -36,52 +42,71 @@ function blank(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return null;
   return Object.fromEntries(
     Object.entries(value).map(([name, held], at) => [
-      IS_NAME.test(name) ? name : `_${String(at)}`,
+      IS_REACT_NAME.test(name) ? name : `_${String(at)}`,
       blank(held),
     ]),
   );
 }
 
+/** `json` as it is read; undefined when it can't be. */
+function readJson(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+}
+
 /** `json` with its values blanked; null when it can't be read. */
 function blankJson(json: string): string | null {
+  const value = readJson(json);
+  if (value === undefined) return null;
   try {
-    return JSON.stringify(blank(JSON.parse(json)));
+    return JSON.stringify(blank(value));
   } catch {
-    // Not JSON, or nested too deep to walk.
+    // Nested too deep to walk.
     return null;
   }
 }
 
-/** What may be passed of a row that ends at a newline: null to hold the whole row back, `onUnknown` told if its kind is new. */
+/** What may be passed of a row that ends at a newline, null for nothing. `onUnknown` is told of one it can't read. */
 function blankLine(row: string, onUnknown: () => void): string | null {
-  // A value that never comes.
-  if (row === '') return row;
-  const kind = row.slice(0, 1);
-  const body = row.slice(1);
+  const kind = /^[A-Z]/.test(row) ? row.slice(0, 1) : '';
+  const body = row.slice(kind.length);
   switch (kind) {
-    // The server's clock.
-    case 'N':
-      return /^\d+(?:\.\d+)?$/.test(body) ? row : null;
-    // A component that runs in the browser: its script's address and name, which the page has too.
-    case 'I':
-      return row;
-    // An error's text is not marked as React's other strings are, so nothing of it is looked at.
-    case 'E':
-      return 'E{"digest":"","name":"Error","message":"","stack":[],"env":""}';
+    case '': {
+      // An empty one is a value that never comes.
+      if (body === '') return body;
+      const blanked = blankJson(body);
+      if (blanked === null) onUnknown();
+      // The page waits for this row, and an empty text will do.
+      return blanked ?? '""';
+    }
     // What a row is about, and what the server waited for.
     case 'D':
     case 'J': {
       const blanked = blankJson(body);
-      return blanked === null ? null : `${kind}${blanked}`;
+      if (blanked !== null) return `${kind}${blanked}`;
+      break;
     }
-    // What the server wrote to its own console.
+    // A component that runs in the browser. The page has its script's address and its name too.
+    case 'I':
+      if (BrowserComponent.safeParse(readJson(body)).success) return row;
+      break;
+    // The server's clock.
+    case 'N':
+      if (/^\d+(?:\.\d+)?$/.test(body)) return row;
+      break;
+    // An error's text is not marked as React's other strings are, so nothing of it is looked at.
+    case 'E':
+      return 'E{"digest":"","name":"Error","message":"","stack":[],"env":""}';
+    // What the server wrote to its own console. The page waits for none of it.
     case 'W':
       return null;
     default:
-      if (/[{["\dtfn-]/.test(kind)) return blankJson(row) ?? '""';
-      onUnknown();
-      return null;
   }
+  onUnknown();
+  return null;
 }
 
 /**
@@ -139,11 +164,11 @@ export function createRowBlanker(onUnknown: () => void): (bytes: Buffer) => Buff
         continue;
       }
       at += 1;
-      const [, kind, length] = LENGTH_HEAD.exec(head) ?? [];
-      if (kind !== undefined && length !== undefined) {
+      const [, number, length] = LENGTH_HEAD.exec(head) ?? [];
+      if (number !== undefined && length !== undefined) {
         skipping = Number.parseInt(length, 16);
-        // React reads no row of no length at the end of a message, and bytes come in eights at most.
-        passed.push(kind.endsWith('T') ? `${kind}1, ` : `${kind}8,${'\0'.repeat(8)}`);
+        if (skipping > LONGEST_LENGTH) lose();
+        else passed.push(`${number}""\n`);
         head = '';
       } else if (head.length > LONGEST_HEAD || !PART_OF_HEAD.test(head)) lose();
     }

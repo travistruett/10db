@@ -458,7 +458,7 @@ describe('the review door', () => {
     const answer = await send({ label: LABEL_A, path: '/_next/hmr?id=p1&other=2' });
     expect(answer).toEqual({
       status: 200,
-      body: ['', '\u0000\u0002p21:""\n', '\u0000\u0002p11:{"hash":""}\n', '\u0000\u0002p1']
+      body: ['', '\u0000\u0002p21:""\n', '\u0000\u0002p11:{"_0":""}\n', '\u0000\u0002p1']
         .map(framed)
         .join(''),
     });

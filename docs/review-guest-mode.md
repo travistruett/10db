@@ -34,7 +34,8 @@ that stopped working comes back, and how an app sign-in that ran out is renewed.
 - **They can read the project's code.** The app runs as a development server, which sends its source to the
   browser. With Vite, any file of that commit can be asked for by name. Error text can show folder names of this Mac.
   A Next app also sends React's debug data. The link blanks each value in it, so what the server read and the page
-  doesn't show stays here; the names of the fields and the number of items in a list are passed. A project that turned
+  doesn't show stays here, and so do the names of its fields. How many fields and items there are, which are empty, and
+  the server's clock are passed. A project that turned
   Next's separate channel for it off (`experimental.reactDebugChannel: false`), or whose Next has none, has those values
   in the page itself, and the link can't take them out.
 - **The app acts as it does for you.** What its server does to services you gave it (a mail sandbox on

@@ -25,9 +25,9 @@
   `decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md` says.
 - **One kind of message on that socket is handed on: React's debug data, with its values blanked.** Next sends it there, and a
   page takes no click and loads no data until it has come. It holds whatever the page's server code read, shown or not, and what it
-  wrote to its console. The page needs only its shape, so the door opens the app's socket itself, passes rows, references and field
-  names, and blanks every text, number, date and flag. A name that doesn't look like code (an email address, an id) is blanked too. What
-  the door can't read is held back: a page may then stay still, and no value gets out. It is an ordinary answer that stays
+  wrote to its console. The page needs only its shape, so the door opens the app's socket itself, passes rows, references and React's
+  own names, and blanks every text, number, date, flag and name of the app's: a record is often kept by user name or by id, and
+  no rule tells such a name from a field's. What the door can't read is held back: a page may then stay still, and no value gets out. It is an ordinary answer that stays
   open, and nothing is ever sent to the app.
 - **What the app's pages ask of its own address is asked of the link.** Apps build `http://localhost:3000` into their
   scripts. The page's first script turns such calls and links to the page's origin; the app's files are not rewritten, since Next
@@ -40,7 +40,7 @@ What it doesn't stop, each a known cost:
 
 - A holder of the link can read source. A Next app sends its front-end code; Vite serves any file of the commit that is
   asked for by name. Error text inside a page that did load can name folders of this Mac.
-- React's debug data still tells the names of fields, how many items a list has and which values are empty. An app that turned Next's
+- React's debug data still tells how many fields and items there are, which are empty, and the server's clock. An app that turned Next's
   separate channel off (`experimental.reactDebugChannel: false`), or whose Next has none, has the values in the page itself, where the
   door leaves them.
 - What a page hands to a component that runs in the browser is in the page, as on a live site.
