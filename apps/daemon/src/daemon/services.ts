@@ -349,11 +349,14 @@ import { findRegistryHosts } from '../registries';
 import { withConventionalCommands } from './command-conventions';
 import { rolePicks } from '../routing';
 import {
+  listStoppedRuns,
   playbookInputs,
   proposeCandidates,
+  readStoppedRun,
   resolveStepPlan,
   routingInputs,
   startTaskWithPlan,
+  stopOf,
 } from '../team';
 import { lastCommandRuns, readProofShot, type Pictures } from '../pictures';
 import type { Onboarding } from '../onboarding';
@@ -1467,16 +1470,28 @@ export function createServices(deps: {
           : active
             ? states
             : runListFilter(db, live, reach);
+      const stops = new Map(listStoppedRuns(db).map(({ id, run }) => [id, run]));
       return (
         listWorkstreams(db, filter)
           .filter((w) => live.has(w.projectId))
           // The summary schema drops the step rows: the list stays small and a run's own read carries them.
           .map((run) =>
-            WorkstreamSummaryDto.parse({ ...run, wait: deps.waits.get(run.id) ?? null }),
+            WorkstreamSummaryDto.parse({
+              ...run,
+              wait: deps.waits.get(run.id) ?? null,
+              stopped: stopOf(run, stops.get(run.id)),
+            }),
           )
       );
     },
-    readWorkstream: (id) => ({ ...getWorkstream(db, id), wait: deps.waits.get(id) ?? null }),
+    readWorkstream(id) {
+      const run = getWorkstream(db, id);
+      return {
+        ...run,
+        wait: deps.waits.get(id) ?? null,
+        stopped: stopOf(run, readStoppedRun(db, id)),
+      };
+    },
     async cancelWorkstream(id) {
       await deps.runner.cancel(id);
       return getWorkstream(db, id);

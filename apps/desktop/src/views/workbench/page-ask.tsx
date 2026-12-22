@@ -3,6 +3,7 @@ import { Box } from '@mantine/core';
 import { useRef, useState } from 'react';
 import { DaemonRequestError } from '../../daemon/client';
 import { useAnswerInbox } from '../../daemon/queries';
+import type { NoteHandle } from '../inbox/card-actions';
 import { cardAnswer, recommended } from '../inbox/card-answer';
 import { InboxCard } from '../inbox/inbox-card';
 import { defaultRecording } from '../inbox/record-decision';
@@ -26,7 +27,7 @@ const EMPTY: Draft = { choice: null, note: '', error: null };
  */
 export function PageAsk({ item }: { readonly item: InboxItemDto }) {
   const answer = useAnswerInbox();
-  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<NoteHandle>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const choice = draft.choice ?? recommended(item);
   const recording = draft.record !== undefined ? draft.record : defaultRecording(item);

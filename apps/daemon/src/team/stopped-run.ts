@@ -1,4 +1,11 @@
-import { WorkstreamFailure, WorkstreamId, WorkstreamState } from '@10db/contracts';
+import {
+  RunStopState,
+  WorkstreamFailure,
+  WorkstreamId,
+  WorkstreamState,
+  type RunStop,
+  type WorkstreamDto,
+} from '@10db/contracts';
 import {
   getAppSetting,
   getWorkstreamRow,
@@ -135,6 +142,24 @@ export function isStopDue(db: DbReader, id: WorkstreamId): boolean {
   if (readStoppedRun(db, id)?.state !== StopState.Due) return false;
   const row = getWorkstreamRow(db, id);
   return row.state === WorkstreamState.Failed && isFinishable(row.failureKind);
+}
+
+/** What clients are told of a failed run's stop, from its record; null when the run is not 10db's to finish. */
+export function stopOf(
+  run: Pick<WorkstreamDto, 'state'>,
+  record: StoppedRun | null | undefined,
+): RunStop | null {
+  if (run.state !== WorkstreamState.Failed || record == null) return null;
+  const tries = record.tries.length;
+  switch (record.state) {
+    case StopState.Due:
+      return { state: RunStopState.Working, why: null, tries };
+    case StopState.Parked:
+      return { state: RunStopState.Parked, why: record.parkedWhy, tries };
+    case StopState.Trying:
+    case StopState.Theirs:
+      return null;
+  }
 }
 
 /** The try the run is in, when 10db started it again; null for a run anyone else started. */

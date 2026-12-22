@@ -6,11 +6,11 @@ import { FailureActions } from './failure-actions';
 import { StatusDot } from './status-dot';
 
 /**
- * A failed line's red dot, which opens a card on hover: what happened and what Retry does, the agent's own
+ * A stopped line's dot (gray when 10db gave up on it, red when it failed another way), which opens a card on hover: what happened and what Retry does, the whole
  * reason, then Retry with Close Task in its menu (`FailureActions`); the line itself opens the task. The card
  * lives in a portal, so its clicks stop here and never reach the line's own button.
  */
-export function FailureDot({
+export function StoppedDot({
   run,
   canRetry,
   canClose,
@@ -22,11 +22,12 @@ export function FailureDot({
   const retry = useRetryWorkstream();
   const close = useCloseTask();
   const refusal = retry.error ?? close.error;
+  const why = run.stopped?.why ?? run.failureReason;
   return (
     <HoverCard width={380} position="bottom-start" withArrow openDelay={80}>
       <HoverCard.Target>
         <Box component="span" display="inline-flex" p={4} style={{ cursor: 'default' }}>
-          <StatusDot color="red" />
+          <StatusDot color={run.stopped === null ? 'red' : 'gray'} />
         </Box>
       </HoverCard.Target>
       <HoverCard.Dropdown
@@ -36,9 +37,9 @@ export function FailureDot({
       >
         <Stack gap={8}>
           <Text size="sm">{failureLine(run, canRetry)}</Text>
-          {run.failureReason === null ? null : (
+          {why === null ? null : (
             <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-wrap' }}>
-              {run.failureReason}
+              {why}
             </Text>
           )}
           {refusal === null ? null : (

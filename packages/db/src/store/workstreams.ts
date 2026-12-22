@@ -227,6 +227,8 @@ function toDto(row: WorkstreamRow, facts: RunFacts): WorkstreamDto {
     pausedUntil: row.pausedUntil,
     failureReason: row.failureReason,
     failureKind: row.failureKind,
+    // What 10db is doing about a failed run is the daemon's record; its services add it.
+    stopped: null,
     lastActivityAt: row.lastActivityAt,
     runNextAt: row.runNextAt,
     notice: row.notice,

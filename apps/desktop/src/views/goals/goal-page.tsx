@@ -41,6 +41,7 @@ import {
   GoalBar,
   GoalFooter,
   NeedsYou,
+  Stopped,
   SinceYouLooked,
   WaitingOnOthers,
   type OpenedDigest,
@@ -173,7 +174,8 @@ export function GoalPage({
               />
             </NextStepPanel>
             <GoalBar digest={digest} rows={rows} />
-            <NeedsYou digest={digest} rows={rows} />
+            <NeedsYou digest={digest} />
+            <Stopped rows={rows} />
             <WaitingOnOthers digest={digest} />
             <GoalTasks rows={rows} loading={loading} error={error} />
             <SinceYouLooked opened={opened} />
@@ -208,7 +210,7 @@ export function GoalPage({
   );
 }
 
-/** The next step's one button; a failed run's Retry is in Needs you, beside its reason. */
+/** The next step's one button; a stopped run's Retry is in Stopped, beside its reason. */
 function NextStepAction({
   action,
   ready,

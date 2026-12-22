@@ -1,6 +1,6 @@
 import {
-  endedOnBranch,
   GoalStatus,
+  WorkstreamState,
   type GoalId,
   type GoalListDto,
   type ProjectId,
@@ -42,8 +42,8 @@ import { GoalList } from './goal-list';
 import { LiveGroup, lastMoment } from './live-groups';
 import { shortAgo } from './short-ago';
 import { BarBreakdown, StackedBar } from './stacked-bar';
-import { doing, failedAt, LineTone, RunMark, TaskLine } from './task-line';
-import { FailureDot } from './failure-card';
+import { StoppedDot } from './stopped-dot';
+import { doing, LineTone, RunMark, TaskLine, whyStopped } from './task-line';
 import { STATE_COLORS } from './workstream-state';
 
 /** A goal in one of these opens its project's row, as a run that needs the builder or runs would. */
@@ -65,6 +65,8 @@ export interface ProjectEntry {
   readonly rows: readonly LiveRow[];
   readonly passes: readonly BusyPass[];
   /** Workbench passes of this project with pages waiting on the builder. */
+  readonly passesWaiting: number;
+  /** The Inbox's decisions about this project, which its badge counts. */
   readonly asks: number;
   readonly goals: GoalListDto | undefined;
 }
@@ -123,9 +125,22 @@ function Fold({
   );
 }
 
-/** The work of a project that is in no goal: what needs the builder and what moves, then folds for the rest. */
+/** A line's mark: yellow waits on the builder, blue moves or is in review, else its state's color. */
+function markColor(run: RunWithSteps, group: LiveGroup): string {
+  if (group === LiveGroup.NeedsYou) return 'yellow';
+  // A finished run whose pull request is open is in review, never done's green, and a run 10db is working out is
+  // never failed's red.
+  if (group === LiveGroup.InReview || run.state === WorkstreamState.Failed) return 'blue';
+  return STATE_COLORS[run.state];
+}
+
+/**
+ * The work of a project that is in no goal: what needs the builder and what moves, then folds for the rest. What
+ * stopped is the whole project's, its goals' tasks too, so nothing kept is out of sight.
+ */
 function Work({
   rows,
+  stopped,
   passes,
   now,
   canRetry,
@@ -134,6 +149,7 @@ function Work({
   onOpenPass,
 }: {
   readonly rows: readonly LiveRow[];
+  readonly stopped: readonly RunWithSteps[];
   readonly passes: readonly BusyPass[];
   readonly now: number;
   readonly canRetry: (ws: WorkstreamSummaryDto) => boolean;
@@ -143,47 +159,44 @@ function Work({
 }) {
   const of = (group: LiveGroup): RunWithSteps[] =>
     rows.filter((r) => r.group === group).map((r) => r.run);
-  const line = (run: RunWithSteps, group: LiveGroup) => {
-    const failed = group === LiveGroup.Failed;
-    return (
-      <TaskLine
-        key={run.id}
-        mark={
-          failed ? (
-            <FailureDot run={run} canRetry={canRetry(run)} canClose={canClose(run)} />
-          ) : (
-            // A finished run whose pull request is open is in review: blue, never done's green.
-            <RunMark
-              color={
-                group === LiveGroup.InReview
-                  ? 'blue'
-                  : endedOnBranch(run)
-                    ? 'yellow'
-                    : STATE_COLORS[run.state]
-              }
-            />
-          )
-        }
-        title={run.taskTitle}
-        run={run}
-        detail={
-          group === LiveGroup.InReview ? 'Pull request open' : failed ? failedAt(run) : doing(run)
-        }
-        tone={group === LiveGroup.NeedsYou ? LineTone.You : LineTone.Plain}
-        when={shortAgo(lastMoment(run), now)}
-        onOpen={() => {
-          onOpen(run);
-        }}
-      />
-    );
-  };
+  const line = (run: RunWithSteps, group: LiveGroup) => (
+    <TaskLine
+      key={run.id}
+      mark={
+        group === LiveGroup.Stopped ? (
+          <StoppedDot run={run} canRetry={canRetry(run)} canClose={canClose(run)} />
+        ) : (
+          <RunMark color={markColor(run, group)} />
+        )
+      }
+      title={run.taskTitle}
+      run={run}
+      detail={
+        group === LiveGroup.InReview
+          ? 'Pull request open'
+          : group === LiveGroup.Stopped
+            ? whyStopped(run)
+            : group === LiveGroup.NeedsYou && run.state === WorkstreamState.Failed
+              ? 'Waiting on you'
+              : doing(run)
+      }
+      tone={group === LiveGroup.NeedsYou ? LineTone.You : LineTone.Plain}
+      when={shortAgo(lastMoment(run), now)}
+      onOpen={() => {
+        onOpen(run);
+      }}
+    />
+  );
+  const parked = stopped.filter((run) => run.stopped !== null);
   const inReview = of(LiveGroup.InReview);
   const merged = of(LiveGroup.Done);
   return (
     <>
-      {[LiveGroup.NeedsYou, LiveGroup.Failed, LiveGroup.Running, LiveGroup.Waiting].flatMap(
-        (group) => of(group).map((run) => line(run, group)),
+      {[LiveGroup.NeedsYou, LiveGroup.Running, LiveGroup.Waiting].flatMap((group) =>
+        of(group).map((run) => line(run, group)),
       )}
+      {/* A failure 10db does not take on has no card and no one on it, so it is never folded away. */}
+      {stopped.filter((run) => run.stopped === null).map((run) => line(run, LiveGroup.Stopped))}
       {passes.map((pass) => (
         <TaskLine
           key={pass.key}
@@ -203,6 +216,15 @@ function Work({
           detail="In review"
         >
           {inReview.map((run) => line(run, LiveGroup.InReview))}
+        </Fold>
+      ) : null}
+      {parked.length > 0 ? (
+        <Fold
+          mark={<RunMark color="gray" />}
+          label={`${String(parked.length)} couldn't finish`}
+          detail="Nothing needs you now"
+        >
+          {parked.map((run) => line(run, LiveGroup.Stopped))}
         </Fold>
       ) : null}
       {merged.length > 0 ? (
@@ -246,14 +268,16 @@ function ProjectItem({
   const { project, rows, passes, goals } = entry;
   const { select } = useSelectedProject();
   const counts = withPasses(entry);
-  const line = projectLine(counts);
+  const verdict = verdictOf(entry);
+  const line = projectLine(verdict);
   // Nothing needs the builder, runs or waits: the bar steps back so busy projects stand out.
-  const idle = projectRank(counts) === 2;
+  const idle = projectRank(verdict) === 2;
   const latest = latestOf(entry);
   const hasGoals = goals !== undefined && goals.goals.length > 0;
   const loose = hasGoals
     ? rows.filter((r) => (props.goalOf.get(r.run.taskId) ?? null) === null)
     : rows;
+  const stopped = rows.filter((r) => r.group === LiveGroup.Stopped).map((r) => r.run);
   const card = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLDivElement>(null);
   // The bar starts on the goal bars' edge and runs to their status column; folded, it keeps its own size.
@@ -301,14 +325,9 @@ function ProjectItem({
           </HoverCard>
           {/* Only what needs the builder has words beside the bar; the hover card says the rest. */}
           <Group gap={6} wrap="nowrap" ml={10} style={{ flex: '1 0 auto' }}>
-            {counts.needs_you > 0 ? (
+            {entry.asks > 0 ? (
               <Badge size="xs" variant="light" color="yellow" tt="none" style={{ flex: 'none' }}>
-                {`${String(counts.needs_you)} ${counts.needs_you === 1 ? 'needs' : 'need'} you`}
-              </Badge>
-            ) : null}
-            {counts.failed > 0 ? (
-              <Badge size="xs" variant="light" color="red" tt="none" style={{ flex: 'none' }}>
-                {`${String(counts.failed)} failed`}
+                {`${String(entry.asks)} ${entry.asks === 1 ? 'needs' : 'need'} you`}
               </Badge>
             ) : null}
           </Group>
@@ -331,6 +350,7 @@ function ProjectItem({
         ) : null}
         <Work
           rows={loose}
+          stopped={stopped}
           passes={passes}
           now={props.now}
           canRetry={props.canRetry}
@@ -355,15 +375,18 @@ const latestOf = (e: ProjectEntry): string =>
     .sort()
     .at(-1) ?? '';
 
-/** A project's counts, with its Workbench passes: waiting on the builder as needs you, busy as running. */
+/** What a project's bar is split by: its runs, with its Workbench passes, waiting on the builder or at work. */
 const withPasses = (e: ProjectEntry): BarCounts => {
   const counts = barCounts(e.rows);
   return {
     ...counts,
-    needs_you: counts.needs_you + e.asks,
+    needs_you: counts.needs_you + e.passesWaiting,
     running: counts.running + e.passes.length,
   };
 };
+
+/** What a project's words, order and opening follow: its bar's counts, with the Inbox's word on what is the builder's. */
+const verdictOf = (e: ProjectEntry): BarCounts => ({ ...withPasses(e), needs_you: e.asks });
 
 /**
  * Every shown project as an accordion row: its bar and one line, then, opened, its goals and the rest of its
@@ -373,15 +396,17 @@ export function ProjectList(props: ProjectListProps) {
   const { entries } = props;
   const ranked = [...entries].sort(
     (a, b) =>
-      projectRank(withPasses(a)) - projectRank(withPasses(b)) ||
+      projectRank(verdictOf(a)) - projectRank(verdictOf(b)) ||
       latestOf(b).localeCompare(latestOf(a)) ||
       a.project.name.localeCompare(b.project.name),
   );
   const goalAsks = (e: ProjectEntry): boolean =>
     e.goals?.goals.some((g) => OPENING_GOALS.has(g.digest.status)) ?? false;
+  const failures = (e: ProjectEntry): boolean =>
+    e.rows.some((r) => r.group === LiveGroup.Stopped && r.run.stopped === null);
   // One project shown opens whatever it holds; several open only those with something going on.
   const opened = ranked
-    .filter((e) => entries.length === 1 || startsOpen(withPasses(e)) || goalAsks(e))
+    .filter((e) => entries.length === 1 || startsOpen(verdictOf(e)) || goalAsks(e) || failures(e))
     .map((e) => e.project.id);
   return (
     <Stack component="section" aria-labelledby="factory-projects" gap={12}>

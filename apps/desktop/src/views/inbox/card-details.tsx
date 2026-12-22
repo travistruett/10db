@@ -41,6 +41,7 @@ export function CardDetails({
   more,
   happened = null,
   yoursAbove = false,
+  holds = null,
   children = null,
 }: {
   readonly item: InboxItemDto;
@@ -48,6 +49,8 @@ export function CardDetails({
   readonly happened?: string | null;
   /** Whether the card draws why it is yours above its answers, so Details leaves it out. */
   readonly yoursAbove?: boolean;
+  /** What is inside besides words, such as "3 findings", said on the closed section. */
+  readonly holds?: string | null;
   /** Whether the children hold anything, since they are drawn only when they do. */
   readonly more: boolean;
   readonly children?: ReactNode;
@@ -57,7 +60,7 @@ export function CardDetails({
   return (
     <Accordion variant="contained" chevronPosition="left">
       <Accordion.Item value="details">
-        <Accordion.Control>Details</Accordion.Control>
+        <Accordion.Control>{holds === null ? 'Details' : `Details · ${holds}`}</Accordion.Control>
         <Accordion.Panel>
           <Stack gap="xs">
             {happened === null ? null : (

@@ -13,25 +13,18 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DaemonRequestError } from '../../daemon/client';
 import { dropCard, refreshCard as refreshCardEverywhere } from '../../daemon/inbox-live';
-import { useInboxRows, type InboxRow } from '../../daemon/inbox-queries';
-import { useInOpenChat } from './open-chat-cards';
-import { usePeople, useSlackStatus } from '../../daemon/people';
+import type { InboxRow } from '../../daemon/inbox-queries';
+import { usePeople } from '../../daemon/people';
 import { useDaemon } from '../../daemon/provider';
-import { queryKeys, useAnswerInbox, useSystemCheck } from '../../daemon/queries';
+import { queryKeys, useAnswerInbox } from '../../daemon/queries';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
-import { cardAnswer, recommended, startingNote } from './card-answer';
+import type { NoteHandle } from './card-actions';
+import { cardAnswer, recommended } from './card-answer';
 import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from './hook-approval';
 import { InboxEmpty } from './inbox-empty';
 import { InboxRowList } from './inbox-row-list';
-import {
-  inboxRowOf,
-  InboxRowDismiss,
-  InboxRowItem,
-  OpenRowKind,
-  systemRow,
-  type OpenRow,
-} from './inbox-row-item';
+import { InboxRowDismiss, InboxRowItem, OpenRowKind } from './inbox-row-item';
 import {
   inboxList,
   inboxStateMemory,
@@ -40,12 +33,12 @@ import {
   type InboxSearch,
 } from './inbox-search';
 import { OpenContent } from './open-content';
+import { useOpenRows } from './open-rows';
 import { useOpenPassWorkbench } from './pass-ready-row';
 import { usePrefetchNextRow } from './prefetch-next-row';
 import { ReportRow } from './report-row';
 import { defaultRecording } from './record-decision';
 import { stakeholderMode, StakeholderMode } from './route-line';
-import { systemCards } from './system-cards';
 import { useInboxKeys } from './use-inbox-keys';
 import { useInboxSelection } from './use-inbox-selection';
 
@@ -87,23 +80,13 @@ export function OpenInbox({
 }) {
   const now = useNow();
   const list = inboxList(search, new Date(now));
-  const open = useInboxRows(list);
-  const inOpenChat = useInOpenChat();
-  const slack = useSlackStatus();
-  const systemChecks = systemCards(useSystemCheck().data, slack.data);
-  // 10db's own cards are not in the daemon's list, so a search or a kind would otherwise leave them showing.
-  const ownCards = search.q === undefined && search.kind === undefined ? systemChecks : [];
+  const { rows: shown, page: open } = useOpenRows(list);
   const answer = useAnswerInbox();
   const queryClient = useQueryClient();
   const { client } = useDaemon();
   const { closeSheet, panelOverContent } = useFrameSlots();
   const openWorkbench = useOpenPassWorkbench();
   const people = usePeople().data ?? [];
-
-  const shown: OpenRow[] = [
-    ...ownCards.map(systemRow),
-    ...open.rows.filter((row) => !row.items.every(inOpenChat)).map(inboxRowOf),
-  ];
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -114,7 +97,7 @@ export function OpenInbox({
   } | null>(null);
   // A check card's Send Back note, by card, so deselecting the card does not lose it.
   const [sendBackNotes, setSendBackNotes] = useState<Readonly<Record<string, string>>>({});
-  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<NoteHandle>(null);
   // Cards the builder chose to answer themselves instead of sending the drafted message.
   const [myself, setMyself] = useState<ReadonlySet<string>>(new Set());
 
@@ -141,7 +124,7 @@ export function OpenInbox({
   const choice = mine?.choice ?? null;
   const error = mine?.error ?? null;
   const effectiveChoice = selected ? (choice ?? recommended(selected)) : null;
-  const note = mine?.note ?? (selected ? startingNote(selected, effectiveChoice) : '');
+  const note = mine?.note ?? '';
   // Until the builder changes it, a question is recorded as the daemon would record it by default.
   const recording =
     mine?.record !== undefined ? mine.record : selected ? defaultRecording(selected) : null;
@@ -277,7 +260,7 @@ export function OpenInbox({
       if (selectedInbox && option) choose(selectedInbox, option.label);
     },
     onNote: () => {
-      noteRef.current?.focus();
+      noteRef.current?.open();
     },
     onSubmit: submit,
     onDismiss: () => {

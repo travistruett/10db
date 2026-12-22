@@ -27,11 +27,6 @@
   padding-inline: 8px;
 }
 
-/* Lines with their own actions, outside a project card: the title and the state take the room. */
-.cols[data-compact] {
-  grid-template-columns: 0 16px 0 0 minmax(0, 1fr) 0 minmax(0, 240px) 0 56px;
-}
-
 /* A task line: the columns (mark, then a button over title, step, state, model and when), then any actions. */
 .line {
   display: flex;
@@ -133,7 +128,39 @@
   justify-self: end;
 }
 
-/* A Needs you row opens what it is about, so the whole row answers the pointer. */
+/* A decision: the Inbox's row, opening its card there. */
+.decision {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px var(--mantine-spacing-md);
+}
+
+.decision + .decision {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.decision:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.decision:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.decisionWords {
+  flex: 1;
+  min-width: 0;
+}
+
+.goTo {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+}
+
+/* A row that opens what it is about, so the whole row answers the pointer. */
 .needRow {
   cursor: pointer;
 }

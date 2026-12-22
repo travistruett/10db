@@ -487,6 +487,7 @@ import {
   type InboxService,
   type WaitObserver,
   BY_ANSWER,
+  WHOLE_BODY,
 } from '../inbox';
 import type { Judge } from '../judge';
 import type { Logger } from '../log';
@@ -2248,7 +2249,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const attempt = row.batchId === null ? null : resolveAttempt(ctx.tx, row.batchId);
       if (attempt !== null && row.batchId !== null) markResolveCarded(ctx, row.batchId);
       flagFailedRun(ctx, row, {
-        body: attempt === null ? said : `${attempt}\n\n${said}`,
+        body: gaveUp?.question ?? (attempt === null ? said : `${attempt}\n\n${said}`),
         title:
           gaveUp?.title ??
           failedTitle({
@@ -2285,13 +2286,15 @@ export function createRunner(opts: RunnerOptions): Runner {
                 }),
         ...(advised === null ? {} : { recommendation: advised.choice }),
         ...(options ? { options } : {}),
-        ...(batch || oom || lone || review || blocked?.skipped.length
+        ...(batch || oom || lone || review || gaveUp?.question != null || blocked?.skipped.length
           ? {
               detail: {
                 ...batch?.detail,
                 ...lone?.detail,
                 ...oom?.detail,
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
+                // The builder answers what they can read whole.
+                ...(gaveUp?.question == null ? {} : { [WHOLE_BODY]: true }),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
                 ...(advised === null ? {} : { [RECOMMENDATION_REASON_DETAIL]: advised.why }),
                 ...(retries && words !== undefined && !answers
