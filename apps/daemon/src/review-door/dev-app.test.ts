@@ -81,6 +81,7 @@ describe("a development app behind a review link's door", () => {
     '/_next/image?url=%2Fmedia%2F100%2525.png&w=640&q=75',
     '/_next/image?url=https%3A%2F%2Fcdn.example%2F.a%2Flogo.png&w=640&q=75',
     '/library?import=csv',
+    '/login?returnUrl=%2F.hidden',
     '/accounts?_rsc=1x2y3',
     '/.well-known/openid-configuration',
     '/@vite/client',

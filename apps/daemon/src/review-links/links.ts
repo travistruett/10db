@@ -1123,7 +1123,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         });
         await deps.crops.cancel(id);
         await tunnel.refresh();
-        // The job that broke the link may be a step from its end, and a link runs one at a time.
+        // The job that broke the link may be a step from its end, and a link runs one at a time. What a job does after
+        // that, or after its Live write, takes no turn in this queue, or this would wait for itself.
         await jobs.get(id);
         startJob(id);
         return dto(row(id) ?? link);

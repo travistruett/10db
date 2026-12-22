@@ -174,7 +174,7 @@ function segmentRefusal(segments: readonly string[]): string | null {
 
 /** The paths of the app's own that an image route is asked to fetch for the browser, from behind the door. */
 const fetchedPaths = (query: string): string[] =>
-  [...after(query, 'url='), ...after(query, 'href=')].filter((value) => value.startsWith('/'));
+  [...query.matchAll(/[?&](?:url|href)=(\/[^?#&]*)/g)].map(([, path = '']) => path);
 
 /**
  * Why a request's target is kept from the app, or null when it goes through. `folder` is the real path of the copy
