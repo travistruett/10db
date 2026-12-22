@@ -10,7 +10,7 @@ export type {
 export { refusedCamera, ShotOutcome } from './camera';
 export type { LaneCopySite, LaneSignIn, Pictures, PicturesOutlook } from './pictures';
 export type { StorageState } from './storage-state';
-export { MISSED_AFTER_MS, pictureCoverage, startPictures } from './pictures';
+export { MISSED_AFTER_MS, pictureCoverage, startPictures, taskStories } from './pictures';
 export { createSignInReporter } from './sign-in-record';
 export { createSignInRepairStarter, type SignInRepairStarter } from './sign-in-repair-start';
 export { markNotNow } from './sign-in-repair-ledger';
@@ -74,4 +74,4 @@ export {
 } from './command-runs';
 export { firstRoutedPage } from './sign-in-check';
 export { signInBasis, signInRecordOf } from './sign-in-record';
-export { forgetCopyStorageState } from './storage-state';
+export { forgetCopyStorageState, writeStorageState } from './storage-state';

@@ -15,9 +15,9 @@ export interface PageLoad {
   readonly unanswered: boolean;
   /**
    * The first of the page's own data requests (fetch or XHR, on the app's origin) that answered 500 or more
-   * while it loaded, as its status and path; null when none did.
+   * while it loaded, as its status only. Its path may contain a credential.
    */
-  readonly dataError: { readonly status: number; readonly path: string } | null;
+  readonly dataError: { readonly status: number } | null;
 }
 
 export interface Outcome {
@@ -67,6 +67,9 @@ export function shotOutcome(appUrl: string, route: string, load: PageLoad): Outc
   if (bare(new URL(load.landedUrl).pathname) !== bare(new URL(asked).pathname)) {
     return { outcome: ShotOutcome.Elsewhere, reason: null };
   }
+  if (load.status === 401 || load.status === 403) {
+    return { outcome: ShotOutcome.Failed, reason: `the page answered ${String(load.status)}` };
+  }
   if (load.overlayText !== null) return { outcome: ShotOutcome.Overlay, reason: null };
   if (load.status === 404 || load.status === 410) {
     return { outcome: ShotOutcome.NotFound, reason: `the page answered ${String(load.status)}` };
@@ -77,7 +80,7 @@ export function shotOutcome(appUrl: string, route: string, load: PageLoad): Outc
   if (load.dataError !== null) {
     return {
       outcome: ShotOutcome.Failed,
-      reason: `the app's ${load.dataError.path} answered ${String(load.dataError.status)}`,
+      reason: `the app's data request answered ${String(load.dataError.status)}`,
     };
   }
   return { outcome: ShotOutcome.Clean, reason: null };

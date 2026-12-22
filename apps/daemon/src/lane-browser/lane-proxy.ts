@@ -20,8 +20,8 @@ export interface LaneProxy {
   readonly port: number;
   /** The refusals since the last call, worded for the answer; empties the list. */
   takeRefused(): string[];
-  /** Ends established tunnels without interrupting the refusal that discovered a lost signed-in app. */
-  dropTunnels(): void;
+  /** End every upstream immediately, while still returning a refusal to the request that discovered the loss. */
+  revoke(): void;
   close(): Promise<void>;
 }
 
@@ -46,6 +46,16 @@ function describe(target: string): string {
 export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<LaneProxy> {
   const tunnels = new Set<Duplex>();
   const forwards = new Set<ClientRequest>();
+  // Node's closeAllConnections skips CONNECT sockets, even those still awaiting a verdict.
+  const pending = new Set<Duplex>();
+  let revoked = false;
+  const revoke = (): void => {
+    revoked = true;
+    for (const socket of tunnels) socket.destroy();
+    tunnels.clear();
+    for (const forward of forwards) forward.destroy();
+    forwards.clear();
+  };
   let refusals: string[] = [];
   let closing: Promise<void> | null = null;
   const refused = (method: string, target: string, why: string): void => {
@@ -59,6 +69,7 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
     method: string,
     target: string,
   ): Promise<{ port: number; connectTo: '127.0.0.1' | '::1' } | null> => {
+    if (revoked) return null;
     const parsed = laneProxyTarget({ method, target });
     if (parsed.kind === 'refused') {
       refused(method, target, parsed.why);
@@ -84,7 +95,8 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
     };
     void decide(method, target).then(
       (verdict) => {
-        if (verdict === null) {
+        if (res.destroyed || closing !== null) return;
+        if (revoked || verdict === null) {
           deny();
           return;
         }
@@ -154,15 +166,24 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
   server.on('connect', (req, client: Duplex, head: Buffer) => {
     const target = req.url ?? '';
     // Nothing a browser's socket does may throw out of this handler, before or after the check.
+    pending.add(client);
+    client.on('close', () => {
+      pending.delete(client);
+    });
     client.on('error', () => client.destroy());
     void decide('CONNECT', target).then(
       (verdict) => {
-        if (client.destroyed) return;
-        if (verdict === null) {
+        if (client.destroyed || closing !== null) return;
+        if (revoked || verdict === null) {
           refuseSocket(client);
           return;
         }
+        pending.delete(client);
         const upstream: Socket = connect(verdict.port, verdict.connectTo, () => {
+          if (revoked || client.destroyed) {
+            done();
+            return;
+          }
           client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
           if (head.length > 0) upstream.write(head);
           upstream.pipe(client);
@@ -207,10 +228,9 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
 
   const close = (): Promise<void> => {
     closing ??= new Promise<void>((resolve) => {
-      for (const socket of tunnels) socket.destroy();
-      tunnels.clear();
-      for (const forward of forwards) forward.destroy();
-      forwards.clear();
+      revoke();
+      for (const socket of pending) socket.destroy();
+      pending.clear();
       server.closeAllConnections();
       server.close(() => {
         resolve();
@@ -226,10 +246,7 @@ export async function startLaneProxy(owner: PortOwner, logger: Logger): Promise<
       refusals = [];
       return taken;
     },
-    dropTunnels() {
-      for (const socket of tunnels) socket.destroy();
-      tunnels.clear();
-    },
+    revoke,
     close,
   };
 }

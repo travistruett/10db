@@ -225,8 +225,15 @@ import { SignInRepairVerdict, signInRepairLine, signInRepairVerdict } from './si
 import { cutToApp, forgetStorageState, readStorageState, type StorageState } from './storage-state';
 import { composeRoutes, type ComposedRoute } from './composite';
 import { decodePicture } from './picture-diff';
-import { GIF_HEIGHT, GIF_MAX_BYTES, GIF_WIDTH, stepGif } from './story-frames';
-import { liveSetAside, sameLook, taskVerdicts, usableBefore, type TaskVerdicts } from './verdict';
+import { GIF_MAX_BYTES, stepGif } from './story-frames';
+import {
+  currentLook,
+  liveSetAside,
+  sameLook,
+  taskVerdicts,
+  usableBefore,
+  type TaskVerdicts,
+} from './verdict';
 
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §10, §12: the pictures of a
 // task's pages, taken by the daemon's browser through one queue. A pass page gets a before when the pass
@@ -648,6 +655,26 @@ function runStartOf(db: DbReader, taskId: TaskId): string | undefined {
   return listWorkstreams(db, { taskId })[0]?.createdAt;
 }
 
+/** The current run's reported stories, including routes where the after never loaded. */
+export function taskStories(
+  db: DbReader,
+  taskId: TaskId,
+): ReadonlyMap<string, readonly StoryStep[]> {
+  const task = getTask(db, taskId);
+  const inPass = task.passId != null;
+  const lastTurn = inPass ? latestPassTurn(db, task.id) : undefined;
+  const rows =
+    lastTurn !== undefined
+      ? listTaskPageReports(db, { taskId: task.id, turnId: lastTurn.id })
+      : !inPass && task.workstreamId !== null
+        ? listTaskPageReports(db, { taskId: task.id, workstreamId: task.workstreamId })
+        : [];
+  const newest = new Map<string, readonly StoryStep[]>();
+  for (const row of rows)
+    if (row.story !== null && row.story.length > 0) newest.set(row.route, row.story);
+  return newest;
+}
+
 /** What this run can still pair, and which reported pages need a story to show anything. */
 export function pictureCoverage(
   db: DbReader,
@@ -659,17 +686,16 @@ export function pictureCoverage(
   const rows = listPairedScreenRows(db, taskId);
   const start = rows.length === 0 ? undefined : runStartOf(db, taskId);
   const before = new Set<string>();
+  const looks = project.screens.viewports.flatMap((viewport) =>
+    project.screens.themes.map((theme) => ({ viewport, theme })),
+  );
   for (const row of rows) {
     if (!usableBefore(row, start)) continue;
-    // The verdict pairs only the first viewport and theme that pictured this route.
-    const first = rows.find((r) => r.route === row.route);
-    if (first === undefined || !sameLook(first, row)) continue;
-    if (
-      project.screens.viewports.some((viewport) =>
-        project.screens.themes.some((theme) => sameLook(row, { viewport, theme })),
-      )
-    )
-      before.add(row.route);
+    const look = currentLook(
+      rows.find((r) => r.route === row.route),
+      looks,
+    );
+    if (look !== undefined && sameLook(look, row)) before.add(row.route);
   }
   const reports = listTaskPageReports(db, { taskId, workstreamId });
   const needsStory = keptReportedRoutes(
@@ -703,7 +729,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
    */
   const afterFailedWhy = new Map<TaskId, { readonly why: string; readonly cause: OutlookCause }>();
   /** How many times a task's after was taken again because the app was not ready, and the wait for the next. */
-  const notReadyTries = new Map<TaskId, number>();
+  const notReadyTries = new Map<
+    TaskId,
+    { run: WorkstreamId | null; tried: number; afterId: string }
+  >();
   const notReadyTimers = new Map<TaskId, Timer>();
   /** Afters refused for memory and their one wait for room; not kept across a restart. */
   const roomRetries = new Map<TaskId, RoomRetry>();
@@ -714,7 +743,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
   /** Tasks whose after did not settle once: the next capture of their after is the last. */
   const afterTried = new Set<TaskId>();
   /** Tasks whose after capture just ended unsettled and is to be asked once more. */
-  const afterRetries = new Set<TaskId>();
+  const afterRetries = new Map<TaskId, string>();
   /**
    * Tasks whose verdict is being kept with its composites, drawn by the browser after the capture ended (so
    * a waiting before takes the browser first): the verdict is not stored until they are, and every destination waits.
@@ -771,7 +800,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * lanes read, never the command's output, and where that output is when the command itself failed. A failing
    * sign-in is said as the health line says it, its problem cut to the same closed set.
    */
-  function notSignedIn(projectId: ProjectId, again: boolean): string {
+  function notSignedIn(projectId: ProjectId, again: boolean, site?: PictureSite): string {
+    if (site?.held !== undefined) return 'the separate copy could not sign the browser in';
     const said = again
       ? 'the browser could not be signed in again'
       : 'the browser could not be signed in';
@@ -1001,6 +1031,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const play = (state: StorageState | null): Promise<StoryPlay> =>
       siteStands(site, project.id, port, task.id, request.passId)
         ? deps.camera.playStory({
+            ...(site.held === undefined ? {} : { held: site.held }),
             appUrl: site.appUrl,
             route: row.route,
             steps: row.story ?? [],
@@ -1024,12 +1055,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
       storageState = await runSignIn(project, signal, site);
       if (aborted()) return;
       if (storageState === null) {
-        fail(notSignedIn(project.id, true));
+        fail(notSignedIn(project.id, true, site));
         return;
       }
       played = await play(storageState);
     }
     if (aborted()) return;
+    if (site.held !== undefined && !(await site.held())) {
+      fail(APP_NOT_HELD_PROBLEM);
+      return;
+    }
     const outcome = played.cameraFailed
       ? RehearsalOutcome.NotRehearsed
       : played.ok
@@ -1090,6 +1125,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const play = (state: StorageState | null): Promise<StoryPlay> =>
         siteStands(site, project.id, port, task.id, request.passId)
           ? deps.camera.playStory({
+              ...(site.held === undefined ? {} : { held: site.held }),
               appUrl: site.appUrl,
               route: story.route,
               steps: story.steps,
@@ -1116,6 +1152,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
         result = await play(storageState);
       }
       if (aborted()) return;
+      if (site.held !== undefined && !(await site.held())) {
+        end({ kind: 'failed', why: StoryFailure.NotLoaded });
+        return;
+      }
       const route = replayedRoute(story, result);
       log.info(
         {
@@ -1152,12 +1192,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const frames = result.frames.map((f) => decodePicture(f.png));
       const bytes = stepGif(frames);
       if (bytes.length > GIF_MAX_BYTES) return stopped(null, StoryFailure.TooBig);
-      const first = frames[0];
-      const width = Math.min(GIF_WIDTH, first?.width ?? GIF_WIDTH);
-      const height =
-        first === undefined
-          ? GIF_HEIGHT
-          : Math.max(1, Math.round((first.height * width) / first.width));
+      // Record the logical screen size the encoder actually wrote, including fractional crop rounding.
+      const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const width = header.getUint16(6, true);
+      const height = header.getUint16(8, true);
       return {
         ...base,
         steps: { shown: true, failedStep: null, why: null },
@@ -1174,35 +1212,18 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * The task's stories to replay: the newest story of each route its verdict names, in that route's
    * first look. A story route with no verdict route has no after to key a GIF on; it is only named.
    */
-  function storiesOf(
-    taskId: TaskId,
-    verdicts: TaskVerdicts,
-  ): { readonly replay: ReplayRoute[]; readonly noAfter: string[] } {
-    const task = getTask(db, taskId);
-    const inPass = task.passId != null;
-    const lastTurn = inPass ? latestPassTurn(db, task.id) : undefined;
-    const rows =
-      lastTurn !== undefined
-        ? listTaskPageReports(db, { taskId: task.id, turnId: lastTurn.id })
-        : !inPass && task.workstreamId !== null
-          ? listTaskPageReports(db, { taskId: task.id, workstreamId: task.workstreamId })
-          : [];
-    const newest = new Map<string, readonly StoryStep[]>();
-    for (const row of rows)
-      if (row.story !== null && row.story.length > 0) newest.set(row.route, row.story);
+  function storiesOf(taskId: TaskId, verdicts: TaskVerdicts): ReplayRoute[] {
     const replay: ReplayRoute[] = [];
-    const noAfter: string[] = [];
-    for (const [route, steps] of newest) {
+    for (const [route, steps] of taskStories(db, taskId)) {
       const look = verdicts.routes.find((r) => r.route === route);
       if (look === undefined) {
-        noAfter.push(route);
         log.info(
           { taskId, route, why: StoryFailure.NoAfter },
           'a story was not replayed: no after',
         );
       } else replay.push({ route, viewport: look.viewport, theme: look.theme, steps });
     }
-    return { replay, noAfter };
+    return replay;
   }
 
   /**
@@ -1466,14 +1487,18 @@ export function startPictures(deps: PicturesDeps): Pictures {
             afterWindow.delete(request.taskId);
           }
         }
+        const retryAfterId = afterRetries.get(request.taskId);
         if (
           request.kind === ScreenKind.After &&
           !abort.signal.aborted &&
-          afterRetries.delete(request.taskId)
+          retryAfterId !== undefined
         ) {
+          afterRetries.delete(request.taskId);
           // Its page never settled: one more try at the back of the queue, and the post waits for it.
           ask({
             kind: ScreenKind.After,
+            retryAfterId,
+            ...(request.afterRun === undefined ? {} : { afterRun: request.afterRun }),
             projectId: request.projectId,
             passId: request.passId,
             taskId: request.taskId,
@@ -1713,7 +1738,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     );
   }
 
-  function askAfter(task: TaskDto, passId: PassId | null): void {
+  function askAfter(task: TaskDto, passId: PassId | null, retryAfterId?: string): void {
     const project = atPictureSite(getProject(db, task.projectId), passId);
     const reported = reportedFor(ScreenKind.After, task, null, passId !== null);
     // Outside a pass the after follows the change, and the capture reads the changed files: a task that
@@ -1727,7 +1752,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
         return;
       if (pictureRoutes(project, task, reported).length === 0) return;
     }
-    ask({ kind: ScreenKind.After, projectId: project.id, passId, taskId: task.id, turnId: null });
+    ask({
+      kind: ScreenKind.After,
+      projectId: project.id,
+      passId,
+      taskId: task.id,
+      turnId: null,
+      ...(passId === null ? { afterRun: latestWorkstreamOf(db, task.id)?.id ?? null } : {}),
+      ...(retryAfterId === undefined ? {} : { retryAfterId }),
+    });
   }
 
   /**
@@ -1873,8 +1906,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     site?: PictureSite,
     reuseKept = false,
   ): Promise<StorageState | null> {
-    const result = await signInOnce(project, signal, site, true, reuseKept);
+    const record = site?.held === undefined;
+    const result = await signInOnce(project, signal, site, record, reuseKept);
     if (result === null) return null;
+    if (!record) return result.ok ? result.state : null;
     // A kept state another login wrote says nothing new of the sign-in: it never clears a card.
     if (result.ok) {
       if (!reusedResults.has(result))
@@ -1908,12 +1943,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
     });
   }
 
-  async function keptShaOf(request: CaptureRequest, project: ProjectDto): Promise<string | null> {
+  async function keptShaOf(
+    request: CaptureRequest,
+    project: ProjectDto,
+    site: PictureSite,
+  ): Promise<string | null> {
     if (request.turnId !== null) return getPassTurn(db, request.turnId).keptSha;
-    // A pass page's picture is of the pass's own checkout, never of Your folder.
-    const folder =
-      request.passId === null ? project.repoPath : (copyOfPass(db, request.passId)?.folder ?? null);
-    if (folder === null) return null;
+    const folder = site.copy?.folder ?? project.repoPath;
     try {
       return await deps.git.head(folder);
     } catch {
@@ -1977,6 +2013,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
       signal,
     );
     if (held.ok) {
+      const { lease } = held;
+      const site = { appUrl: lease.appUrl, copy };
+      const sameCopy = (): boolean =>
+        !signal.aborted &&
+        lease.copy.copyId === copy.copyId &&
+        lease.copy.folder === copy.folder &&
+        siteStands(site, project.id, port, taskId, null);
+      if (lease.publisherRefused === true || !sameCopy()) {
+        lease.release();
+        return { miss: SiteMiss.StartFailed };
+      }
       const kept = captureHolds.get(signal) ?? [];
       kept.push(() => {
         held.lease.release();
@@ -1986,7 +2033,22 @@ export function startPictures(deps: PicturesDeps): Pictures {
         { taskId, projectId: project.id, copyId: copy.copyId },
         "the copy's own app is ready",
       );
-      return { appUrl: held.lease.appUrl, copy };
+      const prove = lease.holdsPublisher;
+      if (prove === undefined) return site;
+      // Keep a failed proof terminal across a re-login or a second look at the page.
+      let lost = false;
+      return {
+        ...site,
+        async held() {
+          if (lost || signal.aborted) return false;
+          try {
+            if (!sameCopy() || !(await prove()) || !sameCopy()) lost = true;
+          } catch {
+            lost = true;
+          }
+          return !lost && !signal.aborted;
+        },
+      };
     }
     if (!signal.aborted)
       log.warn(
@@ -2017,7 +2079,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
   ): boolean {
     if (site.copy === null) return shootableAddress(projectId, port) === site.appUrl;
     if (passId !== null) return copyOfPass(db, passId)?.appUrl === site.appUrl;
-    if (site.copy.appUrl !== null) return copyOfTask(db, taskId)?.appUrl === site.appUrl;
+    const current = copyOfTask(db, taskId);
+    if (current?.copyId !== site.copy.copyId || current.folder !== site.copy.folder) return false;
+    if (site.copy.appUrl !== null) return current.appUrl === site.appUrl;
     return copyStartCommand(getProject(db, projectId)) !== null && !onDaemon(site.appUrl, port);
   }
 
@@ -2032,6 +2096,13 @@ export function startPictures(deps: PicturesDeps): Pictures {
         if (signal.aborted) resolve(null);
       }),
     ]);
+  }
+
+  /** A session keyed only by copy id cannot authorize another launch of its Compose app. */
+  function keptState(projectId: ProjectId, site: PictureSite): StorageState | null {
+    return site.held === undefined
+      ? readStorageState(deps.dataDir, projectId, site.copy?.copyId ?? null)
+      : null;
   }
 
   type OpenedSite =
@@ -2079,7 +2150,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const up = await appUp(project.id, signal, site);
     if (aborted()) return stopped;
     if (!up.up) return { ok: false, why: up.why, warn: true };
-    let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
+    if (site.held !== undefined && !(await site.held()))
+      return { ok: false, why: APP_NOT_HELD_PROBLEM, warn: false };
+    let storageState = keptState(project.id, site);
     // A login only a copy runs signs nothing in at the folder's app.
     const login =
       site.copy === null ? folderCommand(project.devLoginCommand) : copySignInCommand(project);
@@ -2089,7 +2162,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       storageState = await runSignIn(project, signal, site);
       if (aborted()) return stopped;
       if (storageState === null)
-        return { ok: false, why: notSignedIn(project.id, false), warn: false };
+        return { ok: false, why: notSignedIn(project.id, false, site), warn: false };
     }
     return { ok: true, site, storageState };
   }
@@ -2106,6 +2179,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
     const project =
       request.passId === null ? savedProject : passAppProject(db, request.passId, savedProject);
     const task = getTask(db, request.taskId);
+    const sameRun = () =>
+      request.afterRun === undefined ||
+      (latestWorkstreamOf(db, task.id)?.id ?? null) === request.afterRun;
+    if (!sameRun()) return 0;
     if (request.kind === ScreenKind.After) {
       if (!afterWindow.has(task.id)) afterWindow.set(task.id, deps.state.now());
       afterFailedWhy.delete(task.id);
@@ -2134,7 +2211,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (request.passId === null && shootableAddress(project.id, port) === null)
       return skip("the project has no app address, or it names 10db's own port");
     // A copy task's after may be asked when it is done and again when its copy ships: one is kept.
-    if (request.kind === ScreenKind.After && inLocalCopy(task) && !afterOwed(task.id))
+    if (
+      request.kind === ScreenKind.After &&
+      inLocalCopy(task) &&
+      !afterOwed(task.id, request.retryAfterId)
+    )
       return skip('the task has its after already');
     if (request.kind === ScreenKind.Before) {
       const facts = beforeFactsOf(task, request.passId);
@@ -2206,6 +2287,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         siteStands(site, project.id, port, task.id, request.passId)
           ? deps.camera.shoot({
               appUrl,
+              ...(site.held === undefined ? {} : { held: site.held }),
               ...target,
               storageState: state,
               devUi,
@@ -2238,7 +2320,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           return failedAfter('the app address changed');
         storageState = await runSignIn(project, signal, site);
         if (stopped()) return 0;
-        if (storageState === null) return failedAfter(notSignedIn(project.id, true));
+        if (storageState === null) return failedAfter(notSignedIn(project.id, true, site));
         shot = await shoot(storageState);
       }
       if (stopped()) return 0;
@@ -2264,7 +2346,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           cameraFailed: shot.cameraFailed,
         });
       if (shot.outcome === 'elsewhere') {
-        if (signedInAgain) {
+        if (signedInAgain && site.held === undefined) {
           // Still elsewhere after a fresh sign-in: the route redirects by design for this task.
           redirectingRoutes.add(redirects);
           signIns.set(project.id, {
@@ -2316,8 +2398,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
         },
       );
     if (shots.length === 0) return failedAfter(firstShotFailure ?? 'no page loaded cleanly');
-    const keptSha = await keptShaOf(request, project);
+    const keptSha = await keptShaOf(request, project, site);
     if (stopped()) return 0;
+    if (
+      !siteStands(site, project.id, port, task.id, request.passId) ||
+      (site.held !== undefined && !(await site.held()))
+    )
+      return failedAfter(APP_NOT_HELD_PROBLEM);
+    if (stopped() || !sameRun()) return 0;
     const kept = shots.filter(
       (screen) => keepScreen(deps.state, deps.dataDir, { ...screen, keptSha }) !== null,
     ).length;
@@ -2336,21 +2424,32 @@ export function startPictures(deps: PicturesDeps): Pictures {
    * an error or a loading state: the capture brings the app up and checks it again, so a picture is kept only
    * once the app answers. A task on a pass page is left to its pass.
    */
-  function scheduleNotReadyRetry(taskId: TaskId): void {
-    if (stopping || notReadyTimers.has(taskId)) return;
+  function scheduleNotReadyRetry(taskId: TaskId, afterId: string): void {
+    if (stopping) return;
     const task = getTask(db, taskId);
     if (task.passId != null) return;
-    const tried = notReadyTries.get(taskId) ?? 0;
+    const run = latestWorkstreamOf(db, taskId)?.id ?? null;
+    const previous = notReadyTries.get(taskId);
+    if (previous?.run === run && previous.afterId === afterId && notReadyTimers.has(taskId)) return;
+    notReadyTimers.get(taskId)?.cancel();
+    notReadyTimers.delete(taskId);
+    const tried = previous?.run === run ? previous.tried : 0;
     const wait = NOT_READY_DELAYS_MS[tried];
     if (wait === undefined) return;
-    notReadyTries.set(taskId, tried + 1);
+    notReadyTries.set(taskId, { run, tried: tried + 1, afterId });
     notReadyTimers.set(
       taskId,
       deps.clock.setTimeout(() => {
         notReadyTimers.delete(taskId);
         if (stopping) return;
         try {
-          askAfter(getTask(db, taskId), null);
+          const current = getTask(db, taskId);
+          if (
+            current.status === TaskStatus.Done &&
+            (latestWorkstreamOf(db, taskId)?.id ?? null) === run &&
+            newestAfter(taskId)?.id === afterId
+          )
+            askAfter(current, null, afterId);
         } catch (error) {
           log.warn({ taskId, err: errorText(error) }, 'the after was not asked again');
         }
@@ -2494,11 +2593,12 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (unsettled.length > 0) {
       if (!final && !afterTried.has(taskId)) {
         afterTried.add(taskId);
-        afterRetries.add(taskId);
+        afterRetries.set(taskId, verdicts.afterId);
         return;
       }
     }
-    if (unsettled.some((r) => isAppNotReady(r.reason))) scheduleNotReadyRetry(taskId);
+    if (unsettled.some((r) => isAppNotReady(r.reason)))
+      scheduleNotReadyRetry(taskId, verdicts.afterId);
     else clearNotReadyRetry(taskId);
     const since = afterWindow.get(taskId) ?? '';
     afterTried.delete(taskId);
@@ -2523,19 +2623,17 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
     const stories = storiesOf(taskId, verdicts);
     if (
-      stories.replay.length === 0 &&
+      stories.length === 0 &&
       !verdicts.routes.some((r) => r.verdict === PictureVerdict.Changed)
     ) {
       keepVerdict(taskId, verdicts, []);
       return;
     }
-    const done: Promise<void> = composeAndKeep(taskId, verdicts, since, stories.replay).finally(
-      () => {
-        // Only this compose's own entry: a newer one for the task stays.
-        if (composing.get(taskId) === done) composing.delete(taskId);
-        wakeCopyWaiters();
-      },
-    );
+    const done: Promise<void> = composeAndKeep(taskId, verdicts, since, stories).finally(() => {
+      // Only this compose's own entry: a newer one for the task stays.
+      if (composing.get(taskId) === done) composing.delete(taskId);
+      wakeCopyWaiters();
+    });
     composing.set(taskId, done);
   }
 
@@ -2564,6 +2662,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
     composed: readonly ComposedRoute[],
     replayed: readonly ReplayedRoute[] = [],
   ): void {
+    // A newer capture may have finished synchronously while this one drew or replayed.
+    if (newestAfter(taskId)?.id !== verdicts.afterId) return;
     const files: { composite: ComposedRoute; sha256: string; storedPath: string }[] = [];
     const gifs: { route: ReplayedRoute; sha256: string; storedPath: string }[] = [];
     // What leaves the Mac is scanned once more: a sentence or caption it flags is kept as nothing.
@@ -2700,6 +2800,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           log.warn({ taskId, err: errorText(error) }, 'no composite was made');
       }
       // Every reported story plays: only its steps reach the state that changed.
+      if (newestAfter(taskId)?.id !== verdicts.afterId) return;
       if (stories.length > 0 && !abort.signal.aborted) {
         const end = await replayStories(getTask(db, taskId), stories, abort.signal);
         if (end === null) superseded = !abort.signal.aborted;
@@ -2819,10 +2920,16 @@ export function startPictures(deps: PicturesDeps): Pictures {
     );
   }
 
-  /** Whether the task is owed an after: it has none, or its newest never settled and has no verdict. */
-  function afterOwed(taskId: TaskId): boolean {
-    const newest = listPairedScreenRows(db, taskId).findLast((r) => r.kind === ScreenKind.After);
+  const newestAfter = (taskId: TaskId) =>
+    listPairedScreenRows(db, taskId).findLast((r) => r.kind === ScreenKind.After);
+
+  /** Ship and Done may ask for the same after. New work and a scheduled retry still get their own. */
+  function afterOwed(taskId: TaskId, retryAfterId?: string): boolean {
+    const newest = newestAfter(taskId);
     if (newest === undefined) return true;
+    if (retryAfterId !== undefined) return newest.id === retryAfterId;
+    const run = latestWorkstreamOf(db, taskId);
+    if (run !== undefined && run.createdAt > newest.createdAt) return true;
     return !newest.settled && getPictureVerdict(db, taskId)?.afterId !== newest.id;
   }
 
@@ -3200,7 +3307,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (given !== undefined && onDaemon(given, port))
         return none("the task's own app address is 10db's own port");
       // A worktree's own preview answers already, its sign-in shared with the app's: cookies on this Mac's loopback span ports.
-      const site =
+      const site: PictureSite | { readonly miss: SiteMiss } =
         given === undefined
           ? await resolveSite(
               ScreenKind.After,
@@ -3227,11 +3334,15 @@ export function startPictures(deps: PicturesDeps): Pictures {
         if (!held.up) return none(held.why);
       }
       const devUi = devUiFor(appUrl, port);
-      let storageState = readStorageState(deps.dataDir, project.id, site.copy?.copyId ?? null);
-      if (storageState === null && canSignIn(project, site.copy))
+      if (site.held !== undefined && !(await site.held())) return none(APP_NOT_HELD_PROBLEM);
+      let storageState = keptState(project.id, site);
+      if (storageState === null && canSignIn(project, site.copy)) {
         storageState = await runSignIn(project, abort.signal, site);
+        if (site.held !== undefined && storageState === null)
+          return none(notSignedIn(project.id, false, site));
+      }
       let signedInAgain = false;
-      const shots: NowShot[] = [];
+      const captured: { route: string; png: Uint8Array }[] = [];
       const missing: { route: string | null; reason: string }[] = [...unloadable];
       for (const route of routes) {
         // A long review renews the hold before each shot, so its preview is not taken away part-way.
@@ -3244,6 +3355,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
         }
         const shoot = (state: StorageState | null): Promise<Shot> =>
           deps.camera.shoot({
+            ...(site.held === undefined ? {} : { held: site.held }),
             appUrl,
             route,
             viewport,
@@ -3259,6 +3371,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
           storageState = await runSignIn(project, abort.signal, site);
           if (storageState !== null) shot = await shoot(storageState);
         }
+        if (site.held !== undefined && !(await site.held())) return none(APP_NOT_HELD_PROBLEM);
         log.info(
           {
             projectId: project.id,
@@ -3271,10 +3384,14 @@ export function startPictures(deps: PicturesDeps): Pictures {
           'took a picture now',
         );
         if (shot.outcome === 'clean' && shot.png !== null && pngSize(shot.png) !== null) {
-          const file = writePicture(deps.dataDir, shot.png);
-          shots.push({ route, viewport, theme, sha256: file.sha256, path: file.storedPath });
+          captured.push({ route, png: shot.png });
         } else missing.push({ route, reason: missingReason(shot) });
       }
+      // Keep a multi-page capture together. A later lost publisher invalidates earlier pages too.
+      const shots: NowShot[] = captured.map(({ route, png }) => {
+        const file = writePicture(deps.dataDir, png);
+        return { route, viewport, theme, sha256: file.sha256, path: file.storedPath };
+      });
       return { viewport, theme, shots, missing };
     } catch (error) {
       if (error instanceof PicturesStoppedError) throw error;

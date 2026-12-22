@@ -89,3 +89,34 @@ describe('which before may judge a change', () => {
     expect(taskVerdicts([before, after], unread)?.routes[0]?.verdict).toBe(PictureVerdict.Same);
   });
 });
+
+// Value: protects=a current replay and current after look survive evidence selection;
+// fails_when=a saved GIF or a route disappears after an unsettled shot or matrix change;
+// why_new=escaped bug #1796; no_claim=the browser captured the right private app.
+describe('which look judges the current capture', () => {
+  it('uses a current after look when the route’s original look was not captured again', () => {
+    const original = row(ScreenKind.Before, '2026-12-02T09:00:00.000Z');
+    const current = row(ScreenKind.After, '2026-12-02T10:00:00.000Z', {
+      viewport: { width: 390, height: 844 },
+      theme: 'dark',
+    });
+
+    const verdicts = taskVerdicts(
+      [original, current],
+      unread,
+      '2026-12-02T09:30:00.000Z',
+      '2026-12-02T08:00:00.000Z',
+    );
+
+    expect(verdicts?.routes).toEqual([
+      expect.objectContaining({
+        viewport: current.viewport,
+        theme: current.theme,
+        verdict: PictureVerdict.AfterOnly,
+        beforeId: null,
+        afterId: current.id,
+        reason: 'no before was taken',
+      }),
+    ]);
+  });
+});

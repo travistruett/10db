@@ -759,7 +759,7 @@ describe("a Light task's review safety net", () => {
           ],
         ],
         Beta: [
-          [report('op-test-page'), ...implement('op-test-commit', 'src/api/tests/test_schema.py')],
+          [report('op-test-page'), ...implement('op-test-commit', 'src/api/tests/conftest.py')],
         ],
       },
       {

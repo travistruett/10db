@@ -27,7 +27,7 @@ export interface AppProxy {
 }
 
 export interface AppProxyOptions {
-  /** Told each request it refused, as `<method> <address>`: origin and path, never the query. */
+  /** The method and origin. Ordinary page loads can also name the path. */
   readonly onRefused?: (target: string) => void;
   /** Told each tunnel it opened to the app, as `host:port`. */
   readonly onTunnel?: (target: string) => void;
@@ -57,17 +57,30 @@ export async function startAppProxy(options: AppProxyOptions = {}): Promise<AppP
   const tunnels = new Set<Duplex>();
   /** Requests forwarded to the app whose answer the browser may still be reading. */
   const forwards = new Set<ClientRequest>();
-  const refused = (method: string, target: string): void => {
-    options.onRefused?.(`${method} ${addressForLog(target)}`);
+  const pending = new Set<Duplex>();
+  const retire = (): void => {
+    allowed = null;
+    for (const socket of tunnels) socket.destroy();
+    tunnels.clear();
+    for (const forward of forwards) forward.destroy();
+    forwards.clear();
+  };
+  const refused = (method: string, target: string, reach = allowed): void => {
+    options.onRefused?.(
+      `${method} ${addressForLog(target, reach === null || reach.signIn === true || reach.held !== undefined)}`,
+    );
   };
 
   // A proof that finished after this browser context closed cannot authorize a later one.
   const current = async (reach: CameraReach): Promise<boolean> => {
+    if (reach !== allowed) return false;
     try {
-      return (reach.held === undefined || (await reach.held())) && reach === allowed;
+      if (reach.held === undefined || (await reach.held())) return reach === allowed;
     } catch {
-      return false;
+      // An unreadable proof retires only the context that requested it.
     }
+    if (reach === allowed) retire();
+    return false;
   };
 
   const forward = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -78,7 +91,7 @@ export async function startAppProxy(options: AppProxyOptions = {}): Promise<AppP
       !proxyAllows(reach, { method, target }) ||
       (reach?.held !== undefined && (!(await current(reach)) || reach !== allowed || res.destroyed))
     ) {
-      refused(method, target);
+      refused(method, target, reach);
       res.writeHead(403, { 'content-length': '0', connection: 'close' });
       res.end();
       return;
@@ -152,7 +165,7 @@ export async function startAppProxy(options: AppProxyOptions = {}): Promise<AppP
   server.on('connect', (req, client: Duplex, head: Buffer) => {
     const target = req.url ?? '';
     const reach = allowed;
-    if (!proxyAllows(reach, { method: 'CONNECT', target })) {
+    if (reach === null || !proxyAllows(reach, { method: 'CONNECT', target })) {
       refused('CONNECT', target);
       refuse(client);
       return;
@@ -160,36 +173,48 @@ export async function startAppProxy(options: AppProxyOptions = {}): Promise<AppP
     const url = new URL(`http://${target}`);
     // The port as written: a URL drops 80, the default.
     const port = Number(/:(\d+)$/.exec(target)?.[1]);
+    pending.add(client);
+    client.on('error', () => client.destroy());
+    client.on('close', () => {
+      pending.delete(client);
+    });
     const open = async (): Promise<void> => {
-      if (
-        reach?.held !== undefined &&
-        (!(await current(reach)) || reach !== allowed || client.destroyed)
-      ) {
-        refused('CONNECT', target);
-        refuse(client);
+      // Even a TCP connection needs permission. Check again after connecting, before sending bytes.
+      if (!(await current(reach)) || reach !== allowed || client.destroyed) {
+        refused('CONNECT', target, reach);
+        if (!client.destroyed) refuse(client);
         return;
       }
-      options.onTunnel?.(target);
-      client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-      if (head.length > 0) upstream.write(head);
-      upstream.pipe(client);
-      client.pipe(upstream);
+      pending.delete(client);
+      const upstream: Socket = connect(port, socketHost(url.hostname));
+      tunnels.add(client);
+      tunnels.add(upstream);
+      const done = (): void => {
+        tunnels.delete(client);
+        tunnels.delete(upstream);
+        client.destroy();
+        upstream.destroy();
+      };
+      upstream.on('error', done);
+      upstream.on('close', done);
+      client.on('close', done);
+      upstream.once('connect', () => {
+        void current(reach)
+          .then((valid) => {
+            if (!valid || reach !== allowed || client.destroyed || upstream.destroyed) {
+              done();
+              return;
+            }
+            options.onTunnel?.(target);
+            client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+            if (head.length > 0) upstream.write(head);
+            upstream.pipe(client);
+            client.pipe(upstream);
+          })
+          .catch(done);
+      });
     };
-    const upstream: Socket = connect(port, socketHost(url.hostname), () => {
-      void open().catch(done);
-    });
-    tunnels.add(client);
-    tunnels.add(upstream);
-    const done = (): void => {
-      tunnels.delete(client);
-      tunnels.delete(upstream);
-      client.destroy();
-      upstream.destroy();
-    };
-    upstream.on('error', done);
-    upstream.on('close', done);
-    client.on('error', done);
-    client.on('close', done);
+    void open().catch(() => client.destroy());
   });
 
   // A plain request asking to upgrade (a WebSocket sent without CONNECT) is never forwarded.
@@ -214,15 +239,15 @@ export async function startAppProxy(options: AppProxyOptions = {}): Promise<AppP
   return {
     port: address.port,
     allow(reach) {
-      allowed = reach;
+      retire();
+      // A caller may pass the same reach twice. A late approval belongs only to its original context.
+      allowed = reach === null ? null : { ...reach };
     },
     close: () =>
       new Promise<void>((resolve) => {
-        allowed = null;
-        for (const socket of tunnels) socket.destroy();
-        tunnels.clear();
-        for (const forward of forwards) forward.destroy();
-        forwards.clear();
+        retire();
+        for (const socket of pending) socket.destroy();
+        pending.clear();
         server.closeAllConnections();
         server.close(() => {
           resolve();

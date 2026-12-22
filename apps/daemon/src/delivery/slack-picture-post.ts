@@ -195,21 +195,36 @@ function leftOutLines(
   ];
 }
 
+/** Sharing or the evidence changed while a post waited. This is not a Slack failure. */
+class PostCancelled extends Error {}
+
+/** Only the task description or issue changed. Recheck the original destination before rebuilding. */
+class TaskUpdated extends PostCancelled {
+  readonly recheck: () => void;
+  constructor(recheck: () => void) {
+    super('The task changed again while its pictures were being shared');
+    this.recheck = recheck;
+  }
+}
+
 /** Joins a public channel the bot is not in; a private one it is not in can't be joined. Uploads the files. */
 async function uploadToChannel(
   client: SlackClient,
   channelId: string,
   comment: string,
   files: readonly SlackUploadFile[],
+  authorize: () => void,
 ): Promise<void> {
   const channel = (await client.listChannels()).find((c) => c.id === channelId);
+  authorize();
   if (channel === undefined)
     throw new SlackError('conversations.list', SlackFailure.ChannelNotFound);
   if (!channel.isMember) {
     if (channel.isPrivate) throw new SlackError('conversations.join', SlackFailure.ChannelNotFound);
-    await client.joinChannel(channel.id);
+    await client.joinChannel(channel.id, authorize);
+    authorize();
   }
-  await client.uploadFiles({ channelId: channel.id, comment, files: [...files] });
+  await client.uploadFiles({ channelId: channel.id, comment, files: [...files] }, authorize);
 }
 
 /** Uploads the files with the comment, or, with none to show, posts the comment alone. */
@@ -218,16 +233,21 @@ async function sendToChannel(
   channelId: string,
   comment: string,
   files: readonly SlackUploadFile[],
+  authorize: () => void,
 ): Promise<void> {
+  authorize();
   if (files.length > 0) {
-    await uploadToChannel(client, channelId, comment, files);
+    await uploadToChannel(client, channelId, comment, files, authorize);
     return;
   }
-  await client.post({
-    channel: channelId,
-    text: comment,
-    blocks: [{ type: 'section', text: { type: 'mrkdwn', text: comment, verbatim: true } }],
-  });
+  await client.post(
+    {
+      channel: channelId,
+      text: comment,
+      blocks: [{ type: 'section', text: { type: 'mrkdwn', text: comment, verbatim: true } }],
+    },
+    authorize,
+  );
 }
 
 /** Count only the files that survived the read and were actually sent. */
@@ -244,6 +264,26 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
   const posting = new Set<PassId>();
   /** Tasks with a post under way. */
   const postingTasks = new Set<TaskId>();
+  const announcedWhilePosting = new Set<TaskId>();
+
+  function permission(
+    projectId: ProjectId,
+    target: PictureChannel,
+    eligible: () => boolean,
+  ): () => void {
+    return () => {
+      const current = deps.channelOf(projectId);
+      if (
+        current?.teamId !== target.teamId ||
+        current.channelId !== target.channelId ||
+        current.enabledAt !== target.enabledAt ||
+        deps.clientFor(target.teamId) === null ||
+        !eligible()
+      ) {
+        throw new PostCancelled();
+      }
+    };
+  }
 
   /**
    * The files of one message and the lines about what is not in it. Every route's comparisons take a place before
@@ -308,6 +348,19 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     if (client === null) return;
     const tasks = signedOffTasks(deps.state.db, passId);
     const pages = tasks.map((task) => pageScreensOf(deps.state.db, task));
+    const afters = tasks.map((task) => newestAfterOf(task.id));
+    const authorize = permission(project.id, target, () => {
+      const current = signedOffTasks(deps.state.db, passId);
+      return (
+        current.length === tasks.length &&
+        current.every(
+          (task, i) =>
+            task.id === tasks[i]?.id &&
+            task.workstreamId === tasks[i].workstreamId &&
+            newestAfterOf(task.id) === afters[i],
+        )
+      );
+    });
     // A page whose after has no verdict yet posts nothing; the next push to the pull request tries again.
     if (pages.some((page) => page.pending)) return;
     const said = noteLines({ ...pictureNotes(pages), afterOnly: slackAfterOnly(pages) });
@@ -322,7 +375,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       notes,
     });
 
-    await sendToChannel(client, target.channelId, comment, files);
+    await sendToChannel(client, target.channelId, comment, files, authorize);
 
     deps.state.write((w) => {
       setAppSetting(w, postedSetting(project.id), {
@@ -407,6 +460,21 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       (s) => s.kind === ScreenKind.After,
     );
     const newest = newestScreen?.id ?? null;
+    const stillEligible = permission(project.id, target, () => {
+      const current = getTask(deps.state.db, taskId);
+      return (
+        current.projectId === project.id &&
+        current.passId == null &&
+        current.status === TaskStatus.Done &&
+        current.workstreamId === task.workstreamId &&
+        newestAfterOf(taskId) === newest
+      );
+    });
+    const authorize = (): void => {
+      stillEligible();
+      if (getTask(deps.state.db, taskId).updatedAt !== task.updatedAt)
+        throw new TaskUpdated(stillEligible);
+    };
     // Only what finished after sharing was turned on goes out; an unreadable or missing time posts nothing.
     const since = target.enabledAt === null ? Number.NaN : Date.parse(target.enabledAt);
     if (newestScreen === undefined) {
@@ -430,11 +498,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
         },
         unchanged ? { notes: [NOTHING_CHANGED_TEXT] } : { skipped: reason },
       );
-      await client.post({
-        channel: target.channelId,
-        text,
-        blocks: [{ type: 'section', text: { type: 'mrkdwn', text, verbatim: true } }],
-      });
+      await sendToChannel(client, target.channelId, text, [], authorize);
       deps.state.write((w) => {
         setAppSetting(w, postedSetting(project.id), {
           ...marksOf(deps.state.db, project.id),
@@ -442,8 +506,8 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
         });
       });
       settle(project);
-      deps.logger.info({ taskId }, 'task pictures skipped, said in Slack');
-      return null;
+      deps.logger.info({ taskId, ...mediaCounts([]) }, 'task pictures skipped, said in Slack');
+      return SKIPPED_MARK;
     }
     if (
       task.status !== TaskStatus.Done ||
@@ -475,7 +539,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       { notes },
     );
 
-    await sendToChannel(client, target.channelId, comment, files);
+    await sendToChannel(client, target.channelId, comment, files, authorize);
 
     deps.state.write((w) => {
       setAppSetting(w, postedSetting(project.id), {
@@ -522,27 +586,40 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     itemId: InboxItemId | null,
     repeat: boolean,
   ): Promise<Attempt> {
-    if (postingTasks.has(taskId)) return Attempt.Busy;
+    if (postingTasks.has(taskId)) {
+      announcedWhilePosting.add(taskId);
+      return Attempt.Busy;
+    }
     postingTasks.add(taskId);
     let marked: string | null = null;
     let outcome: Attempt = Attempt.Nothing;
     try {
-      marked = await postTask(taskId, itemId);
+      try {
+        marked = await postTask(taskId, itemId);
+      } catch (error) {
+        if (!(error instanceof TaskUpdated)) throw error;
+        error.recheck();
+        marked = await postTask(taskId, itemId);
+      }
       if (marked !== null) outcome = Attempt.Posted;
     } catch (error) {
-      outcome = Attempt.Failed;
-      try {
-        failTask(taskId, error, repeat);
-      } catch (inner) {
-        deps.logger.warn({ taskId, error: String(inner) }, 'pictures failure not recorded');
+      if (!(error instanceof PostCancelled) || error instanceof TaskUpdated) {
+        outcome = Attempt.Failed;
+        try {
+          failTask(taskId, error, repeat);
+        } catch (inner) {
+          deps.logger.warn({ taskId, error: String(inner) }, 'pictures failure not recorded');
+        }
       }
     } finally {
       postingTasks.delete(taskId);
     }
     // A second after taken during the upload is announced once more.
-    if (marked !== null) {
+    const announced = announcedWhilePosting.delete(taskId);
+    if (marked !== null || (announced && outcome !== Attempt.Failed)) {
       try {
-        if (newestAfterOf(taskId) !== marked) void attemptTask(taskId, null, false);
+        const newest = newestAfterOf(taskId);
+        if (newest !== null && newest !== marked) void attemptTask(taskId, null, false);
       } catch (error) {
         deps.logger.warn({ taskId, error: String(error) }, 'task pictures not rechecked for Slack');
       }
@@ -586,7 +663,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       void post(passId, url)
         .catch((error: unknown) => {
           try {
-            fail(passId, error);
+            if (!(error instanceof PostCancelled)) fail(passId, error);
           } catch (inner) {
             deps.logger.warn({ passId, error: String(inner) }, 'pictures failure not recorded');
           }

@@ -259,6 +259,27 @@ function appHandler(daemonPort: number, udpPort: number) {
           ),
         );
         return;
+      case 'denied-late':
+        if (url.search) html(page('<h1>Sign in again</h1>'), 403);
+        else
+          html(
+            page(`<script>setTimeout(()=>location.replace('/denied-late?expired=1'),100)</script>`),
+          );
+        return;
+      case 'failed-data':
+        html(page(`<script>fetch('/boom/token=demo-value')</script>`));
+        return;
+      case 'denied':
+        html(page('<h1>Sign in again</h1>'), 403);
+        return;
+      case 'moved-late':
+        html(
+          page(`<script>setTimeout(() => {
+          history.replaceState({}, '', '/signin');
+          document.body.innerHTML = '<p id="ready">Sign in again</p>';
+        }, 300);</script>`),
+        );
+        return;
       case 'boom':
         html(page('<h1>Internal Server Error</h1>'), 500);
         return;
@@ -603,6 +624,24 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     });
   }, 60_000);
 
+  it('discards a denied document or a sign-in page reached during settling', async () => {
+    await expect(
+      camera.signIn({ appUrl, url: '/denied', signal: new AbortController().signal }),
+    ).rejects.toThrow(/403/);
+    expect(await shoot('/denied')).toMatchObject({ outcome: ShotOutcome.Failed, png: null });
+    await expect(
+      camera.signIn({ appUrl, url: '/denied-late', signal: new AbortController().signal }),
+    ).rejects.toThrow(/403/);
+    expect(await shoot('/denied-late')).toMatchObject({ outcome: ShotOutcome.Failed, png: null });
+    expect(await shoot('/failed-data')).toMatchObject({
+      outcome: ShotOutcome.Failed,
+      png: null,
+      reason: "the app's data request answered 500",
+    });
+    const moved = await shoot('/moved-late', null, { readySelector: '#ready', keepPage: true });
+    expect(moved).toMatchObject({ outcome: ShotOutcome.Elsewhere, png: null, fullPng: null });
+  }, 60_000);
+
   it('calls a same-origin redirect elsewhere', async () => {
     expect((await shoot('/moved')).outcome).toBe(ShotOutcome.Elsewhere);
   }, 60_000);
@@ -664,6 +703,9 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     await expect(
       camera.signIn({ appUrl, url: '/login-away', signal: new AbortController().signal }),
     ).rejects.toThrow(/left the app's address/);
+    expect(logs.join('\n')).not.toContain('/stolen-login');
+    const held = () => Promise.resolve(false);
+    expect(await shoot('/clean', null, { held })).toMatchObject({ png: null, cameraFailed: false });
     expect(daemon.hits).toEqual([]);
   }, 60_000);
 
@@ -924,8 +966,10 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       steps: StoryStep[],
       route = '/story',
       flagged: (text: string) => boolean = () => false,
+      held?: () => Promise<boolean>,
     ) =>
       camera.playStory({
+        ...(held === undefined ? {} : { held }),
         appUrl,
         route,
         steps,
@@ -939,6 +983,13 @@ describe.skipIf(!live)('the pinned browser, live', () => {
         signal: new AbortController().signal,
       });
     const name = { label: 'Name' };
+    const lost = await play(
+      [{ action: 'fill', target: name, value: 'Ada', caption: 'Type' }],
+      '/story',
+      undefined,
+      () => Promise.resolve(false),
+    );
+    expect(lost).toMatchObject({ ok: false, frames: [], cameraFailed: false });
     const replayed = await play([
       { action: 'fill', target: name, value: 'Ada', caption: 'Type a name' },
       { action: 'click', target: { role: 'button', name: 'Greet' }, caption: 'Press Greet' },
@@ -1275,8 +1326,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
         JSON.stringify({ version: 1, kind: 'preview', daemonGroup: null, members: [] }),
         { mode: 0o600 },
       );
-      const retired = await open(`${ownUrl}/`);
-      expect(retired.page?.title).not.toBe('A page');
+      await expect(open(`${ownUrl}/`)).rejects.toThrow(APP_NOT_HELD_PROBLEM);
       expect(await hits(own.port)).toBe(ownHits);
       const relaunched = await open(`${ownUrl}/`);
       expect(relaunched.notes).toEqual(

@@ -122,6 +122,7 @@ beforeEach(async () => {
     systemClock,
     undefined,
     null,
+    undefined,
     // The slice of Playwright's `Browser` the driver uses.
     () => Promise.resolve(browser as unknown as Browser),
   );
@@ -129,7 +130,7 @@ beforeEach(async () => {
 
   const browsers: LaneBrowsers = {
     use: (_session, _signal, fn) =>
-      fn(driver, { port: 0, takeRefused: () => [], dropTunnels: () => undefined, close }, []),
+      fn(driver, { port: 0, takeRefused: () => [], revoke: () => undefined, close }, []),
     end: () => Promise.resolve(),
     close: () => driver.close(),
   };

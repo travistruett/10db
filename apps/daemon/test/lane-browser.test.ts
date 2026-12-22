@@ -95,6 +95,7 @@ function startBrowsers(
     held: () => Promise<boolean>,
     signal: AbortSignal,
   ) => Promise<LaneSignIn>,
+  launches = createBrowserLaunches(),
 ) {
   const ledgerRoot = join(root, 'ledgers');
   mkdirSync(ledgerRoot);
@@ -119,7 +120,7 @@ function startBrowsers(
     dataDir: root,
     ledgers: { sweep, root: ledgerRoot },
     processes,
-    launches: createBrowserLaunches(),
+    launches,
     build: { ready: () => Promise.resolve(exe), fetching: () => false },
     // A browser that is a real child process of the daemon, whose page loads go through the proxy it is
     // launched with, in the absolute form a browser sends, as the real one does.
@@ -333,7 +334,7 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
   // The runtime's ledger emptied while the server still answers: the signed-in browser is refused at its
   // next request, closed, and its relaunch is not signed in, since nothing proves the app is the runtime's.
   runtimeAppOn(b.port, []);
-  expect(await signedIn.run({ url: url(b.port) })).toMatchObject({ page: { status: 403 } });
+  expect(await signedIn.run({ url: url(b.port) })).toContain(APP_NOT_HELD_PROBLEM);
   expect(b.requests).toEqual(['/']);
   expect(await signedIn.run({ url: url(a.port) })).toMatchObject({
     page: { status: 200 },
@@ -403,6 +404,35 @@ it("a copy's QA browser signed in to the copy's app reaches only that app", asyn
   expect(seeded).toHaveLength(6);
 });
 
+it('does not launch with cookies after losing the publisher while waiting for another browser', async () => {
+  const launches = createBrowserLaunches();
+  let held = true;
+  const { seeded, session, openFor } = startBrowsers(
+    () => Promise.resolve({ kind: 'signed-in', state: SIGNED_IN }),
+    {
+      ...launches,
+      one(fn) {
+        held = false;
+        return launches.one(fn);
+      },
+    },
+  );
+  const appUrl = AppUrl.parse(`http://127.0.0.1:${String(b.port)}`);
+  const browser = openFor({
+    ...session,
+    docker: true,
+    runtimeApp: runtimeAppOn(b.port, [], 'c', () => Promise.resolve(held)),
+    copySignIn: {
+      taskId: session.taskId,
+      appUrl,
+      copy: { copyId: CopyId.parse('4f2a9c4b7e1d'), folder: root, appUrl: null },
+    },
+  });
+  await browser.run({ url: `${appUrl}/` });
+  expect(seeded).toEqual([]);
+  expect(b.requests).toEqual([]);
+});
+
 it("a copy's signed-in QA browser follows only the runtime's exact Compose publisher", async () => {
   let held = true;
   let checks = 0;
@@ -412,9 +442,10 @@ it("a copy's signed-in QA browser follows only the runtime's exact Compose publi
       : { kind: 'failed', problem: APP_NOT_HELD_PROBLEM },
   );
   const appUrl = AppUrl.parse(`http://127.0.0.1:${String(b.port)}`);
-  const browser = openFor({
+  const copy: LaneBrowserSession = {
     ...session,
     sessionId: mintId('Session'),
+    docker: true,
     runtimeApp: runtimeAppOn(b.port, [], 'c', () => {
       checks += 1;
       return Promise.resolve(held);
@@ -424,7 +455,8 @@ it("a copy's signed-in QA browser follows only the runtime's exact Compose publi
       appUrl,
       copy: { copyId: CopyId.parse('4f2a9c4b7e1d'), folder: root, appUrl: null },
     },
-  });
+  };
+  const browser = openFor(copy);
 
   expect(await browser.run({ url: `${appUrl}/` })).toMatchObject({ page: { status: 200 } });
   expect(seeded).toEqual([SIGNED_IN]);
@@ -434,7 +466,13 @@ it("a copy's signed-in QA browser follows only the runtime's exact Compose publi
   held = false;
   // A host process in the runtime ledger now answers the port. It cannot inherit this login.
   runtimeAppOn(b.port, [OTHER_PID], 'c');
-  expect(await browser.run({ url: `${appUrl}/again` })).toMatchObject({ page: { status: 403 } });
+  const denied = browser.run({ url: `${appUrl}/again` });
+  const queued = browsers.use(copy, new AbortController().signal, async (driver) =>
+    driver.snapshot(new AbortController().signal),
+  );
+  expect(await denied).toContain(APP_NOT_HELD_PROBLEM);
+  await queued;
+  expect(seeded).toEqual([SIGNED_IN, undefined]);
   expect(checks).toBeGreaterThan(afterFirst);
   expect(b.requests).toEqual(['/']);
 });

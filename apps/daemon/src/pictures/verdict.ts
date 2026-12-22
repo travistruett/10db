@@ -31,6 +31,15 @@ export const sameLook = (
   a.viewport.height === b.viewport.height &&
   a.theme === b.theme;
 
+type Look = Pick<TaskScreenRow, 'viewport' | 'theme'>;
+
+/** Prefer the original comparison while available, then use the first current combination. */
+export function currentLook(first: Look | undefined, available: readonly Look[]): Look | undefined {
+  return first !== undefined && available.some((row) => sameLook(row, first))
+    ? first
+    : available[0];
+}
+
 /**
  * Whether a before may judge a change: the page was ready when it was shot, it was checked (it carries the
  * page time its shot read, which a picture taken before readiness was checked lacks) and, when the task's run
@@ -126,8 +135,10 @@ export function taskVerdicts(
   const routes: RoutePictureVerdict[] = [];
   for (const route of new Set(shot.map((r) => r.route))) {
     const first = rows.find((r) => r.route === route);
-    if (first === undefined) continue;
-    const same = rows.filter((r) => r.route === route && sameLook(r, first));
+    const current = shot.filter((r) => r.route === route);
+    const look = currentLook(first, current);
+    if (look === undefined) continue;
+    const same = rows.filter((r) => r.route === route && sameLook(r, look));
     // Within a capture and its retry, a settled after beats a newer one that was not.
     const afters = same.filter((r) => r.kind === ScreenKind.After && r.createdAt >= since);
     const after = afters.findLast((r) => r.settled) ?? afters.at(-1);
@@ -140,8 +151,8 @@ export function taskVerdicts(
       clusters = 0,
     ): RoutePictureVerdict => ({
       route,
-      viewport: first.viewport,
-      theme: first.theme,
+      viewport: look.viewport,
+      theme: look.theme,
       verdict: kind,
       beforeId,
       afterId: after.id,

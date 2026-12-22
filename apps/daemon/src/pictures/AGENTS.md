@@ -14,10 +14,9 @@
   forwards only the app's origin and a `CONNECT` to its host and port (`origin-guard.ts`, `proxyAllows`), and,
   for a shot of 10db's own dev UI, reads of the daemon's exact origin (`decisions/2026-11-12-the-pictures-browser-reads-the-daemon-for-10dbs-own-ui.md`);
   Playwright's routing (`requestAllowed`) is a first check only, because it never sees a redirect's next hop.
-  `shotOutcome` and `OVERLAY_SELECTORS` are pure. A load notes the first of the page's own data requests (fetch
-  or XHR on the app's origin) that answers 500 or more, by status and path, never its query; such a page shows the
-  app's error, not its pages, so `shotOutcome` fails it ("the app's /api/x answered 500") and it is never paired
-  or posted. `src/pictures/browser.live.test.ts` runs the real headless
+  `shotOutcome` and `OVERLAY_SELECTORS` are pure. Reject the first same-origin fetch or XHR failure at
+  500 or above. Report only its status. Check the latest main document through settling.
+  `src/pictures/browser.live.test.ts` runs the real headless
   shell behind `TENDB_LIVE_BROWSER=1`, never in CI; a bump of `BROWSER_PIN` or `playwright-core` passes it first.
 - `pictures/`'s service (Workbench spec §10-§13): `startPictures` (`pictures.ts`) starts after recovery and drives
   one capture queue (`capture-queue.ts`, a pure step over §3.2 of the plan: one load at a time; a newer turn
@@ -53,6 +52,11 @@
   with `prPictures`), a finished task's pair in its Linear `ended` comment (`linear/reporter-pictures.ts`) and a `lane` screen taken by a lane's own browser, which goes to that
   session's model as an image block when it fits the account's limits
   (`decisions/2026-11-24-lane-screenshots-go-to-the-lanes-model.md`).
+- Task cameras keep the runtime's copy identity and checked Compose publisher through sign-in, every
+  proxied request, screenshots, rehearsal and replay. A publisher-bound session is fresh and in memory
+  for that capture. A refused or lost publisher cannot fall back to a session saved under the copy id.
+  Refusal logs for logins omit paths as well as queries. A denied document or a page that left its
+  route during settling cannot supply a comparison. The stored revision comes from the captured folder.
 - The story player (`story-player.ts`, `PageCamera.playStory`): a story is loaded as a shot is (same context, reach, viewport,
   storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
   again) and run by `runSteps` under 20 s for the steps and 5 s a step to find then act. Each step finds one element by role, label, text or
@@ -62,7 +66,9 @@
   first visit), not a step's 5 s, within the story's 20 s.
   Draw a `wait_for` frame immediately. When another step leaves the next target still missing, use the next
   step's wait, then let the newly arrived page settle within the story deadline before drawing the previous frame.
-  Recheck the route and outbound text at capture time. Otherwise a slow tab can pass the replay with a loading screen in the GIF.
+  A deferred target must be visible. Recheck the route after waits and verify the route and outbound
+  text after scrolling and around frame capture. Keep the caption clear of a bottom control and
+  account for fractional CSS pixels when encoding all frames at the same size. Otherwise a slow tab can pass the replay with a loading screen in the GIF.
   A step's `why` is a `StoryFailure` key, never an error message, target or page text (message logged, masked).
   `awaitedBox` rechecks the last `wait_for` (`decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`).
 - The sign-in check (`app-verify/` runs it; `sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
@@ -155,16 +161,17 @@
   again after the browser returns state, before cookies can seed the lane browser. A failed read returns no state.
 - A separate copy's own app (`decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`): a project whose
   copies serve an app turns on Copies Run Their Own App (`copiesRunApp`), and its `appStartCommand` then runs in
-  copies too (`copyStartCommand`, every copy path's one reader). `resolveSite` (`pictures.ts`) gives every picture of a
-  task whose copy stands, a copy task's before included, (`copyOfTask`, `copy-task.ts`: local or pull-request, not landed or retired, with a
-  worktree) the copy's site: `runCopyApp` (`copy-app.ts`) runs the command in the copy's folder through the gate runner with
-  the copy's id, for at most 20 minutes (a start may rebuild a template; a timeout names its last line), its log kept as the dev login's is, and `copyAppAddress`
-  takes its last line as a loopback origin off the daemon's port and not the shared address. In every copy
-  (`decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`), a
-  pass's `PORT` is the free port 10db picked, a local or pull-request copy's is read from its id (`copyAppPort`,
-  `sandbox/command-env.ts`), so one command runs in both. The dev login
-  runs in the copy's folder with `TENDB_PLACE`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; `sandbox/env-allowlist.ts` lets `TENDB_APP_URL` through), and its state is
-  `browser/<project id>/copy-<copy id>.json`; `forgetStorageState` drops every copy's state with the project's,
+  copies too (`copyStartCommand`, every copy path's one reader). `resolveSite` uses the active local or PR worktree
+  (`copyOfTask`, including befores). `runCopyApp` starts there under the gate with the copy id and a
+  20-minute template rebuild allowance. It logs like dev login and reports the last line on timeout.
+  `copyAppAddress` reads that line as a loopback origin distinct from the daemon and shared app.
+  Passes get a free `PORT`. Other copies get `copyAppPort` from their id
+  (`sandbox/command-env.ts`, `decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`).
+  The dev login
+  runs in the copy's folder with `TENDB_PLACE`, `TENDB_COPY_ID`, `TENDB_COPY_NAME` and `TENDB_APP_URL` (`signIn`'s `PictureSite`; `sandbox/env-allowlist.ts` lets `TENDB_APP_URL` through), and ordinary copy profiles use
+  `browser/<project id>/copy-<copy id>.json`. A capture bound to a Compose publisher exchanges a fresh login
+  in memory and leaves the folder's sign-in diagnosis alone. Explicit desktop Preview alone writes that
+  fresh session after rechecking its lease. For stored profiles, `forgetStorageState` drops every copy's state with the project's,
   since every port shares a localhost cookie, and a changed start command or copy switch forgets them too. A pass's copy also opens its tracked env files to the command (`runCopyApp`'s `app`); `createSignedInLoad` (`copy-signed-in-load.ts`) signs in at its site and loads the first page route, which a pass app's health check reads, and `forgetCopyStorageState` drops one copy's state. With the
   command set, `workstream.changed` to DONE asks a copy task's after and start-up's catch-up counts copy tasks;
   a failing command logs a warning and a local copy's after comes at SHIPPED, in the shared app. A
@@ -223,15 +230,16 @@
   page's after still take every page area the task names. `report_pages` is
   accepted for any task that takes pictures, a task in a local copy included.
 - The verdict (`verdict.ts` `taskVerdicts`, run by `judgeAfter` in `pictures.ts` when an After capture that kept
-  pictures ends, written to `task_picture_verdicts`): per route, in the viewport and theme it was first pictured
-  in, the first settled before against the newest after: `same` (one file, or no cluster, `clusterChanges`, of ten
+  pictures ends, written to `task_picture_verdicts`): per route, in its original viewport and theme if
+  captured again, otherwise the first current one, the first matching settled before against the newest after: `same` (one file, or no cluster, `clusterChanges`, of ten
   pixels once the two shots' motion cells are ignored, pixelmatch threshold 0.1), `changed`, `after_only` (no
   settled before, with why) or `unsettled` (the after's reason). A before counts only when `usableBefore`: settled,
   with a `page_time` (rows from before readiness checks have none), and, outside a pass, taken after the task's
   first run began (`runStartOf`). A capture with an unsettled after is asked once more at the back of the queue
   (`afterRetries`, `afterTried`) and fires nothing; that verdict is final, except that an `isAppNotReady` after is
   asked again after 1, 5 and 15 minutes (`scheduleNotReadyRetry`, `NOT_READY_DELAYS_MS`, cancelled by `stop`,
-  cleared by any other verdict). `afterFailedWhy` (in memory) holds the capture's own reason when an after kept
+  cleared by any other verdict). This retry is tied to the specific after. A local copy's earlier
+  run cannot satisfy a new run, and an older replay cannot replace the latest verdict. `afterFailedWhy` (in memory) holds the capture's own reason when an after kept
   nothing, with its `OutlookCause`; `outlook` answers them as `skipped`, ahead of the project's last sign-in failure.
   Live text is set aside (`live-text.ts`, `decisions/2026-12-01-a-verdict-sets-aside-live-text.md`): a shot with
   `keepPage` also keeps `Shot.liveBoxes` from 10db's own `LIVE_TEXT_SCRIPT` (never page code): every element the page
@@ -245,9 +253,9 @@
   removed line and an added line with the same `liveForm` (`liveLinePair`). A row kept without boxes compares as
   before: the text rule only.
   A file gone or a picture that will not decode is `unsettled` or `after_only` with the reason, never missing. The
-  verdict is keyed to the newest after (a later after replaces it); readers treat one as stale when an after came
-  after its `computedAt`. Start-up's catch-up asks the after again for a task whose newest after is
-  unsettled with no verdict (`afterOwed`).
+  verdict follows the newest after. Queue and persist by local run, retry by after id even for mixed
+  readiness, and reset retries on a new run. Start-up recovers an unsettled after lacking a verdict
+  (`afterOwed`).
 - `PageCamera.crop` takes note pictures in fresh, origin-guarded contexts under the shot deadline.
   Apply host-only cookies by URL. HTTP drops secure prefixes. Refuse off-origin URLs and `>>`.
   Use only `locator('css=' + selector)`, never evaluate reviewer strings. Pad 24 px and clip to

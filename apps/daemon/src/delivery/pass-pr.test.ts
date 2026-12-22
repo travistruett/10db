@@ -9,6 +9,8 @@ import {
   mintId,
   PassGateState,
   PassNoticeKind,
+  PictureFormat,
+  PictureVerdict,
   PicturesNeed,
   WorkstreamStep,
   type PageAnswer,
@@ -38,9 +40,12 @@ import {
   insertTaskPageReports,
   insertTaskScreen,
   listTaskPageReports,
+  replacePictureComposites,
+  savePictureVerdict,
   setTaskPageStory,
   insertWorkstream,
   patchWorkstream,
+  setTaskExternal,
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -57,6 +62,7 @@ import { PrState } from '../github';
 import { createGateRunner } from '../verify';
 import { createSlackClient } from '../slack';
 import { ManualClock } from '../clock';
+import { pageScreensOf, picturePlan, postedImages } from './pr-pictures';
 import { SANDBOXED, waitFor } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
 import { recoverBatches, type PutBackKeptWork } from './index';
@@ -104,7 +110,8 @@ function setup(
     holdShips?: () => boolean;
     review?: PassReviewDeps;
     wrapGit?: (git: Git) => Git;
-    slack?: Pick<SlackPicturePostDeps, 'channelOf' | 'clientFor'>;
+    slack?: Pick<SlackPicturePostDeps, 'channelOf' | 'clientFor'> &
+      Partial<Pick<SlackPicturePostDeps, 'skipped'>>;
   } = {},
 ) {
   h = createDeliveryHarness(
@@ -928,16 +935,35 @@ describe('Pictures to Slack', () => {
 // Mac, through the verdict's wiring; no_claim=Playwright plays it (the live case).
 describe('a task whose page looks the same', () => {
   /** Slack, the project's channel, and the pictures service over the fake camera, as the daemon wires them. */
-  function slackOver() {
+  function slackOver(options?: {
+    afterFetch?: (method: string) => Promise<void>;
+    enabled?: () => boolean;
+    skipped?: () => string | null;
+  }) {
     const slack = fakeSlack();
     const client = createSlackClient({
-      fetch: slack.fetch,
+      fetch: async (input, init) => {
+        const reply = await slack.fetch(input, init);
+        await options?.afterFetch?.(
+          new URL(input instanceof Request ? input.url : input).pathname.split('/').pop() ?? '',
+        );
+        return reply;
+      },
       token: () => Promise.resolve('xoxb-test'),
       clock: new ManualClock(),
       timeoutMs: 5_000,
     });
     const channel = { teamId: 'T1', channelId: 'C1', enabledAt: '2000-01-01T00:00:00.000Z' };
-    setup({ delivery: 'local' }, { slack: { channelOf: () => channel, clientFor: () => client } });
+    setup(
+      { delivery: 'local' },
+      {
+        slack: {
+          channelOf: () => (options?.enabled?.() === false ? null : channel),
+          clientFor: () => client,
+          skipped: options?.skipped ?? (() => null),
+        },
+      },
+    );
     h.state.write((w) =>
       patchProject(w, h.project.id, { appUrl: AppUrl.parse('http://127.0.0.1:8801') }),
     );
@@ -1078,6 +1104,110 @@ describe('a task whose page looks the same', () => {
     return task;
   }
 
+  it.each(['conversations.list', 'files.getUploadURLExternal', '1-people-change.png'])(
+    'stops the Slack upload if sharing was disabled during %s',
+    async (pause) => {
+      let enabled = true;
+      let checked = false;
+      const slack = slackOver({
+        enabled: () => {
+          if (!enabled) checked = true;
+          return enabled;
+        },
+        afterFetch: async (method) => {
+          if (method === pause) enabled = false;
+          await Promise.resolve();
+        },
+      });
+      const task = finished('Page', { '/people': 'changed' }, null);
+      const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
+      try {
+        await waitFor(() => checked || slack.uploads.length > 0 || undefined);
+        expect(enabled).toBe(false);
+        expect(slack.uploads).toEqual([]);
+        if (pause === 'conversations.list') expect(slack.joins).toEqual([]);
+        if (pause !== '1-people-change.png') expect(slack.bytes.size).toBe(0);
+        expect(
+          getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`) ?? {},
+        ).not.toHaveProperty(task.id);
+      } finally {
+        await pictures.stop();
+      }
+    },
+  );
+
+  it('refreshes the task when its issue changes during channel lookup', async () => {
+    let linked = false;
+    const slack = slackOver({
+      afterFetch: async (method) => {
+        if (method !== 'conversations.list' || linked) return;
+        linked = true;
+        await Promise.resolve();
+        h.state.write((w) =>
+          setTaskExternal(w, task.id, {
+            kind: 'linear',
+            id: 'EX-84',
+            issueId: 'issue-84',
+            url: 'https://linear.app/acme/issue/EX-84/billing-page',
+          }),
+        );
+      },
+    });
+    const task = finished('Page', { '/people': 'changed' }, null);
+    const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
+    try {
+      await waitFor(() => slack.uploads.length > 0 || undefined);
+      expect(slack.uploads).toHaveLength(1);
+      expect(slack.uploads[0]?.comment).toContain('EX-84');
+    } finally {
+      await pictures.stop();
+    }
+  });
+
+  it('sends the replay that arrived while the earlier skip note was being posted', async () => {
+    const delayed = Promise.withResolvers<true>();
+    const slack = slackOver({
+      skipped: () => 'No page was ready.',
+      afterFetch: async (method) => {
+        if (method === 'chat.postMessage') await delayed.promise;
+      },
+    });
+    const task = finished('Page', {}, '/people');
+    poster?.announceTask(task.id);
+    await waitFor(() => slack.posts.length > 0 || undefined);
+    const bytes = noisePng(64, 64);
+    const file = writePicture(h.dataDir, bytes);
+    h.state.write((w) =>
+      insertTaskScreen(w, {
+        taskId: task.id,
+        turnId: null,
+        kind: 'after',
+        route: '/people',
+        viewport: { width: 1440, height: 900 },
+        theme: 'default',
+        sha256: file.sha256,
+        size: bytes.length,
+        width: 1440,
+        height: 900,
+        storedPath: file.storedPath,
+        keptSha: null,
+        settled: true,
+        pageTime: '2000-01-01T00:00:00.000Z',
+      }),
+    );
+    const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
+    try {
+      await waitFor(() => getPictureVerdict(h.ctx.state.db, task.id) ?? undefined);
+      delayed.resolve(true);
+      await waitFor(() => slack.uploads.length > 0 || undefined);
+      expect(slack.uploads.map((u) => u.names)).toEqual([['1-people-steps.gif']]);
+      expect(slack.posts).toHaveLength(1);
+    } finally {
+      delayed.resolve(true);
+      await pictures.stop();
+    }
+  });
+
   // The bug that escaped: a changed page reached Slack with no before, its comparison dropped for the GIF.
   it('posts a changed route as its before and after and its steps as a GIF, once', async () => {
     const slack = slackOver();
@@ -1100,6 +1230,111 @@ describe('a task whose page looks the same', () => {
     poster?.announceTask(task.id);
     await h.jobs.idle();
     expect(slack.uploads).toHaveLength(1);
+  });
+
+  it('says which story lacked an after when another page was pictured', async () => {
+    const slack = slackOver();
+    const task = finished('Settings', { '/settings': 'changed' }, '/people');
+    const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
+    try {
+      await waitFor(() => slack.uploads.length > 0 || undefined);
+      expect(getPictureVerdict(h.state.db, task.id)?.routes.map((v) => v.route)).toEqual([
+        '/settings',
+      ]);
+      expect(slack.uploads[0]?.names).toEqual(['1-settings-change.png']);
+      expect(slack.uploads[0]?.comment).toContain(
+        'Steps on `/people` were not shown: the route had no after picture',
+      );
+    } finally {
+      await pictures.stop();
+    }
+  });
+
+  it('posts the current verified GIF without the unsettled after it belongs to', async () => {
+    const slack = slackOver();
+    const task = h.addTask('Late editor', { areas: ['people'] });
+    const afterBytes = noisePng(64, 64);
+    const afterFile = writePicture(h.dataDir, afterBytes);
+    const gifBytes = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+    const gifFile = writePicture(h.dataDir, gifBytes, PictureFormat.Gif);
+    h.state.write((w) => {
+      const after = insertTaskScreen(w, {
+        taskId: task.id,
+        turnId: null,
+        kind: 'after',
+        route: '/people',
+        viewport: { width: 1440, height: 900 },
+        theme: 'default',
+        sha256: afterFile.sha256,
+        size: afterBytes.length,
+        width: 64,
+        height: 64,
+        storedPath: afterFile.storedPath,
+        keptSha: null,
+        settled: false,
+        settleReason: 'loading text',
+        pageTime: '2000-01-01T00:00:00.000Z',
+      });
+      if (after === null) throw new Error('the unsettled after was not stored');
+      savePictureVerdict(w, {
+        taskId: task.id,
+        afterId: after.id,
+        routes: [
+          {
+            route: '/people',
+            viewport: after.viewport,
+            theme: after.theme,
+            verdict: PictureVerdict.Unsettled,
+            beforeId: null,
+            afterId: after.id,
+            reason: 'loading text',
+            pixels: 0,
+            clusters: 0,
+            steps: { shown: true, failedStep: null, why: null },
+          },
+        ],
+      });
+      replacePictureComposites(w, task.id, [
+        {
+          afterId: after.id,
+          beforeId: null,
+          route: '/people',
+          viewport: after.viewport,
+          theme: after.theme,
+          sha256: gifFile.sha256,
+          storedPath: gifFile.storedPath,
+          format: PictureFormat.Gif,
+          size: gifBytes.length,
+          width: 1,
+          height: 1,
+          caption: 'The editor opened',
+          alsoIn: null,
+        },
+      ]);
+      setTaskStatus(w, task.id, 'done');
+    });
+
+    poster?.announceTask(task.id);
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+
+    expect(slack.uploads[0]?.names).toEqual(['1-people-steps.gif']);
+    expect(slack.bytes.get('1-people-steps.gif')?.subarray(0, 6).toString()).toBe('GIF89a');
+    const page = pageScreensOf(h.state.db, getTask(h.state.db, task.id));
+    expect(postedImages(picturePlan([page])).map((image) => image.name)).toEqual([
+      '1-people-steps.gif',
+    ]);
+    expect(
+      postedImages(
+        picturePlan([
+          {
+            ...page,
+            composites: page.composites.map((c) => ({ ...c, afterId: mintId('TaskScreen') })),
+          },
+        ]),
+      ),
+    ).toEqual([]);
+    expect(slack.uploads[0]?.comment).not.toContain('the after');
+    expect(slack.uploads[0]?.comment).not.toContain('No picture was taken');
   });
 
   // The bug that escaped: a page that looked the same was posted as the change.

@@ -37,7 +37,12 @@
   setting (`slack-sharing.<projectId>`, `stakeholders/slack-sharing.ts`) is cleared of its channel by
   `rebindProjectSlack`; the posted marks are written by no one else. A task posts only when it is Done and its
   after (and its Done time) is at or after the setting's `enabledAt`, set when the switch goes on and cleared when it
-  goes off; a setting with none posts no tasks until saved again. A post's words are `delivery/slack-picture-text.ts`
+  goes off. A setting with none posts no tasks until saved again. Recheck the same team, channel, enable
+  time and eligible evidence before joining, requesting upload slots, sending bytes, completing the upload
+  and posting text, including after a Keychain wait. A sharing change cancels the remaining writes.
+  An issue or description edit during delivery rebuilds the post once if the destination, task run
+  and evidence are still current. Another edit leaves a retry item.
+  If a new after arrives while a skip note is being posted, check again when that post finishes. A post's words are `delivery/slack-picture-text.ts`
   over `delivery/slack-task-facts.ts`, which reads only rows 10db keeps (the task's Linear link, its runs, review
   rounds, gate evidence, commits and pull request), never git or the network
   (`decisions/2026-11-26-a-slack-pictures-post-links-its-issue-and-says-how-it-went.md`).

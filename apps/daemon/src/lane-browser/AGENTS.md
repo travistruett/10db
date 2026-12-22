@@ -22,7 +22,12 @@ The browser a lane drives against its own servers: its reach (what a page may lo
   A signed-in Compose app may instead carry the launch's private `holdsPublisher` proof. It is read before
   the listener judgement and again after the acceptor wait, never cached or shared in flight; exactly one
   `127.0.0.1` listener and its matching acceptor must agree. A loss closes the browser and proxy, including active
-  tunnels (`decisions/2026-12-21-a-signed-in-qa-browser-follows-one-compose-publisher.md`).
+  tunnels and HTTP streams (`decisions/2026-12-21-a-signed-in-qa-browser-follows-one-compose-publisher.md`).
+  The launch lock rechecks the lease and cancellation before handing off cookies. A revoked proxy
+  refuses even pending requests whose ownership checks finish later.
+  The QA session must itself have Docker permission when it uses that proof. `publisherRefused` marks a launch
+  whose explicit or observed Compose publication failed verification; it gives no reach and lets the camera
+  decline automated capture without mistaking the app for an ordinary host process.
 - **The probe** (`PortReaders.acceptors`), only after a rule passes: the daemon makes a byteless connection to
   exactly the address the proxy would use and holds it. The acceptor exists only once the server calls accept,
   so `lsof -nP -iTCP:<the probe's local port> -F pn` is polled up to about a second, and only a socket named
@@ -95,6 +100,8 @@ The browser a lane drives against its own servers: its reach (what a page may lo
     the pinned port is refused the owner refuses every later check (`SIGNED_IN_APP_LOST`) and the browser is
     closed with a note that its cookies were cleared; the next call relaunches and the proof decides.
     A copy with no saved dev login and a failed one launch unsigned and unpinned, each with its own fixed note.
+    A signed-in copy is checked after Chromium starts, before seeding, and on either side of each
+    browser call. Lost ownership retires that browser immediately, including its queued reads.
 - **The driver** (`playwright-driver.ts`, `launchPlaywrightDriver`): one context per launched browser (its
   cookie jar; seeded with the sign-in's `storageState` for a builder-app or copy sign-in session), downloads refused, service workers blocked. Playwright's routing is the first check and the
   proxy is what holds: an http(s) request passes when `laneUrlTarget` names a port; `data:` and `blob:`

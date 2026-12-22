@@ -70,6 +70,8 @@ describe('pictureRoutes', () => {
         'web/src/a.test.tsx',
         'web/app/people/account.test.tsx',
         'api/tests/test_schema_typeids.py',
+        'web/app/people/tests/conftest.py',
+        'web/app/people/tests/fixtures.py',
         'README.md',
         '.github/ci.yml',
       ],

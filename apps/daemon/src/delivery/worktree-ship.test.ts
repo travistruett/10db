@@ -32,6 +32,7 @@ import {
   getTask,
   getWorkstream,
   hasTaskScreen,
+  listPairedScreenRows,
   insertLocalCopy,
   insertTaskScreen,
   listInbox,
@@ -248,92 +249,113 @@ describe('shipping a worktree batch', () => {
     expect(h.cards()).toEqual([]);
   });
 
-  it("takes a pull-request task's after in its own copy's app before the copy is torn down, and none in the shared app once it is gone", async () => {
-    const late: { pictures?: Pictures } = {};
-    h.close();
-    h = createDeliveryHarness(
-      { workspaceMode: 'worktree' },
-      {
-        trigger: false,
-        holdCopyCaptures: (batchId, signal) =>
-          late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
-      },
-    );
-    const ran = join(h.dataDir, 'copy-app-and-teardown');
-    h.state.write((c) =>
-      patchProject(c, h.project.id, {
-        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
-        areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
-        // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
-        appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
-        copiesRunApp: true,
-        copyTeardownCommand: `echo down >> '${ran}'`,
-      }),
-    );
-    const camera = new FakeCamera();
-    const pictures = startPictures({
-      // The runtime runs the copy's app, as the daemon's does.
-      appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-      state: h.state,
-      bus: h.bus,
-      camera,
-      daemonPort: Promise.resolve(8800),
-      prepareBrowser: () => undefined,
-      git: h.git,
-      signIn: {
-        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-        dataDir: h.dataDir,
-        now: () => Date.now(),
-        sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
-        rules: () => [],
-        checkouts: () => [],
-        answers: () => Promise.resolve(true),
-        stacks: {
-          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-          stackOnPort: () => Promise.resolve([]),
+  it.each(['held', 'lost'] as const)(
+    "takes a pull-request task's after only in its own copy while its publisher is held (%s)",
+    async (proof) => {
+      const late: { pictures?: Pictures } = {};
+      h.close();
+      h = createDeliveryHarness(
+        { workspaceMode: 'worktree' },
+        {
+          trigger: false,
+          holdCopyCaptures: (batchId, signal) =>
+            late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
         },
-        copyName: () => null,
-        statusAt: () => Promise.resolve(200),
-      },
-      signInReporter: createSignInReporter({ state: h.state }),
-      appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),
-      dataDir: h.dataDir,
-      clock: new ManualClock(),
-      logger: silentLogger,
-      devUi: null,
-      picturesNeed: () => null,
-    });
-    late.pictures = pictures;
-    try {
-      const { batch, ws } = await opened(h);
-      await commitIn(h, batch, 'src/api/alpha.txt');
-      h.settle(ws.id, 'DONE');
-      h.shipper.checkBatch(batch.id);
-      await h.jobs.idle();
+      );
+      const ran = join(h.dataDir, 'copy-app-and-teardown');
+      h.state.write((c) =>
+        patchProject(c, h.project.id, {
+          appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+          areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
+          // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
+          appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
+          copiesRunApp: true,
+          copyTeardownCommand: `echo down >> '${ran}'`,
+        }),
+      );
+      const camera = new FakeCamera();
+      const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')));
+      let held = true;
+      camera.onShoot = () => {
+        held = proof === 'held';
+      };
+      const pictures = startPictures({
+        appRuntime: {
+          ...runtime,
+          async hold(...args) {
+            const result = await runtime.hold(...args);
+            if (!result.ok) return result;
+            return {
+              ...result,
+              lease: { ...result.lease, holdsPublisher: () => Promise.resolve(held) },
+            };
+          },
+        },
+        state: h.state,
+        bus: h.bus,
+        camera,
+        daemonPort: Promise.resolve(8800),
+        prepareBrowser: () => undefined,
+        git: h.git,
+        signIn: {
+          gate: createGateRunner({ sandbox: null, logger: silentLogger }),
+          dataDir: h.dataDir,
+          now: () => Date.now(),
+          sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
+          rules: () => [],
+          checkouts: () => [],
+          answers: () => Promise.resolve(true),
+          stacks: {
+            containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
+            stackOnPort: () => Promise.resolve([]),
+          },
+          copyName: () => null,
+          statusAt: () => Promise.resolve(200),
+        },
+        signInReporter: createSignInReporter({ state: h.state }),
+        appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),
+        dataDir: h.dataDir,
+        clock: new ManualClock(),
+        logger: silentLogger,
+        devUi: null,
+        picturesNeed: () => null,
+      });
+      late.pictures = pictures;
+      try {
+        const { batch, ws } = await opened(h);
+        await commitIn(h, batch, 'src/api/alpha.txt');
+        const tip = h.gitAt(pathOf(batch), 'rev-parse', 'HEAD');
+        h.settle(ws.id, 'DONE');
+        h.shipper.checkBatch(batch.id);
+        await h.jobs.idle();
 
-      expect(hasTaskScreen(h.store.db, ws.taskId, ScreenKind.After)).toBe(true);
-      expect(getBatch(h.store.db, batch.id)).toMatchObject({
-        state: 'SHIPPED',
-        worktreePath: null,
-      });
-      const copyId = getPullRequestCopy(h.store.db, batch.id)?.copyId;
-      if (copyId === undefined) throw new Error('the pull-request batch has no copy');
-      const port = String(copyAppPort(copyId));
-      expect(camera.shots.map((s) => s.appUrl)).toEqual([`http://127.0.0.1:${port}`]);
-      expect(readFileSync(ran, 'utf8')).toBe(`up ${port}\ndown\n`);
-      // The copy is gone: the shared app does not hold its work, so it is shot nowhere.
-      const now = await pictures.shootNow({
-        projectId: h.project.id,
-        routes: ['/'],
-        purpose: DesignCheckPurpose.LaneCheck,
-        taskId: ws.taskId,
-      });
-      expect(now.shots).toEqual([]);
-      expect(camera.shots).toHaveLength(1);
-    } finally {
-      await pictures.stop();
-    }
-  });
+        expect(hasTaskScreen(h.store.db, ws.taskId, ScreenKind.After)).toBe(proof === 'held');
+        if (proof === 'held')
+          expect(listPairedScreenRows(h.store.db, ws.taskId).at(-1)?.keptSha).toBe(tip);
+        expect(camera.shots[0]?.held).toBeTypeOf('function');
+        expect(getBatch(h.store.db, batch.id)).toMatchObject({
+          state: 'SHIPPED',
+          worktreePath: null,
+        });
+        const copyId = getPullRequestCopy(h.store.db, batch.id)?.copyId;
+        if (copyId === undefined) throw new Error('the pull-request batch has no copy');
+        const port = String(copyAppPort(copyId));
+        expect(camera.shots.map((s) => s.appUrl)).toEqual([`http://127.0.0.1:${port}`]);
+        expect(readFileSync(ran, 'utf8')).toBe(`up ${port}\ndown\n`);
+        // The copy is gone: the shared app does not hold its work, so it is shot nowhere.
+        const now = await pictures.shootNow({
+          projectId: h.project.id,
+          routes: ['/'],
+          purpose: DesignCheckPurpose.LaneCheck,
+          taskId: ws.taskId,
+        });
+        expect(now.shots).toEqual([]);
+        expect(camera.shots).toHaveLength(1);
+      } finally {
+        await pictures.stop();
+      }
+    },
+  );
 
   /**
    * A pull-request task whose after is refused because the container engine is under its floor, shipped as far

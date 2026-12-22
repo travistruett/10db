@@ -102,7 +102,7 @@ const BAR_HEIGHT = 44;
 const BAR_FONT = 17;
 
 /**
- * Fixed-position HTML for the caption bar along the bottom edge of `window`. Its height and font are
+ * The caption sits at the bottom of the window or above a control it would hide. Its height and font are
  * scaled by `window.width / GIF_WIDTH`, so it reads the same once the picture is scaled to the GIF.
  * `n` null is the result frame.
  */
@@ -111,14 +111,20 @@ export function captionBarHtml(input: {
   readonly of: number;
   readonly caption: string;
   readonly window: Box;
+  readonly target?: Box | null;
 }): string {
   const { window } = input;
   const scale = window.width / GIF_WIDTH;
   const height = BAR_HEIGHT * scale;
+  const bottom = window.y + window.height - height;
+  const target = input.target ?? null;
+  const overlaps =
+    target !== null && target.y < bottom + height && target.y + target.height > bottom;
+  const top = overlaps ? Math.max(window.y, target.y - height) : bottom;
   const label =
     input.n === null ? 'Result' : `${String(Math.trunc(input.n))}/${String(Math.trunc(input.of))}`;
   return (
-    `<div style="position:fixed;left:${px(window.x)};top:${px(window.y + window.height - height)};` +
+    `<div style="position:fixed;left:${px(window.x)};top:${px(top)};` +
     `width:${px(window.width)};height:${px(height)};background:rgba(10,14,20,.92);color:#fff;` +
     `font:600 ${px(BAR_FONT * scale)}/${px(height)} -apple-system,Helvetica,Arial,sans-serif;` +
     `padding:0 ${px(14 * scale)};box-sizing:border-box;white-space:nowrap;overflow:hidden">` +
@@ -179,15 +185,19 @@ function scaleDown(picture: DecodedPicture, width: number, height: number): Uint
 export function stepGif(frames: readonly DecodedPicture[]): Uint8Array {
   const first = frames[0];
   if (first === undefined) throw new StepGifError('A step GIF needs at least one frame');
-  const width = Math.min(GIF_WIDTH, first.width);
-  const height = Math.max(1, Math.round((first.height * width) / first.width));
+  const sizes = frames.map((frame) => {
+    const width = Math.min(GIF_WIDTH, frame.width);
+    const scaled = Math.max(1, Math.round((frame.height * width) / frame.width));
+    // Opposite fractional CSS edges can round to 499 and 501 in a single 16:10 story.
+    const height = width === GIF_WIDTH && Math.abs(scaled - GIF_HEIGHT) <= 1 ? GIF_HEIGHT : scaled;
+    return { width, height };
+  });
+  const width = sizes[0]?.width ?? 0;
+  const height = sizes[0]?.height ?? 0;
+  if (sizes.some((size) => size.width !== width || size.height !== height))
+    throw new StepGifError('The frames of a step GIF differ in size');
   const gif = GIFEncoder();
   frames.forEach((frame, i) => {
-    const frameWidth = Math.min(GIF_WIDTH, frame.width);
-    const frameHeight = Math.max(1, Math.round((frame.height * frameWidth) / frame.width));
-    if (frameWidth !== width || frameHeight !== height) {
-      throw new StepGifError('The frames of a step GIF differ in size');
-    }
     const data = scaleDown(frame, width, height);
     const palette = quantize(data, 256);
     gif.writeFrame(applyPalette(data, palette), width, height, {

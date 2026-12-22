@@ -15,31 +15,52 @@ type Screens = Readonly<Record<string, Readonly<Record<string, string>>>>;
  * shows waits out its whole timeout, and a wait for a control the page draws later (`late`, in ms after
  * it is first waited for) ends when it is drawn or when the wait's time is up.
  */
-function browser(screens: Screens, clock: ManualClock, late: Record<string, number> = {}) {
-  const state = { shown: screens['list'] ?? {} };
+function browser(
+  screens: Screens,
+  clock: ManualClock,
+  late: Record<string, number> = {},
+  effects: {
+    readonly hidden?: readonly string[];
+    readonly onScroll?: (name: string) => void;
+    readonly onScreenshot?: () => void;
+    readonly url?: () => string;
+    readonly aria?: () => string;
+  } = {},
+) {
+  const state = { shown: screens['list'] ?? {}, hidden: new Set(effects.hidden ?? []) };
   const show = (name: string): void => {
     state.shown = screens[name] ?? {};
   };
   const clicks: { name: string; timeout: number }[] = [];
+  const shots: string[][] = [];
   const locator = (name: string) => {
     const self = {
       first: () => self,
       count: () => Promise.resolve(name in state.shown ? 1 : 0),
-      isVisible: () => Promise.resolve(name in state.shown),
-      waitFor: ({ timeout }: { timeout: number }) => {
+      isVisible: () => Promise.resolve(name in state.shown && !state.hidden.has(name)),
+      waitFor: ({ timeout }: { state: 'visible'; timeout: number }) => {
+        if (name in state.shown && !state.hidden.has(name)) return Promise.resolve();
         const delay = late[name];
         if (delay === undefined) return Promise.resolve();
         clock.advance(Math.min(delay, timeout));
         if (delay > timeout) return Promise.reject(new Error('timed out'));
         state.shown = { ...state.shown, [name]: name };
+        state.hidden.delete(name);
         return Promise.resolve();
       },
       click: ({ timeout }: { timeout: number }) => {
         clicks.push({ name, timeout });
+        if (state.hidden.has(name)) {
+          const delay = late[name] ?? timeout + 1;
+          clock.advance(Math.min(delay, timeout));
+          if (delay > timeout) return Promise.reject(new Error('timed out'));
+          state.hidden.delete(name);
+        }
         show(state.shown[name] ?? '');
         return Promise.resolve();
       },
       scrollIntoViewIfNeeded: ({ timeout }: { timeout: number }) => {
+        effects.onScroll?.(name);
         if (name in state.shown) return Promise.resolve();
         clock.advance(timeout);
         return Promise.reject(new Error('timed out'));
@@ -50,19 +71,28 @@ function browser(screens: Screens, clock: ManualClock, late: Record<string, numb
   };
   const page = {
     getByRole: (_role: string, { name }: { name: string }) => locator(name),
-    locator: () => ({ ariaSnapshot: () => Promise.resolve('- main') }),
-    url: () => `${APP}/accounts`,
+    getByLabel: (name: string) => locator(name),
+    locator: () => ({ ariaSnapshot: () => Promise.resolve(effects.aria?.() ?? '- main') }),
+    url: () => effects.url?.() ?? `${APP}/accounts`,
     screencast: { showOverlay: () => Promise.resolve({ dispose: () => Promise.resolve() }) },
-    screenshot: () => Promise.resolve(Buffer.from('png')),
+    screenshot: () => {
+      effects.onScreenshot?.();
+      shots.push(Object.keys(state.shown).filter((name) => !state.hidden.has(name)));
+      return Promise.resolve(Buffer.from('png'));
+    },
   };
-  return { show, page, clicks };
+  return { show, page, clicks, shots };
 }
 
 function play(
   app: ReturnType<typeof browser>,
   clock: ManualClock,
   steps: StoryStep[],
-  { frames = true, settle = () => undefined }: { frames?: boolean; settle?: () => void } = {},
+  {
+    frames = true,
+    settle = () => undefined,
+    flagged = () => false,
+  }: { frames?: boolean; settle?: () => void; flagged?: (text: string) => boolean } = {},
 ) {
   return runSteps(
     // The player's browser boundary: only what these steps touch is faked.
@@ -77,7 +107,7 @@ function play(
       storageState: null,
       devUi: null,
       frames,
-      flagged: () => false,
+      flagged,
       signal: new AbortController().signal,
     },
     clock,
@@ -148,6 +178,79 @@ describe('a story’s result', () => {
       { name: 'Ada', timeout: 5_000 },
       { name: 'Documents', timeout: 1_600 },
     ]);
+  });
+
+  it('waits for a premounted next control to become visible before retaining the pending frame', async () => {
+    const clock = new ManualClock();
+    const app = browser(
+      { list: { Ada: 'detail' }, detail: { Documents: 'docs' }, docs: {} },
+      clock,
+      { Documents: 3_400 },
+      { hidden: ['Documents'] },
+    );
+
+    const run = await play(app, clock, [click('Ada'), click('Documents')]);
+
+    expect(run).toMatchObject({ ok: true, why: null });
+    expect(app.shots[0]).toContain('Documents');
+    expect(app.clicks).toEqual([
+      { name: 'Ada', timeout: 5_000 },
+      { name: 'Documents', timeout: 1_600 },
+    ]);
+  });
+
+  it.each([
+    { frames: false, change: 'text' as const, why: StoryFailure.Flagged },
+    { frames: true, change: 'route' as const, why: StoryFailure.LandedOff },
+  ])(
+    'rejects a $change exposed by scrolling the result target (frames: $frames)',
+    async ({ frames, change, why }) => {
+      const clock = new ManualClock();
+      let route = `${APP}/accounts`;
+      let aria = '- main';
+      const app = browser(
+        { list: { 'Plan name': 'list' } },
+        clock,
+        {},
+        {
+          onScroll: () => {
+            if (change === 'route') route = `${APP}/private`;
+            else aria = '- text: token=held';
+          },
+          url: () => route,
+          aria: () => aria,
+        },
+      );
+
+      const run = await play(app, clock, [waitFor('Plan name')], {
+        frames,
+        flagged: (text) => text.includes('token='),
+      });
+
+      expect(run).toMatchObject({ ok: false, why, frames: [] });
+    },
+  );
+
+  it('rejects a result frame whose screenshot leaves the allowed route', async () => {
+    const clock = new ManualClock();
+    let route = `${APP}/accounts`;
+    let screenshots = 0;
+    const app = browser(
+      { list: { Ada: 'detail' }, detail: {} },
+      clock,
+      {},
+      {
+        onScreenshot: () => {
+          screenshots += 1;
+          if (screenshots === 2) route = `${APP}/private`;
+        },
+        url: () => route,
+      },
+    );
+
+    const run = await play(app, clock, [click('Ada')]);
+
+    expect(run).toMatchObject({ ok: false, why: StoryFailure.LandedOff, frames: [] });
   });
 
   // A rehearsal keeps no frames and fails the same way, so QA hears of it while it can still correct.

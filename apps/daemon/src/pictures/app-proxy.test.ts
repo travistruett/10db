@@ -213,8 +213,11 @@ describe('the app proxy', () => {
     // An address can stay the same while the copy that owned it is released.
     const appUrl = `http://127.0.0.1:${String(app.port)}`;
     proxy.allow({ app: appUrl, daemon: null, held: () => Promise.resolve(false) });
-    expect((await viaProxy(proxy.port, `${appUrl}/login?token=secret`)).status).toBe(403);
+    expect((await viaProxy(proxy.port, `${appUrl}/login/private-path?token=secret`)).status).toBe(
+      403,
+    );
     expect(app.hits).toEqual(['GET /people?tab=all']);
+    expect(refused).toEqual([`GET ${appUrl}`]);
   });
 
   it('answers 403 for another port, which sees nothing', async () => {
@@ -249,7 +252,12 @@ describe('the app proxy', () => {
       daemon: null,
       held: () => Promise.resolve(false),
     });
+    let connections = 0;
+    app.server.on('connection', () => {
+      connections += 1;
+    });
     expect((await tunnel(proxy.port, `127.0.0.1:${String(app.port)}`)).status).toBe(403);
+    expect(connections).toBe(0);
     expect(tunnels).toHaveLength(1);
   });
 
@@ -328,6 +336,25 @@ describe('the app proxy', () => {
       const open = await firstBytes(proxy.port, `${stream.url}/events`);
       open.drop();
       await waitForAsync(() => Promise.resolve(stream.closed() === 1 ? true : undefined), 5_000);
+    } finally {
+      stream.server.closeAllConnections();
+      stream.server.close();
+    }
+  });
+
+  it('cuts off an open stream when the publisher is lost or the camera moves on', async () => {
+    const stream = await streamingApp();
+    try {
+      let held = true;
+      proxy.allow({ app: stream.url, daemon: null, held: () => Promise.resolve(held) });
+      await firstBytes(proxy.port, `${stream.url}/events`);
+      held = false;
+      expect((await viaProxy(proxy.port, `${stream.url}/login`)).status).toBe(403);
+      await waitForAsync(() => Promise.resolve(stream.closed() === 1 ? true : undefined), 2_000);
+      proxy.allow({ app: stream.url, daemon: null });
+      await firstBytes(proxy.port, `${stream.url}/events`);
+      proxy.allow(null);
+      await waitForAsync(() => Promise.resolve(stream.closed() === 2 ? true : undefined), 2_000);
     } finally {
       stream.server.closeAllConnections();
       stream.server.close();
