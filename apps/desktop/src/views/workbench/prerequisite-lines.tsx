@@ -24,7 +24,7 @@ function SettingsLink({
 }
 
 /** Said only when the project's app servers can't be reached in a copy; nothing when they can. */
-export function LoopbackLine({ project }: { readonly project: ProjectDto }) {
+function LoopbackLine({ project }: { readonly project: ProjectDto }) {
   if (project.sandboxLoopback) return null;
   return (
     <GridLine

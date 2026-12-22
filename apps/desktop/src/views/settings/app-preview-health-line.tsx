@@ -1,11 +1,8 @@
 import { AppPreviewHealthState, type AppPreviewHealthDto, type ProjectId } from '@10db/contracts';
-import { Anchor, Box, Button, Code, Group, Stack, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
+import { Box, Button, Code, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useProjectCommands } from '../../daemon/screen-queries';
-import { GridLine } from '../../shell/line-grid';
 import { fromNow, useNow } from '../../shell/relative';
-import { SettingsSectionKey } from './sections';
 
 const DOT_COLOR: Readonly<Record<AppPreviewHealthState, string>> = {
   [AppPreviewHealthState.Working]: 'var(--mantine-color-green-6)',
@@ -14,119 +11,47 @@ const DOT_COLOR: Readonly<Record<AppPreviewHealthState, string>> = {
   [AppPreviewHealthState.Off]: 'var(--mantine-color-gray-5)',
 };
 
-export interface AppPreviewHealthLineProps {
-  readonly projectId: ProjectId;
-  /** A failing line links to Settings' app commands; Settings itself leaves the link off. */
-  readonly linkToSettings?: boolean;
-  /** Says nothing while the app works or there is none: the Workbench's start bar has room only for a problem. */
-  readonly onlyProblems?: boolean;
-  /** Drawn as one line of a `LineGrid`, so its link lines up with the lines beside it. */
-  readonly inGrid?: boolean;
+/** The project's App Preview health: a dot, one sentence, and the failing step's masked output. */
+export function AppPreviewHealthLine({ projectId }: { readonly projectId: ProjectId }) {
+  const health = useProjectCommands(projectId).data?.health;
+  return health === undefined ? null : <HealthLine health={health} />;
 }
 
-function HealthLine({
-  health,
-  linkToSettings,
-  inGrid,
-}: {
-  readonly health: AppPreviewHealthDto;
-  readonly linkToSettings: boolean;
-  readonly inGrid: boolean;
-}) {
+function HealthLine({ health }: { readonly health: AppPreviewHealthDto }) {
   const now = useNow();
   const [shown, setShown] = useState(false);
   const failing = health.state === AppPreviewHealthState.Failing;
-  const dot = (
-    <Box
-      aria-hidden
-      w={8}
-      h={8}
-      style={{ borderRadius: '50%', flexShrink: 0, background: DOT_COLOR[health.state] }}
-    />
-  );
-  const sentence = (
-    <Text size="sm" c={failing ? 'red' : 'dimmed'} role={failing ? 'alert' : 'status'}>
-      {health.sentence}
-      {health.at === null ? '' : ` Last checked ${fromNow(health.at, now)}.`}
-    </Text>
-  );
-  const outputButton =
-    failing && health.tail !== '' ? (
-      <Button
-        variant="subtle"
-        size="compact-xs"
-        onClick={() => {
-          setShown((on) => !on);
-        }}
-      >
-        {shown ? 'Hide output' : 'Show output'}
-      </Button>
-    ) : null;
-  const settingsLink =
-    failing && linkToSettings ? (
-      <Anchor
-        size="sm"
-        style={{ flexShrink: 0 }}
-        renderRoot={(props) => (
-          <Link
-            {...props}
-            to="/settings/$section"
-            params={{ section: SettingsSectionKey.PagesAndPictures }}
-          />
-        )}
-      >
-        Open App Commands
-      </Anchor>
-    ) : null;
-  const output =
-    shown && health.tail !== '' ? (
-      <Code block fz="xs">
-        {health.tail}
-      </Code>
-    ) : undefined;
-  if (inGrid)
-    return (
-      <GridLine
-        data-app-preview-health={health.state}
-        mark={dot}
-        text={
-          <Group gap="xs" wrap="nowrap">
-            {sentence}
-            {outputButton}
-          </Group>
-        }
-        link={settingsLink}
-        below={output}
-      />
-    );
   return (
     <Stack gap={4} data-app-preview-health={health.state}>
       <Group gap="xs" wrap="nowrap" align="flex-start">
-        <Box mt={6}>{dot}</Box>
-        {sentence}
-        {outputButton}
-        {settingsLink}
+        <Box
+          aria-hidden
+          mt={6}
+          w={8}
+          h={8}
+          style={{ borderRadius: '50%', flexShrink: 0, background: DOT_COLOR[health.state] }}
+        />
+        <Text size="sm" c={failing ? 'red' : 'dimmed'} role={failing ? 'alert' : 'status'}>
+          {health.sentence}
+          {health.at === null ? '' : ` Last checked ${fromNow(health.at, now)}.`}
+        </Text>
+        {failing && health.tail !== '' ? (
+          <Button
+            variant="subtle"
+            size="compact-xs"
+            onClick={() => {
+              setShown((on) => !on);
+            }}
+          >
+            {shown ? 'Hide output' : 'Show output'}
+          </Button>
+        ) : null}
       </Group>
-      {output ?? null}
+      {shown && health.tail !== '' ? (
+        <Code block fz="xs">
+          {health.tail}
+        </Code>
+      ) : null}
     </Stack>
-  );
-}
-
-/** The project's App Preview health: a dot, one sentence, and the failing step's masked output. */
-export function AppPreviewHealthLine(props: AppPreviewHealthLineProps) {
-  const commands = useProjectCommands(props.projectId);
-  const health = commands.data?.health;
-  if (health === undefined) return null;
-  if (
-    props.onlyProblems === true &&
-    (health.state === AppPreviewHealthState.Off || health.state === AppPreviewHealthState.Working)
-  )
-    return null;
-  return (
-    <HealthLine
-      health={health}
-      linkToSettings={props.linkToSettings === true}
-      inGrid={props.inGrid === true}
-    />
   );
 }

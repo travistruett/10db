@@ -37,26 +37,22 @@ export function workItOutLine(
 
 /**
  * The Workbench start page's line for the app: Set Up the App when it isn't set up, is failing or is
- * unchecked, Review for a proof not yet committed. The checklist opens inline, and closes from its own card. One
- * line of the start bar's `LineGrid`.
+ * unchecked, Review for a proof not yet committed. The checklist opens inline, and closes from its own card. It
+ * draws inside a `LineGrid`.
  */
 export function WorkItOutLine({
   projectId,
   open,
-  card = false,
 }: {
   readonly projectId: ProjectId;
   /** Whether the checklist is open; the address holds it (`?workItOut`), so a notification can open it too. */
   readonly open: boolean;
-  /** Whether the setup card above the page already speaks for an app that needs setting up. */
-  readonly card?: boolean;
 }) {
   const navigate = useNavigate();
   const status = useAppStatuses().data?.find((s) => s.projectId === projectId);
   const line = status === undefined ? null : workItOutLine(status.state, status.health);
   // While the checklist is open its card says it all, and closes itself.
   if (line === null || open) return null;
-  if (card && status !== undefined && appNeedsSetup(status)) return null;
   return (
     <GridLine
       data-work-it-out-line=""
