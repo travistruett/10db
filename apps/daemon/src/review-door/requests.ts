@@ -9,7 +9,8 @@ import {
   type DoorHello,
 } from '@10db/contracts';
 import { FIXED_HEADERS, adaptAnswerHeaders, injectsPicker, refusesServiceWorker } from './adapter';
-import { devToolRefusal } from './dev-app';
+import { debugDataTarget, sendDebugData } from './debug-data';
+import { devToolRefusal, ownOrigins } from './dev-app';
 import { forward, type OpenAnswer } from './forward';
 import type { KeptPages } from './kept-pages';
 import type { LinkLimits } from './limits';
@@ -183,7 +184,12 @@ function ownPath(
     }
     // Every page carries the script, which also keeps the page still; only a link that takes picks names a shell.
     const shellOrigin = injectsPicker(check.link) ? check.link.shellOrigin : null;
-    const prefix = `const __tendbReview = ${JSON.stringify({ v: REVIEW_V, shellOrigin })};\n`;
+    const told = {
+      v: REVIEW_V,
+      shellOrigin,
+      ownOrigins: ownOrigins(check.generation.host, check.generation.port),
+    };
+    const prefix = `const __tendbReview = ${JSON.stringify(told)};\n`;
     const body = Buffer.concat([Buffer.from(prefix), file]);
     if (!state.limits.spend(check.link, body.length)) {
       refuse(response, id, 429, 'the byte quota is used');
@@ -251,9 +257,12 @@ export function answerRequest(
     return;
   }
   const { link, generation } = check;
+  const debugData = debugDataTarget(request.method, path, target);
   const kept = refusesServiceWorker(request.headers, link)
     ? 'a service-worker script'
-    : devToolRefusal(target, generation.folder);
+    : debugData === null
+      ? devToolRefusal(target, generation.folder)
+      : null;
   if (kept !== null) {
     log(id, `refused 404: ${kept}`);
     request.resume();
@@ -270,18 +279,18 @@ export function answerRequest(
     refuse(response, id, 429, 'the link holds its connections');
     return;
   }
-  forward({
+  const answering = {
     request,
     response,
     link,
     generation,
     limits: state.limits,
     answers: state.answers,
-    keptPages: state.keptPages,
-    session: frame.session,
     release,
-    log: (message) => {
+    log: (message: string) => {
       log(id, message);
     },
-  });
+  };
+  if (debugData !== null) sendDebugData({ ...answering, target: debugData });
+  else forward({ ...answering, keptPages: state.keptPages, session: frame.session });
 }

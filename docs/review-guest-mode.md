@@ -33,11 +33,14 @@ that stopped working comes back, and how an app sign-in that ran out is renewed.
   reviewer's name is a label on their notes, not a sign-in.
 - **They can read the project's code.** The app runs as a development server, which sends its source to the
   browser. With Vite, any file of that commit can be asked for by name. Error text can show folder names of this Mac.
+  A Next app also sends React's debug data, which can hold values the server read and the page doesn't show.
 - **The app acts as it does for you.** What its server does to services you gave it (a mail sandbox on
   localhost, say) it does for the reviewer too.
 - **A page can take a moment the first time**, while the server makes it. The reviewer sees "Getting this page
   ready" and then the page.
-- **Live connections of the app** (chat, presence) do not work through a link yet.
+- **Live connections of the app** (chat, presence) do not work through a link yet. Neither does an app whose pages
+  call a second server on another port: a link carries the one address the start command gives.
+- **A save or a data call has four seconds.** One that takes longer fails in the reviewer's browser.
 - **Memory decides how many run.** A share takes the memory its app takes. When it doesn't fit, Share or Start Over says so.
   At most three links at once.
 
@@ -48,8 +51,8 @@ tools (the open-in-editor and debugger calls, live reload, profilers), source ma
 Mac outside the copy. A server error keeps its number and loses its details. The list of tools can't be complete;
 the sandbox the app runs in is what stands behind it.
 
-Every page also gets a small script: it draws **Select on Page**, and it quiets the framework's live reload,
-which would otherwise reload the page again and again.
+Every page also gets a small script. It draws **Select on Page**, quiets the framework's live reload, which would
+otherwise reload the page again and again, and sends the app's calls to its own `localhost` address through the link.
 
 ## Browser Hosts
 

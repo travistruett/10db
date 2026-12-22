@@ -24,6 +24,7 @@ import {
   type DoorFrame,
 } from '@10db/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { WebSocketServer } from 'ws';
 import { silentLogger } from '../log';
 import { createDoorHost, type DoorHost, type DoorLaunch } from './door-host';
 import type { DoorLink, DoorTable } from './table';
@@ -344,7 +345,16 @@ describe('the review door', () => {
     expect(script.status).toBe(200);
     expect(head['content-type']).toBe('text/javascript; charset=utf-8');
     expect(script.body).toBe(
-      `const __tendbReview = {"v":1,"shellOrigin":"https://${LABEL_A}.10db.page"};\nwindow.__picker = 1;\n`,
+      `const __tendbReview = ${JSON.stringify({
+        v: 1,
+        shellOrigin: `https://${LABEL_A}.10db.page`,
+        ownOrigins: [
+          `http://app-${LABEL_A}.10db.page`,
+          ...['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].map(
+            (name) => `http://${name}:${String(ports[0])}`,
+          ),
+        ],
+      })};\nwindow.__picker = 1;\n`,
     );
   });
 
@@ -422,6 +432,43 @@ describe('the review door', () => {
     expect(seen.at(-1)?.headers).not.toHaveProperty('x-middleware-subrequest');
     await send({ label: LABEL_A, method: 'POST', headers: { Origin: 'https://evil.example' } });
     expect(seen.at(-1)?.headers.origin).toBe('https://evil.example');
+  });
+
+  it("hands on React's debug data from the app's socket and nothing else of it", async () => {
+    const said: string[] = [];
+    const sockets = new WebSocketServer({ noServer: true });
+    const [app] = apps;
+    app?.on('upgrade', (request, socket, head) => {
+      sockets.handleUpgrade(request, socket, head, (peer) => {
+        peer.on('message', () => said.push('something'));
+        said.push(request.url ?? '');
+        peer.send('{"type":"serverError","errorJSON":"/Users/sam/shop/src/db.ts"}');
+        peer.send(Buffer.from('\u0001errors with their source'));
+        peer.send(Buffer.from('\u0000\u0002p1debug'));
+        peer.send(Buffer.from('\u0000\u0002p1'));
+        peer.close();
+      });
+    });
+    const framed = (text: string): string => `${String.fromCharCode(0, 0, 0, text.length)}${text}`;
+
+    const answer = await send({ label: LABEL_A, path: '/_next/hmr?id=p1&other=2' });
+    expect(answer).toEqual({
+      status: 200,
+      body: `${framed('')}${framed('\u0000\u0002p1debug')}${framed('\u0000\u0002p1')}`,
+    });
+    expect(said).toEqual(['/_next/hmr?id=p1']);
+    for (const path of [
+      '/_next/hmr',
+      '/_next/hmr?id=../x',
+      '/_next/mcp?id=p1',
+      '/x.y/_next/hmr?id=p1',
+    ])
+      expect((await send({ label: LABEL_A, path })).status, path).toBe(404);
+    expect((await send({ label: LABEL_A, method: 'POST', path: '/_next/hmr?id=p1' })).status).toBe(
+      404,
+    );
+    expect(said).toHaveLength(1);
+    sockets.close();
   });
 
   it('shows a page is being made, and gives the next ask what the first one started', async () => {

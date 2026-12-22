@@ -34,9 +34,12 @@ The picker that runs inside a project's Preview window (Pick on Page spec
   `browser-picker.ts` only reports: Select outlines the element under the pointer, a click is swallowed and
   becomes a numbered badge (at most 8) and a `picked` message; it has no pill, note, dictation or crop. It builds
   nodes from `createElement` and `textContent` only, so a page that requires Trusted Types leaves it working.
-  Before it, `quiet-sockets.ts` puts a socket that never opens in place of the live-reload one a development app's
+  Before it, `quiet-sockets.ts` puts a socket of its own in place of the live-reload one a development app's
   framework makes (Next by path, Vite by protocol): no socket passes a link, and Next's client loads the page again
-  about every 40 s without one. A link with `picker: off` gets that part alone (`shellOrigin` is null).
+  about every 40 s without one. Next's also says React's debug data, read from the door's answer at the socket's address
+  (`review-door/debug-data.ts`): without it a page never takes a click. `own-address.ts` turns what the page asks of the
+  app's own `localhost` address to the page's origin. The script takes its own tag out first, since React compares the
+  head with the one the server drew. A link with `picker: off` gets these parts alone (`shellOrigin` is null).
 - **The browser-tab build** is a third bundle, of `tab-main.ts`, emitted through `tabPickerAsset` as
   `dist-app/tab-picker.js`. The page that serves it puts a prefix first that declares `__tendbTab`:
   `{ v: 1, mode: 'device' | 'guest', sendLabel, limit, path }`. `tab-main.ts` checks each field by hand (the

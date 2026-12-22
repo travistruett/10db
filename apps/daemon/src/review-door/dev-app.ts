@@ -212,6 +212,12 @@ export function asAppOrigin(value: string, publicOrigin: string, host: string): 
 /** The names an app may call itself by, beside the `Host` it is sent. */
 const LOOPBACK_NAMES: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
 
+/** Every origin an app at `host` and `port` may call itself by, for the script that turns its pages' calls home. */
+export function ownOrigins(host: string, port: number): string[] {
+  const names = [...LOOPBACK_NAMES].map((name) => `http://${name}:${String(port)}`);
+  return [...new Set([`http://${host}`, ...names])];
+}
+
 /** A `Location` on the app's own origin as a path, which the reviewer's browser follows on the public one. */
 export function asPublicLocation(value: string, host: string, port: number): string {
   let url: URL;

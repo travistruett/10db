@@ -1054,7 +1054,8 @@ and one part off the Mac:
   daemon token and never calls the daemon; the door key reaches it on stdin. It refuses a request without a
   valid, fresh signature and forwards only to the loopback address and port its table names, with `Host` pinned. The app
   behind it is a development server, so `dev-app.ts` refuses that server's own tools, source maps and files outside the
-  copy, and drops the body of a server error. The table is a list and can miss; the sandbox is what stands behind it.
+  copy, and drops the body of a server error. Of that server's live-reload socket it hands on React's debug data alone
+  (`debug-data.ts`), read by the door and never written to. The table is a list and can miss; the sandbox is what stands behind it.
 - **`review-tunnel/`**, the pinned `cloudflared` under its own raw `sandbox-exec` profile
   (`decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`):
   the door's socket, outbound TCP 7844 to any host, every loopback address denied after it, its metrics listener's

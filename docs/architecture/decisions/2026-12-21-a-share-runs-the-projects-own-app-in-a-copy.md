@@ -11,7 +11,7 @@
 - **The copy holds the commit and its installed packages, nothing else of Your folder**: no `.worktreeinclude` file, no
   seeded folder. Its setup and install use the project's hosts. The app and its sign-in reach no internet host.
 - **The reviewer uses it for real.** What they save goes to the copy's own data, which lasts as long as the link, a restart
-  of 10db included. Start Over makes a new copy at the page's newest work, at the same address.
+  of 10db included. Start Over makes a new copy of the same snapshot, at the same address; newer work is a new link.
 - **The door opens only to an app that is proved.** The daemon keeps the app's address in memory and gives it to the door only
   while every listener on its port is a process or container the runtime started, asked every ten seconds. Every doubt
   closes the door, and it closes before the app is let go of.
@@ -20,9 +20,15 @@
   body. It answers `Origin` and `Referer` checks by naming the app's own origin where the browser named the link's.
 - **A page may take as long as it needs to be made the first time.** The door shows that it is being prepared and hands over the
   answer when it comes, so the router's four seconds are not the app's limit.
-- A live-reload socket is not carried. The page gets a stand-in for its framework's own socket that never connects, so a page does not
+- A live-reload socket is not carried. The page gets a stand-in for its framework's own socket that never fails, so a page does not
   reload itself for want of it. Any other socket is refused, as
   `decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md` says.
+- **One kind of message on that socket is handed on: React's debug data.** Next sends it there, and a page takes no click and loads no
+  data until it has come. The door opens the app's socket itself, passes only those messages on, as an ordinary answer that stays open,
+  and never sends the app anything.
+- **What the app's pages ask of its own address is asked of the link.** Apps build `http://localhost:3000` into their
+  scripts. The page's first script turns such calls and links to the page's origin; the app's files are not rewritten, since Next
+  counts the length of the text it sends.
 - Whoever holds the link can open it. It carries 256 random bits and may have a password; there is no sign-in by email, and
   the reviewer's name on a link is a label.
 - Docker follows the project's own setting for its copies. An app may listen beyond loopback, as in every copy.
@@ -31,7 +37,10 @@ What it doesn't stop, each a known cost:
 
 - A holder of the link can read source. A Next app sends its front-end code; Vite serves any file of the commit that is
   asked for by name. Error text inside a page that did load can name folders of this Mac.
+- React's debug data can hold values a page's server code read and never showed, as on every page of a development server.
 - An app's own live connection (chat, presence) does not work through a link.
+- An app whose pages call a second server on this Mac, at a port of its own, does not reach it through a link.
+- A save or data call that takes over four seconds fails in the reviewer's browser: that is how long the router waits.
 - The rule table is a list, and a list can miss a tool. What is behind a miss is still a sandboxed process with no
   internet host, no `.env*` file and no secret-named variable, whose data is a copy's.
 - Loopback is all or nothing, so a request that can make the app fetch a local address reaches the Mac's other servers.

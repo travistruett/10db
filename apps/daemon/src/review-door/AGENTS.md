@@ -7,7 +7,7 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
 
 - `main.ts` is the door's entry, bundled as `review-door.mjs` beside `daemon.mjs` (`scripts/build.ts`) and
   found by `resolveReviewDoor()` in `paths.ts` (from source, `src/review-door/main.ts` under tsx). It, and
-  every file it imports, import only `node:*`, zod and `@10db/contracts`: no daemon
+  every file it imports, import only `node:*`, zod, `ws` (its client, for `debug-data.ts`) and `@10db/contracts`: no daemon
   module, no database, no daemon token. It never calls the daemon. It runs as `node <entry> <folder>`.
 - Lines are JSON, one a line, parsed with zod on both sides (`lines.ts`); an unreadable one is dropped and
   counted. stdin: `{"kind":"key","key":<base64>}` once, then `{"kind":"reload","version":n}`. stdout:
@@ -83,7 +83,8 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
   chunked. `Accept-Encoding` is dropped only from a request for a document (`Sec-Fetch-Dest` `document` or
   `iframe`, else an `Accept` naming `text/html`). `GET /__10db/picker.js` (a link's signed frame, as `open`)
   answers a one-line prefix naming the link's `shellOrigin` (null with `adapter.picker: off`, which leaves only the script's
-  quiet live-reload socket, `apps/desktop/src/picker/quiet-sockets.ts`), then the folder's `picker.js` (copied there by
+  quiet live-reload socket and its calls home, `quiet-sockets.ts` and `own-address.ts` in `apps/desktop/src/picker`) and
+  `ownOrigins`, every origin the app may call itself by, then the folder's `picker.js` (copied there by
   the host before each start, from `pickerFile`; read once per run; 404 when absent) and counts toward the
   quota. `browserPolicy` adds a second `Content-Security-Policy` (`'self'` and the link's `browserHosts` for
   `default-src` and `connect-src`, `form-action 'self'`) to every answer piped from the app. **It is a guard
@@ -101,6 +102,11 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
     as sent. `x-middleware-*`, `x-invoke-*`, `x-original-url` and `x-rewrite-url` are dropped.
   - A `Location` on the app's own address becomes a path. A status of 500 or more keeps its number (502 and 530, which the router
     reads as a sleeping Mac, become 500) and loses its body and headers.
+- `debug-data.ts` answers `GET …/_next/hmr?id=…` (and `webpack-hmr`), which `devToolRefusal` refuses in any other form. Next holds
+  a page still until React's debug data has come over its live-reload socket, for the page and for each step inside the app. The door
+  opens that socket, hands on only binary messages of type 0, each with its length in front, and an empty one every 25 s, and sends
+  nothing. The rest of the socket (errors with their source, changed files, tools) stays here. The path is Next's own because the
+  router passes no path under `/__10db/` but the picker's.
 - `kept-pages.ts`. A development server makes a page the first time it is opened, and the router gives up after 4 s and shows the
   Mac as asleep. A `GET` for a document with no head after 3 s is answered with a page that asks again in a second, and the
   request to the app is kept (15 s, counted among the link's open answers): the next ask for that target from that session with those
