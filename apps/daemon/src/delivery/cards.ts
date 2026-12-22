@@ -2373,9 +2373,9 @@ export const prCards = {
       closesWhen: { by: 'withdrawn', when: 'the refused jobs start (pr-watch)' },
       decision: decidedByBuilder(BuilderOwns.Money),
       brief: askBrief(
-        'GitHub refused to start checks because a payment failed or a spending limit is reached.',
-        'Only you can fix billing on GitHub.',
-        'Pull requests wait. 10db tries again every 30 minutes and closes this card itself.',
+        "GitHub won't start checks until you fix a failed payment or a spending limit in its billing settings.",
+        'Only you can change what GitHub may charge you.',
+        'The pull requests wait. 10db asks again every 30 minutes and closes this card once the checks start.',
       ),
       title: fitTitle(`GitHub isn't running checks for ${owner}`),
       body: [
@@ -2387,7 +2387,12 @@ export const prCards = {
           : [`GitHub won't let 10db rerun these. Press Re-run jobs on each:\n${list(stuck)}`]),
       ].join('\n\n'),
       foldKey: prCardKey.refusedJobs(owner),
-      options: [{ label: REFUSED_JOBS_CHOICE, description: 'Run the refused checks again now' }],
+      options: [
+        {
+          label: REFUSED_JOBS_CHOICE,
+          description: 'Billing is fixed: run the checks again now, not within 30 minutes',
+        },
+      ],
       detail: { [REFUSED_JOBS_DETAIL]: owner },
     };
   },
