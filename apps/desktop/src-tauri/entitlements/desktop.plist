@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the desktop binary (Contents/MacOS/tendb-desktop), the app macOS holds responsible
+  for what its agents run:
+  - automation.apple-events: under the hardened runtime an app without it may not ask to control another
+    app, so an agent's AppleScript would be refused with no prompt. macOS still asks the builder, once
+    per app, with NSAppleEventsUsageDescription from ../Info.plist.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>

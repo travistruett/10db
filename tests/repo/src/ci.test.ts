@@ -316,7 +316,7 @@ describe('CI workflow', () => {
     expect(jobs['desktop']?.if).toBe(
       "${{ !cancelled() && needs.desktop-scope.outputs.desktop != 'false' && needs.release-scope.outputs.release_only != 'true' }}",
     );
-    expect(jobs['desktop']?.['runs-on']).toBe('macos-15');
+    expect(jobs['desktop']?.['runs-on']).toBe('macos-26');
     const scope = jobs['desktop-scope'];
     expect(scope?.['runs-on']).toBe('ubuntu-24.04');
     expect(scope?.if).toBeUndefined();
@@ -577,6 +577,42 @@ describe.each(workflowPaths())('%s is hardened', (path) => {
     expect(leaky.map(([name]) => name)).toEqual([]);
   });
 });
+
+describe('the Apple signing secrets', () => {
+  const signing = ['release.yml', 'release-dry-run.yml'].map((file) => {
+    const { jobs } = readWorkflow(`.github/workflows/${file}`);
+    return { file, jobs, holders: holdersOf(jobs) };
+  });
+
+  it('reach only a job that installs nothing and runs no code from the build', () => {
+    // A build runs every dependency's scripts; beside the certificate, one of them could take it.
+    for (const { file, jobs, holders } of signing) {
+      expect({ file, holders }).toEqual({ file, holders: ['sign'] });
+      const steps = jobs['sign']?.steps ?? [];
+      const actions = steps.flatMap(({ uses }) => (uses === undefined ? [] : [uses.split('@')[0]]));
+      expect(
+        actions.filter((name) => !/^actions\/(checkout|(down|up)load-artifact)$/.test(name ?? '')),
+      ).toEqual([]);
+      const commands = steps.map(({ run }) => run ?? '').join('\n');
+      expect(commands).not.toMatch(/\b(pnpm|npm|npx|node|mise|cargo|brew|curl)\b/);
+      // The one script that starts the app's own runtime runs in a step that is given no secret.
+      const launches = steps.filter(({ run }) => run?.includes('check-launch.sh'));
+      expect(launches).toHaveLength(1);
+      expect(JSON.stringify(launches)).not.toContain('secrets.');
+    }
+  });
+
+  it('publish nothing unless a release tag was pushed', () => {
+    const publish = signing.find(({ file }) => file === 'release.yml')?.jobs['publish'];
+    expect(publish?.if).toBe("github.event_name == 'push'");
+    expect(publish?.needs).toBe('sign');
+  });
+});
+
+/** The jobs that name an Apple secret anywhere. */
+function holdersOf(jobs: Record<string, unknown>): string[] {
+  return Object.keys(jobs).filter((name) => JSON.stringify(jobs[name]).includes('secrets.APPLE_'));
+}
 
 describe('scripts/policy.sh', () => {
   let repo: ThrowawayRepo;

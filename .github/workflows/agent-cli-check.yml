@@ -39,7 +39,7 @@ jobs:
             files: src/sessions/claude-adapter.live.test.ts
           - tool: codex
             files: test/codex.live.test.ts
-    runs-on: macos-15
+    runs-on: macos-26
     # The live tests fetch the release, then drive real sessions; a cold pnpm install adds minutes.
     timeout-minutes: 30
     environment: agent-checks
