@@ -242,6 +242,25 @@ function CertificateStep({
   );
 }
 
+const PORT_MIN = 1024;
+const PORT_MAX = 65535;
+
+/** What the port in the field means for the button beside it: why it is off, or what pressing it changes. */
+function portHint(
+  status: SharingStatusDto,
+  action: 'Share' | 'Change Port',
+  port: number | null,
+): string | null {
+  if (port === null || port < PORT_MIN || port > PORT_MAX)
+    return `Enter a port from ${String(PORT_MIN)} to ${String(PORT_MAX)}.`;
+  if (action === 'Share') return null;
+  if (port === status.port) return 'This is the port in use. Enter a different one to change it.';
+  if (status.url === null) return null;
+  const next = new URL(status.url);
+  next.port = String(port);
+  return `Your other devices will need the new address: ${next.origin}`;
+}
+
 /** The port field, its action, and what the daemon refused with. */
 function PortControl({
   status,
@@ -253,7 +272,9 @@ function PortControl({
   readonly disabled: boolean;
 }) {
   const set = useSetSharing();
-  const [port, setPort] = useState<number>(status.port);
+  const [port, setPort] = useState<number | null>(status.port);
+  const usable = port !== null && port >= PORT_MIN && port <= PORT_MAX;
+  const hint = portHint(status, action, port);
   return (
     <Stack gap={4}>
       <Group gap="sm" align="flex-end">
@@ -261,26 +282,33 @@ function PortControl({
           label="Port"
           size="xs"
           w={110}
-          min={1024}
-          max={65535}
+          min={PORT_MIN}
+          max={PORT_MAX}
+          clampBehavior="none"
           hideControls
           allowDecimal={false}
-          value={port}
+          value={port ?? ''}
           onChange={(value) => {
-            if (typeof value === 'number') setPort(value);
+            setPort(typeof value === 'number' ? value : null);
           }}
         />
         <Button
-          size="compact-md"
-          disabled={disabled || (action === 'Change Port' && port === status.port)}
+          size="xs"
+          variant={action === 'Share' ? 'filled' : 'default'}
+          disabled={disabled || !usable || (action === 'Change Port' && port === status.port)}
           loading={set.isPending}
           onClick={() => {
-            set.mutate({ enabled: true, port });
+            if (port !== null) set.mutate({ enabled: true, port });
           }}
         >
           {action}
         </Button>
       </Group>
+      {hint === null ? null : (
+        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+          {hint}
+        </Text>
+      )}
       {set.isError ? (
         <Text size="xs" c="red">
           {set.error.message}
