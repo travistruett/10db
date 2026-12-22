@@ -538,3 +538,28 @@ describe('a failed check that a later run of it passed', () => {
     }
   });
 });
+
+/** A job GitHub refused to start, as its REST API answers it: fields from a real one. */
+const REFUSED_JOB = { conclusion: 'failure', runner_id: 0, runner_name: '', steps: [] };
+const BILLING_NOTE =
+  "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings";
+
+describe('a job GitHub would not start over billing', () => {
+  it.each([
+    ['the refused job', REFUSED_JOB, true],
+    ['a job that ran and failed', { ...REFUSED_JOB, runner_id: 7, steps: [{}] }, false],
+  ])('is told apart: %s', async (_name, job, refused) => {
+    const gh = createGh((args) =>
+      Promise.resolve({
+        exitCode: 0,
+        stdout: JSON.stringify(
+          args[1]?.endsWith('/annotations') ? [{ message: BILLING_NOTE }] : job,
+        ),
+        stderr: '',
+      }),
+    );
+    await expect(gh.jobRefusedForBilling({ repo: PR.repo, jobId: '1' }, CALL)).resolves.toBe(
+      refused,
+    );
+  });
+});
