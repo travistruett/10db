@@ -7,7 +7,7 @@ import type {
   TaskDto,
   TaskId,
 } from '@10db/contracts';
-import { Button, Divider, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { ModelMenu } from '../../conversation/model-menu';
 import { LineGrid } from '../../shell/line-grid';
@@ -16,7 +16,7 @@ import { WorkItOutLine } from '../onboarding/work-it-out-line';
 import { FoundPages } from './found-pages';
 import { PageList } from './page-list';
 import { StartLines } from './start-lines';
-import { PrerequisiteLines } from './prerequisite-lines';
+import { LoopbackLine } from './prerequisite-lines';
 import {
   joinableTasks,
   NO_PICK,
@@ -41,7 +41,7 @@ export interface StartPassProps {
   /** Whether the app-setup checklist is open above the page (the address says so). */
   readonly workItOut: boolean;
   readonly starting: boolean;
-  /** Why the daemon refused the last Start Pass; said beside the button. */
+  /** Why the daemon refused the last Start Pass; said above the button. */
   readonly error: string | null;
   /** What the setup found, and how to scan again; null when there is no setup to open. */
   readonly setUp?: {
@@ -84,37 +84,41 @@ export function StartPass(props: StartPassProps) {
             })}
       />
       <Stack
-        gap="lg"
+        gap="xs"
         // The bar stays at the panel's foot while the lists scroll under it, so Start Pass is always in view.
         pos="sticky"
         // The panel pads its content, and a sticky edge is measured inside that padding: reach over it.
         bottom="calc(var(--shell-content-padding-block) * -1)"
-        pb="var(--shell-content-padding-block)"
+        py="sm"
+        // Reaches over the side padding, so the tables' shadows never show beside the bar as they pass under it.
+        mx="calc(var(--shell-content-padding-inline) * -1)"
+        px="var(--shell-content-padding-inline)"
         // Reaches over the panel's bottom padding, so the page ends at the bar: no extra scroll below it.
         mb="calc(var(--shell-content-padding-block) * -1)"
         bg="var(--mantine-color-body)"
-        style={{ zIndex: 'var(--mantine-z-index-app)' }}
+        style={{
+          borderTop: '1px solid var(--mantine-color-default-border)',
+          zIndex: 'var(--mantine-z-index-app)',
+        }}
+        data-start-bar
       >
-        <Divider />
-        {/* In a narrow window the picker and Start Pass move under the lines, kept right. */}
-        <Group justify="space-between" align="center" gap="lg" data-start-bar>
-          <Stack gap={4} style={{ flex: '1 1 16rem', minWidth: 0 }}>
-            <LineGrid>
-              <AppPreviewHealthLine projectId={project.id} linkToSettings hideWhenOff inGrid />
-              <WorkItOutLine projectId={project.id} open={open} card />
-              <StartLines start={start} />
-              <PrerequisiteLines project={project} starting />
-            </LineGrid>
-            {refusal === null ? null : (
-              <Text size="sm" c="red" role="alert">
-                {refusal}
-              </Text>
-            )}
-          </Stack>
+        {/* Only what is wrong with the app: a healthy one says nothing, and sharing speaks for itself in Share. */}
+        <LineGrid>
+          <AppPreviewHealthLine projectId={project.id} linkToSettings onlyProblems inGrid />
+          <WorkItOutLine projectId={project.id} open={open} card />
+          <StartLines start={start} />
+          <LoopbackLine project={project} />
+        </LineGrid>
+        {refusal === null ? null : (
+          <Text size="sm" c="red" role="alert">
+            {refusal}
+          </Text>
+        )}
+        <Group justify="space-between" gap="md">
+          <Text size="sm" c="dimmed">
+            {count === 0 ? 'Tick the pages to work on.' : tickedWords(ticks)}
+          </Text>
           <Group gap="md" justify="flex-end" ml="auto">
-            <Text size="sm" c="dimmed">
-              {tickedWords(ticks)}
-            </Text>
             <ModelMenu
               offered={start.offered}
               default={null}
@@ -127,7 +131,7 @@ export function StartPass(props: StartPassProps) {
               }}
             />
             <Button
-              // The daemon would refuse to open now, for the reason beside the button.
+              // The daemon would refuse to open now, for the reason above the button.
               disabled={count === 0 || start.refusal !== null}
               loading={starting}
               onClick={() => {

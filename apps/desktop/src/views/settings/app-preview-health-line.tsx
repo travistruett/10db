@@ -18,8 +18,8 @@ export interface AppPreviewHealthLineProps {
   readonly projectId: ProjectId;
   /** A failing line links to Settings' app commands; Settings itself leaves the link off. */
   readonly linkToSettings?: boolean;
-  /** Said where another line already says there is no app; the Workbench start page leaves it out. */
-  readonly hideWhenOff?: boolean;
+  /** Says nothing while the app works or there is none: the Workbench's start bar has room only for a problem. */
+  readonly onlyProblems?: boolean;
   /** Drawn as one line of a `LineGrid`, so its link lines up with the lines beside it. */
   readonly inGrid?: boolean;
 }
@@ -117,7 +117,11 @@ export function AppPreviewHealthLine(props: AppPreviewHealthLineProps) {
   const commands = useProjectCommands(props.projectId);
   const health = commands.data?.health;
   if (health === undefined) return null;
-  if (props.hideWhenOff === true && health.state === AppPreviewHealthState.Off) return null;
+  if (
+    props.onlyProblems === true &&
+    (health.state === AppPreviewHealthState.Off || health.state === AppPreviewHealthState.Working)
+  )
+    return null;
   return (
     <HealthLine
       health={health}

@@ -16,12 +16,19 @@ export function Failure({ run }: { readonly run: OnboardingRunDto }) {
   if (failure === null) return null;
   const hosts = failure.blockedHosts;
   const pending = hosts.length > 0 ? actions.allowHosts : actions.retry;
+  // Without a headline the sentence is the only account of what went wrong, so it is said here, not under Details.
+  const unnamed = failure.headline === null && failure.sentence !== '';
   const hasDetails = failure.sentence !== '' || failure.tail !== '';
   return (
     <Stack gap="xs" data-onboarding-failure={failure.step}>
       <Text size="sm" fw={500} role="alert">
         {failure.headline ?? stoppedAt(failure.step)}
       </Text>
+      {unnamed && !details ? (
+        <Text size="sm" c="dimmed" lineClamp={3}>
+          <CodeSpans text={failure.sentence} />
+        </Text>
+      ) : null}
       {failure.decide === null ? null : (
         <Text size="sm" c="dimmed">
           {failure.decide}

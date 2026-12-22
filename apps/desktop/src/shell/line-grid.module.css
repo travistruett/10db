@@ -1,0 +1,13 @@
+.grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) fit-content(42%);
+  column-gap: 12px;
+  row-gap: 4px;
+  align-items: center;
+  justify-content: start;
+}
+
+/* Lines that all have nothing to say leave no gap where they would be. */
+.grid:empty {
+  display: none;
+}
