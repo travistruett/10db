@@ -126,8 +126,8 @@ function roundRows(units: readonly Reviewed[]): NightReportReviewRound[] {
 }
 
 /**
- * A rigor gets one more default round only where its reviews past the shipped limit (a second review or the
- * builder's retry gave the extra round) mostly then approved, and the rejection at the limit was mostly about
+ * A rigor gets one more default round only where its reviews past the shipped limit (a retry, 10db's own or the
+ * builder's, gave the extra round) mostly then approved, and the rejection at the limit was mostly about
  * earlier findings or breakage from the fix. Measured at the shipped default, so a raise does not move its own
  * bar.
  */

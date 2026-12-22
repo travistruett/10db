@@ -169,6 +169,7 @@ type Report = Pick<
   | 'settingsChanged'
   | 'accounts'
   | 'reviewRounds'
+  | 'stoppedRuns'
 >;
 
 function reviewRoundLines({ tasks, rows, raised }: NightReportDto['reviewRounds']): string[] {
@@ -221,6 +222,30 @@ function reviewRoundLines({ tasks, rows, raised }: NightReportDto['reviewRounds'
   ];
 }
 
+function stoppedRunLines(runs: NightReportDto['stoppedRuns']): string[] {
+  const title = '## Stopped runs';
+  if (runs.stopped === 0)
+    return [title, '', 'No run was stopped by its review in the last two weeks.', ''];
+  const finished = runs.finishedFirstTry + runs.finishedLater;
+  const over = runs.stopped - runs.going;
+  return [
+    title,
+    '',
+    `Runs stopped by their review, or with nothing built, since ${localStamp(new Date(runs.since))}, whatever this report's window: ${String(runs.stopped)}.`,
+    '',
+    `- Finished by 10db itself: ${String(finished)} (${String(runs.finishedFirstTry)} on the first try, ${String(runs.finishedLater)} on the second).`,
+    `- Couldn't finish: ${String(runs.couldNotFinish)}${runs.oldestUnfinishedAt === null ? '' : `, the oldest since ${localStamp(new Date(runs.oldestUnfinishedAt))}`}.`,
+    `- Taken over by you or an agent: ${String(runs.takenOver)}.`,
+    `- Still going: ${String(runs.going)}.`,
+    `- What the tries used, except on runs taken over: ${String(runs.sessions)} sessions, ${String(runs.minutes)} minutes.`,
+    '',
+    over === 0
+      ? 'None has settled yet.'
+      : `10db finished ${String(finished)} of the ${String(over)} that settled. Under half, over two weeks or 20 stops, means it isn't worth keeping.`,
+    '',
+  ];
+}
+
 /** What the morning needs, ahead of the figures. */
 function morningLines(report: Report): string[] {
   const card = (c: { project: string; title: string }): string => `${c.project}: ${c.title}`;
@@ -258,6 +283,7 @@ export function renderMarkdown(report: Report, window: { since: Date; until: Dat
     ...morningLines(report),
     ...report.projects.flatMap(projectSection),
     ...reviewRoundLines(report.reviewRounds),
+    ...stoppedRunLines(report.stoppedRuns),
     '## What this report cannot say yet',
     '',
     ...report.notes.map((n) => `- ${n}`),
