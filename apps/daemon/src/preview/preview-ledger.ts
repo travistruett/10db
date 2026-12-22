@@ -25,6 +25,8 @@ export interface PreviewLedger {
   readonly file: string;
   /** Watches the preview's process group from its leader. */
   track(pid: number): Promise<void>;
+  /** Reads the preview's processes now: what its command has just left running is in the ledger after. */
+  look(): Promise<void>;
   /** Stops whatever of the preview still runs and lets the ledger go. */
   end(): Promise<void>;
   /** True while it remembers processes it could not stop. */
@@ -57,6 +59,7 @@ export function openPreviewLedger(
       // With no start time the watch reads the process itself.
       await watch.track({ pid, startedAt: null });
     },
+    look: () => watch.look(),
     pending: () => watch.pending(),
     async end() {
       if (ended) return;

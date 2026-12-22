@@ -15,13 +15,14 @@ import { createInterface } from 'node:readline';
 import type { Duplex } from 'node:stream';
 import { FIXED_HEADERS } from './adapter';
 import type { OpenAnswer } from './forward';
+import { KeptPages } from './kept-pages';
 import { LinkLimits, type LabelUse } from './limits';
 import { DoorInLine, lineOf, parseLine, SOCKET_FILE } from './lines';
 import { answerRequest, refuseConnect, refuseUpgrade } from './requests';
 import { DoorTable, PICKER_FILE, TABLE_FILE } from './table';
 
 /** Limits held before any signature is checked. */
-const MAX_CONNECTIONS = 256;
+const MAX_CONNECTIONS = 1_024;
 const HEADERS_TIMEOUT_MS = 10_000;
 const MAX_HEADER_BYTES = 64 * 1024;
 /** How often Node checks the header limit; its default of 30 s would hold a silent socket that long. */
@@ -47,6 +48,7 @@ let table: DoorTable | null = null;
 let dropped = 0;
 let listening: Promise<void> | null = null;
 const answers = new Set<OpenAnswer>();
+const keptPages = new KeptPages(answers);
 let usedTimer: NodeJS.Timeout | null = null;
 let usedAt = 0;
 
@@ -98,6 +100,7 @@ function serve(request: IncomingMessage, response: ServerResponse): void {
         table,
         limits,
         answers,
+        keptPages,
         mail: () => process.stdout.write(lineOf({ kind: 'mail' })),
         picker,
       },

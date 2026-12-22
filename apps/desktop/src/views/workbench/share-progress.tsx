@@ -81,7 +81,7 @@ function Subtitle({ link }: { readonly link: ReviewLinkDto }) {
   );
 }
 
-/** The four steps of a link being made, from `progress`; a failure turns the step it stopped at red. */
+/** The three steps of a link being made, from `progress`; a failure turns the step it stopped at red. */
 export function ShareBuilding({
   link,
   onStopped,
@@ -123,8 +123,8 @@ export function ShareBuilding({
       </Stack>
       {failed ? null : (
         <Text size="xs" c="dimmed">
-          This takes a minute or two. You can close this window: the link appears in Settings ›
-          Remote Access when it's ready.
+          Usually about a minute; the first start after a database change can take several. You can
+          close this window: the link is in Settings › Remote Access when it&apos;s ready.
         </Text>
       )}
       {stop.isError ? (
@@ -160,19 +160,33 @@ export function ShareBuilding({
 export function ShareGone({
   link,
   onDone,
+  onStartOver,
+  onBack,
 }: {
   readonly link: ReviewLinkDto;
   readonly onDone: () => void;
+  readonly onStartOver: () => void;
+  readonly onBack: (() => void) | null;
 }) {
   return (
     <>
       <Subtitle link={link} />
       <Text size="sm">
         {link.state === ReviewLinkState.Broken
-          ? `This link broke: ${link.failure ?? 'it stopped serving.'}`
+          ? `This link stopped working: ${link.failure ?? 'its app went down.'} Start Over brings it back at the same address.`
           : 'This link was ended.'}
       </Text>
-      <Group justify="flex-end">
+      <Group justify="flex-end" gap="xs">
+        {onBack === null ? null : (
+          <Button variant="subtle" onClick={onBack}>
+            Back to snapshots
+          </Button>
+        )}
+        {link.state === ReviewLinkState.Broken ? (
+          <Button variant="default" onClick={onStartOver}>
+            Start Over
+          </Button>
+        ) : null}
         <Button onClick={onDone}>Done</Button>
       </Group>
     </>
@@ -208,11 +222,13 @@ function Ok({ children }: { readonly children: ReactNode }) {
 export function ShareReady({
   link,
   onDone,
+  onStartOver,
   onBack,
 }: {
   readonly onBack: (() => void) | null;
   readonly link: ReviewLinkDto;
   readonly onDone: () => void;
+  readonly onStartOver: () => void;
 }) {
   const address = useReviewLinkUrl(link.id, true);
   const now = useNow();
@@ -220,6 +236,8 @@ export function ShareReady({
     Date.parse(link.expiresAt) <= now ||
     (address.error instanceof DaemonRequestError && address.error.status === 409);
   const url = address.data ?? null;
+  // A Ready link with progress has its app coming up, after Start Over or a restart of 10db: its address stands.
+  const starting = link.progress !== null;
   return (
     <>
       <Subtitle link={link} />
@@ -227,7 +245,14 @@ export function ShareReady({
         <Text size="sm">This link was ended.</Text>
       ) : (
         <>
-          {url === null ? null : <Ok>{`${link.name} can open it now.`}</Ok>}
+          {starting ? (
+            <Group gap="xs">
+              <Loader size={16} />
+              <Text size="sm">Its app is starting. The address stays the same.</Text>
+            </Group>
+          ) : url === null ? null : (
+            <Ok>{`${link.name} can open it now.`}</Ok>
+          )}
           <Group gap="xs" wrap="nowrap">
             <TextInput
               aria-label="Link address"
@@ -260,10 +285,15 @@ export function ShareReady({
           </Text>
         </>
       )}
-      <Group justify="flex-end">
+      <Group justify="flex-end" gap="xs">
         {onBack === null ? null : (
           <Button variant="subtle" onClick={onBack}>
             Back to snapshots
+          </Button>
+        )}
+        {ended || starting ? null : (
+          <Button variant="default" onClick={onStartOver}>
+            Start Over
           </Button>
         )}
         <Button onClick={onDone}>Done</Button>

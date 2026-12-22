@@ -8,12 +8,11 @@ import * as schema from '../schema';
 import { insertDevice } from './devices';
 import { copyWithoutSecrets } from './offsite-copy';
 import { upsertPushSubscription } from './push-subscriptions';
-import { insertReviewLink, setReviewGeneration } from './review-links';
+import { insertReviewLink } from './review-links';
 import type { Store } from './store';
 import { createTestStore, seedProject } from './test-support';
 
 const URL_MARKER = 'SECRETURLMARKER7f3a';
-const COOKIE_MARKER = 'COOKIEMARKER9b2c';
 const PUSH_MARKER = 'PUSHAUTHMARKER4d1e';
 
 let store: Store;
@@ -30,7 +29,7 @@ afterEach(() => {
 });
 
 describe('copyWithoutSecrets', () => {
-  it('leaves no review-link address, sign-in cookie or push key in the copied bytes', async () => {
+  it('leaves no review-link address or push key in the copied bytes', async () => {
     const project = seedProject(store);
     const { link } = store.write((w) =>
       insertReviewLink(w, {
@@ -45,21 +44,11 @@ describe('copyWithoutSecrets', () => {
         secretHash: 'ab'.repeat(32),
         url: `https://x.example/#${URL_MARKER}`,
         passwordSet: false,
-        commands: {
-          build: 'make',
-          start: 'serve',
-          teardown: null,
-          login: null,
-          docker: false,
-          browserHosts: [],
-        },
+        commands: { browserHosts: [] },
         adapter: GuestAdapter.parse({}),
         expiresAt: '2026-12-05T00:00:00.000Z',
       }),
     ).value;
-    store.write((w) =>
-      setReviewGeneration(w, link.id, 1, { cookies: [`session=${COOKIE_MARKER}; Path=/`] }),
-    );
     store.write((w) => {
       const deviceId = mintId('Device');
       insertDevice(w, deviceId, {
@@ -81,7 +70,6 @@ describe('copyWithoutSecrets', () => {
 
     const bytes = readFileSync(dest).toString('latin1');
     expect(bytes).not.toContain(URL_MARKER);
-    expect(bytes).not.toContain(COOKIE_MARKER);
     expect(bytes).not.toContain(PUSH_MARKER);
     expect(readFileSync(source).toString('latin1')).toContain(URL_MARKER);
     const copy = openDatabase(dest);

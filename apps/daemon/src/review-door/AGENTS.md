@@ -7,7 +7,7 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
 
 - `main.ts` is the door's entry, bundled as `review-door.mjs` beside `daemon.mjs` (`scripts/build.ts`) and
   found by `resolveReviewDoor()` in `paths.ts` (from source, `src/review-door/main.ts` under tsx). It, and
-  every file it imports, import only `node:*`, zod and `@10db/contracts`: no daemon
+  every file it imports, import only `node:*`, zod, `ws` (its client, for `debug-data.ts`) and `@10db/contracts`: no daemon
   module, no database, no daemon token. It never calls the daemon. It runs as `node <entry> <folder>`.
 - Lines are JSON, one a line, parsed with zod on both sides (`lines.ts`); an unreadable one is dropped and
   counted. stdin: `{"kind":"key","key":<base64>}` once, then `{"kind":"reload","version":n}`. stdout:
@@ -59,9 +59,10 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
   frame is 401 with no body and `DOOR_REFUSED_HEADER: 1`, the mark the router reads as the door's (an
   app's 401 never carries it); a `Content-Length` that isn't a safe integer is 400; the reason goes to stderr with a correlation id, never a path or a value.
 - `table.ts` is the table's schema. Beyond the plan's fields each link carries `shellOrigin`, which
-  `framing: rewrite` puts in `frame-ancestors` (of each comma-joined policy). A `route` is the contracts' `LinkRoute`: no leading `//`, no backslash. Cookies may carry no `Domain`, labels and generation numbers
+  `framing: rewrite` puts in `frame-ancestors` (of each comma-joined policy), and `appOrigin`, the app's origin in the
+  reviewer's browser; each generation carries `folder`, the real path of its copy. A `route` is the contracts' `LinkRoute`: no leading `//`, no backslash. Cookies may carry no `Domain`, labels and generation numbers
   are unique.
-- `forward.ts` is the one road to a guest server: `127.0.0.1:<port>` of the frame's generation, `Host` set to
+- `forward.ts` is the one road to a shared app: the frame's generation's `address` (`127.0.0.1` or `::1`, nothing else parses) and `port`, `Host` set to
   its `host`, no agent, no redirect followed. Removed on the way in: hop-by-hop headers and those `Connection`
   names, `X-Forwarded-*`, `Cf-*`, `X-10db-*` and the two `__Host-tendb-` cookies; removed on the way out:
   hop-by-hop headers, `Clear-Site-Data`, `DOOR_REFUSED_HEADER`, a `Set-Cookie` whose pair holds `__Host-tendb-` in any
@@ -69,25 +70,51 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
   other than `chunked` (the `gzip` of `gzip, chunked`) goes on as `Content-Encoding`: `cloudflared` takes no
   other transfer coding. The body's framing is set from what Node's parser read, whatever the method: one
   `Content-Length`, else chunked, else no body, and a `Connection` header can't name either away. So a body
-  never reaches the guest as a request of its own. A status outside
+  never reaches the app as a request of its own. A status outside
   200-999 is a 502, and a request that throws answers 502 rather than end the door. `adapter.ts` then applies
-  `framing` and adds the two fixed headers (`Referrer-Policy`, `X-Robots-Tag`) to every answer, the door's own
+  `framing` and adds the two fixed headers (`Referrer-Policy: same-origin`, since `no-referrer` makes a browser send `Origin: null` with a
+  form and many apps refuse that; `X-Robots-Tag`) to every answer, the door's own
   included; a request with `Service-Worker` set to `script` gets 404 unless `serviceWorker: allow`. Bodies
   stream, never read.
-- The picker. For a link with `adapter.picker: inject`, `picker-tag.ts` puts `<script src="/__10db/picker.js">`
-  right after `<head>` of a `GET` answer that is 200, `text/html` and uncoded (`pickerNonce` reads the
+- The script every page carries. `picker-tag.ts` puts `<script src="/__10db/picker.js">`
+  right after `<head>` of an uncoded `text/html` answer to a request for a document, whatever its status (`pickerNonce` reads the
   answer's policies, each comma-split policy must allow it: `'self'` needs no nonce, else the first
   `'nonce-…'`, else the answer is left alone); the stream holds back 32 KB at most and the answer goes
   chunked. `Accept-Encoding` is dropped only from a request for a document (`Sec-Fetch-Dest` `document` or
   `iframe`, else an `Accept` naming `text/html`). `GET /__10db/picker.js` (a link's signed frame, as `open`)
-  answers a one-line prefix naming the link's `shellOrigin`, then the folder's `picker.js` (copied there by
+  answers a one-line prefix naming the link's `shellOrigin` (null with `adapter.picker: off`, which leaves only the script's
+  quiet live-reload socket and its calls home, `quiet-sockets.ts` and `own-address.ts` in `apps/desktop/src/picker`) and
+  `ownOrigins`, every origin the app may call itself by, then the folder's `picker.js` (copied there by
   the host before each start, from `pickerFile`; read once per run; 404 when absent) and counts toward the
   quota. `browserPolicy` adds a second `Content-Security-Policy` (`'self'` and the link's `browserHosts` for
   `default-src` and `connect-src`, `form-action 'self'`) to every answer piped from the app. **It is a guard
   against a careless build, not a boundary:** a page can still navigate the frame to another site. A
   `<head` inside a comment or a `>` inside a quoted attribute can misplace the tag; the picker is then
   missing on that page and the shell says so.
-- `limits.ts`: 64 open answers a link (429 past it) and the byte quota, counted by label in memory from the
+- `dev-app.ts` holds what a running development app needs of a door, all pure
+  (`docs/architecture/decisions/2026-12-21-a-share-runs-the-projects-own-app-in-a-copy.md`):
+  - `devToolRefusal` judges a target before it is forwarded; a refusal is a bare 404. It undoes escapes until none is left, in
+    the path and the query, and refuses a dot name, `__` first segments but a few, named tools, `.map`, `__debugger__`, and any
+    file of this Mac outside the copy's folder: after `/@fs/` or `/@id/`, wherever they stand, or by a bare path with
+    one of Vite's file queries (`raw`, `url`, `inline`, and a bare `import`, `init` or `worker`). The same queries inside the copy go
+    through, since pages ask for them. A path an image route is asked to fetch (`url=/…`, `href=/…`) is judged by its names too. The copy's own
+    path holds a dot name (`~/.10db/`), so names are judged below it.
+  - `Origin` and `Referer` name the app's own origin only where they named `appOrigin` exactly; any other value, `null` too, goes on
+    as sent. `x-middleware-*`, `x-invoke-*`, `x-original-url` and `x-rewrite-url` are dropped.
+  - A `Location` on the app's own address becomes a path. A status of 500 or more keeps its number (502 and 530, which the router
+    reads as a sleeping Mac, become 500) and loses its body and headers.
+- `debug-data.ts` answers `GET …/_next/hmr?id=…` (and `webpack-hmr`), which `devToolRefusal` refuses in any other form. Next holds
+  a page still until React's debug data has come over its live-reload socket, for the page and for each step inside the app. The door
+  opens that socket, hands on only binary messages of type 0, each with its length in front, and an empty one every 25 s, and sends
+  nothing. `blank-debug-rows.ts` blanks the values in them first. Sending only the end mark, or no data at all, breaks the page: React
+  fails or waits on each reference to a row that never came. A React or Next upgrade that changes the rows shows as a page that takes no
+  click and a line in the door's log. The rest of the socket (errors with their source, changed files, tools) stays here. The path is Next's own because the
+  router passes no path under `/__10db/` but the picker's.
+- `kept-pages.ts`. A development server makes a page the first time it is opened, and the router gives up after 4 s and shows the
+  Mac as asleep. A `GET` for a document with no head after 3 s is answered with a page that asks again in a second, and the
+  request to the app is kept (15 s, counted among the link's open answers): the next ask for that target from that session with those
+  cookies takes its answer. After 2 minutes in all the reviewer gets a 504 page. Any other request waits as long as the router does.
+- `limits.ts`: 256 open answers a link (a development page asks for hundreds of files) (429 past it) and the byte quota, counted by label in memory from the
   table's `quotaFrom` and started from zero only when a table names another `quotaFrom` instant (`…00Z` is `…00.000Z`), never for a new
   epoch or amount; what is left is `quotaBytesLeft` less the count. A chunk that doesn't fit uses up the rest. An answer whose
   `Content-Length` is over what is left gets 429; one that runs past it is cut.

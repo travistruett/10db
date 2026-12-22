@@ -19,7 +19,7 @@ import {
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
-import { cookieOf } from '../review-preview';
+import { cookieOf, type SharedApps } from '../review-preview';
 import { keepScreen, type PageCamera } from '../pictures';
 import { linkServes } from './door-links';
 
@@ -57,6 +57,8 @@ export function createReviewCrops(deps: {
   dataDir: string;
   clock: Clock;
   logger: Logger;
+  /** Where a link's app is now; null while it has none that is proved to be its own. */
+  serving: SharedApps['serving'];
   /** Starts fetching the browser when it hasn't been asked for yet. */
   prepare: () => void;
 }): ReviewCrops {
@@ -121,25 +123,25 @@ export function createReviewCrops(deps: {
     const pick = note.pick;
     if (pick === null) return none('no pick');
     // The reviewer's route is its own: a note's `Route` is wider than a `PageRoute`.
-    const route = (generationPort: number): string | null =>
-      routeUrl(`http://127.0.0.1:${String(generationPort)}`, note.route);
     const serving = () => {
       const link = getReviewLink(state.db, note.linkId);
       if (link === null || !linkServes(link)) return null;
       const generation = listReviewGenerations(state.db, link.id).find(
         (row) => row.number === note.generation && row.number === link.liveGeneration,
       );
-      if (generation?.state !== ReviewGenerationState.Live || generation.port === null) return null;
-      return { link, generation, port: generation.port };
+      if (generation?.state !== ReviewGenerationState.Live) return null;
+      const app = deps.serving(link.id, generation.number);
+      return app === null ? null : { link, app };
     };
     const before = serving();
     if (before === null) return none('the generation does not serve');
-    if (route(before.port) === null) return none('the route is not on the page');
+    if (routeUrl(before.app.appUrl, note.route) === null)
+      return none('the route is not on the page');
     if (!(await browserReady(signal))) return signal.aborted ? true : none('no browser');
-    // The port and cookies are read again right before the load: a restart may have moved them.
+    // The app is asked for again right before the load: it may have stopped or been started over.
     const at = serving();
     if (at === null) return none('the generation does not serve');
-    const appUrl = `http://127.0.0.1:${String(at.port)}`;
+    const { appUrl } = at.app;
     const url = routeUrl(appUrl, note.route);
     if (url === null) return none('the route is not on the page');
     const viewport = {
@@ -153,7 +155,7 @@ export function createReviewCrops(deps: {
         url,
         viewport,
         dpr: pick.viewport.dpr,
-        cookies: at.generation.cookies.flatMap((c) => cookieOf(c) ?? []),
+        cookies: at.app.cookies.flatMap((c) => cookieOf(c) ?? []),
         selector: pick.selector,
         signal,
       });

@@ -443,11 +443,6 @@ export const GuestAdapter = z.strictObject({
 });
 export type GuestAdapter = z.infer<typeof GuestAdapter>;
 
-/** The variables each guest command gets, beside `TENDB_APP_URL`. */
-export const GUEST_ID_VARIABLE = 'TENDB_GUEST_ID';
-export const REVIEW_GENERATION_VARIABLE = 'TENDB_REVIEW_GENERATION';
-export const REVIEW_SHELL_ORIGIN_VARIABLE = 'TENDB_REVIEW_SHELL_ORIGIN';
-
 /**
  * Where a link opens: the door's rule for a generation's route, which `open` sends as `Location`. No
  * leading `//` and no backslash anywhere, which a browser reads as a slash, so it stays on the app's host.
@@ -473,10 +468,9 @@ export function extendedExpiry(link: { createdAt: string; expiresAt: string }, n
   return new Date(Math.max(current, Math.min(wanted, ceiling))).toISOString();
 }
 
-/** Where a Creating link is, for the dialog's four steps. */
+/** Where a link is while its app comes up: a Creating one's three steps, or a Ready one's that starts over or again. */
 export const ReviewLinkProgress = {
   Copying: 'copying',
-  Building: 'building',
   Starting: 'starting',
   Checking: 'checking',
 } as const;
@@ -532,7 +526,7 @@ export const ShareRefusalCode = {
   NoRouter: 'no_router',
   NoSandbox: 'no_sandbox',
   NotInPass: 'not_in_pass',
-  NoGuestCommands: 'no_guest_commands',
+  NoApp: 'no_app',
   NoLoopback: 'no_loopback',
   Disk: 'disk',
   ThreeLinks: 'three_links',
@@ -657,6 +651,11 @@ export function reviewShellOrigin(routerAddress: string, hostname: string): stri
   return router.protocol === 'http:'
     ? `http://${hostname}${router.port === '' ? '' : `:${router.port}`}`
     : `https://${hostname}`;
+}
+
+/** The origin a link's app has in the reviewer's browser, beside its shell's, as the Worker's `appHost` names it. */
+export function reviewAppOrigin(routerAddress: string, hostname: string): string {
+  return reviewShellOrigin(routerAddress, `app-${hostname}`);
 }
 
 /** `localhost` (and its subdomains), 127.0.0.0/8 and `[::1]`, as the WHATWG URL parser writes them. */

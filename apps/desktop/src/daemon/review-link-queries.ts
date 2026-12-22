@@ -117,9 +117,10 @@ export function useCreateReviewLink() {
   });
 }
 
-/** One action on one link: replace address, end sessions, extend, or revoke. */
+/** One action on one link: replace address, start over, end sessions, extend, or revoke. */
 export const LinkAction = {
   NewLink: 'new-link',
+  StartOver: 'start-over',
   EndSessions: 'end-sessions',
   Extend: 'extend',
   Revoke: 'revoke',
@@ -143,6 +144,8 @@ export function useLinkAction() {
       switch (action) {
         case LinkAction.NewLink:
           return readJson(await link['new-link'].$post(param), ReviewLinkDto);
+        case LinkAction.StartOver:
+          return readJson(await link['start-over'].$post(param), ReviewLinkDto);
         case LinkAction.EndSessions:
           return readJson(await link['end-sessions'].$post(param), ReviewLinkDto);
         case LinkAction.Extend:

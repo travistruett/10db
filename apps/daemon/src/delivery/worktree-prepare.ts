@@ -31,6 +31,11 @@ export async function seedAndInstall(
     readonly onWay?: (way: PassCopyDependencies) => void;
     /** Told once, in words, which optional include files the copy starts without. */
     readonly onLeftOut?: (note: string) => void;
+    /**
+     * For a copy strangers will use: nothing uncommitted comes from the checkout but installed packages, so
+     * neither its other ignored directories nor the files `.worktreeinclude` names.
+     */
+    readonly packagesOnly?: boolean;
   },
 ): Promise<
   | { seeded: boolean; installMakes: boolean; dirs: string[]; installed: DependencyRefresh }
@@ -56,7 +61,9 @@ export async function seedAndInstall(
       ? { seeded, installMakes, dirs, installed: { kind: 'aborted' as const } }
       : { failed: 'seed' as const, error };
   try {
-    dirs = seedDirs(await ctx.git.ignoredDirectories(main), project.worktreeSeed);
+    dirs = seedDirs(await ctx.git.ignoredDirectories(main), project.worktreeSeed).filter(
+      (dir) => input.packagesOnly !== true || PACKAGE_DIRS.has(basename(dir)),
+    );
   } catch (error) {
     return seedEnded(error);
   }
@@ -120,7 +127,10 @@ export async function seedAndInstall(
     // `.worktreeinclude` and `.gitignore`; with no such branch nothing is copied. They are copied whether
     // or not the directories were cloned: the copy takes only the checkout's own regular files
     // (`copyIncludedFiles`).
-    const base = await ctx.git.remoteTrackingCommit(main, project.baseBranch);
+    const base =
+      input.packagesOnly === true
+        ? null
+        : await ctx.git.remoteTrackingCommit(main, project.baseBranch);
     const included = await copyIncludedFiles({
       from: main,
       to: path,
@@ -185,6 +195,9 @@ export async function seedAndInstall(
   }
   return { seeded, installMakes, dirs, installed: combined(results) };
 }
+
+/** The directories package managers fill, which hold nothing the builder wrote. */
+const PACKAGE_DIRS: ReadonlySet<string> = new Set(['node_modules', '.venv', 'venv']);
 
 /** How many left-out files a note names before it counts the rest. */
 const NAMED_LEFT_OUT = 10;

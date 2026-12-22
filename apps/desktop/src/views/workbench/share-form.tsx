@@ -27,7 +27,6 @@ import { DaemonRequestError } from '../../daemon/client';
 import { usePeople } from '../../daemon/people';
 import { useProjects } from '../../daemon/queries';
 import { useCreateReviewLink } from '../../daemon/review-link-queries';
-import { SandboxAlert } from '../settings/sandbox-alert';
 import { SettingsSectionKey } from '../settings/sections';
 
 /** The page the dialog is for. */
@@ -61,11 +60,11 @@ function fixOf(code: ShareRefusalCode) {
         label: 'Open Remote Access',
         words: 'Connect this Mac to a review router first.',
       };
-    case ShareRefusalCode.NoGuestCommands:
+    case ShareRefusalCode.NoApp:
       return {
         section: SettingsSectionKey.PagesAndPictures,
-        label: 'Add them in Review Builds',
-        words: "10db doesn't know how to build this project for a reviewer yet.",
+        label: 'Set it up in App Preview',
+        words: "10db doesn't know how to start this project's app in a copy yet.",
       };
     case ShareRefusalCode.NoLoopback:
     case ShareRefusalCode.NoSandbox:
@@ -118,7 +117,6 @@ export function ShareForm({
   check,
   checkError,
   onMade,
-  onWaysToLimit,
   onClose,
 }: {
   readonly target: ShareTarget;
@@ -126,8 +124,6 @@ export function ShareForm({
   readonly check: ShareCheckDto | null;
   /** Why the check could not be read; null while it is being read or once it was. */
   readonly checkError: string | null;
-  /** Opens Ways to limit this, which the dialog draws beside itself so Escape closes only that. */
-  readonly onWaysToLimit: (reviewer: string | null) => void;
   readonly onMade: (id: ReviewLinkId) => void;
   readonly onClose: () => void;
 }) {
@@ -165,9 +161,14 @@ export function ShareForm({
   };
   return (
     <>
-      <Text size="sm" c="dimmed">
-        {`${reviewer ?? 'The reviewer'} gets a snapshot of ${target.pageLabel}, including its uncommitted edits and the shared changes it needs. Make another link to share later edits.`}
-      </Text>
+      <Stack gap={6}>
+        <Text size="sm">
+          {`${reviewer ?? 'The reviewer'} can use your app as it is now, signed in, in a copy of its own.`}
+        </Text>
+        <Text size="sm" c="dimmed">
+          Anyone with the link can open it and read this project&apos;s code.
+        </Text>
+      </Stack>
       {checkError === null ? null : (
         <Text size="sm" c="red">
           {checkError}
@@ -230,12 +231,6 @@ export function ShareForm({
           }}
         />
       </Stack>
-      <SandboxAlert
-        reviewer={reviewer ?? 'the reviewer'}
-        onWaysToLimit={() => {
-          onWaysToLimit(reviewer);
-        }}
-      />
       {create.isError && made === null ? (
         <Text size="xs" c="red">
           {create.error.message}

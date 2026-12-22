@@ -471,53 +471,6 @@
         }
       ]
     },
-    "guestBuildCommand": {
-      "anyOf": [
-        {
-          "type": "string",
-          "maxLength": 6000
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "guestStartCommand": {
-      "anyOf": [
-        {
-          "type": "string",
-          "maxLength": 6000
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "guestTeardownCommand": {
-      "anyOf": [
-        {
-          "type": "string",
-          "maxLength": 6000
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "guestLoginCommand": {
-      "anyOf": [
-        {
-          "type": "string",
-          "maxLength": 6000
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
-    "guestDocker": {
-      "type": "boolean"
-    },
     "guestBrowserHosts": {
       "maxItems": 100,
       "type": "array",

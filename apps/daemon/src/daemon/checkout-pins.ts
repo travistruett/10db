@@ -4,20 +4,19 @@ import {
   deleteAppSetting,
   findBatchByWorktreePath,
   findChatByWorktreePath,
-  findReviewGenerationByWorktree,
   getAppSetting,
-  getReviewLink,
   getProject,
   listProjects,
   setAppSetting,
   type DbReader,
 } from '@10db/db';
+import { shareCopyAt } from '../delivery';
 import type { StateStore } from '../events';
 import {
   chatWorktreePinKey,
   CheckoutPin,
   projectPinKey,
-  reviewWorktreePinKey,
+  shareCopyPinKey,
   worktreePinKey,
   type PinStore,
 } from '../git';
@@ -30,7 +29,7 @@ function realOrNull(path: string): string | null {
   }
 }
 
-/** The project whose checkout is at `repo`, a real path, or whose batch, chat or review link has a worktree there. */
+/** The project whose checkout is at `repo`, a real path, or whose batch, chat or review link has a copy there. */
 export function projectAt(db: DbReader, repo: string): ProjectDto | undefined {
   return pinOwner(db, repo)?.project;
 }
@@ -46,15 +45,14 @@ function pinOwner(
   if (batch) return { project: getProject(db, batch.projectId), key: worktreePinKey(batch.id) };
   const chat = findChatByWorktreePath(db, repo);
   if (chat) return { project: getProject(db, chat.projectId), key: chatWorktreePinKey(chat.id) };
-  // A review link's worktree is pinned for its generation, so a restart can start its server again.
-  const generation = findReviewGenerationByWorktree(db, repo);
-  const link = generation ? getReviewLink(db, generation.linkId) : null;
-  if (!generation || !link) return undefined;
-  return { project: getProject(db, link.projectId), key: reviewWorktreePinKey(generation.id) };
+  // A review link's copy outlives the daemon, which then runs its app in it again.
+  const share = shareCopyAt(db, repo);
+  if (share === null) return undefined;
+  return { project: getProject(db, share.projectId), key: shareCopyPinKey(share.copyId) };
 }
 
 /**
- * Pins that persist in the database, one per project checkout and one per batch, chat and review worktree, so a
+ * Pins that persist in the database, one per project checkout and one per batch, chat and review link's copy, so a
  * restart keeps trusting only what the builder trusted. A checkout no project or batch uses keeps
  * its pin in `fallback`.
  */

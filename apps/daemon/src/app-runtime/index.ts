@@ -6,3 +6,4 @@ export {
   type AppRuntime,
   type RetiredCopy,
 } from './app-runtime';
+export { holdsPort, type PortHeldReaders } from './port-held';

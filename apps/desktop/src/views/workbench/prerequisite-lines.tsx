@@ -39,7 +39,6 @@ export function PrerequisiteLines({ project }: { readonly project: ProjectDto })
   const router = useReviewRouter();
   const status = useAppStatuses().data?.find((row) => row.projectId === project.id);
   const runnable = status?.copyStartAvailable ?? copyStartCommand(project) !== null;
-  const needsBuild = project.guestBuildCommand === null || project.guestStartCommand === null;
   const connected = router.data?.state === ReviewRouterState.Connected;
   return (
     <>
@@ -62,20 +61,6 @@ export function PrerequisiteLines({ project }: { readonly project: ProjectDto })
         }
       />
       <LoopbackLine project={project} />
-      {needsBuild ? (
-        <GridLine
-          text={
-            <Text size="sm" c="dimmed">
-              Sharing needs review build and start commands.
-            </Text>
-          }
-          link={
-            <SettingsLink section={SettingsSectionKey.PagesAndPictures}>
-              Set Up Review Builds
-            </SettingsLink>
-          }
-        />
-      ) : null}
       {connected ? null : (
         <GridLine
           text={

@@ -18,6 +18,7 @@ const WHY_NOT: Record<StopRefusal, string> = {
   [StopRefusal.Preview]: 'A Preview is showing it',
   [StopRefusal.LiveRun]: "A task's run is using it",
   [StopRefusal.Leased]: 'Something is using it now',
+  [StopRefusal.Share]: 'A review link is showing it',
 };
 
 function idleText(idleMs: number): string {

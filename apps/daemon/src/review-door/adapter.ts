@@ -4,9 +4,12 @@ import { Framing, PickerRule, ServiceWorkerRule, type DoorLink } from './table';
 // The preview adapter on the door's side (spec §3.4): the framing headers, the service-worker refusal,
 // the browser policy and the request headers the picker's tag needs.
 
-/** On every answer the door sends, its own and the app's. */
+/**
+ * On every answer the door sends, its own and the app's. `same-origin` tells other sites as little as `no-referrer`
+ * does, and keeps `Origin` on a form the app's page posts to itself, which many apps refuse without.
+ */
 export const FIXED_HEADERS: readonly (readonly [string, string])[] = [
-  ['Referrer-Policy', 'no-referrer'],
+  ['Referrer-Policy', 'same-origin'],
   ['X-Robots-Tag', 'noindex'],
 ];
 const FIXED_NAMES = new Set(FIXED_HEADERS.map(([name]) => name.toLowerCase()));
@@ -18,7 +21,7 @@ export function refusesServiceWorker(headers: IncomingHttpHeaders, link: DoorLin
   return typeof value === 'string' && value.trim().toLowerCase() === 'script';
 }
 
-/** Whether the door adds the picker's tag to this link's pages. */
+/** Whether the script on this link's pages lets the reviewer pick an element. */
 export function injectsPicker(link: DoorLink): boolean {
   return link.adapter.picker === PickerRule.Inject;
 }

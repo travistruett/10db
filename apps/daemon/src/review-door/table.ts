@@ -23,17 +23,24 @@ export type PickerRule = (typeof PickerRule)[keyof typeof PickerRule];
 export const ServiceWorkerRule = { Refuse: 'refuse', Allow: 'allow' } as const;
 export type ServiceWorkerRule = (typeof ServiceWorkerRule)[keyof typeof ServiceWorkerRule];
 
+/** The two addresses a program on this Mac listens at when only this Mac may reach it. */
+export const LoopbackAddress = { V4: '127.0.0.1', V6: '::1' } as const;
+export type LoopbackAddress = (typeof LoopbackAddress)[keyof typeof LoopbackAddress];
+
 export interface DoorGeneration {
   number: number;
   state: GenerationState;
-  /** The guest server's loopback port: the only place a request for this generation goes. */
+  /** The app's loopback address and port: the only place a request for this generation goes. */
+  address: LoopbackAddress;
   port: number;
-  /** The `Host` the guest server is sent. */
+  /** The `Host` the app is sent. */
   host: string;
   /** Where `open` sends the reviewer: a path on the app's host. */
   route: string;
   /** `Set-Cookie` values `open` sends as given; host-only, so no `Domain`. */
   cookies: string[];
+  /** The real path of the copy the app runs in: the only folder of this Mac a request may name. */
+  folder: string;
 }
 
 export interface DoorLink {
@@ -46,6 +53,8 @@ export interface DoorLink {
   quotaFrom: string;
   /** The review shell's origin, which `framing: rewrite` lets frame the app. */
   shellOrigin: string;
+  /** The app's origin in the reviewer's browser, which the app is told is its own. */
+  appOrigin: string;
   adapter: { framing: Framing; serviceWorker: ServiceWorkerRule; picker: PickerRule };
   /** Hosts the reviewer's browser may load from and call, beside the app's own origin. */
   browserHosts: string[];
@@ -71,6 +80,7 @@ export const DoorCookies = z.array(HostOnlyCookie).max(32);
 const Generation = z.strictObject({
   number: z.int().min(1),
   state: z.enum([GenerationState.Live, GenerationState.Draining]),
+  address: z.enum(LoopbackAddress),
   port: z.int().min(1).max(65_535),
   host: z
     .string()
@@ -79,7 +89,13 @@ const Generation = z.strictObject({
   // `open` sends it as `Location`: the contracts' one rule keeps it on the app's host.
   route: LinkRoute,
   cookies: DoorCookies,
+  folder: z
+    .string()
+    .max(4_096)
+    .regex(/^\/[^/]/, 'expected an absolute path'),
 });
+
+const HttpOrigin = z.string().regex(/^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/);
 
 const Link = z.strictObject({
   label: ReviewLabel,
@@ -88,7 +104,8 @@ const Link = z.strictObject({
   quotaBytesLeft: z.int().nonnegative(),
   quotaFrom: z.iso.datetime(),
   // It goes into a CSP header, so it holds no space, comma or semicolon.
-  shellOrigin: z.string().regex(/^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/),
+  shellOrigin: HttpOrigin,
+  appOrigin: HttpOrigin,
   adapter: z.strictObject({
     framing: z.enum([Framing.App, Framing.Rewrite]),
     serviceWorker: z.enum([ServiceWorkerRule.Refuse, ServiceWorkerRule.Allow]),

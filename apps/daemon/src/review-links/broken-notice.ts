@@ -18,6 +18,6 @@ export function postBrokenNotice(ctx: WriteContext, id: ReviewLinkId, why: strin
     key: `review-link-broken:${id}`,
     tone: 'warning',
     line: `The review link for ${page} stopped`,
-    body: `The review link for ${page} stopped: ${reason}. Share it again.`,
+    body: `The review link for ${page} stopped: ${reason}. Start it over from the page's Share menu, with fresh data.`,
   });
 }
