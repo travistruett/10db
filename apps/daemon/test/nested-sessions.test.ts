@@ -99,6 +99,7 @@ describe('a nested session', () => {
 
     expect(lastSpec().resumeProviderSessionId).toBeNull();
     expect(lastSpec().prompt).toContain('Builder: The code word is marmalade.');
+    expect(lastSpec().prompt).not.toContain('Builder: What is the code word?');
     expect(notices(child).join()).toContain('couldn’t copy');
 
     // Its own session is lost too, after the parent has moved on.

@@ -910,6 +910,10 @@ async function runExplore(
     readonly onBash?: () => void;
     /** The chat may ask to run a command outside its sandbox, so its thread starts on the granular policy. */
     readonly escalates?: boolean;
+    /** The chat runs with Full access: no sandbox. */
+    readonly fullAccess?: boolean;
+    /** The thread this session goes on from, itself or as a copy of it. */
+    readonly from?: { readonly thread: string | null; readonly copy: boolean };
   } = {},
 ): Promise<SessionRun> {
   const launch = launcher.session(world.account, signInHarnessOf(world.account.kind), MODEL, []);
@@ -936,7 +940,18 @@ async function runExplore(
       prompt,
       model: launch.model,
       effort: 'low',
-      resumeProviderSessionId: null,
+      resumeProviderSessionId: opts.from?.thread ?? null,
+      resumeAsCopy: opts.from?.copy === true,
+      ...(opts.fullAccess === true
+        ? {
+            fullAccess: {
+              permissionMode: 'default',
+              apiKeyHelper: null,
+              scrub: false,
+              ownSetup: false,
+            },
+          }
+        : {}),
       env: launch.env,
       account: launch.expect,
       projectMcpServers: {},
@@ -2019,6 +2034,30 @@ describe.skipIf(!live)(
       const after = await runSession(world, [{ say: 'third' }], { resume: first.threadId });
       expect(after.request?.userTexts.some((t) => t.includes(resumed.spec.prompt))).toBe(true);
       expect(after.request?.userTexts.some((t) => t.includes(copied.spec.prompt))).toBe(false);
+    });
+
+    it.each([
+      ['resumed once it is off', false],
+      ['copied', true],
+    ])('runs a Full access thread %s in the sandbox', async (_how, copy) => {
+      const made = (name: string): boolean => existsSync(join(world.checkout, name));
+      const open = await runExplore(
+        world,
+        [run('echo a > open.txt'), { say: 'done' }],
+        { asked: [] },
+        { fullAccess: true },
+      );
+      expectTurn(open);
+      expect(made('open.txt')).toBe(true);
+      const next = await runExplore(
+        world,
+        [run('echo b > next.txt'), { say: 'done' }],
+        { asked: [] },
+        { from: { thread: open.threadId, copy } },
+      );
+      expectTurn(next);
+      expect(next.request?.userTexts.some((t) => t.includes(open.spec.prompt))).toBe(true);
+      expect(made('next.txt')).toBe(false);
     });
 
     it.each([

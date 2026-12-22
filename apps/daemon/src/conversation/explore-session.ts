@@ -17,6 +17,7 @@ import {
   patchConversation,
   priceSessionAtListing,
   updateSessionUsage,
+  type WriteContext,
 } from '@10db/db';
 import { cacheReadPriceOf } from '../catalogue';
 import type { Clock } from '../clock';
@@ -37,6 +38,8 @@ type Ended = Extract<SessionEvent, { type: 'ended' }>;
 
 /** What the engine hears from an open session. */
 export interface SessionSink {
+  /** In the write that puts the agent session on the conversation, so neither is ever stored without the other. */
+  recordStart(ctx: WriteContext): void;
   started(providerSessionId: string): void;
   consumed(uuids: readonly string[]): void;
   /** The running turn's first output: it has taken what it began with. */
@@ -151,6 +154,7 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
         state.write((ctx) => {
           markSessionStarted(ctx, sessionId, event.providerSessionId, event.pid);
           patchConversation(ctx, conversationId, { providerSessionId: event.providerSessionId });
+          sink.recordStart(ctx);
         });
         if (event.pid !== null) deps.launch.track(event.pid);
         sink.started(event.providerSessionId);

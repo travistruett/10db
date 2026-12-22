@@ -170,7 +170,8 @@ export interface ExploreOwnerHooks {
    */
   copySource?(conv: ConversationRow): CopySource | null;
   /**
-   * Told once the first start is under way of what it was given: the source's items up to `seq`, and how.
+   * Told what the first start was given, the source's items up to `seq` and how, in the write that records the
+   * agent session it began.
    */
   copied?(
     ctx: WriteContext,

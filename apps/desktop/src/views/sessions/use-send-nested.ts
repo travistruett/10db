@@ -53,7 +53,11 @@ export function useSendNested(chat: ChatDto): (draft: Draft) => Promise<string |
         attachedFiles.change(made.id, () => copies);
         failure = `The nested session is made, but your message waits in its composer: ${error instanceof Error ? error.message : String(error)}`;
       }
-      // The nested session has its own copies. One that stays is only a stored file no message names.
+      // A file whose copy was not read back stays beside the parent's composer, so it is never beside neither.
+      if (copies.length < files.length) {
+        attachedFiles.change(chat.id, (now) => [...files, ...now]);
+        return;
+      }
       await Promise.allSettled(
         files.map((file) => removeFile.mutateAsync({ chatId: chat.id, fileId: file.id })),
       );

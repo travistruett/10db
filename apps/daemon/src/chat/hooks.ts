@@ -40,6 +40,7 @@ import {
   listFiles,
   listItemFiles,
   listItems,
+  listItemsOfKind,
   listPrecedents,
   planIdOfChat,
   planOfChat,
@@ -474,7 +475,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
             pictures: files.filter((file) => file.inlineSent).length,
           };
     const parent = knownParent(chatOf(conv));
-    if (parent === null) return own;
+    // A session that started from the text holds none of the parent's.
+    if (
+      parent === null ||
+      listItemsOfKind(state.db, conv.id, ConversationItemKind.Digest).length > 0
+    )
+      return own;
     // The parent's as they stand now, which is at least what the copy holds: a picture too many goes as a path.
     const copied = carriedBy(getConversation(state.db, parent.conversationId), limits);
     return { bytes: own.bytes + copied.bytes, pictures: own.pictures + copied.pictures };
@@ -1245,9 +1251,11 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     digest(conv) {
       const shapeId = planOf(conv);
       const chat = chatOf(conv);
+      // Until a nested chat was given its parent's words, its own are only the message it starts with.
+      const begins = knownParent(chat) !== null && chat.parentSeq === null;
       return [
         ...saidBefore(chat),
-        chatDigest(state, conv.id, fileLinesOf(conv)),
+        ...(begins ? [] : [chatDigest(state, conv.id, fileLinesOf(conv))]),
         ...(shapeId === null || deps.plan === undefined ? [] : [deps.plan.digest(shapeId)]),
       ]
         .filter((part) => part !== '')

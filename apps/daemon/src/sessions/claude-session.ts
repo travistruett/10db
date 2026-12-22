@@ -1454,8 +1454,12 @@ function startSession(
       );
   };
 
-  /** Whether an assistant message has come yet: only the first can show the model was refused. */
-  let repliedYet = rules.resumeHasReplied && spec.resumeProviderSessionId !== null;
+  /**
+   * Whether an assistant message has come yet: only the first can show the model was refused. A copy may run on
+   * another model than the session it was made from, so what that one replied shows nothing.
+   */
+  let repliedYet =
+    rules.resumeHasReplied && spec.resumeProviderSessionId !== null && spec.resumeAsCopy !== true;
   const pump = async (): Promise<void> => {
     try {
       for await (const msg of q) {

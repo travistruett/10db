@@ -269,14 +269,13 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       launch,
       fresh,
       sink: {
+        recordStart: (ctx) => {
+          if (given !== null) hooks.copied?.(ctx, conv, given);
+        },
         started: () => {
           if (self === null || rt.session !== self) return;
           self.started = true;
           rt.resuming = false;
-          if (given !== null)
-            state.write((ctx) => {
-              hooks.copied?.(ctx, conv, given);
-            });
           core.reduce(rt, { type: 'started' });
         },
         consumed: (uuids) => {
