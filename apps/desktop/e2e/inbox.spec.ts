@@ -1015,11 +1015,11 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   request,
 }) => {
   const title = 'Greet in the e2e, waiting for a lane';
-  const openBefore = await openTotal(request);
+  const failedTask = 'Greet in the e2e, stopped by an error';
   runSeed(
     'seed-status-card',
     resolve(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({ projectId, title, failedTask: 'Greet in the e2e, stopped by an error' }),
+    JSON.stringify({ projectId, title, failedTask }),
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
@@ -1028,10 +1028,15 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   const stuck = 'A task is stuck';
   // A task whose session stopped with an error, in no batch, has nothing to answer: a status too.
   const errored = "A task's session stopped with an error";
-  await expect(rowsOf(page).filter({ hasText: stuck })).toHaveCount(0);
-  await expect(rowsOf(page).filter({ hasText: errored })).toHaveCount(0);
-  const after = await openTotal(request);
-  expect(after).toBe(openBefore);
+  // Only the two seeded tasks: the held run above fails in its own time, and its card is the builder's.
+  await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
+  await expect(rowsOf(page).filter({ hasText: failedTask })).toHaveCount(0);
+  const open = OpenCards.parse(
+    await (
+      await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth, maxRetries: 2 })
+    ).json(),
+  );
+  expect(open.filter((c) => [title, failedTask].includes(c.work?.title ?? ''))).toEqual([]);
   await page.goto(`/factory?project=${projectId}`);
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   const activity = page.getByRole('dialog', { name: 'Activity' });
