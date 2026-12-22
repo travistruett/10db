@@ -1,7 +1,7 @@
 # Setting up a review router
 
 **Status:** built for R1 of `~/Agents/notes/10db/specs/2026-11-28-10db-review-loop-design.md`: the router, the
-tunnel, the door and Settings › Remote Access › Review Links (Connect This Mac, Test, Disconnect). Links are
+tunnel, the door and Settings › Remote Access › Review Links (Set Up Review Links, Test, Disconnect). Links are
 made in a Workbench page's Share for Review (R2a and R2b). The design is
 `docs/architecture/decisions/2026-11-28-reviewers-reach-a-preview-through-a-router-on-cloudflare-and-a-door-that-takes-only-signed-requests.md`;
 what it trusts and what it doesn't is in `docs/security.md` ("Review links"), in full in
@@ -90,28 +90,32 @@ The account id is on the account's home page (⋯ › Copy account ID). The scri
   the Worker's Cloudflare token (the narrow one);
 - prints the **setup key** once, then the router's address, `https://control.<domain>`.
 
-Keep the setup key in your password manager: it lets a Mac connect to the router and does nothing else. Running
-the script again redeploys and keeps the keys; it prints no setup key then.
+You can let the setup key go: 10db puts a new one on the router each time it sets a Mac up. Running the script again
+redeploys and keeps the keys; it prints no setup key then.
 
-In 10db, open **Settings › Remote Access › Review Links**, enter the address and the setup key, and press
-**Connect This Mac**. The Mac gets its own tunnel and keeps its three secrets (the control token, the tunnel's
+In 10db, open **Settings › Remote Access › Review Links** and press **Set Up Review Links**, then **Connect
+Cloudflare**. Tick the account the router is in, press **Review permissions**, then **Authorize**. 10db finds the
+router, connects this Mac and tests it. The Mac gets its own tunnel and keeps its three secrets (the control token, the tunnel's
 token and the door key) in the login Keychain under `10db`. Connect, Test and Disconnect work only in the 10db
 window on the Mac itself, not from a paired phone or another Mac's window.
 
-Then press **Test**. It starts the tunnel, sends one signed request from the router through it to the door,
+To connect without signing in, such as to a router someone else runs, choose **I have an address and a setup key** in
+the same window. The key is the one the script printed, until someone sets a Mac up by signing in, which replaces it.
+
+**Test**, under the card's Details, checks the road again at any time. It starts the tunnel, sends one signed request from the router through it to the door,
 and stops the tunnel again. What it can say:
 
-| Test says                                                      | What it means and what to do                                                                                                                                                                                             |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The router didn't answer                                       | The address is wrong or the Worker isn't deployed. Check the address; run the deploy again                                                                                                                               |
-| The router doesn't know this Mac any more                      | The router lost this Mac's install (a `LABEL_KEY` rotation, or the install was deleted). Disconnect, then Connect This Mac                                                                                               |
-| No answer came back through the tunnel in 20 seconds           | `cloudflared` didn't connect or the door didn't answer. Test again; if it repeats, the daemon's log names the reason                                                                                                     |
-| Cloudflare hasn't reached the new tunnel yet                   | Right after Connect, Cloudflare answers the tunnel's new name with a fast 522 for up to about a minute. Test waits that minute while it sees only 522, and says this if it is still waiting. Test again in a few minutes |
-| The door refused the router's signature                        | The door key at the router isn't this Mac's. Disconnect, then Connect This Mac                                                                                                                                           |
-| The password check ran over the free plan's CPU limit          | Cloudflare held the 10 ms limit (error 1102); see step 6                                                                                                                                                                 |
-| The router's clock and this Mac's are N seconds apart          | A signature is good for 60 s; set the Mac's clock to set automatically                                                                                                                                                   |
-| The router's Cloudflare token can do more than tunnels and DNS | The Worker holds the deploy token (or another wide one): store `router-token` (step 4) and deploy again                                                                                                                  |
-| The router's Cloudflare token lacks …                          | The Worker's token is missing the named policy; fix the narrow token and deploy again                                                                                                                                    |
+| Test says                                                             | What it means and what to do                                                                                                                                                                                             |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Your link service didn't answer                                       | The address is wrong or the Worker isn't deployed. Check the address; run the deploy again                                                                                                                               |
+| Your link service doesn't know this Mac any more                      | The router lost this Mac's install (a `LABEL_KEY` rotation, or the install was deleted). Disconnect, then set up again                                                                                                   |
+| The test link got no answer from this Mac in 20 seconds               | `cloudflared` didn't connect or the door didn't answer. Test again; if it repeats, the daemon's log names the reason                                                                                                     |
+| Cloudflare hasn't reached this Mac yet                                | Right after Connect, Cloudflare answers the tunnel's new name with a fast 522 for up to about a minute. Test waits that minute while it sees only 522, and says this if it is still waiting. Test again in a few minutes |
+| This Mac refused the test link                                        | The door key at the router isn't this Mac's. Disconnect, then set up again                                                                                                                                               |
+| The password check ran over the free plan's CPU limit                 | Cloudflare held the 10 ms limit (error 1102); see step 6                                                                                                                                                                 |
+| Your link service's clock and this Mac's are N seconds apart          | A signature is good for 60 s; set the Mac's clock to set automatically                                                                                                                                                   |
+| Your link service's Cloudflare token can do more than tunnels and DNS | The Worker holds the deploy token (or another wide one): store `router-token` (step 4) and deploy again                                                                                                                  |
+| Your link service's Cloudflare token lacks …                          | The Worker's token is missing the named policy; fix the narrow token and deploy again                                                                                                                                    |
 
 **Disconnect** deletes this Mac's tunnel and its DNS name at Cloudflare and removes the three Keychain items.
 When the router couldn't be told, it says what was left; step 8 removes it.

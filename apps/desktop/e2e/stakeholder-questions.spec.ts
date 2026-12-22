@@ -130,15 +130,21 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await expect(stayReachable).toBeChecked();
   await stayReachableBox.click();
   await expect(stayReachable).not.toBeChecked();
-  // Review Links shows as not connected. An http address off this Mac is refused before anything is sent or
+  // Review Links shows as not set up. An http address off this Mac is refused before anything is sent or
   // stored: this daemon's token is the window's own, so a Connect that could succeed would call out and write
   // the login Keychain, and none is made here.
   const reviewLinks = page.getByRole('group', { name: 'Review Links' });
-  await expect(reviewLinks.getByRole('button', { name: 'Connect This Mac' })).toBeVisible();
-  await reviewLinks.getByRole('textbox', { name: 'Router Address' }).fill('http://router.example');
-  await reviewLinks.getByLabel('Setup Key').fill('not-a-setup-key');
-  await reviewLinks.getByRole('button', { name: 'Connect This Mac' }).click();
-  await expect(reviewLinks.getByText(/http works only for a router on this Mac/)).toBeVisible();
+  await reviewLinks.getByRole('button', { name: 'Set Up Review Links' }).click();
+  const linkSetup = page.getByRole('dialog', { name: 'Set Up Review Links' });
+  // Connect Cloudflare is left alone: it listens on a port the whole Mac shares and opens Cloudflare's page.
+  await expect(linkSetup.getByRole('button', { name: 'Connect Cloudflare' })).toBeEnabled();
+  await linkSetup.getByRole('button', { name: 'I have an address and a setup key' }).click();
+  await linkSetup.getByRole('textbox', { name: 'Address' }).fill('http://router.example');
+  await linkSetup.getByLabel('Setup Key').fill('not-a-setup-key');
+  await linkSetup.getByRole('button', { name: 'Connect This Mac' }).click();
+  await expect(linkSetup.getByText(/http works only for a router on this Mac/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(linkSetup).toHaveCount(0);
   // The bar's sharing icon shows once Tailscale is there to read, and its card holds the Share switch, off. Whether
   // the switch waits on the certificate depends on whether inbox.spec asked for one first in this shard's daemon.
   await page.getByRole('button', { name: /^Remote access: (not set up|off)$/ }).click();
