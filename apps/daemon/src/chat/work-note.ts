@@ -1,4 +1,5 @@
-import { FirstChangeKind } from '@10db/contracts';
+import { FirstChangeKind, WorkPlace } from '@10db/contracts';
+import type { ChatRow } from '@10db/db';
 import { WAITING_FOR_CHOICE } from './confinement';
 
 /** What a session on its own branch is told at every start, built from its row so a restart keeps it. */
@@ -22,6 +23,40 @@ export function workNote(
       'You moved here before your last change. Redo it here, and read a file again before you edit it.',
     );
   return lines.join(' ');
+}
+
+/**
+ * What a nested session is told as it starts from its parent's conversation. A copy taken while the parent is in
+ * the middle of a turn ends in calls with no answer, which an agent left to guess reads as the builder stopping it
+ * and goes on with, so the note says whose work that is.
+ */
+export function nestedNote(
+  parent: Pick<ChatRow, 'workPlace' | 'branch'> & {
+    readonly title: string;
+    readonly plan: boolean;
+  },
+  start: { readonly copy: boolean; readonly files: readonly string[] },
+): string {
+  const lines = [
+    start.copy
+      ? `You are a new session, split off from the session "${parent.title}". The conversation before this message is a copy of its conversation up to now, so you know what it knows.`
+      : `You are a new session, split off from the session "${parent.title}". What was said there so far is below.`,
+    'It carries on without you, and nothing said from here on reaches the other. If its last turn looks unfinished or interrupted, it is still working on it: nobody stopped you, and that work is its own. Do only what the builder asks of you now.',
+    'What it was allowed to do is not passed on: whether you may edit, and where, is settled by your own calls.',
+  ];
+  if (parent.workPlace === WorkPlace.Branch && parent.branch !== null)
+    lines.push(
+      `It works on the branch ${parent.branch} in a folder of its own, so its changes are not in the files you read. What it committed you can read with git (git show ${parent.branch}:<path>); what it has not committed you cannot see.`,
+    );
+  else if (parent.workPlace === WorkPlace.Here)
+    lines.push(
+      'It works in the same checkout you read, so its changes are in your files and may still move.',
+    );
+  if (parent.plan) lines.push('Its plan stays with it: you have none, and cannot change it.');
+  const text = lines.join(' ');
+  return start.files.length === 0
+    ? text
+    : [text, 'The files the builder gave it, copied for you:', ...start.files].join('\n');
 }
 
 /** The builder's answer: the place and the branch it works on. */

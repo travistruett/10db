@@ -129,11 +129,11 @@ export class FakeSessionClashError extends Error {
 }
 
 /**
- * The agent session a fake session runs under: the one it resumes, else the one it mints. The adapter
+ * The agent session a fake session runs under: the one it resumes, else, as for a copy, the one it mints. The adapter
  * keys its one-open-handle check on it, and the session reports it in `started`.
  */
 export function fakeProviderSessionId(spec: AgentSessionSpec, minted: string): string {
-  return spec.resumeProviderSessionId ?? minted;
+  return spec.resumeAsCopy === true ? minted : (spec.resumeProviderSessionId ?? minted);
 }
 
 /** What the lane driver reads and records on the adapter; FakeAdapter builds one per open(). */

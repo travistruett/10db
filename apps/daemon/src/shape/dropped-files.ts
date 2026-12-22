@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { constants, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join } from 'node:path';
 import {
   InvalidError,
   SHAPE_FILE_MAX_BYTES,
@@ -7,12 +7,14 @@ import {
   ShapeFileKind,
   type ShapeId,
 } from '@10db/contracts';
+import type { ConversationFileRow, NewConversationFile } from '@10db/db';
 import type { ShapeImage } from '../sessions';
 import {
   classifyBytes,
   DroppedKind,
   ExtractionError,
   extractText,
+  pdfTextPath,
   safeFileName,
   unsupportedOffice,
 } from '../conversation';
@@ -139,6 +141,51 @@ export function storeFile(
   name: string,
   bytes: Uint8Array,
 ): string {
+  return placeFile(filesRoot, shapeId, name, (path) => {
+    writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+  });
+}
+
+const errorCode = (error: unknown): string | undefined =>
+  error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+
+/**
+ * Copies dropped files into another conversation's files directory, a PDF's text with it, and answers them as
+ * that conversation's: its session can read no other's. A file gone from disk is left out.
+ */
+export function copyFiles(
+  filesRoot: string,
+  files: readonly ConversationFileRow[],
+  to: ShapeId,
+): NewConversationFile[] {
+  // A clone where the disk makes one, so a copy takes no room.
+  const mode = constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE;
+  return files.flatMap(({ name, mediaType, size, sha256, storedPath: from }) => {
+    try {
+      const storedPath = placeFile(filesRoot, to, basename(from), (path) => {
+        copyFileSync(from, path, mode);
+      });
+      const text = pdfTextPath(from);
+      if (mediaType === ShapeFileKind.Pdf && existsSync(text)) {
+        const copy = pdfTextPath(storedPath);
+        mkdirSync(dirname(copy), { recursive: true });
+        copyFileSync(text, copy, mode);
+      }
+      return [{ name, mediaType, size, sha256, storedPath }];
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') return [];
+      throw error;
+    }
+  });
+}
+
+/** Runs `write` on the first free path for `name` in the files directory, and answers the path. */
+function placeFile(
+  filesRoot: string,
+  shapeId: ShapeId,
+  name: string,
+  write: (path: string) => void,
+): string {
   const dir = shapeFilesDir(filesRoot, shapeId);
   mkdirSync(dir, { recursive: true });
   const ext = extname(name);
@@ -146,12 +193,11 @@ export function storeFile(
   for (let n = 1; ; n += 1) {
     const path = join(dir, n === 1 ? name : `${stem}-${String(n)}${ext}`);
     try {
-      // `wx` fails on a name taken, so two drops of one name never overwrite each other.
-      writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 });
+      // `write` fails on a name taken, so two drops of one name never overwrite each other.
+      write(path);
       return path;
     } catch (error) {
-      if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code !== 'EEXIST')
-        throw error;
+      if (errorCode(error) !== 'EEXIST') throw error;
     }
   }
 }

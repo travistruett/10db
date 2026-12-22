@@ -15,8 +15,10 @@ import {
   WorkPlace,
   type ChatId,
   type ChatOrigin,
+  type ChatParent,
   type ChatWork,
   type ConversationId,
+  type NestedKnows,
   type PassId,
   type ProjectId,
   type TaskId,
@@ -50,6 +52,7 @@ export interface ChatRowView {
   readonly tasksFiled: number;
   readonly work: ChatWork | null;
   readonly fullAccess: boolean;
+  readonly parent: ChatParent | null;
 }
 
 /**
@@ -112,6 +115,24 @@ function workOf(row: ChatRow): ChatWork | null {
     worktree: row.worktreePath,
     askedAt: row.workAskedAt,
   };
+}
+
+/** The chat a nested one came from, under the name it has now. */
+function parentOf(db: DbReader, row: ChatRow): ChatParent | null {
+  if (row.parentChatId === null || row.parentKnows === null) return null;
+  return {
+    chatId: row.parentChatId,
+    title: getChat(db, row.parentChatId).title ?? CHAT_DEFAULT_TITLE,
+    knows: row.parentKnows,
+    seq: row.parentSeq,
+    above: aboveOf(db, row.parentChatId),
+  };
+}
+
+/** The chats this one is nested in, nearest first. */
+function aboveOf(db: DbReader, chatId: ChatId): ChatId[] {
+  const { parentChatId } = getChat(db, chatId);
+  return parentChatId === null ? [] : [parentChatId, ...aboveOf(db, parentChatId)];
 }
 
 const changed = (ctx: WriteContext, row: Pick<ChatRow, 'id' | 'projectId'>): void => {
@@ -227,6 +248,47 @@ function placeTab(ctx: WriteContext, id: ChatId, position: number | null): void 
   renumber(ctx, [...others.slice(0, at), id, ...others.slice(at)]);
 }
 
+/** How deep a chat sits in its tree: 1 for one that stands on its own, 2 for one nested in it. */
+export function nestedLevel(db: DbReader, chatId: ChatId): number {
+  return aboveOf(db, chatId).length + 1;
+}
+
+/** The chats nested in this one, oldest first, closed and archived ones included. */
+export function nestedChats(db: DbReader, chatId: ChatId): ChatRow[] {
+  return db
+    .select()
+    .from(schema.chats)
+    .where(eq(schema.chats.parentChatId, chatId))
+    .orderBy(asc(schema.chats.createdAt), asc(schema.chats.id))
+    .all();
+}
+
+/** The chats nested in this one, at any level. */
+function nestedUnder(db: DbReader, chatId: ChatId): ChatId[] {
+  return nestedChats(db, chatId).flatMap(({ id }) => [id, ...nestedUnder(db, id)]);
+}
+
+/**
+ * Where a new chat nested in this one goes in the strip: after the last open tab of the parent and all that is
+ * nested in it, or null while none of them is open.
+ */
+export function nestedTabPosition(db: DbReader, parentId: ChatId): number | null {
+  const tree = new Set<ChatId>([parentId, ...nestedUnder(db, parentId)]);
+  const last = openChats(db).findLastIndex((chat) => tree.has(chat.id));
+  return last === -1 ? null : last + 1;
+}
+
+/** Records the last of the parent's items a nested chat's first start was given. */
+export function setParentSeq(ctx: WriteContext, chatId: ChatId, seq: number): void {
+  const row = getChat(ctx.tx, chatId);
+  ctx.tx
+    .update(schema.chats)
+    .set({ parentSeq: seq, updatedAt: ctx.now })
+    .where(eq(schema.chats.id, chatId))
+    .run();
+  changed(ctx, row);
+}
+
 /** A new chat, its tab at `tabPosition`: the tabs at or after it move right by one. */
 export function insertChat(
   ctx: WriteContext,
@@ -238,6 +300,8 @@ export function insertChat(
     readonly title: string;
     /** Null writes a closed tab. */
     readonly tabPosition: number | null;
+    /** The chat it is nested in, and what it starts with of it. */
+    readonly parent?: { readonly chatId: ChatId; readonly knows: NestedKnows };
   },
 ): ChatRow {
   const row: ChatRow = {
@@ -260,6 +324,9 @@ export function insertChat(
     baseHead: null,
     workAskedAt: null,
     fullAccess: false,
+    parentChatId: input.parent?.chatId ?? null,
+    parentKnows: input.parent?.knows ?? null,
+    parentSeq: null,
   };
   ctx.tx.insert(schema.chats).values(row).run();
   placeTab(ctx, row.id, input.tabPosition);
@@ -521,6 +588,7 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     tasksFiled: filed?.n ?? 0,
     work: workOf(row),
     fullAccess: row.fullAccess,
+    parent: parentOf(db, row),
   };
 }
 

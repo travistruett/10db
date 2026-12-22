@@ -786,6 +786,8 @@ async function runSession(
     readonly hosts?: readonly string[];
     readonly reads?: readonly string[];
     readonly resume?: string | null;
+    /** Starts as a copy of `resume`, which is left as it was. */
+    readonly copy?: boolean;
     readonly sessionId?: SessionId;
     /** A builder message's client uuid and pictures, as a pass page's prompt carries them. */
     readonly promptUuid?: string;
@@ -812,6 +814,7 @@ async function runOnLane(
   steps: Parameters<FakeResponses['script']>[0],
   opts: {
     readonly resume?: string | null;
+    readonly copy?: boolean;
     readonly sessionId?: SessionId;
     readonly promptUuid?: string;
     readonly images?: readonly ShapeImage[];
@@ -836,6 +839,7 @@ async function runOnLane(
     model: launch.model,
     effort: 'low',
     resumeProviderSessionId: opts.resume ?? null,
+    ...(opts.copy === undefined ? {} : { resumeAsCopy: opts.copy }),
     env: launch.env,
     account: launch.expect,
     projectMcpServers: {},
@@ -1995,7 +1999,7 @@ describe.skipIf(!live)(
       expect(outputs[1]).toContain('exit=1');
     });
 
-    it('resumes a thread after the process restarts', async () => {
+    it('resumes a thread after the process restarts, and copies one without touching it', async () => {
       const first = await runSession(world, [{ say: 'first' }]);
       expectTurn(first);
       const firstPrompt = first.spec.prompt;
@@ -2004,6 +2008,17 @@ describe.skipIf(!live)(
       expect(resumed.threadId).toBe(first.threadId);
       // The second process's request carries the first session's conversation.
       expect(resumed.request?.userTexts.some((t) => t.includes(firstPrompt))).toBe(true);
+      // A copy carries the conversation under an id of its own, and what it says stays out of the original.
+      const copied = await runSession(world, [{ say: 'aside' }], {
+        resume: first.threadId,
+        copy: true,
+      });
+      expectTurn(copied);
+      expect(copied.threadId).not.toBe(first.threadId);
+      expect(copied.request?.userTexts.some((t) => t.includes(firstPrompt))).toBe(true);
+      const after = await runSession(world, [{ say: 'third' }], { resume: first.threadId });
+      expect(after.request?.userTexts.some((t) => t.includes(resumed.spec.prompt))).toBe(true);
+      expect(after.request?.userTexts.some((t) => t.includes(copied.spec.prompt))).toBe(false);
     });
 
     it.each([

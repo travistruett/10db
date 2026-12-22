@@ -298,6 +298,17 @@ function claudeSetup(spec: {
   };
 }
 
+/** The Claude Code session this one goes on from, itself or as a copy of it; nothing for a fresh one. */
+const claudeResume = (
+  spec: Pick<LaneSessionSpec, 'resumeProviderSessionId' | 'resumeAsCopy'>,
+): Pick<Options, 'resume' | 'forkSession'> =>
+  spec.resumeProviderSessionId === null
+    ? {}
+    : {
+        resume: spec.resumeProviderSessionId,
+        ...(spec.resumeAsCopy === true ? { forkSession: true } : {}),
+      };
+
 export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Options {
   const { sandboxEnv, ...profileOptions } = claudeQueryOptions(
     {
@@ -327,7 +338,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
     cwd: spec.cwd,
     model: spec.model,
     effort: spec.effort,
-    ...(spec.resumeProviderSessionId ? { resume: spec.resumeProviderSessionId } : {}),
+    ...claudeResume(spec),
     env: {
       ...spec.env,
       ...laneToolSearchEnv(spec.env, spec.model),
@@ -454,7 +465,7 @@ function exploreQueryOptions(
     cwd: spec.cwd,
     model: spec.model,
     effort: spec.effort,
-    ...(spec.resumeProviderSessionId ? { resume: spec.resumeProviderSessionId } : {}),
+    ...claudeResume(spec),
     // The updater switch comes last, so neither env moves the pinned copy.
     env: {
       ...(full === undefined ? spec.env : fullAccessEnv(spec.env, full)),

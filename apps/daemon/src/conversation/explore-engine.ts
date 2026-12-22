@@ -615,8 +615,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         });
         return;
       case E.StartFreshFromDigest:
-        // The resume failed before it started: once, a fresh session from the digest.
+        // The resume failed before it started: once, a fresh session from the digest. With no agent session of
+        // its own yet, what failed was a copy.
         rt.resuming = false;
+        rt.copyFailed = conversation(rt.id).providerSessionId === null;
         state.write((ctx) => {
           patchConversation(ctx, rt.id, { providerSessionId: null });
         });

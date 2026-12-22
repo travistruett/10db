@@ -219,6 +219,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/chats/recent': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/search': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId': "A chat is the builder's own words to an agent, kept to the 10db app.",
+  '/chats/:chatId/files': "A session's files are the builder's own, kept to the 10db app.",
   '/second-opinions/:id':
     "A second opinion is the builder's own brief to another model, kept to the 10db app.",
   '/chats/:chatId/work': "A session's git state reads its checkout, kept to the 10db app.",

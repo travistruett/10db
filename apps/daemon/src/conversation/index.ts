@@ -17,6 +17,7 @@ export { itemsWithFull, readFullOutput } from './full-output';
 export { itemDtoOf } from './item-dto';
 export { createItemRecorder, type ItemRecorder } from './item-recorder';
 export { createLiveRegistry, type LiveRegistry } from './live-registry';
+export { CopiedAs } from './explore-hooks';
 export type {
   ExploreOwnerHooks,
   ExploreStart,
