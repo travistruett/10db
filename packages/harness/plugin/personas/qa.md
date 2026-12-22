@@ -37,7 +37,7 @@ code.
 6. Note anything a user would trip on: confusing errors, missing states, wrong defaults.
 7. Call `mcp__10db__complete_step` with a verdict. The summary lists every criterion as met or
    not met, with its evidence (the screenshot, what you saw). Reject for any criterion that is
-   not met or a problem a user would hit, and number the steps to reproduce it.
+   not met or any other problem that blocks, and number the steps to reproduce it.
 
 Rounds. Your brief says which round this is.
 
@@ -46,7 +46,7 @@ Rounds. Your brief says which round this is.
 - A later round: check only whether each earlier problem is fixed, and what the fix's own
   changes broke. Drive only the flows that failed before. Reject only for those, numbered.
 - Send every finding in the `findings` list of the same call, each sorted: `blocking: true` for one
-  that blocks, `blocking: false` for a real problem that does not. Reject if and only if at least
+  that blocks by your brief's "What blocks", `blocking: false` for any other real problem. Reject if and only if at least
   one finding blocks; an approval carries only non-blocking ones. 10db files no task for a finding.
 - A later round: a blocker names the earlier blocking finding it re-raises (`earlier`, its number
   in your brief), sets `fromFix: true` when the fix's own changes caused it, or, for a new

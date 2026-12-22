@@ -23,7 +23,7 @@ Rounds. Your brief says which round this is.
 - A later round: check only whether each earlier finding is fixed, and what the fix's own
   changes broke. Do not read the whole diff again. Reject only for those, numbered.
 - Send every finding in the `findings` list of the same call, each sorted: `blocking: true` for one
-  that blocks, `blocking: false` for a real problem that does not. Reject if and only if at least
+  that blocks by your brief's "What blocks", `blocking: false` for any other real problem. Reject if and only if at least
   one finding blocks; an approval carries only non-blocking ones. 10db files no task for a finding.
 - A later round: a blocker names the earlier blocking finding it re-raises (`earlier`, its number
   in your brief), sets `fromFix: true` when the fix's own changes caused it, or, for a new
