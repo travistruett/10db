@@ -468,6 +468,7 @@ import {
   flagFailedRun,
   flagMcpFailure,
   baseWords,
+  uncommittedWords,
   gateWords,
   handoffWords,
   isMechanicalGateFailure,
@@ -583,7 +584,9 @@ import {
   builderNotesOf,
   countSendBack,
   failStep,
-  isFinishable,
+  isOursToFinish,
+  lastFailedGate,
+  gateFixStep,
   handOverStoppedRun,
   isStopDue,
   markStopDue,
@@ -1015,7 +1018,7 @@ export interface Runner {
   /** Whether a `restartStalled` call for the run has not returned. */
   isRestarting(id: WorkstreamId): boolean;
   /**
-   * Records that 10db could not finish a run its review stopped, and raises the card its failing write held back.
+   * Records that 10db could not finish a stopped run, and raises the card its failing write held back.
    * A card that needs nothing for now is not in Open. A run 10db has already decided about, or
    * someone else took on, is left as it is.
    */
@@ -1434,6 +1437,16 @@ interface Failure {
   readonly timedOutOnly?: true;
   /** The checks a failed gate's output named, which the card's cause line repeats. */
   readonly failedChecks?: readonly string[];
+  /** Another try can't help, or the builder chose the stop: 10db doesn't try the run again by itself. */
+  readonly notOurs?: true;
+  /** What the next session has to do, kept on the failed run for 10db's own try (`retryWorkstream`). */
+  readonly next?: Extract<NextAction, { readonly kind: 'uncommitted' | 'merge' }>;
+}
+
+/** The first of `paths`, and how many more there are. */
+function someOf(paths: readonly string[]): string {
+  const more = paths.length - NOTICE_PATHS_LISTED;
+  return `${paths.slice(0, NOTICE_PATHS_LISTED).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
 }
 
 /** Opens the record of a gate failure 10db sends back once more by itself, past the step's limit. */
@@ -2064,14 +2077,16 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * Whether 10db finishes the failed run by itself (`delivery/stopped-runs.ts`): its review stopped it, or it built
-   * nothing, and an earlier step can do the work again. An onboarding repair ends with its onboarding run, and a
-   * Workbench page is the builder's to steer.
+   * Whether 10db finishes the failed run by itself (`delivery/stopped-runs.ts`): the stop is one another try can end
+   * (`isOursToFinish`). An onboarding repair ends with its onboarding run, and a Workbench page is the builder's to
+   * steer.
    */
-  function finishesItself(reader: DbReader, row: WorkstreamRow): boolean {
+  function finishesItself(reader: DbReader, row: WorkstreamRow, failure: Failure): boolean {
     return (
-      isFinishable(row.failureKind) &&
-      retryTargetAfterRejection(row.steps, row.stepIndex) !== null &&
+      isOursToFinish(failure, {
+        redo: retryTargetAfterRejection(row.steps, row.stepIndex) !== null,
+        builds: gateFixStep(row.steps, row.stepIndex) !== null,
+      }) &&
       onboardingProjectOf(reader, row.taskId) === null &&
       !passOfWorkstream(reader, row.id)
     );
@@ -2104,11 +2119,12 @@ export function createRunner(opts: RunnerOptions): Runner {
         failureKind: failure.kind,
         currentSessionId: null,
         ...(row.steps.length > 0 ? { steps: failStep(row.steps, row.stepIndex) } : {}),
+        ...(failure.next === undefined ? {} : { nextAction: failure.next }),
         ...patch,
       },
       reason,
     });
-    if (finishesItself(ctx.tx, getWorkstreamRow(ctx.tx, id))) markStopDue(ctx, id);
+    if (finishesItself(ctx.tx, getWorkstreamRow(ctx.tx, id), failure)) markStopDue(ctx, id);
     // A run on a lane branch keeps its claims until its work is out of Your folder (the scheduler's
     // park), so no lane starts on its files meanwhile.
     if (laneBranchOf(row) === null) releaseClaims(ctx, id);
@@ -2247,7 +2263,9 @@ export function createRunner(opts: RunnerOptions): Runner {
       // A conflict-resolving session's card says first which files it was to resolve and what it
       // tried, and is the one card of that failure.
       const attempt = row.batchId === null ? null : resolveAttempt(ctx.tx, row.batchId);
-      if (attempt !== null && row.batchId !== null) markResolveCarded(ctx, row.batchId);
+      // One parked quietly asks nothing, so the pull request it was for raises its own card.
+      if (attempt !== null && row.batchId !== null && parked?.needs !== ParkedNeed.Nothing)
+        markResolveCarded(ctx, row.batchId);
       flagFailedRun(ctx, row, {
         body: gaveUp?.question ?? (attempt === null ? said : `${attempt}\n\n${said}`),
         title:
@@ -2336,18 +2354,45 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
   }
 
+  /**
+   * What the next try of a run its checks or its files stopped is told, from the record: the write that failed it
+   * raised no card to keep the words on.
+   */
+  function parkedWords(row: WorkstreamRow): FailureWords | undefined {
+    if (row.failureKind === WorkstreamFailure.GateFailed) {
+      const failed = lastFailedGate(db, row.id);
+      return failed === null
+        ? undefined
+        : gateWords({
+            exitCode: failed.exitCode,
+            checks: [],
+            line: firstWorryingLine(failed.summary),
+            quote: gateTailLines(failed.summary),
+          });
+    }
+    if (row.failureKind !== WorkstreamFailure.RetryLimit) return undefined;
+    const left = row.nextAction;
+    if (left.kind === 'merge')
+      return baseWords({ base: left.base, paths: left.paths, reason: 'markers' });
+    return left.kind === 'uncommitted' ? uncommittedWords(left.paths) : undefined;
+  }
+
   function parkStoppedRun(id: WorkstreamId, parked: ParkedRun): void {
     const row = getWorkstreamRow(db, id);
     if (row.failureKind === null || !isStopDue(db, id)) return;
     const step = currentStep(row);
-    const rejection = step.result ? rejectionOf(step, step.result) : undefined;
+    // A verdict the step gave earlier says nothing of a run its checks, files or hand-offs stopped.
+    const byReview =
+      row.failureKind === WorkstreamFailure.RejectedAtLimit ||
+      row.failureKind === WorkstreamFailure.NothingBuilt;
+    const rejection = byReview && step.result ? rejectionOf(step, step.result) : undefined;
     flagFailed(
       row,
-      row.failureReason ?? 'A reviewer rejected the work',
+      row.failureReason ?? (byReview ? 'A reviewer rejected the work' : 'The run stopped'),
       rejection?.review,
       row.failureKind,
       false,
-      rejection?.words,
+      rejection?.words ?? parkedWords(row),
       {},
       parked,
     );
@@ -7636,7 +7681,8 @@ export function createRunner(opts: RunnerOptions): Runner {
         ctl.fence,
         {
           kind: WorkstreamFailure.RetryLimit,
-          reason: `The ${currentStep(row).role} step ended with uncommitted changes in its claims after ${String(row.attempt)} fix attempts and merge sessions, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up`,
+          reason: `The ${currentStep(row).role} step ended with uncommitted changes in its claims after ${String(row.attempt)} fix attempts and merge sessions, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up: ${someOf(paths)}`,
+          next: { kind: 'uncommitted', paths: [...paths] },
         },
         undefined,
         true,
@@ -7731,6 +7777,14 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): void {
     const attempt = row.attempt + 1;
     const batch = row.batchId === null ? null : getBatch(db, row.batchId);
+    const next = {
+      kind: 'merge' as const,
+      base:
+        batch !== null && hasLocalBase(db, batch.id)
+          ? batch.baseBranch
+          : `origin/${batch?.baseBranch ?? 'main'}`,
+      paths: [...update.paths],
+    };
     if (attempt > opts.limits.maxFixAttempts + (update.fresh === true ? 2 : 1)) {
       const base = batch?.baseBranch ?? 'the base';
       const sessions = `${String(row.attempt)} fix and merge sessions of this step`;
@@ -7746,6 +7800,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               ? `A new merge of ${base} left conflict markers in ${update.paths.join(', ')} that no session has seen yet, but the step has no session left to resolve them: it ran ${sessions}, and ${limit}`
               : `The conflict markers of the merge of ${base} are still in ${update.paths.join(', ')} after ${sessions}, and ${limit}`,
           words: baseWords({ base, paths: update.paths, reason: 'markers' }),
+          next,
         },
         undefined,
         true,
@@ -7756,17 +7811,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       transitionWorkstream(ctx, id, {
         to: S.Queued,
         fence: ctl.fence,
-        patch: {
-          nextAction: {
-            kind: 'merge',
-            base:
-              batch !== null && hasLocalBase(db, batch.id)
-                ? batch.baseBranch
-                : `origin/${batch?.baseBranch ?? 'main'}`,
-            paths: [...update.paths],
-          },
-          attempt,
-        },
+        patch: { nextAction: next, attempt },
         reason: `conflict markers in ${String(update.paths.length)} file(s) from the merge of the base`,
       });
       clearLease(ctx, id);
@@ -9178,6 +9223,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           }),
           ...(askBuilder ? { askedByJudge: true as const } : {}),
           ...(timedOutOnly ? { timedOutOnly: true as const } : {}),
+          // No session can change the clock or where the commits are, and the judge's question is the builder's.
+          ...(askBuilder || timedOutOnly || unlanded !== '' ? { notOurs: true as const } : {}),
           failedChecks: checks.map((c) => c.name),
         },
         undefined,
@@ -10438,7 +10485,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           id,
           null,
           row,
-          { kind: WorkstreamFailure.RetryLimit, reason },
+          { kind: WorkstreamFailure.RetryLimit, reason, notOurs: true },
           {
             nextAction: { kind: 'fix', evidenceId: evidence.id, providerSessionId: null },
             stepIndex: targetIndex,
@@ -10546,7 +10593,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         // The builder keeps sending the same run back with nothing changing: the failure card takes over.
         // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
         const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
-        failIn(ctx, id, null, row, { kind: WorkstreamFailure.RetryLimit, reason });
+        failIn(ctx, id, null, row, { kind: WorkstreamFailure.RetryLimit, reason, notOurs: true });
         return () => {
           flagFailed(row, reason, undefined, undefined, true);
           opts.onLaneFreed();
@@ -10603,7 +10650,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           id,
           null,
           row,
-          { kind: WorkstreamFailure.RetryLimit, reason },
+          { kind: WorkstreamFailure.RetryLimit, reason, notOurs: true },
           {
             nextAction: { kind: 'fix', evidenceId: evidence.id, providerSessionId: null },
             ...(targetIndex === null || !failedTarget

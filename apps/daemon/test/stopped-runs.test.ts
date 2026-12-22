@@ -196,4 +196,35 @@ describe('a run its review stopped', () => {
     expect(readStoppedRun(engine.store.db, id)).toMatchObject({ state: 'theirs', tries: [] });
     expect(ws(id).nextAction).toMatchObject({ kind: 'fix' });
   });
+
+  // Value: protects=a run whose checks keep failing is finished by 10db, from the check's own output;
+  // fails_when=it raises a card first, or its try starts without the output or on the same model;
+  // why_new=core recovery: 10db starts work by itself; no_claim=that a real model fixes the check.
+  it('is tried again with the output of the check that kept failing, and finishes with no card', async () => {
+    engine = await createTestEngine(
+      { Alpha: [build('op-stop-0001'), [turn], [turn], [turn], build('op-stop-0005')] },
+      { gateCommand: "grep -q op-stop-0005 src/api/a.txt || { echo 'error: no rows'; exit 2; }" },
+    );
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+    await runUntilStopped(workstream.id);
+    expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
+    expect(cards()).toEqual([]);
+    const model = ws(workstream.id).steps[0]?.model;
+
+    let asked = '';
+    finishing((prompt) => {
+      asked = prompt;
+      return Promise.resolve(JSON.stringify({ move: 'fix', why: 'No rows.', note: NOTE }));
+    }).check(workstream.id);
+    await waitFor(() => ws(workstream.id).state === 'QUEUED');
+    expect(asked).toContain('error: no rows');
+    expect(ws(workstream.id).steps[0]?.model).not.toBe(model);
+
+    await runUntilStopped(workstream.id);
+    expect(ws(workstream.id).state).toBe('DONE');
+    const told = engine.adapter.prompts.at(-1)?.prompt;
+    expect(told).toContain('error: no rows');
+    expect(told).toContain(NOTE);
+    expect(cards()).toEqual([]);
+  });
 });

@@ -33,6 +33,7 @@ export {
   advanceSteps,
   countSendBack,
   failStep,
+  gateFixStep,
   moveAfter,
   nextStepIndex,
   sendBackSteps,
@@ -44,7 +45,9 @@ export { outstandingRetryContext } from './retry-context';
 export {
   handOverStoppedRun,
   isFinishable,
+  isOursToFinish,
   isStopDue,
+  lastFailedGate,
   listStoppedRuns,
   markStopDue,
   MOST_TRIES,

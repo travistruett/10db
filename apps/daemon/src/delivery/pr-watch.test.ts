@@ -854,6 +854,7 @@ describe('gh unavailable', () => {
       runFailedJobs: (input) => h.gh.runFailedJobs(input),
       rerunFailed: (input) => h.gh.rerunFailed(input),
       jobHadNoRunner: (input) => h.gh.jobHadNoRunner(input),
+      jobRefusedForBilling: (input) => h.gh.jobRefusedForBilling(input),
       baseChecks: (input) => h.gh.baseChecks(input),
       baseRequiredContexts: (input) => h.gh.baseRequiredContexts(input),
       baseLandingRules: (input) => h.gh.baseLandingRules(input),
@@ -950,6 +951,7 @@ describe('restart and stop', () => {
       runFailedJobs: (input) => h.gh.runFailedJobs(input),
       rerunFailed: (input) => h.gh.rerunFailed(input),
       jobHadNoRunner: (input) => h.gh.jobHadNoRunner(input),
+      jobRefusedForBilling: (input) => h.gh.jobRefusedForBilling(input),
       baseChecks: (input) => h.gh.baseChecks(input),
       baseRequiredContexts: (input) => h.gh.baseRequiredContexts(input),
       baseLandingRules: (input) => h.gh.baseLandingRules(input),
@@ -1871,5 +1873,60 @@ describe('a canceled required run hidden behind a passing run of its check', () 
     expect(h.only(h.cards()).title).toContain('no runner');
     const keys = stored(id).notices.map((n) => n.key);
     expect(keys).toEqual([`checks-no-runner:${HEAD_A}`]);
+  });
+});
+
+describe('jobs GitHub would not start over billing', () => {
+  it('starts no fix, raises one card for the owner, and closes it when the jobs run', async () => {
+    setup();
+    const alpha = shipped(h.project.id, 'Alpha');
+    const beta = shipped(h.project.id, 'Beta');
+    const link = (id: string) => `https://github.com/acme/widgets/actions/runs/${id}/job/9${id}`;
+    const check = (id: string, state: 'failing' | 'pending') => {
+      const job = {
+        name: 'build',
+        link: link(id),
+        jobId: `9${id}`,
+        runId: id,
+        description: null,
+      };
+      return {
+        state,
+        failing: state === 'failing' ? [job] : [],
+        pending: state === 'pending' ? [job] : [],
+        cancelled: [],
+      };
+    };
+    for (const [{ prUrl }, id] of [
+      [alpha, '11'],
+      [beta, '12'],
+    ] as const) {
+      h.gh.billingRefusedJobs.add(`9${id}`);
+      h.gh.setChecks(prUrl, [run('build', 'FAILURE', link(id))]);
+      h.gh.setRequiredChecks(prUrl, check(id, 'failing'));
+    }
+    const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL, ciFix: true });
+    watches.push(w);
+    w.start();
+    await w.idle();
+
+    expect(h.gh.reruns).toEqual(['11', '12']);
+    expect(pr(alpha.id)).toMatchObject({ checks: 'pending', failingChecks: [] });
+    expect(h.gh.calls.map((c) => c.method)).not.toContain('jobLog');
+    const card = h.only(h.cards());
+    expect(card.title).toBe("GitHub isn't running checks for acme");
+    expect(card.body).toContain(alpha.prUrl);
+    expect(card.body).toContain(beta.prUrl);
+
+    for (const [{ prUrl }, id] of [
+      [alpha, '11'],
+      [beta, '12'],
+    ] as const) {
+      h.gh.setChecks(prUrl, [run('build', null, link(id))]);
+      h.gh.setRequiredChecks(prUrl, check(id, 'pending'));
+    }
+    await round(w);
+    expect(h.cards()).toEqual([]);
+    expect(h.gh.reruns).toHaveLength(2);
   });
 });
