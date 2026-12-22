@@ -304,6 +304,16 @@ export interface Gh {
     call: GhCall,
   ): Promise<boolean>;
   /**
+   * Whether GitHub would not start the Actions job (`jobId` is a number as text) over billing: the job
+   * ended in `failure` with no runner and no step, and its check run's annotation says recent account
+   * payments failed or the spending limit needs to be increased. Throws a GhError for any failure of
+   * the calls themselves.
+   */
+  jobRefusedForBilling(
+    input: { readonly repo: string; readonly jobId: string },
+    call: GhCall,
+  ): Promise<boolean>;
+  /**
    * The checks of `branch` that are not green and the jobs that failed them, judged from its latest
    * few commits (`base-checks.ts`). Throws a GhError when a call fails.
    */
@@ -600,6 +610,9 @@ const ActionsJobView = z.object({
 const AnnotationsView = z.array(z.object({ message: z.string().nullable().optional() }));
 /** GitHub's annotation on a job that no hosted runner picked up before it cancelled the job. */
 const NOT_ACQUIRED = /was not acquired by runner of type hosted/i;
+/** GitHub's annotation on a job it would not start over a failed payment or a spending limit. */
+const REFUSED_FOR_BILLING =
+  /recent account payments have failed or your spending limit needs to be increased/i;
 
 /** `gh run view <id> --json jobs`: the run's jobs and how each ended. */
 const RunJobsView = z.object({
@@ -711,7 +724,7 @@ const ACTIONS_PATH = /^\/[^/]+\/[^/]+\/actions\/runs\/(\d+)(?:\/jobs?\/(\d+))?\/
  * gives both, a link to the run gives only the run, and anything else (a commit status from another CI,
  * a link that is not https, no link) gives neither.
  */
-function jobIdsOfLink(link: string | null | undefined): {
+export function jobIdsOfLink(link: string | null | undefined): {
   runId: string | null;
   jobId: string | null;
 } {
@@ -1230,6 +1243,31 @@ export function createGh(
     if (out.exitCode !== 0) throw failure(['api', path], out);
     return out.stdout;
   }
+  /**
+   * Whether the Actions job ended in `conclusion` without ever running (no runner, no step) and its
+   * check run carries an annotation matching `note`.
+   */
+  async function neverRan(
+    input: {
+      readonly repo: string;
+      readonly jobId: string;
+      readonly conclusion: string;
+      readonly note: RegExp;
+    },
+    call: GhCall,
+  ): Promise<boolean> {
+    const { repo, jobId, conclusion, note } = input;
+    const jobArgs = ['api', `repos/${repo}/actions/jobs/${jobId}`];
+    actionsId('job', jobId, jobArgs);
+    const job = parseOutput(ActionsJobView, jobArgs, await ok(jobArgs, call));
+    // GitHub reports a job that never got a runner as runner_id 0 and runner_name "" as
+    // often as null, so all three read as no runner.
+    const hadRunner = (job.runner_id ?? 0) !== 0 || (job.runner_name ?? '') !== '';
+    if (job.conclusion !== conclusion || (job.steps ?? []).length > 0 || hadRunner) return false;
+    const noteArgs = ['api', `repos/${repo}/check-runs/${jobId}/annotations`];
+    const notes = parseOutput(AnnotationsView, noteArgs, await ok(noteArgs, call));
+    return notes.some((one) => note.test(one.message ?? ''));
+  }
   return {
     async authStatus(call) {
       if (signedIn) return;
@@ -1457,16 +1495,10 @@ export function createGh(
       await ok(args, call);
     },
     async jobHadNoRunner({ repo, jobId }, call) {
-      const jobArgs = ['api', `repos/${repo}/actions/jobs/${jobId}`];
-      actionsId('job', jobId, jobArgs);
-      const job = parseOutput(ActionsJobView, jobArgs, await ok(jobArgs, call));
-      // GitHub reports a job that never got a runner as runner_id 0 and runner_name "" as
-      // often as null, so all three read as no runner.
-      const hadRunner = (job.runner_id ?? 0) !== 0 || (job.runner_name ?? '') !== '';
-      if (job.conclusion !== 'cancelled' || (job.steps ?? []).length > 0 || hadRunner) return false;
-      const noteArgs = ['api', `repos/${repo}/check-runs/${jobId}/annotations`];
-      const notes = parseOutput(AnnotationsView, noteArgs, await ok(noteArgs, call));
-      return notes.some((note) => NOT_ACQUIRED.test(note.message ?? ''));
+      return neverRan({ repo, jobId, conclusion: 'cancelled', note: NOT_ACQUIRED }, call);
+    },
+    async jobRefusedForBilling({ repo, jobId }, call) {
+      return neverRan({ repo, jobId, conclusion: 'failure', note: REFUSED_FOR_BILLING }, call);
     },
     async baseChecks({ repo, branch }, call) {
       const name = encodeURIComponent(branch);
