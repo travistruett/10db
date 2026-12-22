@@ -45,6 +45,12 @@ export function ShareForReview({
   };
   const found = useReviewLink(followed);
   const link = followed === null ? null : (found.data ?? null);
+  const back =
+    own !== null && building === null
+      ? () => {
+          setOwn(null);
+        }
+      : null;
   const form = (
     <ShareForm
       target={target}
@@ -86,20 +92,9 @@ export function ShareForReview({
               }}
             />
           ) : link.state === ReviewLinkState.Ready ? (
-            <ShareReady
-              link={link}
-              onDone={onClose}
-              onStartOver={askStartOver}
-              onBack={
-                own !== null && building === null
-                  ? () => {
-                      setOwn(null);
-                    }
-                  : null
-              }
-            />
+            <ShareReady link={link} onDone={onClose} onStartOver={askStartOver} onBack={back} />
           ) : (
-            <ShareGone link={link} onDone={onClose} onStartOver={askStartOver} />
+            <ShareGone link={link} onDone={onClose} onStartOver={askStartOver} onBack={back} />
           )}
         </Stack>
       </Modal>

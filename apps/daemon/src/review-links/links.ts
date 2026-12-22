@@ -471,8 +471,11 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       : breakLink(link.id, why, false);
   }
 
-  /** Steps until the generation is Live and its app serves; false when the link's job was over meanwhile. */
-  async function bringUp(
+  /**
+   * The link's snapshot: the review commit its generation names, made once. Start Over uses the same one, since the
+   * page may have left its pass, or the pass closed, by then. False when the link's job was over meanwhile.
+   */
+  async function snapshot(
     id: ReviewLinkId,
     working: () => ReviewLinkRow | null,
     signal: AbortSignal,
@@ -480,16 +483,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     for (;;) {
       const link = working();
       if (link === null) return false;
-      if (isLive(id)) {
-        // A daemon that stopped during the road check: the app is run again in the copy it had.
-        const back = await apps.start(id, FIRST, true);
-        if (working() === null) return false;
-        if (!back.ok) await giveUp(link, failureOf(back.reason, back.tail));
-        return back.ok;
-      }
-      // What an earlier try left goes first, so the app starts in a copy of its own.
-      await apps.clear(id, FIRST);
-      if (working() === null) return false;
+      if ((first(id)?.reviewSha ?? null) !== null) return true;
       // Subscribed before the commit is made, so a turn that ends while it is made is not missed.
       const turns = waitEnds(link.passId, link.taskId);
       try {
@@ -509,34 +503,54 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         }
         state.write((ctx) =>
           setReviewGeneration(ctx, id, FIRST, {
-            state: ReviewGenerationState.Building,
             reviewSha: made.sha,
             keptSha: made.keptSha,
             throughTurn: made.throughTurn,
           }),
         );
-        const outcome = await apps.start(id, FIRST, false);
-        if (working() === null) return false;
-        if (!outcome.ok) {
-          await giveUp(link, failureOf(outcome.reason, outcome.tail));
-          return false;
-        }
-        return state.write(
-          (ctx) =>
-            setReviewGeneration(ctx, id, FIRST, {
-              state: ReviewGenerationState.Live,
-              liveAt: ctx.now,
-            }) &&
-            setReviewLinkState(ctx, id, {
-              state: link.state,
-              failure: null,
-              liveGeneration: FIRST,
-            }),
-        );
+        return true;
       } finally {
         turns.stop();
       }
     }
+  }
+
+  /** Steps until the generation is Live and its app serves; false when the link's job was over meanwhile. */
+  async function bringUp(
+    id: ReviewLinkId,
+    working: () => ReviewLinkRow | null,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    // A daemon that stopped during the road check: the app is run again in the copy it had.
+    const again = isLive(id);
+    if (!again) {
+      // What an earlier try left goes first, so the app starts in a copy of its own.
+      await apps.clear(id, FIRST);
+      if (!(await snapshot(id, working, signal))) return false;
+      state.write((ctx) =>
+        setReviewGeneration(ctx, id, FIRST, { state: ReviewGenerationState.Building }),
+      );
+    }
+    const outcome = await apps.start(id, FIRST, again);
+    const link = working();
+    if (link === null) return false;
+    if (!outcome.ok) {
+      await giveUp(link, failureOf(outcome.reason, outcome.tail));
+      return false;
+    }
+    if (again) return true;
+    return state.write(
+      (ctx) =>
+        setReviewGeneration(ctx, id, FIRST, {
+          state: ReviewGenerationState.Live,
+          liveAt: ctx.now,
+        }) &&
+        setReviewLinkState(ctx, id, {
+          state: link.state,
+          failure: null,
+          liveGeneration: FIRST,
+        }),
+    );
   }
 
   /** The road check: `POST /links/<label>/check` a second apart; null once it answers, else why not. */

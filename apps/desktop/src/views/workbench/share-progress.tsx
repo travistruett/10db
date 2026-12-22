@@ -161,10 +161,12 @@ export function ShareGone({
   link,
   onDone,
   onStartOver,
+  onBack,
 }: {
   readonly link: ReviewLinkDto;
   readonly onDone: () => void;
   readonly onStartOver: () => void;
+  readonly onBack: (() => void) | null;
 }) {
   return (
     <>
@@ -175,6 +177,11 @@ export function ShareGone({
           : 'This link was ended.'}
       </Text>
       <Group justify="flex-end" gap="xs">
+        {onBack === null ? null : (
+          <Button variant="subtle" onClick={onBack}>
+            Back to snapshots
+          </Button>
+        )}
         {link.state === ReviewLinkState.Broken ? (
           <Button variant="default" onClick={onStartOver}>
             Start Over
@@ -229,8 +236,8 @@ export function ShareReady({
     Date.parse(link.expiresAt) <= now ||
     (address.error instanceof DaemonRequestError && address.error.status === 409);
   const url = address.data ?? null;
-  // A Ready link with progress is starting over: its address stands while a fresh copy comes up.
-  const startingOver = link.progress !== null;
+  // A Ready link with progress has its app coming up, after Start Over or a restart of 10db: its address stands.
+  const starting = link.progress !== null;
   return (
     <>
       <Subtitle link={link} />
@@ -238,10 +245,10 @@ export function ShareReady({
         <Text size="sm">This link was ended.</Text>
       ) : (
         <>
-          {startingOver ? (
+          {starting ? (
             <Group gap="xs">
               <Loader size={16} />
-              <Text size="sm">Starting a fresh copy. The address stays the same.</Text>
+              <Text size="sm">Its app is starting. The address stays the same.</Text>
             </Group>
           ) : url === null ? null : (
             <Ok>{`${link.name} can open it now.`}</Ok>
@@ -284,7 +291,7 @@ export function ShareReady({
             Back to snapshots
           </Button>
         )}
-        {ended || startingOver ? null : (
+        {ended || starting ? null : (
           <Button variant="default" onClick={onStartOver}>
             Start Over
           </Button>

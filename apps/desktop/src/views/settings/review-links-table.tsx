@@ -46,7 +46,7 @@ function stateOf(link: ReviewLinkDto): { readonly tone: ConnectionTone; readonly
     case ReviewLinkState.Ready:
       return link.progress === null
         ? { tone: ConnectionTone.Works, line: 'Ready' }
-        : { tone: ConnectionTone.Off, line: 'Starting over' };
+        : { tone: ConnectionTone.Off, line: 'Starting again' };
     case ReviewLinkState.Broken:
       return { tone: ConnectionTone.NeedsYou, line: `Broken: ${link.failure ?? 'it stopped'}` };
     case ReviewLinkState.Failed:

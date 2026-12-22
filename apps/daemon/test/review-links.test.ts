@@ -30,6 +30,7 @@ import {
   type ReviewLinkId,
 } from '@10db/contracts';
 import {
+  closePass,
   getInboxItem,
   getItem,
   getReviewLink,
@@ -43,6 +44,7 @@ import {
   listReviewLinks,
   listUnendedReviewLinks,
   patchProject,
+  setClosePlan,
   setReviewLinkSecret,
 } from '@10db/db';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -730,6 +732,18 @@ describe('review links', () => {
     );
     expect(alive(pid)).toBe(false);
     expect(copies()).toEqual([appOf(on, kept)]);
+
+    // A link outlives its pass: Start Over after the close gives the same snapshot again.
+    setProject({ appStartCommand: serves() });
+    const { reviewSha } = generation(kept.link.id);
+    w.h.state.write((ctx) => {
+      const { passId } = row(kept.link.id);
+      setClosePlan(ctx, passId, { token: 't', pages: [], files: [], shared: [] });
+      closePass(ctx, passId, { settled: true });
+    });
+    await on.links.startOver(kept.link.id);
+    await shows('the link of a closed pass serves', () => appOf(on, kept));
+    expect(generation(kept.link.id).reviewSha).toBe(reviewSha);
 
     // Disconnect with a Ready link: no hold, no app, no copy, no table and nothing the tick retries.
     expect(running()).toHaveLength(1);

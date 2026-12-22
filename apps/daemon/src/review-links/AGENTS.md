@@ -57,9 +57,9 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
     one write makes the generation Live, a hold on the road, `refresh()`, `PUT` generation 1, the road check (1 s
     apart for 20 s on the clock, 60 s while it sees only 522, a new tunnel name's answer), Ready. A failure before Ready is
     Failed, cleaned up at once in order: the write, `refresh()`, the hold, `SharedApps.end`, the router told.
-  - **Start Over** (`startOver`, `POST /review-links/:id/start-over`) gives a Ready or Broken link a fresh copy at its page's
-    newest work, at the same address. One write takes the generation out of Live first, so a daemon that stops part way makes a
-    new copy and never serves the old one; then `refresh()`, the copy and its review commit removed, and the job above,
+  - **Start Over** (`startOver`, `POST /review-links/:id/start-over`) gives a Ready or Broken link a fresh copy of the same
+    snapshot, at the same address: the review commit is made once, since the link outlives its pass. One write takes the generation out of Live first, so a daemon that stops part way makes a
+    new copy and never serves the old one; then `refresh()`, the copy removed, and the job above,
     without the road check. Notes and the link's limits stay. A failure leaves it Broken, never Failed: it can be started over again.
   - Broken: a Ready link whose app was lost past its restarts, whose Start Over failed, or whose entry the door's schema refuses.
     It leaves the table, lets go of its hold and loses its copy (`SharedApps.clear`); its review commit and notes stay.
