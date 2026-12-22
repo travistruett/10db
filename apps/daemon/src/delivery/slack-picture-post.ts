@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {
   BuilderOwns,
@@ -158,11 +159,21 @@ function whoSettles(error: unknown) {
     : ({ tier: CardTier.Status, decision: decidedByRule() } as const);
 }
 
-/** What a task's mark holds once its skipped pictures were said; an after's id replaces it when one is posted. */
-const SKIPPED_MARK = 'skipped';
+/**
+ * What a task's mark holds once its skipped pictures were said for this run: a reopened task says its own. An
+ * after's id replaces it when one is posted.
+ */
+const skippedMark = (task: TaskDto): string => `skipped:${task.workstreamId ?? ''}`;
 
-/** The suffix of the mark that says a task's post already told that the app was not ready. */
+/** Whether `mark` says this run's skipped pictures were said. One stored without its run covers any run. */
+const skipSaid = (mark: Json | undefined, task: TaskDto): boolean =>
+  mark === 'skipped' || mark === skippedMark(task);
+
+/** The suffix of the mark that holds what a task's post last said while its app was not ready. */
 const NOT_READY_MARK = ':not-ready';
+
+/** How many times a post is built again because its task changed while it was on its way. */
+const MAX_REBUILDS = 5;
 
 /** The most left-out pictures a post names; the rest are counted. */
 const MAX_NAMED_LEFT_OUT = 5;
@@ -196,10 +207,13 @@ function leftOutLines(
 }
 
 /** Sharing or the evidence changed while a post waited. This is not a Slack failure. */
-class PostCancelled extends Error {}
+class PostCancelled extends Error {
+  override readonly name: string = 'PostCancelled';
+}
 
 /** Only the task description or issue changed. Recheck the original destination before rebuilding. */
 class TaskUpdated extends PostCancelled {
+  override readonly name = 'TaskUpdated';
   readonly recheck: () => void;
   constructor(recheck: () => void) {
     super('The task changed again while its pictures were being shared');
@@ -484,7 +498,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
         reason === null ||
         task.status !== TaskStatus.Done ||
         !(Date.parse(task.updatedAt) >= since) ||
-        marksOf(deps.state.db, project.id)[taskId] === SKIPPED_MARK
+        skipSaid(marksOf(deps.state.db, project.id)[taskId], task)
       )
         return settle(project);
       // QA's word that nothing changed outranks why no picture could be taken.
@@ -502,12 +516,12 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
       deps.state.write((w) => {
         setAppSetting(w, postedSetting(project.id), {
           ...marksOf(deps.state.db, project.id),
-          [taskId]: SKIPPED_MARK,
+          [taskId]: skippedMark(task),
         });
       });
       settle(project);
       deps.logger.info({ taskId, ...mediaCounts([]) }, 'task pictures skipped, said in Slack');
-      return SKIPPED_MARK;
+      return skippedMark(task);
     }
     if (
       task.status !== TaskStatus.Done ||
@@ -520,13 +534,34 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     const pages = [pageScreensOf(deps.state.db, task)];
     // The verdict is made when the after capture ends, and that capture announces the task: wait for it.
     if (pages.some((page) => page.pending)) return settle(project);
-    // An app that was not ready is said once: each retry that is not ready again has a new after, hence a new mark.
-    const marks = marksOf(deps.state.db, project.id);
-    const notReadyMark = `${taskId}${NOT_READY_MARK}`;
-    const notReady = appNotReadyIn(pages);
-    const said = slackNoteLines(pages, marks[notReadyMark] === true);
     const { files, lines } = await readFiles(slackPlan(pages, showsAChange));
-    const notes = [...said, ...lines];
+    const notes = [...slackNoteLines(pages), ...lines];
+    const posted = (notReady: string | null): void => {
+      deps.state.write((w) => {
+        setAppSetting(w, postedSetting(project.id), {
+          ...marksOf(deps.state.db, project.id),
+          [taskId]: newest,
+          ...(notReady === null ? {} : { [`${taskId}${NOT_READY_MARK}`]: notReady }),
+        });
+      });
+      settle(project);
+    };
+    // While its app is not ready a task's after is taken again and again, each a new after and so a new mark: a
+    // try that shows and says what the last post did is not posted.
+    const saying = appNotReadyIn(pages)
+      ? createHash('sha256')
+          .update(JSON.stringify([task.workstreamId, notes, files.map((f) => f.name)]))
+          .digest('hex')
+      : null;
+    if (
+      saying !== null &&
+      marksOf(deps.state.db, project.id)[`${taskId}${NOT_READY_MARK}`] === saying
+    ) {
+      stillEligible();
+      posted(saying);
+      deps.logger.info({ taskId, after: newest }, 'task pictures say nothing new for Slack');
+      return newest;
+    }
     // A task with nothing to show says so in words; one with nothing to say either posts nothing.
     if (files.length === 0 && notes.length === 0) return settle(project);
     const comment = taskPostText(
@@ -541,14 +576,7 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
 
     await sendToChannel(client, target.channelId, comment, files, authorize);
 
-    deps.state.write((w) => {
-      setAppSetting(w, postedSetting(project.id), {
-        ...marksOf(deps.state.db, project.id),
-        [taskId]: newest,
-        ...(notReady ? { [notReadyMark]: true } : {}),
-      });
-    });
-    settle(project);
+    posted(saying);
     deps.logger.info(
       { taskId, after: newest, ...mediaCounts(files) },
       files.length ? 'task pictures posted to Slack' : 'task note posted to Slack without pictures',
@@ -594,12 +622,14 @@ export function createSlackPicturePost(deps: SlackPicturePostDeps): SlackPicture
     let marked: string | null = null;
     let outcome: Attempt = Attempt.Nothing;
     try {
-      try {
-        marked = await postTask(taskId, itemId);
-      } catch (error) {
-        if (!(error instanceof TaskUpdated)) throw error;
-        error.recheck();
-        marked = await postTask(taskId, itemId);
+      for (let rebuilt = 0; ; rebuilt += 1) {
+        try {
+          marked = await postTask(taskId, itemId);
+          break;
+        } catch (error) {
+          if (!(error instanceof TaskUpdated) || rebuilt === MAX_REBUILDS) throw error;
+          error.recheck();
+        }
       }
       if (marked !== null) outcome = Attempt.Posted;
     } catch (error) {

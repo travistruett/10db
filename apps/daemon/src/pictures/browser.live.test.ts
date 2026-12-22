@@ -194,9 +194,17 @@ function appHandler(daemonPort: number, udpPort: number) {
             <button id="go" onclick="document.getElementById('out').textContent = 'Hello ' + document.getElementById('n').value">Greet</button>
             <button id="leave" onclick="location.href = '/not-a-page'">Leave</button>
             <p id="out">Nobody yet</p>
-            <button onclick="setTimeout(drawTab, 3400)">Open record</button><p id="docs">Closed</p>`,
+            <button onclick="setTimeout(drawTab, 3400)">Open record</button><p id="docs">Closed</p>
+            <label>Search <input oninput="search(this.value)"></label><p class="found" hidden></p><p class="found"></p>`,
             `<script>
               let opened = 0;
+              // A search that waits for typing to stop by the clock, its answer written in a hidden copy too.
+              let typedAt = 0;
+              function search(text) { typedAt = Date.now(); setTimeout(() => settle(text), 200); }
+              function settle(text) {
+                if (Date.now() - typedAt < 200) { setTimeout(() => settle(text), 200); return; }
+                for (const found of document.querySelectorAll('.found')) found.textContent = 'Found ' + text;
+              }
               function drawTab() {
                 // The navigation appears first. Its data arrives in a separate request.
                 document.body.setAttribute('aria-busy', 'true');
@@ -1029,9 +1037,17 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     const late = await play(openRecord);
     expect(late).toMatchObject({ ok: true, why: null });
     expect(late.frames).toHaveLength(4);
-    // The first click's frame must show the record that has finished drawing its tab.
-    const record = PNG.sync.read(Buffer.from(late.frames[1]?.png ?? []));
-    expect([...record.data.subarray(0, 3)]).toEqual([28, 91, 144]);
+    // A click's frame shows its control before the press, and the next one the record once its tab is drawn.
+    const corners = late.frames.map((f) => [
+      ...PNG.sync.read(Buffer.from(f.png)).data.subarray(0, 3),
+    ]);
+    expect(corners[1]).toEqual([255, 255, 255]);
+    expect(corners[2]).toEqual([28, 91, 144]);
+    const searched = await play([
+      { action: 'fill', target: { label: 'Search' }, value: 'Ada', caption: 'Search for Ada' },
+      { action: 'wait_for', target: { text: 'Found Ada' }, caption: 'Ada is found' },
+    ]);
+    expect(searched).toMatchObject({ ok: true, why: null });
     // Only that intermediate page shows both strings. Its content must pass the scan before the next click.
     const blocked = await play(
       openRecord,
@@ -1040,7 +1056,8 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     );
     expect(blocked).toMatchObject({ ok: false, why: StoryFailure.Flagged, frames: [] });
     expect(blocked.steps).toEqual([
-      { step: 1, ok: false, landed: null, why: StoryFailure.Flagged },
+      { step: 1, ok: true, landed: '/story', why: null },
+      { step: 2, ok: false, landed: null, why: StoryFailure.Flagged },
     ]);
   }, 120_000);
 

@@ -43,7 +43,18 @@ describe('the caption of a text change', () => {
         '  - listitem: b',
         '  - listitem: c',
       ),
-      caption: 'Textbox Name is now Bea; New: Listitem c',
+      caption: 'Field Name is now Bea; New: Item c',
+    },
+    {
+      name: 'a column added to a table, not the rows it renames',
+      before: page('- row "Document":', '  - columnheader "Document"'),
+      after: page(
+        '- row "Document Owner Due":',
+        '  - columnheader "Document"',
+        '  - columnheader "Owner"',
+        '  - columnheader "Due"',
+      ),
+      caption: 'New: Column Owner; New: Column Due',
     },
     {
       name: 'a change that only moves structure',

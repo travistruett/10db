@@ -96,6 +96,10 @@ const LANE_SIGN_IN_SENTENCES: readonly RegExp[] = [
  */
 export const APP_NOT_HELD_PROBLEM = "10db no longer holds the copy's app";
 
+/** Said when the app started but could not be shown to be the copy's own; it names what the project can fix. */
+export const APP_NOT_PROVEN_PROBLEM =
+  "10db could not confirm that the app at the copy's address is the one it started: its Compose service must publish the copy's port on 127.0.0.1 only, and its start command must print http://127.0.0.1:<port>";
+
 /** Said when a QA lane's copy was retired or replaced before its browser could be signed in to it. */
 export const COPY_GONE_PROBLEM = 'The copy is gone';
 
