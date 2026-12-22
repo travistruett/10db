@@ -4224,8 +4224,8 @@ export function startPictures(deps: PicturesDeps): Pictures {
       if (hasTaskScreen(db, taskId, ScreenKind.After))
         return { kind: 'none', cause: OutlookCause.AfterRecorded };
       if (!namesPage) {
-        // An after that followed its change to a page and failed says why, as any other's does.
-        const failedHere = afterFailedWhy.get(taskId);
+        // An after that followed its change to a page and failed says why, as any other's does, once no try is left.
+        const failedHere = afterQueued(taskId) ? undefined : afterFailedWhy.get(taskId);
         return failedHere === undefined
           ? {
               kind: 'none',
