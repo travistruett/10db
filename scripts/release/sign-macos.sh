@@ -11,7 +11,7 @@
 # APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH.
 #
 # It holds the secrets, so it runs only macOS's own tools: no package manager, no dependency and
-# nothing from inside the app. check-launch.sh starts the signed app afterwards, once the secrets are gone.
+# nothing from inside the app. check-launch.sh starts the signed app afterwards, in a job with no secrets.
 set -euo pipefail
 
 fail() { echo "sign-macos.sh: $*" >&2; exit 1; }
@@ -52,7 +52,7 @@ while IFS= read -r line; do
 done < <(security list-keychains -d user)
 cleanup() {
   if [ "$mounted" -eq 1 ]; then hdiutil detach "$mount" -quiet || true; fi
-  security list-keychains -d user -s "${original_keychains[@]}" || true
+  security list-keychains -d user -s ${original_keychains[@]+"${original_keychains[@]}"} || true
   security delete-keychain "$keychain" 2> /dev/null || true
   rm -rf "$work"
 }
@@ -88,7 +88,7 @@ security unlock-keychain -p "$keychain_password" "$keychain"
 security import "$work/certificate.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
 rm -f "$work/certificate.p12"
 security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
-security list-keychains -d user -s "$keychain" "${original_keychains[@]}"
+security list-keychains -d user -s "$keychain" ${original_keychains[@]+"${original_keychains[@]}"}
 identity="$(security find-identity -v -p codesigning "$keychain" |
   sed -n "s/.*\"\(Developer ID Application: .*($APPLE_TEAM_ID)\)\".*/\1/p" | head -1)"
 [ -n "$identity" ] || fail "no valid Developer ID Application identity for team $APPLE_TEAM_ID in APPLE_CERTIFICATE. Apple's certificates last one year: docs/signing.md says how to renew."
@@ -128,6 +128,8 @@ fi
 
 name="$(basename "$app" .app)"
 version="$(json_field "$app/Contents/Info.plist" CFBundleShortVersionString)"
+# Both come from the build and name a file here.
+[[ "${name}_$version" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || fail "unusable app name or version: '$name', '$version'"
 rm -rf "$out"
 mkdir -p "$out"
 dmg="$out/${name}_${version}_aarch64.dmg"

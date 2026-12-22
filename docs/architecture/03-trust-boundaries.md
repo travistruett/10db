@@ -899,6 +899,10 @@ they run as Claude Code and Codex run them.
   same repository gets the repository's secrets.
   - 10db's repository keeps none at repository level.
   - `release-bot`'s secrets are limited to `main` by a deployment-branch policy.
+  - The Apple certificates are in `release` (`v*` tags and `main`, each run approved by the builder) and
+    `main-signing` (`main` only). They reach only a job that installs nothing and runs nothing from the build, since
+    a runner holds its job's secrets in memory
+    (`decisions/2026-12-22-a-signed-app-takes-only-builds-its-own-team-signed.md`).
   - `release`, which holds the Apple signing secrets, deploys only from `v*` tags, and every run waits for
     the builder's approval.
   - `.github/repo-settings.json` declares both environments and `make github-settings` applies them.

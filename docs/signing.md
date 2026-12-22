@@ -12,7 +12,7 @@ the self-update, which set no quarantine, so its signature is enough: it lets ma
 Keychain access given to 10db from one build to the next. Until `main-signing` holds a certificate, the builds of
 `main` stay unsigned and the run says so in a warning.
 
-Each workflow builds and signs in two jobs:
+Each workflow builds, signs and checks in three jobs:
 
 1. `build` runs `scripts/release/build-macos.sh`: Tauri builds an unsigned DMG. This runs the build scripts of
    every dependency, so the job sees no secret. It signs a copy ad hoc and starts its Node runtime, so a build
@@ -21,9 +21,10 @@ Each workflow builds and signs in two jobs:
    nothing from the app (`tests/repo/src/ci.test.ts` checks this). `sign-app.sh` signs from the inside out: the
    native modules, the Node runtime with `entitlements/node.plist`, the other executables, then the bundle with
    `entitlements/desktop.plist` (both in `apps/desktop/src-tauri`). A release's app and DMG are then notarized,
-   stapled and checked by Gatekeeper. A last step, given no secret, starts the signed app's runtime.
+   stapled and checked by Gatekeeper.
+3. `check` starts the signed app's runtime. That is code from the build, so it runs in a job with no secrets.
 
-In `release.yml` a third job, `publish`, runs only for a pushed tag.
+In `release.yml` a last job, `publish`, runs only for a pushed tag.
 
 An installed app that is signed takes only builds its own team signed (`install-app.sh`, step `verify-signature`).
 
@@ -92,7 +93,8 @@ Approve the run when GitHub asks. It builds, signs and notarizes as a release do
 Applications: it should open without a warning.
 
 Apple usually answers in minutes, but may hold a new team's first app for days. The log then ends with the
-submission's id; Apple goes on with it, and the run can be started again once it is accepted.
+submission's id; Apple goes on with it. Once Apple accepts a first app, start the
+run again: it submits anew.
 
 ## Check the hardened runtime locally
 

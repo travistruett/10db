@@ -47,7 +47,8 @@ jobs:
             fi
             sleep 10
           done
-          if [ "$conclusion" != failure ]; then
+          # A build of main asks only when a job of it was cancelled for want of a runner.
+          if [ "$conclusion" != failure ] && [ "${path%%@*} $conclusion" != '.github/workflows/release-dry-run.yml cancelled' ]; then
             echo "Run $RUN_ID ended in $conclusion; nothing to rerun"
             exit 0
           fi

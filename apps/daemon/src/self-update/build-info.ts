@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { CommitSha } from '@10db/contracts';
+import { z } from 'zod';
 
 /** Written beside `daemon.mjs` by `scripts/build.ts`: the commit the bundle was built from. */
 export const BUILD_INFO_FILE = 'build-info.json';
@@ -32,36 +33,27 @@ export interface BuildInfo {
 /** An `owner/name` pair that cannot be taken for an option by gh. */
 export const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+$/;
 
+/** A repository or channel that does not read is as good as none: the app then never updates, or follows main. */
+const BuildInfoFile = z.object({
+  commit: CommitSha,
+  repository: z.string().regex(REPOSITORY).nullable().catch(null),
+  channel: z.enum(UpdateChannel).catch(UpdateChannel.Main),
+});
+
 /** What the bundle in `bundleDir` was built from, or null for a run from source or a bad file. */
 export function readBuildInfo(bundleDir: string, applications = '/Applications'): BuildInfo | null {
-  let parsed: unknown;
+  let file: unknown;
   try {
-    parsed = JSON.parse(readFileSync(join(bundleDir, BUILD_INFO_FILE), 'utf8'));
+    file = JSON.parse(readFileSync(join(bundleDir, BUILD_INFO_FILE), 'utf8'));
   } catch {
     return null;
   }
-  const commit =
-    typeof parsed === 'object' && parsed !== null && 'commit' in parsed
-      ? CommitSha.safeParse(parsed.commit)
-      : null;
-  if (!commit?.success) return null;
-  const baked =
-    typeof parsed === 'object' && parsed !== null && 'repository' in parsed
-      ? parsed.repository
-      : undefined;
-  const repository = typeof baked === 'string' && REPOSITORY.test(baked) ? baked : null;
-  const channel =
-    typeof parsed === 'object' &&
-    parsed !== null &&
-    'channel' in parsed &&
-    parsed.channel === UpdateChannel.Release
-      ? UpdateChannel.Release
-      : UpdateChannel.Main;
+  const built = BuildInfoFile.safeParse(file);
+  if (!built.success) return null;
   return {
-    commit: commit.data,
-    repository,
-    channel,
+    ...built.data,
     releaseDir: join(bundleDir, 'release'),
-    updatable: repository !== null && bundleDir.startsWith(join(applications, '10db.app') + sep),
+    updatable:
+      built.data.repository !== null && bundleDir.startsWith(join(applications, '10db.app') + sep),
   };
 }

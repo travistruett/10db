@@ -2,8 +2,7 @@
 # Installs 10db as GitHub built it from a branch or tag, so this Mac never compiles the app.
 #   install-app.sh [ref]    ref is a branch or tag, default main (`make install-app REF=<ref>`)
 # It takes the signed-dmg artifact, or unsigned-dmg when the build was not signed, of the newest
-# successful release-dry-run run for the newest
-# commit of the ref (among its last 100) that has one, without waiting for the head's build when
+# successful release-dry-run run for the newest commit of the ref (among its last 100) that has one, without waiting for the head's build when
 # main has moved on; it prints that commit and how many commits behind the head it is. Only when
 # none of them has a finished build does it wait for a run of the head already under way, or start
 # one and wait for it; if that run ends cancelled (a newer push replaced it in the concurrency
@@ -256,14 +255,14 @@ pick_artifact() {
   artifact=unsigned-dmg
 }
 
-# Fails unless the DMG is signed with a Developer ID certificate Apple issued, to the installed app's
-# team when it has one. The signature covers the whole image, the app inside included. The rule is
+# Fails unless the DMG is signed with a Developer ID certificate Apple issued, for an update to the
+# installed app's team. The signature covers the whole image, the app inside included. The rule is
 # Apple's own for Developer ID, so a certificate somebody made with the team's name does not pass.
 verify_signature() {
   local rule='=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
-  [ -z "$installed_team" ] || rule="$rule and certificate leaf[subject.OU] = \"$installed_team\""
+  [ "$only_signed" -eq 0 ] || rule="$rule and certificate leaf[subject.OU] = \"$installed_team\""
   local signer="a Developer ID certificate from Apple"
-  [ -z "$installed_team" ] || signer="Apple team $installed_team, which signed the installed 10db"
+  [ "$only_signed" -eq 0 ] || signer="Apple team $installed_team, which signed the installed 10db"
   codesign --verify --strict -R "$rule" "$dmg" 2> "$work/codesign.err" && return 0
   fail "$(basename "$dmg") is not signed by $signer: $(cat "$work/codesign.err")"
 }
@@ -623,7 +622,8 @@ if [ -e "$app_path" ]; then
   zip_app "$previous_zip" || fail "could not zip $app_path to $previous_zip and test the zip, so the app stays in place"
   zip_done=1
   # One rename out of Applications, so macOS refusing it (App Management, which guards a signed app)
-  # leaves the app whole. The zip above is the copy that is kept.
+  # leaves the app whole: the temp folder is on the volume Applications is on. The zip above is the
+  # copy that is kept.
   step=replace-app
   removing=1
   if ! mv "$app_path" "$work/replaced.app" 2> "$work/mv.err"; then
