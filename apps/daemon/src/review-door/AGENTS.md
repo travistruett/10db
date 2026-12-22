@@ -106,7 +106,9 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
 - `debug-data.ts` answers `GET …/_next/hmr?id=…` (and `webpack-hmr`), which `devToolRefusal` refuses in any other form. Next holds
   a page still until React's debug data has come over its live-reload socket, for the page and for each step inside the app. The door
   opens that socket, hands on only binary messages of type 0, each with its length in front, and an empty one every 25 s, and sends
-  nothing. The rest of the socket (errors with their source, changed files, tools) stays here. The path is Next's own because the
+  nothing. `blank-debug-rows.ts` blanks the values in them first. Sending only the end mark, or no data at all, breaks the page: React
+  fails or waits on each reference to a row that never came. A React or Next upgrade that changes the rows shows as a page that takes no
+  click and a line in the door's log. The rest of the socket (errors with their source, changed files, tools) stays here. The path is Next's own because the
   router passes no path under `/__10db/` but the picker's.
 - `kept-pages.ts`. A development server makes a page the first time it is opened, and the router gives up after 4 s and shows the
   Mac as asleep. A `GET` for a document with no head after 3 s is answered with a page that asks again in a second, and the

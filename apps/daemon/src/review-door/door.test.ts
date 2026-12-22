@@ -435,7 +435,7 @@ describe('the review door', () => {
     expect(seen.at(-1)?.headers.origin).toBe('https://evil.example');
   });
 
-  it("hands on React's debug data from the app's socket and nothing else of it", async () => {
+  it("hands on the shape of React's debug data from the app's socket and nothing else of it", async () => {
     const said: string[] = [];
     const sockets = new WebSocketServer({ noServer: true });
     const [app] = apps;
@@ -445,7 +445,10 @@ describe('the review door', () => {
         said.push(request.url ?? '');
         peer.send('{"type":"serverError","errorJSON":"/Users/sam/shop/src/db.ts"}');
         peer.send(Buffer.from('\u0001errors with their source'));
-        peer.send(Buffer.from('\u0000\u0002p1debug'));
+        // Two pages' data at once, a row of the first cut in two.
+        peer.send(Buffer.from('\u0000\u0002p11:{"hash":"SEC'));
+        peer.send(Buffer.from('\u0000\u0002p21:"SECRET"\n'));
+        peer.send(Buffer.from('\u0000\u0002p1RET"}\n'));
         peer.send(Buffer.from('\u0000\u0002p1'));
         peer.close();
       });
@@ -455,7 +458,9 @@ describe('the review door', () => {
     const answer = await send({ label: LABEL_A, path: '/_next/hmr?id=p1&other=2' });
     expect(answer).toEqual({
       status: 200,
-      body: `${framed('')}${framed('\u0000\u0002p1debug')}${framed('\u0000\u0002p1')}`,
+      body: ['', '\u0000\u0002p21:""\n', '\u0000\u0002p11:{"hash":""}\n', '\u0000\u0002p1']
+        .map(framed)
+        .join(''),
     });
     expect(said).toEqual(['/_next/hmr?id=p1']);
     for (const path of [

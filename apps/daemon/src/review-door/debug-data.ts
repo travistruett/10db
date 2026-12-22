@@ -1,14 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { WebSocket } from 'ws';
 import { adaptAnswerHeaders } from './adapter';
+import { createRowBlanker } from './blank-debug-rows';
 import type { OpenAnswer } from './forward';
 import type { LinkLimits } from './limits';
 import type { DoorGeneration, DoorLink } from './table';
 
 // Next's development server sends React's debug data for a page over its live-reload socket, and the page stays
 // still until it has all come. No socket passes a link, so the door opens that socket itself and hands on this one
-// kind of message as an ordinary answer that stays open. Every other message (changed files, errors with their
-// source, the framework's own tools) stays here, and nothing from the reviewer is ever sent to the app's socket.
+// kind of message as an ordinary answer that stays open, with every value in it blanked. Every other message (changed
+// files, errors with their source, the framework's own tools) stays here, and nothing from the reviewer is ever sent to
+// the app's socket.
 
 /** Next's two paths for its socket, below any base path. */
 const SOCKET_PATH = /^(\/[A-Za-z0-9_-]+)*\/_next\/(hmr|webpack-hmr)$/;
@@ -18,12 +20,15 @@ const PAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const DEBUG_DATA = 0;
 
 /**
- * Whether a message is debug data, by the whole shape Next 16 gives it: the byte above, the length of a page's id,
- * the id, then the data. The numbers are Next's to change, and a message of any other shape stays here.
+ * The parts of a message of debug data, by the whole shape Next 16 gives it: the byte above, the length of a page's id,
+ * the id, then the data, which is empty once all of it has come. Null for any other message. The numbers are Next's to
+ * change, and a message of any other shape stays here.
  */
-function isDebugData(message: Buffer): boolean {
+function debugDataOf(message: Buffer): { id: string; start: Buffer; data: Buffer } | null {
   const [kind, length = 0] = message;
-  return kind === DEBUG_DATA && PAGE_ID.test(message.toString('latin1', 2, 2 + length));
+  const id = message.toString('latin1', 2, 2 + length);
+  if (kind !== DEBUG_DATA || !PAGE_ID.test(id)) return null;
+  return { id, start: message.subarray(0, 2 + length), data: message.subarray(2 + length) };
 }
 /** One message Next sends holds a batch of about 128 KB, or one longer row. */
 const LONGEST_MESSAGE = 32 * 1024 * 1024;
@@ -123,10 +128,27 @@ export function sendDebugData(input: {
       send(nothing);
     }, STILL_HERE_MS);
   });
-  socket.on('message', (data, isBinary) => {
-    if (closed || !isBinary) return;
+  /** One for each page and step whose data is still coming: a row may be cut between two messages. */
+  const blankers = new Map<string, (bytes: Buffer) => Buffer>();
+  socket.on('message', (message, isBinary) => {
     // `binaryType` is left at its default, so a message is one Buffer.
-    if (Buffer.isBuffer(data) && isDebugData(data)) send(data);
+    if (closed || !isBinary || !Buffer.isBuffer(message)) return;
+    const debug = debugDataOf(message);
+    if (debug === null) return;
+    if (debug.data.length === 0) {
+      blankers.delete(debug.id);
+      send(message);
+      return;
+    }
+    let blank = blankers.get(debug.id);
+    if (blank === undefined) {
+      blank = createRowBlanker(() => {
+        input.log("React's debug data holds something the door does not know, which was held back");
+      });
+      blankers.set(debug.id, blank);
+    }
+    const passed = blank(debug.data);
+    if (passed.length > 0) send(Buffer.concat([debug.start, passed]));
   });
   // An app with no such socket: the page needs nothing from it.
   socket.on('error', () => {
