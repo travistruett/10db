@@ -1,6 +1,7 @@
 import {
   ReviewGenerationState,
   ReviewLinkState,
+  reviewAppOrigin,
   reviewShellOrigin,
   type ReviewLinkId,
 } from '@10db/contracts';
@@ -40,7 +41,7 @@ export function dayStart(now: Date): number {
 
 function entryOf(
   link: ReviewLinkRow,
-  shellOrigin: string,
+  router: string,
   state: StateStore,
   serving: SharedApps['serving'],
 ): DoorLink | null {
@@ -55,7 +56,8 @@ function entryOf(
     expiresAt: link.expiresAt,
     quotaBytesLeft: Math.max(0, LINK_QUOTA_BYTES - link.bytesUsed),
     quotaFrom: link.quotaFrom,
-    shellOrigin,
+    shellOrigin: reviewShellOrigin(router, link.hostname),
+    appOrigin: reviewAppOrigin(router, link.hostname),
     adapter: {
       framing: link.adapter.framing,
       serviceWorker: link.adapter.serviceWorker,
@@ -71,6 +73,7 @@ function entryOf(
         host: app.host,
         route: link.route,
         cookies: [...app.cookies],
+        folder: app.folder,
       },
     ],
   };
@@ -109,8 +112,7 @@ export function doorLinks(
   }
   const entries: DoorLink[] = [];
   for (const link of listed()) {
-    const shellOrigin = reviewShellOrigin(settings.address, link.hostname);
-    const entry = entryOf(link, shellOrigin, state, serving);
+    const entry = entryOf(link, settings.address, state, serving);
     if (entry === null) continue;
     const parsed = DoorTable.safeParse({ v: 1, version: 0, links: [entry] });
     if (parsed.success) {

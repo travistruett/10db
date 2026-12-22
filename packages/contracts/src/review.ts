@@ -659,6 +659,11 @@ export function reviewShellOrigin(routerAddress: string, hostname: string): stri
     : `https://${hostname}`;
 }
 
+/** The origin a link's app has in the reviewer's browser, beside its shell's, as the Worker's `appHost` names it. */
+export function reviewAppOrigin(routerAddress: string, hostname: string): string {
+  return reviewShellOrigin(routerAddress, `app-${hostname}`);
+}
+
 /** `localhost` (and its subdomains), 127.0.0.0/8 and `[::1]`, as the WHATWG URL parser writes them. */
 function isLoopbackHost(hostname: string): boolean {
   return (

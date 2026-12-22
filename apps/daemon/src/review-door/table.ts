@@ -39,6 +39,8 @@ export interface DoorGeneration {
   route: string;
   /** `Set-Cookie` values `open` sends as given; host-only, so no `Domain`. */
   cookies: string[];
+  /** The real path of the copy the app runs in: the only folder of this Mac a request may name. */
+  folder: string;
 }
 
 export interface DoorLink {
@@ -51,6 +53,8 @@ export interface DoorLink {
   quotaFrom: string;
   /** The review shell's origin, which `framing: rewrite` lets frame the app. */
   shellOrigin: string;
+  /** The app's origin in the reviewer's browser, which the app is told is its own. */
+  appOrigin: string;
   adapter: { framing: Framing; serviceWorker: ServiceWorkerRule; picker: PickerRule };
   /** Hosts the reviewer's browser may load from and call, beside the app's own origin. */
   browserHosts: string[];
@@ -85,7 +89,13 @@ const Generation = z.strictObject({
   // `open` sends it as `Location`: the contracts' one rule keeps it on the app's host.
   route: LinkRoute,
   cookies: DoorCookies,
+  folder: z
+    .string()
+    .max(4_096)
+    .regex(/^\/[^/]/, 'expected an absolute path'),
 });
+
+const HttpOrigin = z.string().regex(/^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/);
 
 const Link = z.strictObject({
   label: ReviewLabel,
@@ -94,7 +104,8 @@ const Link = z.strictObject({
   quotaBytesLeft: z.int().nonnegative(),
   quotaFrom: z.iso.datetime(),
   // It goes into a CSP header, so it holds no space, comma or semicolon.
-  shellOrigin: z.string().regex(/^https?:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/),
+  shellOrigin: HttpOrigin,
+  appOrigin: HttpOrigin,
   adapter: z.strictObject({
     framing: z.enum([Framing.App, Framing.Rewrite]),
     serviceWorker: z.enum([ServiceWorkerRule.Refuse, ServiceWorkerRule.Allow]),

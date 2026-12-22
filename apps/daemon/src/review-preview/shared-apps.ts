@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import {
   AppPhase,
   AppTargetKind,
@@ -45,7 +46,7 @@ import {
 export interface ServedApp extends AppAt {
   readonly appUrl: AppUrl;
   readonly cookies: readonly string[];
-  /** The copy it runs in. */
+  /** The real path of the copy it runs in. */
   readonly folder: string;
 }
 
@@ -239,7 +240,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
         port,
         host: url.host,
         cookies: cookies.cookies,
-        folder: lease.copy.folder,
+        folder: await realpath(lease.copy.folder),
       },
     };
   }

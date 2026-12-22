@@ -16,8 +16,10 @@
   while every listener on its port is a process or container the runtime started, asked every ten seconds. Every doubt
   closes the door, and it closes before the app is let go of.
 - **The door refuses a development server's own tools** by a rule table (`review-door/dev-app.ts`): consoles, inspectors, stack
-  frames, source maps, dotfiles, files outside the copy, raw source queries. A server error keeps its status and loses its
+  frames, source maps, dotfiles, files outside the copy. A server error keeps its status and loses its
   body. It answers `Origin` and `Referer` checks by naming the app's own origin where the browser named the link's.
+- **A page may take as long as it needs to be made the first time.** The door shows that it is being prepared and hands over the
+  answer when it comes, so the router's four seconds are not the app's limit.
 - A live-reload socket is not carried. The page gets a stand-in for its framework's own socket that never connects, so a page does not
   reload itself for want of it. Any other socket is refused, as
   `decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md` says.
@@ -27,7 +29,9 @@
 
 What it doesn't stop, each a known cost:
 
-- A holder of the link can read the app's front-end source, which a development server sends as separate files.
+- A holder of the link can read source. A Next app sends its front-end code; Vite serves any file of the commit that is
+  asked for by name. Error text inside a page that did load can name folders of this Mac.
+- An app's own live connection (chat, presence) does not work through a link.
 - The rule table is a list, and a list can miss a tool. What is behind a miss is still a sandboxed process with no
   internet host, no `.env*` file and no secret-named variable, whose data is a copy's.
 - Loopback is all or nothing, so a request that can make the app fetch a local address reaches the Mac's other servers.

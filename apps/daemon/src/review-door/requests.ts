@@ -8,8 +8,10 @@ import {
   type DoorFrame,
   type DoorHello,
 } from '@10db/contracts';
-import { FIXED_HEADERS, adaptAnswerHeaders, refusesServiceWorker } from './adapter';
+import { FIXED_HEADERS, adaptAnswerHeaders, injectsPicker, refusesServiceWorker } from './adapter';
+import { devToolRefusal } from './dev-app';
 import { forward, type OpenAnswer } from './forward';
+import type { KeptPages } from './kept-pages';
 import type { LinkLimits } from './limits';
 import { checkSignature } from './signature';
 import type { DoorGeneration, DoorLink, DoorTable } from './table';
@@ -24,6 +26,7 @@ export interface DoorState {
   readonly table: DoorTable | null;
   readonly limits: LinkLimits;
   readonly answers: Set<OpenAnswer>;
+  readonly keptPages: KeptPages;
   /** A signed `POST /__10db/mail` came in. */
   mail(): void;
   /** The picker's file from the door's folder, read once per run; null when the folder has none. */
@@ -178,7 +181,9 @@ function ownPath(
       refuse(response, id, 404, 'no picker file');
       return;
     }
-    const prefix = `const __tendbReview = ${JSON.stringify({ v: REVIEW_V, shellOrigin: check.link.shellOrigin })};\n`;
+    // Every page carries the script, which also keeps the page still; only a link that takes picks names a shell.
+    const shellOrigin = injectsPicker(check.link) ? check.link.shellOrigin : null;
+    const prefix = `const __tendbReview = ${JSON.stringify({ v: REVIEW_V, shellOrigin })};\n`;
     const body = Buffer.concat([Buffer.from(prefix), file]);
     if (!state.limits.spend(check.link, body.length)) {
       refuse(response, id, 429, 'the byte quota is used');
@@ -246,8 +251,12 @@ export function answerRequest(
     return;
   }
   const { link, generation } = check;
-  if (refusesServiceWorker(request.headers, link)) {
-    log(id, 'refused 404: a service-worker script');
+  const kept = refusesServiceWorker(request.headers, link)
+    ? 'a service-worker script'
+    : devToolRefusal(target, generation.folder);
+  if (kept !== null) {
+    log(id, `refused 404: ${kept}`);
+    request.resume();
     response.writeHead(404, [...adaptAnswerHeaders([], link), 'Content-Length', '0']);
     response.end();
     return;
@@ -268,6 +277,8 @@ export function answerRequest(
     generation,
     limits: state.limits,
     answers: state.answers,
+    keptPages: state.keptPages,
+    session: frame.session,
     release,
     log: (message) => {
       log(id, message);

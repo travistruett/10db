@@ -232,6 +232,7 @@ export function doorLink(world: RoadWorld, label: ReviewLabel, port: number) {
     quotaBytesLeft: 10_000_000,
     quotaFrom: new Date().toISOString(),
     shellOrigin: world.shellOrigin(label),
+    appOrigin: world.shellOrigin(`app-${label}`),
     adapter: { framing: 'app' as const, serviceWorker: 'refuse' as const, picker: 'off' as const },
     browserHosts: [],
     generations: [
@@ -243,6 +244,7 @@ export function doorLink(world: RoadWorld, label: ReviewLabel, port: number) {
         host: `127.0.0.1:${String(port)}`,
         route: '/',
         cookies: [],
+        folder: '/copy',
       },
     ],
   };
