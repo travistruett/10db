@@ -23,7 +23,7 @@ import { z } from 'zod';
 import { raiseFeedbackCard } from '../src/review-links';
 
 /**
- * Seeds one Ready snapshot and one Ended link with two notes (one with a pick, one words only) and the
+ * Seeds one Ready snapshot, one Broken one and one Ended link with two notes (one with a pick, one words only) and the
  * Feedback card they open, for the review end-to-end flow. A link needs the Cloudflare router and a guest
  * build to be made, so the rows are written straight into the database file of a daemon that is idle,
  * through the store functions the daemon uses. Usage: seed-review-notes.ts <database> <json>
@@ -86,6 +86,15 @@ store.write((ctx) => {
   });
   setReviewGeneration(ctx, existing.id, 1, { state: 'live' });
   setReviewLinkState(ctx, existing.id, { state: 'ready', liveGeneration: 1, failure: null });
+  const stopped = ReviewLabel.parse(base32(26));
+  const { link: broken } = insertReviewLink(ctx, {
+    ...input,
+    label: stopped,
+    name: 'Ana',
+    hostname: `${stopped}.review.localhost`,
+    url: `https://${stopped}.review.localhost/#stopped`,
+  });
+  setReviewLinkState(ctx, broken.id, { state: 'broken', failure: 'The app stopped.' });
   endReviewLink(ctx, link.id);
   const sendId = ReviewSendId.parse(`seed-${base32(8)}`);
   const notes = [

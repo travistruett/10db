@@ -232,16 +232,19 @@ export function doorLink(world: RoadWorld, label: ReviewLabel, port: number) {
     quotaBytesLeft: 10_000_000,
     quotaFrom: new Date().toISOString(),
     shellOrigin: world.shellOrigin(label),
+    appOrigin: world.shellOrigin(`app-${label}`),
     adapter: { framing: 'app' as const, serviceWorker: 'refuse' as const, picker: 'off' as const },
     browserHosts: [],
     generations: [
       {
         number: 1,
         state: 'live' as const,
+        address: '127.0.0.1' as const,
         port,
         host: `127.0.0.1:${String(port)}`,
         route: '/',
         cookies: [],
+        folder: '/copy',
       },
     ],
   };

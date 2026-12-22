@@ -34,7 +34,16 @@ import type { Timer } from '../clock';
 import type { MemoryReading, ProcessSnapshot } from '../load';
 import { postNotice } from '../inbox';
 import { withDraftFile } from '../project-file';
-import { getBatch, getLocalCopy, getPass, getProject, getTask, latestWorkstreamOf } from '@10db/db';
+import {
+  getBatch,
+  getLocalCopy,
+  getPass,
+  getProject,
+  getReviewLink,
+  getTask,
+  latestWorkstreamOf,
+  setAppSetting,
+} from '@10db/db';
 import {
   AppStartWhy,
   blocksStart,
@@ -47,6 +56,7 @@ import {
   stopCopyStack,
   forgetParked,
   wakeCopyStack,
+  copyJournalKey,
   type CopyJournal,
   type CopyOwner,
   type DeliveryContext,
@@ -72,6 +82,7 @@ import {
   type Shot,
   type SignInDeps,
   type SignInResult,
+  type StorageState,
   type TaskCopy,
 } from '../pictures';
 import { idleDue, idleStopNotice, BEAT_GRACE_MS } from './app-idle';
@@ -94,14 +105,15 @@ import {
 } from './budget-rule';
 import { batchBusy, busyLaneCount } from './batch-busy';
 import { cutCopy, retireCut, type CutDeps } from './copy-cut';
-import { sweepJournals } from './sweep';
+import { isKeptShare } from './share-copy';
+import { retireJournalled, shareJournals, sweepJournals } from './sweep';
 import { capturePublisher, publisherStillHeld, type PublisherProof } from './publisher-proof';
 
 // One daemon service runs the app of every copy that is not a pass's: a task's, a scratch copy's, an onboarding
-// proof's. Holds of one copy share one start; a copy the runtime made is cut at a commit and journalled, and a
+// proof's, a review link's. Holds of one copy share one start; a copy the runtime made is cut at a commit and journalled, and a
 // standing lane copy is only run in. A pass's task is held on the pass's own app, which the pass starts and
 // stops. The registry, leases and times live in memory; the journals are the only record, and the start-up sweep
-// retires what a dead daemon left.
+// retires what a dead daemon left, save the copy of a live share.
 
 export interface HoldOptions {
   readonly through: VerifyThrough;
@@ -139,6 +151,8 @@ export interface AppLease {
   readonly verdict: AppVerdict;
   /** Whether the check's browser is signed in; false for a project with no dev login. */
   readonly signedIn: boolean;
+  /** What the check's sign-in left in its browser; null when it is not signed in. */
+  readonly session: StorageState | null;
   /** The first page's shot, for a hold through the picture; null otherwise. */
   readonly shot: Shot | null;
   /** The check failed at a command the sandbox refused Docker. */
@@ -242,7 +256,7 @@ type EntryState = (typeof EntryState)[keyof typeof EntryState];
 interface Verified {
   readonly through: VerifyThrough;
   readonly verdict: AppVerdict;
-  readonly signedIn: boolean;
+  readonly session: StorageState | null;
   readonly shot: Shot | null;
   readonly dockerRefused?: true;
 }
@@ -390,6 +404,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         return `task:${target.taskId}`;
       case AppTargetKind.Scratch:
         return `scratch:${target.projectId}`;
+      case AppTargetKind.Share:
+        return `share:${target.linkId}:${String(target.generation)}`;
       case AppTargetKind.Onboarding:
         return `onboarding:${target.projectId}:${target.sha ?? ''}:${JSON.stringify(target.commands ?? {})}:${JSON.stringify(target.file ?? {})}`;
     }
@@ -438,6 +454,16 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     const target = entry.target;
     const drafted = target.kind === AppTargetKind.Onboarding && target.file !== undefined;
     return recorded && !drafted ? deps.signIn : unrecorded;
+  };
+
+  /**
+   * As `commandDeps`, for what runs while an app is used: its start and its sign-in. A share's is used by people
+   * outside, who must not reach further through it than the app itself, so it gets none of the hosts and read
+   * paths the project's rules allow. Its setup and install run before anyone can open it, and keep them.
+   */
+  const servingDeps = (entry: Entry, recorded: boolean): SignInDeps => {
+    const run = commandDeps(entry, recorded);
+    return entry.target.kind === AppTargetKind.Share ? { ...run, rules: () => [] } : run;
   };
 
   function newEntry(
@@ -622,6 +648,18 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }
   }
 
+  /**
+   * Notes whether the next daemon runs a share's app again in this copy: yes once its app has come up, no once its
+   * removal begins, since a copy that could not be removed holds what Start Over was to drop.
+   */
+  function keepShare(journal: CopyJournal | null, ready: boolean): void {
+    if (journal?.share == null) return;
+    const noted: CopyJournal = { ...journal, share: { ...journal.share, ready } };
+    delivery.state.write((w) => {
+      setAppSetting(w, copyJournalKey(journal.copyId), noted);
+    });
+  }
+
   async function begin(entry: Entry, project: ProjectDto): Promise<AppStart> {
     const { signal } = entry.abort;
     entry.state = EntryState.Starting;
@@ -684,7 +722,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       entry.ledger = ledger;
       entry.everStarted = true;
       const result = await runCopyApp(
-        commandDeps(entry, true),
+        servingDeps(entry, true),
         project,
         entry.copy,
         deps.daemonPort(),
@@ -706,8 +744,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       );
       entry.release = result.release;
       if (result.ok) {
+        // What the command left running is asked for at once, by `holdsPort` and a lane's browser.
+        await ledger?.look();
         const capture: Awaited<ReturnType<typeof capturePublisher>> =
-          entry.target.kind === AppTargetKind.Task && project.sandboxDocker
+          (entry.target.kind === AppTargetKind.Task || entry.target.kind === AppTargetKind.Share) &&
+          project.sandboxDocker
             ? await capturePublisher(deps.signIn.stacks, {
                 copyId: entry.copyId,
                 copyName: deps.signIn.copyName(entry.copyId),
@@ -727,6 +768,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.publisherRefused = capture.kind === 'refused';
         entry.state = EntryState.Running;
         entry.appUrl = result.appUrl;
+        keepShare(entry.journal, true);
         entry.peak = openWindow(now(), warm, now() - began);
         ensureMeter();
         return { up: true, appUrl: result.appUrl };
@@ -766,7 +808,16 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     onPhase: ((phase: AppPhase) => void) | undefined,
   ): Promise<Placed | Unplaced> {
     onPhase?.(AppPhase.Cut);
-    const made = await cutCopy(cutDeps, { project, title, sha, teardownCommand, signal });
+    const made = await cutCopy(cutDeps, {
+      project,
+      title,
+      sha,
+      teardownCommand,
+      signal,
+      ...(target.kind === AppTargetKind.Share
+        ? { share: { linkId: target.linkId, generation: target.generation } }
+        : {}),
+    });
     if (!made.ok) {
       await retireCut(cutDeps, made.journal, { tearDown: false, signal: stopping.signal }).catch(
         (error: unknown) => {
@@ -778,19 +829,19 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       );
       return unplaced(made.problem, made.output, true);
     }
-    const { journal } = made;
-    return {
-      entry: newEntry(target, key, {
-        copyId: journal.copyId,
-        projectId: project.id,
-        owner: { kind: 'copy', copyId: journal.copyId },
-        folder: journal.path,
-        journal,
-        external: null,
-        port: journal.port,
-      }),
-    };
+    return { entry: madeEntry(target, key, made.journal) };
   }
+
+  const madeEntry = (target: AppTarget, key: string, journal: CopyJournal): Entry =>
+    newEntry(target, key, {
+      copyId: journal.copyId,
+      projectId: journal.projectId,
+      owner: { kind: 'copy', copyId: journal.copyId },
+      folder: journal.path,
+      journal,
+      external: null,
+      port: journal.port,
+    });
 
   /** Retires a made copy when no hold has it; a held one is served as it is. */
   async function replaceIfFree(old: Entry): Promise<boolean> {
@@ -934,6 +985,44 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return made;
   }
 
+  /**
+   * A share runs at its review commit for as long as its link stands: in the copy an earlier daemon left, with
+   * what the reviewers did in it, else in one cut for it.
+   */
+  async function placeShare(
+    target: Extract<AppTarget, { kind: 'share' }>,
+    key: string,
+    signal: AbortSignal,
+    onPhase: HoldOptions['onPhase'],
+  ): Promise<Placed | Unplaced> {
+    const project = getProject(db, target.projectId);
+    if (copyStartCommand(project) === null) return unplaced(NO_APP);
+    const existing = byKey.get(key);
+    if (existing !== undefined) return { entry: existing };
+    const left = shareJournals(delivery, target).find(
+      (journal) =>
+        journal.sha === target.sha && !leaving.has(journal.copyId) && isKeptShare(db, journal),
+    );
+    if (left !== undefined) {
+      const entry = madeEntry(target, key, left);
+      entry.setupDone = true;
+      entry.everStarted = true;
+      // Its containers may have been stopped to make room; waking none is nothing.
+      entry.parked = true;
+      return { entry };
+    }
+    return cut(
+      target,
+      key,
+      project,
+      target.sha,
+      'shared app',
+      project.copyTeardownCommand,
+      signal,
+      onPhase,
+    );
+  }
+
   function place(
     target: AppTarget,
     signal: AbortSignal,
@@ -951,6 +1040,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         case AppTargetKind.Scratch:
         case AppTargetKind.Onboarding:
           return await placeMade(target, key, signal, onPhase);
+        case AppTargetKind.Share:
+          return await placeShare(target, key, signal, onPhase);
       }
     })().finally(() => {
       placing.delete(key);
@@ -1011,7 +1102,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       : Math.max(entry.bytes ?? 0, entry.reserved));
 
   function refusalOf(entry: Entry): StopRefusal | null {
-    if (entry.leases > 0) return StopRefusal.Leased;
+    if (entry.leases > 0)
+      return entry.target.kind === AppTargetKind.Share ? StopRefusal.Share : StopRefusal.Leased;
     if (entry.shownAt !== null && now() - entry.shownAt < BEAT_GRACE_MS) return StopRefusal.Preview;
     if (entry.owner.kind === 'batch' && batchBusy(db, entry.owner.batchId))
       return StopRefusal.LiveRun;
@@ -1029,6 +1121,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const cutSha = entry.journal?.sha;
       const sha = cutSha == null ? '' : ` (${cutSha.slice(0, SHORT_SHA)})`;
       return `${project.name} at HEAD${sha}`;
+    }
+    if (target.kind === AppTargetKind.Share) {
+      const { name } = getProject(db, target.projectId);
+      const link = getReviewLink(db, target.linkId);
+      return link === null ? `${name}, shared` : `${name}, shared with ${link.name}`;
     }
     return entry.journal?.copyName ?? 'a copy';
   };
@@ -1477,7 +1574,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         (entry.external !== null || (await stillAnswers(entry.appUrl)))
       )
         return last;
-      let signedIn = false;
+      let session: StorageState | null = null;
       let operationHeld: (() => Promise<boolean>) | undefined;
       let operationProofRead = false;
       const heldFor = (appUrl: AppUrl): (() => Promise<boolean>) | undefined => {
@@ -1496,12 +1593,12 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           if (held !== undefined && !(await held())) return publisherRefusal();
           const guardedSite = { ...site, ...(held === undefined ? {} : { held }) };
           const result = await signIn(
-            commandDeps(entry, false),
+            servingDeps(entry, false),
             signInProject,
             abortSignal,
             guardedSite,
           );
-          signedIn = result.ok;
+          session = result.ok ? result.state : null;
           return result;
         },
         shoot: async ({ appUrl, route, storageState, signal: abortSignal }) => {
@@ -1546,7 +1643,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         const found: Verified = {
           through: options.through,
           verdict: outcome.verdict,
-          signedIn,
+          session,
           shot: outcome.shot,
           ...(outcome.dockerRefused ? { dockerRefused: outcome.dockerRefused } : {}),
         };
@@ -1641,7 +1738,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       ledgerPath:
         entry.ledger?.file ?? (entry.passId === null ? null : deps.passLedger(entry.passId)),
       verdict,
-      signedIn: acquired.held?.signedIn ?? false,
+      signedIn: acquired.held?.session != null,
+      session: acquired.held?.session ?? null,
       shot: acquired.held?.shot ?? null,
       ...(acquired.held?.dockerRefused ? { dockerRefused: acquired.held.dockerRefused } : {}),
       ...(publisher === null || holdsPublisher === undefined ? {} : { holdsPublisher }),
@@ -1875,6 +1973,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         return null;
       }
       const { journal } = entry;
+      keepShare(journal, false);
       const result = await retireCut(cutDeps, journal, {
         tearDown: entry.everStarted && teardown,
         signal: stopping.signal,
@@ -1891,6 +1990,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         recorded: !(
           entry.target.kind === AppTargetKind.Onboarding && entry.target.file !== undefined
         ),
+      }).catch((error: unknown) => {
+        // A share is made again in a copy of its own, whatever became of this one; its journal names it to the sweep.
+        if (entry.target.kind === AppTargetKind.Share) forget(entry);
+        throw error;
       });
       // An aborted teardown means the daemon is stopping: the next start's sweep retires the copy.
       if (result === 'aborted') return null;
@@ -1906,6 +2009,20 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     } finally {
       unhush(entry.copyId);
     }
+  }
+
+  /** Copies only their journal names that are being removed now, so none is removed twice at once or run again. */
+  const leaving = new Map<CopyId, ReturnType<typeof retireJournalled>>();
+
+  function retireLeft(journal: CopyJournal): ReturnType<typeof retireJournalled> {
+    const under = leaving.get(journal.copyId);
+    if (under !== undefined) return under;
+    keepShare(journal, false);
+    const run = retireJournalled(delivery, cutDeps, journal, stopping.signal).finally(() => {
+      leaving.delete(journal.copyId);
+    });
+    leaving.set(journal.copyId, run);
+    return run;
   }
 
   function copyPort(copyId: CopyId): number {
@@ -1967,14 +2084,18 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     },
     async retire(target, options) {
       const entry = entryOf(target);
-      return entry === undefined ? null : await retireEntry(entry, options?.teardown ?? true);
+      if (entry !== undefined) return await retireEntry(entry, options?.teardown ?? true);
+      // A share's copy may be an earlier daemon's that nothing has held since.
+      if (target.kind === AppTargetKind.Share)
+        for (const journal of shareJournals(delivery, target)) await retireLeft(journal);
+      return null;
     },
     sweep: () =>
       sweepJournals({
         delivery,
-        cutDeps,
         signal: stopping.signal,
         live: (copyId) => entries.has(copyId),
+        retire: retireLeft,
       }),
     stopAll() {
       stopping.abort();

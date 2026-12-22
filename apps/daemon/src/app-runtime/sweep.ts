@@ -1,4 +1,4 @@
-import { CopyId, CopyName, ProjectId } from '@10db/contracts';
+import { CopyId, CopyName, ProjectId, type ReviewLinkId } from '@10db/contracts';
 import { deleteAppSetting, listAppSettings } from '@10db/db';
 import { z } from 'zod';
 import {
@@ -10,6 +10,7 @@ import {
   type DeliveryContext,
 } from '../delivery';
 import { retireCut, type CutDeps } from './copy-cut';
+import { isKeptShare } from './share-copy';
 
 /** The command test's own journal, one per project, before the runtime made copies. */
 const LEGACY_PREFIX = 'try-copy:';
@@ -40,7 +41,7 @@ function journalled(delivery: DeliveryContext): Left[] {
     const parsed = LegacyJournal.safeParse(value);
     if (projectId.success && parsed.success)
       found.push({
-        journal: { ...parsed.data, projectId: projectId.data, sha: null },
+        journal: { ...parsed.data, projectId: projectId.data, sha: null, share: null },
         legacyKey: key,
       });
     else delivery.logger.warn({ key }, 'a test copy journal could not be read and was left');
@@ -48,31 +49,55 @@ function journalled(delivery: DeliveryContext): Left[] {
   return found;
 }
 
+/** The journals of the copies cut for a review link's generation, by whichever daemon. */
+export const shareJournals = (
+  delivery: DeliveryContext,
+  share: { readonly linkId: ReviewLinkId; readonly generation: number },
+): CopyJournal[] =>
+  journalled(delivery)
+    .map(({ journal }) => journal)
+    .filter(
+      (journal) =>
+        journal.share?.linkId === share.linkId && journal.share.generation === share.generation,
+    );
+
 /**
- * Retires every copy a daemon that stopped part way left journalled: its containers are started so the
- * teardown can reach them, the teardown runs, and the copy and its journal go. A copy the runtime holds now is
- * not touched.
+ * Retires a copy only its journal names: its containers are started so the teardown can reach them, the teardown
+ * runs, and the copy and its journal go.
+ */
+export function retireJournalled(
+  delivery: DeliveryContext,
+  cutDeps: CutDeps,
+  journal: CopyJournal,
+  signal: AbortSignal,
+): ReturnType<typeof retireCut> {
+  const owner = { kind: 'copy', copyId: journal.copyId } as const;
+  return retireCut(cutDeps, journal, {
+    tearDown: true,
+    signal,
+    parked: {
+      forget: (ids) => forgetParked(delivery, owner, ids),
+      wake: () => wakeCopyStack(delivery, owner, signal),
+    },
+  });
+}
+
+/**
+ * Retires every copy a daemon that stopped part way left journalled, except a live share's, which is run again
+ * where it is. A copy the runtime holds now is not touched.
  */
 export async function sweepJournals(input: {
   readonly delivery: DeliveryContext;
-  readonly cutDeps: CutDeps;
   readonly signal: AbortSignal;
   readonly live: (copyId: CopyId) => boolean;
+  readonly retire: (journal: CopyJournal) => ReturnType<typeof retireCut>;
 }): Promise<void> {
-  const { delivery, cutDeps, signal } = input;
+  const { delivery, signal } = input;
   for (const { journal, legacyKey } of journalled(delivery)) {
     if (signal.aborted) return;
-    if (input.live(journal.copyId)) continue;
+    if (input.live(journal.copyId) || isKeptShare(delivery.state.db, journal)) continue;
     try {
-      const owner = { kind: 'copy', copyId: journal.copyId } as const;
-      const result = await retireCut(cutDeps, journal, {
-        tearDown: true,
-        signal,
-        parked: {
-          forget: (ids) => forgetParked(delivery, owner, ids),
-          wake: () => wakeCopyStack(delivery, owner, signal),
-        },
-      });
+      const result = await input.retire(journal);
       if (result === 'removed' && legacyKey !== null)
         delivery.state.write((w) => {
           deleteAppSetting(w, legacyKey);

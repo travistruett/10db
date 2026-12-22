@@ -72,6 +72,7 @@ function runtimeFor(folder: string): Pick<AppRuntime, 'hold' | 'retire' | 'resou
               ledgerPath: null,
               verdict: verdict(null),
               signedIn: true,
+              session: { cookies: [], origins: [] },
               shot: {
                 outcome: ShotOutcome.Clean,
                 png: new Uint8Array([137, 80, 78, 71]),

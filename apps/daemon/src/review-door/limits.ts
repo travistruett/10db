@@ -1,8 +1,8 @@
 import type { ReviewLabel } from '@10db/contracts';
 import type { DoorLink, DoorTable } from './table';
 
-/** Open answers a link may hold at once; past it a request gets 429. */
-export const LINK_CONNECTIONS = 64;
+/** Open answers a link may hold at once; past it a request gets 429. A development page asks for hundreds of files. */
+export const LINK_CONNECTIONS = 256;
 
 /** A label's answer bytes since its `quotaFrom`, as the `used` line reports them. */
 export interface LabelUse {

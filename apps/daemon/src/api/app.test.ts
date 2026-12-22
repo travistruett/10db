@@ -324,7 +324,7 @@ describe('who answered a card', () => {
       ['GET', `${project}/evals/quality/live/billing?account=${mintId('Account')}`],
       ['PATCH', project, { gateCommand: 'make gate' }],
       ['PATCH', project, { hazards: [], gateCommand: 'make gate' }],
-      ['PATCH', project, { guestBuildCommand: 'pnpm build' }],
+      ['PATCH', project, { guestBrowserHosts: ['api.example.com'] }],
       ['PATCH', `/accounts/${mintId('Account')}`, { label: 'Work' }],
       ['POST', `/proposals/${mintId('Proposal')}/accept`, {}],
       ['POST', `/principles/${mintId('Principle')}/retire`, { reason: 'No longer true' }],

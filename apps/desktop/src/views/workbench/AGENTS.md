@@ -38,8 +38,9 @@
   The chips group notes by reviewer and show the recorded page, marking an opening route as such.
   `reviewNotesMessage` fences the words and keeps the selected ids. Send and Stop and Redo use the
   task thread for notes, even with a conversation open. Acceptance settles the notes and the card.
-- Share for Review creates a snapshot. `SnapshotChooser` lists unexpired Ready links for this project,
-  pass and task. The recipient, opening route and time identify the share, since each starts at v1.
+- Share for Review creates a snapshot. `SnapshotChooser` lists unexpired Ready and Broken links for this project,
+  pass and task; a Broken one offers Start Over, whose question (`start-over-ask.ts`) Settings asks too. A Ready link with
+  `progress` has its app coming up (Start Over, or 10db started again): its address stands. The recipient, opening route and time identify the share, since each starts at v1.
   ⌘L on a remote Mac opens this choice. Hand edits need no turn, so even a snapshot with no later
   turn is never assumed to contain the latest changes. Copying a local app address is unchanged.
 - A ready copy whose wait is `work_it_out` shows `WorkItOutWait` in the header (`work-it-out-wait.tsx`) in place of the

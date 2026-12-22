@@ -453,14 +453,7 @@ export const projects = sqliteTable('projects', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
-  /** Builds a review link's commit in its worktree; a project without it shares no link. */
-  guestBuildCommand: text('guest_build_command'),
-  /** Serves a review link's build; a project without it shares no link. */
-  guestStartCommand: text('guest_start_command'),
-  guestTeardownCommand: text('guest_teardown_command'),
-  guestLoginCommand: text('guest_login_command'),
-  /** Gives the guest commands Docker, whatever `sandbox_docker` says. */
-  guestDocker: integer('guest_docker', { mode: 'boolean' }).notNull().default(false),
+  /** Hosts a reviewer's browser may call from a shared copy. */
   guestBrowserHosts: text('guest_browser_hosts', { mode: 'json' })
     .$type<string[]>()
     .notNull()
@@ -3750,15 +3743,8 @@ export const evalSweeps = sqliteTable(
   ],
 );
 
-/** The guest commands a link was built with, as the project had them at Create. */
+/** The hosts a link's reviewer's browser may call, as the project had them at Create. */
 export interface ReviewLinkCommands {
-  /** Older links predate the rendered-page check. */
-  readySelector?: string | null;
-  build: string;
-  start: string;
-  teardown: string | null;
-  login: string | null;
-  docker: boolean;
   browserHosts: string[];
 }
 
@@ -3812,7 +3798,7 @@ export const reviewLinks = sqliteTable(
   (t) => [index('review_links_state_idx').on(t.state)],
 );
 
-/** One build of a link's page, numbered from 1, served by its own guest server. */
+/** One version of a link's page, numbered from 1, shown by the project's app in a copy of its own. */
 export const reviewGenerations = sqliteTable(
   'review_generations',
   {
@@ -3822,22 +3808,14 @@ export const reviewGenerations = sqliteTable(
       .notNull()
       .references(() => reviewLinks.id),
     number: integer('number').notNull(),
-    /** The review commit the generation builds; null until it is made. */
+    /** The review commit the generation's copy is cut at; null until it is made. */
     reviewSha: text('review_sha'),
     keptSha: text('kept_sha'),
     throughTurn: text('through_turn')
       .$type<PassTurnId>()
       .references(() => passTurns.id),
     state: text('state').$type<ReviewGenerationState>().notNull(),
-    port: integer('port'),
-    /** The `Host` the guest server is sent. */
-    host: text('host'),
-    /** Host-only `Set-Cookie` values the sign-in gave, which the door's `open` sends. */
-    cookies: text('cookies', { mode: 'json' })
-      .$type<string[]>()
-      .notNull()
-      .default(sql`'[]'`),
-    worktree: text('worktree'),
+    /** When its copy was made and its app began to start; null before. */
     builtAt: text('built_at'),
     liveAt: text('live_at'),
     endedAt: text('ended_at'),

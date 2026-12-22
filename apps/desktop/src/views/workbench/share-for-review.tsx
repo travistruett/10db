@@ -1,16 +1,23 @@
 import { ReviewLinkState, type ReviewLinkId } from '@10db/contracts';
 import { Button, Group, Loader, Modal, Stack, Text } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
-import { useReviewLink, useReviewLinks, useShareCheck } from '../../daemon/review-link-queries';
+import {
+  LinkAction,
+  useLinkAction,
+  useReviewLink,
+  useReviewLinks,
+  useShareCheck,
+} from '../../daemon/review-link-queries';
+import { ConfirmModal } from '../../shell/confirm-modal';
 import { useNow } from '../../shell/relative';
 import { snapshotLabel } from './review-snapshot';
-import { WaysToLimitModal } from '../settings/ways-to-limit-modal';
 import { ShareForm, type ShareTarget } from './share-form';
 import { ShareBuilding, ShareGone, ShareReady } from './share-progress';
+import { START_OVER_ASK } from './start-over-ask';
 
 /**
- * Share for Review: the form, the four steps while the link builds, and the address once it is Ready. A link of
- * the page that is still building opens straight on its steps. The dialog follows the link by
+ * Share for Review: the form, the three steps while the link's app comes up, and the address once it is Ready,
+ * with Start Over. A link of the page that is still being made opens straight on its steps. The dialog follows the link by
  * `review_link.changed`; closing it stops nothing.
  */
 export function ShareForReview({
@@ -30,18 +37,26 @@ export function ShareForReview({
   if (current !== null && building !== current) setBuilding(current);
   const followed = own === 'form' ? null : (own ?? building);
   // Drawn beside the dialog, not inside it: Escape then closes only this one.
-  const [limits, setLimits] = useState<{ readonly reviewer: string | null } | null>(null);
+  const [startingOver, setStartingOver] = useState(false);
+  const act = useLinkAction();
+  const askStartOver = () => {
+    act.reset();
+    setStartingOver(true);
+  };
   const found = useReviewLink(followed);
   const link = followed === null ? null : (found.data ?? null);
+  const back =
+    own !== null && building === null
+      ? () => {
+          setOwn(null);
+        }
+      : null;
   const form = (
     <ShareForm
       target={target}
       check={check.data ?? null}
       checkError={check.isError ? check.error.message : null}
       onMade={setOwn}
-      onWaysToLimit={(reviewer) => {
-        setLimits({ reviewer });
-      }}
       onClose={onClose}
     />
   );
@@ -49,7 +64,7 @@ export function ShareForReview({
     <>
       <Modal
         opened
-        closeOnEscape={limits === null}
+        closeOnEscape={!startingOver}
         onClose={onClose}
         title="Share for Review"
         size={520}
@@ -77,29 +92,36 @@ export function ShareForReview({
               }}
             />
           ) : link.state === ReviewLinkState.Ready ? (
-            <ShareReady
-              link={link}
-              onDone={onClose}
-              onBack={
-                own !== null && building === null
-                  ? () => {
-                      setOwn(null);
-                    }
-                  : null
-              }
-            />
+            <ShareReady link={link} onDone={onClose} onStartOver={askStartOver} onBack={back} />
           ) : (
-            <ShareGone link={link} onDone={onClose} />
+            <ShareGone link={link} onDone={onClose} onStartOver={askStartOver} onBack={back} />
           )}
         </Stack>
       </Modal>
-      <WaysToLimitModal
-        opened={limits !== null}
-        reviewer={limits?.reviewer ?? null}
-        onClose={() => {
-          setLimits(null);
+      <ConfirmModal
+        opened={startingOver && link !== null}
+        title={START_OVER_ASK.title}
+        confirmLabel={START_OVER_ASK.confirm}
+        destructive
+        loading={act.isPending}
+        error={act.isError ? act.error.message : null}
+        onCancel={() => {
+          setStartingOver(false);
         }}
-      />
+        onConfirm={() => {
+          if (link !== null)
+            act.mutate(
+              { id: link.id, action: LinkAction.StartOver },
+              {
+                onSuccess: () => {
+                  setStartingOver(false);
+                },
+              },
+            );
+        }}
+      >
+        {link === null ? '' : START_OVER_ASK.words(link.name)}
+      </ConfirmModal>
     </>
   );
 }
@@ -122,8 +144,7 @@ function SnapshotChooser({
         link.projectId === target.projectId &&
         link.passId === target.passId &&
         link.taskId === target.taskId &&
-        link.state === ReviewLinkState.Ready &&
-        link.liveGeneration !== null &&
+        (link.state === ReviewLinkState.Ready || link.state === ReviewLinkState.Broken) &&
         Date.parse(link.expiresAt) > now,
     )
     .reverse();
@@ -142,6 +163,11 @@ function SnapshotChooser({
             <Text size="xs" c="dimmed">
               {snapshotLabel(snapshot)}
             </Text>
+            {snapshot.state === ReviewLinkState.Broken ? (
+              <Text size="xs" c="red">
+                Stopped working
+              </Text>
+            ) : null}
           </Stack>
           <Button
             variant="default"
