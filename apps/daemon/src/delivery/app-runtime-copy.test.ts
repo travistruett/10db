@@ -10,10 +10,16 @@ import {
   CopyId,
   parseProjectFile,
   composeProjectFor,
+  GuestAdapter,
+  ReviewGenerationState,
+  ReviewLabel,
+  mintId,
 } from '@10db/contracts';
 import {
+  endReviewLink,
   getBatch,
   getLocalCopy,
+  insertReviewLink,
   insertSkipFollowUp,
   listAppSettings,
   listWorkstreams,
@@ -22,6 +28,7 @@ import {
   patchProject,
   setAppSetting,
   setProjectFile,
+  setReviewGeneration,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { GateRequest } from '../verify';
@@ -319,6 +326,78 @@ describe('the app runtime over real worktrees', () => {
     expect(readFileSync(torn, 'utf8')).toBe(leftId);
     expect(existsSync(leftPath)).toBe(false);
     expect(h.git$('branch', '--list', leftBranch)).toBe('');
+  });
+});
+
+// Value: protects=what reviewers did in a shared app lasts through a restart of 10db, and nothing of a share is left
+// once its link has ended; fails_when=the start-up sweep removes a live share's copy or keeps an ended one's, or the
+// next daemon cuts a second copy; why_new=core: recovery and data loss (made copies were never kept before);
+// no_claim=a real app's own data survives its processes being ended.
+describe("a share's copy across a restart", () => {
+  it('is run again where it is while its link is live, and removed once the link has ended', async () => {
+    const noSignIn = () => Promise.reject(new Error('no sign-in here'));
+    const sha = h.git$('rev-parse', 'HEAD').trim();
+    const { link, generation } = h.store.write((w) =>
+      insertReviewLink(w, {
+        projectId: h.project.id,
+        passId: mintId('Pass'),
+        taskId: mintId('Task'),
+        route: '/',
+        name: 'Sam',
+        stakeholderId: null,
+        label: ReviewLabel.parse('abcdefghaaaaaaaaaaaaaaaaaa'),
+        hostname: 'abcdefghaaaaaaaaaaaaaaaaaa.review.test',
+        secretHash: 'ab'.repeat(32),
+        url: 'https://x.example/#secret',
+        passwordSet: false,
+        commands: {
+          build: '',
+          start: '',
+          teardown: null,
+          login: null,
+          docker: false,
+          browserHosts: [],
+        },
+        adapter: GuestAdapter.parse({}),
+        expiresAt: '2027-12-05T00:00:00.000Z',
+      }),
+    ).value;
+    const target = {
+      kind: AppTargetKind.Share,
+      projectId: h.project.id,
+      linkId: link.id,
+      generation: generation.number,
+      sha,
+    } as const;
+    const options = { through: VerifyThrough.App, holdFor: HoldFor.Builder, forRun: null } as const;
+    const signal = new AbortController().signal;
+
+    const first = copyAppRuntime(h, noSignIn);
+    const held = await first.hold(target, options, signal);
+    if (!held.ok) throw new Error(held.problem);
+    const { copy } = held.lease;
+    h.store.write((w) => {
+      setReviewGeneration(w, link.id, generation.number, { state: ReviewGenerationState.Live });
+    });
+    writeFileSync(join(copy.folder, 'saved-by-a-reviewer.txt'), 'kept');
+    // The daemon stops with the link up, so nothing releases or retires the copy.
+    first.stopAll();
+
+    const second = copyAppRuntime(h, noSignIn);
+    await second.sweep();
+    const again = await second.hold(target, options, signal);
+    if (!again.ok) throw new Error(again.problem);
+    expect(again.lease.copy).toEqual(copy);
+    expect(readFileSync(join(copy.folder, 'saved-by-a-reviewer.txt'), 'utf8')).toBe('kept');
+    second.stopAll();
+
+    // Ended while no daemon ran its app: the next start tears its copy down.
+    h.store.write((w) => endReviewLink(w, link.id));
+    const third = copyAppRuntime(h, noSignIn);
+    await third.sweep();
+    expect(readFileSync(torn, 'utf8')).toBe(copy.copyId);
+    expect(existsSync(copy.folder)).toBe(false);
+    expect(listAppSettings(h.store.db, COPY_JOURNAL_PREFIX)).toEqual([]);
   });
 });
 

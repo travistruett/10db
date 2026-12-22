@@ -1,7 +1,7 @@
 # app-runtime
 
 One daemon service runs the app of every copy that is not a pass's: a task's (Try It, a lane's pictures), a
-scratch copy's, an onboarding proof's (Test in a Copy). A pass runs its own app, which is only held here.
+scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share). A pass runs its own app, which is only held here.
 
 - `app-runtime.ts` holds the registry (one entry per copy), the leases and the times, all in memory. Its only
   records are the journals (`delivery/copy-journal.ts`) and the park records.
@@ -28,7 +28,15 @@ scratch copy's, an onboarding proof's (Test in a Copy). A pass runs its own app,
   - `retire` answers the `RetiredCopy` it removed (null when none, or when its removal was cut short): what a
     check of what it left behind needs. `{ teardown: false }` removes the copy without its teardown. A copy counts
     as started from the moment its setup runs, so a failed or stopped setup is torn down too.
-  - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`).
+  - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`), except a
+    share's that `isKeptShare` (`share-copy.ts`).
+  - A share's copy holds what its reviewers did in the app, so it is the one made copy that outlives a daemon: its
+    journal names the link and generation, and `ready` once its app came up. The next hold runs the app in it again,
+    with no second setup, only while that generation is Live. Whoever starts a share over takes the generation out of
+    Live first, or a restart part way would bring the old copy back. `retire` finds a share's copy by its journal
+    when nothing has held it since the restart.
+- `port-held.ts` says whether all that listens at a lease's address is the app the runtime started. A share asks it
+  before its door opens and while it is open; every doubt is a no.
 - `copy-cut.ts` makes and removes a made copy; `batch-busy.ts` says whether a lane, gate or ship check of a batch
   runs, which keeps its app from being stopped.
 - `budget-rule.ts` is the pure admission rule (`decisions/2026-12-08-copy-apps-share-a-memory-budget-from-the-mac.md`):

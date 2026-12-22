@@ -46,6 +46,7 @@ const journalOf = (folder: string) => ({
   branch: 'try/abc123',
   path: folder,
   sha: null,
+  share: null,
   teardownCommand: 'true',
   port: 4100,
 });

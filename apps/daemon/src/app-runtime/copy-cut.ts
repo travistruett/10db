@@ -1,6 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { composeProjectFor, CopyId, copyNameFor, type ProjectDto } from '@10db/contracts';
+import {
+  composeProjectFor,
+  CopyId,
+  copyNameFor,
+  type ProjectDto,
+  type ReviewLinkId,
+} from '@10db/contracts';
 import { deleteAppSetting, getProject, setAppSetting } from '@10db/db';
 import {
   copyJournalKey,
@@ -42,6 +48,8 @@ export interface CutInput {
   /** The commit the copy is cut at. */
   readonly sha: string;
   readonly teardownCommand: string | null;
+  /** The review link the copy serves, for a share. */
+  readonly share?: { readonly linkId: ReviewLinkId; readonly generation: number };
   readonly signal: AbortSignal;
 }
 
@@ -72,6 +80,7 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
     sha: input.sha,
     teardownCommand: input.teardownCommand,
     port: copyAppPort(copyId),
+    share: input.share === undefined ? null : { ...input.share, ready: false },
   };
   deps.state.write((ctx) => {
     setAppSetting(ctx, copyJournalKey(copyId), journal);

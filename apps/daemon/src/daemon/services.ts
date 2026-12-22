@@ -471,6 +471,7 @@ const STOP_REFUSAL = {
   [StopRefusal.Pass]: "This is a pass's app: end the pass to stop it.",
   [StopRefusal.Preview]: 'A Preview window is showing it now. Close the Preview first.',
   [StopRefusal.LiveRun]: "A task's run is using this copy. Stop the run first.",
+  [StopRefusal.Share]: 'A review link is showing it. End the link to stop it.',
   [StopRefusal.Leased]: 'Something is using it right now. Try again in a moment.',
 } as const;
 
@@ -485,6 +486,10 @@ function sameTarget(a: AppTarget, b: AppTarget): boolean {
       return b.kind === AppTargetKind.Scratch && a.projectId === b.projectId;
     case AppTargetKind.Onboarding:
       return b.kind === AppTargetKind.Onboarding && a.projectId === b.projectId;
+    case AppTargetKind.Share:
+      return (
+        b.kind === AppTargetKind.Share && a.linkId === b.linkId && a.generation === b.generation
+      );
   }
 }
 

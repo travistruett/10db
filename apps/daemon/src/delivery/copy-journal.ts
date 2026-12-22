@@ -1,11 +1,12 @@
-import { CopyId, CopyName, ProjectId } from '@10db/contracts';
+import { CopyId, CopyName, ProjectId, ReviewLinkId } from '@10db/contracts';
 import { getAppSetting, type DbReader } from '@10db/db';
 import { z } from 'zod';
 import { TRY_PREFIX } from './branch-name';
 
 /**
  * What a copy the app runtime made needs to be torn down and removed, written before its worktree is made so a
- * daemon that dies part way leaves nothing behind. The runtime's sweep retires every one it finds at start-up.
+ * daemon that dies part way leaves nothing behind. The runtime's sweep retires every one it finds at start-up,
+ * except a ready share of a link that is still live.
  */
 export const CopyJournal = z.object({
   copyId: CopyId,
@@ -17,6 +18,18 @@ export const CopyJournal = z.object({
   sha: z.string().nullable(),
   teardownCommand: z.string().nullable(),
   port: z.number().int(),
+  /**
+   * The review link the copy serves; null for a copy that is no share. `ready` once its app has come up, so a restarted daemon runs
+   * the app in the same copy, with what the reviewers did in it, rather than cut another.
+   */
+  share: z
+    .object({
+      linkId: ReviewLinkId,
+      generation: z.int().positive(),
+      ready: z.boolean(),
+    })
+    .nullable()
+    .default(null),
 });
 export type CopyJournal = z.infer<typeof CopyJournal>;
 
