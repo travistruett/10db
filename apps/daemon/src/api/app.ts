@@ -263,6 +263,7 @@ import {
   type ShareCheckDto,
   type ReviewRoadTestDto,
   type ReviewRouterStatusDto,
+  type RouterSetupDto,
   type SharingStatusDto,
   StayReachableBody,
   type PowerFactsDto,
@@ -380,6 +381,13 @@ export interface ReviewRouterRoutes {
   disconnect(): Promise<ReviewRouterStatusDto>;
 }
 
+/** What Set Up Review Links' routes call: a sign-in to Cloudflare that finds the router and connects this Mac. */
+export interface RouterSetupRoutes {
+  status(): RouterSetupDto;
+  start(): Promise<RouterSetupDto>;
+  cancel(): Promise<RouterSetupDto>;
+}
+
 /**
  * What the review links' routes call: Create, the list, one link and Revoke. Declared here, as
  * `ReviewRouterRoutes` is; the review-links `ReviewLinks` fits it.
@@ -425,6 +433,7 @@ export interface ApiDeps {
   readonly remote?: { readonly sharing: SharingRoutes; readonly devices: DeviceService };
   /** This Mac's connection to its review router; the routes answer 501 without it. */
   readonly reviewRouter?: ReviewRouterRoutes;
+  readonly routerSetup?: RouterSetupRoutes;
   /** The review links on this Mac; the routes answer 501 without it. */
   readonly reviewLinks?: ReviewLinkRoutes;
   /** Radar's runs and findings; the routes answer 501 without it. */
@@ -2048,6 +2057,25 @@ export function createApp(deps: ApiDeps) {
       if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
       return deps.reviewRouter
         ? c.json(await deps.reviewRouter.disconnect())
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    // Its sign-in is the 10db window's alone too, the read included: the address it answers names the sign-in under way.
+    .get('/review-router/setup', (c) => {
+      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+      return deps.routerSetup
+        ? c.json(deps.routerSetup.status())
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/review-router/setup', async (c) => {
+      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+      return deps.routerSetup
+        ? c.json(await deps.routerSetup.start())
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .delete('/review-router/setup', async (c) => {
+      if (c.var.principal.kind !== 'this_mac') return c.json(macOnly, 403);
+      return deps.routerSetup
+        ? c.json(await deps.routerSetup.cancel())
         : c.json({ error: 'not_implemented' }, 501);
     })
     // Review links send a build of the builder's work out, so only the builder's clients make, read or

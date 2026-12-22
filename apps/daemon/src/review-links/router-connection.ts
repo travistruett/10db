@@ -16,7 +16,7 @@ import {
   type RouterCheckAnswer,
 } from '@10db/contracts';
 import { listUnendedReviewLinks } from '@10db/db';
-import type { Clock, Timer } from '../clock';
+import { pause, type Clock, type Timer } from '../clock';
 import {
   KeychainLabel,
   REVIEW_CONTROL_TOKEN_ACCOUNT,
@@ -37,10 +37,20 @@ import {
 import { createRoadWatch, RoadWait } from './road-wait';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
 
+export interface ConnectOptions {
+  /** The setup key was put on the router seconds ago, so a refusal of it is tried again for a minute. */
+  readonly keyJustSet: boolean;
+  /** Ends that wait; a call under way finishes. */
+  readonly signal?: AbortSignal;
+}
+
 /** What Connect, Test and Disconnect do for the 10db window (`/review-router`). */
 export interface RouterConnection {
   status(): ReviewRouterStatusDto;
-  connect(body: ConnectReviewRouterBody): Promise<ReviewRouterStatusDto>; // RouterRefusedError → 409
+  /** Why Connect would be refused now: connected already, links that have not ended, or busy; null when it wouldn't. */
+  connectRefusal(): ConflictError | null;
+  // RouterRefusedError → 409
+  connect(body: ConnectReviewRouterBody, options?: ConnectOptions): Promise<ReviewRouterStatusDto>;
   test(): Promise<ReviewRoadTestDto>;
   disconnect(): Promise<ReviewRouterStatusDto>;
   /** True from the start of a Disconnect to its end; a link's Create is refused meanwhile. */
@@ -49,6 +59,9 @@ export interface RouterConnection {
 
 /** Between two checks: a tunnel that fails fast costs twenty probes, not two hundred. */
 const PROBE_GAP_MS = 1_000;
+/** How long a setup key that was just put on the router may take to reach every copy of it. */
+const KEY_WAIT_MS = 60_000;
+const KEY_GAP_MS = 2_000;
 /** How long Disconnect waits for the mailbox's last pull. */
 const MAIL_WAIT_MS = 10_000;
 /** How long Disconnect waits for the road to stop once the links have let go of it. */
@@ -102,11 +115,13 @@ export function createRouterConnection(deps: {
   /** Why the last Connect, Test or Disconnect fell short, with what to do next. */
   let problem: string | null = null;
 
+  const busyRefusal = (): ConflictError =>
+    new ConflictError(
+      'Busy: Connect, Test or Disconnect is already running. Try again when it finishes.',
+    );
+
   async function oneAtATime<T>(run: () => Promise<T>): Promise<T> {
-    if (busy)
-      throw new ConflictError(
-        'Busy: Connect, Test or Disconnect is already running. Try again when it finishes.',
-      );
+    if (busy) throw busyRefusal();
     busy = true;
     try {
       return await run();
@@ -184,14 +199,49 @@ export function createRouterConnection(deps: {
     }
   }
 
-  async function connect(body: ConnectReviewRouterBody): Promise<ReviewRouterStatusDto> {
+  function stateRefusal(): ConflictError | null {
     if (settings.read() !== null)
-      throw new ConflictError('This Mac is connected to a router already. Disconnect first.');
+      return new ConflictError('This Mac is connected to a router already. Disconnect first.');
     // A link left from an earlier router would be served under this one's names.
     if (listUnendedReviewLinks(deps.state.db).some((l) => l.state !== ReviewLinkState.Failed))
-      throw new ConflictError(
+      return new ConflictError(
         'This Mac still has review links that have not ended. Revoke them, then connect.',
       );
+    return null;
+  }
+
+  /** `POST /installs`. A 401 is the setup key's; one just put on the router is tried again until it has spread. */
+  async function makeInstall(
+    body: ConnectReviewRouterBody,
+    options: ConnectOptions | undefined,
+  ): Promise<CreateInstallAnswer> {
+    const until = deps.clock.now().getTime() + KEY_WAIT_MS;
+    for (;;) {
+      try {
+        return await client.createInstall(body.address, body.setupKey, deps.doorSocket);
+      } catch (error) {
+        if (!(error instanceof RouterRefusedError && error.status === 401)) throw error;
+        if (options?.keyJustSet !== true)
+          throw new RouterRefusedError(
+            401,
+            "The router refused the setup key. Copy it again from the deploy's output.",
+          );
+        if (options.signal?.aborted === true || deps.clock.now().getTime() >= until)
+          throw new RouterRefusedError(
+            401,
+            "Your link service hasn't picked up its new key yet. Wait a minute, then connect again.",
+          );
+      }
+      await pause(deps.clock, KEY_GAP_MS, options.signal);
+    }
+  }
+
+  async function connect(
+    body: ConnectReviewRouterBody,
+    options?: ConnectOptions,
+  ): Promise<ReviewRouterStatusDto> {
+    const refused = stateRefusal();
+    if (refused !== null) throw refused;
     problem = null;
     lastTest = null;
     try {
@@ -203,17 +253,7 @@ export function createRouterConnection(deps: {
       } catch (error) {
         throw new UpstreamError(`10db couldn't get cloudflared ready: ${words(error)}`);
       }
-      let made: CreateInstallAnswer;
-      try {
-        made = await client.createInstall(body.address, body.setupKey, deps.doorSocket);
-      } catch (error) {
-        if (error instanceof RouterRefusedError && error.status === 401)
-          throw new RouterRefusedError(
-            401,
-            "The router refused the setup key. Copy it again from the deploy's output.",
-          );
-        throw error;
-      }
+      const made = await makeInstall(body, options);
       await finish(body.address, made);
       log.info({ install: made.install }, 'this Mac is connected to its review router');
     } catch (error) {
@@ -251,11 +291,6 @@ export function createRouterConnection(deps: {
     };
   }
 
-  const pause = (ms: number) =>
-    new Promise<void>((resolve) => {
-      deps.clock.setTimeout(resolve, ms);
-    });
-
   /** Calls `POST /check` until it is ok or the road's wait is over; only the first hashes a password. */
   async function probe(address: string, install: ReviewInstallId): Promise<ReviewRoadTestDto> {
     const watch = createRoadWatch(deps.clock.now().getTime());
@@ -288,7 +323,7 @@ export function createRouterConnection(deps: {
         case RoadWait.NotReached:
           return result(ReviewRoadFailure.TunnelNotReached, last);
       }
-      await pause(PROBE_GAP_MS);
+      await pause(deps.clock, PROBE_GAP_MS, undefined);
     }
   }
 
@@ -396,7 +431,8 @@ export function createRouterConnection(deps: {
 
   return {
     status,
-    connect: (body) => oneAtATime(() => connect(body)),
+    connectRefusal: () => stateRefusal() ?? (busy ? busyRefusal() : null),
+    connect: (body, options) => oneAtATime(() => connect(body, options)),
     test: () => oneAtATime(test),
     disconnect: () => oneAtATime(disconnect),
     disconnecting: () => disconnecting,

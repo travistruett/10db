@@ -1066,7 +1066,9 @@ and one part off the Mac:
   environment: a sandboxed command can read another process's environment (spec unknown 10, settled).
 - **`review-links/`**, Connect This Mac, Test and Disconnect, and the links. The control token, the tunnel's
   token and the door key live in the login Keychain (service `10db` for the installed app, `10db-dev` for
-  every other daemon); the Mac holds no Cloudflare API token. Every
+  every other daemon). The Mac keeps no Cloudflare credential: Set Up Review Links holds an access token in memory for the
+  seconds it takes to find the router and set its key, and revokes it on every way out
+  (`decisions/2026-12-22-one-sign-in-to-cloudflare-connects-this-mac-to-its-router.md`). Every
   call off the Mac goes through `outboundFetch`; the router's address is `https`, or `http` that resolves only
   to loopback, and the client connects only to the addresses it checked. A link's secret is never stored (its
   SHA-256 is); its address, which holds the secret in its fragment, is kept in `review_links.url` and leaves the

@@ -258,6 +258,7 @@ import {
   ReviewRoadTestDto,
   ReviewRouterStatusDto,
   ReviewSend,
+  RouterSetupDto,
 } from './review';
 import { EventTicketDto } from './stream-ticket';
 import {
@@ -488,6 +489,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'stay-reachable-body': StayReachableBody,
   'power-facts-dto': PowerFactsDto,
   'review-router-status-dto': ReviewRouterStatusDto,
+  'router-setup-dto': RouterSetupDto,
   'review-road-test-dto': ReviewRoadTestDto,
   'connect-review-router-body': ConnectReviewRouterBody,
   'review-send': ReviewSend,

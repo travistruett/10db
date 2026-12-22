@@ -64,6 +64,9 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /review-router/connect',
   'POST /review-router/test',
   'DELETE /review-router',
+  'GET /review-router/setup',
+  'POST /review-router/setup',
+  'DELETE /review-router/setup',
   // A stream ticket, the event stream and the MCP endpoints, each answering its own credential.
   'POST /events/ticket',
   'ALL /mcp',
