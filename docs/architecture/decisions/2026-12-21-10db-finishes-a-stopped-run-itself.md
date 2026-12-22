@@ -24,7 +24,8 @@ notice says 10db is working out why.
   review a try, since its answer may be that nothing needs building.
 - **Park.** After two tries, or when the work is on another branch already, the card "10db couldn't finish a task" says
   what stopped it. It carries `waitsUntil: 'unasked'`, a wait no time ends, so it is not in Open until another task
-  waits on it. A question only the builder can answer is an ordinary ask. 10db never closes the task.
+  waits on it. A question only the builder can answer is an ordinary ask, "10db needs an answer to finish a task", whose Retry
+  needs the answer as its note; so is a try that something kept from starting for 30 minutes. 10db never closes the task.
 - **The batch** ships without the run once it is parked, and refuses every Ship while 10db is still deciding. The second
   review of unchanged work is gone, and with it the rule that held Ship anyway back until it had run.
 - **Anyone else's retry takes the run over.** Its tries start again if it stops again. A run whose task was closed, or

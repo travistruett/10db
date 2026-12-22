@@ -543,11 +543,11 @@ describe('flows', () => {
           .filter((e) => e.data['key'] === `stopped-run:${workstream.id}`)
           .map((e) => e.data['line']),
       ).toEqual(['Working out why "Alpha" stopped']);
-      engine.runner.parkStoppedRun(workstream.id, { why: 'It has no test.', asks: true });
+      engine.runner.parkStoppedRun(workstream.id, { why: 'Which list?', needs: 'answer' });
       const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'flag');
       expect(card?.detail?.['brief']).toMatchObject({
-        happened: 'It has no test.',
-        yours: '10db stopped here. It needs your answer before another try.',
+        happened: 'Which list?',
+        yours: 'Only you can answer this: put the answer in the note and try it again.',
       });
       // The finding itself stays readable on the card.
       expect(JSON.stringify(card)).toContain('The empty state has no test.');
@@ -588,7 +588,10 @@ describe('flows', () => {
           'The review step still reports 1 blocking finding, after the work was sent back for changes 3 times in this attempt',
         failureKind: 'rejected_at_limit',
       });
-      engine.runner.parkStoppedRun(workstream.id, { why: 'It hides the finding.', asks: false });
+      engine.runner.parkStoppedRun(workstream.id, {
+        why: 'It hides the finding.',
+        needs: 'nothing',
+      });
       const card = listInbox(engine.store.db, { states: ['OPEN'] }).find((i) => i.kind === 'flag');
       const detail = ReviewCardDetail.parse(card?.detail?.['reviewRejection']);
       expect(detail.at).toBe(ws(workstream.id).steps[1]?.result?.at);

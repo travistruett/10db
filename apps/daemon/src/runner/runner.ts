@@ -471,6 +471,8 @@ import {
   gateWords,
   handoffWords,
   isMechanicalGateFailure,
+  ParkedNeed,
+  type ParkedRun,
   reviewWords,
   whyTryAgain,
   failedYours,
@@ -965,12 +967,6 @@ export interface RunnerOptions {
   readonly appRuntime?: () => AppRuntime | null;
 }
 
-/** A run 10db could not finish: why, in the builder's words, and whether only the builder can move it on. */
-export interface ParkedRun {
-  readonly why: string;
-  readonly asks: boolean;
-}
-
 /** Why 10db's own try stopped before its review (`stopUnanswered`). */
 const UNANSWERED_REASON =
   'The last try changed no code, so there was nothing new to review and the last rejection stands';
@@ -1018,7 +1014,7 @@ export interface Runner {
   isRestarting(id: WorkstreamId): boolean;
   /**
    * Records that 10db could not finish a run its review stopped, and raises the card its failing write held back.
-   * Unless `asks`, the card needs nothing for now and is not in Open. A run 10db has already decided about, or
+   * A card that needs nothing for now is not in Open. A run 10db has already decided about, or
    * someone else took on, is left as it is.
    */
   parkStoppedRun(id: WorkstreamId, parked: ParkedRun): void;
@@ -2196,8 +2192,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       oom === null && batch === null && kind !== undefined && whyTryAgain(kind) !== null
         ? loneRunCardFields(row.id)
         : null;
-    const options = oom?.options ?? batch?.options ?? lone?.options;
     const tryAgain = oom === null ? BatchCardChoice.Retry : OutOfMovesChoice.More;
+    // The answer 10db needs goes in the note of the try it is for.
+    const answers = parked?.needs === ParkedNeed.Answer;
+    const options = (oom?.options ?? batch?.options ?? lone?.options)?.map((option) =>
+      answers && option.label === tryAgain ? { ...option, needsNote: true } : option,
+    );
     const retries = options?.some((option) => option.label === tryAgain) === true;
     const nothingBuilt = nothingBuiltCard(blocker);
     const advice =
@@ -2215,17 +2215,13 @@ export function createRunner(opts: RunnerOptions): Runner {
     const gaveUp =
       parked === undefined
         ? null
-        : couldNotFinishWords({
-            why: parked.why,
-            tries: readStoppedRun(db, row.id)?.tries.length ?? 0,
-            asks: parked.asks,
-          });
+        : couldNotFinishWords(parked, readStoppedRun(db, row.id)?.tries.length ?? 0);
     // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
       if (parked !== undefined && gaveUp !== null) {
         recordParked(ctx, row.id, parked.why);
-        if (!parked.asks)
+        if (parked.needs === ParkedNeed.Nothing)
           postNotice(ctx, {
             tier: CardTier.Notice,
             projectId: row.projectId,
@@ -2236,9 +2232,11 @@ export function createRunner(opts: RunnerOptions): Runner {
             body: `${parked.why}\n\n${gaveUp.yours}`,
           });
       }
-      const cause = timedOutOnly
-        ? null
-        : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
+      // A parked run's card opens with what stopped it, which its kind of failure alone can't say.
+      const cause =
+        timedOutOnly || parked !== undefined
+          ? null
+          : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
       const said = builtNothingKind
         ? nothingBuilt.body
         : cause === null
@@ -2258,7 +2256,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             ask: builtNothingKind ? 'change' : oom !== null ? 'more' : retries ? 'retry' : null,
           }),
         ...(gaveUp !== null
-          ? { happened: gaveUp.happened, unasked: parked?.asks === false }
+          ? { happened: gaveUp.happened, unasked: parked?.needs === ParkedNeed.Nothing }
           : builtNothingKind
             ? { happened: nothingBuilt.happened }
             : words === undefined
@@ -2295,7 +2293,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
                 ...(advised === null ? {} : { [RECOMMENDATION_REASON_DETAIL]: advised.why }),
-                ...(retries && words !== undefined
+                ...(retries && words !== undefined && !answers
                   ? { [RETRY_NOTE_DETAIL]: { choice: tryAgain, note: words.retryNote } }
                   : {}),
               },

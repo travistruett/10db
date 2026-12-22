@@ -35,6 +35,7 @@ export { FakeScriptBook, loadFakeScriptBook } from './fake-script';
 export {
   scriptedPageDescriptionAnswer,
   scriptedReviewerAnswer,
+  scriptedStopAnswer,
   scriptedShapeBehaviour,
 } from './fake-plan-script';
 export { fakeFigmaFetch } from './fake-figma-fetch';

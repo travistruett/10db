@@ -1,5 +1,6 @@
 import {
   BatchState,
+  ConflictError,
   TaskStatus,
   type BatchId,
   type ProjectId,
@@ -9,6 +10,7 @@ import { getBatch, getTask, getWorkstreamRow, type DbReader } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
+import { ParkedNeed, type ParkedRun } from '../inbox';
 import type { Logger } from '../log';
 import {
   handOverStoppedRun,
@@ -78,10 +80,7 @@ export function createStoppedRuns(deps: {
   /** Starts the run again; `context` is what its session is told. Throws when the run can't be retried now. */
   readonly retry: (id: WorkstreamId, options: RetryOptions) => void;
   /** Records that 10db could not finish the run, and raises its card. */
-  readonly park: (
-    id: WorkstreamId,
-    parked: { readonly why: string; readonly asks: boolean },
-  ) => void;
+  readonly park: (id: WorkstreamId, parked: ParkedRun) => void;
   /** A batch whose stopped run was parked may ship without it now. */
   readonly parked: (batchId: BatchId) => void;
 }): StoppedRuns {
@@ -126,7 +125,10 @@ export function createStoppedRuns(deps: {
     }
     // A task in a column of its own is not worked on, and its batch goes on without it.
     if (getTask(db, getWorkstreamRow(db, id).taskId).boardColumnId !== null) {
-      park(id, { why: 'Its task was set aside before 10db could try it again.', asks: false });
+      park(id, {
+        why: 'Its task was set aside before 10db could try it again.',
+        needs: ParkedNeed.Nothing,
+      });
       return;
     }
     const since = readStoppedRun(db, id)?.since ?? '';
@@ -146,7 +148,7 @@ export function createStoppedRuns(deps: {
       elsewhere: facts.elsewhere,
     });
     if (next.do === 'park') {
-      park(id, { why: next.why, asks: !next.quiet });
+      park(id, { why: next.why, needs: next.quiet ? ParkedNeed.Nothing : ParkedNeed.Answer });
       return;
     }
     try {
@@ -156,11 +158,15 @@ export function createStoppedRuns(deps: {
     } catch (error) {
       deps.logger.warn({ err: error, workstreamId: id }, 'could not try a stopped run again');
       if (diagnosis !== null) answers.set(id, { since, diagnosis });
-      if (waited) park(id, { why: next.why, asks: true });
+      if (waited)
+        park(id, {
+          why: error instanceof ConflictError ? error.message : next.why,
+          needs: ParkedNeed.Clearing,
+        });
     }
   }
 
-  function park(id: WorkstreamId, parked: { readonly why: string; readonly asks: boolean }): void {
+  function park(id: WorkstreamId, parked: ParkedRun): void {
     answers.delete(id);
     deps.park(id, parked);
     deps.logger.info({ workstreamId: id, why: parked.why }, 'could not finish a stopped run');

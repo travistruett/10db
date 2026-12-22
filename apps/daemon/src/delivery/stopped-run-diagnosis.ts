@@ -88,7 +88,7 @@ export function plainDiagnosis(kind: WorkstreamFailure | null): Diagnosis {
 
 export type NextMove =
   | { readonly do: 'try'; readonly move: TryMove; readonly why: string; readonly note: string }
-  /** `quiet` is false when only the builder can move it on. */
+  /** `quiet` is false when `why` is a question only the builder can answer. */
   | { readonly do: 'park'; readonly why: string; readonly quiet: boolean };
 
 /** Pure: what 10db does with a stopped run it has already tried `tries` times. */

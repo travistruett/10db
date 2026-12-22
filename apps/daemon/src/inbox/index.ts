@@ -201,9 +201,11 @@ export {
   gateWords,
   handoffWords,
   isMechanicalGateFailure,
+  ParkedNeed,
   reviewWords,
   whyTryAgain,
   type FailureWords,
+  type ParkedRun,
 } from './failure-words';
 export {
   createOutOfMovesAnswers,

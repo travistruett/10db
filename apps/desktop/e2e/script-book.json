@@ -616,7 +616,12 @@
           "opId": "op-rj-review1",
           "summary": "1. The empty state has no test.",
           "verdict": "reject",
-          "findings": [{ "blocking": true, "text": "The empty state has no test." }]
+          "findings": [
+            {
+              "blocking": true,
+              "text": "The empty state has no test."
+            }
+          ]
         }
       },
       {
@@ -637,8 +642,145 @@
           "summary": "1. The empty state still has no test.",
           "verdict": "reject",
           "findings": [
-            { "blocking": true, "text": "The empty state still has no test.", "earlier": 1 }
+            {
+              "blocking": true,
+              "text": "The empty state still has no test.",
+              "earlier": 1
+            }
           ]
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
+  "Finish the stopped task": [
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/finish.txt",
+          "content": "one\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-fn-build1",
+          "paths": ["notes/finish.txt"],
+          "message": "Write notes/finish.txt, version 1"
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "mcp",
+        "tool": "complete_step",
+        "args": {
+          "opId": "op-fn-review1",
+          "summary": "1. The rows are missing.",
+          "verdict": "reject",
+          "findings": [
+            {
+              "blocking": true,
+              "text": "The rows are missing."
+            }
+          ]
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/finish.txt",
+          "content": "two\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-fn-build2",
+          "paths": ["notes/finish.txt"],
+          "message": "Write notes/finish.txt, version 2"
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "mcp",
+        "tool": "complete_step",
+        "args": {
+          "opId": "op-fn-review2",
+          "summary": "1. The rows are missing.",
+          "verdict": "reject",
+          "findings": [
+            {
+              "blocking": true,
+              "text": "The rows are missing.",
+              "earlier": 1
+            }
+          ]
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/finish.txt",
+          "content": "three\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-fn-build3",
+          "paths": ["notes/finish.txt"],
+          "message": "Write notes/finish.txt, version 3"
+        }
+      },
+      {
+        "do": "turn_complete"
+      }
+    ],
+    [
+      {
+        "do": "mcp",
+        "tool": "complete_step",
+        "args": {
+          "opId": "op-fn-review3",
+          "summary": "Looks right.",
+          "verdict": "approve"
         }
       },
       {
