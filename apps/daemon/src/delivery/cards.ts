@@ -1858,6 +1858,8 @@ export const prCardKey = {
   catchUp: (batchId: BatchId): string => `pr-catch-up:${batchId}`,
   /** A required job never got a runner, and 10db's reruns for the head ran out: the root batch's id. */
   noRunner: (batchId: BatchId): string => `pr-no-runner:${batchId}`,
+  /** GitHub refuses to start jobs over billing: one per GitHub owner. */
+  refusedJobs: (owner: string): string => `refused-jobs:${owner}`,
   /** A check that failed and then passed on the same commit: one per check name. */
   flakyCheck: (name: string): string => `flaky-check:${name}`,
   /** A branch's own failing checks block pull requests: one per repository and branch. */
@@ -1878,6 +1880,12 @@ export const GH_CHECK_DETAIL = 'ghCheck';
 
 /** The answer of the gh card: the watch reads every followed pull request again at once. */
 export const GH_CHECK_CHOICE = 'Check again';
+
+/** The `detail` key of the refused-jobs card; it holds the GitHub owner the card is about. */
+export const REFUSED_JOBS_DETAIL = 'refusedJobsOwner';
+
+/** The answer of the refused-jobs card: every refused run of the owner is asked for again. */
+export const REFUSED_JOBS_CHOICE = 'Try Now';
 
 /** The `detail` key of a stop card that offers Retry; it holds the root batch's id. */
 export const CI_RERUN_DETAIL = 'ciRerun';
@@ -2351,6 +2359,36 @@ export const prCards = {
       ].join('\n\n'),
       foldKey: prCardKey.noRunner(root.id),
       detail: prDetail(root, prUrl),
+    };
+  },
+  /**
+   * GitHub would not start jobs of `owner`'s pull requests over billing. `waiting` are their URLs,
+   * `stuck` those whose run GitHub would not rerun for 10db.
+   */
+  refusedJobs: (owner: string, waiting: readonly string[], stuck: readonly string[]): Card => {
+    const list = (urls: readonly string[]): string => urls.map((url) => `- ${url}`).join('\n');
+    return {
+      tier: CardTier.Ask,
+      urgency: Urgency.High,
+      closesWhen: { by: 'withdrawn', when: 'the refused jobs start (pr-watch)' },
+      decision: decidedByBuilder(BuilderOwns.Money),
+      brief: askBrief(
+        'GitHub refused to start checks because a payment failed or a spending limit is reached.',
+        'Only you can fix billing on GitHub.',
+        'Pull requests wait. 10db tries again every 30 minutes and closes this card itself.',
+      ),
+      title: fitTitle(`GitHub isn't running checks for ${owner}`),
+      body: [
+        `A payment to GitHub failed, or the spending limit for ${owner} is reached, so GitHub did not start the checks. Nothing is wrong with the code, and 10db starts no fix. Check Billing & plans in GitHub's settings.`,
+        '10db runs the checks again every 30 minutes and closes this card once they start.',
+        `Waiting:\n${list(waiting)}`,
+        ...(stuck.length === 0
+          ? []
+          : [`GitHub won't let 10db rerun these. Press Re-run jobs on each:\n${list(stuck)}`]),
+      ].join('\n\n'),
+      foldKey: prCardKey.refusedJobs(owner),
+      options: [{ label: REFUSED_JOBS_CHOICE, description: 'Run the refused checks again now' }],
+      detail: { [REFUSED_JOBS_DETAIL]: owner },
     };
   },
   /**

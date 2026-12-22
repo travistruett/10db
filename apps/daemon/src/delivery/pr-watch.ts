@@ -71,6 +71,7 @@ import {
   storePassRequired,
   watchedAsPass,
 } from './pass-watch';
+import { createRefusedJobs } from './refused-jobs';
 import { requiredOf, storedRequired } from './required-record';
 import {
   clearBaseBrought,
@@ -183,6 +184,8 @@ export interface PrWatch {
    * closed by then, and without this nothing would say gh still fails.
    */
   recheck(): void;
+  /** The refused-jobs card's Try Now: the next round asks for the owner's refused runs again. */
+  tryRefusedNow(owner: string): void;
   /** Stops the timer, aborts the gh call in flight and waits for the round to end. */
   stop(): Promise<void>;
   /** Settles once no round is running. */
@@ -527,6 +530,8 @@ export function createPrWatch(input: {
   const removedAt = new Map<BatchId, string | null>();
   /** Set by `recheck`; the next round to start takes it, so a round already running leaves it. */
   let recheckDue = false;
+  /** The owners `tryRefusedNow` named, taken by the next round to start. */
+  const tryDue = new Set<string>();
 
   const now = (): string => clock.now().toISOString();
 
@@ -535,6 +540,20 @@ export function createPrWatch(input: {
     noteWork();
     return ctx.gh.rerunFailed({ repo, runId }, ghCall(ctx, signal));
   }
+
+  const refusedJobs = createRefusedJobs({
+    ctx,
+    clock,
+    rerun,
+    isDown: ghDown,
+    stillRunning: (error) => RUN_STILL_RUNNING.test(detailOf(error)),
+  });
+  const endRefused = (groups: readonly PullRequestGroup[], complete: boolean): void => {
+    refusedJobs.endRound(
+      groups.map((group) => ({ rootId: group.root.id, repo: repoOf(group) })),
+      complete,
+    );
+  };
 
   /**
    * A read that could not say where the pull request stands. The last known checks are kept, so a
@@ -1614,11 +1633,14 @@ export function createPrWatch(input: {
     const key = prCardKey.baseRed(repo, branch);
     let read = reads.get(key);
     if (read === undefined) {
-      read = ctx.gh.baseChecks({ repo, branch }, ghCall(ctx, signal)).catch((error: unknown) => {
-        if (ghDown(error)) throw error;
-        logger.warn({ repo, branch, err: detailOf(error) }, 'could not read the base checks');
-        return null;
-      });
+      read = ctx.gh
+        .baseChecks({ repo, branch }, ghCall(ctx, signal))
+        .then((status) => refusedJobs.base(repo, status, signal))
+        .catch((error: unknown) => {
+          if (ghDown(error)) throw error;
+          logger.warn({ repo, branch, err: detailOf(error) }, 'could not read the base checks');
+          return null;
+        });
       reads.set(key, read);
     }
     return read;
@@ -2022,6 +2044,8 @@ export function createPrWatch(input: {
   async function readAll(signal: AbortSignal): Promise<void> {
     const recheck = recheckDue;
     recheckDue = false;
+    for (const owner of tryDue) refusedJobs.tryNow(owner);
+    tryDue.clear();
     const watched = listWatchedPullRequests(ctx.state.db);
     // A merged pull request is read again until each of its finished runs has a landing row.
     const known = new Set(watched.map((batch) => batch.id));
@@ -2031,7 +2055,10 @@ export function createPrWatch(input: {
     // A round that picks up where an ended one stopped has not read every pull request.
     const resumed = resumeAfter !== null;
     const groups = startingAfter(groupByPullRequest([...watched, ...merged]), resumeAfter);
-    if (groups.length === 0) return;
+    if (groups.length === 0) {
+      endRefused(groups, true);
+      return;
+    }
     lineRound?.begin();
     behindNow.clear();
     const unanswered: Unanswered[] = [];
@@ -2067,7 +2094,7 @@ export function createPrWatch(input: {
       }
       let found: Extract<WatchedPullRequest, { readonly status: unknown }>;
       try {
-        found = await readPullRequest(repo, root.prUrl);
+        found = await refusedJobs.read(root, await readPullRequest(repo, root.prUrl), signal);
       } catch (error) {
         // Stopped: record nothing, the next daemon asks again.
         if (controller.signal.aborted) return;
@@ -2350,7 +2377,8 @@ export function createPrWatch(input: {
       }
       if (root.repo !== null && read?.baseRef != null)
         seenBases.set(prCardKey.baseRed(root.repo, read.baseRef), root.projectId);
-      if (read?.state === PrState.Open)
+      // The line would push to a pull request whose checks GitHub won't start.
+      if (read?.state === PrState.Open && !refusedJobs.holds(root.id))
         lineRound?.collect({ root, read, behindBy: found.behindBy, required, queued: queue });
     }
     if (ended === null) {
@@ -2366,6 +2394,7 @@ export function createPrWatch(input: {
       syncBaseCards(seenBases);
       syncSharedFixCards(groups);
     }
+    endRefused(groups, ended === null);
     // After the reads, so the base-red waits and the holds this round found are the line's to see.
     if (!signal.aborted) await lineRound?.finish({ full: ended === null && !resumed, signal });
     resumeAfter = ended?.at ?? null;
@@ -2432,6 +2461,11 @@ export function createPrWatch(input: {
     recheck() {
       if (!started || stopped) return;
       recheckDue = true;
+      begin();
+    },
+    tryRefusedNow(owner) {
+      if (!started || stopped) return;
+      tryDue.add(owner);
       begin();
     },
     async stop() {
