@@ -15,6 +15,6 @@ It is in the brief, not only in 10db's personas, so a builder's own reviewer has
 ## Why
 
 - 58 blocking findings of past stopped runs were sorted by readers who did not see the rule: 17 had to hold the work, 21
-  could wait and 20 were never worth doing. Read again with the rule, all 17 still block and 25 of the 58 no longer do.
+  could wait and 20 were never worth doing. Read again with the rule, all 17 still block and 24 of the 58 no longer do.
 - Turned down: shipping at the last round with minor findings filed, which leaves the reviewer calling them blockers; and
   counting how fast blockers fall, which says nothing of what they are.

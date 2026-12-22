@@ -2380,7 +2380,6 @@ export const prCards = {
       title: fitTitle(`GitHub isn't running checks for ${owner}`),
       body: [
         `A payment to GitHub failed, or the spending limit for ${owner} is reached, so GitHub did not start the checks. Nothing is wrong with the code, and 10db starts no fix. Check Billing & plans in GitHub's settings.`,
-        '10db runs the checks again every 30 minutes and closes this card once they start.',
         `Waiting:\n${list(waiting)}`,
         ...(stuck.length === 0
           ? []
