@@ -38,14 +38,7 @@ function shareWith(stakeholderId: PersonId | null) {
       secretHash: 'ab'.repeat(32),
       url: 'https://x.example/#secret',
       passwordSet: false,
-      commands: {
-        build: 'make',
-        start: 'serve',
-        teardown: null,
-        login: null,
-        docker: false,
-        browserHosts: [],
-      },
+      commands: { browserHosts: [] },
       adapter: GuestAdapter.parse({}),
       expiresAt: '2026-12-05T00:00:00.000Z',
     }),
@@ -63,7 +56,7 @@ describe('a review link', () => {
       setReviewLinkState(w, link.id, { state: 'ready', failure: null, liveGeneration: 1 }),
     ).value;
     const generationWrote = store.write((w) =>
-      setReviewGeneration(w, link.id, 1, { state: 'live', port: 4100 }),
+      setReviewGeneration(w, link.id, 1, { state: 'live' }),
     ).value;
     expect([wrote, generationWrote]).toEqual([false, false]);
     expect(getReviewLink(store.db, link.id)?.state).toBe('ended');

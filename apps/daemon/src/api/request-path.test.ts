@@ -177,6 +177,7 @@ const REVIEW_LINK_ROUTES = [
   ['POST', `/review-links/${REVIEW_LINK}/new-link`, '/review-links/:id/new-link'],
   ['POST', `/review-links/${REVIEW_LINK}/end-sessions`, '/review-links/:id/end-sessions'],
   ['POST', `/review-links/${REVIEW_LINK}/extend`, '/review-links/:id/extend'],
+  ['POST', `/review-links/${REVIEW_LINK}/start-over`, '/review-links/:id/start-over'],
   ['GET', `/review-links/${REVIEW_LINK}/notes`, '/review-links/:id/notes'],
   ['POST', `/review-links/${REVIEW_LINK}/notes/sent`, '/review-links/:id/notes/sent'],
   ['POST', '/review-links/revoke-all', '/review-links/revoke-all'],

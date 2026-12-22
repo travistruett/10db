@@ -14,6 +14,7 @@ export const StopRefusal = {
   Preview: 'preview',
   LiveRun: 'live_run',
   Leased: 'leased',
+  Share: 'share',
 } as const;
 export type StopRefusal = ValueOf<typeof StopRefusal>;
 

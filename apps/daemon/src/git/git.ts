@@ -52,6 +52,7 @@ import {
   type NetworkCall,
   type NetworkRun,
 } from './network';
+import { removeFolder } from './remove-folder';
 import { localRemotePath, parseRemoteUrl } from './remote-url';
 import { parseGrepOutput, type GrepMatch } from './grep-output';
 import { GitError, runGit, runGitCapped, type RunOptions } from './run';
@@ -89,7 +90,7 @@ const NO_ATTRIBUTES: readonly string[] = Object.entries(NO_ATTRIBUTES_CONFIG).fl
 );
 
 /** `WorktreeNotOursError.why` for a path git lists no worktree at: a folder left there is no worktree's. */
-export const UNLISTED_WORKTREE = 'git lists no worktree there';
+const UNLISTED_WORKTREE = 'git lists no worktree there';
 
 /**
  * The folder a copy's app command keeps its run state in (`.tendb-run-$TENDB_COPY_ID` at the copy's root).
@@ -1175,16 +1176,6 @@ export interface Git extends ChatGit {
    * The main checkout's HEAD, index and files are not touched. On failure nothing is left behind.
    */
   addWorktree(input: AddWorktreeInput): Promise<string>;
-  /**
-   * A worktree at `commit` with a detached HEAD, under 10db's worktree root, filled as `addWorktree` fills
-   * one (no checkout, no hook, no filter, pinned); removed by `removeWorktree`.
-   */
-  addDetachedWorktree(input: {
-    repo: string;
-    path: string;
-    commit: string;
-    lockReason: string;
-  }): Promise<string>;
   /**
    * Makes local branch `branch` point at commit `to`, which the object store must hold: made when
    * there is none, moved when `to` descends from the tip, 'unchanged' when it is there already. Never
@@ -4798,17 +4789,16 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   /**
-   * Adds a locked worktree at `target` on `commitish` (a branch, or a commit with `detach`), pins
-   * it and fills it with `read-tree -m -u`, so no hook or filter of the repository runs. Resolves
-   * with its HEAD; on failure the entry, its directory and its pin are gone.
+   * Adds a locked worktree at `target` on `branch`, pins it and fills it with `read-tree -m -u`, so no
+   * hook or filter of the repository runs. Resolves with its HEAD; on failure the entry, its directory
+   * and its pin are gone.
    */
   async function addFilledWorktree(
     repo: string,
     main: Pinned,
     target: string,
     lockReason: string,
-    commitish: string,
-    detach: boolean,
+    branch: string,
   ): Promise<string> {
     let added = false;
     try {
@@ -4820,13 +4810,12 @@ export function createGit(opts: GitOptions = {}): Git {
           'worktree',
           'add',
           '--no-checkout',
-          ...(detach ? ['--detach'] : []),
           '--lock',
           '--reason',
           lockReason,
           '--',
           target,
-          commitish,
+          branch,
         ],
         { config: ['-c', 'worktree.useRelativePaths=false'] },
       );
@@ -4909,36 +4898,12 @@ export function createGit(opts: GitOptions = {}): Git {
         throw new InvalidError(`Branch ${input.branch} does not exist`);
       }
       try {
-        return await addFilledWorktree(
-          input.repo,
-          main,
-          target,
-          input.lockReason,
-          input.branch,
-          false,
-        );
+        return await addFilledWorktree(input.repo, main, target, input.lockReason, input.branch);
       } catch (error) {
         // Leave nothing behind: a branch this call made goes too.
         if (made !== null) await git(main, ['update-ref', '-d', ref, made]).catch(() => undefined);
         throw error;
       }
-    });
-  }
-
-  async function addDetachedWorktree(input: {
-    repo: string;
-    path: string;
-    commit: string;
-    lockReason: string;
-  }): Promise<string> {
-    const root = opts.worktreeRoot;
-    if (!root) throw new InvalidError('No worktree root is configured');
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const main = await pinned(input.repo);
-      const target = newWorktreeTarget(root, input.path);
-      const sha = await revParse(main, `${input.commit}^{commit}`);
-      if (sha === null) throw new InvalidError(`${input.commit} names no commit`);
-      return addFilledWorktree(input.repo, main, target, input.lockReason, sha, true);
     });
   }
 
@@ -5294,7 +5259,17 @@ export function createGit(opts: GitOptions = {}): Git {
         const refused = scope.refuses(entry);
         if (refused !== null) throw new WorktreeNotOursError(path, refused);
         await keepDetachedHead(main, entry);
-        await git(main, ['worktree', 'remove', ...scope.forces, '--', target]);
+        try {
+          await git(main, ['worktree', 'remove', ...scope.forces, '--', target]);
+        } catch (error) {
+          // Git lets go of a worktree it began to remove, even when it could not delete all of it. What is left passed
+          // every check above, and no later removal finds it listed, so it goes now.
+          const listed = (await listWorktrees(main)).some((e) =>
+            samePath(comparablePath(e.path), target),
+          );
+          if (listed) throw error;
+          if (existsAsEntry(target)) await removeFolder(target);
+        }
         pins.delete(target);
         return 'removed';
       });
@@ -6184,7 +6159,6 @@ export function createGit(opts: GitOptions = {}): Git {
       moveCheckedOutBranch,
     }),
     addWorktree,
-    addDetachedWorktree,
     fastForwardBranch,
     rewindBranch,
     moveBranchCas,

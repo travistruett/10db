@@ -9,7 +9,7 @@ export type {
 } from './camera';
 export { refusedCamera, ShotOutcome } from './camera';
 export type { LaneCopySite, LaneSignIn, Pictures, PicturesOutlook } from './pictures';
-export type { StorageState } from './storage-state';
+export { cutToApp, type StorageState } from './storage-state';
 export {
   MISSED_AFTER_MS,
   pictureCoverage,
@@ -66,7 +66,7 @@ export {
   maskedProse,
   signInFailsSentence,
 } from './sign-in-output';
-export { parseLoginUrl, runDevLogin, signIn } from './sign-in';
+export { runDevLogin, signIn } from './sign-in';
 export type { SignInDeps, SignInProject, SignInResult, SignInStep } from './sign-in';
 export type { TaskCopy } from './copy-task';
 export { createSignedInLoad, type SignedInLoadAt } from './copy-signed-in-load';

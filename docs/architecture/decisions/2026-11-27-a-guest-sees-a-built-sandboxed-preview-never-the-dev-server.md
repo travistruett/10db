@@ -1,6 +1,7 @@
 # A guest sees a built, sandboxed preview at a commit the builder chose, never the dev server
 
 - **Date:** 2026-11-27
+- **Superseded by:** `decisions/2026-12-21-a-share-runs-the-projects-own-app-in-a-copy.md`
 - **Amended by:** `decisions/2026-11-28-a-review-link-follows-a-pages-kept-work-one-generation-at-a-time.md`, for which commit a link shows and the door's framing policy
 
 ## Decision

@@ -72,23 +72,20 @@
   worktree's pin is made at creation, copies the main pin's URLs and is keyed by batch (`checkout_pin.<batch id>`);
   `createGit({ worktreeRoot })` refuses a path at or under the root with no pin as `GitTrustFailure.Unpinned`, and
   `projectAt` resolves a worktree path to its project so refusals raise the project's cards.
-- `removeWorktree` and `removeHandMadeWorktree` share one removal, which calls `GitOptions.onRemoving` before it
+- `removeWorktree` and `removeHandMadeWorktree` share one removal. Git stops listing a worktree it could not wholly
+  delete (a tool's read-only folder), so the removal finishes what git left. It calls `GitOptions.onRemoving` before it
   takes the repo lock and the function that returns once it ends, removed or not. The watcher stops watching there.
 - **A path list of any length goes to git in turns** (`argvTurns`, `gitOnPaths`), or on stdin or in a file where git
   takes one: spread whole onto one command line, a long list does not start (`spawn E2BIG`). `statusEntries` reads
   the whole tree once and matches a long list itself.
 - A chat's worktree is owned by its chat (`decisions/2026-11-17-a-session-on-a-new-branch-is-the-same-conversation-in-its-own-worktree.md`): its lock reason is `10db cht_<chat id>` (`chatWorktreeLockReason`, `WORKTREE_LOCK_PREFIX`), `lockedOwner` reads it as `{ kind: 'chat' }`, and its pin is keyed by chat (`checkout_pin.<chat id>`, `chatWorktreePinKey`). The chat row names the worktree before it exists, and `pinOwner` (`daemon/checkout-pins.ts`) finds the owner of a pin by the row, so `addWorktree` can set the pin during the cut. Only `git/` makes and removes worktrees; `delivery/chat-worktree-cut.ts` calls it and is idempotent by path.
-- A review link's generation (review loop spec §3.3) has a commit and a worktree of its own. `keepReview` lays
+- A review link's generation (review loop spec §3.3) has a commit of its own. `keepReview` lays
   its layers on the pass branch's tip through a private index under the repo lock, each path as its layer's
   commit holds it (gone where it lacks it), and keeps the unsigned commit at `refs/10db/review/<link>/<generation>`
   by `update-ref` from the zero id; a ref that exists is answered as it is. It reads objects only, so HEAD may
-  be anywhere, and its ref keeps the tree after the kept refs it was laid from go. `addDetachedWorktree` is
-  `addWorktree`'s fill (`newWorktreeTarget`'s path checks, then `addFilledWorktree`: `--no-checkout`, the
-  absolute gitfile, the pin, `read-tree -m -u`) with `--detach` and no branch. Its lock reason is
-  `10db rl_<link id>` (`reviewWorktreeLock`), which `lockedOwner` reads as `{ kind: 'review' }`, so
-  `removeWorktree` removes it; the worktree sweep acts only on `batch` and `chat` owners and leaves it alone.
-  Its pin persists under `reviewWorktreePinKey(generation)` (`checkout-pin.ts`), its owner found by the
-  generation row's `worktree` (`daemon/checkout-pins.ts`), so the gate trusts it after a restart.
+  be anywhere, and its ref keeps the tree after the kept refs it was laid from go. The copy a share runs in is an app copy
+  (`app-runtime/copy-cut.ts`); it outlives a daemon, so its pin persists under `shareCopyPinKey(<copy id>)`, its owner found by
+  its journal (`shareCopyAt`, `daemon/checkout-pins.ts`).
 - `handMadeWorktreeChanges`, `handMadeWorktreeIgnoredFiles` and `removeHandMadeWorktree` run the 10db-worktree checks of
   `lockedWorktree` and `removeWorktree` through a `WorktreeScope`: the one of `handMadeWorktreeFolders(repo)` (`<repo>-worktrees.noindex`, then the draining `<repo>-worktrees`) that holds the path, for 10db's
   root, an unlocked entry for a 10db lock, and a single `--force`. A scope is chosen inside `git.ts` and never passed

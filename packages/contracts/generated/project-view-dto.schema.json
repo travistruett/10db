@@ -807,33 +807,6 @@
         "null"
       ]
     },
-    "guestBuildCommand": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "guestStartCommand": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "guestTeardownCommand": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "guestLoginCommand": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "guestDocker": {
-      "type": "boolean"
-    },
     "guestBrowserHosts": {
       "type": "array",
       "items": {
@@ -1988,11 +1961,6 @@
     "previewCommand",
     "appStartCommand",
     "migrateCommand",
-    "guestBuildCommand",
-    "guestStartCommand",
-    "guestTeardownCommand",
-    "guestLoginCommand",
-    "guestDocker",
     "guestBrowserHosts",
     "guestAdapter",
     "screens",

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CopyProfile } from './copy-profile';
-import { ProjectId, TaskId, PassId } from './ids';
+import { ProjectId, TaskId, PassId, ReviewLinkId } from './ids';
 import { ProjectFileActions } from './project-file';
 
 // What an app is run for: the runtime keys one running app by its copy, whoever asks. A target names the work
@@ -13,6 +13,7 @@ export const AppTargetKind = {
   Task: 'task',
   Scratch: 'scratch',
   Onboarding: 'onboarding',
+  Share: 'share',
 } as const;
 export type AppTargetKind = ValueOf<typeof AppTargetKind>;
 
@@ -33,6 +34,14 @@ export const AppTarget = z.discriminatedUnion('kind', [
     file: ProjectFileActions.optional(),
     /** The draft's compose profile, laid over the project's for this copy. */
     profile: CopyProfile.optional(),
+  }),
+  /** The app a review link shows, in a copy of its own cut at the link's review commit. */
+  z.object({
+    kind: z.literal(AppTargetKind.Share),
+    projectId: ProjectId,
+    linkId: ReviewLinkId,
+    generation: z.int().positive(),
+    sha: z.string(),
   }),
 ]);
 export type AppTarget = z.infer<typeof AppTarget>;

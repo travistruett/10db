@@ -1052,7 +1052,10 @@ and one part off the Mac:
 - **`review-door/`**, its own Node process under the gate's sandbox (srt and Seatbelt, settling spec unknown 9),
   serving HTTP/1.1 on `~/.10db/review-door/door.sock`. It imports only `node:*`, zod and the contracts, holds no
   daemon token and never calls the daemon; the door key reaches it on stdin. It refuses a request without a
-  valid, fresh signature and forwards only to `127.0.0.1:<port>` its table names, with `Host` pinned.
+  valid, fresh signature and forwards only to the loopback address and port its table names, with `Host` pinned. The app
+  behind it is a development server, so `dev-app.ts` refuses that server's own tools, source maps and files outside the
+  copy, and drops the body of a server error. Of that server's live-reload socket it hands on the shape of React's debug data
+  alone, each value and each of the app's own names blanked (`debug-data.ts`, `blank-debug-rows.ts`), read by the door and never written to. The table is a list and can miss; the sandbox is what stands behind it.
 - **`review-tunnel/`**, the pinned `cloudflared` under its own raw `sandbox-exec` profile
   (`decisions/2026-11-28-cloudflared-runs-under-its-own-seatbelt-profile-which-leaves-port-7844-open-to-any-host.md`):
   the door's socket, outbound TCP 7844 to any host, every loopback address denied after it, its metrics listener's
@@ -1071,12 +1074,12 @@ and one part off the Mac:
   (`decisions/2026-11-29-a-review-links-address-is-kept-in-10dbs-database.md`). Its password reaches the router only as a PBKDF2 hash and salt. The Mac believes its own
   rows: a link's state, limits and expiry are never read from the router, and the router's ids are used only
   for equality after their pattern is checked.
-- **`review-preview/`**, a link's guest: the review commit in a worktree of its own (never Your folder), and its
-  build, start, sign-in and teardown commands through the unslotted gate runner. The build gets the project's
-  hosts; the other three get none (`rules: []`), with loopback on. Docker follows `guestDocker` alone. No `.env*`
-  read, no secret-named variable. The bind check (`lsof` every 30 s) stops a server whose tree listens beyond
-  loopback; with Allow loopback srt lets a sandboxed process bind any address, so the check guards an accident,
-  not a server working to evade it.
+- **`review-preview/`**, a link's app: the project's own app, started by the app runtime in a copy at the review commit (never
+  Your folder; nothing of it is copied in but installed packages). The copy's setup and install get the project's hosts; the
+  app and its sign-in get none (`rules: []`), with loopback on. No `.env*` read, no secret-named variable. The door is told
+  the app's address only while every listener on its port is proved to be a process the runtime started
+  (`app-runtime/port-held.ts`), asked every 10 s, and never from a stored value. A listener an app opens beyond loopback on another port is
+  not checked: with Allow loopback srt lets any sandboxed process bind any address, as it does for every lane.
 
 - **The picker and the browser policy** (R2b). The door puts the picker's script into an HTML answer's `<head>`,
   so it runs on the app's origin with the app's own powers; it reports picks to the shell by `postMessage`, which
@@ -1085,8 +1088,8 @@ and one part off the Mac:
   `Content-Security-Policy` (the build's origin and the link's Browser Hosts) is a guard against a careless
   build, not a boundary: a page can still navigate away.
 
-**Docker in a guest.** With `guestDocker` on, nothing about the guest's egress is confined, and the bind check
-reads every listener on the guest's port, so a container's other published ports go unseen.
+**Docker in a shared app.** A project that lets its copies use Docker lets a share use it too. Nothing about a container's
+egress is confined, and the port proof reads only the app's own port, so a container's other published ports go unseen.
 
 **A reviewer's words are untrusted text.** Notes and picks are shown as plain text and reach an agent only
 inside a fenced block labelled as data, when the builder presses Send or Make Task.
@@ -1101,17 +1104,16 @@ only. No MCP, builder-bridge or lane route reaches them.
 
 **Routes only the builder's clients may call.** `POST`, `GET` and `DELETE /review-links` pass `this_mac` and
 `device` and refuse the dev-UI and render tokens (`api/request-path.test.ts`); no MCP, builder-bridge or lane
-route makes or revokes a link, since a link sends a build of the builder's work out. A project's guest commands
-are set through `PATCH /projects/:id`, as its other commands are.
+route makes, starts over or revokes a link, since a link lets someone outside use the builder's app.
 
 **Known and accepted.** Port 7844 is open to any host, so a device that listens there on any network the Mac is
 on is reachable by a tunnel repointed from Cloudflare's side; the follow-up is a forwarder outside the sandbox.
 No WebSockets through the door (`decisions/2026-11-28-the-review-door-takes-no-websocket-in-the-first-version.md`).
 A router or Cloudflare account that is broken into can read live previews and sign requests that reach only the
-servers a live link names. **Loopback, the narrowed claim:** a link needs Allow loopback, so its guest server, like the page's
+apps a live link names. **Loopback, the narrowed claim:** a link needs Allow loopback, so its app, like the page's
 agent, reaches every server on the Mac's localhost; 10db does not claim a link holder has no path to the Mac's
 other services (spec §6). A change an agent makes can show a local service, or source the build can read, in
-the preview. A guest server can reach the daemon's port, where it holds no token.
+the preview. A shared app can reach the daemon's port, where it holds no token.
 
 ### 4.16 A chat that writes in Your folder
 

@@ -98,10 +98,9 @@ await build({
   outfile: resolve(outDir, 'srt.mjs'),
 });
 // The review door, a process of its own that the daemon starts under the gate's sandbox
-// (src/review-door): it carries zod and the contracts it parses with, and needs no `require`.
+// (src/review-door): it carries zod, the contracts it parses with, and ws.
 await build({
   ...bundle,
-  banner: {},
   entryPoints: [resolve(root, 'src/review-door/main.ts')],
   outfile: resolve(outDir, 'review-door.mjs'),
 });

@@ -1,14 +1,10 @@
-// Review loop spec §3.3, §3.4, §3.5: what a review link builds and serves on the Mac.
+// What a review link shows of the page's work, and the app it is shown in.
 
 export { makeReviewCommit, type ReviewCommit } from './review-commit';
 export {
-  createGuestPreview,
+  createSharedApps,
   /** @public */
-  GUEST_DISK_FLOOR_BYTES,
-  /** @public */
-  type GuestOutcome,
-  /** @public */
-  type GuestPreview,
-} from './guest-preview';
-
-export { cookieOf } from './guest-http';
+  SHARE_DISK_FLOOR_BYTES,
+  type SharedApps,
+} from './shared-apps';
+export { cookieOf } from './route-check';

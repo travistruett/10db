@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -246,6 +247,11 @@ describe('removeWorktree', () => {
     await add('gone');
     await add('twice');
     rmSync(at('gone'), { recursive: true, force: true });
+    // A tool's read-only folder, which git can't empty.
+    mkdirSync(join(at('a'), 'tools', 'bin'), { recursive: true });
+    writeFileSync(join(at('a'), 'tools', 'bin', 'node'), '');
+    chmodSync(join(at('a'), 'tools', 'bin'), 0o500);
+    chmodSync(join(at('a'), 'tools'), 0o500);
     await expect(git.removeWorktree(main(), at('a'))).resolves.toBe('removed');
     expect(existsSync(at('a'))).toBe(false);
     await expect(git.removeWorktree(main(), at('c'))).resolves.toBe('removed');

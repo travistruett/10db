@@ -24,6 +24,7 @@ import {
   type DoorFrame,
 } from '@10db/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { WebSocketServer } from 'ws';
 import { silentLogger } from '../log';
 import { createDoorHost, type DoorHost, type DoorLaunch } from './door-host';
 import type { DoorLink, DoorTable } from './table';
@@ -76,8 +77,31 @@ interface Answer {
   refused?: string | string[] | undefined;
 }
 
+/** Answers the pages that wait to be made, as a development server's do the first time. */
+let makePages: () => void = () => undefined;
+
 /** A stand-in app's answer: its name, a stream that never ends, or a status Node can't send. */
 function answerAs(app: string, request: IncomingMessage, response: ServerResponse): void {
+  if (request.url === '/slow') {
+    makePages = () => {
+      response.writeHead(200, { 'Content-Type': 'text/html' });
+      response.end('<head></head>made');
+    };
+    return;
+  }
+  if (request.url === '/broken') {
+    response.writeHead(500, { 'Content-Type': 'text/html', 'X-Debug': '/Users/sam/shop' });
+    response.end('<html>Error at /Users/sam/shop/src/db.ts:4 const password');
+    return;
+  }
+  if (request.url === '/moved') {
+    response.writeHead(302, {
+      Location: `http://${request.headers.host ?? ''}/page?from=moved`,
+      SourceMap: '/page.map',
+    });
+    response.end();
+    return;
+  }
   if (request.url === '/stream') {
     response.writeHead(200, { 'Content-Type': 'text/plain' });
     response.write('first\n');
@@ -129,10 +153,20 @@ describe('the review door', () => {
     quotaBytesLeft: 1_000_000,
     quotaFrom: at.quotaFrom ?? QUOTA_FROM,
     shellOrigin: `https://${label}.10db.page`,
+    appOrigin: `https://app-${label}.10db.page`,
     adapter: { framing: 'app', serviceWorker: 'refuse', picker: 'inject' },
     browserHosts: ['api.example.com:8443'],
     generations: [
-      { number: 1, state: 'live', port, host: `app-${label}.10db.page`, route: '/', cookies: [] },
+      {
+        number: 1,
+        state: 'live',
+        address: '127.0.0.1',
+        port,
+        host: `app-${label}.10db.page`,
+        route: '/',
+        cookies: [],
+        folder: '/Users/sam/.10db/worktrees/shop/copy-1',
+      },
     ],
   });
 
@@ -297,11 +331,12 @@ describe('the review door', () => {
     expect(image.body).toBe('x<head>yy</');
     expect(head['content-length']).toBe('11');
 
-    const off = await send({ label: LABEL_B, path: '/page', headers: asPage });
-    expect(off.body).not.toContain('picker.js');
-    expect(seen.at(-1)?.headers['accept-encoding']).toBe('gzip');
-
+    // A link that takes no picks still gets the script, which keeps the page from reloading itself, and no shell.
     const path = '/__10db/picker.js';
+    const off = await send({ label: LABEL_B, path: '/page', headers: asPage });
+    expect(off.body).toContain('picker.js');
+    expect((await send({ label: LABEL_B, path })).body).toContain('"shellOrigin":null');
+
     expect((await send({ label: LABEL_A, path, unsigned: true })).status).toBe(401);
     const stranger = await send({ label: 'aaaaaaaaxxxxxxxxxxzzzzzzzz', path });
     expect(stranger.status).toBe(401);
@@ -310,7 +345,16 @@ describe('the review door', () => {
     expect(script.status).toBe(200);
     expect(head['content-type']).toBe('text/javascript; charset=utf-8');
     expect(script.body).toBe(
-      `const __tendbReview = {"v":1,"shellOrigin":"https://${LABEL_A}.10db.page"};\nwindow.__picker = 1;\n`,
+      `const __tendbReview = ${JSON.stringify({
+        v: 1,
+        shellOrigin: `https://${LABEL_A}.10db.page`,
+        ownOrigins: [
+          `http://app-${LABEL_A}.10db.page`,
+          ...['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].map(
+            (name) => `http://${name}:${String(ports[0])}`,
+          ),
+        ],
+      })};\nwindow.__picker = 1;\n`,
     );
   });
 
@@ -331,6 +375,7 @@ describe('the review door', () => {
     const headers = {
       Cookie: '__Host-tendb-preview=secret; app=1; __Host-tendb-review=secret',
       'X-Forwarded-For': '203.0.113.9',
+      Forwarded: 'for=203.0.113.9;host=evil.example',
       'Cf-Ray': 'abc',
       Host: `127.0.0.1:${String(ports[1] ?? 0)}`,
     };
@@ -352,9 +397,96 @@ describe('the review door', () => {
     const first = seen[0]?.headers ?? {};
     expect(first.host).toBe(`app-${LABEL_A}.10db.page`);
     expect(first.cookie).toBe('app=1');
-    expect(Object.keys(first).filter((name) => /^(x-forwarded-|cf-|x-10db-)/.test(name))).toEqual(
-      [],
+    expect(
+      Object.keys(first).filter((name) => /^(forwarded|x-forwarded-|cf-|x-10db-)/.test(name)),
+    ).toEqual([]);
+  });
+
+  it("keeps a development server's tools, errors and own address from the reviewer", async () => {
+    let head: IncomingHttpHeaders = {};
+    const onHead = (headers: IncomingHttpHeaders): void => {
+      head = headers;
+    };
+    expect((await send({ label: LABEL_A, path: '/@fs/etc/hosts' })).status).toBe(404);
+    expect(seen).toEqual([]);
+
+    const asPage = { 'sec-fetch-dest': 'iframe' };
+    const broken = await send({ label: LABEL_A, path: '/broken', headers: asPage, onHead });
+    expect(broken.status).toBe(500);
+    expect(broken.body).toContain('The app had an error on this page.');
+    expect(`${broken.body}${JSON.stringify(head)}`).not.toMatch(/Users|password/);
+
+    expect((await send({ label: LABEL_A, path: '/moved', onHead })).status).toBe(302);
+    expect(head.location).toBe('/page?from=moved');
+    expect(head).not.toHaveProperty('sourcemap');
+
+    const headers = {
+      Origin: `https://app-${LABEL_A}.10db.page`,
+      Referer: `https://app-${LABEL_A}.10db.page/page`,
+      'X-Middleware-Subrequest': 'src/middleware',
+    };
+    await send({ label: LABEL_A, method: 'POST', headers });
+    expect(seen.at(-1)?.headers).toMatchObject({
+      origin: `http://app-${LABEL_A}.10db.page`,
+      referer: `http://app-${LABEL_A}.10db.page/page`,
+    });
+    expect(seen.at(-1)?.headers).not.toHaveProperty('x-middleware-subrequest');
+    await send({ label: LABEL_A, method: 'POST', headers: { Origin: 'https://evil.example' } });
+    expect(seen.at(-1)?.headers.origin).toBe('https://evil.example');
+  });
+
+  it("hands on the shape of React's debug data from the app's socket and nothing else of it", async () => {
+    const said: string[] = [];
+    const sockets = new WebSocketServer({ noServer: true });
+    const [app] = apps;
+    app?.on('upgrade', (request, socket, head) => {
+      sockets.handleUpgrade(request, socket, head, (peer) => {
+        peer.on('message', () => said.push('something'));
+        said.push(request.url ?? '');
+        peer.send('{"type":"serverError","errorJSON":"/Users/sam/shop/src/db.ts"}');
+        peer.send(Buffer.from('\u0001errors with their source'));
+        // Two pages' data at once, a row of the first cut in two.
+        peer.send(Buffer.from('\u0000\u0002p11:{"hash":"SEC'));
+        peer.send(Buffer.from('\u0000\u0002p21:"SECRET"\n'));
+        peer.send(Buffer.from('\u0000\u0002p1RET"}\n'));
+        peer.send(Buffer.from('\u0000\u0002p1'));
+        peer.close();
+      });
+    });
+    const framed = (text: string): string => `${String.fromCharCode(0, 0, 0, text.length)}${text}`;
+
+    const answer = await send({ label: LABEL_A, path: '/_next/hmr?id=p1&other=2' });
+    expect(answer).toEqual({
+      status: 200,
+      body: ['', '\u0000\u0002p21:""\n', '\u0000\u0002p11:{"_0":""}\n', '\u0000\u0002p1']
+        .map(framed)
+        .join(''),
+    });
+    expect(said).toEqual(['/_next/hmr?id=p1']);
+    for (const path of [
+      '/_next/hmr',
+      '/_next/hmr?id=../x',
+      '/_next/mcp?id=p1',
+      '/x.y/_next/hmr?id=p1',
+    ])
+      expect((await send({ label: LABEL_A, path })).status, path).toBe(404);
+    expect((await send({ label: LABEL_A, method: 'POST', path: '/_next/hmr?id=p1' })).status).toBe(
+      404,
     );
+    expect(said).toHaveLength(1);
+    sockets.close();
+  });
+
+  it('shows a page is being made, and gives the next ask what the first one started', async () => {
+    const ask = { label: LABEL_A, path: '/slow', headers: { 'sec-fetch-dest': 'iframe' } };
+    const waiting = await send(ask);
+    expect(waiting.status).toBe(200);
+    expect(waiting.body).toContain('Getting this page ready');
+    expect(waiting.body).not.toContain('picker.js');
+    makePages();
+    expect((await send(ask)).body).toMatch(/<head>.*picker\.js.*made/);
+    // The app was asked once.
+    expect(seen.map((s) => s.url)).toEqual(['/slow']);
   });
 
   it('refuses an absolute-form target and CONNECT', async () => {
@@ -383,8 +515,8 @@ describe('the review door', () => {
     for (const path of ['/__10db/mail', '//__10db/mail', '/x/..//__10db/mail', '/./__10db/mail'])
       expect((await send({ label: LABEL_A, method: 'POST', path })).status).toBe(401);
     for (const path of ['/__10db', '/__10DB/mail', '/%255f_10db/mail'])
-      expect((await send({ label: LABEL_A, method: 'POST', path })).status).toBe(200);
-    expect(seen.map((s) => s.url)).toEqual(['/__10db', '/__10DB/mail', '/%255f_10db/mail']);
+      expect((await send({ label: LABEL_A, method: 'POST', path })).status).toBe(404);
+    expect(seen).toEqual([]);
     // The install's own check and a link's.
     expect((await send({ label: DOOR_NO_LINK, path: '/__10db/hello' })).status).toBe(200);
     expect((await send({ label: LABEL_A, path: '//__10db/hello' })).status).toBe(200);

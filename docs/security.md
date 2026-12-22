@@ -178,10 +178,12 @@ full detail is the threat model's §4.15.
 What to know:
 
 - **Cloudflare and the router see what a reviewer sees:** every preview byte, the notes and the link names.
-  They never see a 10db token, the database, source that isn't served, or a model key. Use a Cloudflare account
+  They never see a 10db token, 10db's database or a model key. Use a Cloudflare account
   for nothing else.
-- **A preview can reach your Mac's other local servers.** A preview server, like an agent's own server, can
-  reach anything on `localhost`, your dev database included. Point a preview at its own data.
+- **A link opens your app itself, running in a copy.** Anyone with the link can use it as the signed-in user and can
+  read the project's code, since a development server sends its source. What they save stays in the copy.
+- **A shared copy can reach your Mac's other local servers.** Like an agent's own server, it can reach anything on
+  `localhost`, your dev database included. Give copies data of their own.
 - **Port 7844 is open to any host.** The tunnel runs in its own sandbox, but Seatbelt can't name Cloudflare's
   servers, so its outbound port 7844 is open to any address. A device listening on 7844 on a network your Mac
   is on could be reached by a tunnel someone repointed from Cloudflare's side. A forwarder that closes this is

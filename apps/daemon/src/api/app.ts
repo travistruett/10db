@@ -394,6 +394,7 @@ export interface ReviewLinkRoutes {
   newLink(id: ReviewLinkId): Promise<ReviewLinkDto>;
   endSessions(id: ReviewLinkId): Promise<ReviewLinkDto>;
   extend(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  startOver(id: ReviewLinkId): Promise<ReviewLinkDto>;
   revokeAll(): Promise<ReviewLinkDto[]>;
   notes(id: ReviewLinkId): ReviewNoteDto[];
   notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
@@ -2116,6 +2117,12 @@ export function createApp(deps: ApiDeps) {
       if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
       return deps.reviewLinks
         ? c.json(await deps.reviewLinks.extend(ReviewLinkId.parse(c.req.param('id'))))
+        : c.json({ error: 'not_implemented' }, 501);
+    })
+    .post('/review-links/:id/start-over', async (c) => {
+      if (!fromBuilder(c.var.principal)) return c.json(builderOnly, 403);
+      return deps.reviewLinks
+        ? c.json(await deps.reviewLinks.startOver(ReviewLinkId.parse(c.req.param('id'))), 202)
         : c.json({ error: 'not_implemented' }, 501);
     })
     .get('/review-links/:id/notes', (c) => {
