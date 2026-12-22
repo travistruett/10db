@@ -29,6 +29,8 @@ const OpenCards = z.array(
   }),
 );
 
+const OpenPage = z.looseObject({ items: OpenCards });
+
 test.describe.configure({ mode: 'serial' });
 
 let projectId = '';
@@ -1031,12 +1033,16 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   // Only the two seeded tasks: the held run above fails in its own time, and its card is the builder's.
   await expect(rowsOf(page).filter({ hasText: title })).toHaveCount(0);
   await expect(rowsOf(page).filter({ hasText: failedTask })).toHaveCount(0);
-  const open = OpenCards.parse(
+  // The list the badge counts: the card list's own OPEN holds statuses too.
+  const open = OpenPage.parse(
     await (
-      await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth, maxRetries: 2 })
+      await request.get(`${daemonUrl}/inbox/page?state=open&pageSize=100&project=${projectId}`, {
+        headers: auth,
+        maxRetries: 2,
+      })
     ).json(),
   );
-  expect(open.filter((c) => [title, failedTask].includes(c.work?.title ?? ''))).toEqual([]);
+  expect(open.items.filter((c) => [title, failedTask].includes(c.work?.title ?? ''))).toEqual([]);
   await page.goto(`/factory?project=${projectId}`);
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   const activity = page.getByRole('dialog', { name: 'Activity' });
