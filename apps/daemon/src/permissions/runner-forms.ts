@@ -4,7 +4,7 @@ import {
   packageToolForwards,
   packageToolProgramIndex,
 } from '@10db/contracts';
-import { plainWordReadings, stripCommandPrefixes } from '../guard';
+import { commandName, plainWordReadings, stripCommandPrefixes } from '../guard';
 
 /** Bun runs the file it names as well as a package, so every bun command keeps its whole words. */
 const FILE_RUNNERS: ReadonlySet<string> = new Set(['bun']);
@@ -55,7 +55,19 @@ interface Search {
   readonly memo: Map<string, boolean>;
 }
 
+/**
+ * Whether the command is a program named by a path whose last part starts with `-`, such as `bin/-x`. Its
+ * bare name would read as a flag, and the word after it as the program. A `-` with no path is left out: in
+ * zsh it is a modifier that runs the command after it.
+ */
+function isPathToDashedProgram(raw: readonly string[]): boolean {
+  const [program = ''] = stripCommandPrefixes(raw, { keepCommandPath: true });
+  return program.includes('/') && commandName(program).startsWith('-');
+}
+
 function runsUnnamed(raw: readonly string[], search: Search): boolean {
+  // The program is named, and no runner or package tool has such a name.
+  if (isPathToDashedProgram(raw)) return false;
   const words = stripCommandPrefixes(raw);
   const key = words.join('\0');
   const known = search.memo.get(key);
