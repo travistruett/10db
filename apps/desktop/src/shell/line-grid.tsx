@@ -1,4 +1,4 @@
-import { Box } from '@mantine/core';
+import { Box, Text, Tooltip } from '@mantine/core';
 import type { ReactNode } from 'react';
 import classes from './line-grid.module.css';
 
@@ -10,28 +10,43 @@ export function LineGrid({ children }: { readonly children: ReactNode }) {
   return <Box className={classes['grid']}>{children}</Box>;
 }
 
+/** A line's words, kept to one line beside its link: what doesn't fit is cut, with `whole` in a tooltip. */
+export function LineText({
+  children,
+  whole = children,
+  failing = false,
+}: {
+  readonly children: string;
+  readonly whole?: string;
+  readonly failing?: boolean;
+}) {
+  return (
+    <Tooltip label={whole} multiline maw={360} withArrow>
+      <Text size="xs" c={failing ? 'red' : 'dimmed'} role={failing ? 'alert' : 'status'} truncate>
+        {children}
+      </Text>
+    </Tooltip>
+  );
+}
+
 /**
- * One line of a `LineGrid`: three cells, an empty one where a part is absent. `below` spans the whole width under
- * it, such as a failing step's output. It draws only inside a `LineGrid`.
+ * One line of a `LineGrid`: three cells, an empty one where a part is absent. It draws only inside a `LineGrid`.
  */
 export function GridLine({
   mark,
   text,
   link,
-  below,
   ...rest
 }: {
   readonly mark?: ReactNode;
   readonly text: ReactNode;
   readonly link?: ReactNode;
-  readonly below?: ReactNode;
 } & Readonly<Record<`data-${string}`, string>>) {
   return (
     <Box style={{ display: 'contents' }} {...rest}>
       <Box style={{ display: 'flex', alignItems: 'center' }}>{mark}</Box>
       <Box style={{ minWidth: 0 }}>{text}</Box>
       <Box>{link}</Box>
-      {below === undefined ? null : <Box style={{ gridColumn: '1 / -1' }}>{below}</Box>}
     </Box>
   );
 }

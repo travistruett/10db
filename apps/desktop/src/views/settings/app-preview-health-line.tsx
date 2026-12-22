@@ -3,7 +3,7 @@ import { Anchor, Box, Button, Code, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useProjectCommands } from '../../daemon/screen-queries';
-import { GridLine } from '../../shell/line-grid';
+import { GridLine, LineText } from '../../shell/line-grid';
 import { fromNow, useNow } from '../../shell/relative';
 import { SettingsSectionKey } from './sections';
 
@@ -16,11 +16,14 @@ const DOT_COLOR: Readonly<Record<AppPreviewHealthState, string>> = {
 
 export interface AppPreviewHealthLineProps {
   readonly projectId: ProjectId;
-  /** A failing line links to Settings' app commands; Settings itself leaves the link off. */
+  /** A failing or untried line links to Settings' app commands; Settings itself leaves the link off. */
   readonly linkToSettings?: boolean;
   /** Says nothing while the app works or there is none: the Workbench's start bar has room only for a problem. */
   readonly onlyProblems?: boolean;
-  /** Drawn as one line of a `LineGrid`, so its link lines up with the lines beside it. */
+  /**
+   * Drawn as one short line of a `LineGrid`: a long sentence is cut, with the whole of it in a tooltip, and a
+   * failing step's output stays in Settings, where the line's link goes.
+   */
   readonly inGrid?: boolean;
 }
 
@@ -44,12 +47,7 @@ function HealthLine({
       style={{ borderRadius: '50%', flexShrink: 0, background: DOT_COLOR[health.state] }}
     />
   );
-  const sentence = (
-    <Text size="sm" c={failing ? 'red' : 'dimmed'} role={failing ? 'alert' : 'status'}>
-      {health.sentence}
-      {health.at === null ? '' : ` Last checked ${fromNow(health.at, now)}.`}
-    </Text>
-  );
+  const whole = `${health.sentence}${health.at === null ? '' : ` Last checked ${fromNow(health.at, now)}.`}`;
   const outputButton =
     failing && health.tail !== '' ? (
       <Button
@@ -63,9 +61,9 @@ function HealthLine({
       </Button>
     ) : null;
   const settingsLink =
-    failing && linkToSettings ? (
+    linkToSettings && (failing || health.state === AppPreviewHealthState.Unchecked) ? (
       <Anchor
-        size="sm"
+        size={inGrid ? 'xs' : 'sm'}
         style={{ flexShrink: 0 }}
         renderRoot={(props) => (
           <Link
@@ -78,36 +76,34 @@ function HealthLine({
         Open App Commands
       </Anchor>
     ) : null;
-  const output =
-    shown && health.tail !== '' ? (
-      <Code block fz="xs">
-        {health.tail}
-      </Code>
-    ) : undefined;
   if (inGrid)
     return (
       <GridLine
         data-app-preview-health={health.state}
         mark={dot}
         text={
-          <Group gap="xs" wrap="nowrap">
-            {sentence}
-            {outputButton}
-          </Group>
+          <LineText whole={whole} failing={failing}>
+            {health.sentence}
+          </LineText>
         }
         link={settingsLink}
-        below={output}
       />
     );
   return (
     <Stack gap={4} data-app-preview-health={health.state}>
       <Group gap="xs" wrap="nowrap" align="flex-start">
         <Box mt={6}>{dot}</Box>
-        {sentence}
+        <Text size="sm" c={failing ? 'red' : 'dimmed'} role={failing ? 'alert' : 'status'}>
+          {whole}
+        </Text>
         {outputButton}
         {settingsLink}
       </Group>
-      {output ?? null}
+      {shown && health.tail !== '' ? (
+        <Code block fz="xs">
+          {health.tail}
+        </Code>
+      ) : null}
     </Stack>
   );
 }

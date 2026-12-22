@@ -7,7 +7,7 @@ import type {
   TaskDto,
   TaskId,
 } from '@10db/contracts';
-import { Button, Group, Stack, Text } from '@mantine/core';
+import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { ModelMenu } from '../../conversation/model-menu';
 import { LineGrid } from '../../shell/line-grid';
@@ -41,7 +41,7 @@ export interface StartPassProps {
   /** Whether the app-setup checklist is open above the page (the address says so). */
   readonly workItOut: boolean;
   readonly starting: boolean;
-  /** Why the daemon refused the last Start Pass; said above the button. */
+  /** Why the daemon refused the last Start Pass; said beside the button. */
   readonly error: string | null;
   /** What the setup found, and how to scan again; null when there is no setup to open. */
   readonly setUp?: {
@@ -83,8 +83,7 @@ export function StartPass(props: StartPassProps) {
               found: <FoundPages project={project} pages={setUp.newPages} />,
             })}
       />
-      <Stack
-        gap="xs"
+      <Box
         // The bar stays at the panel's foot while the lists scroll under it, so Start Pass is always in view.
         pos="sticky"
         // The panel pads its content, and a sticky edge is measured inside that padding: reach over it.
@@ -102,22 +101,24 @@ export function StartPass(props: StartPassProps) {
         }}
         data-start-bar
       >
-        {/* Only what is wrong with the app: a healthy one says nothing, and sharing speaks for itself in Share. */}
-        <LineGrid>
-          <AppPreviewHealthLine projectId={project.id} linkToSettings onlyProblems inGrid />
-          <WorkItOutLine projectId={project.id} open={open} card />
-          <StartLines start={start} />
-          <LoopbackLine project={project} />
-        </LineGrid>
-        {refusal === null ? null : (
-          <Text size="sm" c="red" role="alert">
-            {refusal}
-          </Text>
-        )}
         <Group justify="space-between" gap="md">
-          <Text size="sm" c="dimmed">
-            {count === 0 ? 'Tick the pages to work on.' : tickedWords(ticks)}
-          </Text>
+          {/* One block beside the buttons: what is ticked, and under it only what is wrong with the app. */}
+          <Stack gap={2} miw={0} flex="1 1 320px">
+            <Text size="sm" fw={500}>
+              {count === 0 ? 'Tick the pages to work on.' : tickedWords(ticks)}
+            </Text>
+            <LineGrid>
+              <AppPreviewHealthLine projectId={project.id} linkToSettings onlyProblems inGrid />
+              <WorkItOutLine projectId={project.id} open={open} card />
+              <StartLines start={start} />
+              <LoopbackLine project={project} size="xs" />
+            </LineGrid>
+            {refusal === null ? null : (
+              <Text size="sm" c="red" role="alert">
+                {refusal}
+              </Text>
+            )}
+          </Stack>
           <Group gap="md" justify="flex-end" ml="auto">
             <ModelMenu
               offered={start.offered}
@@ -131,7 +132,7 @@ export function StartPass(props: StartPassProps) {
               }}
             />
             <Button
-              // The daemon would refuse to open now, for the reason above the button.
+              // The daemon would refuse to open now, for the reason beside the button.
               disabled={count === 0 || start.refusal !== null}
               loading={starting}
               onClick={() => {
@@ -142,7 +143,7 @@ export function StartPass(props: StartPassProps) {
             </Button>
           </Group>
         </Group>
-      </Stack>
+      </Box>
     </Stack>
   );
 }

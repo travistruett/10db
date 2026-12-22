@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { FormModal } from '../../shell/form-modal';
 import { PagePicker } from './page-picker';
+import { LineGrid } from '../../shell/line-grid';
 import { StartLines } from './start-lines';
 import { joinableTasks, type PickTicks } from './start-pass-rules';
 
@@ -101,7 +102,9 @@ export function AddPageModal({
               setMessage(event.currentTarget.value);
             }}
           />
-          <StartLines start={start} />
+          <LineGrid>
+            <StartLines start={start} />
+          </LineGrid>
         </Stack>
       )}
     </FormModal>

@@ -24,8 +24,8 @@
   row `blockedReason` blocks can't be ticked and says why, and a page-wide tick skips rows that would share a file
   (`ticksAfter`). Found in the Code (`found-pages.tsx`) sits above on the same grid (`page-columns.ts`): Add sends
   the setup's rebuild with the other new pages unticked (`addPagesPatch`), Dismiss joins `leftOutPages`. The start
-  bar's lines share one `LineGrid` (`shell/line-grid.tsx`), where long status text wraps so its links
-  keep their own hit areas.
+  bar's lines share one `LineGrid` (`shell/line-grid.tsx`), where a long line is cut, with the whole
+  of it in a tooltip, so every link stays beside its words.
 - Scan for Pages appears with page areas and no holding pass. `WorkbenchActions.findPages`
   refreshes the modal and restores focus on close, including WebKit. Save only on Apply.
   Distinguish empty, loading and settings-only results. List and picker show `noRouteReason`.

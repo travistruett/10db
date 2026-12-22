@@ -64,10 +64,10 @@ function join(words: readonly string[]): string {
 
 const sentenceCase = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** "The app start hasn't been tried yet. Run Test in a Copy to try it.", or "them" for several. */
+/** "The app start hasn't been tried yet."; the window puts Test in a Copy, or the way to it, beside it. */
 function untriedSentence(intents: readonly AppCommandIntent[]): string {
   const many = intents.length > 1;
-  return `The ${join(intents.map((i) => STEP_NOUN[i]))} ${many ? "haven't" : "hasn't"} been tried yet. Run Test in a Copy to try ${many ? 'them' : 'it'}.`;
+  return `The ${join(intents.map((i) => STEP_NOUN[i]))} ${many ? "haven't" : "hasn't"} been tried yet.`;
 }
 
 function failing(

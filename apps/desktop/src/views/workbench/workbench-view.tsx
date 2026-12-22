@@ -55,6 +55,7 @@ import { WorkbenchSetup } from './setup/workbench-setup';
 import { WorkbenchSetupModal } from './setup/setup-modal';
 import { newPagesOf } from './setup/setup-rules';
 import { WorkItOut } from '../onboarding/work-it-out';
+import { LineGrid } from '../../shell/line-grid';
 import { appNeedsSetup, WorkItOutLine } from '../onboarding/work-it-out-line';
 import { HeldNoteAsk, OpenTheApp } from './open-app';
 import { RunningApps } from '../../shell/running-apps';
@@ -237,7 +238,9 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
   if (!hasPages && !holding)
     return (
       <Stack gap="md">
-        <WorkItOutLine projectId={project.id} open={search.workItOut === true} />
+        <LineGrid>
+          <WorkItOutLine projectId={project.id} open={search.workItOut === true} />
+        </LineGrid>
         <WorkbenchSetup project={project} />
       </Stack>
     );

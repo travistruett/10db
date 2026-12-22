@@ -4,10 +4,10 @@ import {
   type ProjectAppStatusDto,
   type ProjectId,
 } from '@10db/contracts';
-import { Button, Text } from '@mantine/core';
+import { Button } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { isRunning, useAppStatuses } from '../../daemon/onboarding-queries';
-import { GridLine } from '../../shell/line-grid';
+import { GridLine, LineText } from '../../shell/line-grid';
 
 /**
  * Whether the project's app was never set up, so a pass must wait: a run that works or failed, or no run with
@@ -60,11 +60,7 @@ export function WorkItOutLine({
   return (
     <GridLine
       data-work-it-out-line=""
-      text={
-        <Text size="sm" c="dimmed">
-          {line.words}
-        </Text>
-      }
+      text={<LineText>{line.words}</LineText>}
       link={
         <Button
           variant="subtle"
