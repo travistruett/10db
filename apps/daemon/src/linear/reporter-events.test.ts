@@ -30,6 +30,21 @@ describe('linearRowOf', () => {
     expect(keys(changed('FAILED'), wsRead(0))).toEqual([`ended:${ws}:0`]);
     expect(keys(changed('STARTING'), wsRead(1))).toEqual([`run_started:${ws}:1`]);
     expect(keys(changed('DONE'), wsRead(1))).toEqual([`ended:${ws}:1`]);
+    // A failure 10db has yet to decide about is no end; one it gave up on is told with its card.
+    const undecided: LinearEventRead = {
+      workstream: { id: ws, taskId: task, failureKind: 'nothing_built', ends: 0, undecided: true },
+    };
+    expect(keys(changed('FAILED'), undecided)).toEqual([]);
+    const gaveUp = { failureKind: 'nothing_built', reason: 'Nothing changed.', since: 'T1' };
+    const card = event(EventType.InboxOpened, { kind: 'flag' }, 'inb_1');
+    expect(
+      linearRowOf(card, {
+        inbox: {
+          title: "10db couldn't finish a task",
+          workstreams: [{ id: ws, taskId: task, ends: 0, gaveUp }],
+        },
+      }),
+    ).toMatchObject([{ event: 'ended', dedupeKey: `ended:${ws}:T1`, detail: { to: 'FAILED' } }]);
   });
 
   it('folds a burst of waiting items and the plan-review verdicts into one update per run', () => {

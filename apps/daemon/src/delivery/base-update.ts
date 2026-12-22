@@ -736,7 +736,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     branch: string,
     path: string,
     merged: SettledMerge,
-    wrote: { head: string },
+    wrote: { head: string; ran: boolean },
     signal: AbortSignal,
   ): Promise<Regenerated> {
     const regenerating = merged.regenerate ?? [];
@@ -803,6 +803,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       return notCarried(migrations[0]?.tag ?? '', `${SCHEMA_FILE} could not be read`, null, false);
     let replaced = false;
     let generated: Regeneration = { kind: 'aborted' };
+    wrote.ran = true;
     try {
       for (const [i, run] of stepRuns(migrations, steps.before).entries()) {
         const schema = run.schema ?? mergedSchema;
@@ -967,7 +968,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
   > {
     const forPullRequest = options.forPullRequest === true;
     const dirs = (merged.regenerate ?? []).map((r) => r.dir);
-    const wrote = { head: start };
+    const wrote = { head: start, ran: false };
     let outcome: Regenerated;
     try {
       outcome = installed
@@ -983,10 +984,13 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
             renumbered: [],
           };
     } catch (error) {
-      const restored = await ctx.git.restoreDirs(path, generatorOutput(project, dirs)).then(
-        (paths) => paths.length > 0,
-        () => false,
-      );
+      // Before the generators ran, a change there is someone else's and stays.
+      const restored =
+        wrote.ran &&
+        (await ctx.git.restoreDirs(path, generatorOutput(project, dirs)).then(
+          (paths) => paths.length > 0,
+          () => false,
+        ));
       outcome = signal.aborted
         ? { kind: 'aborted' }
         : {

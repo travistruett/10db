@@ -38,6 +38,7 @@ import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import { linearLinkOf } from './task-link';
 import { trustSwitchesFor } from '../permissions';
+import { isStopDue, readStoppedRun, StopState } from '../team';
 import { reporterSettings } from './reporter-settings';
 
 /** How long an event waits before it is posted, so a burst becomes one update. */
@@ -63,6 +64,8 @@ export interface LinearEventRead {
     readonly taskId: TaskId;
     readonly failureKind: string | null;
     readonly ends: number;
+    /** It failed, and 10db has yet to decide whether it tries again: nothing has ended. */
+    readonly undecided?: boolean;
   };
   /** The Inbox item an `inbox.opened` names, with the workstreams its targets point at. */
   readonly inbox?: {
@@ -72,6 +75,12 @@ export interface LinearEventRead {
       readonly taskId: TaskId;
       /** How many Ended rows the workstream already has, as in `workstream`. */
       readonly ends: number;
+      /** 10db could not finish the run: how it had failed, and since when it is given up. */
+      readonly gaveUp?: {
+        readonly failureKind: string | null;
+        readonly reason: string | null;
+        readonly since: string;
+      };
     }[];
   };
   /** The batch a `batch.updated` names, its workstreams, its pull request and where it landed. */
@@ -116,6 +125,7 @@ export function linearRowOf(event: DaemonEvent, read: LinearEventRead): LinearRo
       ];
     }
     if (typeof to === 'string' && ENDED.has(to)) {
+      if (ws.undecided === true) return [];
       return [
         {
           taskId: ws.taskId,
@@ -137,14 +147,30 @@ export function linearRowOf(event: DaemonEvent, read: LinearEventRead): LinearRo
     // A Look card is the builder's to read; the run never waits on it, so Linear is not told it is waiting.
     if (read.inbox === undefined || data['kind'] === InboxKind.Watchpoint) return [];
     const { title } = read.inbox;
-    return read.inbox.workstreams.map((w) => ({
-      taskId: w.taskId,
-      workstreamId: w.id,
-      event: LinearEventKind.Waiting,
-      // One update per run phase: a burst of Inbox items is a single "waiting" comment.
-      dedupeKey: `waiting:${w.id}:${String(w.ends)}`,
-      detail: { workstreamId: w.id, title, kind: text(data['kind']) },
-    }));
+    return read.inbox.workstreams.map((w) =>
+      // The end that was not told when the run stopped, now that 10db won't try it again.
+      w.gaveUp !== undefined
+        ? {
+            taskId: w.taskId,
+            workstreamId: w.id,
+            event: LinearEventKind.Ended,
+            dedupeKey: `ended:${w.id}:${w.gaveUp.since}`,
+            detail: {
+              workstreamId: w.id,
+              to: WorkstreamState.Failed,
+              failureKind: w.gaveUp.failureKind,
+              reason: w.gaveUp.reason,
+            },
+          }
+        : {
+            taskId: w.taskId,
+            workstreamId: w.id,
+            event: LinearEventKind.Waiting,
+            // One update per run phase: a burst of Inbox items is a single "waiting" comment.
+            dedupeKey: `waiting:${w.id}:${String(w.ends)}`,
+            detail: { workstreamId: w.id, title, kind: text(data['kind']) },
+          },
+    );
   }
   if (event.type === EventType.StepChanged) {
     const verdict = data['verdict'];
@@ -235,6 +261,7 @@ function readFor(db: DbReader, event: DaemonEvent): LinearEventRead {
         taskId: ws.taskId,
         failureKind: ws.failureKind,
         ends: endsOf(db, ws.taskId, ws.id),
+        undecided: isStopDue(db, ws.id),
       },
     };
   }
@@ -251,7 +278,23 @@ function readFor(db: DbReader, event: DaemonEvent): LinearEventRead {
         title: item.title,
         workstreams: item.targets.flatMap((t) => {
           const ws = getWorkstream(db, t.workstreamId);
-          return [{ id: ws.id, taskId: ws.taskId, ends: endsOf(db, ws.taskId, ws.id) }];
+          const stopped = readStoppedRun(db, ws.id);
+          return [
+            {
+              id: ws.id,
+              taskId: ws.taskId,
+              ends: endsOf(db, ws.taskId, ws.id),
+              ...(stopped?.state === StopState.Parked && ws.state === WorkstreamState.Failed
+                ? {
+                    gaveUp: {
+                      failureKind: ws.failureKind,
+                      reason: getWorkstreamRow(db, ws.id).failureReason,
+                      since: stopped.since,
+                    },
+                  }
+                : {}),
+            },
+          ];
         }),
       },
     };

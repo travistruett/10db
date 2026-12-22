@@ -97,9 +97,9 @@ export function createStoppedRuns(deps: {
   /** The model's answer; null when the question could not be asked, or got none. */
   async function diagnose(id: WorkstreamId, prompt: string): Promise<Diagnosis | null> {
     const row = getWorkstreamRow(db, id);
-    const question = deps.question(row.projectId);
-    if (question.kind === 'declined') return null;
     try {
+      const question = deps.question(row.projectId);
+      if (question.kind === 'declined') return null;
       const text = await question.ask(prompt, {
         signal: stopping.signal,
         timeoutMs: QUESTION_TIMEOUT_MS,
@@ -188,7 +188,11 @@ export function createStoppedRuns(deps: {
   }
 
   function sweep(): void {
-    for (const { id, run } of listStoppedRuns(db)) if (run.state === StopState.Due) check(id);
+    try {
+      for (const { id, run } of listStoppedRuns(db)) if (run.state === StopState.Due) check(id);
+    } catch (error) {
+      deps.logger.warn({ err: error }, 'could not read the stopped runs');
+    }
     timer = deps.clock.setTimeout(sweep, SWEEP_MS);
   }
 

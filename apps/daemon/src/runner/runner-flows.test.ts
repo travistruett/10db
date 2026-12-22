@@ -551,6 +551,8 @@ describe('flows', () => {
       });
       // The finding itself stays readable on the card.
       expect(JSON.stringify(card)).toContain('The empty state has no test.');
+      // 10db has had its tries, so the question is the builder's at once.
+      expect(card?.detail?.['waitsUntil']).toBeUndefined();
     },
   );
 

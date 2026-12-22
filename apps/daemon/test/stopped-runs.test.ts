@@ -158,7 +158,7 @@ describe('a run its review stopped', () => {
   });
 
   // Value: protects=a restart neither loses a stopped run nor tries it twice, and someone else's retry wins;
-  // fails_when=a run due at the stop is left with no card and no try, or a late answer retries a run taken over;
+  // fails_when=a run due at the stop is left with no card and no try, or a retry by someone else keeps 10db's tries;
   // why_new=core recovery: 10db starts work by itself; no_claim=the whole daemon's start order.
   it('is tried once after a restart cut its question short, and is left alone once someone else retried it', async () => {
     const id = await stopsAtItsReview([...REJECTED_TWICE, [turn], [turn]]);

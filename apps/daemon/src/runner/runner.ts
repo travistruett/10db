@@ -583,6 +583,7 @@ import {
   countSendBack,
   failStep,
   isFinishable,
+  handOverStoppedRun,
   isStopDue,
   markStopDue,
   MOST_TRIES,
@@ -2256,7 +2257,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             ask: builtNothingKind ? 'change' : oom !== null ? 'more' : retries ? 'retry' : null,
           }),
         ...(gaveUp !== null
-          ? { happened: gaveUp.happened, unasked: parked?.needs === ParkedNeed.Nothing }
+          ? { happened: gaveUp.happened, ...(parked === undefined ? {} : { parked: parked.needs }) }
           : builtNothingKind
             ? { happened: nothingBuilt.happened }
             : words === undefined
@@ -8072,6 +8073,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       return null;
     });
     noGateHold.after?.();
+    if (landing === 'unanswered') tellUnanswered(id);
     if (landing === 'land') await landThenDone(id, ctl.fence, NO_GATE_VERIFIED_BY_STEPS);
   }
 
@@ -8930,9 +8932,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (leavesStateAlone(stopRequested(ctl)) || acceptance === ACCEPTANCE_STOPPED) return;
       const landing = opts.state.write((ctx): 'land' | 'full_gate' | 'unanswered' | null => {
         basePassed(ctx, insertEvidence(ctx, evidence).id);
-        // Tries are for one failing check: a pass ends that count, so a later step's failure gets its own.
-        if (row.attempt > 0 && !fullGateFailedBefore(ctx.tx, row))
-          patchWorkstream(ctx, id, ctl.fence, { attempt: 0 });
+        // Tries are for one failing check: a pass that leads to more work ends that count, so a later failure gets its
+        // own. A run this pass finishes keeps the count: it says what the work took.
+        const ownTries =
+          row.attempt > 0 && !fullGateFailedBefore(ctx.tx, row) ? { attempt: 0 } : {};
         // Before the acceptance card, which names the suites the change touched.
         recordEvalCoverage(ctx, id, evalCoverage);
         // Planned again first, and the move chosen from those steps: a rigor changed while the gate ran
@@ -8954,8 +8957,10 @@ export function createRunner(opts: RunnerOptions): Runner {
             acceptance,
             evidence.commitShas,
           )
-        )
+        ) {
+          patchWorkstream(ctx, id, null, ownTries);
           return null;
+        }
         recordWatchpointReading(ctx, row, watchpoints);
         const after = moveAfter(steps, current.stepIndex);
         countFinished(ctx, step);
@@ -8969,6 +8974,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             to: S.Queued,
             fence: ctl.fence,
             patch: {
+              ...ownTries,
               nextAction: { kind: 'start' },
               steps: advanceSteps(steps, current.stepIndex, after.to, entryFor(ctx, id)),
               stepIndex: after.to,
@@ -8985,7 +8991,10 @@ export function createRunner(opts: RunnerOptions): Runner {
             steps: advanceSteps(steps, current.stepIndex, -1, entryFor(ctx, id)),
           });
         // The step check was not the full gate: it runs now, once, as the last thing before Done.
-        if (fullGateDue(ctx.tx, current)) return 'full_gate';
+        if (fullGateDue(ctx.tx, current)) {
+          patchWorkstream(ctx, id, ctl.fence, ownTries);
+          return 'full_gate';
+        }
         // A lane branch lands before the run is done, outside the write: it is git's work.
         if (laneBranchOf(current) !== null) return 'land';
         markDone(ctx, id, ctl.fence, current, 'gate passed');
@@ -10403,6 +10412,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         throw new ConflictError(
           `Workstream ${id} is not waiting for the builder to approve the plan`,
         );
+      handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
       const evidence = insertEvidence(ctx, {
         workstreamId: id,
@@ -10527,6 +10537,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           'the builder approved the skipped calls',
         );
       }
+      handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
       if (attempt > opts.limits.maxFixAttempts) {
         // The builder keeps sending the same run back with nothing changing: the failure card takes over.
@@ -10565,6 +10576,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const row = getWorkstreamRow(ctx.tx, id);
       if (!waitsForCheck(row))
         throw new ConflictError(`Workstream ${id} is not waiting for the builder's check`);
+      handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
       const evidence = insertEvidence(ctx, {
         workstreamId: id,

@@ -1,10 +1,16 @@
-import type { WorkstreamId } from '@10db/contracts';
-import { getTask, getWorkstreamRow, listSessions, type DbReader } from '@10db/db';
+import { WorkstreamState, type WorkstreamId } from '@10db/contracts';
+import {
+  getTask,
+  getWorkstreamRow,
+  listSessions,
+  listWorkstreamPlaces,
+  type DbReader,
+} from '@10db/db';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 import { readStoppedRun } from '../team';
 import { checkoutOf } from './checkout';
-import { diffOfRanges, ownWork } from './run-commits';
+import { committedByRun, diffOfRanges, ownWork } from './run-commits';
 import type { StopFacts } from './stopped-run-diagnosis';
 
 /** About 15,000 tokens of diff: enough for all but the largest runs. */
@@ -13,12 +19,14 @@ const COMMITS_LISTED = 60;
 const FILES_LISTED = 150;
 const ELSEWHERE_LISTED = 20;
 
+type RunWork = Pick<StopFacts, 'commits' | 'files' | 'diff'> & { readonly shas: readonly string[] };
+
 /** The run's commits, its files and its diff, with the files its reviews named first. */
 async function workOf(
   deps: { readonly db: DbReader; readonly git: Git },
   id: WorkstreamId,
   named: ReadonlySet<string>,
-): Promise<Pick<StopFacts, 'commits' | 'files' | 'diff'> & { readonly shas: readonly string[] }> {
+): Promise<RunWork> {
   const row = getWorkstreamRow(deps.db, id);
   const checkout = checkoutOf(deps.db, row);
   if (row.baseHead === null) return { commits: [], files: [], diff: '', shas: [] };
@@ -82,9 +90,15 @@ export async function readStopFacts(
     ),
   );
   const work = await workOf(deps, id, named).catch(
-    orNone({ commits: [], files: [], diff: '', shas: [] as readonly string[] }),
+    orNone<RunWork>({ commits: [], files: [], diff: '', shas: [] }),
   );
-  const own = new Set(work.shas);
+  // What an earlier run of the task committed and never finished is not the work done elsewhere.
+  const own = new Set([
+    ...work.shas,
+    ...listWorkstreamPlaces(db, { projectId: row.projectId })
+      .filter((run) => run.taskId === row.taskId && run.state !== WorkstreamState.Done)
+      .flatMap((run) => [...committedByRun(db, getWorkstreamRow(db, run.id))]),
+  ]);
   const elsewhere =
     task.external == null
       ? []
