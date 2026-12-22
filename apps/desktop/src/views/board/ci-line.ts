@@ -276,8 +276,13 @@ export function ciWords(
   if (line.color === 'green') return { text: 'Checks passed', color: 'green' };
   if (line.color === 'orange') return { text: 'Checks were cancelled', color: 'orange' };
   if (line.color !== 'red') return { text: 'Checks running', color: 'gray' };
-  const fixing = batches.some((b) => b.ciFixOf === root.id && FIX_RUNNING.has(b.state));
-  if (fixing) return { text: 'Fixing failed checks', color: 'blue' };
+  const fixes = batches.filter((b) => b.ciFixOf === root.id && b.projectId === root.projectId);
+  if (fixes.some((b) => FIX_RUNNING.has(b.state)))
+    return { text: 'Fixing failed checks', color: 'blue' };
+  // A pushed fix is judged by the checks it started: until they report, there is nothing to act on.
+  const pushed = fixes.some((b) => b.state === BatchState.Shipped && b.prUrl === root.prUrl);
+  if (pushed && root.ciStopped === null)
+    return { text: 'Fix pushed, checks running', color: 'gray' };
   const failed = new Set(root.prRequired?.failing.map((check) => check.name)).size;
   return { text: failed > 1 ? `${String(failed)} checks failed` : '1 check failed', color: 'red' };
 }

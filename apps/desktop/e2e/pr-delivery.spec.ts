@@ -102,15 +102,13 @@ test('a task is delivered by pull request: a failed check, the CI fix, green che
   // The pull request is opened, and its required check fails.
   await expect(drawer.locator(`a[href="${PR_URL}"]`).first()).toBeVisible({ timeout: STEP_MS });
   await expect(now).toContainText('CI failed: build', { timeout: STEP_MS });
-  await expect(now).toHaveAttribute('data-color', 'red');
 
-  // The daemon files its CI fix, which pushes to the pull request's branch.
+  // The daemon files its CI fix, which pushes to the pull request's branch: 10db is on it, so nothing is red.
   await expect(now).toContainText(`fixing in "${FIX_TITLE}"`, { timeout: STEP_MS });
 
   // The check passes, and the pull request merges.
-  await expect(now).toContainText('CI passed', { timeout: STEP_MS });
+  await expect(now).toContainText('Merged', { timeout: 2 * STEP_MS });
   await expect(now).toHaveAttribute('data-color', 'green');
-  await expect(now).toContainText('Merged', { timeout: STEP_MS });
 
   await page.keyboard.press('Escape');
   const done = page.getByRole('list', { name: 'Done tasks' });

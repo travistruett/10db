@@ -428,7 +428,7 @@ test.describe.serial('Radar', () => {
     await expect(page).toHaveURL(/task=tsk_/);
     const why = page.getByTestId('radar-why');
     await openBriefRow(page.getByRole('dialog', { name: 'Task' }), 'Found by');
-    await expect(why.getByText('Lane profile tool list')).toBeVisible();
+    await expect(why.getByRole('link', { name: 'Lane profile tool list' })).toBeVisible();
     await expect(why.getByText("Drop the lane profile's disallowed list")).toBeVisible();
     await expect(why.getByText('Lanes start with a shorter prompt.')).toBeVisible();
     await page.keyboard.press('Escape');

@@ -351,7 +351,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
     otherDrawer.getByText(/keys\.env looks like it holds a secret .* so 10db kept nothing/),
   ).toBeVisible();
   await expect(attached.getByRole('listitem')).toHaveCount(1);
-  await otherDrawer.getByRole('tab', { name: 'Linear' }).click();
+  await openBriefRow(otherDrawer, 'Linear');
   await expect(otherDrawer.getByRole('button', { name: 'Find Issue' })).toBeVisible();
   await expect(otherDrawer.getByRole('button', { name: 'Link', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
