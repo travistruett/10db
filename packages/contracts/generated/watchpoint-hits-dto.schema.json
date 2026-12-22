@@ -48,7 +48,6 @@
                 "enum": [
                   "show",
                   "review",
-                  "ask",
                   "hold"
                 ]
               }

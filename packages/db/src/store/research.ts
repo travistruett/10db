@@ -26,8 +26,9 @@ import {
   type ResearchTrigger,
   type TaskId,
 } from '@10db/contracts';
-import { asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull } from 'drizzle-orm';
 import * as schema from '../schema';
+import { ofActiveProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 
 // Radar (~/Agents/notes/10db/specs/2026-11-30-10db-radar-design.md): runs, the report each files and the
@@ -493,6 +494,42 @@ export function triageResearchFinding(
   emitFinding(w, row);
   emitRun(w, row.runId);
   return row;
+}
+
+/** Settles an open finding the project already has, without the builder: false when it is no longer open. */
+export function settleDoneFinding(w: WriteContext, id: ResearchFindingId): boolean {
+  if (requireResearchFinding(w.tx, id).state !== FindingState.Open) return false;
+  const row = w.tx
+    .update(schema.researchFindings)
+    .set({ state: FindingState.Done, actedAt: w.now, updatedAt: w.now })
+    .where(eq(schema.researchFindings.id, id))
+    .returning()
+    .get();
+  emitFinding(w, row);
+  emitRun(w, row.runId);
+  return true;
+}
+
+/**
+ * The open findings about a project that nothing was ever done with, of reports not archived: what a check of the
+ * project may settle. A finding the builder reopened keeps its `actedAt`, so it is left to them.
+ */
+export function listUntouchedFindings(db: DbReader): ResearchFindingRow[] {
+  return db
+    .select(getTableColumns(schema.researchFindings))
+    .from(schema.researchFindings)
+    .innerJoin(schema.researchRuns, eq(schema.researchRuns.id, schema.researchFindings.runId))
+    .where(
+      and(
+        isNull(schema.researchRuns.archivedAt),
+        eq(schema.researchFindings.state, FindingState.Open),
+        isNull(schema.researchFindings.actedAt),
+        isNotNull(schema.researchFindings.projectId),
+        ofActiveProject(schema.researchFindings.projectId),
+      ),
+    )
+    .orderBy(asc(schema.researchFindings.id))
+    .all();
 }
 
 /**

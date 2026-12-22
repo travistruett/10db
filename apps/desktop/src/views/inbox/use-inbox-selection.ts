@@ -1,7 +1,6 @@
-import type { InboxListState } from '@10db/contracts';
 import { useEffect, useState } from 'react';
-import type { InboxList, useInboxRows } from '../../daemon/inbox-queries';
-import { inboxStateMemory, rememberSelected } from './inbox-search';
+import type { useInboxRows } from '../../daemon/inbox-queries';
+import { inboxTabMemory, rememberSelected, type InboxTab } from './inbox-search';
 import { nextSelection } from './inbox-selection';
 
 /** A page of the list is on its way for a move past the loaded end: how many rows there were, and the last failure. */
@@ -11,21 +10,21 @@ interface AwaitedPage {
 }
 
 /**
- * The selected row of one Inbox state's list. Selection follows the row's key, not its position: the row shown
+ * The selected row of one Inbox tab's list. Selection follows the row's key, not its position: the row shown
  * is pinned at once, so a row that sorts in ahead never takes it over, and when the selected row leaves, the
  * row at its index takes its place.
  */
 export function useInboxSelection<Row extends { readonly key: string }>({
-  state,
+  tab,
   list,
   rows,
   page,
   onReplaced,
   onMoved,
 }: {
-  readonly state: InboxListState;
+  readonly tab: InboxTab;
   /** The search and filters the rows were read with; a change lands on the new list's rows. */
-  readonly list: InboxList;
+  readonly list: object;
   /** The rows as the list draws them. */
   readonly rows: readonly Row[];
   readonly page: Pick<
@@ -38,8 +37,8 @@ export function useInboxSelection<Row extends { readonly key: string }>({
   readonly onMoved?: () => void;
 }) {
   const keys = rows.map((row) => row.key);
-  // The row the builder left the state at comes back with them.
-  const [selectedKey, setSelectedKey] = useState<string | null>(inboxStateMemory(state).selected);
+  // The row the builder left the tab at comes back with them.
+  const [selectedKey, setSelectedKey] = useState<string | null>(inboxTabMemory(tab).selected);
   const [lastIndex, setLastIndex] = useState(0);
   // The old rows stay until the new list's first page arrives; a selection they do not hold goes to the first.
   const listKey = JSON.stringify(list);
@@ -68,8 +67,8 @@ export function useInboxSelection<Row extends { readonly key: string }>({
   }
   if (pick.index !== lastIndex) setLastIndex(pick.index);
   useEffect(() => {
-    if (loaded) rememberSelected(state, pick.key);
-  }, [loaded, state, pick.key]);
+    if (loaded) rememberSelected(tab, pick.key);
+  }, [loaded, tab, pick.key]);
 
   const [awaiting, setAwaiting] = useState<AwaitedPage | null>(null);
   const select = (key: string): void => {

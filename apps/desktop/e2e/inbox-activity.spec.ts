@@ -233,23 +233,23 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   expect(await badgeText()).toBe(settled);
 });
 
-const ReportCounts = z.object({
-  counts: z.object({
-    decisions: z.number(),
-    worthKnowing: z.number(),
-    routine: z.number(),
-  }),
+const UpdateRows = z.object({
+  updates: z.array(z.looseObject({ key: z.string(), kind: z.string(), unread: z.boolean() })),
 });
 
-async function reportCounts(
-  request: APIRequestContext,
-  window: string,
-): Promise<z.infer<typeof ReportCounts>['counts']> {
-  const response = await request.get(`${daemonUrl}/report?window=${window}`, {
-    headers: auth,
-    maxRetries: 2,
-  });
-  return ReportCounts.parse(await response.json()).counts;
+/** Whether the project's Migrations row in Updates is unread; undefined while it has none. */
+async function migrationsUnread(request: APIRequestContext): Promise<boolean | undefined> {
+  const response = await request.get(`${daemonUrl}/updates`, { headers: auth, maxRetries: 2 });
+  return UpdateRows.parse(await response.json()).updates.find(
+    (update) => update.key === `watchpoint:${projectId}:migrations`,
+  )?.unread;
+}
+
+/** A finished run of each task whose change matched the Migrations watchpoint. */
+function seedMigrations(
+  readings: readonly { taskId: string; change: 'risky' | 'additive'; path: string }[],
+): void {
+  runSeed('seed-watchpoint-readings', join(E2E_DATA, '10db.sqlite'), JSON.stringify({ readings }));
 }
 
 async function createTask(request: APIRequestContext, title: string): Promise<string> {
@@ -261,11 +261,11 @@ async function createTask(request: APIRequestContext, title: string): Promise<st
   return Created.parse(await task.json()).id;
 }
 
-test('the Inbox pins a rolling Report row; it opens full width and leaving it marks it read', async ({
+test('a watchpoint’s matches are one row under Updates: opening it reads it, a new match brings it back, and a fix is filed from it', async ({
   page,
   request,
 }) => {
-  // The night report's file is still saved on request, but it posts nothing: the Report is where the builder reads it.
+  // The night report's file is saved on request and posts nothing.
   const openBefore = await openTotal(request);
   const saved = await request.get(`${daemonUrl}/night-report?save=true`, {
     headers: auth,
@@ -281,68 +281,89 @@ test('the Inbox pins a rolling Report row; it opens full width and leaving it ma
       row.line.startsWith('Night report: '),
     ),
   ).toHaveLength(0);
-  expect(await openTotal(request)).toBe(openBefore);
 
-  // Two finished tasks read the Migrations watchpoint: one risky, one that only adds a table.
-  const before = await reportCounts(request, 'since_read');
-  const risky = await createTask(request, 'Drop the legacy column');
-  const additive = await createTask(request, 'Add the greeting table');
-  runSeed(
-    'seed-watchpoint-readings',
-    join(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({
-      readings: [
-        { taskId: risky, change: 'risky', path: 'db/migrations/0002_drop_legacy.sql' },
-        { taskId: additive, change: 'additive', path: 'db/migrations/0001_greeting.sql' },
-      ],
-    }),
-  );
-  const after = await reportCounts(request, 'since_read');
-  expect(after.worthKnowing).toBe(before.worthKnowing + 1);
-  expect(after.routine).toBe(before.routine + 1);
+  seedMigrations([
+    {
+      taskId: await createTask(request, 'Add the greeting table'),
+      change: 'additive',
+      path: 'db/migrations/0001_greeting.sql',
+    },
+  ]);
+  seedMigrations([
+    {
+      taskId: await createTask(request, 'Drop the legacy column'),
+      change: 'risky',
+      path: 'db/migrations/0002_drop_legacy.sql',
+    },
+  ]);
+  expect(await migrationsUnread(request)).toBe(true);
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await toolsAreInstalled(page);
-  await page.goto('/inbox');
-  const row = page.getByRole('button', { name: /^Open the Report/ });
-  await expect(row).toContainText('Since you last looked');
-  // It says where the news is, never how many lines of it.
-  await expect(row).toContainText(/updates in /i);
-  await expect(row).not.toContainText('worth knowing');
-  await row.screenshot({ path: join(E2E_DIR, 'report-row.png') });
-  await page.screenshot({ path: join(E2E_DIR, 'report-in-inbox.png') });
-
-  // Selecting it opens the Report over the list, full width.
+  await page.goto(`/inbox?project=${projectId}`);
+  const tabs = page.getByRole('radiogroup', { name: 'Inbox list' });
+  await tabs.locator('label', { hasText: 'Updates' }).click();
+  await expect(page.getByRole('heading', { name: 'Updates', level: 1 })).toBeVisible();
+  // Two tasks matched, and they are one row that names the latest.
+  const row = page.getByRole('option', { name: /Migrations · 2 tasks/ });
+  await expect(row).toContainText('Latest: Drop the legacy column');
   await row.click();
-  await expect(page.getByRole('heading', { name: 'Since you last looked' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Inbox panel' })).toHaveCount(0);
-  await expect(page.getByText('Drop the legacy column')).toBeVisible();
-  // The additive reading is folded to a count until opened.
-  await expect(page.getByText('Add the greeting table')).toBeHidden();
-  await page
-    .getByRole('button', { name: /routine change/ })
-    .first()
-    .click();
-  await expect(page.getByText('Add the greeting table')).toBeVisible();
-  await expectAccessible(page, 'inbox, report');
-  await page.screenshot({ path: join(E2E_DIR, 'report.png') });
+  await expect.poll(() => migrationsUnread(request)).toBe(false);
+  await expect(row.getByRole('img', { name: 'Unread' })).toHaveCount(0);
+  await expect(page.getByText('All read', { exact: true })).toBeVisible();
+  // Nothing waits on the builder, so the count of decisions never moved.
+  expect(await openTotal(request)).toBe(openBefore);
 
-  // The 24-hour window holds the same readings.
-  await page.getByText('24 Hours', { exact: true }).click();
-  await expect(page.getByText('Drop the legacy column')).toBeVisible();
-  await page.screenshot({ path: join(E2E_DIR, 'report-24-hours.png') });
-
-  // Esc goes back to the list, and leaving marks what it showed as read: the row has nothing new to name.
+  // The newest task is open with its file; the earlier one is folded.
+  await expect(page.getByText('db/migrations/0002_drop_legacy.sql')).toBeVisible();
+  await expect(page.getByText('db/migrations/0001_greeting.sql')).toBeHidden();
+  await page.getByRole('button', { name: 'View Changes' }).click();
+  const changes = page.getByRole('dialog', { name: 'Migrations in Drop the legacy column' });
+  await expect(changes.getByText('added line 1: select 1;')).toBeAttached();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('region', { name: 'Inbox panel' })).toBeVisible();
-  await expect
-    .poll(async () => {
-      const counts = await reportCounts(request, 'since_read');
-      return [counts.worthKnowing, counts.routine];
-    })
-    .toEqual([0, 0]);
-  await expect(row).toContainText(/nothing (else )?new/i);
-  await expect(row).not.toContainText(/updates in/i);
+  await expect(changes).toBeHidden();
+  await expectAccessible(page, 'inbox, updates');
+  await page.screenshot({ path: join(E2E_DIR, 'updates-watchpoint.png') });
+
+  // Mark Unread keeps it unread while it is on show, and Mark All Read clears the list.
+  await page.getByRole('button', { name: 'Mark Unread' }).click();
+  await expect(row.getByRole('img', { name: 'Unread' })).toBeVisible();
+  await expect.poll(() => migrationsUnread(request)).toBe(true);
+  await page.getByRole('button', { name: 'Mark All Read' }).click();
+  await expect.poll(() => migrationsUnread(request)).toBe(false);
+
+  // A fix is filed with the builder's words, and its task opens from here.
+  await page.getByRole('button', { name: 'File a Fix' }).click();
+  await page
+    .getByRole('textbox', { name: 'What needs fixing' })
+    .fill('Keep the column one more week.');
+  await page.getByRole('button', { name: 'File the Fix' }).click();
+  await page.getByRole('button', { name: 'View the Fix' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Task' });
+  await expect(drawer.getByText('Keep the column one more week.').first()).toBeVisible();
+  await page.goBack();
+  await expect(drawer).toBeHidden();
+
+  // Another task's match turns the row unread again, and it says so from Decisions too.
+  await tabs.locator('label', { hasText: 'Decisions' }).click();
+  seedMigrations([
+    {
+      taskId: await createTask(request, 'Index the greetings'),
+      change: 'additive',
+      path: 'db/migrations/0003_index.sql',
+    },
+  ]);
+  expect(await migrationsUnread(request)).toBe(true);
+  await page.reload();
+  await expect(tabs.locator('label', { hasText: /^Updates\d+$/ })).toBeVisible();
+  await tabs.locator('label', { hasText: 'Updates' }).click();
+  await expect(page.getByRole('option', { name: /Migrations · 3 tasks/ })).toContainText(
+    'Latest: Index the greetings',
+  );
+
+  // Its settings are one click away, opened on this watchpoint.
+  await page.getByRole('button', { name: 'Edit Watchpoint' }).click();
+  await expect(page.getByRole('dialog', { name: 'Watchpoint Migrations' })).toBeVisible();
 });
 
 test('a Radar run that ends without a report is a notice in Activity, never a card in Open', async ({

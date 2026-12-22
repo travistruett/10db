@@ -2,13 +2,20 @@ import {
   InboxKind,
   InboxListState,
   InboxOutcome,
-  PersonId,
   ProjectId,
   InboxPageQuery,
   TaskId,
 } from '@10db/contracts';
 import { z } from 'zod';
 import type { InboxList } from '../../daemon/inbox-queries';
+
+/** The Inbox's three lists: what waits on the builder, what they asked to be told of, and what is over. */
+export const InboxTab = {
+  Decisions: 'decisions',
+  Updates: 'updates',
+  Resolved: 'resolved',
+} as const;
+export type InboxTab = (typeof InboxTab)[keyof typeof InboxTab];
 
 /** How far back Resolved reaches; each preset is a local midnight, so a query key holds all day. */
 export const InboxSince = { Day: 'day', Week: 'week', Month: 'month' } as const;
@@ -17,22 +24,19 @@ export type InboxSince = (typeof InboxSince)[keyof typeof InboxSince];
 const DAYS_BACK: Record<InboxSince, number> = { day: 0, week: 6, month: 29 };
 
 export interface InboxSearch {
-  readonly state?: InboxListState;
+  readonly state?: InboxTab;
   readonly q?: string;
   readonly project?: ProjectId;
   readonly kind?: InboxKind;
   readonly outcome?: InboxOutcome;
-  readonly person?: PersonId;
   readonly since?: InboxSince;
   /** The task whose drawer is open over the Inbox (View Task). */
   readonly task?: TaskId;
-  /** The Report is open full width over the list. */
-  readonly report?: true;
 }
 
 /** Each key on its own, so one that does not parse is dropped and the rest stay. */
 const InboxSearchKeys = z.object({
-  state: z.enum(Object.values(InboxListState)).optional().catch(undefined),
+  state: z.enum(InboxTab).optional().catch(undefined),
   // Whatever the daemon would refuse is dropped here, so the URL never makes the list fail to load.
   q: z
     .string()
@@ -42,10 +46,8 @@ const InboxSearchKeys = z.object({
   project: ProjectId.optional().catch(undefined),
   kind: z.enum(InboxKind).optional().catch(undefined),
   outcome: z.enum(InboxOutcome).optional().catch(undefined),
-  person: PersonId.optional().catch(undefined),
   since: z.enum(InboxSince).optional().catch(undefined),
   task: TaskId.optional().catch(undefined),
-  report: z.literal(true).optional().catch(undefined),
 });
 
 /** The URL's search, narrowed to the keys the Inbox reads; each is kept only when it parses. */
@@ -54,17 +56,16 @@ export function inboxSearch(search: Record<string, unknown>): InboxSearch {
   return Object.fromEntries(Object.entries(parsed).filter(([, value]) => value !== undefined));
 }
 
-/** The query a search asks of a list of cards, leaving out a filter its state does not use. */
+/** The query a search asks of a list of cards, leaving out a filter its list does not use. */
 export function inboxList(search: InboxSearch, now: Date): InboxList {
-  const state = search.state ?? InboxListState.Open;
+  const resolved = search.state === InboxTab.Resolved;
   const list: {
     -readonly [K in keyof InboxList]: InboxList[K];
-  } = { state };
+  } = { state: resolved ? InboxListState.Resolved : InboxListState.Open };
   if (search.q !== undefined) list.q = search.q;
   if (search.project !== undefined) list.project = search.project;
   if (search.kind !== undefined) list.kind = search.kind;
-  if (state === InboxListState.Waiting && search.person !== undefined) list.person = search.person;
-  if (state === InboxListState.Resolved) {
+  if (resolved) {
     if (search.outcome !== undefined) list.outcome = search.outcome;
     if (search.since !== undefined) {
       const from = new Date(
@@ -78,13 +79,19 @@ export function inboxList(search: InboxSearch, now: Date): InboxList {
   return list;
 }
 
-/** The search with another state: Open is the default, so it leaves no key. */
-export function withState(search: InboxSearch, state: InboxListState): InboxSearch {
-  return inboxSearch({ ...search, state: state === InboxListState.Open ? undefined : state });
+/** The filters the search's list uses and has set. An update has no kind of card, so only a project narrows them. */
+function filters(search: InboxSearch): string[] {
+  if (search.state === InboxTab.Updates) return search.project === undefined ? [] : ['project'];
+  return Object.keys(inboxList(search, new Date())).filter((key) => key !== 'state' && key !== 'q');
+}
+
+/** The search with another tab: Decisions is the default, so it leaves no key. */
+export function withTab(search: InboxSearch, tab: InboxTab): InboxSearch {
+  return inboxSearch({ ...search, state: tab === InboxTab.Decisions ? undefined : tab });
 }
 
 /** The search with one key set, or removed when `value` is null. */
-export function withFilter<K extends 'q' | 'project' | 'kind' | 'outcome' | 'person' | 'since'>(
+export function withFilter<K extends 'q' | 'project' | 'kind' | 'outcome' | 'since'>(
   search: InboxSearch,
   key: K,
   value: InboxSearch[K] | null,
@@ -92,14 +99,14 @@ export function withFilter<K extends 'q' | 'project' | 'kind' | 'outcome' | 'per
   return inboxSearch({ ...search, [key]: value ?? undefined });
 }
 
-/** Whether a filter the search's state uses is set; the search text is not a filter. */
+/** Whether a filter the search's list uses is set; the search text is not a filter. */
 export function filtersSet(search: InboxSearch): boolean {
-  return Object.keys(inboxList(search, new Date())).some((key) => key !== 'state' && key !== 'q');
+  return filters(search).length > 0;
 }
 
-/** Whether the list is narrowed by the search text or a filter its state uses. */
+/** Whether the list is narrowed by the search text or a filter it uses. */
 export function narrowed(search: InboxSearch): boolean {
-  return Object.keys(inboxList(search, new Date())).some((key) => key !== 'state');
+  return search.q !== undefined || filtersSet(search);
 }
 
 /** The search with its filters removed; the state and the search text stay. */
@@ -110,11 +117,6 @@ export function withoutFilters(search: InboxSearch): InboxSearch {
 /** The search with its text removed. */
 export function withoutQuery(search: InboxSearch): InboxSearch {
   return withFilter(search, 'q', null);
-}
-
-/** The search with the Report open over the list, or closed when `open` is false. */
-export function withReport(search: InboxSearch, open: boolean): InboxSearch {
-  return inboxSearch({ ...search, report: open ? true : undefined });
 }
 
 /** The search with no task's drawer open. */
@@ -132,26 +134,26 @@ export const lastInboxSearch = {
   },
 };
 
-interface StateMemory {
+interface TabMemory {
   selected: string | null;
   scrollTop: number;
 }
 
-const memory: Record<InboxListState, StateMemory> = {
-  open: { selected: null, scrollTop: 0 },
-  waiting: { selected: null, scrollTop: 0 },
+const memory: Record<InboxTab, TabMemory> = {
+  decisions: { selected: null, scrollTop: 0 },
+  updates: { selected: null, scrollTop: 0 },
   resolved: { selected: null, scrollTop: 0 },
 };
 
-/** A state's selected row key and list scroll, kept across switching states and leaving the page. */
-export const inboxStateMemory = (state: InboxListState): StateMemory => memory[state];
+/** A tab's selected row key and list scroll, kept across switching tabs and leaving the page. */
+export const inboxTabMemory = (tab: InboxTab): TabMemory => memory[tab];
 
-/** Remembers a state's selected row key. */
-export function rememberSelected(state: InboxListState, selected: string | null): void {
-  memory[state].selected = selected;
+/** Remembers a tab's selected row key. */
+export function rememberSelected(tab: InboxTab, selected: string | null): void {
+  memory[tab].selected = selected;
 }
 
-/** Remembers a state's list scroll position. */
-export function rememberScroll(state: InboxListState, scrollTop: number): void {
-  memory[state].scrollTop = scrollTop;
+/** Remembers a tab's list scroll position. */
+export function rememberScroll(tab: InboxTab, scrollTop: number): void {
+  memory[tab].scrollTop = scrollTop;
 }

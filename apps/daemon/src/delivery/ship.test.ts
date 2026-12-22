@@ -11,7 +11,6 @@ import {
   InboxKind,
   mintId,
   WatchpointLoudness,
-  WatchpointReadVerdict,
   type BatchDto,
   type TaskDto,
   type WatchpointDetail,
@@ -1263,53 +1262,18 @@ describe('a pull request whose change hit a watchpoint set to Hold', () => {
     expect(lookCards()).toEqual([]);
   });
 
-  it('holds nothing for a reading with a judge answer or a question and no hit', async () => {
+  it('holds nothing for a reading with a question and no hit', async () => {
     h = createDeliveryHarness();
     const { batch, workstreams } = await openBatch('Add a migration', 'Alpha');
     h.commit(WATCHED);
     readingOf(h.only(workstreams).id, {
       hits: [],
-      reads: [{ key: 'migrations', verdict: 'finding', meets: 0, destructive: 0, acted: true }],
       shadow: [{ key: 'migrations', label: 'Migrations', asked: [WATCHED], more: 0, yes: 0 }],
     });
     const shipped = await finishAll(batch);
     expect(h.gh.autoMerged).toEqual([shipped.prUrl]);
     expect(lookCards()).toEqual([]);
   });
-
-  it.each([
-    { verdict: WatchpointReadVerdict.Finding, acted: true, held: true },
-    { verdict: WatchpointReadVerdict.Doubt, acted: true, held: true },
-    { verdict: WatchpointReadVerdict.Clean, acted: true, held: false },
-    // A read kept in shadow acts on nothing: the Ask hit is today's card and holds nothing.
-    { verdict: WatchpointReadVerdict.Finding, acted: false, held: false },
-  ])(
-    'ships an Ask hit read as $verdict (acted: $acted) held: $held',
-    async ({ verdict, acted, held }) => {
-      h = createDeliveryHarness();
-      const { batch, workstreams } = await openBatch('Add a migration', 'Alpha');
-      h.commit(WATCHED);
-      readingOf(h.only(workstreams).id, {
-        hits: [hitOf('hash-1', WatchpointLoudness.Ask)],
-        reads: [{ key: 'migrations', verdict, meets: 0.1, destructive: 0.1, acted }],
-      });
-      const shipped = await finishAll(batch);
-      if (held) {
-        expect(h.gh.autoMerged).toEqual([]);
-        expect(lookCards()).toHaveLength(1);
-        expect(lookCards()[0]?.options.map((o) => o.label)).toEqual(['merge', 'send_back']);
-        expect(lookCards()[0]?.detail).toMatchObject({
-          held: { batchId: batch.id, prUrl: shipped.prUrl },
-          watchpoints: [{ key: 'migrations', verdict }],
-        });
-      } else {
-        expect(h.gh.autoMerged).toEqual([shipped.prUrl]);
-        // The run raises the Look card when it records the reading, not the ship, so a read that holds nothing
-        // leaves no held card here.
-        expect(lookCards()).toEqual([]);
-      }
-    },
-  );
 
   it('is still held after a restart: a retry arms nothing and the card stays open', async () => {
     const { batch } = await heldPullRequest();

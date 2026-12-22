@@ -1,13 +1,13 @@
-import { InboxKind, InboxListState, InboxOutcome } from '@10db/contracts';
+import { InboxKind, InboxOutcome } from '@10db/contracts';
 import { ActionIcon, Indicator, Menu } from '@mantine/core';
 import { IconCheck, IconFilter } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
-import { usePeople } from '../../daemon/people';
 import { useProjects } from '../../daemon/queries';
 import { OUTCOME_LABELS } from './inbox-row-item';
 import {
   filtersSet,
   InboxSince,
+  InboxTab,
   withFilter,
   withoutFilters,
   type InboxSearch,
@@ -57,20 +57,19 @@ function FilterGroup({
 }
 
 /**
- * The panel's Filter menu: the project and kind, who a question waits on (Waiting), and how and when a card
+ * The panel's Filter menu: the project, the kind of card, which an update has none of, and how and when a card
  * closed (Resolved). Each choice goes to the URL, and a dot on the button says a filter is set.
  */
 export function InboxFilterMenu({
-  state,
+  tab,
   search,
   onChange,
 }: {
-  readonly state: InboxListState;
+  readonly tab: InboxTab;
   readonly search: InboxSearch;
   readonly onChange: (next: InboxSearch) => void;
 }): ReactNode {
   const projects = useProjects().data ?? [];
-  const people = (usePeople().data ?? []).filter((p) => !p.isBuilder);
   return (
     <Menu position="bottom-end" width={220} withinPortal>
       <Menu.Target>
@@ -100,51 +99,31 @@ export function InboxFilterMenu({
             />
           ))}
         </FilterGroup>
-        <Menu.Divider />
-        <FilterGroup label="Kind">
-          <Choice
-            label="Any Kind"
-            checked={search.kind === undefined}
-            onChoose={() => {
-              onChange(withFilter(search, 'kind', null));
-            }}
-          />
-          {Object.values(InboxKind).map((kind) => (
-            <Choice
-              key={kind}
-              label={KIND_LABELS[kind]}
-              checked={search.kind === kind}
-              onChoose={() => {
-                onChange(withFilter(search, 'kind', kind));
-              }}
-            />
-          ))}
-        </FilterGroup>
-        {state === InboxListState.Waiting ? (
+        {tab === InboxTab.Updates ? null : (
           <>
             <Menu.Divider />
-            <FilterGroup label="With">
+            <FilterGroup label="Kind">
               <Choice
-                label="Anyone"
-                checked={search.person === undefined}
+                label="Any Kind"
+                checked={search.kind === undefined}
                 onChoose={() => {
-                  onChange(withFilter(search, 'person', null));
+                  onChange(withFilter(search, 'kind', null));
                 }}
               />
-              {people.map((person) => (
+              {Object.values(InboxKind).map((kind) => (
                 <Choice
-                  key={person.id}
-                  label={person.name}
-                  checked={search.person === person.id}
+                  key={kind}
+                  label={KIND_LABELS[kind]}
+                  checked={search.kind === kind}
                   onChoose={() => {
-                    onChange(withFilter(search, 'person', person.id));
+                    onChange(withFilter(search, 'kind', kind));
                   }}
                 />
               ))}
             </FilterGroup>
           </>
-        ) : null}
-        {state === InboxListState.Resolved ? (
+        )}
+        {tab === InboxTab.Resolved ? (
           <>
             <Menu.Divider />
             <FilterGroup label="Outcome">

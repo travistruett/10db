@@ -18,7 +18,7 @@ const hit = (sql: string, more: string[] = []): WatchpointHit => ({
     label: 'Migrations',
     why: '',
     guidance: '',
-    loudness: WatchpointLoudness.Ask,
+    loudness: WatchpointLoudness.Hold,
   },
   files: [
     ...more.map(extra),
@@ -43,10 +43,10 @@ describe('classifyHits', () => {
     const optedIn = classifyHits(detail, [{ key: 'migrations', cardOnlyOnRisky: true }]);
     expect(optedIn.hits.map((h) => [h.change, h.watchpoint.loudness])).toEqual([
       [WatchpointChange.Additive, WatchpointLoudness.Show],
-      [WatchpointChange.Risky, WatchpointLoudness.Ask],
+      [WatchpointChange.Risky, WatchpointLoudness.Hold],
     ]);
     const asBefore = classifyHits(detail, [{ key: 'migrations', cardOnlyOnRisky: false }]);
-    expect(asBefore.hits.map((h) => h.watchpoint.loudness)).toEqual(['ask', 'ask']);
+    expect(asBefore.hits.map((h) => h.watchpoint.loudness)).toEqual(['hold', 'hold']);
   });
 
   it('is additive only when every file was classed: an unclassed file keeps the loudness', () => {
@@ -62,9 +62,9 @@ describe('classifyHits', () => {
     };
     const out = classifyHits(detail, [{ key: 'migrations', cardOnlyOnRisky: true }]);
     expect(out.hits.map((h) => [h.change, h.watchpoint.loudness])).toEqual([
-      [WatchpointChange.Unknown, WatchpointLoudness.Ask],
+      [WatchpointChange.Unknown, WatchpointLoudness.Hold],
       [WatchpointChange.Additive, WatchpointLoudness.Show],
-      [WatchpointChange.Unknown, WatchpointLoudness.Ask],
+      [WatchpointChange.Unknown, WatchpointLoudness.Hold],
     ]);
   });
 

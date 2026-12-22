@@ -38,7 +38,6 @@ const MAX_FIELD = 400;
 const LOUDNESS_WORDS: Readonly<Record<WatchpointLoudness, string>> = {
   [WatchpointLoudness.Show]: 'Show',
   [WatchpointLoudness.Review]: 'Review',
-  [WatchpointLoudness.Ask]: 'Ask',
   [WatchpointLoudness.Hold]: 'Hold',
 };
 
@@ -95,7 +94,7 @@ function describe(w: Watchpoint): string[] {
     ...(w.why === '' ? [] : [`Why it matters, shown to every lane: ${quoted(w.why)}`]),
     ...(w.guidance === '' ? [] : [`What to check, shown to every lane: ${quoted(w.guidance)}`]),
     ...(w.question === null ? [] : [`Judge's question: ${quoted(w.question)}`]),
-    `Card only on risky changes: ${w.cardOnlyOnRisky ? 'yes, additive changes go to Activity with no card' : 'no'}`,
+    `Only risky changes: ${w.cardOnlyOnRisky ? 'yes, additive changes are just listed in Updates' : 'no'}`,
     ...(w.knowledge.length === 0 ? [] : [`Knowledge topics: ${w.knowledge.join(', ')}`]),
   ];
 }

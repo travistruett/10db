@@ -195,7 +195,7 @@ test('answering a question with a digit and Enter selects the next row and lower
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
-test('questions a run already went ahead on share one row that no badge counts, and each is answered from it', async ({
+test('questions a run already went ahead on share one row under Updates that no badge counts, and each is answered from it', async ({
   page,
   request,
 }) => {
@@ -240,29 +240,35 @@ test('questions a run already went ahead on share one row that no badge counts, 
   }
 
   // Three assumed questions are one row that names the count, and neither the daemon's total nor the badge moves.
+  // Decisions has none of them.
   await page.goto(inboxUrl(''));
+  await expect(rowsOf(page).first()).toBeVisible();
+  await expect(rowsOf(page).filter({ hasText: /10db went ahead/ })).toHaveCount(0);
+  await page.goto(inboxUrl('&state=updates'));
   const assumed = rowsOf(page).filter({ hasText: '10db went ahead on 3 questions' });
   await expect(assumed).toHaveCount(1);
   expect(await openTotal(request)).toBe(totalBefore);
   expect(await count()).toBe(before);
 
-  // Opening it lists each question with its answers, starting on the option the run took.
+  // Opening it lists each question with the answer its run took and how to undo it.
   await assumed.click();
-  const questions = page.getByText(/Assumed e2e: which notice period/);
+  const questions = page.getByRole('article', { name: /Assumed e2e: which notice period/ });
   await expect(questions).toHaveCount(3);
-  await expect(page.getByRole('radio', { name: /Keep: Thirty days/ })).toHaveCount(3);
-  await expect(page.getByRole('radio', { name: /Sixty days/ })).toHaveCount(3);
+  await expect(questions.first()).toContainText('It went with: Thirty days');
+  await expect(questions.first()).toContainText('To undo: change the constant back');
+  await page.screenshot({ path: resolve(E2E_DIR, 'updates-went-ahead.png') });
 
-  // Answering one takes it out of the row, which keeps the others.
-  await page.getByRole('button', { name: 'Send Answer' }).first().click();
-  await expect(questions).toHaveCount(2);
-  await expect(rowsOf(page).filter({ hasText: '10db went ahead on 2 questions' })).toHaveCount(1);
-
-  // The rest are answered so no later test reads them.
-  await page.getByRole('button', { name: 'Send Answer' }).first().click();
-  await expect(questions).toHaveCount(1);
-  await page.getByRole('button', { name: 'Send Answer' }).first().click();
-  await expect(questions).toHaveCount(0);
+  // Change the Answer offers the question's options, starting on the one the run took; answering takes it out of
+  // the row, which keeps the others. The rest are answered so no later test reads them.
+  for (const left of [2, 1, 0]) {
+    await page.getByRole('button', { name: 'Change the Answer' }).first().click();
+    await expect(page.getByRole('radio', { name: /Keep: Thirty days/ })).toBeChecked();
+    await expect(page.getByRole('radio', { name: /Sixty days/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Send Answer' }).click();
+    // The answered question leaves with its Send Answer, and the others stay as they were.
+    await expect(page.getByRole('button', { name: 'Send Answer' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Change the Answer' })).toHaveCount(left);
+  }
   await expect(rowsOf(page).filter({ hasText: /10db went ahead/ })).toHaveCount(0);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
@@ -1025,7 +1031,7 @@ test("a status is in Activity, not in Open, and it is not the builder's", async 
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(inboxUrl(''));
-  await expect(page.getByRole('radio', { name: /^Open/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /^Decisions/ })).toBeChecked();
   // The card's title says what is stuck, not which task; the status has no question until it asks.
   const stuck = 'A task is stuck';
   // A task whose session stopped with an error, in no batch, has nothing to answer: a status too.
@@ -1105,33 +1111,26 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
       .filter({ hasText: /A change touches .Migrations.\. Let it merge\?/ })
       .filter({ hasText: HELD_TASK });
     await row.click();
-    // A held card names the pull request and the watchpoint's verdict, and answers Merge or Send Back.
+    // A held card names the pull request, and answers Merge or Send Back.
     await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(
       'href',
       HELD_PR,
     );
-    await expect(page.getByLabel('Verdicts')).toContainText('Migrations');
-    await expect(page.getByLabel('Verdicts')).toContainText('Set to Hold');
     await expect(page.getByRole('button', { name: 'Looks Right' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Send Back' })).toBeVisible();
     await page.getByRole('button', { name: /^Merge/ }).click();
     await expect(row).toHaveCount(0);
 
-    // Settings › Decisions lists the watchpoint read, and says it is not running where no judge can answer it.
+    // A decision says in Settings why it can't be replayed. One that can be asks the daemon, which sends nothing
+    // with the judge off and says so.
     await page.goto('/settings/decisions');
+    await page.getByRole('button', { name: 'Watchpoint Question' }).click();
+    const question = page.getByRole('dialog', { name: 'Watchpoint Question' });
     await expect(
-      page.getByRole('row', { name: /Watchpoint Read/ }).getByText('Not running on this account'),
-    ).toBeVisible();
-
-    // A decision nothing is recorded about says why it can't be replayed. One that can be asks the daemon,
-    // which sends nothing with the judge off and says so.
-    await page.getByRole('button', { name: 'Watchpoint Read' }).click();
-    const watchpointRead = page.getByRole('dialog', { name: 'Watchpoint Read' });
-    await expect(
-      watchpointRead.getByText('No score: 10db records nothing after this decision'),
+      question.getByText('No score: 10db records nothing after this decision'),
     ).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(watchpointRead).toBeHidden();
+    await expect(question).toBeHidden();
     await page.getByRole('button', { name: 'Who a Question Goes To' }).click();
     await expect(
       page

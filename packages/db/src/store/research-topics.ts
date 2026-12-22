@@ -78,7 +78,10 @@ export function toResearchTopicDto(
     releaseError: row.releaseError,
     actedOn: {
       acted: findings.filter(
-        (f) => f.state !== FindingState.Open && f.state !== FindingState.Discussing,
+        (f) =>
+          f.state !== FindingState.Open &&
+          f.state !== FindingState.Discussing &&
+          f.state !== FindingState.Done,
       ).length,
       shown: findings.length,
     },

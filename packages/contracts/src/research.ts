@@ -78,6 +78,8 @@ export const FindingState = {
   Discussing: 'discussing',
   NotDoing: 'not_doing',
   Watching: 'watching',
+  /** 10db saw the project already has what the finding asks for. */
+  Done: 'done',
 } as const;
 export type FindingState = (typeof FindingState)[keyof typeof FindingState];
 

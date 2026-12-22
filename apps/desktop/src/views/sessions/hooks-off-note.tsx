@@ -1,9 +1,9 @@
-import { InboxKind, InboxListState, type ProjectId } from '@10db/contracts';
+import { InboxKind, type ProjectId } from '@10db/contracts';
 import { Anchor, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useInbox } from '../../daemon/queries';
 import { hookReview } from '../inbox/hook-approval';
-import { rememberSelected } from '../inbox/inbox-search';
+import { InboxTab, rememberSelected } from '../inbox/inbox-search';
 
 /**
  * Why the repo's hooks are not running, in a sandboxed chat's access card: the project's hook card is open in the
@@ -29,7 +29,7 @@ export function HooksOffNote({ projectId }: { readonly projectId: ProjectId }) {
         size="xs"
         onClick={() => {
           // A single card's row is keyed by its id, so the Inbox opens on it.
-          rememberSelected(InboxListState.Open, card.id);
+          rememberSelected(InboxTab.Decisions, card.id);
           void navigate({ to: '/inbox' });
         }}
       >

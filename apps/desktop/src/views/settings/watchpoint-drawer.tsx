@@ -195,6 +195,8 @@ export function WatchpointDrawer({
       starter: watchpoint?.starter ?? null,
       globs: lines(draft.paths),
     });
+  const rung = rungOf(draft.loudness);
+  const riskyLabel = `${rung?.label ?? ''} only risky changes`;
   const submit = () => {
     if (watchpoint !== null && !dirty) {
       onClose();
@@ -285,7 +287,7 @@ export function WatchpointDrawer({
             <FaderNames />
           </Box>
           <Text size="xs" c="dimmed" mt="sm">
-            {rungOf(draft.loudness)?.gets}
+            {rung?.gets}
           </Text>
         </Input.Wrapper>
         {offersRisky ? (
@@ -293,17 +295,17 @@ export function WatchpointDrawer({
             size="md"
             label={
               <Group gap="xs" component="span" wrap="nowrap">
-                Card only on risky changes
+                {riskyLabel}
                 <Tooltip
                   multiline
                   w={260}
-                  label="Changes that only add, such as a new field or endpoint, go to Activity with no card."
+                  label="Changes that only add, such as a new field or endpoint, are just listed in Updates."
                 >
-                  <IconInfoCircle size={16} aria-label="About card only on risky changes" />
+                  <IconInfoCircle size={16} aria-label={`About ${riskyLabel}`} />
                 </Tooltip>
               </Group>
             }
-            aria-label="Card only on risky changes"
+            aria-label={riskyLabel}
             checked={draft.cardOnlyOnRisky}
             onChange={(e) => {
               change({ cardOnlyOnRisky: e.currentTarget.checked });

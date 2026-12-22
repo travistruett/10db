@@ -197,14 +197,15 @@ describe('code layout', () => {
       'inbox-empty.tsx': "an empty list's Clear Filters",
       'inbox-row-item.tsx': "a list row's Dismiss, over the row",
       'pass-ready-row.tsx': "a pass's pages, each with its own Commit on its line",
-      'report-parts.tsx':
-        "the Report's lines, each with one Open Card or View Task, not a card's answers",
-      'report-view.tsx': "the Report's Back to Inbox, at the top of its content",
+      'radar-update.tsx': "a settled finding's View Task, beside what became of it",
       'resolved-detail.tsx':
         "a closed card's Withdraw This Answer: it takes back a decision, and the card has no bar",
       'stakeholder-extras.tsx':
         'Copy for, Reply To and Withdraw, each beside the message it acts on',
       'system-card-list.tsx': "10db's own cards, never answered: each fix sits by its reason",
+      'updates-inbox.tsx': "the list's Mark All Read, over its rows",
+      'watchpoint-update.tsx': "each matched task's own ways out, inside its fold",
+      'went-ahead-update.tsx': "each question's Change the Answer, on its own card",
     };
     const drawsButton = (source: string): boolean =>
       [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'@mantine\/core'/g)].some((m) =>

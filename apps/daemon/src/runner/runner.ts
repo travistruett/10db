@@ -102,7 +102,6 @@ import {
   WatchpointLoudness,
   PrincipleKind,
   ReviewerVerdict,
-  WatchpointReadVerdict,
   TakeOutStep,
   DEFAULT_CAPACITY_SETTINGS,
   type CopyId,
@@ -686,8 +685,6 @@ import {
   WATCHPOINT_HIT_SOURCES,
   evalDefinitionSource,
   MAX_REVIEWER_PRINCIPLES,
-  projectReadActs,
-  readWatchpointHits,
   reviewBasis,
   reviewWatchpointHits,
   watchpointHitsAfter,
@@ -3006,8 +3003,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           });
         },
       });
-      // Each hit is classed risky or additive; a watchpoint that opted into "card only on risky changes" quiets its
-      // additive hits to Show before they are read, so no judge is asked and no card is raised.
+      // Each hit is classed risky or additive; a watchpoint that opted into only risky changes quiets its
+      // additive hits to Show, so no reviewer is asked and no card is raised.
       detail = classifyHits(detail, watchpoints, (key, error) => {
         opts.logger.warn(
           {
@@ -3018,28 +3015,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           'a watchpoint hit could not be classed risky or additive; it keeps its loudness',
         );
       });
-      // Each Ask hit is read and the read is kept on the reading. It acts (holds a pull request, or is a notice with no
-      // card) only once the project's shadow week is over and no clean read was sent back; until then it is asked in
-      // shadow. The same head was read already (a Review or QA step with no new commits): the answered reads stand,
-      // as the project's read acts now, and the rest are asked again.
-      const acts =
-        detail.hits.some((h) => h.watchpoint.loudness === WatchpointLoudness.Ask) &&
-        projectReadActs(db, row.projectId, opts.clock.now()).acts;
-      const kept =
-        earlier?.head === head
-          ? (earlier.reads ?? [])
-              .filter((r) => r.verdict === WatchpointReadVerdict.Hold || r.meets !== null)
-              .map((r) => (r.verdict === WatchpointReadVerdict.Hold ? r : { ...r, acted: acts }))
-          : [];
-      const fresh = await readWatchpointHits(
-        { judge: opts.judge, read, acts },
-        detail.hits.filter((h) => !kept.some((r) => r.key === h.watchpoint.key)),
-        { projectId: row.projectId, workstreamId: id },
-      );
-      const reads = detail.hits.flatMap((h) =>
-        [...kept, ...fresh].filter((r) => r.key === h.watchpoint.key).slice(0, 1),
-      );
-      if (reads.length > 0) detail = { ...detail, reads };
       // Each Review hit is read by a fresh reviewer, kept on the reading. A restart before the reading is written runs
       // the step again and asks again; the same head (a Review or QA step with no new commits) keeps the answers.
       const reviewing = detail.hits.filter(
@@ -3114,8 +3089,8 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * Why a watchpoint reading forces a Review: in a loop run an Ask or Hold hit does, since nothing holds its pull
-   * request for the builder; elsewhere an Ask hit does.
+   * Why a watchpoint reading forces a Review: in a loop run a Review or Hold hit does, since nothing holds its pull
+   * request for the builder; elsewhere a Review hit its fresh reviewer did not clear does.
    */
   function watchpointForcedReason(
     row: WorkstreamRow,
@@ -3127,7 +3102,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   /**
    * Records a watchpoint reading as the run's newest, in the write that moves the run on, and says for each
    * eval definition file whose classification the reading adds or changes that it changed. A loop run records it
-   * quieted (`quietForLoop`): the builder is told in Activity, and no hit holds a pull request.
+   * quieted (`quietForLoop`): the builder is told in Updates, and no hit holds a pull request.
    */
   function recordWatchpointReading(
     ctx: WriteContext,
@@ -8954,7 +8929,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         return;
       }
       // The diff is read before the write, which then adds the review it forces.
-      // Read first: a watchpoint set to ask forces a review when nothing else does.
+      // Read first: a watchpoint a reviewer checks, or that holds, forces a review when nothing else does.
       const watchpoints = await watchpointReadingAfter(id, ctl, row, checkout);
       const evalCoverage = await withLastBefore(row, await evalCoverageAfter(id, row, checkout));
       const forced =

@@ -1,5 +1,4 @@
 import {
-  InboxListState,
   InboxState,
   passHoldsTasks,
   WorkstreamState,
@@ -34,7 +33,7 @@ import { CancelRunModal } from '../board/cancel-run-modal';
 import { ProjectTaskDrawer } from '../board/project-task-drawer';
 import { canCloseRun, canRetryRun } from '../board/task-state';
 import { useNewPlan } from '../sessions/start-fresh-tab';
-import { rememberSelected } from '../inbox/inbox-search';
+import { InboxTab, rememberSelected } from '../inbox/inbox-search';
 import { OpenRowKind, type OpenRow } from '../inbox/inbox-row-item';
 import { useOpenInboxCount } from '../inbox/inbox-count';
 import { useDecisions } from '../inbox/open-rows';
@@ -149,7 +148,7 @@ export function FactoryOverview({
       openPass(row.row.items[0].projectId);
       return;
     }
-    rememberSelected(InboxListState.Open, row.key);
+    rememberSelected(InboxTab.Decisions, row.key);
     openInbox();
   };
 

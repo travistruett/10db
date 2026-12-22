@@ -1,6 +1,7 @@
 # A watchpoint hold is derived from readings and answers, not stored
 
 - **Date:** 2026-11-28
+- **Amended by:** `decisions/2026-12-22-what-the-builder-asked-to-be-told-is-an-update-in-the-inbox.md`, only a watchpoint set to Hold holds
 
 ## Decision
 

@@ -14,7 +14,7 @@ import {
   WatchpointCardDetail,
   WatchpointLoudness,
   ReviewerVerdict,
-  WatchpointReadVerdict,
+  WatchpointHoldReason,
   type BatchId,
   type CardBrief,
   type CardResolution,
@@ -47,22 +47,10 @@ import {
 import { CardTier, fitSentence, fitTitle, postNotice } from '../inbox';
 import { quotedWords } from '../knowledge';
 import { finishedWarnings, newestWatchpointRow, warningsOnHits } from './notes';
-import { holdingHits, holdsMerge } from './read';
-import { raiseReadDisagreement } from './read-disagreement-card';
 
-const hitsAt = (detail: WatchpointDetail | null, loudness: WatchpointLoudness): WatchpointHit[] =>
-  detail?.hits.filter((h) => h.watchpoint.loudness === loudness) ?? [];
-
-/** The Ask hits the judge read as clean while its read acts: they are a notice, not a card, and hold nothing. */
-function cleanReadHits(detail: WatchpointDetail | null): WatchpointHit[] {
-  return (
-    detail?.hits.filter((hit) => {
-      if (hit.watchpoint.loudness !== WatchpointLoudness.Ask) return false;
-      const read = detail.reads?.find((r) => r.key === hit.watchpoint.key);
-      return read?.acted === true && read.verdict === WatchpointReadVerdict.Clean;
-    }) ?? []
-  );
-}
+/** The hits of a reading that keep a pull request from merging: those of a watchpoint set to Hold. */
+export const holdingHits = (detail: WatchpointDetail | null): WatchpointHit[] =>
+  detail?.hits.filter((h) => h.watchpoint.loudness === WatchpointLoudness.Hold) ?? [];
 
 /** A Review hit's reviewer answer, when one was taken. */
 const reviewOf = (
@@ -73,30 +61,8 @@ const reviewOf = (
     ? detail?.reviews?.find((r) => r.key === hit.watchpoint.key)
     : undefined;
 
-/** The Review hits a fresh reviewer cleared: a notice with its reason, no card. */
-function reviewerClearedHits(detail: WatchpointDetail | null): WatchpointHit[] {
-  return (
-    detail?.hits.filter((hit) => reviewOf(detail, hit)?.verdict === ReviewerVerdict.Clean) ?? []
-  );
-}
-
-/**
- * The Review hits that go to the builder as an Ask hit does: the reviewer doubted, found a one-way door or could not
- * answer, or no reviewer answered at all (a reading that never asked one fails closed).
- */
-function reviewerPassedHits(detail: WatchpointDetail | null): WatchpointHit[] {
-  return (
-    detail?.hits.filter(
-      (hit) =>
-        hit.watchpoint.loudness === WatchpointLoudness.Review &&
-        reviewOf(detail, hit)?.verdict !== ReviewerVerdict.Clean,
-    ) ?? []
-  );
-}
-
-/** What the reviewer said of a hit, for a card or a notice: its verdict in words, its reason and its notes. */
-function reviewerWords(answer: ReviewerAnswer | undefined): string {
-  if (answer === undefined) return 'No reviewer answered, so this is asked of you.';
+/** What the reviewer said of a hit, for the notice: its verdict in words, its reason and its notes. */
+function reviewerWords(answer: ReviewerAnswer): string {
   const lead = {
     [ReviewerVerdict.Clean]: 'Reviewer: clean.',
     [ReviewerVerdict.Doubt]: 'Reviewer is not sure.',
@@ -111,10 +77,18 @@ function reviewerWords(answer: ReviewerAnswer | undefined): string {
 const labelsOf = (hits: readonly WatchpointHit[]): string =>
   hits.map((h) => h.watchpoint.label).join(', ');
 
-/** Why a review must follow a run whose change hit a watchpoint set to ask; null when none did. */
+/**
+ * Why a review must follow a run: a watchpoint set to Review was hit and its fresh reviewer did not clear the change
+ * (it doubted, found a one-way door, or never answered). Null when none did.
+ */
 export function watchpointReviewReason(detail: WatchpointDetail | null): string | null {
-  const asks = [...hitsAt(detail, WatchpointLoudness.Ask), ...reviewerPassedHits(detail)];
-  return asks.length === 0 ? null : `a watchpoint asks for you: ${labelsOf(asks)}`;
+  const doubted =
+    detail?.hits.filter(
+      (hit) =>
+        hit.watchpoint.loudness === WatchpointLoudness.Review &&
+        reviewOf(detail, hit)?.verdict !== ReviewerVerdict.Clean,
+    ) ?? [];
+  return doubted.length === 0 ? null : `a watchpoint needs a second look: ${labelsOf(doubted)}`;
 }
 
 /**
@@ -137,9 +111,9 @@ const UNREADABLE_DIFF =
 const ONLY_BUILDER_MERGES = 'Only the builder can release the hold on this pull request';
 
 /**
- * Tells the builder what a run's reading hit, inside the write that records it. Ask hits raise the workstream's one
- * Look card (a second reading updates it), and so do hits that hold the pull request when the landing can be held
- * (`landing`); show hits post one notice. The run never waits on either.
+ * Tells the builder what a run's reading hit, inside the write that records it. Hold hits raise the workstream's one
+ * Look card (a second reading updates it); every other hit is a line in Activity and a row in the Inbox's Updates,
+ * which reads the recorded evidence. The run never waits on either.
  */
 export function announceWatchpointReading(
   ctx: WriteContext,
@@ -155,14 +129,8 @@ export function announceWatchpointReading(
   // A reading comes while review rounds may remain, so a reviewer's warning is sent back to the lane instead
   // (`raiseWarnedLookCard` is the card for one the rounds could not send back).
   raiseLookCard(ctx, { ...input, warnings: new Map() });
-  if (hitsAt(input.detail, WatchpointLoudness.Ask).length > 0)
-    raiseReadDisagreement(ctx, input.projectId);
-  // A clean read of an Ask hit is told as a Show hit is, with no card: the judge read it and found nothing.
-  const shows = [
-    ...hitsAt(input.detail, WatchpointLoudness.Show),
-    ...cleanReadHits(input.detail),
-    ...reviewerClearedHits(input.detail),
-  ];
+  const shows =
+    input.detail?.hits.filter((h) => h.watchpoint.loudness !== WatchpointLoudness.Hold) ?? [];
   if (shows.length > 0)
     postNotice(ctx, {
       tier: CardTier.Notice,
@@ -173,18 +141,17 @@ export function announceWatchpointReading(
       line: `${input.taskTitle} touched ${labelsOf(shows)}`,
       body: shows
         .map((h) => {
-          const cleared = reviewOf(input.detail, h);
-          return `${h.watchpoint.label}: ${h.files.map((f) => f.path).join(', ')}${cleared === undefined ? '' : `\n${reviewerWords(cleared)}`}`;
+          const review = reviewOf(input.detail, h);
+          return `${h.watchpoint.label}: ${h.files.map((f) => f.path).join(', ')}${review === undefined ? '' : `\n${reviewerWords(review)}`}`;
         })
         .join('\n'),
     });
 }
 
 /**
- * The one Look card for a reviewer's warning on a watched file that review rounds did not send back: the review that
- * gave it was at the round limit, so the work ships and the builder is told, the card leading with the warning. It
- * reads the run's newest reading, so it names the files that reading hit; a warning on any other file, or a step that
- * warned of nothing, raises nothing.
+ * Refreshes a held change's Look card with a reviewer's warning that review rounds did not send back: the review that
+ * gave it was at the round limit, so the card leads with it. It reads the run's newest reading, so it names the files
+ * that reading hit. A warning on a file no Hold watchpoint covers raises no card: Updates leads with it.
  */
 export function raiseWarnedLookCard(
   ctx: WriteContext,
@@ -240,16 +207,12 @@ export function mergeApproval(
 }
 
 /** A later reading with nothing to ask about closes the card the earlier one left, as 10db's own withdrawal. */
-function withdrawLiveCard(
-  ctx: WriteContext,
-  workstreamId: WorkstreamId,
-  reason = 'The change no longer touches it.',
-): void {
+function withdrawLiveCard(ctx: WriteContext, workstreamId: WorkstreamId): void {
   const live = openItemsForWorkstream(ctx.tx, workstreamId).find(
     (item) => item.kind === InboxKind.Watchpoint && item.state === InboxState.Open,
   );
   if (live === undefined) return;
-  const resolution: CardResolution = { by: '10db', reason };
+  const resolution: CardResolution = { by: '10db', reason: 'The change no longer touches it.' };
   updateInboxItem(ctx, live.id, {
     state: InboxState.Resolved,
     detail: { ...live.detail, [CARD_RESOLUTION]: resolution },
@@ -287,9 +250,8 @@ function watched(hits: readonly WatchpointHit[]): string {
 /**
  * Gives the workstream its one Look card for a reading, or updates the one it has, or closes it when the reading
  * leaves nothing to look at (a skipped reading closes nothing: it says nothing about the change). The hits it names
- * are the Ask hits not looked at, and the hits that hold the pull request (`landing`) not released by a Merge for
- * their diff. A card with a holding hit carries `held` and offers Merge and Send Back; any other offers Looks Right
- * and Send Back, and says so when a Hold hit has no landing that can be held.
+ * are those of a watchpoint set to Hold not released by a Merge for their diff. With a landing that can be held the
+ * card carries `held` and offers Merge and Send Back; with none it says so, and offers Looks Right and Send Back.
  */
 export function raiseLookCard(
   ctx: WriteContext,
@@ -312,57 +274,20 @@ export function raiseLookCard(
     input.warnings ?? finishedWarnings(getWorkstreamRow(ctx.tx, input.workstreamId).steps);
   const looked = lookedAt(ctx.tx, input.workstreamId);
   const merged = mergeApproval(ctx.tx, input.workstreamId);
-  const holding = new Map(
-    (landing === null || detail === null ? [] : holdingHits(detail)).map((h) => [
-      h.watchpoint.key,
-      h,
-    ]),
-  );
-  const cleared = new Set(
-    [...cleanReadHits(detail), ...reviewerClearedHits(detail)].map((h) => h.watchpoint.key),
-  );
-  const hits = (detail?.hits ?? []).filter(
-    (h) =>
-      // A reviewer's warning on a file a Show watchpoint matched is worth a card the watchpoint alone is not.
-      (h.watchpoint.loudness !== WatchpointLoudness.Show ||
-        h.files.some((f) => warnings.has(f.path))) &&
-      !cleared.has(h.watchpoint.key) &&
-      (holding.has(h.watchpoint.key) ? !merged(h) : !looked.has(h.watchpoint.key)),
+  const hits = holdingHits(detail).filter((h) =>
+    landing === null ? !looked.has(h.watchpoint.key) : !merged(h),
   );
   if (hits.length === 0) {
-    if (detail?.skipped === null)
-      withdrawLiveCard(
-        ctx,
-        input.workstreamId,
-        reviewerClearedHits(detail).length > 0 ? 'A reviewer cleared the new change.' : undefined,
-      );
+    if (detail?.skipped === null) withdrawLiveCard(ctx, input.workstreamId);
     return;
   }
-  const held = landing !== null && hits.some((h) => holding.has(h.watchpoint.key));
-  const watchpoints = hits.map((h) => {
-    const read = detail?.reads?.find((r) => r.key === h.watchpoint.key);
-    const verdict = !holding.has(h.watchpoint.key)
-      ? undefined
-      : h.watchpoint.loudness === WatchpointLoudness.Hold
-        ? WatchpointReadVerdict.Hold
-        : read?.verdict;
-    const review = reviewOf(detail, h);
-    return {
-      key: h.watchpoint.key,
-      label: h.watchpoint.label,
-      ...(verdict === undefined ? {} : { verdict }),
-      ...(review === undefined
-        ? {}
-        : {
-            review: {
-              verdict: review.verdict,
-              reason: review.reason,
-              ...(review.notes === undefined ? {} : { notes: review.notes }),
-            },
-          }),
-      ...(h.hash === undefined ? {} : { hash: h.hash }),
-    };
-  });
+  const held = landing !== null;
+  const watchpoints = hits.map((h) => ({
+    key: h.watchpoint.key,
+    label: h.watchpoint.label,
+    ...(held ? { verdict: WatchpointHoldReason.Hold } : {}),
+    ...(h.hash === undefined ? {} : { hash: h.hash }),
+  }));
   const cardDetail = {
     watchpoints,
     ...(held ? { held: { batchId: landing.batchId, prUrl: landing.prUrl } } : {}),
@@ -388,16 +313,8 @@ export function raiseLookCard(
         { label: WatchpointChoice.SendBack, description: 'Files a task with your note.' },
       ];
   const warned = warningWords(hits, warnings);
-  const touched = lookBody(hits, held ? landing : null, {
-    unreadable: held && hits.some((h) => holding.has(h.watchpoint.key) && h.hash === undefined),
-    cantHold:
-      landing === null && hits.some((h) => h.watchpoint.loudness === WatchpointLoudness.Hold),
-  });
-  const reviewed = hits
-    .filter((h) => h.watchpoint.loudness === WatchpointLoudness.Review)
-    .map((h) => `${h.watchpoint.label}: ${reviewerWords(reviewOf(detail, h))}`);
-  const reviewerLead = reviewed.length === 0 ? null : reviewed.join('\n\n');
-  const body = [warned, reviewerLead, touched].filter((part) => part !== null).join('\n\n');
+  const touched = lookBody(hits, landing);
+  const body = [warned, touched].filter((part) => part !== null).join('\n\n');
   const title = fitTitle(
     held ? `A change touches ${watched(hits)}. Let it merge?` : `A change touches ${watched(hits)}`,
   );
@@ -406,15 +323,12 @@ export function raiseLookCard(
       held
         ? "A task's change hit a watchpoint that holds its pull request until you answer."
         : warned === null
-          ? "A task's change touched files a watchpoint asks you to look at."
-          : 'A reviewer found a problem in files a watchpoint asks you to look at.',
+          ? "A task's change hit a watchpoint you set to Hold, and its landing can't be held."
+          : 'A reviewer found a problem in files a watchpoint of yours holds.',
     ),
     yours:
       'A watchpoint marks what you asked to see before it goes on, so only you can say whether the change is right.',
-    did: [
-      'Read the change against your watchpoints.',
-      ...(reviewed.length === 0 ? [] : ['A reviewer read it too.']),
-    ],
+    did: ['Read the change against your watchpoints.'],
     ifLeft: held
       ? 'The pull request stays held until you answer.'
       : 'The task goes on without you, and this card stays until you answer.',
@@ -471,15 +385,8 @@ function touchedWords(hits: readonly WatchpointHit[]): string {
 }
 
 /** What a Look card says: what the change touched and, on a held card, what each answer does to the pull request. */
-function lookBody(
-  hits: readonly WatchpointHit[],
-  landing: HeldLanding | null,
-  says: { readonly unreadable: boolean; readonly cantHold: boolean },
-): string {
-  if (landing === null) {
-    const touched = touchedWords(hits);
-    return says.cantHold ? `${touched}\n\n${CANT_HOLD}` : touched;
-  }
+function lookBody(hits: readonly WatchpointHit[], landing: HeldLanding | null): string {
+  if (landing === null) return `${touchedWords(hits)}\n\n${CANT_HOLD}`;
   const others =
     landing.alsoWaiting.length === 0
       ? ''
@@ -487,7 +394,7 @@ function lookBody(
   const parts = [
     `The change touched ${labelsOf(hits)}, which holds its pull request until you answer.`,
     landing.prUrl === null ? NO_PULL_REQUEST_YET : `Pull request: ${landing.prUrl}`,
-    says.unreadable
+    hits.some((h) => h.hash === undefined)
       ? UNREADABLE_DIFF
       : 'Merge approves exactly the changes to these files that you were shown and lets the pull request merge as planned. A later change to them asks again. Send Back closes the pull request and files a task with your note.',
   ];
@@ -538,7 +445,7 @@ export function applyWatchpointAnswer(
     if (held === undefined || !detail.success) return undefined;
     if (answerer !== Answerer.Builder) throw new InboxAnswerRefused(ONLY_BUILDER_MERGES);
     const unreadable = detail.data.watchpoints.some(
-      (w) => w.verdict !== undefined && holdsMerge(w.verdict) && w.hash === undefined,
+      (w) => w.verdict !== undefined && w.hash === undefined,
     );
     if (unreadable) throw new InboxAnswerRefused(UNREADABLE_DIFF);
     return {
@@ -574,7 +481,7 @@ export function applyWatchpointAnswer(
         : `Did the changes to ${labels.join(', ')} in ${task} look right?`,
     choice: 'Looks right',
     rationale: note === '' ? 'Looked at in the Inbox' : note,
-    // An agent's answer is its own decision, and `watchpointReadAgreement` leaves its card out of the score.
+    // An agent's answer is recorded as its own decision, never as the builder's.
     decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
     sourceId: insertSource(ctx, SourceKind.InboxAnswer, { inboxId: item.id }),
   });

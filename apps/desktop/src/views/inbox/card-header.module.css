@@ -32,6 +32,10 @@
   color: var(--mantine-color-yellow-text);
 }
 
+.icon[data-quiet] {
+  color: inherit;
+}
+
 .dot {
   width: 3px;
   height: 3px;

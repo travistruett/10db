@@ -1,6 +1,7 @@
 # The Inbox holds decisions only, and Factory shows the same ones
 
 - **Date:** 2026-12-21
+- **Amended by:** `decisions/2026-12-22-what-the-builder-asked-to-be-told-is-an-update-in-the-inbox.md`, the Inbox has Updates beside the decisions
 - **Amends:** `decisions/2026-11-25-factory-leads-with-needs-you-then-projects.md`,
   `decisions/2026-12-19-a-card-says-one-sentence-where-it-came-from-and-what-to-do.md`
 

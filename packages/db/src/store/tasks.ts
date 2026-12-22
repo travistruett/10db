@@ -1011,8 +1011,9 @@ export function insertAcceptanceFollowUp(
 }
 
 /**
- * Files what the builder sent back from a Look card: a task in the project's Ready column touching the source's
- * areas, with the builder's note and the watchpoints the card named. The source run is untouched. A card that held
+ * Files what the builder wants fixed in a watched change, from a Look card or the Inbox's Updates: a task in the
+ * project's Ready column touching the source's areas, with the builder's note and the watchpoints named. The source
+ * run is untouched. A card that held
  * a pull request names it and its branch, which 10db closes, so the follow-up can start from the work on it.
  */
 export function insertWatchpointFollowUp(
@@ -1037,7 +1038,7 @@ export function insertWatchpointFollowUp(
     workspaceMode: placementFor(project, undefined),
     reason: null,
     title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
-    description: `${input.note}\n\nSent back from the Look card for ${what} on the task "${source.title}" (${source.id}).${closed}`,
+    description: `${input.note}\n\nAsked for after a look at ${what} in the task "${source.title}" (${source.id}).${closed}`,
     acceptanceCriteria: [`The note is answered: ${input.note}`],
     areas: source.areas,
     dependsOn: [],

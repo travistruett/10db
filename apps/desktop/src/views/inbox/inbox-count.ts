@@ -1,4 +1,4 @@
-import { useInboxCount } from '../../daemon/inbox-queries';
+import { useOpenRowCount } from '../../daemon/inbox-queries';
 import { useSlackStatus } from '../../daemon/people';
 import { useSystemCheck } from '../../daemon/queries';
 import { useRowsInOpenChats } from './open-chat-cards';
@@ -10,6 +10,6 @@ import { systemCards } from './system-cards';
  */
 export function useOpenInboxCount(): number {
   const slack = useSlackStatus();
-  const rows = Math.max(0, (useInboxCount('open') ?? 0) - useRowsInOpenChats());
+  const rows = Math.max(0, (useOpenRowCount() ?? 0) - useRowsInOpenChats());
   return rows + systemCards(useSystemCheck().data, slack.data).length;
 }

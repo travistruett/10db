@@ -39,6 +39,8 @@ export function outcomeWords(state: FindingState): string {
       return 'Decided';
     case FindingState.Watching:
       return 'Watching';
+    case FindingState.Done:
+      return 'Already done';
     case FindingState.Open:
     case FindingState.Discussing:
       return '';
@@ -145,6 +147,13 @@ function useOutcome(
     }
     case FindingState.Watching:
       return { icon: IconEye, words: 'Watching', hint: null, link: null };
+    case FindingState.Done:
+      return {
+        icon: IconCircleCheck,
+        words: 'Already done',
+        hint: '10db saw the project has this version',
+        link: null,
+      };
     case FindingState.Open:
     case FindingState.Discussing:
       return { icon: IconCircleCheck, words: '', hint: null, link: null };

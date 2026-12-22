@@ -2,6 +2,7 @@ import {
   InboxCardContextDto,
   InboxPageDto,
   InboxKind,
+  InboxListState,
   type InboxItemDto,
   type InboxItemId,
   type InboxPageQuery,
@@ -128,11 +129,11 @@ export function useInboxRows(list: InboxList) {
 }
 
 /**
- * How many rows a state holds, with no filters: the daemon's total, so no list loads for a badge. It stays
+ * How many rows wait on the builder, with no filters: the daemon's total, so no list loads for a badge. It stays
  * under `['inbox']`, so every inbox event refreshes it. Undefined while it loads.
  */
-export function useInboxCount(state: 'open' | 'waiting'): number | undefined {
-  return useInboxPage({ state, pageSize: 1 }).data?.total;
+export function useOpenRowCount(): number | undefined {
+  return useInboxPage({ state: InboxListState.Open, pageSize: 1 }).data?.total;
 }
 
 /** The read of a question's last messages; a card of another kind has none, so the query is off. */

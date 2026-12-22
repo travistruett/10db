@@ -4,12 +4,12 @@ import type { KeyboardEvent, MouseEvent } from 'react';
 import { LADDER, OFF_RUNG } from './watchpoint-ladder';
 import classes from './watchpoint-fader.module.css';
 
-/** The fader's stops, quietest first: Off, then the ladder's four rungs. */
+/** The fader's stops, quietest first: Off, then the ladder's three rungs. */
 export const FaderLevel = { Off: 'off', ...WatchpointLoudness } as const;
 export type FaderLevel = (typeof FaderLevel)[keyof typeof FaderLevel];
 
-/** How wide the fader is in a row: five stops, with room to hover each. */
-export const FADER_WIDTH = 170;
+/** How wide the fader is in a row: four stops, with room to hover each. */
+export const FADER_WIDTH = 140;
 
 interface Stop {
   readonly level: FaderLevel;
@@ -19,12 +19,11 @@ interface Stop {
   readonly tone: string;
 }
 
-/** Each stop has its own colour: Show grey, Review cyan, Ask blue, Hold orange; Off is the rail's own grey. */
+/** Each stop has its own colour: Show grey, Review cyan, Hold orange; Off is the rail's own grey. */
 const TONES: Record<FaderLevel, string> = {
   off: 'var(--mantine-color-dimmed)',
   show: 'var(--mantine-color-gray-5)',
   review: 'var(--mantine-color-cyan-filled)',
-  ask: 'var(--mantine-color-blue-filled)',
   hold: 'var(--mantine-color-orange-filled)',
 };
 
@@ -63,8 +62,8 @@ export function FaderNames() {
 }
 
 /**
- * When It Matches as five stops on a rail. A click on a stop sets that level; the stop's tooltip names it and says what
- * it gets. A half-filled knob means the card comes only on risky changes. A stop the page can't set is dimmed and its
+ * When It Matches as four stops on a rail. A click on a stop sets that level; the stop's tooltip names it and says what
+ * it gets. A half-filled knob means only risky changes get it. A stop the page can't set is dimmed and its
  * tooltip says why.
  */
 export function Fader({
@@ -133,7 +132,7 @@ export function Fader({
       {at > 1 ? (
         <span
           className={classes['fill']}
-          style={{ left: 'calc(var(--pad) + (100% - 2 * var(--pad)) / 4)' }}
+          style={{ left: 'calc(var(--pad) + (100% - 2 * var(--pad)) / 3)' }}
         />
       ) : null}
       {STOPS.map((stop, i) => {

@@ -1,5 +1,7 @@
 import {
+  ASSUMED_OPTION_DETAIL,
   compareRowSort,
+  InboxKind,
   InboxListState,
   inboxRowKey,
   inboxRowSort,
@@ -9,6 +11,7 @@ import {
   isWaitingCard,
   readyPassOf,
   RoutedBy,
+  type InboxItemDto,
   type InboxPageDto,
   type InboxPageQuery,
   type InboxRowRef,
@@ -40,20 +43,9 @@ interface OpenRow {
   hit: boolean;
 }
 
-/**
- * One page of Open's rows. The light columns of every open card are read and folded into rows in order,
- * so a row is never split by a page; the page's cards are then read whole. `total` counts rows that hold a
- * card triage has placed. A row of assumed questions is shown but not counted: nothing waits on the builder.
- */
-export function openRowsPage(
-  db: DbReader,
-  q: InboxPageQuery,
-  placement: InboxPlacement,
-): InboxPageDto {
-  const where: (SQL | undefined)[] = [eq(items.state, InboxState.Open)];
-  if (q.project !== undefined) where.push(eq(items.projectId, q.project));
-  else where.push(ofActiveProject(items.projectId));
-  if (q.kind !== undefined) where.push(eq(items.kind, q.kind));
+/** The open cards that are not out with someone else: a sent card is Waiting's while its workspace is connected. */
+function openHere(db: DbReader, placement: InboxPlacement): SQL[] {
+  const where: SQL[] = [eq(items.state, InboxState.Open)];
   if (placement.connectedTeams.length > 0)
     where.push(
       not(
@@ -71,6 +63,44 @@ export function openRowsPage(
         ),
       ),
     );
+  return where;
+}
+
+/**
+ * The open questions a lane went ahead on, newest first: Updates lists them, since nothing waits on the builder. One
+ * out with someone else is Waiting's, as any other sent card is.
+ */
+export function openAssumedQuestions(db: DbReader, placement: InboxPlacement): InboxItemDto[] {
+  const rows = db
+    .select()
+    .from(items)
+    .where(
+      and(
+        ...openHere(db, placement),
+        ofActiveProject(items.projectId),
+        eq(items.kind, InboxKind.Question),
+        sql`json_extract(${items.detail}, ${`$.${ASSUMED_OPTION_DETAIL}`}) IS NOT NULL`,
+      ),
+    )
+    .orderBy(desc(items.createdAt), desc(items.id))
+    .all();
+  return toInboxItemDtos(db, rows).filter((card) => isBuilderCard(card) && !isWaitingCard(card));
+}
+
+/**
+ * One page of Open's rows. The light columns of every open card are read and folded into rows in order,
+ * so a row is never split by a page; the page's cards are then read whole. `total` counts rows that hold a
+ * card triage has placed. A question a lane went ahead on is no row here (`openAssumedQuestions`).
+ */
+export function openRowsPage(
+  db: DbReader,
+  q: InboxPageQuery,
+  placement: InboxPlacement,
+): InboxPageDto {
+  const where = openHere(db, placement);
+  if (q.project !== undefined) where.push(eq(items.projectId, q.project));
+  else where.push(ofActiveProject(items.projectId));
+  if (q.kind !== undefined) where.push(eq(items.kind, q.kind));
   const hit = q.q === undefined ? sql<number>`1` : sql<number>`${textMatches(q.q)}`;
   const cards = db
     .select({
@@ -99,13 +129,14 @@ export function openRowsPage(
   const rows: OpenRow[] = [];
   const byKey = new Map<string, OpenRow>();
   for (const card of cards) {
-    // Open holds the builder's decisions only: a card another decider settles, or one still waiting for 10db, is never a row here.
-    if (!isBuilderCard(card) || isWaitingCard(card)) continue;
+    // Open holds the builder's decisions only: a card another decider settles, one still waiting for 10db, and a
+    // question a lane went ahead on are never rows here.
+    if (!isBuilderCard(card) || isWaitingCard(card) || isAssumedQuestion(card)) continue;
     const key = inboxRowKey(
       card,
       work.get(card.id)?.taskId ?? card.targets[0]?.workstreamId ?? null,
     );
-    const counted = card.routedBy !== RoutedBy.TriagePending && !isAssumedQuestion(card);
+    const counted = card.routedBy !== RoutedBy.TriagePending;
     const matched = card.hit === 1;
     const same = byKey.get(key);
     if (same) {

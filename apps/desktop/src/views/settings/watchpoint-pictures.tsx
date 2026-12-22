@@ -1,10 +1,10 @@
 import type { ToolCallHunk } from '@10db/contracts';
-import { Badge, Box, Button, Group, Stack, Text } from '@mantine/core';
+import { Badge, Box, Group, Stack, Text } from '@mantine/core';
 import { IconChevronDown, IconChevronRight, IconEyeCheck } from '@tabler/icons-react';
 import { HunkDiff } from '../../conversation/hunk-diff';
 
 // Stills of where a watchpoint shows up, drawn with the same parts and words as the real places: the changed file
-// and its hunk, a fold of the task's For You, and the Inbox's Look card. The guide and the When It Matches card
+// and its hunk, a fold of the task's For You, a row of the Inbox's Updates and a Look card. The guide and the When It Matches card
 // show them; nothing in them is live.
 
 const TASK = 'Speed up order lookups';
@@ -46,13 +46,7 @@ export function ChangedFilePicture() {
 }
 
 /** A fold's head: the watchpoint, how loud it is and how many files. */
-function FoldHead({
-  loudness,
-  open,
-}: {
-  readonly loudness: 'Show' | 'Ask';
-  readonly open: boolean;
-}) {
+function FoldHead({ open }: { readonly open: boolean }) {
   const Chevron = open ? IconChevronDown : IconChevronRight;
   return (
     <Group gap={6} wrap="nowrap">
@@ -60,8 +54,8 @@ function FoldHead({
       <Text size="xs" fw={600}>
         Migrations
       </Text>
-      <Badge size="xs" variant="light" color={loudness === 'Ask' ? 'yellow' : 'gray'}>
-        {loudness}
+      <Badge size="xs" variant="light" color="gray">
+        Show
       </Badge>
       <Text size="xs" c="dimmed">
         1 file
@@ -95,7 +89,7 @@ function Note({
 export function ForYouPicture() {
   return (
     <Stack gap={8} p={10} style={ON_PAGE}>
-      <FoldHead loudness="Ask" open />
+      <FoldHead open />
       <Text size="xs" ff="monospace" truncate>
         {FILE}
       </Text>
@@ -117,36 +111,39 @@ export function ForYouPicture() {
   );
 }
 
-/** The Look card the Inbox holds for a change that touched a watchpoint set to Ask. */
-export function LookCardPicture() {
+/** The watchpoint's row in the Inbox's Updates, unread. */
+export function UpdateRowPicture() {
   return (
-    <Stack gap={6} p={10} style={ON_PAGE}>
-      <Group gap={6} wrap="nowrap">
-        <IconEyeCheck size={13} stroke={1.75} color="var(--mantine-color-yellow-text)" />
-        <Text fz={11} c="dimmed" truncate>
-          Look · acme-web · 2m
+    <Stack gap={4} p={10} style={ON_PAGE}>
+      <Group gap={7} wrap="nowrap">
+        <Box
+          w={7}
+          h={7}
+          style={{
+            flex: 'none',
+            borderRadius: '50%',
+            background: 'var(--mantine-primary-color-filled)',
+          }}
+        />
+        <Text size="xs" fw={600} truncate style={{ flex: 1 }}>
+          Migrations · 3 tasks
+        </Text>
+        <Text fz={11} c="dimmed">
+          2m
         </Text>
       </Group>
-      <Text size="xs" fw={600} truncate>
-        {`Greetings: ${TASK}`}
+      <Text fz={11} c="dimmed" truncate pl={14}>
+        {`acme-web · Latest: ${TASK}`}
       </Text>
-      <Group justify="flex-end" gap={6} pt={6} style={{ borderTop: ON_PAGE.border }}>
-        <Button size="compact-xs" variant="default" tabIndex={-1}>
-          Send Back
-        </Button>
-        <Button size="compact-xs" tabIndex={-1}>
-          Looks Right
-        </Button>
-      </Group>
     </Stack>
   );
 }
 
 /** One line of a still, for a hover card's option: a fold's head as For You shows it. */
-export function FoldChip({ loudness }: { readonly loudness: 'Show' | 'Ask' }) {
+export function FoldChip() {
   return (
     <Box px={8} py={5} style={{ ...ON_PAGE, display: 'inline-block' }}>
-      <FoldHead loudness={loudness} open={false} />
+      <FoldHead open={false} />
     </Box>
   );
 }
