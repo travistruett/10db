@@ -68,6 +68,7 @@ import {
   insertPlannedWorkstream,
   planForStart,
   retryWorkstream,
+  type RetryOptions,
   type RunOrigin,
 } from '../team';
 import { batchBranchName } from './branch-name';
@@ -97,7 +98,6 @@ import { mergeBlockers, startsWaiting } from './merge-wait';
 import { keptRevertOf, settleRetriedLeftOutCard } from './left-out-settle';
 import { NOTICE_KEY } from './notices';
 import { batchPlacement, placementWords, refuseCrossPlacementDependency } from './placement';
-import { forgetSecondReview } from './second-review';
 import { resolveStartCards } from './stale-cards';
 import { forgetStartSiblings, recordStartSiblings, startSiblings } from './start-siblings';
 import {
@@ -196,14 +196,9 @@ export interface BatchStarter {
    * its batch reopens (`reopen`). Refused while a join of its task is pending, since the join writes
    * a new run for the task and one-active-workstream would then refuse the join. Refused too when the
    * task moved to a placement its batch doesn't work in, saying why: a retry stays in the batch.
-   * `reviewOnly` is 10db's second review of work a reviewer rejected: only the rejecting step runs again
-   * (`retryWorkstream`). A builder's own Retry starts the rounds over, so it forgets that review was asked.
+   * `own` is 10db trying a run its review stopped again by itself (`retryWorkstream`).
    */
-  retry(
-    id: WorkstreamId,
-    note?: string,
-    options?: { readonly reviewOnly?: boolean; readonly context?: string | undefined },
-  ): WorkstreamDto;
+  retry(id: WorkstreamId, note?: string, options?: RetryOptions): WorkstreamDto;
   /**
    * After a workstream Retry: a FAILED worktree batch reopens in the cut queue once its worktree is
    * whole. Any other batch is left as it is.
@@ -1576,12 +1571,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         id,
         note,
         kept?.covers.includes(id) ? kept.revert : null,
-        { reviewOnly: options?.reviewOnly === true, context: options?.context },
+        options,
       );
-      if (options?.reviewOnly !== true)
-        ctx.state.write((w) => {
-          forgetSecondReview(w, id);
-        });
       if (waitingBatch !== null) withdrawWaitCards(ctx, waitingBatch.projectId, waitingBatch.id);
       // A stopped Ship without it's card belongs to the batch, so closing the run's cards misses it.
       const { batchId } = retried;

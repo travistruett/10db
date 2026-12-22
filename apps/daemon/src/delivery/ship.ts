@@ -90,7 +90,13 @@ import {
 } from '../github';
 import type { Judge } from '../judge';
 import { askOwnershipShadow } from '../ownership';
-import { commitAdaptsMerge, insertPlannedWorkstream, planForStart, revertOfRun } from '../team';
+import {
+  commitAdaptsMerge,
+  insertPlannedWorkstream,
+  isStopDue,
+  planForStart,
+  revertOfRun,
+} from '../team';
 import { raiseGateHostCards, withdrawCard, type GateCrashes } from '../inbox';
 import { takeFoundHostsReading } from '../registries';
 import { BlockedRun, gateTimeoutFor, type GateResult, type GateRunner } from '../verify';
@@ -155,7 +161,6 @@ import {
   settleRetriedLeftOutCard,
   stillStopped,
 } from './left-out-settle';
-import { shipAnywayRefusal } from './second-review';
 import { resolveShipCards } from './stale-cards';
 import {
   ghCall,
@@ -2444,7 +2449,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         setBatchNotice(w, batchId, supersededNotices.refusedStart(refused));
       else clearBatchNotice(w, batchId, NOTICE_KEY.supersededAttempt);
       // The builder chose to ship without a left-out run, and its commits are gone: it holds nothing up.
-      // A run a reviewer rejected twice holds nothing up either: the batch leaves it out on its own.
+      // A run 10db could not finish holds nothing up either: the batch leaves it out on its own.
       const held = current
         .filter((m) => !leftOut(m) && !leavesOutBySelf(w.tx, m))
         .map((m) => m.state);
@@ -2584,12 +2589,15 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
-   * Every ship the builder asks for (the Board's and a failed card's) waits while work a reviewer rejected has
-   * not had 10db's second review, so no path ships it unreviewed.
+   * Every ship the builder asks for (the Board's and a failed card's) waits while 10db decides what to do about a
+   * run its review stopped, so none ships that work, or leaves it out, just before 10db tries it again.
    */
-  function refuseUntilReviewedAgain(batch: BatchDto): void {
-    const waiting = shipAnywayRefusal(db, batch.id, batch.title);
-    if (waiting) throw waiting;
+  function refuseWhileStopDue(batch: BatchDto): void {
+    const due = members(db, batch.id).filter((m) => !leftOut(m) && isStopDue(db, m.id));
+    if (due.length === 0) return;
+    throw new ConflictError(
+      `Batch "${batch.title}": 10db is working out why ${due.map((m) => `"${m.taskTitle}"`).join(', ')} stopped and may try it again; ship once it has`,
+    );
   }
 
   /** The runs held on their branch that the batch leaves out rather than ships. */
@@ -2607,7 +2615,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     switch (batch.state) {
       case BatchState.Open: {
         if (unfinished) throw unfinished;
-        refuseUntilReviewedAgain(batch);
+        refuseWhileStopDue(batch);
         refuseWhileHeld(batch);
         // A run held on its branch is no part of what is shipped: it is left out first, its card
         // staying, and the leave-out then ships the batch.
@@ -2642,7 +2650,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
           if (!unfinished) checkBatch(batchId);
           return reopened;
         }
-        refuseUntilReviewedAgain(batch);
+        refuseWhileStopDue(batch);
         refuseWhileHeld(batch);
         const shipping = toShipping(batchId, 'retried by the builder');
         resume(batchId);
@@ -3972,6 +3980,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         throw new ConflictError(`That run did not fail in batch "${batch.title}"`);
       const unfinished = unfinishedWork(batch);
       if (unfinished) throw unfinished;
+      refuseWhileStopDue(batch);
       if (!all.some((m) => m.state === WorkstreamState.Done))
         throw new ConflictError(
           `Nothing would be left to ship: no other task in batch "${batch.title}" finished`,

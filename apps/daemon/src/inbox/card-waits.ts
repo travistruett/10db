@@ -1,4 +1,5 @@
 import {
+  CARD_WAITS_UNASKED,
   CARD_WAITS_UNTIL,
   EventType,
   InboxState,
@@ -46,9 +47,10 @@ export function endWait(ctx: WriteContext, item: InboxItemDto): InboxItemDto {
 
 /**
  * Whether the wait's time has passed. A value that does not parse, or lies further ahead than a wait lasts (the
- * clock was wrong when it was written), counts as passed, so nothing is hidden for good.
+ * clock was wrong when it was written), counts as passed, so nothing is hidden for good but a card no one is asked.
  */
 function isDue(waitsUntil: unknown, now: string): boolean {
+  if (waitsUntil === CARD_WAITS_UNASKED) return false;
   if (typeof waitsUntil !== 'string') return true;
   const at = Date.parse(waitsUntil);
   return Number.isNaN(at) || at <= Date.parse(now) || at > Date.parse(now) + CARD_WAIT_MS;

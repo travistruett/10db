@@ -195,14 +195,17 @@ export {
 } from './card-words';
 export {
   baseWords,
+  couldNotFinishWords,
   failedTitle,
   failedYours,
   gateWords,
   handoffWords,
   isMechanicalGateFailure,
+  ParkedNeed,
   reviewWords,
   whyTryAgain,
   type FailureWords,
+  type ParkedRun,
 } from './failure-words';
 export {
   createOutOfMovesAnswers,

@@ -317,6 +317,17 @@ export function gateNote(update: BaseUpdate): string | null {
   }
 }
 
+/**
+ * Where a regeneration of `dirs` may write: those, and every path the project declares generated, since its one
+ * command rebuilds them all. The tree is clean before the generators run, so what changed in any of them is theirs.
+ */
+function generatorOutput(
+  project: Pick<ProjectDto, 'generatedPaths'>,
+  dirs: readonly string[],
+): string[] {
+  return [...new Set([...dirs, ...project.generatedPaths])];
+}
+
 /** The files a note names before it counts the rest. */
 const NAMED_PATHS = 10;
 
@@ -725,11 +736,12 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     branch: string,
     path: string,
     merged: SettledMerge,
-    wrote: { head: string },
+    wrote: { head: string; ran: boolean },
     signal: AbortSignal,
   ): Promise<Regenerated> {
     const regenerating = merged.regenerate ?? [];
     const dirs = regenerating.map((r) => r.dir);
+    const output = generatorOutput(project, dirs);
     const current = wrote.head;
     const unchanged = (problem: Unregenerated): Regenerated => ({
       kind: 'done',
@@ -791,6 +803,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       return notCarried(migrations[0]?.tag ?? '', `${SCHEMA_FILE} could not be read`, null, false);
     let replaced = false;
     let generated: Regeneration = { kind: 'aborted' };
+    wrote.ran = true;
     try {
       for (const [i, run] of stepRuns(migrations, steps.before).entries()) {
         const schema = run.schema ?? mergedSchema;
@@ -813,14 +826,14 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     }
     if (generated.kind === 'aborted') {
       // What a stopped run wrote would be in the next merge's way.
-      await ctx.git.restoreDirs(path, dirs).catch(() => []);
+      await ctx.git.restoreDirs(path, output).catch(() => []);
       return { kind: 'aborted' };
     }
     if (generated.kind === 'failed') {
       const how = generated.timedOut ? 'timed out' : `exit ${String(generated.exitCode)}`;
       // Read before the restore: the journal says how far the run got.
       const stuck = carriedSoFar(path, baseTags, migrations).missing ?? migrations[0];
-      const restored = (await ctx.git.restoreDirs(path, dirs)).length > 0;
+      const restored = (await ctx.git.restoreDirs(path, output)).length > 0;
       if (stuck !== undefined)
         return notCarried(stuck.tag, `generating it failed, ${how}`, generated.logPath, restored);
       return unchanged({
@@ -833,14 +846,14 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
     if (movedDuring !== null) {
       // What the run wrote is removed: it is not the builder's, and it would be in the next merge's
       // way. The card's "as the merge left them" would not hold, since the builder's commit is on top.
-      await ctx.git.restoreDirs(path, dirs);
+      await ctx.git.restoreDirs(path, output);
       return unchanged({ why: movedDuring, logPath: generated.logPath, restored: false });
     }
     const carried = carriedSoFar(path, baseTags, migrations);
     const uncopied =
       carried.missing === null ? await copyCustomSql(ctx.git, path, tip, carried.made) : null;
     if (carried.missing !== null || uncopied !== null) {
-      const restored = (await ctx.git.restoreDirs(path, dirs)).length > 0;
+      const restored = (await ctx.git.restoreDirs(path, output)).length > 0;
       const tag = carried.missing?.tag ?? uncopied?.tag ?? '';
       const reason =
         uncopied !== null
@@ -851,7 +864,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
       return notCarried(tag, reason, generated.logPath, restored);
     }
     const regenerated = (await ctx.git.changedPaths(path)).filter((file) =>
-      dirs.some((dir) => within(dir, file)),
+      output.some((dir) => within(dir, file)),
     );
     // A secret file in a generated folder is never committed: it stays in the copy, named in the log.
     const secret = new Set(await ctx.git.secretPaths(path, regenerated));
@@ -955,7 +968,7 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
   > {
     const forPullRequest = options.forPullRequest === true;
     const dirs = (merged.regenerate ?? []).map((r) => r.dir);
-    const wrote = { head: start };
+    const wrote = { head: start, ran: false };
     let outcome: Regenerated;
     try {
       outcome = installed
@@ -971,10 +984,13 @@ export function createBaseUpdates(ctx: DeliveryContext): BaseUpdates {
             renumbered: [],
           };
     } catch (error) {
-      const restored = await ctx.git.restoreDirs(path, dirs).then(
-        (paths) => paths.length > 0,
-        () => false,
-      );
+      // Before the generators ran, a change there is someone else's and stays.
+      const restored =
+        wrote.ran &&
+        (await ctx.git.restoreDirs(path, generatorOutput(project, dirs)).then(
+          (paths) => paths.length > 0,
+          () => false,
+        ));
       outcome = signal.aborted
         ? { kind: 'aborted' }
         : {

@@ -21,6 +21,7 @@ import {
   getWorkstreamRow,
   insertToolOp,
   listWorkstreams,
+  patchProject,
   patchWorkstream,
   schema,
 } from '@10db/db';
@@ -934,6 +935,32 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
       );
       expect(state(path).status).toBe('');
       expect(h.cards()).toEqual([]);
+    });
+
+    it('commits every declared file its command rewrote, not only the one that conflicted', async () => {
+      h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
+      const schema = 'api/schema.json';
+      const client = 'web/client.ts';
+      h.commit(schema, '["a"]\n');
+      h.commit(client, 'a\n');
+      h.git$('push', '-q', 'origin', 'main');
+      h.state.write((ctx) =>
+        patchProject(ctx, h.project.id, {
+          generatedPaths: [schema, client],
+          regenerateCommand: 'make api-client',
+        }),
+      );
+      const { batch } = await opened(h, { sessionStarted: true });
+      await commitOnBatch(batch, schema, '["a","mine"]\n');
+      h.teammatePush('main', schema, '["a","theirs"]\n');
+      const generators = generating({
+        [schema]: '["a","mine","theirs"]\n',
+        [client]: 'a mine theirs\n',
+      });
+      await createBaseUpdates({ ...h.ctx, generators }).beforeGate(batch.id, signal);
+      const path = pathOf(batch);
+      expect(gitIn(path, 'show', `HEAD:${client}`)).toBe('a mine theirs');
+      expect(state(path).status).toBe('');
     });
 
     describe('when the builder commits in the worktree while it runs', () => {

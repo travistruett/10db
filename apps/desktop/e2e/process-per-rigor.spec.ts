@@ -197,12 +197,13 @@ test('Send Back needs a note, and with one plans again', async ({ page, request 
   ).toBeVisible();
 });
 
-test('a Standard task whose review still rejects after its last round fails with one card naming the finding', async ({
-  page,
-  request,
-}) => {
-  const title = 'Reject the standard task';
-  const projectId = await createProject(request, 'prr-rejected');
+/** A Standard task in a project of its own, not started. */
+async function createStandard(
+  request: APIRequestContext,
+  project: string,
+  title: string,
+): Promise<{ projectId: string; taskId: string }> {
+  const projectId = await createProject(request, project);
   const created = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: auth,
     data: {
@@ -213,7 +214,34 @@ test('a Standard task whose review still rejects after its last round fails with
     },
   });
   expect(created.ok()).toBe(true);
-  const taskId = Id.parse(await created.json()).id;
+  return { projectId, taskId: Id.parse(await created.json()).id };
+}
+
+test('a Standard task its review stopped is finished by 10db, with nothing in the Inbox', async ({
+  page,
+  request,
+}) => {
+  const title = 'Finish the stopped task';
+  const { projectId, taskId } = await createStandard(request, 'prr-finished', title);
+  // Its next failure would be the builder's at once, so an empty Inbox is not the thirty-minute wait.
+  runSeed('seed-failed-history', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ taskId }));
+  const started = await request.post(`${daemonUrl}/tasks/${taskId}/start`, { headers: auth });
+  expect(started.ok()).toBe(true);
+  // Build, two rejections with the one round used up, then 10db's own try, which the review approves.
+  await openPage(page, '/board', projectId);
+  await expect(
+    page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: title }),
+  ).toHaveCount(1, { timeout: 60_000 });
+  await page.getByRole('link', { name: /^Inbox/ }).click();
+  await expect(page.getByRole('option', { name: new RegExp(title) })).toHaveCount(0);
+});
+
+test('a Standard task 10db cannot finish reaches the builder as one card with the question and the finding', async ({
+  page,
+  request,
+}) => {
+  const title = 'Reject the standard task';
+  const { projectId, taskId } = await createStandard(request, 'prr-rejected', title);
   // A first failure waits thirty minutes for 10db before it is the builder's; this journey is the builder
   // answering, so the task has an earlier failure that closed a moment ago, and its next one is theirs at once.
   runSeed('seed-failed-history', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ taskId }));
@@ -221,28 +249,26 @@ test('a Standard task whose review still rejects after its last round fails with
   expect(started.ok()).toBe(true);
   await page.setViewportSize({ width: 1280, height: 900 });
 
-  // Build, a review that rejects, the fix, and a review that rejects again with the one round used up:
-  // the run stops with the review's finding on one card, and nothing is filed or shipped.
+  // Two rejections with the one round used up, then two tries of 10db's own that change nothing: it stops
+  // with the question it could not answer and the review's finding on one card, and nothing is shipped.
   await openPage(page, '/inbox', projectId);
   const row = page.getByRole('option', { name: new RegExp(title) });
-  await row.click();
+  await row.click({ timeout: 60_000 });
+  await expect(row).toHaveCount(1);
   const main = page.getByRole('main');
-  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(main.getByText('10db needs an answer to finish a task').first()).toBeVisible();
+  await expect(main.getByText('What should an empty list show?').first()).toBeVisible();
   await expect(main.getByText('Reviewer found')).toBeVisible();
   await expect(main.getByText('The empty state still has no test.').first()).toBeVisible();
-  await expect(main.getByText('Blocking', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('option', { name: new RegExp(title) })).toHaveCount(1);
-  // The first line names the finding. Try Again is recommended with its reason and already picked, and
-  // its note holds what the next run is told; any other answer starts with an empty note.
-  await expect(main.getByText(/step found \d+ blocking issues?\b/)).toBeVisible();
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(main.getByText(/10db tried it again twice by itself/).first()).toBeVisible();
+  // Trying again as it stands is not recommended, and waits for the answer: 10db did that twice.
   const again = page.getByRole('radio', { name: /Try Again/ });
-  await expect(again).toBeChecked();
-  await expect(again).toContainText('Recommended');
-  await expect(again).toContainText('The findings name what to change');
-  const note = page.getByRole('textbox', { name: 'Note' });
-  await expect(note).toHaveValue(/The empty state still has no test\./);
-  await page.getByRole('radio', { name: /Later/ }).click();
-  await expect(note).toHaveValue('');
+  await expect(again).not.toContainText('Recommended');
+  await again.click();
+  await expect(page.getByRole('button', { name: /Send Answer/ })).toBeDisabled();
+  await page.getByRole('textbox', { name: 'Note' }).fill('A short message.');
+  await expect(page.getByRole('button', { name: /Send Answer/ })).toBeEnabled();
   await page.getByRole('link', { name: /^Board/ }).click();
   await expect(
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: title }),

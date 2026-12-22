@@ -49,6 +49,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { UnprovenWhy, type OutOfMovesMoves } from '../inbox';
+import { isStopDue } from '../team';
 import { acceptedCriteria } from './card';
 import { tryItStep } from './hands';
 import { placeCriterion } from './place';
@@ -197,7 +198,9 @@ function fixEndedWithNoChange(db: DbReader, fixTaskId: TaskId): boolean {
   if (run === undefined) return false;
   const over =
     run.state === WorkstreamState.Done ||
-    (run.state === WorkstreamState.Failed && run.failureKind === WorkstreamFailure.NothingBuilt);
+    (run.state === WorkstreamState.Failed &&
+      run.failureKind === WorkstreamFailure.NothingBuilt &&
+      !isStopDue(db, run.id));
   return over && changedNothing(db, run.id);
 }
 

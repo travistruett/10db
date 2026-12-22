@@ -188,6 +188,25 @@ export const NightReportReviewRounds = z.object({
 });
 export type NightReportReviewRounds = z.infer<typeof NightReportReviewRounds>;
 
+/** How 10db did at finishing the runs their reviews stopped since `since`, whatever the report's window. */
+export const NightReportStoppedRuns = z.object({
+  since: z.iso.datetime(),
+  stopped: Tally,
+  /** Finished by 10db's own tries alone. */
+  finishedFirstTry: Tally,
+  finishedLater: Tally,
+  couldNotFinish: Tally,
+  /** When 10db gave up on the oldest of those; null with none. */
+  oldestUnfinishedAt: z.iso.datetime().nullable(),
+  /** Retried, closed or cancelled by someone else at any point. */
+  takenOver: Tally,
+  going: Tally,
+  /** What 10db's own tries used, except on the runs taken over since. */
+  sessions: Tally,
+  minutes: Tally,
+});
+export type NightReportStoppedRuns = z.infer<typeof NightReportStoppedRuns>;
+
 export const NightReportDto = z.object({
   since: z.iso.datetime(),
   until: z.iso.datetime(),
@@ -206,6 +225,7 @@ export const NightReportDto = z.object({
   /** Use per account in the window. */
   accounts: z.array(NightReportAccountUse),
   reviewRounds: NightReportReviewRounds,
+  stoppedRuns: NightReportStoppedRuns,
   /** The night's binding constraint, in plain words. */
   constraint: z.string(),
   /** What the report cannot say yet. */

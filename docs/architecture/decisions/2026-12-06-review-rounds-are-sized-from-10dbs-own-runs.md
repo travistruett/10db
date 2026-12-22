@@ -1,6 +1,7 @@
 # Review rounds keep today's counts, and 10db raises a rigor's default only where its own runs show it helps
 
 - **Date:** 2026-12-06
+- **Amended by:** `decisions/2026-12-21-10db-finishes-a-stopped-run-itself.md`, for where the verdicts past the limit come from
 - **Amends:** `decisions/2026-11-13-each-rigor-sets-its-review-rounds-and-fix.md`: a rigor's default review rounds
   can now be raised from 10db's own runs
 

@@ -338,7 +338,7 @@ import {
   resolveOverBatchCards,
   resolveShippedReviewCards,
   settleLeftOutByReviewCards,
-  runSecondReviews,
+  createStoppedRuns,
   closeGoneMergedWorktreeCards,
   closeGoneOrphanWorktreeCards,
   countPrunedBackups,
@@ -376,6 +376,7 @@ import {
   type PassOnboarding,
   type PassOpenWithCopyDeps,
   type SkipFollowUpDeps,
+  type StoppedRuns,
 } from '../delivery';
 import {
   applyAssumptionAnswer,
@@ -3576,36 +3577,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const skippedRaises = new Set<Promise<void>>();
   // A card for a task's skipped calls, or for a write nobody could own, has nothing left to do once the
   // task is finished or abandoned, or its run ends.
-  // Work a reviewer rejected is reviewed once more when the rest of its batch has settled. It runs after the
-  // failing write's own card is raised, which the retry would otherwise close first.
-  const reviewRejectedAgain = (batchId: BatchId | null): void => {
+  // A batch ships without a run 10db could not finish once nothing else holds it up. It is looked at after the
+  // failing write's own card is raised.
+  const shipWithoutStopped = (batchId: BatchId | null): void => {
     if (batchId === null) return;
     queueMicrotask(() => {
-      runSecondReviews(
-        {
-          state,
-          retryForReview: (id) => {
-            starter.retry(id, undefined, { reviewOnly: true });
-            createdScheduler.requestTick();
-          },
-          raiseCard: (id) => {
-            createdRunner.raiseRejectedCard(id);
-          },
-          log: logger,
-        },
-        batchId,
-      );
-      // The batch ships without a run its review stopped once nothing else holds it up.
       try {
         shipper.checkBatch(batchId);
       } catch (error) {
-        logger.warn(
-          { err: error, batchId },
-          'could not check the batch for a run its review stopped',
-        );
+        logger.warn({ err: error, batchId }, 'could not check the batch for a run 10db parked');
       }
     });
   };
+  // Made once the project's account can be asked a question; its start looks at every run due before then.
+  let stoppedRuns: StoppedRuns | null = null;
   // A change that landed has what a session could still prove filed as fix tasks, and what only the builder can try
   // put on the QA checklist. It is a bus subscriber's work and an hourly sweep's, so it never throws.
   const settleLanded = (ids: readonly WorkstreamId[]): void => {
@@ -3652,7 +3637,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             settleLeftOutByReviewCards(w, batchId.data);
           });
         settleLanded(listWorkstreamIdsInBatches(state.db, [batchId.data]));
-        reviewRejectedAgain(batchId.data);
+        shipWithoutStopped(batchId.data);
       }
     } else if (
       event.type === EventType.WorkstreamChanged &&
@@ -3667,7 +3652,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       accounts.closeIdleStartCards(waitsToStart);
       const ended = WorkstreamId.safeParse(event.entityId);
       if (ended.success) {
-        reviewRejectedAgain(getWorkstreamRow(state.db, ended.data).batchId);
+        shipWithoutStopped(getWorkstreamRow(state.db, ended.data).batchId);
+        stoppedRuns?.check(ended.data);
         // A run delivered in place has no batch to ship: its change has landed once it is done.
         if (event.data['to'] === WorkstreamState.Done) settleLanded([ended.data]);
       }
@@ -3731,6 +3717,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     scratchRoot: tmpdir(),
     toolReady: (harness) => toolReadyOn(opts.agents, harness),
   };
+  stoppedRuns = createStoppedRuns({
+    state,
+    git,
+    clock,
+    logger: logger.child({ component: 'stopped-runs' }),
+    question: (projectId) =>
+      prepareProjectQuestion(projectQuestions, projectId, {
+        tier: ModelTier.Capable,
+        effort: Effort.Medium,
+      }),
+    retry: (id, options) => {
+      starter.retry(id, undefined, options);
+      createdScheduler.requestTick();
+    },
+    park: (id, parked) => {
+      createdRunner.parkStoppedRun(id, parked);
+    },
+    parked: shipWithoutStopped,
+  });
   const answerWriter = createAnswerWriter(projectQuestions);
   sessionJudge = createSessionJudge(projectQuestions);
   // The account a watchpoint reviewer runs on, resolved here and nowhere deeper: today the project's own.
@@ -4048,9 +4053,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   // What a restore brought here without its worktree is made again, where the repository is here.
   remakeRestoredCopies({ ctx: delivery, starter, shipper });
-  // A batch whose last run settled just before the daemon stopped has had no event since: its due
-  // second reviews start, and it ships without a run a review stopped, now.
-  for (const id of listBatchIds(state.db, [BatchState.Open])) reviewRejectedAgain(id);
+  // A batch whose last run settled just before the daemon stopped has had no event since: it ships without a run
+  // 10db could not finish now.
+  for (const id of listBatchIds(state.db, [BatchState.Open])) shipWithoutStopped(id);
   // The batches' recovery has stopped the gates the last daemon left: the checks recovery's Ready
   // turns asked for may run now.
   beginTurnChecks();
@@ -6139,6 +6144,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   createdScheduler.start();
   stallSweep.start();
   statusSweep.start();
+  stoppedRuns.start();
   gateCrashSweep.start();
   agentOs.start();
   createdScheduler.requestTick();
@@ -6203,6 +6209,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await evalSweeps.stopAll();
       stallSweep.stop();
       statusSweep.stop();
+      await stoppedRuns?.stop();
       gateCrashSweep.stop();
       unsubscribeAgentOs();
       agentOs.stop();

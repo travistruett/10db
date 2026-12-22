@@ -15,6 +15,7 @@ import {
   type CardDecision,
   CARD_PROPOSED_PRINCIPLES,
   CARD_RESOLVES_WHEN,
+  CARD_WAITS_UNASKED,
   CARD_WAITS_UNTIL,
   CARD_RELEASED_WORKSTREAMS,
   CARD_RESOLUTION,
@@ -283,9 +284,10 @@ export interface FlagInput {
   /**
    * A failure that 10db and the agents get `CARD_WAIT_MS` to settle before it is the builder's: the new card
    * carries `waitsUntil`, which keeps it out of Open, the count and the push until the status sweep ends the
-   * wait. A card with this key open or closed within a day is raised for the builder at once.
+   * wait. A card with this key open or closed within a day is raised for the builder at once. `unasked` is a failure
+   * that needs nothing for now: its wait has no end, and a card already the builder's stays theirs.
    */
-  readonly waits?: boolean;
+  readonly waits?: boolean | typeof CARD_WAITS_UNASKED;
 }
 
 /** What a reword changes besides the body. */
@@ -394,7 +396,10 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
     // A repeat of a failure that still waits keeps its wait: the refresh writes the detail whole. A repeat that
     // is not a waiting failure, such as one that needs the builder at once, ends it.
     const waiting = existing?.detail?.[CARD_WAITS_UNTIL];
-    if (waiting !== undefined && input.waits === true) stored[CARD_WAITS_UNTIL] = waiting;
+    if (waiting !== undefined && input.waits === CARD_WAITS_UNASKED)
+      stored[CARD_WAITS_UNTIL] = CARD_WAITS_UNASKED;
+    else if (waiting !== undefined && waiting !== CARD_WAITS_UNASKED && input.waits === true)
+      stored[CARD_WAITS_UNTIL] = waiting;
     // A status that stood long enough is the builder's ask now: a repeat of the status says what holds
     // now in its words and detail, and leaves the ask, its answers and its decider as they are.
     if (existing && !builderDecides && hasEscalated(existing)) {
@@ -442,7 +447,8 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
     }
   }
   if (input.sentUp) recordRuleMark(ctx, input.projectId, input.sentUp, RuleMark.SentUp);
-  if (input.waits === true && input.foldKey !== undefined && !failedRecently(ctx, input))
+  if (input.waits === CARD_WAITS_UNASKED) stored[CARD_WAITS_UNTIL] = CARD_WAITS_UNASKED;
+  else if (input.waits === true && input.foldKey !== undefined && !failedRecently(ctx, input))
     stored[CARD_WAITS_UNTIL] = waitsUntilFrom(ctx.now);
   // A status is not in Open, so a new one says so in Activity, where the builder can read it, under the task of the
   // run it is about.

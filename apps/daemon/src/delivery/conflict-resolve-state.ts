@@ -15,6 +15,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
+import { isStopDue } from '../team';
 import { listPaths, prCards } from './cards';
 import { raiseIn } from './context';
 
@@ -91,7 +92,7 @@ export function resolveStanding(db: DbReader, batch: BatchDto): ResolveStanding 
   if (batch.state === BatchState.Shipped) return ResolveStanding.Shipped;
   const over: readonly BatchState[] = [BatchState.Failed, BatchState.Closed, BatchState.Abandoned];
   const failedRun = latestPerTask(listWorkstreamPlaces(db, { batchId: batch.id })).some(
-    (ws) => ws.state === WorkstreamState.Failed,
+    (ws) => ws.state === WorkstreamState.Failed && !isStopDue(db, ws.id),
   );
   return over.includes(batch.state) || failedRun ? ResolveStanding.Failed : ResolveStanding.Running;
 }

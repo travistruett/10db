@@ -15,6 +15,7 @@ export {
   resolveStepPlan,
   retryWorkstream,
   startTaskWithPlan,
+  type RetryOptions,
   type RunOrigin,
 } from './steps';
 export {
@@ -40,3 +41,17 @@ export {
 } from './step-flow';
 export { builderNotesOf } from './builder-notes';
 export { outstandingRetryContext } from './retry-context';
+export {
+  handOverStoppedRun,
+  isFinishable,
+  isStopDue,
+  listStoppedRuns,
+  markStopDue,
+  MOST_TRIES,
+  readStoppedRun,
+  recordParked,
+  StopState,
+  TryMove,
+  tryOf,
+  type StoppedRun,
+} from './stopped-run';

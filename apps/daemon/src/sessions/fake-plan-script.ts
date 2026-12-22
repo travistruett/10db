@@ -352,6 +352,22 @@ export function scriptedPageDescriptionAnswer(prompt: string): string | null {
 /** The watchpoint whose hit the scripted reviewer doubts; every other watchpoint it clears. */
 export const SCRIPTED_DOUBT_LABEL = 'Greeting Doubt';
 
+/** Why a run its review stopped did not finish: a "Reject ..." task needs the builder's answer, any other one more fix. */
+export function scriptedStopAnswer(prompt: string): string | null {
+  if (!prompt.startsWith('A coding task was stopped after its reviews.')) return null;
+  return JSON.stringify(
+    /^Title: Reject /m.test(prompt)
+      ? {
+          move: 'ask',
+          why: 'Nobody has said what an empty list should show.',
+          note: 'Find out what an empty list shows.',
+          question: 'What should an empty list show?',
+          choices: ['A short message', 'Nothing'],
+        }
+      : { move: 'fix', why: 'The rows were never written.', note: 'Write the third version.' },
+  );
+}
+
 /**
  * What a fresh watchpoint reviewer on the fake adapter answers, for the e2e: clean for every watchpoint but the one
  * labelled `SCRIPTED_DOUBT_LABEL`, which it doubts, with notes. It echoes the nonce the prompt asks for, as a real

@@ -4,6 +4,7 @@ import {
   isMetered,
   type ProjectId,
   type ProjectDto,
+  type WorkstreamId,
 } from '@10db/contracts';
 import {
   getAccountRow,
@@ -11,10 +12,12 @@ import {
   getProject,
   selfStartedToday,
   setAppSetting,
+  type DbReader,
 } from '@10db/db';
 import { z } from 'zod';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
+import { tryOf } from '../team';
 import { dayOf } from './month';
 
 export { CeilingMeasure };
@@ -55,12 +58,15 @@ export function ceilingStatus(
 }
 
 /**
- * Whether a run is 10db's own work, which the ceiling holds: one 10db filed and started itself. A run the
- * builder or their agent started is never held, and neither is its restart after a stall, a crash or a
- * recovery: only the run's origin decides.
+ * Whether a run is 10db's own work, which the ceiling holds: one 10db filed and started itself, or one it is trying
+ * again by itself after a review stopped it. A run the builder or their agent started is not held otherwise, and
+ * neither is its restart after a stall, a crash or a recovery.
  */
-export function isChecked(row: { readonly selfStarted: boolean }): boolean {
-  return row.selfStarted;
+export function isChecked(
+  db: DbReader,
+  row: { readonly id: WorkstreamId; readonly selfStarted: boolean },
+): boolean {
+  return row.selfStarted || tryOf(db, row.id) !== null;
 }
 
 /** The ceilings a project's three fields hold. */

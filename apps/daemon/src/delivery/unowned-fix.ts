@@ -24,7 +24,7 @@ import { z } from 'zod';
 import { pause, type Clock } from '../clock';
 import { classifyPath } from '../guard';
 import type { Git } from '../git';
-import { insertPlannedWorkstream, planForStart } from '../team';
+import { insertPlannedWorkstream, isStopDue, planForStart } from '../team';
 
 // The one fix task a project gets for a failure no run owns: files nobody can settle, which no gate
 // passed with. Later runs that fail the same way wait for it instead of filing another.
@@ -63,6 +63,7 @@ export function fixOutcome(db: DbReader, taskId: TaskId): FixOutcome {
   const last = latestWorkstreamOf(db, taskId);
   if (last === undefined) return 'working';
   if (last.state === WorkstreamState.Done) return 'done';
+  if (isStopDue(db, last.id)) return 'working';
   return last.state === WorkstreamState.Failed || last.state === WorkstreamState.Cancelled
     ? 'stopped'
     : 'working';

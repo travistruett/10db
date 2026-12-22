@@ -27,6 +27,8 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
   the newest review or QA verdict, counts only. The same runs size each rigor's default review rounds, stored by the
   08:00 job and at each start, never by a GET
   (`docs/architecture/decisions/2026-12-06-review-rounds-are-sized-from-10dbs-own-runs.md`).
+- **Stopped runs** (`stopped-runs.ts`, over `team`'s records) ignore the window too: two weeks, counts only. It is the
+  measure `docs/architecture/decisions/2026-12-21-10db-finishes-a-stopped-run-itself.md` is kept or dropped by.
 - Lane figures replay the recorded states and waits per minute. A run records one wait at a time, so blocked time
   names the last wait, not every blocker.
 - **The morning sections** (`morning-sections.ts`, pure over `NightReportInputs`): decisions needed and setup health are

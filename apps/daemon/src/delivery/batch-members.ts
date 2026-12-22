@@ -18,7 +18,7 @@ import {
   listWorkstreams,
   type DbReader,
 } from '@10db/db';
-import { secondReviewRejected } from './second-review';
+import { isFinishable, readStoppedRun, StopState } from '../team';
 
 /**
  * A failed member its task started over from: the task's current workstream is another, so nothing
@@ -49,7 +49,8 @@ export function leftOut(member: WorkstreamDto): boolean {
 
 /**
  * Whether the batch ships without this run on its own, with no builder to answer:
- * - a run a reviewer rejected with no round left, once 10db's second review of it ran and rejected it too;
+ * - a run its review stopped, or that built nothing, once 10db could not finish it. A rejected run with no record of
+ *   that is one 10db never tries again by itself, so nothing is left to wait for;
  * - a run that ended holding only its branch for a question or a plan: its card stays and its answer
  *   puts it back in the queue. One waiting on the builder's check of its finished work (`builder_review`)
  *   holds its batch, since leaving it out would revert the work that awaits the check.
@@ -57,11 +58,11 @@ export function leftOut(member: WorkstreamDto): boolean {
  */
 export function leavesOutBySelf(db: DbReader, member: WorkstreamDto): boolean {
   if (endedOnBranch(member)) return member.nextAction.kind !== 'builder_review';
-  return (
-    member.state === WorkstreamState.Failed &&
-    member.failureKind === WorkstreamFailure.RejectedAtLimit &&
-    secondReviewRejected(db, member)
-  );
+  if (member.state !== WorkstreamState.Failed || !isFinishable(member.failureKind)) return false;
+  const stopped = readStoppedRun(db, member.id);
+  return stopped === null
+    ? member.failureKind === WorkstreamFailure.RejectedAtLimit
+    : stopped.state === StopState.Parked;
 }
 
 /**
