@@ -151,6 +151,30 @@ export function deleteRecord(ctx: WriteContext, projectId: ProjectId): void {
   ctx.emit({ type: EventType.OnboardingChanged, entityType: 'onboarding', entityId: projectId });
 }
 
+/** Whether a row's step is being worked on now, by the proof or by a repair. */
+export const isWorking = (state: OnboardingRowState): boolean =>
+  state === OnboardingRowState.Running || state === OnboardingRowState.Fixing;
+
+/**
+ * A run that ended works on nothing, whatever its record says: a row left working is the one that failed, one the
+ * run got past, or one it never finished. Without this the window counts its time for ever.
+ */
+function endedRows(record: OnboardingRecord): readonly RecordRow[] {
+  if (record.endedAt === null) return record.rows;
+  const failed = record.failure === null ? -1 : STEPS.indexOf(record.failure.step);
+  return record.rows.map((row) => {
+    if (!isWorking(row.state)) return row;
+    const at = STEPS.indexOf(row.step);
+    const state =
+      at === failed
+        ? OnboardingRowState.Failed
+        : at < failed
+          ? OnboardingRowState.Passed
+          : OnboardingRowState.Skipped;
+    return { ...row, state };
+  });
+}
+
 /**
  * The run as the window reads it. A row's time runs to the next row's start, else to the run's end, else to
  * `now`; its last line is the log's, which only Prove has.
@@ -170,7 +194,7 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
     landed: _landed,
     ...run
   } = record;
-  const rows = record.rows.map((row, at) => {
+  const rows = endedRows(record).map((row, at) => {
     const next = record.rows.slice(at + 1).find((r) => r.startedAt !== null)?.startedAt;
     const end =
       row.state === OnboardingRowState.Running ? now.toISOString() : (next ?? record.endedAt);

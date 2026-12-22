@@ -102,7 +102,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   and a pick carries its account (`accountId` on `POST /radar/runs`, or the topic's own `accountId` when Watch weekly saves it).
   The run works in a scratch folder, so any account reads any project. With one account it is the plain chip. Make a Task in `finding-actions.tsx` is a split button
   whose menu offers Keep as Principle or Record a Decision only when the run proposed one, opening the dialog prefilled.
-- Panes that scroll (the report body, a finding's body and a discussion's thread in the `Splitter`) draw `shell/scroll-edges.tsx`'s
+- Panes that scroll (the report body and a finding's body; a discussion's thread fades its own ends) draw `shell/scroll-edges.tsx`'s
   light inner shadow on the top or bottom edge only while content is hidden past it (`useHiddenEdges`); none at rest.
 - Settings › Radar is `views/settings/radar-section.tsx`.
 - A model picked before a discussion's first question is the chat's starting model: the engine notes a model change (`model_change`) only once the conversation holds a message, so no "Now on …" divider says it. `CheckModelChip` with several accounts keeps the account the run resolves to open (its label, main models and More Models) and folds each other account into one row with a sub of its models; a pick on a folded account shows a check and the model dim on its row.

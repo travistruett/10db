@@ -89,6 +89,13 @@ it('keeps matching the rule a command stored when plain arguments are appended t
         expect(covers(bare), `${prefix} covers ${bare}`).toBe(true);
       },
     ),
-    { numRuns: 300 },
+    {
+      numRuns: 300,
+      // Programs whose file name reads as a flag once its path is dropped.
+      examples: [
+        ['time', ['A/-', 'exec', 'a'], ['a']],
+        ['env', ['A/-C', 'git', 'log'], ['a']],
+      ],
+    },
   );
 });

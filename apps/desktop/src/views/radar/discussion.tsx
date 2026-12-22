@@ -17,7 +17,6 @@ import {
   useConversationCards,
 } from '../../conversation/permission-request';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
-import { HooksLine } from '../../conversation/hooks-line';
 import { Composer } from '../../conversation/composer';
 import { composerPhase } from '../../conversation/composer-phase';
 import {
@@ -37,9 +36,8 @@ import {
   useSendConversationMessage,
   useStopConversation,
 } from '../../daemon/conversation-queries';
-import { EdgeShadows, ScrollPane } from '../../shell/scroll-edges';
+import { ScrollPane } from '../../shell/scroll-edges';
 import { px, storedWidth } from '../../shell/stored-width';
-import type { HiddenEdges } from '../../shell/use-hidden-edges';
 import { AccessRefusal, ChatAccessControl } from '../sessions/full-access';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
@@ -117,12 +115,6 @@ export function DiscussionThread({
   const live = useConversationLive(chat.conversationId);
   const open = useConversationCards(chat.conversationId);
   const { open: openSession, notice } = useOpenSessionNotice();
-  const [edges, setEdges] = useState<HiddenEdges>({
-    top: false,
-    bottom: false,
-    left: false,
-    right: false,
-  });
   const caps = conversation.capabilities;
   const shown: ConversationItemDto[] = [];
   for (const item of items) {
@@ -206,20 +198,13 @@ export function DiscussionThread({
       />
       <Box className={column ? classes['column'] : classes['rest']}>
         {notice}
-        <Box
-          pos="relative"
-          style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
-        >
-          <ConversationList
-            entries={entries}
-            highlight={null}
-            agentLabel={caps.label}
-            busy={streaming !== null}
-            working={WORKING.has(conversation.state)}
-            onEdges={setEdges}
-          />
-          <EdgeShadows edges={edges} />
-        </Box>
+        <ConversationList
+          entries={entries}
+          highlight={null}
+          agentLabel={caps.label}
+          busy={streaming !== null}
+          working={WORKING.has(conversation.state)}
+        />
         <WorkingLine
           conversation={conversation}
           streaming={streaming}
@@ -328,9 +313,6 @@ export function DiscussionAsk({
         </Group>
       ) : null}
       <PermissionRequest items={open} />
-      {chat === null || hidden ? null : (
-        <HooksLine conversationId={chat.conversationId} projectId={chat.projectId} />
-      )}
       {chat === null ? null : (
         <DockedWorkChoice
           key={chat.id}

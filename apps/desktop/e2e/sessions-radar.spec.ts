@@ -337,14 +337,13 @@ test.describe.serial('Radar', () => {
     expect(open.filter((chat) => chat.title.startsWith("Drop the lane profile's"))).toHaveLength(1);
     await expect(thread.getByText(/^Now on /)).toHaveCount(0);
 
-    // Sessions lists the discussion with Radar's mark, and its header leads back to the finding.
+    // Sessions lists the discussion with Radar's mark, and its menu leads back to the finding.
     await page.goto('/sessions');
     const discussionRow = sessionRow(page, /Drop the lane profile's/);
     await expect(discussionRow.locator('[data-origin="radar_finding"]')).toBeVisible();
     await discussionRow.click();
-    await expect(page.getByRole('link', { name: /Drop the lane profile's/ })).toBeVisible();
-    await expect(page.getByText(/^From Radar/)).toBeVisible();
-    await page.getByRole('link', { name: /Drop the lane profile's/ }).click();
+    await page.getByRole('button', { name: 'More session actions' }).click();
+    await page.getByRole('menuitem', { name: 'Open Radar Report' }).click();
     await expect(page).toHaveURL(/\/radar\/runs\/rrn_.*#finding-/);
 
     // Home now lists the report to read, and the panel's Home row counts it.

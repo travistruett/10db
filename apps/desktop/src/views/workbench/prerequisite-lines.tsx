@@ -23,14 +23,19 @@ function SettingsLink({
   );
 }
 
+/** Said only when the project's app servers can't be reached in a copy; nothing when they can. */
+export function LoopbackLine({ project }: { readonly project: ProjectDto }) {
+  if (project.sandboxLoopback) return null;
+  return (
+    <GridLine
+      text={<Text size="sm">App servers need Allow localhost.</Text>}
+      link={<SettingsLink section={SettingsSectionKey.NetworkHosts}>Open Sandbox</SettingsLink>}
+    />
+  );
+}
+
 /** Local preview and reviewer-sharing prerequisites, neither of which blocks editing the project. */
-export function PrerequisiteLines({
-  project,
-  starting = false,
-}: {
-  readonly project: ProjectDto;
-  readonly starting?: boolean;
-}) {
+export function PrerequisiteLines({ project }: { readonly project: ProjectDto }) {
   const router = useReviewRouter();
   const status = useAppStatuses().data?.find((row) => row.projectId === project.id);
   const runnable = status?.copyStartAvailable ?? copyStartCommand(project) !== null;
@@ -38,33 +43,25 @@ export function PrerequisiteLines({
   const connected = router.data?.state === ReviewRouterState.Connected;
   return (
     <>
-      {/* Start Pass has its own preview line from the daemon, including proved drafts. */}
-      {starting ? null : (
-        <GridLine
-          text={
-            <Text size="sm" c="dimmed">
-              {project.appUrl !== null
-                ? 'Local preview has an app address.'
-                : runnable
-                  ? 'Local preview starts an app in each copy.'
-                  : 'Local preview needs an app address or a copy start command.'}
-            </Text>
-          }
-          link={
-            project.appUrl === null && !runnable ? (
-              <SettingsLink section={SettingsSectionKey.PagesAndPictures}>
-                Set Up Local Preview
-              </SettingsLink>
-            ) : undefined
-          }
-        />
-      )}
-      {project.sandboxLoopback ? null : (
-        <GridLine
-          text={<Text size="sm">App servers need Allow localhost.</Text>}
-          link={<SettingsLink section={SettingsSectionKey.NetworkHosts}>Open Sandbox</SettingsLink>}
-        />
-      )}
+      <GridLine
+        text={
+          <Text size="sm" c="dimmed">
+            {project.appUrl !== null
+              ? 'Local preview has an app address.'
+              : runnable
+                ? 'Local preview starts an app in each copy.'
+                : 'Local preview needs an app address or a copy start command.'}
+          </Text>
+        }
+        link={
+          project.appUrl === null && !runnable ? (
+            <SettingsLink section={SettingsSectionKey.PagesAndPictures}>
+              Set Up Local Preview
+            </SettingsLink>
+          ) : undefined
+        }
+      />
+      <LoopbackLine project={project} />
       {needsBuild ? (
         <GridLine
           text={

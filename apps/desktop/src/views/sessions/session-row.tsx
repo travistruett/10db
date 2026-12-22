@@ -13,7 +13,7 @@ import {
 } from '@tabler/icons-react';
 import type { ChatOrigin } from '@10db/contracts';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
-import { originWords } from './origin-link';
+import { originWords } from './origin';
 import { RowMark, type RowState } from './row-state';
 import classes from './session-row.module.css';
 

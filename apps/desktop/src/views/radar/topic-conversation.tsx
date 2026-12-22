@@ -12,7 +12,6 @@ import { ModelMenu } from '../../conversation/model-menu';
 import { composerPhase } from '../../conversation/composer-phase';
 import { ConversationLayout } from '../../conversation/conversation-layout';
 import { hasContent, type Draft } from '../../conversation/drafts';
-import { HooksLine } from '../../conversation/hooks-line';
 import type { ConversationEntry } from '../../conversation/entry';
 import { itemEntries } from '../../conversation/item-entries';
 import {
@@ -205,7 +204,6 @@ export function TopicConversation({
             {...(tool === undefined ? {} : { tool })}
           />
           <PermissionRequest items={open} />
-          <HooksLine conversationId={chat.conversationId} projectId={chat.projectId} />
           {ended ? (
             <Alert role="status" color="gray" mx="md" mb="xs" py={6}>
               The session stopped. Send a message to start it again.

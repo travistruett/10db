@@ -1,18 +1,30 @@
-/* Once the list scrolls under the bar, the bar's foot takes a hairline. It is a shadow, not a border, so
-   the bar's height never changes and a short window keeps the composer in view. */
+.layout {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+
+/* A shadow, not a border, so the bar's height is the same with it and a short window keeps the composer in view. */
 .header {
   position: relative;
   z-index: 2;
   flex: none;
-  transition: box-shadow 150ms ease;
 }
 
-.header[data-scrolled] {
+.header[data-ruled] {
   box-shadow: 0 1px 0 var(--mantine-color-default-border);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .header {
-    transition: none;
-  }
+/* One centred column, made by a gutter either side rather than a narrower box, so the list can reach back across
+   the gutters while every other part keeps to the column. */
+.column {
+  --conversation-gutter: max(0px, (100cqi - var(--conversation-width)) / 2);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-inline: var(--conversation-gutter);
 }

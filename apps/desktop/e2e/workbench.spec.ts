@@ -387,8 +387,7 @@ test.describe.serial('the pass', () => {
     ).toEqual(['server-shared', 'auth', 'orders', 'search']);
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(page.getByRole('link', { name: 'Open Remote Access' })).toBeVisible();
-    // The longest settings link must remain clickable next to the model picker.
+    // The longest settings link must remain clickable above the model picker.
     await page.getByRole('link', { name: 'Set Changed-Files Check' }).click({ trial: true });
     if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-start.png') });
     // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
@@ -401,6 +400,8 @@ test.describe.serial('the pass', () => {
     await findPages.click();
     const found = page.getByRole('dialog', { name: 'Pages in workbench' });
     await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
+    // What sharing still needs is said here and in Share for Review, never in the start bar.
+    await expect(found.getByRole('link', { name: 'Open Remote Access' })).toBeVisible();
     await found.getByRole('checkbox', { name: 'Billing', exact: true }).check();
     const staleProposal = WorkbenchSetupDto.parse(await (await setupProposal).json());
     const refreshedProposal = page.waitForResponse(

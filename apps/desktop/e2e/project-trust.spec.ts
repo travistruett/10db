@@ -413,14 +413,15 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   await claudeIsInstalled(page);
   await page.goto(`/sessions?chat=${chatId}`);
 
-  // The chat holds no card: one line says the session runs without the hooks, and Review opens the card.
+  // The chat holds no card: its access card says the hooks are off, and Review Hooks opens the card.
   const docked = page.getByRole('region', { name: 'Waiting for your answer' });
-  const line = page.getByRole('status').filter({ hasText: 'This session is running without' });
-  await expect(line).toContainText('the repo’s Stop and PreToolUse hooks');
-  await expect(line).toContainText('not about your message');
+  const access = page.getByRole('button', { name: 'Full access' });
+  const review = page.getByRole('button', { name: 'Review Hooks' });
+  await access.hover();
+  await expect(page.getByText('This repo’s hooks are off until you review them.')).toBeVisible();
   await expect(docked).toHaveCount(0);
   await expect(page.getByRole('radio', { name: /Allow All/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Review' }).click();
+  await review.click();
   await expect(page).toHaveURL(/\/inbox/u);
 
   // The Inbox answers it: the same card, with its four choices.
@@ -440,9 +441,11 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   await card.getByRole('button', { name: 'Send Answer' }).click();
   await expect(card.getByRole('radio', { name: /Allow All/ })).toHaveCount(0);
 
-  // The answer takes the line out of the chat.
+  // The answer takes the line out of the chat's access card.
   await page.goto(`/sessions?chat=${chatId}`);
-  await expect(page.getByRole('button', { name: 'Review' })).toHaveCount(0);
+  await access.hover();
+  await expect(page.getByText('Sandboxed', { exact: true })).toBeVisible();
+  await expect(review).toHaveCount(0);
 
   // This Project › Trust lists the approved hook with what it runs, and Remove takes the approval back.
   await page.addInitScript((id: string) => {

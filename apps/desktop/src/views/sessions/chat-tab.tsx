@@ -27,7 +27,6 @@ import { ContextRing } from '../../conversation/context-ring';
 import { composerPhase } from '../../conversation/composer-phase';
 import { afterFailedSend, EMPTY_DRAFT, hasContent, type Draft } from '../../conversation/drafts';
 import { escapeHasOwner, escapeIsTaken } from '../../conversation/escape';
-import { HooksLine } from '../../conversation/hooks-line';
 import { itemEntries } from '../../conversation/item-entries';
 import { ModelMenu } from '../../conversation/model-menu';
 import { nameOf } from '../../conversation/model-menu-options';
@@ -799,7 +798,7 @@ export function ChatTab({
               role="alert"
               color="red"
               mx="md"
-              mt="xs"
+              mt="md"
               py={6}
               withCloseButton
               closeButtonLabel="Dismiss"
@@ -836,7 +835,6 @@ export function ChatTab({
                   {...(tool === undefined ? {} : { tool })}
                 />
                 <PermissionRequest items={open} />
-                <HooksLine conversationId={chat.conversationId} projectId={chat.projectId} />
                 <BackgroundTasks
                   capabilities={caps}
                   tasks={conversation.backgroundTasks}
