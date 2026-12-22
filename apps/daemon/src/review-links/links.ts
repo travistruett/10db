@@ -363,6 +363,13 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     });
   }
 
+  /** Work nothing waits for: what it throws is logged, since an unhandled rejection ends the daemon. */
+  function unwatched(id: ReviewLinkId, work: Promise<unknown>): void {
+    work.catch((error: unknown) => {
+      log.warn({ linkId: id, err: error }, 'a review link was not taken down');
+    });
+  }
+
   /**
    * After a link turned Broken and left the table: its hold goes, and its copy, which nothing runs again. The review
    * commit stays, for Start Over.
@@ -651,6 +658,9 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         if (!life.stopped && !abort.signal.aborted && link !== null)
           await giveUp(link, `Not shared: ${words(error)}`);
       })
+      .catch((error: unknown) => {
+        log.warn({ linkId: id, err: error }, 'a review link was not taken down');
+      })
       .finally(() => {
         jobs.delete(id);
         if (aborts.get(id) === abort) aborts.delete(id);
@@ -740,8 +750,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   apps.onLost((linkId, generation, why) => {
     const link = row(linkId);
     if (link?.liveGeneration !== generation) return;
-    if (link.state === ReviewLinkState.Ready) void breakLink(linkId, why, true);
-    else if (link.state === ReviewLinkState.Creating) void fail(linkId, why);
+    if (link.state === ReviewLinkState.Ready) unwatched(linkId, breakLink(linkId, why, true));
+    else if (link.state === ReviewLinkState.Creating) unwatched(linkId, fail(linkId, why));
   });
 
   deps.door.onUsed((used) => {
@@ -751,17 +761,21 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     state.write((ctx) => setReviewLinkBytesRun(ctx, link.id, link.quotaFrom, used.bytes));
   });
 
+  /** The labels of the table the door was last given: it counts one that leaves and comes back from zero. */
+  let inTable: ReadonlySet<ReviewLabel> = new Set();
   tunnel.serve((doorStarted) => {
     const broken: ReviewLinkId[] = [];
-    const entries = doorLinks(state, apps.serving, clock.now(), doorStarted, (id) =>
+    const entries = doorLinks(state, apps.serving, clock.now(), doorStarted, inTable, (id) =>
       broken.push(id),
     );
+    inTable = new Set(entries.map(({ label }) => label));
     // A link the source just made Broken lets go of the road and its app, outside the tunnel's own step.
     queueMicrotask(() => {
       for (const id of broken) {
-        void serial(id, () => afterBreak(id)).catch((error: unknown) => {
-          log.warn({ linkId: id, err: error }, 'a broken review link’s app did not end');
-        });
+        unwatched(
+          id,
+          serial(id, () => afterBreak(id)),
+        );
       }
     });
     return entries;
@@ -1109,6 +1123,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         });
         await deps.crops.cancel(id);
         await tunnel.refresh();
+        // The job that broke the link may be a step from its end, and a link runs one at a time.
+        await jobs.get(id);
         startJob(id);
         return dto(row(id) ?? link);
       });

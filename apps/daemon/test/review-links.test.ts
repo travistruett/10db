@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -695,7 +696,12 @@ describe('review links', () => {
     await shows('the app is started again', () => `${first} saved`);
     expect(listenerAt(servedBy(on, kept).port)).not.toBe(crashed);
 
-    // Start Over: the same address and session, and a copy of its own with nothing saved. A second press joins.
+    // Start Over: the same address and session, and a copy of its own with nothing saved. A second press joins. The old
+    // copy goes, with a folder in it that its app made read-only.
+    const { bytesUsed } = row(kept.link.id);
+    mkdirSync(join(first, 'tools'));
+    writeFileSync(join(first, 'tools', 'bin'), '');
+    chmodSync(join(first, 'tools'), 0o500);
     const over = await Promise.all([
       on.links.startOver(kept.link.id),
       on.links.startOver(kept.link.id),
@@ -707,6 +713,8 @@ describe('review links', () => {
     await shows('the link serves fresh data', () => appOf(on, kept));
     expect(copies()).toEqual([appOf(on, kept)]);
     expect(existsSync(first)).toBe(false);
+    // The day's bytes go on from where they were, though the link left the door's table in between.
+    expect(row(kept.link.id).bytesUsed).toBeGreaterThan(bytesUsed);
 
     // An app that won't start again breaks the link, whose copy goes; Start Over mends it.
     setProject({ appStartCommand: 'echo no app here; exit 3' });

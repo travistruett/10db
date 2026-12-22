@@ -72,7 +72,8 @@
   worktree's pin is made at creation, copies the main pin's URLs and is keyed by batch (`checkout_pin.<batch id>`);
   `createGit({ worktreeRoot })` refuses a path at or under the root with no pin as `GitTrustFailure.Unpinned`, and
   `projectAt` resolves a worktree path to its project so refusals raise the project's cards.
-- `removeWorktree` and `removeHandMadeWorktree` share one removal, which calls `GitOptions.onRemoving` before it
+- `removeWorktree` and `removeHandMadeWorktree` share one removal. Git stops listing a worktree it could not wholly
+  delete (a tool's read-only folder), so the removal finishes what git left. It calls `GitOptions.onRemoving` before it
   takes the repo lock and the function that returns once it ends, removed or not. The watcher stops watching there.
 - **A path list of any length goes to git in turns** (`argvTurns`, `gitOnPaths`), or on stdin or in a file where git
   takes one: spread whole onto one command line, a long list does not start (`spawn E2BIG`). `statusEntries` reads

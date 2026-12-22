@@ -648,13 +648,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     }
   }
 
-  /** Notes that a share's app has come up in its copy, which the next daemon then runs again. */
-  function keepShare(entry: Entry): void {
-    const { journal } = entry;
+  /**
+   * Notes whether the next daemon runs a share's app again in this copy: yes once its app has come up, no once its
+   * removal begins, since a copy that could not be removed holds what Start Over was to drop.
+   */
+  function keepShare(journal: CopyJournal | null, ready: boolean): void {
     if (journal?.share == null) return;
-    const ready: CopyJournal = { ...journal, share: { ...journal.share, ready: true } };
+    const noted: CopyJournal = { ...journal, share: { ...journal.share, ready } };
     delivery.state.write((w) => {
-      setAppSetting(w, copyJournalKey(entry.copyId), ready);
+      setAppSetting(w, copyJournalKey(journal.copyId), noted);
     });
   }
 
@@ -766,7 +768,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.publisherRefused = capture.kind === 'refused';
         entry.state = EntryState.Running;
         entry.appUrl = result.appUrl;
-        keepShare(entry);
+        keepShare(entry.journal, true);
         entry.peak = openWindow(now(), warm, now() - began);
         ensureMeter();
         return { up: true, appUrl: result.appUrl };
@@ -1971,6 +1973,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         return null;
       }
       const { journal } = entry;
+      keepShare(journal, false);
       const result = await retireCut(cutDeps, journal, {
         tearDown: entry.everStarted && teardown,
         signal: stopping.signal,
@@ -1987,6 +1990,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         recorded: !(
           entry.target.kind === AppTargetKind.Onboarding && entry.target.file !== undefined
         ),
+      }).catch((error: unknown) => {
+        // A share is made again in a copy of its own, whatever became of this one; its journal names it to the sweep.
+        if (entry.target.kind === AppTargetKind.Share) forget(entry);
+        throw error;
       });
       // An aborted teardown means the daemon is stopping: the next start's sweep retires the copy.
       if (result === 'aborted') return null;
@@ -2010,6 +2017,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   function retireLeft(journal: CopyJournal): ReturnType<typeof retireJournalled> {
     const under = leaving.get(journal.copyId);
     if (under !== undefined) return under;
+    keepShare(journal, false);
     const run = retireJournalled(delivery, cutDeps, journal, stopping.signal).finally(() => {
       leaving.delete(journal.copyId);
     });

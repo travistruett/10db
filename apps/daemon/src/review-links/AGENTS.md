@@ -61,6 +61,8 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
     snapshot, at the same address: the review commit is made once, since the link outlives its pass. One write takes the generation out of Live first, so a daemon that stops part way makes a
     new copy and never serves the old one; then `refresh()`, the copy removed, and the job above,
     without the road check. Notes and the link's limits stay. A failure leaves it Broken, never Failed: it can be started over again.
+  - The door counts a link that leaves its table and comes back from zero, so `doorLinks` begins a new count for one the last
+    table did not hold: what was counted joins `bytes_used`.
   - Broken: a Ready link whose app was lost past its restarts, whose Start Over failed, or whose entry the door's schema refuses.
     It leaves the table, lets go of its hold and loses its copy (`SharedApps.clear`); its review commit and notes stay.
   - A Ready link whose app is not serving at this moment (a restart, a wait for memory, the daemon just started) is still Ready;

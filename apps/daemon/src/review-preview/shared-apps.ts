@@ -69,9 +69,12 @@ export interface SharedApps {
   start(linkId: ReviewLinkId, generation: number, again: boolean): Promise<SharedOutcome>;
   /** Where the app answers, while it is held and its port is proved to be its own. */
   readonly serving: (linkId: ReviewLinkId, generation: number) => ServedApp | null;
-  /** Stops the app and removes its copy with everything done in it; the review commit stays. */
+  /**
+   * Stops the app and removes its copy with everything done in it; the review commit stays. A copy that can't be
+   * removed is logged and left to the daemon's next start: it is never run again, and holds nothing up.
+   */
   clear(linkId: ReviewLinkId, generation: number): Promise<void>;
-  /** As `clear`, and the review commit goes and the generation is Ended. Safe to repeat. */
+  /** As `clear`, and the review commit goes and the generation is Ended. Throws for a copy that stays. Safe to repeat. */
   end(linkId: ReviewLinkId, generation: number): Promise<void>;
   /** An app that had served is gone past its restart budget. */
   onLost(listener: (linkId: ReviewLinkId, generation: number, why: string) => void): () => void;
@@ -376,15 +379,18 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
     share.served = null;
     share.lease = null;
     const run = (async (): Promise<SharedOutcome> => {
-      // Out of the door before anything else may take the port.
-      await moved(share);
-      lease.release();
+      try {
+        // Out of the door before anything else may take the port.
+        await moved(share);
+      } finally {
+        lease.release();
+      }
       if (!mayTryAgain(share)) return failed('The app stopped 4 times in 10 minutes.');
       const outcome = await tries(share, signal, true);
       if (outcome.ok) await moved(share);
       return outcome;
     })();
-    const outcome = await track(share, run);
+    const outcome = await track(share, run).catch((error: unknown) => failed(words(error)));
     if (!outcome.ok && outcome.stopped !== true) lost(share, outcome.reason);
   }
 
@@ -453,7 +459,10 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
       return track(share, tries(share, share.abort.signal, again));
     },
     serving: (linkId, number) => shares.get(keyOf(linkId, number))?.served ?? null,
-    clear: (linkId, number) => clear(shareOf(linkId, number)),
+    clear: (linkId, number) =>
+      clear(shareOf(linkId, number)).catch((error: unknown) => {
+        log.warn({ linkId, err: words(error) }, 'a shared app’s copy was not removed');
+      }),
     end(linkId, number) {
       const share = shareOf(linkId, number);
       share.ending ??= endSteps(share).catch((error: unknown) => {

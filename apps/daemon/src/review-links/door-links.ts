@@ -3,6 +3,7 @@ import {
   ReviewLinkState,
   reviewAppOrigin,
   reviewShellOrigin,
+  type ReviewLabel,
   type ReviewLinkId,
 } from '@10db/contracts';
 import {
@@ -80,9 +81,10 @@ function entryOf(
 }
 
 /**
- * One entry for each link that serves and hasn't expired. With `doorStarted`, or on a link whose count
- * began before today (UTC), one write first begins a new count: a door start carries what the door
- * counted into `bytes_used`, a new day clears it. An entry the door's schema refuses is left out and its
+ * One entry for each link that serves and hasn't expired. One write first begins a new count for a link the door
+ * counts from zero: every link with `doorStarted`, and one that `last`, the labels of the table before, does not
+ * hold. It carries what the door counted into `bytes_used`; on a link whose count began before today (UTC) it
+ * clears it. An entry the door's schema refuses is left out and its
  * link made Broken and named to `broke`, so one bad entry never blocks the table.
  */
 export function doorLinks(
@@ -90,6 +92,7 @@ export function doorLinks(
   serving: SharedApps['serving'],
   now: Date,
   doorStarted: boolean,
+  last: ReadonlySet<ReviewLabel>,
   broke: (id: ReviewLinkId) => void,
 ): readonly DoorLink[] {
   const settings = createRouterSettings(state).read();
@@ -100,7 +103,13 @@ export function doorLinks(
     listUnendedReviewLinks(state.db).filter(
       (link) => linkServes(link) && Date.parse(link.expiresAt) > at,
     );
-  const stale = listed().filter((link) => doorStarted || Date.parse(link.quotaFrom) < today);
+  const comesBack = (link: ReviewLinkRow): boolean =>
+    !last.has(link.label) &&
+    link.liveGeneration !== null &&
+    serving(link.id, link.liveGeneration) !== null;
+  const stale = listed().filter(
+    (link) => doorStarted || Date.parse(link.quotaFrom) < today || comesBack(link),
+  );
   if (stale.length > 0) {
     const quotaFrom = now.toISOString();
     state.write((ctx) => {

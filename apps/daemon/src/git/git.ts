@@ -52,6 +52,7 @@ import {
   type NetworkCall,
   type NetworkRun,
 } from './network';
+import { removeFolder } from './remove-folder';
 import { localRemotePath, parseRemoteUrl } from './remote-url';
 import { parseGrepOutput, type GrepMatch } from './grep-output';
 import { GitError, runGit, runGitCapped, type RunOptions } from './run';
@@ -5258,7 +5259,17 @@ export function createGit(opts: GitOptions = {}): Git {
         const refused = scope.refuses(entry);
         if (refused !== null) throw new WorktreeNotOursError(path, refused);
         await keepDetachedHead(main, entry);
-        await git(main, ['worktree', 'remove', ...scope.forces, '--', target]);
+        try {
+          await git(main, ['worktree', 'remove', ...scope.forces, '--', target]);
+        } catch (error) {
+          // Git lets go of a worktree it began to remove, even when it could not delete all of it. What is left passed
+          // every check above, and no later removal finds it listed, so it goes now.
+          const listed = (await listWorktrees(main)).some((e) =>
+            samePath(comparablePath(e.path), target),
+          );
+          if (listed) throw error;
+          if (existsAsEntry(target)) await removeFolder(target);
+        }
         pins.delete(target);
         return 'removed';
       });
