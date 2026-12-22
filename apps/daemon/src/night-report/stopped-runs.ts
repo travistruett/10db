@@ -1,5 +1,11 @@
 import { WorkstreamState, type NightReportStoppedRuns } from '@10db/contracts';
-import { getWorkstreamRow, listSessions, type DbReader } from '@10db/db';
+import {
+  countDecisions,
+  countFinishedTasks,
+  getWorkstreamRow,
+  listSessions,
+  type DbReader,
+} from '@10db/db';
 import { listStoppedRuns, StopState, type StoppedRun } from '../team';
 
 const WINDOW_MS = 14 * 24 * 60 * 60_000;
@@ -16,7 +22,7 @@ function outcomeOf(run: StoppedRun, state: string): Outcome {
   return state === WorkstreamState.Failed ? 'could_not_finish' : 'going';
 }
 
-/** How 10db did at finishing the runs their reviews stopped in the last two weeks: counts only, no titles. */
+/** How 10db did at finishing the runs that stopped in the last two weeks, and what they asked of the builder: counts only. */
 export function readStoppedRunsReport(db: DbReader, now: Date): NightReportStoppedRuns {
   const since = new Date(now.getTime() - WINDOW_MS).toISOString();
   const runs = listStoppedRuns(db)
@@ -49,5 +55,7 @@ export function readStoppedRunsReport(db: DbReader, now: Date): NightReportStopp
         0,
       ) / 60_000,
     ),
+    tasksFinished: countFinishedTasks(db, since),
+    decisions: countDecisions(db, since),
   };
 }

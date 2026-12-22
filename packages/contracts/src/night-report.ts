@@ -204,6 +204,10 @@ export const NightReportStoppedRuns = z.object({
   /** What 10db's own tries used, except on the runs taken over since. */
   sessions: Tally,
   minutes: Tally,
+  /** Tasks finished in the same two weeks, however they got there. */
+  tasksFinished: Tally,
+  /** Cards raised in them that only the builder could decide, answered since or not. */
+  decisions: Tally,
 });
 export type NightReportStoppedRuns = z.infer<typeof NightReportStoppedRuns>;
 
