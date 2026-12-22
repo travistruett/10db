@@ -42,8 +42,8 @@ const HOP_BY_HOP = new Set([
   'upgrade',
 ]);
 
-/** Removed on the way in besides the hop-by-hop ones: what the edge and the Worker added. */
-const DROPPED_PREFIXES = ['x-forwarded-', 'cf-', 'x-10db-'];
+/** Removed on the way in besides the hop-by-hop ones: what the edge and the Worker added, or a client says they did. */
+const DROPPED_PREFIXES = ['forwarded', 'x-forwarded-', 'cf-', 'x-10db-'];
 
 /** An answer streaming from a guest server to the edge. */
 export interface OpenAnswer {

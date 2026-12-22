@@ -15,6 +15,7 @@ const AGAIN_MS = 2_000;
 /** The four bytes of a message's length. */
 const LENGTH_BYTES = 4;
 
+// `Array.isArray` narrows to `any[]`, and each name is checked below.
 const isVite = (protocols: unknown): boolean =>
   (Array.isArray(protocols) ? (protocols as unknown[]) : [protocols]).some(
     (name) => typeof name === 'string' && VITE_PROTOCOLS.has(name),
@@ -141,6 +142,7 @@ export function quietLiveReload(): void {
       const [url, protocols] = args;
       const next = nextAddress(url);
       if (next === null && !isVite(protocols))
+        // `Reflect.construct` is typed `any`; what a constructor makes is an object.
         return Reflect.construct(target, args, newTarget) as object;
       const socket = new QuietSocket(String(url));
       if (next !== null) void follow(socket, next, ask);

@@ -96,7 +96,8 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
   - `devToolRefusal` judges a target before it is forwarded; a refusal is a bare 404. It undoes escapes until none is left, in
     the path and the query, and refuses a dot name, `__` first segments but a few, named tools, `.map`, `__debugger__`, and any
     file of this Mac outside the copy's folder: after `/@fs/` or `/@id/`, wherever they stand, or by a bare path with
-    a `raw`, `url` or `inline` query. The same queries inside the copy go through, since pages ask for them. The copy's own
+    one of Vite's file queries (`raw`, `url`, `inline`, and a bare `import`, `init` or `worker`). The same queries inside the copy go
+    through, since pages ask for them. A path an image route is asked to fetch (`url=/…`, `href=/…`) is judged by its names too. The copy's own
     path holds a dot name (`~/.10db/`), so names are judged below it.
   - `Origin` and `Referer` name the app's own origin only where they named `appOrigin` exactly; any other value, `null` too, goes on
     as sent. `x-middleware-*`, `x-invoke-*`, `x-original-url` and `x-rewrite-url` are dropped.

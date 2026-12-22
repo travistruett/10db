@@ -16,6 +16,15 @@ const SOCKET_PATH = /^(\/[A-Za-z0-9_-]+)*\/_next\/(hmr|webpack-hmr)$/;
 const PAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** The first byte of a message that carries debug data. Next's other messages are text, or another number. */
 const DEBUG_DATA = 0;
+
+/**
+ * Whether a message is debug data, by the whole shape Next 16 gives it: the byte above, the length of a page's id,
+ * the id, then the data. The numbers are Next's to change, and a message of any other shape stays here.
+ */
+function isDebugData(message: Buffer): boolean {
+  const [kind, length = 0] = message;
+  return kind === DEBUG_DATA && PAGE_ID.test(message.toString('latin1', 2, 2 + length));
+}
 /** One message Next sends holds a batch of about 128 KB, or one longer row. */
 const LONGEST_MESSAGE = 32 * 1024 * 1024;
 /** The router waits four seconds for an answer to begin. */
@@ -117,7 +126,7 @@ export function sendDebugData(input: {
   socket.on('message', (data, isBinary) => {
     if (closed || !isBinary) return;
     // `binaryType` is left at its default, so a message is one Buffer.
-    if (Buffer.isBuffer(data) && data[0] === DEBUG_DATA) send(data);
+    if (Buffer.isBuffer(data) && isDebugData(data)) send(data);
   });
   // An app with no such socket: the page needs nothing from it.
   socket.on('error', () => {

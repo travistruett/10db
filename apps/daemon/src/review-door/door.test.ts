@@ -375,6 +375,7 @@ describe('the review door', () => {
     const headers = {
       Cookie: '__Host-tendb-preview=secret; app=1; __Host-tendb-review=secret',
       'X-Forwarded-For': '203.0.113.9',
+      Forwarded: 'for=203.0.113.9;host=evil.example',
       'Cf-Ray': 'abc',
       Host: `127.0.0.1:${String(ports[1] ?? 0)}`,
     };
@@ -396,9 +397,9 @@ describe('the review door', () => {
     const first = seen[0]?.headers ?? {};
     expect(first.host).toBe(`app-${LABEL_A}.10db.page`);
     expect(first.cookie).toBe('app=1');
-    expect(Object.keys(first).filter((name) => /^(x-forwarded-|cf-|x-10db-)/.test(name))).toEqual(
-      [],
-    );
+    expect(
+      Object.keys(first).filter((name) => /^(forwarded|x-forwarded-|cf-|x-10db-)/.test(name)),
+    ).toEqual([]);
   });
 
   it("keeps a development server's tools, errors and own address from the reviewer", async () => {

@@ -25,7 +25,14 @@ describe("a development app behind a review link's door", () => {
     '/etc/passwd?raw',
     '/private/etc/hosts?import&raw',
     '/Users/sam/notes.txt?import&url',
+    '/etc/hosts?import',
+    '/etc/hosts?.svg?.wasm?init',
+    '/private/etc/hosts?worker&type=module',
     '/_image?href=%2F%40fs%2Fetc%2Fhosts',
+    // An image route fetches what its query names from the app itself, behind the door.
+    '/_next/image?url=%2F__nextjs_launch-editor%3Ffile%3Da.ts&w=640&q=75',
+    '/docs/_next/image?w=640&url=%252F_next%252Fmcp',
+    '/_image?href=/.env',
     '/x/?/../../../etc/passwd?import&raw',
     '/src/a.ts#/../../etc/passwd',
     // Dot names, and what no path holds.
@@ -41,6 +48,7 @@ describe("a development app behind a review link's door", () => {
     // Consoles, inspectors, stack frames and maps, at the root and below a base path.
     '/__nextjs_original-stack-frames',
     '/docs/__nextjs_source-map?filename=x',
+    '/docs/__turbopack_sourcemap__/a.js',
     '/__open-in-editor?file=src/a.ts',
     '/app/__inspect/',
     '/__anything-new',
@@ -70,6 +78,9 @@ describe("a development app behind a review link's door", () => {
     '/_next/static/chunks/%5Broot-of-the-server%5D__0a1b._.js',
     '/_next/static/chunks/app/(shop)/@modal/(.)photo/%5Bid%5D/page.js',
     '/_next/image?url=%2Flogo.png&w=640&q=75',
+    '/_next/image?url=%2Fmedia%2F100%2525.png&w=640&q=75',
+    '/_next/image?url=https%3A%2F%2Fcdn.example%2F.a%2Flogo.png&w=640&q=75',
+    '/library?import=csv',
     '/accounts?_rsc=1x2y3',
     '/.well-known/openid-configuration',
     '/@vite/client',

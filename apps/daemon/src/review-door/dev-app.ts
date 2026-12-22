@@ -36,6 +36,7 @@ const TOOL_PREFIXES: readonly string[] = [
   '__open-stack-frame-in-editor',
   '__original-stack-frame',
   '__nextjs_',
+  '__turbopack',
   '__nuxt_devtools__',
   '__devtools',
   '__debug__',
@@ -76,9 +77,11 @@ const TOOL_PAIRS: ReadonlySet<string> = new Set([
 const DISK_ROOTS: ReadonlySet<string> = new Set([
   'applications',
   'bin',
+  'cores',
   'dev',
   'etc',
   'library',
+  'nix',
   'opt',
   'private',
   'sbin',
@@ -89,8 +92,8 @@ const DISK_ROOTS: ReadonlySet<string> = new Set([
   'volumes',
 ]);
 
-/** Queries that make Vite answer with a file's own text. */
-const FILE_QUERY = /[?&](raw|url|inline)\b/;
+/** Queries that make Vite answer with a file's own text. The last ones count only bare, since apps use them too. */
+const FILE_QUERY = /[?&](?:(?:raw|url|inline)\b|(?:import|init|worker|sharedworker)=?(?:[?&]|$))/;
 // eslint-disable-next-line no-control-regex -- control characters are what this refuses
 const CONTROL = /[\u0000-\u001f\u007f]/;
 /** What Vite writes for a NUL at the start of a virtual module's id. */
@@ -154,6 +157,25 @@ function startsAtDisk(segments: readonly string[], folder: string): boolean {
   return first === 'users' && (second === account || second === 'shared');
 }
 
+/** Why a path is a tool's or a hidden file's, by the names of its segments; null when an app's page may ask for it. */
+function segmentRefusal(segments: readonly string[]): string | null {
+  for (const segment of segments)
+    if (segment.startsWith('.') && !DOT_NAMES.has(segment)) return 'a dot name';
+  const [first = ''] = segments;
+  if (first.startsWith('__') && !APP_UNDERSCORES.has(first)) return "a framework's own path";
+  if (FIRST_TOOLS.has(first)) return 'a development tool';
+  for (const [i, segment] of segments.entries()) {
+    if (TOOLS.has(segment) || TOOL_PREFIXES.some((prefix) => segment.startsWith(prefix)))
+      return 'a development tool';
+    if (TOOL_PAIRS.has(`${segment}/${segments[i + 1] ?? ''}`)) return 'a development tool';
+  }
+  return segments.at(-1)?.endsWith('.map') === true ? 'a source map' : null;
+}
+
+/** The paths of the app's own that an image route is asked to fetch for the browser, from behind the door. */
+const fetchedPaths = (query: string): string[] =>
+  [...after(query, 'url='), ...after(query, 'href=')].filter((value) => value.startsWith('/'));
+
 /**
  * Why a request's target is kept from the app, or null when it goes through. `folder` is the real path of the copy
  * the app runs in, the only place on this Mac a target may name.
@@ -169,25 +191,18 @@ export function devToolRefusal(target: string, folder: string): string | null {
   const query = lower(asked);
   if (CONTROL.test(path) || path.includes('\\')) return 'a character no path holds';
 
-  const segments = belowFolder(segmentsOf(path), folder);
-  for (const segment of segments)
-    if (segment.startsWith('.') && !DOT_NAMES.has(segment)) return 'a dot name';
+  for (const each of [path, ...fetchedPaths(query)]) {
+    const why = segmentRefusal(belowFolder(segmentsOf(each), folder));
+    if (why !== null) return why;
+  }
   if (/(^|[/\\?&=])\.\.([/\\]|$)/.test(query)) return 'a step up in the query';
 
-  const [first = ''] = segments;
-  if (first.startsWith('__') && !APP_UNDERSCORES.has(first)) return "a framework's own path";
-  if (FIRST_TOOLS.has(first)) return 'a development tool';
-  for (const [i, segment] of segments.entries()) {
-    if (TOOLS.has(segment) || TOOL_PREFIXES.some((prefix) => segment.startsWith(prefix)))
-      return 'a development tool';
-    if (TOOL_PAIRS.has(`${segment}/${segments[i + 1] ?? ''}`)) return 'a development tool';
-  }
-  if (segments.at(-1)?.endsWith('.map') === true) return 'a source map';
   if (query.includes('__debugger__')) return 'a debugger call';
 
   if (![...diskPaths(lower(path)), ...diskPaths(query)].every((each) => inFolder(each, folder)))
     return 'a file outside the copy';
-  if (FILE_QUERY.test(query) && startsAtDisk(segments, folder)) return 'a file outside the copy';
+  if (FILE_QUERY.test(query) && startsAtDisk(belowFolder(segmentsOf(path), folder), folder))
+    return 'a file outside the copy';
   return null;
 }
 

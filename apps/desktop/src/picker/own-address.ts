@@ -32,6 +32,7 @@ export function callHome(origins: readonly string[]): void {
     const home = atHome(args[0], own);
     return home === null ? args : [home, ...args.slice(1)];
   };
+  // A handler is typed by `object` alone; what stands behind each is the browser's own function or constructor.
   const asked: ProxyHandler<object> = {
     construct: (target, args: unknown[], made): object =>
       Reflect.construct(
