@@ -2,6 +2,7 @@ import {
   BatchState,
   ConflictError,
   TaskStatus,
+  WorkstreamFailure,
   type BatchId,
   type ProjectId,
   type WorkstreamId,
@@ -28,9 +29,10 @@ import {
   type Diagnosis,
 } from './stopped-run-diagnosis';
 import { readStopFacts } from './stopped-run-facts';
+import { isUnownedFix } from './unowned-fix';
 
-// A run its review stopped, or that built nothing, is 10db's to finish. The runner marks it due in the write that
-// fails it, with no card. Here 10db asks why it stopped, then tries it again or parks it. Each step reads the record
+// A run that stopped in a way another try can end (`isOursToFinish`) is 10db's to finish. The runner marks it due in
+// the write that fails it, with no card. Here 10db asks why it stopped, then tries it again or parks it. Each step reads the record
 // afresh, so a run the builder or an agent took on meanwhile is left to them, and a restart goes on from the record.
 
 /** How often the runs still due are looked at again: a question or a retry that could not start. */
@@ -69,6 +71,19 @@ function isOver(db: DbReader, id: WorkstreamId): boolean {
   return (
     state === BatchState.Shipped || state === BatchState.Closed || state === BatchState.Abandoned
   );
+}
+
+/**
+ * What parking the run needs of the builder: nothing for now, unless something waits on it that no one else can move.
+ * Files it left uncommitted or in conflict stay in the way of the work after it, and a fix for files no run owns holds
+ * every gate that failed on them.
+ */
+function parkedNeed(db: DbReader, id: WorkstreamId): ParkedNeed {
+  const row = getWorkstreamRow(db, id);
+  return row.failureKind === WorkstreamFailure.RetryLimit ||
+    isUnownedFix(db, row.projectId, row.taskId)
+    ? ParkedNeed.Clearing
+    : ParkedNeed.Nothing;
 }
 
 export function createStoppedRuns(deps: {
@@ -148,7 +163,7 @@ export function createStoppedRuns(deps: {
       elsewhere: facts.elsewhere,
     });
     if (next.do === 'park') {
-      park(id, { why: next.why, needs: next.quiet ? ParkedNeed.Nothing : ParkedNeed.Answer });
+      park(id, { why: next.why, needs: next.quiet ? parkedNeed(db, id) : ParkedNeed.Answer });
       return;
     }
     try {

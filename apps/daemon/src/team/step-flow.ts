@@ -114,6 +114,12 @@ export function sendBackSteps(
   });
 }
 
+/** The implement step that fixes a failed check: the one the run is on, else the one before it; null without one. */
+export function gateFixStep(steps: readonly WorkstreamStep[], index: number): number | null {
+  const at = steps[index]?.role === StepRole.Implement ? index : sendBackTarget(steps, index);
+  return steps[at]?.role === StepRole.Implement ? at : null;
+}
+
 /**
  * A retried workstream restarts its current step clean (no stale verdict, no counted attempts, no counted
  * endings without a verdict) in the same step. `sessions` is how many sessions the workstream has run.

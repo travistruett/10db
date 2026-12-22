@@ -196,7 +196,7 @@ export interface BatchStarter {
    * its batch reopens (`reopen`). Refused while a join of its task is pending, since the join writes
    * a new run for the task and one-active-workstream would then refuse the join. Refused too when the
    * task moved to a placement its batch doesn't work in, saying why: a retry stays in the batch.
-   * `own` is 10db trying a run its review stopped again by itself (`retryWorkstream`).
+   * `own` is 10db trying a stopped run again by itself (`retryWorkstream`).
    */
   retry(id: WorkstreamId, note?: string, options?: RetryOptions): WorkstreamDto;
   /**

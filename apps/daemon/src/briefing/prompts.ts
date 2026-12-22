@@ -1294,7 +1294,7 @@ export const BLOCKING_RULE = [
   '- something that worked before stops working, or a required check fails.',
   "Everything else is `blocking: false`, however right it is: a case that needs an unusual state, timing, corrupt data or a chain of unlikely steps; a problem that clears by itself or has an easy way round; a missing or thin test, unless the project's own rules ask for that one; wording, structure, notes, or a better design. A criterion that holds in ordinary use and fails only in such a case is met.",
   "Judge it for the product as it is now: read what the project's own documents say about who uses it. Where they say no one does yet, a problem only later users could meet does not block.",
-  'Data and trust come first: work that loses, damages or exposes data, or weakens a trust boundary, blocks at every stage and in an unusual case too, unless getting there takes a chain of unlikely steps.',
+  'Data and trust come first: work that loses, damages or exposes data, or weakens a trust boundary, blocks at every stage and in an unusual case too, unless only an accident made of several unlikely steps gets there. Someone trying on purpose is never unlikely.',
 ].join('\n');
 
 /** Evidence the run could not produce is not a defect: the reviewer lists it, and the work can pass with it. */

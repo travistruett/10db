@@ -59,7 +59,7 @@ export function ceilingStatus(
 
 /**
  * Whether a run is 10db's own work, which the ceiling holds: one 10db filed and started itself, or one it is trying
- * again by itself after a review stopped it. A run the builder or their agent started is not held otherwise, and
+ * again by itself after it stopped. A run the builder or their agent started is not held otherwise, and
  * neither is its restart after a stall, a crash or a recovery.
  */
 export function isChecked(

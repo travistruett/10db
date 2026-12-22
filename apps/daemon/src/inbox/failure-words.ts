@@ -199,6 +199,14 @@ export function baseWords(input: {
   return words(happened, [`${happened}.`, ...input.paths.slice(0, 20)]);
 }
 
+/** Files a run's sessions kept leaving uncommitted. */
+export function uncommittedWords(paths: readonly string[]): FailureWords {
+  return words(`It kept leaving ${andMore(paths)} uncommitted`, [
+    'The last sessions ended with these files uncommitted. Commit the ones the task needs and put the rest back.',
+    ...paths.slice(0, 20),
+  ]);
+}
+
 /**
  * Why a failed run is the builder's to move, and what has to change for it to go on. It claims a count or
  * a used-up limit only where the kind of failure and the recorded numbers say so.

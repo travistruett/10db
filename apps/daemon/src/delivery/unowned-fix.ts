@@ -15,6 +15,7 @@ import {
   getTask,
   insertTask,
   latestWorkstreamOf,
+  listAppSettings,
   setAppSetting,
   transitionWorkstream,
   type DbReader,
@@ -31,10 +32,19 @@ import { insertPlannedWorkstream, isStopDue, planForStart } from '../team';
 
 const UnownedFixRecord = z.object({ taskId: TaskId, paths: z.array(z.string()) });
 
+const keyPrefix = (projectId: ProjectId): string => `gate_unowned.${projectId}.`;
+
 /** The app setting holding a project's fix task for one failure signature. */
 export function unownedFixKey(projectId: ProjectId, signature: string): string {
   const hash = createHash('sha256').update(signature).digest('hex').slice(0, 16);
-  return `gate_unowned.${projectId}.${hash}`;
+  return `${keyPrefix(projectId)}${hash}`;
+}
+
+/** Whether the task is a project's fix for files no run owns, which the gates that failed on them wait for. */
+export function isUnownedFix(db: DbReader, projectId: ProjectId, taskId: TaskId): boolean {
+  return listAppSettings(db, keyPrefix(projectId)).some(
+    ({ value }) => UnownedFixRecord.safeParse(value).data?.taskId === taskId,
+  );
 }
 
 export interface UnownedFix {

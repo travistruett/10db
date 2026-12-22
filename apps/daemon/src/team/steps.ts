@@ -25,6 +25,7 @@ import {
   type WorkstreamDto,
   type WorkstreamId,
   type WorkstreamStep,
+  WorkstreamFailure,
   signInHarnessOf,
 } from '@10db/contracts';
 import {
@@ -59,7 +60,7 @@ import {
 import type { StateStore } from '../events';
 import { escalateStep, planSteps, type PlanInput } from '../routing';
 import { keepRetryContext } from './retry-context';
-import { handOverStoppedRun, recordTry, TryMove } from './stopped-run';
+import { handOverStoppedRun, lastFailedGate, recordTry, TryMove } from './stopped-run';
 import { playbookInputs, routingInputs } from './routing-inputs';
 import {
   commitCoveredByRevert,
@@ -73,6 +74,7 @@ import {
 } from './reverted-work';
 import {
   clearSendBacks,
+  gateFixStep,
   restartStep,
   retryTargetAfterRejection,
   sendBackSteps,
@@ -326,8 +328,40 @@ export function neverRetried(
 export interface RetryOptions {
   /** 10db's note on why the run stopped (`keepRetryContext`). */
   readonly context?: string | undefined;
-  /** Set when 10db tries a run its review stopped again by itself; absent for everyone else's retry. */
+  /** Set when 10db tries a stopped run again by itself; absent for everyone else's retry. */
   readonly own?: { readonly move: TryMove; readonly why: string };
+}
+
+/** What stopped the run, as a step's reason for its model says it, where no review did. */
+const STOPPED_BY: Partial<Record<WorkstreamFailure, string>> = {
+  [WorkstreamFailure.GateFailed]: 'its checks kept failing',
+  [WorkstreamFailure.RetryLimit]: 'it ran out of fix rounds',
+  [WorkstreamFailure.HandoffLoop]: 'it kept handing off',
+};
+
+/**
+ * Where 10db's own try of a run no rejection stopped starts, and with what: a failed check goes to the step that
+ * can fix it with the check's output, files left uncommitted or in conflict to the same step (`Failure.next`). A null
+ * `next` leaves the restart its usual one: the step's latest hand-off, or a plain start.
+ */
+function ownRestart(
+  db: DbReader,
+  row: WorkstreamRow,
+): { readonly at: number; readonly next: NextAction | null } {
+  if (row.failureKind === WorkstreamFailure.GateFailed) {
+    const failed = lastFailedGate(db, row.id);
+    return {
+      at: gateFixStep(row.steps, row.stepIndex) ?? row.stepIndex,
+      next:
+        failed === null ? null : { kind: 'fix', evidenceId: failed.id, providerSessionId: null },
+    };
+  }
+  const next =
+    row.failureKind === WorkstreamFailure.RetryLimit &&
+    (row.nextAction.kind === 'uncommitted' || row.nextAction.kind === 'merge')
+      ? row.nextAction
+      : null;
+  return { at: row.stepIndex, next };
 }
 
 /**
@@ -349,7 +383,9 @@ function ownTryStep(
     budgetCeiling: project.budgetCeiling,
     profiles,
     ...(accountModels === undefined ? {} : { accountModels }),
-    why: 'its review stopped the run',
+    why:
+      (row.failureKind === null ? undefined : STOPPED_BY[row.failureKind]) ??
+      'its review stopped the run',
   }).step;
   return move === TryMove.Rebuild && step.role === StepRole.Implement
     ? { ...up, plansFirst: true, result: null }
@@ -376,9 +412,9 @@ function ownTryStep(
  * beside whatever the retry would carry without a note. The retry starts the send-back count over
  * (decisions/2026-10-29-review-findings-on-the-builders-screens.md). `keptRevert` is the revert the
  * batch's open left-out card holds when it covers this run (see `revertStillOn`); the caller reads it.
- * `own` is 10db trying a run its review stopped again by itself: the step the rejection goes back to runs one model up,
- * planning first for a rebuild, and the try is counted in the same write. Any other retry hands the run over to
- * whoever asked for it.
+ * `own` is 10db trying a stopped run again by itself: the step that can finish it (`ownRestart`, or the one the
+ * rejection goes back to) runs one model up, planning first for a rebuild, and the try is counted in the same write.
+ * Any other retry hands the run over to whoever asked for it.
  */
 export function retryWorkstream(
   state: StateStore,
@@ -456,18 +492,24 @@ export function retryWorkstream(
     // tells of a revert restarts the implement step before a read-only one, as a rejection would.
     // A step before the first implement step restarts as usual, told only what happened, and the
     // implement step gets the note when the run enters it (`actionEntering`).
+    const own = options.own;
+    const restart = own === undefined ? null : ownRestart(ctx.tx, row);
     const reworkAt =
       retryTargetAfterRejection(row.steps, row.stepIndex) ??
-      (revert ? implementBefore(row.steps, row.stepIndex) : null);
+      (revert ? implementBefore(row.steps, row.stepIndex) : null) ??
+      (restart === null || restart.at === row.stepIndex ? null : restart.at);
+    // Files left uncommitted or in conflict are settled before anything is planned again.
+    const move =
+      own !== undefined && row.failureKind === WorkstreamFailure.RetryLimit
+        ? TryMove.Fix
+        : own?.move;
+    const stronger = (step: WorkstreamStep | undefined): WorkstreamStep | undefined =>
+      step === undefined || move === undefined ? step : ownTryStep(ctx.tx, row, step, move);
     const target = reworkAt === null ? undefined : row.steps[reworkAt];
-    const own = options.own;
-    const reworked =
-      target === undefined || own === undefined
-        ? target
-        : ownTryStep(ctx.tx, row, target, own.move);
+    const reworked = stronger(target);
     const sessions = listSessions(ctx.tx, id).length;
-    if (own === undefined) handOverStoppedRun(ctx, id);
-    else recordTry(ctx, id, { move: own.move, why: own.why, sessions });
+    if (own === undefined || move === undefined) handOverStoppedRun(ctx, id);
+    else recordTry(ctx, id, { move, why: own.why, sessions });
     const reason = own === undefined ? 'retried by the builder' : '10db tried again';
     const runsNext = reworked ?? row.steps[row.stepIndex];
     // The builder's note is a fix for whichever step runs next, as when they send the work back. It
@@ -508,17 +550,22 @@ export function retryWorkstream(
           effort: reworked.effort,
           nextAction: evidence
             ? { kind: 'fix', evidenceId: evidence.id, providerSessionId: null }
-            : { kind: 'revise', reviewStep: row.stepIndex, providerSessionId: null },
+            : (restart?.next ?? {
+                kind: 'revise',
+                reviewStep: row.stepIndex,
+                providerSessionId: null,
+              }),
         },
         reason,
       });
     }
     // A step restarted to act on an earlier note keeps its start, which is how the note stays
     // outstanding for a session that starts fresh: the note was written after that start.
+    const again = own === undefined ? undefined : stronger(row.steps[row.stepIndex]);
+    const from =
+      again === undefined ? row.steps : row.steps.map((s, i) => (i === row.stepIndex ? again : s));
     const restarted =
-      row.steps.length > 0
-        ? clearSendBacks(restartStep(row.steps, row.stepIndex, ctx.now, sessions))
-        : row.steps;
+      from.length > 0 ? clearSendBacks(restartStep(from, row.stepIndex, ctx.now, sessions)) : from;
     const steps =
       keptFix && !evidence
         ? restarted.map((s, i) =>
@@ -535,11 +582,13 @@ export function retryWorkstream(
         failureReason: null,
         failureKind: null,
         steps,
+        ...(again === undefined ? {} : { model: again.model, effort: again.effort }),
         // A new note is the fix; otherwise work the builder sent back that ran out of attempts keeps
         // its note, and a gate failure its output, for the restarted step.
         nextAction: evidence
           ? { kind: 'fix', evidenceId: evidence.id, providerSessionId: null }
-          : (keptFix ??
+          : (restart?.next ??
+            keptFix ??
             (latest ? { kind: 'continue_from_handoff', handoffId: latest.id } : { kind: 'start' })),
       },
       reason,
