@@ -1,76 +1,104 @@
 # Signing and notarizing 10db
 
-A release (`.github/workflows/release.yml`, on a `v*` tag) and the manual signing check
-(`.github/workflows/signing-check.yml`) build the app with `scripts/release/build-macos.sh signed`:
+macOS trusts an app by its signature. 10db signs with two Developer ID certificates of one Apple team:
 
-1. Tauri builds `10db.app` unsigned.
-2. `scripts/release/sign-app.sh` signs it from the inside out with the Developer ID certificate,
-   under the hardened runtime: the native modules in `Contents/Resources`, then the Node runtime with
-   `apps/desktop/src-tauri/entitlements/node.plist` (JIT, and loading the bundle's native modules), then
-   the desktop binary, then the bundle. It then starts the Node runtime and loads every native module, so a
-   build that would crash at launch fails here instead.
-3. The app is notarized and stapled, put in a DMG, and the DMG is signed, notarized and stapled.
-4. Gatekeeper (`spctl`) checks the DMG and the app inside it.
+| Build               | Workflow                                | Certificate in             | Notarized | Who starts it                   |
+| ------------------- | --------------------------------------- | -------------------------- | --------- | ------------------------------- |
+| a release, tag `v*` | `.github/workflows/release.yml`         | environment `release`      | yes       | Travis approves every run       |
+| a commit of `main`  | `.github/workflows/release-dry-run.yml` | environment `main-signing` | no        | every push to `main`, by itself |
 
-The builds of `main` that `make install-app` and the self-update install stay unsigned.
+A download needs notarization, or Gatekeeper refuses it. A build of `main` is installed by `make install-app` and
+the self-update, which set no quarantine, so its signature is enough: it lets macOS keep the permissions and
+Keychain access given to 10db from one build to the next. Until `main-signing` holds a certificate, the builds of
+`main` stay unsigned and the run says so in a warning.
 
-## One-time setup
+Each workflow builds and signs in two jobs:
 
-You need an Apple Developer Program membership. Everything below is done once, and again only when
-the certificate (5 years) or the API key is replaced.
+1. `build` runs `scripts/release/build-macos.sh`: Tauri builds an unsigned DMG. This runs the build scripts of
+   every dependency, so the job sees no secret. It signs a copy ad hoc and starts its Node runtime, so a build
+   that would crash under the hardened runtime fails here.
+2. `sign` runs `scripts/release/sign-macos.sh` on that DMG. It holds the secrets, so it installs nothing and runs
+   nothing from the app (`tests/repo/src/ci.test.ts` checks this). `sign-app.sh` signs from the inside out: the
+   native modules, the Node runtime with `entitlements/node.plist`, the other executables, then the bundle with
+   `entitlements/desktop.plist` (both in `apps/desktop/src-tauri`). A release's app and DMG are then notarized,
+   stapled and checked by Gatekeeper. A last step, given no secret, starts the signed app's runtime.
 
-1. **Developer ID Application certificate.** On a Mac, in Keychain Access, choose Certificate
-   Assistant › Request a Certificate From a Certificate Authority, and save the request to disk. At
-   developer.apple.com, Certificates › + › **Developer ID Application**, upload the request, download
-   the certificate and open it so it lands in your login keychain beside its private key.
-2. **Export it as a .p12.** In Keychain Access › My Certificates, right-click
-   "Developer ID Application: <your name> (<team id>)" › Export, choose a strong password, and save
-   `developer-id.p12`. Then copy it as base64:
+In `release.yml` a third job, `publish`, runs only for a pushed tag.
+
+An installed app that is signed takes only builds its own team signed (`install-app.sh`, step `verify-signature`).
+
+## Set it up, or renew it
+
+A certificate lasts **one year**, so this comes back every year. 30 days before the certificate of `main`
+expires, its workflow opens the issue "Renew the Apple signing certificates". Installed apps and published
+releases keep working after a certificate expires; only new builds can't be signed. **Never revoke a certificate
+to replace it**: macOS then refuses to open the apps it signed.
+
+You need an Apple Developer Program membership, as the Account Holder, and `gh` signed in with admin rights.
+
+1. **Ask for both certificates.** This makes a private key and a request for each, in
+   `~/Library/Application Support/10db-signing/`:
+
    ```bash
-   base64 -i developer-id.p12 | pbcopy
+   bash scripts/release/apple-certificate.sh request release
    ```
-3. **App Store Connect API key, for notarization.** At appstoreconnect.apple.com, Users and Access ›
-   Integrations › App Store Connect API › Team Keys › +, with the **Developer** role. Note the Key ID and
-   the Issuer ID, and download `AuthKey_<key id>.p8` (it can be downloaded only once).
-4. **Team ID.** developer.apple.com › Membership details.
-5. **GitHub secrets.** In the repository's Settings › Environments, open (or create) the `release`
-   environment, limit its deployment branches and tags to `main` and `v*`, and add:
 
-   | Secret                       | Value                                       |
-   | ---------------------------- | ------------------------------------------- |
-   | `APPLE_CERTIFICATE`          | the base64 of `developer-id.p12` (step 2)   |
-   | `APPLE_CERTIFICATE_PASSWORD` | the password you exported it with           |
-   | `APPLE_API_KEY`              | the Key ID (step 3)                         |
-   | `APPLE_API_ISSUER`           | the Issuer ID (step 3)                      |
-   | `APPLE_API_KEY_P8`           | the whole contents of `AuthKey_<key id>.p8` |
-   | `APPLE_TEAM_ID`              | the Team ID (step 4)                        |
+   ```bash
+   bash scripts/release/apple-certificate.sh request main-signing
+   ```
 
-   No pull request workflow uses the `release` environment, so a pull request never sees them.
+2. **Have Apple issue them.** At
+   [developer.apple.com](https://developer.apple.com/account/resources/certificates/add) choose **Developer ID
+   Application**, then the **G2 Sub-CA**, upload `10db-release.certSigningRequest` and download the certificate. Do
+   the same with `10db-main-signing.certSigningRequest`.
+3. **Store them on GitHub.** Each command checks the certificate against its key, stores it in its environment
+   and deletes the local key:
 
-6. **Keep a copy you can read back.** GitHub secrets can't be read, Apple serves the `.p8` only once, and
-   the certificate's private key exists only in your keychain. Store `developer-id.p12`, its password and
-   `AuthKey_<key id>.p8` in your password manager, then delete the local files (keep the certificate in
-   your login keychain).
+   ```bash
+   bash scripts/release/apple-certificate.sh store release <downloaded.cer>
+   ```
 
-## Check it before the first release
+   ```bash
+   bash scripts/release/apple-certificate.sh store main-signing <downloaded.cer>
+   ```
 
-Run the signing check on `main`:
+4. **App Store Connect API key, for notarization.** Once only: it does not expire. At appstoreconnect.apple.com,
+   Users and Access › Integrations › App Store Connect API › **Team Keys** › +, with the **Developer** role. Note
+   the Issuer ID and download `AuthKey_<key id>.p8`, which Apple serves once: keep it in your password manager.
+   Then:
+
+   ```bash
+   bash scripts/release/apple-certificate.sh store-api-key <AuthKey_XXXX.p8> <issuer id>
+   ```
+
+GitHub is the only place that holds the certificates' keys, and it can't show them again. Losing one costs
+nothing: ask for another certificate (Apple allows five).
+
+| Secret                                                             | `release` | `main-signing` |
+| ------------------------------------------------------------------ | --------- | -------------- |
+| `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID` | yes       | yes            |
+| `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`            | yes       | no             |
+
+No pull request workflow uses either environment, so a pull request never sees them.
+
+## Check it without releasing
 
 ```bash
-gh workflow run signing-check.yml --ref main
-gh run watch "$(gh run list --workflow signing-check.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh workflow run release.yml --ref main
 ```
 
-It takes about as long as a release build plus two notarizations (usually a few minutes each), and
-uploads the signed DMG as the `signed-dmg` artifact. Download it on another Mac, open it, and drag 10db
-to Applications: Gatekeeper should open it without a warning.
+Approve the run when GitHub asks. It builds, signs and notarizes as a release does, keeps the result as the run's
+`signed-dmg` artifact for 7 days, and publishes nothing. Download it on another Mac, open it, and drag 10db to
+Applications: it should open without a warning.
+
+Apple usually answers in minutes, but may hold a new team's first app for days. The log then ends with the
+submission's id; Apple goes on with it, and the run can be started again once it is accepted.
 
 ## Check the hardened runtime locally
 
-Without a certificate, `sign-app.sh` can sign any built app ad hoc, which runs the same launch check:
+Without a certificate, sign a **copy** of any built app ad hoc (signing replaces its signature in place), then
+start its runtime:
 
 ```bash
-bash scripts/release/sign-app.sh path/to/10db.app -
+bash scripts/release/sign-app.sh path/to/copy/10db.app - && bash scripts/release/check-launch.sh path/to/copy/10db.app
 ```
-
-Work on a copy: signing replaces the app's signature in place.
