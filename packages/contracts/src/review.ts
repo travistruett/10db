@@ -473,7 +473,7 @@ export function extendedExpiry(link: { createdAt: string; expiresAt: string }, n
   return new Date(Math.max(current, Math.min(wanted, ceiling))).toISOString();
 }
 
-/** Where a Creating link is, for the dialog's four steps. */
+/** Where a link is while its app comes up: a Creating one's four steps, or a Ready one's that starts over or again. */
 export const ReviewLinkProgress = {
   Copying: 'copying',
   Building: 'building',
@@ -532,7 +532,7 @@ export const ShareRefusalCode = {
   NoRouter: 'no_router',
   NoSandbox: 'no_sandbox',
   NotInPass: 'not_in_pass',
-  NoGuestCommands: 'no_guest_commands',
+  NoApp: 'no_app',
   NoLoopback: 'no_loopback',
   Disk: 'disk',
   ThreeLinks: 'three_links',

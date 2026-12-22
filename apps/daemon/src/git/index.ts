@@ -3,7 +3,7 @@ export {
   CheckoutPin,
   memoryPinStore,
   projectPinKey,
-  reviewWorktreePinKey,
+  shareCopyPinKey,
   worktreePinKey,
   type PinStore,
 } from './checkout-pin';
@@ -72,7 +72,6 @@ export { GitVersionError, resolveGit } from './version';
 export {
   lockedOwner,
   parseWorktreeList,
-  reviewWorktreeLock,
   WORKTREE_LOCK_PREFIX,
   type WorktreeEntry,
   type WorktreeOwner,

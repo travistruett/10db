@@ -14,11 +14,13 @@ import {
 } from '@10db/db';
 import type { StateStore } from '../events';
 import { DoorTable, type DoorLink } from '../review-door';
+import type { SharedApps } from '../review-preview';
 import { postBrokenNotice } from './broken-notice';
 import { createRouterSettings } from './router-settings';
 
 // The tunnel's source (spec "3.6 Link states"): the door's table entry of every link that serves. The Mac
-// believes its own rows: the entry is built from them alone, and a link past its expiry is never listed.
+// believes its own rows for the link, and `SharedApps.serving` for where its app is: a link whose app this daemon
+// has not started and proved has no entry, whatever an earlier run wrote. A link past its expiry is never listed.
 
 /** A link's answer bytes a day. */
 const LINK_QUOTA_BYTES = 2_000_000_000;
@@ -36,11 +38,17 @@ export function dayStart(now: Date): number {
   return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
 }
 
-function entryOf(link: ReviewLinkRow, shellOrigin: string, state: StateStore): DoorLink | null {
+function entryOf(
+  link: ReviewLinkRow,
+  shellOrigin: string,
+  state: StateStore,
+  serving: SharedApps['serving'],
+): DoorLink | null {
   const generation = listReviewGenerations(state.db, link.id).find(
     (row) => row.number === link.liveGeneration && row.state === ReviewGenerationState.Live,
   );
-  if (generation === undefined || generation.port === null || generation.host === null) return null;
+  const app = generation === undefined ? null : serving(link.id, generation.number);
+  if (generation === undefined || app === null) return null;
   return {
     label: link.label,
     epoch: link.epoch,
@@ -58,10 +66,11 @@ function entryOf(link: ReviewLinkRow, shellOrigin: string, state: StateStore): D
       {
         number: generation.number,
         state: 'live',
-        port: generation.port,
-        host: generation.host,
+        address: app.address,
+        port: app.port,
+        host: app.host,
         route: link.route,
-        cookies: generation.cookies,
+        cookies: [...app.cookies],
       },
     ],
   };
@@ -75,6 +84,7 @@ function entryOf(link: ReviewLinkRow, shellOrigin: string, state: StateStore): D
  */
 export function doorLinks(
   state: StateStore,
+  serving: SharedApps['serving'],
   now: Date,
   doorStarted: boolean,
   broke: (id: ReviewLinkId) => void,
@@ -83,11 +93,11 @@ export function doorLinks(
   if (settings === null) return [];
   const at = now.getTime();
   const today = dayStart(now);
-  const serving = (): ReviewLinkRow[] =>
+  const listed = (): ReviewLinkRow[] =>
     listUnendedReviewLinks(state.db).filter(
       (link) => linkServes(link) && Date.parse(link.expiresAt) > at,
     );
-  const stale = serving().filter((link) => doorStarted || Date.parse(link.quotaFrom) < today);
+  const stale = listed().filter((link) => doorStarted || Date.parse(link.quotaFrom) < today);
   if (stale.length > 0) {
     const quotaFrom = now.toISOString();
     state.write((ctx) => {
@@ -98,8 +108,9 @@ export function doorLinks(
     });
   }
   const entries: DoorLink[] = [];
-  for (const link of serving()) {
-    const entry = entryOf(link, reviewShellOrigin(settings.address, link.hostname), state);
+  for (const link of listed()) {
+    const shellOrigin = reviewShellOrigin(settings.address, link.hostname);
+    const entry = entryOf(link, shellOrigin, state, serving);
     if (entry === null) continue;
     const parsed = DoorTable.safeParse({ v: 1, version: 0, links: [entry] });
     if (parsed.success) {

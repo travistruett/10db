@@ -3,7 +3,7 @@ import type { Clock } from '../src/clock';
 import type { DeliveryContext } from '../src/delivery';
 import { createCopyTeardown } from '../src/delivery';
 import { silentLogger } from '../src/log';
-import { createCommandRecorder, type SignInDeps } from '../src/pictures';
+import { createCommandRecorder, type SignInDeps, type StorageState } from '../src/pictures';
 import { createGateRunner, type GateRequest, type GateRunner } from '../src/verify';
 import type { DeliveryHarness } from './delivery-harness';
 import type { CopyNameOf, CopyStacks } from '../src/sandbox';
@@ -14,7 +14,7 @@ import type { CopyNameOf, CopyStacks } from '../src/sandbox';
  */
 export function copyAppRuntime(
   h: DeliveryHarness,
-  signIn: () => Promise<{ cookies: []; origins: [] }> | Promise<never>,
+  signIn: () => Promise<StorageState> | Promise<never>,
   extra: {
     readonly clock?: Clock;
     readonly copyContainers?: DeliveryContext['copyContainers'];
@@ -37,6 +37,8 @@ export function copyAppRuntime(
     readonly copyName?: CopyNameOf;
     /** Opens the app process ledger; absent, a test app has no host process proof. */
     readonly openLedger?: Parameters<typeof createAppRuntime>[0]['openLedger'];
+    /** The project's permission rules, as its commands are given them; absent, it has none. */
+    readonly rules?: SignInDeps['rules'];
   } = {},
 ): AppRuntime & { readonly signInDeps: SignInDeps } {
   const real = createGateRunner({ sandbox: null, logger: silentLogger });
@@ -59,7 +61,7 @@ export function copyAppRuntime(
     dataDir: h.dataDir,
     now: () => Date.now(),
     sessionEnv,
-    rules: () => [],
+    rules: extra.rules ?? (() => []),
     checkouts: () => [h.repo],
     answers: extra.answers ?? (() => Promise.resolve(true)),
     stacks: extra.stacks ?? {

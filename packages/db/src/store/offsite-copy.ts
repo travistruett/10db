@@ -13,8 +13,7 @@ const leftovers = (path: string): string[] => [
 
 /**
  * Writes a copy of the database file `source` to `dest` with the secrets the database holds removed: every
- * review link's address (it carries the link's secret), every review build's sign-in cookies and every Web Push
- * subscription, and the env block of every project's and session's harness settings. Everything else 10db keeps secret is in the Keychain or stored as a hash.
+ * review link's address (it carries the link's secret), every Web Push subscription, and the env block of every project's and session's harness settings. Everything else 10db keeps secret is in the Keychain or stored as a hash.
  *
  * The scrub runs on a scratch copy beside `dest`, never on `source`, and `VACUUM INTO` then writes `dest` fresh, so
  * no scrubbed value survives in a free page. `dest` is replaced if it exists; the scratch copy is always removed.
@@ -32,7 +31,6 @@ export function copyWithoutSecrets(
     try {
       db.transaction((tx) => {
         tx.update(schema.reviewLinks).set({ url: null }).run();
-        tx.update(schema.reviewGenerations).set({ cookies: [] }).run();
         tx.delete(schema.pushSubscriptions).run();
         // A builder may put a token in their harness settings' env, though the editor warns against it.
         tx.update(schema.projects)

@@ -560,9 +560,10 @@ export interface PlaywrightCameraOptions {
   readonly deadlineMs?: number;
 }
 
-/** A review link may serve an index document for every URL. Check what the guest app renders. */
+/** An app may serve an index document for every URL, so a review link's page is checked as it renders. */
 export type GuestPageCheck = (input: {
-  readonly port: number;
+  /** The app's address, with no path. */
+  readonly appUrl: string;
   readonly route: string;
   readonly readySelector: string | null;
   readonly cookies: readonly { readonly name: string; readonly value: string }[];
@@ -572,15 +573,15 @@ export type GuestPageCheck = (input: {
 const MISSING_PAGE =
   /^(?:error[ :–—-]*)?(?:404(?:\s*[:|–—-]?\s*(?:(?:page |route )?not found)?)?|(?:page |route )?not found)[.!]?$/i;
 
-/** The picture browser's per-app proxy and context deadline also apply to guest pages. */
+/** The picture browser's per-app proxy and context deadline also apply to a review link's page. */
 export function createGuestPageCheck<B extends CameraBrowser>(
   host: BrowserHost<B>,
   logger: Logger,
 ): GuestPageCheck {
-  return async ({ port, route, readySelector, cookies, signal }) => {
-    const app = `http://127.0.0.1:${String(port)}`;
+  return async ({ appUrl, route, readySelector, cookies, signal }) => {
+    const app = new URL(appUrl).origin;
     const url = routeUrl(app, route);
-    if (url === null) return 'is not a route on the guest app';
+    if (url === null) return 'is not a route on the app';
     signal.throwIfAborted();
     try {
       return await host.use((browser, proxy) =>
@@ -616,7 +617,7 @@ export function createGuestPageCheck<B extends CameraBrowser>(
                       () => false,
                     ));
             const landed = new URL(page.url());
-            if (landed.origin !== app) return 'left the guest app';
+            if (landed.origin !== app) return 'left the app';
             if (
               landed.pathname !== new URL(url).pathname &&
               (/\/(?:login|log-in|signin|sign-in)\/?$/i.test(landed.pathname) ||

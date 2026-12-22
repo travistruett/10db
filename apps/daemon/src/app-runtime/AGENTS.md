@@ -35,8 +35,12 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
     with no second setup, only while that generation is Live. Whoever starts a share over takes the generation out of
     Live first, or a restart part way would bring the old copy back. `retire` finds a share's copy by its journal
     when nothing has held it since the restart.
+  - Someone outside uses a share's app, so its copy is filled from its commit and its packages alone (`packagesOnly`: no
+    `.worktreeinclude` file, no seeded folder, nothing of Your folder), and its start and sign-in reach no internet host (`servingDeps`).
+    Its setup and install keep the project's hosts: they end before anyone is let in.
 - `port-held.ts` says whether all that listens at a lease's address is the app the runtime started. A share asks it
-  before its door opens and while it is open; every doubt is a no.
+  before its door opens and while it is open; every doubt is a no. The ledger samples once a second, so a start
+  ends with one `look()`: a server its command left running is in the ledger before anyone asks.
 - `copy-cut.ts` makes and removes a made copy; `batch-busy.ts` says whether a lane, gate or ship check of a batch
   runs, which keeps its app from being stopped.
 - `budget-rule.ts` is the pure admission rule (`decisions/2026-12-08-copy-apps-share-a-memory-budget-from-the-mac.md`):

@@ -129,6 +129,8 @@ export interface LaneProcessWatch {
    * known, false while no reading has listed it. Never rejects.
    */
   track(root: { readonly pid: number; readonly startedAt: string | null }): Promise<boolean>;
+  /** Reads the processes now rather than at the next sample, for a caller about to ask who the session's are. */
+  look(): Promise<void>;
   /**
    * Stops sampling and stops every process the session started that still runs. Rejects when the
    * machine's processes cannot be read, or no reading ever listed the session's own process, having
@@ -603,6 +605,7 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
       schedule();
       return unread === null;
     },
+    look: () => sample(deps.table),
     async end() {
       watching.on = false;
       timer?.cancel();

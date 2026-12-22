@@ -7,6 +7,7 @@ import {
   ReviewGenerationState,
   ReviewLabel,
   ReviewLinkExpiry,
+  ReviewLinkProgress,
   ReviewLinkState,
   reviewFragment,
   readReviewFragment,
@@ -30,6 +31,7 @@ import {
   type RouterCheckAnswer,
   type ShareCheckDto,
   type TaskId,
+  copyStartCommand,
 } from '@10db/contracts';
 import {
   closeReviewNotes,
@@ -52,7 +54,9 @@ import {
   setReviewLinkExpiry,
   setReviewLinkSecret,
   setReviewLinkState,
+  reviewLinkMoved,
   toReviewLinkDto,
+  type ReviewGenerationRow,
   type ReviewLinkRow,
   type WriteContext,
 } from '@10db/db';
@@ -61,7 +65,7 @@ import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import type { PassWorkDeps } from '../pass';
 import type { DoorHost } from '../review-door';
-import { GUEST_DISK_FLOOR_BYTES, makeReviewCommit, type GuestPreview } from '../review-preview';
+import { makeReviewCommit, SHARE_DISK_FLOOR_BYTES, type SharedApps } from '../review-preview';
 import type { Tunnel } from '../review-tunnel';
 import { postBrokenNotice } from './broken-notice';
 import {
@@ -79,7 +83,7 @@ import { createRoadWatch, RoadWait } from './road-wait';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
 
 // A review link's life on the Mac (spec "3.1 Share", "3.6 Link states", "5. Revoke, retention and
-// operations"): Create, the job that builds and checks it, Revoke and expiry, the restart, and
+// operations"): Create, the job that brings its app up and checks it, Start Over, Revoke and expiry, the restart, and
 // Disconnect's end of every link. The Mac believes its own rows: nothing about a link's state, limits
 // or expiry is read from the router. The secret and the password live only in Create's request.
 
@@ -98,6 +102,11 @@ export interface ReviewLinks {
   newLink(id: ReviewLinkId): Promise<ReviewLinkDto>;
   /** The epoch goes up: every session ends, the address stays. */
   endSessions(id: ReviewLinkId): Promise<ReviewLinkDto>;
+  /**
+   * Fresh data for the reviewer, and the way back for a Broken link: its app's copy is removed and made again at
+   * the same commit, at the same address. A link already starting over is answered as it is.
+   */
+  startOver(id: ReviewLinkId): Promise<ReviewLinkDto>;
   /** To `extendedExpiry`; a link it would not move is answered as it is. */
   extend(id: ReviewLinkId): Promise<ReviewLinkDto>;
   /** Revokes every link that hasn't ended; answers once the door serves a table without them. */
@@ -118,8 +127,8 @@ export interface ReviewLinksDeps {
   readonly bus: EventBus;
   /** A review commit's work in the pass, as a sign-off's. */
   readonly work: PassWorkDeps;
-  readonly guest: GuestPreview;
-  /** A link's crop load is cancelled before its guest server ends, so none meets a port another process took. */
+  readonly apps: SharedApps;
+  /** A link's crop load is cancelled before its app ends, so none meets a port another process took. */
   readonly crops: Pick<ReviewCrops, 'cancel' | 'wake'>;
   readonly tunnel: Pick<Tunnel, 'hold' | 'serve' | 'refresh' | 'status' | 'onRunning'>;
   readonly door: Pick<DoorHost, 'onUsed'>;
@@ -128,9 +137,9 @@ export interface ReviewLinksDeps {
   readonly disconnecting: () => boolean;
   readonly clock: Clock;
   readonly logger: Logger;
-  /** Free bytes where the guest worktrees go; null when unread, which refuses nothing. */
+  /** Free bytes where the copies go; null when unread, which refuses nothing. */
   readonly freeBytes: () => number | null;
-  /** Why the guest commands can't run under the gate's sandbox; null when they can. */
+  /** Why the project's app can't run under the gate's sandbox; null when it can. */
   readonly sandboxRefusal: () => string | null;
 }
 
@@ -157,7 +166,7 @@ const PASS_MOVES: ReadonlySet<string> = new Set([
 const TELL_BACKOFF_MAX_MS = 3_600_000;
 /** The output kept in a failure's words. */
 const FAILURE_TAIL_CHARS = 2_000;
-/** The only generation a link has until a link can be rebuilt. */
+/** The only generation a link has until a link can follow its page's later work. */
 const FIRST = 1;
 
 /**
@@ -196,7 +205,7 @@ function capReached(): ConflictError {
 }
 
 export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
-  const { state, tunnel, guest, client, clock } = deps;
+  const { state, tunnel, apps, client, clock } = deps;
   const log = deps.logger;
   const settings = createRouterSettings(state);
   /** Each link's hold on the road while it has a generation to serve. */
@@ -220,7 +229,19 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
   let expiryTimer: Timer | null = null;
   let quotaRefresh: Promise<void> | null = null;
 
+  /** A link as the builder sees it: one that is Ready while its app is not up says it is starting. */
+  const dto = (link: ReviewLinkRow): ReviewLinkDto => {
+    const said = toReviewLinkDto(state.db, link);
+    return link.state === ReviewLinkState.Ready &&
+      said.progress === null &&
+      apps.serving(link.id, FIRST) === null
+      ? { ...said, progress: ReviewLinkProgress.Starting }
+      : said;
+  };
   const row = (id: ReviewLinkId): ReviewLinkRow | null => getReviewLink(state.db, id);
+  const first = (id: ReviewLinkId): ReviewGenerationRow | undefined =>
+    listReviewGenerations(state.db, id).find((generation) => generation.number === FIRST);
+  const isLive = (id: ReviewLinkId): boolean => first(id)?.state === ReviewGenerationState.Live;
   const halted = (): boolean => life.stopped;
 
   function serial<T>(id: ReviewLinkId, run: () => Promise<T>): Promise<T> {
@@ -265,11 +286,11 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     });
   }
 
-  /** Ends each generation the guest has not ended yet; safe to repeat. */
+  /** Ends each generation whose app has not been ended yet; safe to repeat. */
   async function endGenerations(id: ReviewLinkId): Promise<void> {
     await deps.crops.cancel(id);
     for (const generation of listReviewGenerations(state.db, id))
-      if (generation.state !== ReviewGenerationState.Ended) await guest.end(id, generation.number);
+      if (generation.state !== ReviewGenerationState.Ended) await apps.end(id, generation.number);
   }
 
   const cleanedUp = (id: ReviewLinkId): boolean =>
@@ -322,7 +343,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     await tellEnded(id);
   }
 
-  /** Failed, and cleaned up at once: out of the table, the hold, the guest, the router told. */
+  /** Failed, and cleaned up at once: out of the table, the hold, the app, the router told. */
   function fail(id: ReviewLinkId, failure: string): Promise<void> {
     return serial(id, async () => {
       const wrote = state.write((ctx) => {
@@ -342,11 +363,26 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     });
   }
 
-  /** Broken: out of the table and its hold let go; its worktree stays until a link can be rebuilt. */
-  function breakLink(id: ReviewLinkId, why: string): Promise<void> {
+  /**
+   * After a link turned Broken and left the table: its hold goes, and its copy, which nothing runs again. The review
+   * commit stays, for Start Over.
+   */
+  async function afterBreak(id: ReviewLinkId): Promise<void> {
+    letGo(id);
+    if (first(id)?.state === ReviewGenerationState.Ended) return;
+    state.write((ctx) =>
+      setReviewGeneration(ctx, id, FIRST, { state: ReviewGenerationState.Failed }),
+    );
+    await apps.clear(id, FIRST);
+  }
+
+  /**
+   * Broken, for an app that was lost while it served (`live`) or that did not come up when started over. A loss that
+   * is heard only after Start Over began is of the app that went, not the one being made.
+   */
+  function breakLink(id: ReviewLinkId, why: string, live: boolean): Promise<void> {
     return serial(id, async () => {
-      const link = row(id);
-      if (link?.state !== ReviewLinkState.Ready) return;
+      if (row(id)?.state !== ReviewLinkState.Ready || isLive(id) !== live) return;
       state.write((ctx) => {
         if (setReviewLinkState(ctx, id, { state: ReviewLinkState.Broken, failure: why }))
           postBrokenNotice(ctx, id, why);
@@ -354,7 +390,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       log.info({ linkId: id }, 'a review link broke');
       await deps.crops.cancel(id);
       await tunnel.refresh();
-      letGo(id);
+      await afterBreak(id);
     });
   }
 
@@ -428,17 +464,32 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     return kept === '' ? reason : `${reason}\n${kept}`;
   }
 
-  /** Steps until the generation is Live; false when the link stopped being Creating meanwhile. */
-  async function buildFirst(
+  /** A job's failure: a link never opened is Failed; one that was keeps its address, Broken, and can start over. */
+  function giveUp(link: ReviewLinkRow, why: string): Promise<void> {
+    return link.state === ReviewLinkState.Creating
+      ? fail(link.id, why)
+      : breakLink(link.id, why, false);
+  }
+
+  /** Steps until the generation is Live and its app serves; false when the link's job was over meanwhile. */
+  async function bringUp(
     id: ReviewLinkId,
-    creating: () => ReviewLinkRow | null,
+    working: () => ReviewLinkRow | null,
     signal: AbortSignal,
   ): Promise<boolean> {
     for (;;) {
-      const link = creating();
+      const link = working();
       if (link === null) return false;
-      const generation = listReviewGenerations(state.db, id).find((g) => g.number === FIRST);
-      if (generation?.state === ReviewGenerationState.Live) return true;
+      if (isLive(id)) {
+        // A daemon that stopped during the road check: the app is run again in the copy it had.
+        const back = await apps.start(id, FIRST, true);
+        if (working() === null) return false;
+        if (!back.ok) await giveUp(link, failureOf(back.reason, back.tail));
+        return back.ok;
+      }
+      // What an earlier try left goes first, so the app starts in a copy of its own.
+      await apps.clear(id, FIRST);
+      if (working() === null) return false;
       // Subscribed before the commit is made, so a turn that ends while it is made is not missed.
       const turns = waitEnds(link.passId, link.taskId);
       try {
@@ -447,9 +498,9 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           generation: FIRST,
           taskId: link.taskId,
         });
-        if (creating() === null) return false;
+        if (working() === null) return false;
         if (made.kind === 'none') {
-          await fail(id, `Not built: ${made.reason}.`);
+          await giveUp(link, `Not shared: ${made.reason}.`);
           return false;
         }
         if (made.kind === 'waits') {
@@ -458,32 +509,30 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         }
         state.write((ctx) =>
           setReviewGeneration(ctx, id, FIRST, {
+            state: ReviewGenerationState.Building,
+            reviewSha: made.sha,
             keptSha: made.keptSha,
             throughTurn: made.throughTurn,
           }),
         );
-        const outcome = await guest.build({ linkId: id, generation: FIRST, reviewSha: made.sha });
-        if (creating() === null) return false;
+        const outcome = await apps.start(id, FIRST, false);
+        if (working() === null) return false;
         if (!outcome.ok) {
-          await fail(id, failureOf(outcome.reason, outcome.tail));
+          await giveUp(link, failureOf(outcome.reason, outcome.tail));
           return false;
         }
-        const live = state.write(
+        return state.write(
           (ctx) =>
             setReviewGeneration(ctx, id, FIRST, {
               state: ReviewGenerationState.Live,
-              port: outcome.port,
-              host: outcome.host,
-              cookies: [...outcome.cookies],
               liveAt: ctx.now,
             }) &&
             setReviewLinkState(ctx, id, {
-              state: ReviewLinkState.Creating,
+              state: link.state,
               failure: null,
               liveGeneration: FIRST,
             }),
         );
-        return live;
       } finally {
         turns.stop();
       }
@@ -530,18 +579,26 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     }
   }
 
-  /** The job: the review commit, the build, Live, the hold, the router told, the road check, Ready. */
+  /**
+   * The job: the review commit, the app, Live, the hold, the router told, the road check, Ready. A link starting over
+   * is Ready throughout, and is done once its app serves: its road was checked when it was made.
+   */
   async function job(id: ReviewLinkId, signal: AbortSignal): Promise<void> {
-    const creating = (): ReviewLinkRow | null => {
+    const working = (): ReviewLinkRow | null => {
       if (life.stopped || signal.aborted) return null;
       const link = row(id);
-      return link?.state === ReviewLinkState.Creating ? link : null;
+      return link?.state === ReviewLinkState.Creating || link?.state === ReviewLinkState.Ready
+        ? link
+        : null;
     };
-    if (!(await buildFirst(id, creating, signal))) return;
+    if (!(await bringUp(id, working, signal))) return;
     hold(id);
     await tunnel.refresh();
-    let link = creating();
-    if (link === null) return;
+    let link = working();
+    if (link?.state !== ReviewLinkState.Creating) {
+      deps.crops.wake();
+      return;
+    }
     const current = settings.read();
     if (current === null) {
       await fail(id, 'This Mac is no longer connected to a review router.');
@@ -550,13 +607,13 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     try {
       await client.putLink(current.address, current.install, link.label, { generation: FIRST });
     } catch (error) {
-      if (creating() !== null) await fail(id, `The router didn't take the build: ${words(error)}`);
+      if (working() !== null) await fail(id, `The router didn't take the link: ${words(error)}`);
       return;
     }
-    link = creating();
+    link = working();
     if (link === null) return;
     const failure = await roadCheck(link, current, signal);
-    if (creating() === null) return;
+    if (working() === null) return;
     if (failure !== null) {
       await fail(id, failure);
       return;
@@ -575,14 +632,34 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     aborts.set(id, abort);
     const run = job(id, abort.signal)
       .catch(async (error: unknown) => {
-        log.warn({ linkId: id, err: error }, 'a review link could not be built');
-        if (!life.stopped && !abort.signal.aborted) await fail(id, `Not built: ${words(error)}`);
+        log.warn({ linkId: id, err: error }, 'a review link could not be brought up');
+        const link = row(id);
+        if (!life.stopped && !abort.signal.aborted && link !== null)
+          await giveUp(link, `Not shared: ${words(error)}`);
       })
       .finally(() => {
         jobs.delete(id);
         if (aborts.get(id) === abort) aborts.delete(id);
       });
     jobs.set(id, run);
+  }
+
+  /**
+   * After the daemon's start: a Ready link's app is run again in its copy, with what its reviewers did. The link is
+   * out of the table until then, and waits as long as memory makes it.
+   */
+  async function wakeApp(id: ReviewLinkId): Promise<void> {
+    const back = await apps.start(id, FIRST, true);
+    if (life.stopped || (!back.ok && back.stopped === true)) return;
+    if (!back.ok) {
+      await breakLink(id, failureOf(back.reason, back.tail), true);
+      return;
+    }
+    state.write((ctx) => {
+      reviewLinkMoved(ctx, id);
+    });
+    await tunnel.refresh();
+    deps.crops.wake();
   }
 
   function armExpiry(): void {
@@ -646,10 +723,10 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     }, TICK_MS);
   }
 
-  deps.guest.onLost((linkId, generation, why) => {
+  apps.onLost((linkId, generation, why) => {
     const link = row(linkId);
     if (link?.liveGeneration !== generation) return;
-    if (link.state === ReviewLinkState.Ready) void breakLink(linkId, why);
+    if (link.state === ReviewLinkState.Ready) void breakLink(linkId, why, true);
     else if (link.state === ReviewLinkState.Creating) void fail(linkId, why);
   });
 
@@ -662,14 +739,14 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
 
   tunnel.serve((doorStarted) => {
     const broken: ReviewLinkId[] = [];
-    const entries = doorLinks(state, clock.now(), doorStarted, (id) => broken.push(id));
-    // A link the source just made Broken lets go of the road and ends its guest server, outside the
-    // tunnel's own step.
+    const entries = doorLinks(state, apps.serving, clock.now(), doorStarted, (id) =>
+      broken.push(id),
+    );
+    // A link the source just made Broken lets go of the road and its app, outside the tunnel's own step.
     queueMicrotask(() => {
       for (const id of broken) {
-        letGo(id);
-        void serial(id, () => endGenerations(id)).catch((error: unknown) => {
-          log.warn({ linkId: id, err: error }, 'a broken review link’s guest server did not end');
+        void serial(id, () => afterBreak(id)).catch((error: unknown) => {
+          log.warn({ linkId: id, err: error }, 'a broken review link’s app did not end');
         });
       }
     });
@@ -703,21 +780,21 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         `${task.title} isn't a page of an open pass. Start a pass with it to share it.`,
       );
     const project = getProject(state.db, task.projectId);
-    if (project.guestBuildCommand === null || project.guestStartCommand === null)
+    if (copyStartCommand(project) === null)
       return refuse(
-        ShareRefusalCode.NoGuestCommands,
-        "This project can't share a page yet. 10db doesn't know how to build it for a reviewer yet. Add the commands in Settings › App Preview › Review Builds.",
+        ShareRefusalCode.NoApp,
+        `10db doesn't know how to start ${project.name} in a copy yet. Set it up in the UI Workbench, then share again.`,
       );
     if (!project.sandboxLoopback)
       return refuse(
         ShareRefusalCode.NoLoopback,
-        `${project.name} doesn't allow loopback, which its guest server needs. Turn on Allow loopback in its settings.`,
+        `${project.name} doesn't allow loopback, which its app needs to run in a copy. Turn on Allow loopback in its settings.`,
       );
     const free = deps.freeBytes();
-    if (free !== null && free < GUEST_DISK_FLOOR_BYTES)
+    if (free !== null && free < SHARE_DISK_FLOOR_BYTES)
       return refuse(
         ShareRefusalCode.Disk,
-        `This Mac has ${(free / 1e9).toFixed(1)} GB free, under the ${(GUEST_DISK_FLOOR_BYTES / 1e9).toFixed(1)} GB a guest build needs. Free some space, then share again.`,
+        `This Mac has ${(free / 1e9).toFixed(1)} GB free, under the ${(SHARE_DISK_FLOOR_BYTES / 1e9).toFixed(1)} GB a shared copy needs. Free some space, then share again.`,
       );
     if (listUnendedReviewLinks(state.db).filter(counts).length >= LINK_CAP)
       return refuse(ShareRefusalCode.ThreeLinks, capReached().message);
@@ -801,11 +878,11 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           throw ended();
         return write(ctx, fresh);
       });
-      if (changed === null) return toReviewLinkDto(state.db, before);
+      if (changed === null) return dto(before);
       armExpiry();
       await tunnel.refresh();
       await push(id, tell(changed));
-      return toReviewLinkDto(state.db, changed);
+      return dto(changed);
     });
   }
 
@@ -897,15 +974,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
             hostname: made.hostname,
             secretHash: secret.hash,
             passwordSet: password !== null,
-            commands: {
-              readySelector: project.readySelector,
-              build: project.guestBuildCommand ?? '',
-              start: project.guestStartCommand ?? '',
-              teardown: project.guestTeardownCommand,
-              login: project.guestLoginCommand,
-              docker: project.guestDocker,
-              browserHosts: [...project.guestBrowserHosts],
-            },
+            commands: { browserHosts: [...project.guestBrowserHosts] },
             adapter: project.guestAdapter,
             expiresAt,
             url,
@@ -920,23 +989,23 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       if (stored.state === ReviewLinkState.Ended) {
         log.info({ linkId: stored.id }, 'a review link was ended as it was made');
         await abandon(current, label.data);
-        return { link: toReviewLinkDto(state.db, stored), url };
+        return { link: dto(stored), url };
       }
       log.info({ linkId: stored.id, projectId: project.id }, 'a review link was made');
       startJob(stored.id);
       armExpiry();
       return {
-        link: toReviewLinkDto(state.db, stored),
+        link: dto(stored),
         url,
       };
     },
     list(projectId) {
-      return listReviewLinks(state.db, projectId).map((link) => toReviewLinkDto(state.db, link));
+      return listReviewLinks(state.db, projectId).map((link) => dto(link));
     },
     get(id) {
       const link = row(id);
       if (link === null) throw new NotFoundError('review link', id);
-      return toReviewLinkDto(state.db, link);
+      return dto(link);
     },
     notes(id) {
       const link = row(id);
@@ -951,11 +1020,11 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         if (link === null) throw new NotFoundError('review link', id);
         closeReviewNotes(ctx, id, body.noteIds);
         settleFeedbackCard(ctx, link, "Sent to the page's agent");
-        return toReviewLinkDto(ctx.tx, link);
+        return dto(link);
       });
     },
     async revoke(id) {
-      return toReviewLinkDto(state.db, await endOne(id));
+      return dto(await endOne(id));
     },
     shareCheck(taskId) {
       const judged = judge(taskId);
@@ -1008,6 +1077,28 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         (link) => ({ epoch: link.epoch }),
       );
     },
+    startOver(id) {
+      return serial(id, async () => {
+        const link = changeable(id);
+        if (Date.parse(link.expiresAt) <= clock.now().getTime()) throw ended();
+        if (link.state === ReviewLinkState.Creating)
+          throw new ConflictError('This link is still being made.');
+        if (link.state === ReviewLinkState.Ready && !isLive(id)) return dto(link);
+        // Not Live from here: the copy is never taken back, whatever stops this part way.
+        state.write((ctx) => {
+          setReviewLinkState(ctx, id, { state: ReviewLinkState.Ready, failure: null });
+          setReviewGeneration(ctx, id, FIRST, {
+            state: ReviewGenerationState.Queued,
+            builtAt: null,
+            liveAt: null,
+          });
+        });
+        await deps.crops.cancel(id);
+        await tunnel.refresh();
+        startJob(id);
+        return dto(row(id) ?? link);
+      });
+    },
     extend(id) {
       return change(
         id,
@@ -1034,7 +1125,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
         }
       }
       if (errors.length > 0) throw errors[0];
-      return rows.map((link) => toReviewLinkDto(state.db, link));
+      return rows.map((link) => dto(link));
     },
     async endAll() {
       const ended = state.write((ctx) =>
@@ -1072,6 +1163,13 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       if (halted()) return;
       for (const link of listUnendedReviewLinks(state.db))
         if (link.state === ReviewLinkState.Creating) startJob(link.id);
+        else if (link.state === ReviewLinkState.Ready) {
+          if (!isLive(link.id)) startJob(link.id);
+          else
+            void wakeApp(link.id).catch((error: unknown) => {
+              log.warn({ linkId: link.id, err: error }, 'a review link’s app was not woken');
+            });
+        }
       tick();
       scheduleTick();
       void resendAll();

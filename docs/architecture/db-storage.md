@@ -238,8 +238,7 @@ these stores. Add a line here when a migration adds or changes a store.
   built, and the byte quota: `bytes_run` is the door's count since `quota_from`, `bytes_used` what earlier counts
   came to (`foldReviewLinkQuota` adds one to the other when a new count begins; `setReviewLinkBytesRun` ignores a
   count for an earlier `quota_from`). `router_told_at` stays null until the router has heard the link ended.
-  `review_generations`: a link's builds, unique `(link_id, number)` from 1, each with its review commit, guest
-  server port, `Host`, sign-in cookies and worktree (`findReviewGenerationByWorktree` finds a worktree's pin owner). `review_notes`: notes pulled from the router, keyed by the
+  `review_generations`: a link's copies, unique `(link_id, number)` from 1, each with its review commit; where its app answers and its sign-in are never stored. `review_notes`: notes pulled from the router, keyed by the
   router's id so `insertReviewNote` stores a note pulled twice once and answers whether it was new; `late` marks
   one that arrived after its link ended. `deleteReviewLink` removes a link's notes, generations and row.
   Ended is final: `setReviewLinkState` and `setReviewGeneration` leave an ended row as it is and answer whether

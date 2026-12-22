@@ -5,7 +5,7 @@ import { pickerNonce, pickerTagStream } from './picker-tag';
 import type { LinkLimits } from './limits';
 import type { DoorGeneration, DoorLink } from './table';
 
-// The one way a request reaches a guest server: `127.0.0.1` at the port the table names for the
+// The one way a request reaches a shared app: the loopback address and port the table names for the
 // generation, with `Host` pinned to the generation's. Nothing in the request names the destination.
 // No redirect is followed: a 3xx goes back as it is. Bodies are streamed both ways, never read.
 
@@ -213,7 +213,7 @@ export function forward(input: {
   if (sized) headers.push('Content-Length', String(Number(declared)));
   if (chunked) headers.push('Transfer-Encoding', 'chunked');
   const upstream = httpRequest({
-    host: '127.0.0.1',
+    host: generation.address,
     port: generation.port,
     method: request.method,
     path: request.url,

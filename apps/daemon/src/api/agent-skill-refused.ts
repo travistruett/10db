@@ -441,6 +441,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /review-links/:id/extend',
   'POST /review-links/:id/new-link',
   'POST /review-links/:id/notes/sent',
+  'POST /review-links/:id/start-over',
   'POST /review-links/revoke-all',
   'POST /shapes/:shapeId/accepts/:acceptId/undo',
   'POST /shapes/:shapeId/attachments/:attachmentId/approval',

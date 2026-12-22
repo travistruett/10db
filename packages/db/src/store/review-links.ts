@@ -49,15 +49,18 @@ export type ReviewGenerationRow = typeof schema.reviewGenerations.$inferSelect;
 export type ReviewNoteRow = typeof schema.reviewNotes.$inferSelect;
 export type { ReviewLinkCommands } from '../schema';
 
-/** Where a Creating link is, from its newest generation's row. */
+/** Where a link whose app is coming up is, from its newest generation's row; null for one that shows its page. */
 function progressOf(db: DbReader, row: ReviewLinkRow): ReviewLinkProgress | null {
-  if (row.state !== ReviewLinkState.Creating) return null;
+  if (row.state !== ReviewLinkState.Creating && row.state !== ReviewLinkState.Ready) return null;
   const newest = db
     .select()
     .from(schema.reviewGenerations)
     .where(eq(schema.reviewGenerations.linkId, row.id))
     .orderBy(desc(schema.reviewGenerations.number))
     .get();
+  // A Ready link whose generation is not Live is starting over.
+  if (row.state === ReviewLinkState.Ready && newest?.state === ReviewGenerationState.Live)
+    return null;
   if (newest?.reviewSha == null) return ReviewLinkProgress.Copying;
   if (newest.builtAt === null) return ReviewLinkProgress.Building;
   if (newest.state !== ReviewGenerationState.Live) return ReviewLinkProgress.Starting;
@@ -188,6 +191,11 @@ function emitChangedFor(w: WriteContext, linkId: ReviewLinkId): void {
   if (link !== null) emitChanged(w, link.id, link.projectId);
 }
 
+/** Tells the builder's clients that a link's app went away or came back, which no row says. */
+export function reviewLinkMoved(w: WriteContext, linkId: ReviewLinkId): void {
+  emitChangedFor(w, linkId);
+}
+
 export type NewReviewLink = Required<
   Pick<
     typeof schema.reviewLinks.$inferInsert,
@@ -273,18 +281,6 @@ export function listUnendedReviewLinks(db: DbReader): ReviewLinkRow[] {
     .all();
 }
 
-/** The generation whose worktree is at `path`, a real path; a worktree is its generation's until the row lets it go. */
-export function findReviewGenerationByWorktree(
-  db: DbReader,
-  path: string,
-): ReviewGenerationRow | undefined {
-  return db
-    .select()
-    .from(schema.reviewGenerations)
-    .where(eq(schema.reviewGenerations.worktree, path))
-    .get();
-}
-
 export function listReviewGenerations(db: DbReader, linkId: ReviewLinkId): ReviewGenerationRow[] {
   return db
     .select()
@@ -340,17 +336,7 @@ export function setReviewLinkState(
 export type ReviewGenerationPatch = Partial<
   Pick<
     ReviewGenerationRow,
-    | 'state'
-    | 'port'
-    | 'host'
-    | 'cookies'
-    | 'worktree'
-    | 'reviewSha'
-    | 'keptSha'
-    | 'throughTurn'
-    | 'builtAt'
-    | 'liveAt'
-    | 'endedAt'
+    'state' | 'reviewSha' | 'keptSha' | 'throughTurn' | 'builtAt' | 'liveAt' | 'endedAt'
   >
 >;
 

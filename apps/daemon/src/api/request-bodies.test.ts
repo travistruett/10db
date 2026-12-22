@@ -87,6 +87,7 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /review-links/:id/new-link': 'the path names the link',
   'POST /review-links/:id/end-sessions': 'the path names the link',
   'POST /review-links/:id/extend': 'the daemon works out the new end',
+  'POST /review-links/:id/start-over': 'the path names the link',
   'DELETE /review-links/:id': 'the path names the link',
   'POST /devices/pairing-code': 'mints a code',
   'DELETE /devices/me': 'the credential names the device',

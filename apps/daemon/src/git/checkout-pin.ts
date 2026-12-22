@@ -1,4 +1,4 @@
-import type { BatchId, ChatId, ProjectId, ReviewGenerationId } from '@10db/contracts';
+import type { BatchId, ChatId, CopyId, ProjectId } from '@10db/contracts';
 import { z } from 'zod';
 
 /**
@@ -41,9 +41,8 @@ export const worktreePinKey = (batchId: BatchId): string => `checkout_pin.${batc
 /** The app setting a chat's worktree pin is kept under. */
 export const chatWorktreePinKey = (chatId: ChatId): string => `checkout_pin.${chatId}`;
 
-/** The app setting a review generation's worktree pin is kept under. */
-export const reviewWorktreePinKey = (generationId: ReviewGenerationId): string =>
-  `checkout_pin.${generationId}`;
+/** The app setting the pin of a review link's copy is kept under. */
+export const shareCopyPinKey = (copyId: CopyId): string => `checkout_pin.${copyId}`;
 
 /** Where pins live, keyed by the checkout's real path. */
 export interface PinStore {

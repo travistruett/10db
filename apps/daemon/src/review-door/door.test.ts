@@ -132,7 +132,15 @@ describe('the review door', () => {
     adapter: { framing: 'app', serviceWorker: 'refuse', picker: 'inject' },
     browserHosts: ['api.example.com:8443'],
     generations: [
-      { number: 1, state: 'live', port, host: `app-${label}.10db.page`, route: '/', cookies: [] },
+      {
+        number: 1,
+        state: 'live',
+        address: '127.0.0.1',
+        port,
+        host: `app-${label}.10db.page`,
+        route: '/',
+        cookies: [],
+      },
     ],
   });
 

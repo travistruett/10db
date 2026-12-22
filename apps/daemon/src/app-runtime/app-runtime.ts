@@ -456,6 +456,16 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return recorded && !drafted ? deps.signIn : unrecorded;
   };
 
+  /**
+   * As `commandDeps`, for what runs while an app is used: its start and its sign-in. A share's is used by people
+   * outside, who must not reach further through it than the app itself, so it gets none of the hosts and read
+   * paths the project's rules allow. Its setup and install run before anyone can open it, and keep them.
+   */
+  const servingDeps = (entry: Entry, recorded: boolean): SignInDeps => {
+    const run = commandDeps(entry, recorded);
+    return entry.target.kind === AppTargetKind.Share ? { ...run, rules: () => [] } : run;
+  };
+
   function newEntry(
     target: AppTarget,
     key: string,
@@ -710,7 +720,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       entry.ledger = ledger;
       entry.everStarted = true;
       const result = await runCopyApp(
-        commandDeps(entry, true),
+        servingDeps(entry, true),
         project,
         entry.copy,
         deps.daemonPort(),
@@ -732,6 +742,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       );
       entry.release = result.release;
       if (result.ok) {
+        // What the command left running is asked for at once, by `holdsPort` and a lane's browser.
+        await ledger?.look();
         const capture: Awaited<ReturnType<typeof capturePublisher>> =
           (entry.target.kind === AppTargetKind.Task || entry.target.kind === AppTargetKind.Share) &&
           project.sandboxDocker
@@ -1579,7 +1591,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           if (held !== undefined && !(await held())) return publisherRefusal();
           const guardedSite = { ...site, ...(held === undefined ? {} : { held }) };
           const result = await signIn(
-            commandDeps(entry, false),
+            servingDeps(entry, false),
             signInProject,
             abortSignal,
             guardedSite,

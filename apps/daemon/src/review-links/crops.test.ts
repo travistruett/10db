@@ -1,4 +1,5 @@
 import {
+  AppUrl,
   GuestAdapter,
   mintId,
   ReviewCropState,
@@ -55,21 +56,12 @@ beforeEach(() => {
       secretHash: 'ab'.repeat(32),
       url: 'https://x.example/#secret',
       passwordSet: false,
-      commands: {
-        build: 'make',
-        start: 'serve',
-        teardown: null,
-        login: null,
-        docker: false,
-        browserHosts: [],
-      },
+      commands: { browserHosts: [] },
       adapter: GuestAdapter.parse({}),
       expiresAt: '2026-12-05T00:00:00.000Z',
     });
     setReviewGeneration(w, made.link.id, 1, {
       state: ReviewGenerationState.Live,
-      port: 4999,
-      host: 'x.review.test',
     });
     setReviewLinkState(w, made.link.id, {
       state: ReviewLinkState.Ready,
@@ -84,6 +76,14 @@ beforeEach(() => {
     dataDir: dir.path,
     clock: systemClock,
     logger: silentLogger,
+    serving: () => ({
+      appUrl: AppUrl.parse('http://127.0.0.1:4999'),
+      address: '127.0.0.1',
+      port: 4999,
+      host: '127.0.0.1:4999',
+      cookies: [],
+      folder: dir.path,
+    }),
     prepare: () => undefined,
   });
 });

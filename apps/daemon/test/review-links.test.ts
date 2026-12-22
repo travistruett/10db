@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -33,6 +34,7 @@ import {
   getItem,
   getReviewLink,
   iceboxColumnId,
+  listAppSettings,
   listInbox,
   listReviewGenerations,
   settlePassTurn,
@@ -46,11 +48,19 @@ import {
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ManualClock } from '../src/clock';
+import { COPY_JOURNAL_PREFIX, CopyJournal } from '../src/delivery';
 import { createTaskThread } from '../src/conversation';
 import { createEventBus, type EventBus } from '../src/events';
 import { systemClock } from '../src/clock';
-import { createBrowserHost, createGuestPageCheck, launchChromium } from '../src/pictures';
+import {
+  createBrowserHost,
+  createGuestPageCheck,
+  launchChromium,
+  type StorageState,
+} from '../src/pictures';
 import { createLedgerSweep, systemProcessTable } from '../src/sandbox';
+import { openPreviewLedger } from '../src/preview';
+import { createProjectPinStore } from '../src/daemon/checkout-pins';
 import { silentLogger } from '../src/log';
 import { createInboxService } from '../src/inbox';
 import { createDoorHost, type DoorHost } from '../src/review-door';
@@ -65,10 +75,12 @@ import {
   type ReviewLinks,
   type RouterConnection,
 } from '../src/review-links';
-import { createGuestPreview, type GuestPreview } from '../src/review-preview';
+import { createSharedApps, type SharedApps } from '../src/review-preview';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
-import { createGit } from '../src/git';
-import { createGateRunner } from '../src/verify';
+import type { AppRuntime } from '../src/app-runtime';
+import { createGit, memoryPinStore, type Git } from '../src/git';
+import { copyAppRuntime } from './copy-app-runtime';
+import { waitForAsync } from './fixtures';
 import { openPassWorld, type PassWorld, type WorldDeps } from './pass-world';
 import {
   appHost,
@@ -88,28 +100,23 @@ import {
 /**
  * A review link's whole life through the real pipeline: a pass and its page in a real repository and
  * database, the router's stand-in in its own process, the real door, the tunnel's supervisor with an idle
- * process for `cloudflared`, the unsandboxed gate running a small Node server as the guest, and a stepped
- * clock. The bind check's `ps` and `lsof` are read from what the guest server says it listens on. No
- * Seatbelt, no real `cloudflared`, no Cloudflare.
+ * process for `cloudflared`, the app runtime running a small Node app in a copy through the unsandboxed gate,
+ * and a stepped clock. Who listens on a port, `lsof`'s answer, is read from what the app says; the process
+ * table is the Mac's own. No Seatbelt, no real `cloudflared`, no Cloudflare.
  */
 
 const DOMAIN = 'review.localhost';
 const browserPath = process.env['TENDB_REVIEW_BROWSER'];
-const PATH = process.env['PATH'] ?? '/usr/bin:/bin';
-/** The folder the guest server and its build write their pids and ports to. */
-const MARKS = 'TEST_GUEST_MARKS';
 
-const GUEST_SERVER = `
+// The project's app: what it is asked to keep goes in its copy's folder, as a dev app's own data does.
+const APP_SERVER = `
 import { createServer } from 'node:http';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-const marks = process.env.${MARKS};
-const id = process.env.TENDB_GUEST_ID;
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 const port = Number(new URL(process.env.TENDB_APP_URL).port);
 const server = createServer((request, response) => {
   if (request.headers.accept?.includes('text/html') && request.url === '/settings') {
     response.writeHead(200, {'content-type':'text/html; charset=utf-8'});
-    response.end('<!doctype html><html><head><title>Guest</title></head><body><h1>Settings</h1></body></html>');
+    response.end('<!doctype html><html><head><title>App</title></head><body><h1>Settings</h1></body></html>');
     return;
   }
   if (request.url === '/lost') {
@@ -117,11 +124,7 @@ const server = createServer((request, response) => {
     response.end('<!doctype html><body><h1>Loading</h1><script>requestAnimationFrame(() => document.querySelector("h1").textContent = "Page not found")</script></body>');
     return;
   }
-  if (request.url === '/sign-in') {
-    response.writeHead(200, {'set-cookie': 'visiting=yes; Path=/'});
-    response.end('signed in');
-    return;
-  }
+  if (request.url === '/save') writeFileSync('saved.txt', 'saved');
   if (request.url === '/private') {
     if (request.headers.cookie?.includes('visiting=yes')) response.writeHead(302, { location: '/settings' });
     else response.writeHead(401, {'x-frame-options': 'DENY'});
@@ -140,26 +143,43 @@ const server = createServer((request, response) => {
     return;
   }
   response.writeHead(200, { 'content-type': 'text/plain' });
-  response.end('guest ' + id);
+  response.end(process.cwd() + (existsSync('saved.txt') ? ' ' + readFileSync('saved.txt', 'utf8') : ''));
 });
 server.listen(port, '127.0.0.1', () => {
-  writeFileSync(join(marks, String(process.pid)), String(port));
-  writeFileSync(join(marks, 'server-' + id), String(process.pid));
-  writeFileSync(join(marks, 'port-' + id), JSON.stringify({ app: port, port: Number(process.env.PORT) }));
+  writeFileSync(process.argv[2] + '/up-' + port, String(process.pid));
 });
 process.on('SIGTERM', () => process.exit(0));
 `;
 
+/** The browser's part of a sign-in: the cookie the app's own page would have set. */
+const SIGNED_IN: StorageState = {
+  cookies: [
+    {
+      name: 'visiting',
+      value: 'yes',
+      domain: '127.0.0.1',
+      path: '/',
+      expires: -1,
+      httpOnly: true,
+      secure: false,
+      sameSite: 'Lax',
+    },
+  ],
+  origins: [],
+};
+
 interface Mac {
   readonly links: ReviewLinks;
-  readonly guest: GuestPreview;
+  readonly apps: SharedApps;
+  readonly runtime: AppRuntime;
+  readonly git: WorldDeps['git'];
   readonly tunnel: Tunnel;
   readonly door: DoorHost;
   readonly connection: RouterConnection;
   readonly road: RoadWorld;
   /** A switch that makes the router's name stop resolving. */
   readonly router: { unreachable: boolean };
-  /** As the daemon's shutdown: the links, the guest servers, then the road. */
+  /** As the daemon's shutdown: the links, the watch on their apps, the road, then the apps. */
   stop(): Promise<void>;
 }
 
@@ -189,8 +209,8 @@ describe('review links', () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), '10db-links-')));
     marks = join(root, 'marks');
     mkdirSync(marks);
-    script = join(root, 'guest-server.mjs');
-    writeFileSync(script, GUEST_SERVER);
+    script = join(root, 'app-server.mjs');
+    writeFileSync(script, APP_SERVER);
     const started = await startStandinRouter(root);
     ({ child: router, url: address, setupKey, port } = started);
   }, 120_000);
@@ -206,22 +226,54 @@ describe('review links', () => {
     w.close();
   });
 
-  /** The guest commands, as the project's API would set them. */
-  function setGuest(patch: ProjectPatch): void {
+  /** The project's settings, as its API would set them. */
+  function setProject(patch: ProjectPatch): void {
     w.h.state.write((ctx) => patchProject(ctx, w.h.project.id, patch));
   }
 
-  /** A pass world whose project serves the guest server, with loopback allowed. */
+  /** A start command that returns once its server, which it leaves running, listens; it does `first` before. */
+  const serves = (first = ''): string =>
+    [
+      first,
+      `rm -f "${marks}/up-$PORT"`,
+      `nohup "${process.execPath}" "${script}" "${marks}" >/dev/null 2>&1 & until [ -e "${marks}/up-$PORT" ]; do sleep 0.05; done`,
+      'echo "$TENDB_APP_URL"',
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
+
+  /** The live process that listens at the port; null when none does. */
+  function listenerAt(appPort: number): number | null {
+    const mark = join(marks, `up-${String(appPort)}`);
+    const pid = existsSync(mark) ? Number(readFileSync(mark, 'utf8')) : 0;
+    return pid > 0 && alive(pid) ? pid : null;
+  }
+
+  /** A pass world whose project's app runs in a copy, with loopback allowed. */
   async function openWorld(): Promise<void> {
     w = await openPassWorld();
     keychain = memoryKeychain();
     clock = new ManualClock(new Date());
-    setGuest({
-      sandboxLoopback: true,
-      guestBuildCommand: 'true',
-      guestStartCommand: `exec "${process.execPath}" "${script}"`,
+    setProject({ sandboxLoopback: true, copiesRunApp: true, appStartCommand: serves() });
+  }
+
+  /**
+   * A daemon's git: what it pins persists with its owner in the database, and a new start remembers nothing
+   * else. The pass's own checkouts keep the pins the world made them with.
+   */
+  function gitOn(state: WorldDeps['state']): Git {
+    const kept = createProjectPinStore(state, memoryPinStore());
+    return createGit({
+      worktreeRoot: w.h.worktreeRoot,
+      pins: { ...kept, get: (repo) => kept.get(repo) ?? w.h.pins.get(repo) },
     });
   }
+
+  /** The apps that run now, by pid. */
+  const running = (): number[] =>
+    readdirSync(marks).flatMap((name) =>
+      name.startsWith('up-') ? (listenerAt(Number(name.slice(3))) ?? []) : [],
+    );
 
   /** What one daemon start makes of the review road, on `deps`'s database. */
   function startMac(deps: WorldDeps, bus: EventBus): Mac {
@@ -277,44 +329,46 @@ describe('review links', () => {
             ensure: () => Promise.resolve(browserPath),
           })
         : null;
-    const guest = createGuestPreview({
+    const appLedgers = join(root, 'app-ledgers');
+    mkdirSync(appLedgers, { recursive: true });
+    const appSweep = createLedgerSweep(appLedgers, { table: systemProcessTable });
+    const runtime = copyAppRuntime(
+      { ...w.h, state: deps.state, ctx: { ...w.h.ctx, state: deps.state, git: deps.git } },
+      () => Promise.resolve(SIGNED_IN),
+      {
+        answers: (appUrl) => Promise.resolve(listenerAt(Number(new URL(appUrl).port)) !== null),
+        openLedger: () =>
+          openPreviewLedger(
+            { sweep: appSweep, root: appLedgers, processes: { table: systemProcessTable } },
+            () => undefined,
+          ),
+      },
+    );
+    const apps = createSharedApps({
+      state: deps.state,
+      runtime,
+      git: deps.git,
       checkPage: browser
         ? createGuestPageCheck(browser, silentLogger)
         : () => Promise.resolve(null),
-      state: deps.state,
-      git: deps.git,
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      dependencies: w.h.ctx.dependencies,
-      worktreeRoot: w.h.worktreeRoot,
-      dataDir: w.h.dataDir,
-      clock,
-      sessionEnv: () => ({ PATH, [MARKS]: marks }),
-      rules: () => [],
-      checkouts: () => [w.h.repo],
-      logger: silentLogger,
-      ledgers: null,
-      // `ps` and `lsof` are child processes this test doesn't own: the server's own word stands in.
-      bind: {
-        table: () => Promise.resolve([]),
-        sockets: (pids) =>
-          Promise.resolve(
-            pids
-              .filter((pid) => existsSync(join(marks, String(pid))))
-              .map(
-                (pid) =>
-                  `p${String(pid)}\nf3\nPTCP\nn127.0.0.1:${readFileSync(join(marks, String(pid)), 'utf8')}\n`,
-              )
-              .join(''),
-          ),
+      // `lsof` is a child process this test doesn't own: the app's own word stands in.
+      ports: {
+        table: systemProcessTable,
+        listeners: (appPort) => {
+          const pid = listenerAt(appPort);
+          return Promise.resolve(pid === null ? [] : [{ pid }]);
+        },
       },
-      onMoved: () => void tunnel.refresh(),
+      doorFollows: () => tunnel.refresh(),
       routerAddress: () => createRouterSettings(deps.state).read()?.address ?? null,
+      clock,
+      logger: silentLogger,
     });
     const links = createReviewLinks({
       state: deps.state,
       bus,
       work: deps,
-      guest,
+      apps,
       crops: { cancel: () => Promise.resolve(), wake: () => undefined },
       tunnel,
       door,
@@ -350,7 +404,9 @@ describe('review links', () => {
     };
     return {
       links,
-      guest,
+      apps,
+      runtime,
+      git: deps.git,
       tunnel,
       door,
       connection,
@@ -358,19 +414,22 @@ describe('review links', () => {
       router,
       stop: async () => {
         await links.stop();
-        await guest.stop();
+        await apps.stop();
         await browser?.close();
         sweep?.stop();
         await tunnel.stop();
+        runtime.stopAll();
+        await waitForAsync(() => Promise.resolve(running().length === 0 ? true : undefined));
+        appSweep.stop();
       },
     };
   }
 
-  /** A daemon start: the guest servers resumed, then the links. */
+  /** A daemon start: what the last one left is swept, then the links take up where it left them. */
   async function boot(deps: WorldDeps, bus: EventBus): Promise<Mac> {
-    const started = startMac(deps, bus);
+    const started = startMac({ ...deps, git: gitOn(deps.state) }, bus);
     mac = started;
-    await started.guest.resume();
+    await started.runtime.sweep();
     await started.links.start();
     return started;
   }
@@ -379,14 +438,10 @@ describe('review links', () => {
   async function restart(): Promise<Mac> {
     await mac?.stop();
     mac = null;
-    const deps = w.restart();
-    return boot(
-      { ...deps, git: createGit({ worktreeRoot: w.h.worktreeRoot, pins: w.h.pins }) },
-      createEventBus(),
-    );
+    return boot(w.restart(), createEventBus());
   }
 
-  /** Waits for `ok`, stepping the clock a second at a time while the road runs, as the road check waits. */
+  /** Waits for `ok`, stepping the clock a second at a time. */
   async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
     const deadline = Date.now() + 90_000;
     while (!(await ok())) {
@@ -398,7 +453,12 @@ describe('review links', () => {
         }));
         throw new Error(`${what} did not happen: ${JSON.stringify(links)}`);
       }
-      if (mac?.tunnel.status().state === ReviewTunnelState.Running && clock.pendingTimers() > 0)
+      // A road that is coming up is real time's to bring, so the road check's own wait stands still for it.
+      const road = mac?.tunnel.status().state;
+      if (
+        (road === ReviewTunnelState.Running || road === ReviewTunnelState.Stopped) &&
+        clock.pendingTimers() > 0
+      )
         clock.advance(1_000);
       await delay(20);
     }
@@ -414,6 +474,11 @@ describe('review links', () => {
     if (first === undefined) throw new Error(`no generation for ${id}`);
     return first;
   };
+  /** The folders of the copies made for links. */
+  const copies = (): string[] =>
+    listAppSettings(w.h.store.db, COPY_JOURNAL_PREFIX).map(
+      ({ value }) => CopyJournal.parse(value).path,
+    );
   const stateOf = (id: ReviewLinkId) => row(id).state;
   const ready = (id: ReviewLinkId) => {
     const link = row(id);
@@ -453,7 +518,13 @@ describe('review links', () => {
     return { ...answer, cookie };
   }
 
-  const guestOf = (made: CreateReviewLinkAnswer) => `guest ${made.link.id}`;
+  const servedBy = (on: Mac, made: CreateReviewLinkAnswer) => {
+    const app = on.apps.serving(made.link.id, 1);
+    if (app === null) throw new Error('the link has no app');
+    return app;
+  };
+  /** What the link's app answers: the folder of its own copy. */
+  const appOf = (on: Mac, made: CreateReviewLinkAnswer) => servedBy(on, made).folder;
 
   it('serves a link once it is ready, again after a door restart, and never after Revoke or expiry', async () => {
     await openWorld();
@@ -485,12 +556,9 @@ describe('review links', () => {
         },
       ]);
     }
-    expect(JSON.parse(readFileSync(join(marks, `port-${made.link.id}`), 'utf8'))).toEqual({
-      app: generation(made.link.id).port,
-      port: generation(made.link.id).port,
-    });
+    const folder = appOf(on, made);
     const served = await page(on, made);
-    expect([served.status, served.body]).toEqual([200, guestOf(made)]);
+    expect([served.status, served.body]).toEqual([200, folder]);
 
     const missing = await share(on, ReviewLinkExpiry.Week, '/missing');
     await until('the missing route fails', () =>
@@ -521,7 +589,7 @@ describe('review links', () => {
     await doorGone(on.door.socketPath);
     await until(
       'the restarted door serves the link',
-      async () => (await page(on, made, served.cookie)).body === guestOf(made),
+      async () => (await page(on, made, served.cookie)).body === folder,
     );
 
     // Revoke answers once the door refuses the link, and the router is told it ended. The test holds the
@@ -532,21 +600,21 @@ describe('review links', () => {
     // The door's own refusal is a 401; a door that is gone would be the router's asleep page.
     const refused = await page(on, made, served.cookie);
     expect([refused.status, refused.body]).toEqual([401, '']);
-    expect(refused.body).not.toBe(guestOf(made));
     await until('the router is told', () => row(made.link.id).routerToldAt !== null);
     const secret = readReviewFragment(new URL(made.url).hash);
     expect((await enter(on.road, made.link.label, { secret })).status).not.toBe(200);
     expect(generation(made.link.id).state).toBe(ReviewGenerationState.Ended);
+    expect(existsSync(folder)).toBe(false);
 
     // A second link expires on the Mac's clock, with no request made to end it.
-    setGuest({
-      guestLoginCommand: 'echo "$TENDB_APP_URL/sign-in"',
+    setProject({
+      devLoginCommand: 'echo "$TENDB_APP_URL/sign-in"',
       guestAdapter: GuestAdapter.parse({ picker: 'off', framing: 'app' }),
     });
     const second = await share(on, ReviewLinkExpiry.Day, '/private');
     await until('the second link is ready', () => ready(second.link.id));
     const open = await page(on, second);
-    expect(open.body).toBe(guestOf(second));
+    expect(open.body).toBe(appOf(on, second));
     if (browserPath) {
       const { reviewInBrowser } = await import('./review-browser');
       await reviewInBrowser(browserPath, second.url, 'plain');
@@ -577,77 +645,106 @@ describe('review links', () => {
     await on.connection.disconnect();
   }, 240_000);
 
-  it('finishes a link across a restart, ends a build on Revoke, cleans up a failure, and ends every link at Disconnect', async () => {
+  it('keeps a link and what its reviewer did across a restart and a crash, starts it over with fresh data, and leaves nothing of it', async () => {
     await openWorld();
     let on = await boot(w.deps, w.h.bus);
     await on.connection.connect({ address, setupKey });
 
-    // A guest build that fails: Failed, its worktree gone, no hold on the road, and the router told.
-    setGuest({ guestBuildCommand: 'echo no build here; exit 3' });
+    // An app that doesn't start: Failed, no copy, no hold on the road, and the router told.
+    setProject({ appStartCommand: 'echo no app here; exit 3' });
     const failing = await share(on);
     await until('the failing link is told', () => row(failing.link.id).routerToldAt !== null);
     expect(row(failing.link.id)).toMatchObject({ state: ReviewLinkState.Failed });
     expect(row(failing.link.id).failure).toContain('exit 3');
-    expect(generation(failing.link.id)).toMatchObject({
-      state: ReviewGenerationState.Ended,
-      worktree: null,
-    });
+    expect(generation(failing.link.id).state).toBe(ReviewGenerationState.Ended);
+    expect(copies()).toEqual([]);
     await on.tunnel.idle();
 
-    // A build that waits for its go: the daemon stops while it is Building, and the next start finishes it.
-    setGuest({
-      guestBuildCommand: `echo $$ > "${marks}/build-$TENDB_GUEST_ID"; while [ ! -e "${marks}/go-$TENDB_GUEST_ID" ]; do sleep 0.05; done`,
-    });
+    // A start that waits for its go: the daemon stops during it, and the next one finishes the link.
+    const waits = `echo $$ > "${marks}/starting"; while [ ! -e "${marks}/go" ]; do sleep 0.05; done`;
+    setProject({ appStartCommand: serves(waits) });
     const kept = await share(on);
-    await until('the first build runs', () => existsSync(join(marks, `build-${kept.link.id}`)));
-    expect(generation(kept.link.id).state).toBe(ReviewGenerationState.Building);
+    await until('the app starts', () => existsSync(join(marks, 'starting')));
     on = await restart();
-    writeFileSync(join(marks, `go-${kept.link.id}`), '');
-    await until(
-      'the link is ready after the restart',
-      () => stateOf(kept.link.id) === ReviewLinkState.Ready,
-    );
-    expect((await page(on, kept)).body).toBe(guestOf(kept));
+    writeFileSync(join(marks, 'go'), '');
+    await until('the link is ready after the restart', () => ready(kept.link.id));
+    const first = appOf(on, kept);
+    const { cookie } = await page(on, kept);
+    await on.road.send(appHost(on.road, kept.link.label), '/save', { headers: { cookie } });
+    const shows = (what: string, body: () => string) =>
+      until(what, async () => {
+        const app = on.apps.serving(kept.link.id, 1);
+        return app !== null && (await page(on, kept, cookie)).body === body();
+      });
+    expect(copies()).toEqual([first]);
 
-    // A Ready link serves again after a restart, from its worktree.
+    // A Ready link serves again after a restart, from the same copy, with what was saved in it.
     on = await restart();
-    await until(
-      'the link serves after the restart',
-      async () => (await page(on, kept)).body === guestOf(kept),
-    );
+    expect(on.links.get(kept.link.id)).toMatchObject({
+      state: ReviewLinkState.Ready,
+      progress: 'starting',
+    });
+    await shows('the link serves after the restart', () => `${first} saved`);
+    // Its git is still trusted there, or the sandbox would not start a command in it.
+    expect(await on.git.head(first)).toBe(generation(kept.link.id).reviewSha);
+    // So it does when the app itself dies under it.
+    const crashed = listenerAt(servedBy(on, kept).port);
+    process.kill(crashed ?? 0, 'SIGKILL');
+    await shows('the app is started again', () => `${first} saved`);
+    expect(listenerAt(servedBy(on, kept).port)).not.toBe(crashed);
 
-    // A Revoke during a build ends the build's process, then removes its worktree.
+    // Start Over: the same address and session, and a copy of its own with nothing saved. A second press joins.
+    const over = await Promise.all([
+      on.links.startOver(kept.link.id),
+      on.links.startOver(kept.link.id),
+    ]);
+    expect(over.map((link) => [link.state, link.progress === null])).toEqual([
+      [ReviewLinkState.Ready, false],
+      [ReviewLinkState.Ready, false],
+    ]);
+    await shows('the link serves fresh data', () => appOf(on, kept));
+    expect(copies()).toEqual([appOf(on, kept)]);
+    expect(existsSync(first)).toBe(false);
+
+    // An app that won't start again breaks the link, whose copy goes; Start Over mends it.
+    setProject({ appStartCommand: 'echo no app here; exit 3' });
+    process.kill(listenerAt(servedBy(on, kept).port) ?? 0, 'SIGKILL');
+    await until('the link breaks', () => stateOf(kept.link.id) === ReviewLinkState.Broken);
+    expect(row(kept.link.id).failure).toContain('exit 3');
+    await until('its copy goes', () => copies().length === 0);
+    setProject({ appStartCommand: serves() });
+    await on.links.startOver(kept.link.id);
+    await shows('the mended link serves', () => appOf(on, kept));
+
+    // A Revoke during a start ends what it ran, then removes its copy.
+    rmSync(join(marks, 'go'));
+    rmSync(join(marks, 'starting'));
+    setProject({ appStartCommand: serves(waits) });
     const revoked = await share(on);
-    const buildPid = join(marks, `build-${revoked.link.id}`);
-    await until('the second build runs', () => existsSync(buildPid));
-    const worktree = generation(revoked.link.id).worktree;
-    expect(worktree).not.toBeNull();
-    const pid = Number(readFileSync(buildPid, 'utf8').trim());
+    await until('the second app starts', () => existsSync(join(marks, 'starting')));
+    const pid = Number(readFileSync(join(marks, 'starting'), 'utf8').trim());
     await on.links.revoke(revoked.link.id);
     await until(
-      'the revoked build is cleaned up',
+      'the revoked link is cleaned up',
       () => generation(revoked.link.id).state === ReviewGenerationState.Ended,
     );
     expect(alive(pid)).toBe(false);
-    expect(existsSync(worktree ?? '')).toBe(false);
+    expect(copies()).toEqual([appOf(on, kept)]);
 
-    // Disconnect with a Ready link: no hold, no guest server, no table and nothing the tick retries.
-    const server = Number(readFileSync(join(marks, `server-${kept.link.id}`), 'utf8'));
-    expect(alive(server)).toBe(true);
+    // Disconnect with a Ready link: no hold, no app, no copy, no table and nothing the tick retries.
+    expect(running()).toHaveLength(1);
     await on.connection.disconnect();
     expect(on.tunnel.status().state).toBe(ReviewTunnelState.Stopped);
     await doorGone(on.door.socketPath);
-    expect(alive(server)).toBe(false);
+    expect(running()).toEqual([]);
+    expect(copies()).toEqual([]);
     for (const link of listReviewLinks(w.h.store.db, null)) {
       expect([link.id, link.state, link.routerToldAt === null]).toEqual([
         link.id,
         ReviewLinkState.Ended,
         false,
       ]);
-      expect(generation(link.id)).toMatchObject({
-        state: ReviewGenerationState.Ended,
-        worktree: null,
-      });
+      expect(generation(link.id).state).toBe(ReviewGenerationState.Ended);
     }
   }, 300_000);
 
@@ -656,19 +753,14 @@ describe('review links', () => {
     const on = await boot(w.deps, w.h.bus);
     await on.connection.connect({ address, setupKey });
     const hour = await share(on, ReviewLinkExpiry.Hour);
-    await until(
-      'the first snapshot is ready',
-      () => stateOf(hour.link.id) === ReviewLinkState.Ready,
-    );
+    await until('the first snapshot is ready', () => ready(hour.link.id));
     const turn = w.startTurn(w.settings);
     w.endTurn(turn);
     // The snapshot is compared with finished work, just as its commit's trailer is.
     expect(on.links.get(hour.link.id).hasLaterTurns).toBe(false);
     w.h.state.write((ctx) => settlePassTurn(ctx, turn.id));
     const month = await share(on, ReviewLinkExpiry.Month);
-    await until('both are ready', () =>
-      [hour, month].every((made) => stateOf(made.link.id) === ReviewLinkState.Ready),
-    );
+    await until('both are ready', () => [hour, month].every((made) => ready(made.link.id)));
     const letGo = on.tunnel.hold();
     const secretOf = (url: string) => readReviewFragment(new URL(url).hash);
     expect(on.links.url(hour.link.id).url).toBe(hour.url);
@@ -702,7 +794,7 @@ describe('review links', () => {
     // End Sessions: the address stays, the session it let in is refused, and the same secret enters again.
     const session = (await openApp(on.road, { label: hour.link.label, secret: secretOf(renewed) }))
       .preview;
-    expect((await page(on, hour, session)).body).toBe(guestOf(hour));
+    expect((await page(on, hour, session)).body).toBe(appOf(on, hour));
     await on.links.endSessions(hour.link.id);
     expect(on.links.url(hour.link.id).url).toBe(renewed);
     expect((await page(on, hour, session)).status).not.toBe(200);
@@ -739,7 +831,7 @@ describe('review links', () => {
     const monthSession = (
       await openApp(on.road, { label: month.link.label, secret: secretOf(month.url) })
     ).preview;
-    expect((await page(on, month, monthSession)).body).toBe(guestOf(month));
+    expect((await page(on, month, monthSession)).body).toBe(appOf(on, month));
     const ended = await on.links.revokeAll();
     expect(ended.map((link) => link.state)).toEqual([ReviewLinkState.Ended, ReviewLinkState.Ended]);
     expect(listUnendedReviewLinks(w.h.store.db)).toEqual([]);
@@ -762,7 +854,7 @@ describe('review links', () => {
     const on = await boot(w.deps, w.h.bus);
     await on.connection.connect({ address, setupKey });
     const made = await share(on);
-    await until('the link is ready', () => stateOf(made.link.id) === ReviewLinkState.Ready);
+    await until('the link is ready', () => ready(made.link.id));
     const secret = readReviewFragment(new URL(made.url).hash);
     const signedIn = (await enter(on.road, made.link.label, { secret })).cookies[0] ?? '';
 
@@ -907,8 +999,8 @@ describe('review links', () => {
     expect(getInboxItem(w.h.store.db, next.id)).toMatchObject({ state: InboxState.Resolved });
     expect(listInbox(w.h.store.db, { states: [InboxState.Open] })).toEqual([]);
 
-    // A link that failed to build keeps no address.
-    setGuest({ guestBuildCommand: 'exit 3' });
+    // A link whose app didn't start keeps no address.
+    setProject({ appStartCommand: 'exit 3' });
     const failing = await share(on);
     await until('the failing link is told', () => row(failing.link.id).routerToldAt !== null);
     expect(row(failing.link.id)).toMatchObject({ state: ReviewLinkState.Failed, url: null });

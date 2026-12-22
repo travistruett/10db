@@ -100,6 +100,8 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
       main: project.repoPath,
       path,
       signal,
+      // A share's copy is used by people outside: what the builder never committed is not theirs to see.
+      ...(input.share === undefined ? {} : { packagesOnly: true }),
     });
     if ('failed' in prepared)
       return failed(`The copy could not be filled: ${words(prepared.error)}`);

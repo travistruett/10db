@@ -1176,16 +1176,6 @@ export interface Git extends ChatGit {
    */
   addWorktree(input: AddWorktreeInput): Promise<string>;
   /**
-   * A worktree at `commit` with a detached HEAD, under 10db's worktree root, filled as `addWorktree` fills
-   * one (no checkout, no hook, no filter, pinned); removed by `removeWorktree`.
-   */
-  addDetachedWorktree(input: {
-    repo: string;
-    path: string;
-    commit: string;
-    lockReason: string;
-  }): Promise<string>;
-  /**
    * Makes local branch `branch` point at commit `to`, which the object store must hold: made when
    * there is none, moved when `to` descends from the tip, 'unchanged' when it is there already. Never
    * a reset: a branch with commits `to` lacks, one checked out anywhere (main checkout, worktree,
@@ -4798,17 +4788,16 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   /**
-   * Adds a locked worktree at `target` on `commitish` (a branch, or a commit with `detach`), pins
-   * it and fills it with `read-tree -m -u`, so no hook or filter of the repository runs. Resolves
-   * with its HEAD; on failure the entry, its directory and its pin are gone.
+   * Adds a locked worktree at `target` on `branch`, pins it and fills it with `read-tree -m -u`, so no
+   * hook or filter of the repository runs. Resolves with its HEAD; on failure the entry, its directory
+   * and its pin are gone.
    */
   async function addFilledWorktree(
     repo: string,
     main: Pinned,
     target: string,
     lockReason: string,
-    commitish: string,
-    detach: boolean,
+    branch: string,
   ): Promise<string> {
     let added = false;
     try {
@@ -4820,13 +4809,12 @@ export function createGit(opts: GitOptions = {}): Git {
           'worktree',
           'add',
           '--no-checkout',
-          ...(detach ? ['--detach'] : []),
           '--lock',
           '--reason',
           lockReason,
           '--',
           target,
-          commitish,
+          branch,
         ],
         { config: ['-c', 'worktree.useRelativePaths=false'] },
       );
@@ -4909,36 +4897,12 @@ export function createGit(opts: GitOptions = {}): Git {
         throw new InvalidError(`Branch ${input.branch} does not exist`);
       }
       try {
-        return await addFilledWorktree(
-          input.repo,
-          main,
-          target,
-          input.lockReason,
-          input.branch,
-          false,
-        );
+        return await addFilledWorktree(input.repo, main, target, input.lockReason, input.branch);
       } catch (error) {
         // Leave nothing behind: a branch this call made goes too.
         if (made !== null) await git(main, ['update-ref', '-d', ref, made]).catch(() => undefined);
         throw error;
       }
-    });
-  }
-
-  async function addDetachedWorktree(input: {
-    repo: string;
-    path: string;
-    commit: string;
-    lockReason: string;
-  }): Promise<string> {
-    const root = opts.worktreeRoot;
-    if (!root) throw new InvalidError('No worktree root is configured');
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const main = await pinned(input.repo);
-      const target = newWorktreeTarget(root, input.path);
-      const sha = await revParse(main, `${input.commit}^{commit}`);
-      if (sha === null) throw new InvalidError(`${input.commit} names no commit`);
-      return addFilledWorktree(input.repo, main, target, input.lockReason, sha, true);
     });
   }
 
@@ -6184,7 +6148,6 @@ export function createGit(opts: GitOptions = {}): Git {
       moveCheckedOutBranch,
     }),
     addWorktree,
-    addDetachedWorktree,
     fastForwardBranch,
     rewindBranch,
     moveBranchCas,

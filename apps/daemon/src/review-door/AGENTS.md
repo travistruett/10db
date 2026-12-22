@@ -61,7 +61,7 @@ the table, forwarding, the adapter's headers, the picker's tag and the limits. N
 - `table.ts` is the table's schema. Beyond the plan's fields each link carries `shellOrigin`, which
   `framing: rewrite` puts in `frame-ancestors` (of each comma-joined policy). A `route` is the contracts' `LinkRoute`: no leading `//`, no backslash. Cookies may carry no `Domain`, labels and generation numbers
   are unique.
-- `forward.ts` is the one road to a guest server: `127.0.0.1:<port>` of the frame's generation, `Host` set to
+- `forward.ts` is the one road to a shared app: the frame's generation's `address` (`127.0.0.1` or `::1`, nothing else parses) and `port`, `Host` set to
   its `host`, no agent, no redirect followed. Removed on the way in: hop-by-hop headers and those `Connection`
   names, `X-Forwarded-*`, `Cf-*`, `X-10db-*` and the two `__Host-tendb-` cookies; removed on the way out:
   hop-by-hop headers, `Clear-Site-Data`, `DOOR_REFUSED_HEADER`, a `Set-Cookie` whose pair holds `__Host-tendb-` in any

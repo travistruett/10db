@@ -23,12 +23,17 @@ export type PickerRule = (typeof PickerRule)[keyof typeof PickerRule];
 export const ServiceWorkerRule = { Refuse: 'refuse', Allow: 'allow' } as const;
 export type ServiceWorkerRule = (typeof ServiceWorkerRule)[keyof typeof ServiceWorkerRule];
 
+/** The two addresses a program on this Mac listens at when only this Mac may reach it. */
+export const LoopbackAddress = { V4: '127.0.0.1', V6: '::1' } as const;
+export type LoopbackAddress = (typeof LoopbackAddress)[keyof typeof LoopbackAddress];
+
 export interface DoorGeneration {
   number: number;
   state: GenerationState;
-  /** The guest server's loopback port: the only place a request for this generation goes. */
+  /** The app's loopback address and port: the only place a request for this generation goes. */
+  address: LoopbackAddress;
   port: number;
-  /** The `Host` the guest server is sent. */
+  /** The `Host` the app is sent. */
   host: string;
   /** Where `open` sends the reviewer: a path on the app's host. */
   route: string;
@@ -71,6 +76,7 @@ export const DoorCookies = z.array(HostOnlyCookie).max(32);
 const Generation = z.strictObject({
   number: z.int().min(1),
   state: z.enum([GenerationState.Live, GenerationState.Draining]),
+  address: z.enum(LoopbackAddress),
   port: z.int().min(1).max(65_535),
   host: z
     .string()

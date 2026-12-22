@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AppTargetKind,
@@ -329,6 +329,76 @@ describe('the app runtime over real worktrees', () => {
   });
 });
 
+/** A new link's app at `sha`. */
+function shareOf(sha: string) {
+  const { link, generation } = h.store.write((w) =>
+    insertReviewLink(w, {
+      projectId: h.project.id,
+      passId: mintId('Pass'),
+      taskId: mintId('Task'),
+      route: '/',
+      name: 'Sam',
+      stakeholderId: null,
+      label: ReviewLabel.parse('abcdefghaaaaaaaaaaaaaaaaaa'),
+      hostname: 'abcdefghaaaaaaaaaaaaaaaaaa.review.test',
+      secretHash: 'ab'.repeat(32),
+      url: 'https://x.example/#secret',
+      passwordSet: false,
+      commands: { browserHosts: [] },
+      adapter: GuestAdapter.parse({}),
+      expiresAt: '2027-12-05T00:00:00.000Z',
+    }),
+  ).value;
+  return {
+    kind: AppTargetKind.Share,
+    projectId: h.project.id,
+    linkId: link.id,
+    generation: generation.number,
+    sha,
+  } as const;
+}
+
+// Value: protects=people outside who open a shared app reach only committed work: no file the builder left out of
+// git, and no host the project's own runs may reach; fails_when=a share's copy is filled as a lane's is, or its app
+// starts with the project's rules; why_new=core: security, sending data out; no_claim=the sandbox holds the rules.
+it("fills a share's copy from its commit alone, and starts its app with none of the project's rules", async () => {
+  h.commit('.gitignore', 'uploads/\n.env\n');
+  h.commit('.worktreeinclude', '.env\n');
+  h.git$('push', '-q', 'origin', 'main');
+  h.store.write((w) => patchProject(w, h.project.id, { worktreeSeed: ['uploads'] }));
+  mkdirSync(join(h.repo, 'uploads'));
+  writeFileSync(join(h.repo, 'uploads', 'contract.pdf'), 'private');
+  writeFileSync(join(h.repo, '.env'), 'KEY=1\n');
+  const seen: GateRequest[] = [];
+  const allowed = [{ toolName: 'SandboxNetworkAccess', pattern: 'registry.npmjs.org' }];
+  const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
+    rules: () => allowed,
+    onGate: (request) => {
+      seen.push(request);
+    },
+  });
+  const options = { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null } as const;
+  const holdOf = async (target: Parameters<typeof runtime.hold>[0]) => {
+    const held = await runtime.hold(target, options, new AbortController().signal);
+    if (!held.ok) throw new Error(held.problem);
+    held.lease.release();
+    return {
+      files: ['uploads', '.env', '.gitignore'].filter((name) =>
+        existsSync(join(held.lease.copy.folder, name)),
+      ),
+      rules: seen.at(-1)?.rules,
+    };
+  };
+
+  // The builder's own copy brings both along, and its app may reach the project's hosts.
+  const own = { kind: AppTargetKind.Onboarding, projectId: h.project.id } as const;
+  expect(await holdOf(own)).toEqual({ files: ['uploads', '.env', '.gitignore'], rules: allowed });
+  const share = shareOf(h.git$('rev-parse', 'HEAD').trim());
+  expect(await holdOf(share)).toEqual({ files: ['.gitignore'], rules: [] });
+  await runtime.retire(own);
+  await runtime.retire(share);
+});
+
 // Value: protects=what reviewers did in a shared app lasts through a restart of 10db, and nothing of a share is left
 // once its link has ended; fails_when=the start-up sweep removes a live share's copy or keeps an ended one's, or the
 // next daemon cuts a second copy; why_new=core: recovery and data loss (made copies were never kept before);
@@ -336,39 +406,7 @@ describe('the app runtime over real worktrees', () => {
 describe("a share's copy across a restart", () => {
   it('is run again where it is while its link is live, and removed once the link has ended', async () => {
     const noSignIn = () => Promise.reject(new Error('no sign-in here'));
-    const sha = h.git$('rev-parse', 'HEAD').trim();
-    const { link, generation } = h.store.write((w) =>
-      insertReviewLink(w, {
-        projectId: h.project.id,
-        passId: mintId('Pass'),
-        taskId: mintId('Task'),
-        route: '/',
-        name: 'Sam',
-        stakeholderId: null,
-        label: ReviewLabel.parse('abcdefghaaaaaaaaaaaaaaaaaa'),
-        hostname: 'abcdefghaaaaaaaaaaaaaaaaaa.review.test',
-        secretHash: 'ab'.repeat(32),
-        url: 'https://x.example/#secret',
-        passwordSet: false,
-        commands: {
-          build: '',
-          start: '',
-          teardown: null,
-          login: null,
-          docker: false,
-          browserHosts: [],
-        },
-        adapter: GuestAdapter.parse({}),
-        expiresAt: '2027-12-05T00:00:00.000Z',
-      }),
-    ).value;
-    const target = {
-      kind: AppTargetKind.Share,
-      projectId: h.project.id,
-      linkId: link.id,
-      generation: generation.number,
-      sha,
-    } as const;
+    const target = shareOf(h.git$('rev-parse', 'HEAD').trim());
     const options = { through: VerifyThrough.App, holdFor: HoldFor.Builder, forRun: null } as const;
     const signal = new AbortController().signal;
 
@@ -377,7 +415,9 @@ describe("a share's copy across a restart", () => {
     if (!held.ok) throw new Error(held.problem);
     const { copy } = held.lease;
     h.store.write((w) => {
-      setReviewGeneration(w, link.id, generation.number, { state: ReviewGenerationState.Live });
+      setReviewGeneration(w, target.linkId, target.generation, {
+        state: ReviewGenerationState.Live,
+      });
     });
     writeFileSync(join(copy.folder, 'saved-by-a-reviewer.txt'), 'kept');
     // The daemon stops with the link up, so nothing releases or retires the copy.
@@ -392,7 +432,7 @@ describe("a share's copy across a restart", () => {
     second.stopAll();
 
     // Ended while no daemon ran its app: the next start tears its copy down.
-    h.store.write((w) => endReviewLink(w, link.id));
+    h.store.write((w) => endReviewLink(w, target.linkId));
     const third = copyAppRuntime(h, noSignIn);
     await third.sweep();
     expect(readFileSync(torn, 'utf8')).toBe(copy.copyId);

@@ -61,11 +61,11 @@ function fixOf(code: ShareRefusalCode) {
         label: 'Open Remote Access',
         words: 'Connect this Mac to a review router first.',
       };
-    case ShareRefusalCode.NoGuestCommands:
+    case ShareRefusalCode.NoApp:
       return {
         section: SettingsSectionKey.PagesAndPictures,
-        label: 'Add them in Review Builds',
-        words: "10db doesn't know how to build this project for a reviewer yet.",
+        label: 'Set it up in App Preview',
+        words: "10db doesn't know how to start this project's app in a copy yet.",
       };
     case ShareRefusalCode.NoLoopback:
     case ShareRefusalCode.NoSandbox:

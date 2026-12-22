@@ -37,8 +37,8 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
 - `links.ts` (`createReviewLinks`, made in `daemon/start.ts`'s review road; the routes `/review-links` pass only
   `this_mac` and `device`). Create's refusals are 409s, in order (`shareCheck` runs the same function, which
   answers a code and a sentence for the dialog; a stakeholder check is Create's alone): Disconnect running ("Busy"), no router, no gate
-  sandbox, not a page of an open pass, no guest build or start command or no Allow loopback, the disk under
-  `GUEST_DISK_FLOOR_BYTES`, three links Creating, Ready or Broken; a `stakeholderId` that names no person is a 404. Then `POST /links` (a 502 leaves no row); one
+  sandbox, not a page of an open pass, no command that starts the project's app in a copy (`copyStartCommand`) or no Allow loopback, the disk under
+  `SHARE_DISK_FLOOR_BYTES`, three links Creating, Ready or Broken; a `stakeholderId` that names no person is a 404. Then `POST /links` (a 502 leaves no row); one
   write checks Disconnect, the connection and the cap again and stores the row, or the router is told `ended`.
   The secret (`link-secret.ts`) is never stored, only its hash; the address that holds it in its fragment is
   kept in `review_links.url` (null once the link has ended or failed) and leaves the Mac only through
@@ -53,28 +53,33 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   - `revokeAll` revokes each unended link in turn and answers the rows; a Create whose row is written after one
     began stores it Ended. A link turning Broken posts one notice keyed by the link (`broken-notice.ts`).
   - The job, one a link, rereads the row after each step: the review commit (`waits` tries again at the pass's
-    next `pass.turn_ended`, a move of its state, its close or settling, or the page leaving it), `GuestPreview.build`, one write makes the generation Live, a hold on the road,
-    `refresh()`, `PUT` generation 1, the road check (1 s apart for 20 s on the clock, 60 s while it sees only
-    522, a new tunnel name's answer), Ready. Any failure is Failed, cleaned up at once in order: the write,
-    `refresh()`, the hold, `GuestPreview.end`, the router told. Broken (`onLost` on a Ready link, or an entry
-    the door's schema refuses) leaves the table and lets go of its hold; after `onLost` its worktree stays, and
-    a schema refusal also ends its guest server (`GuestPreview.end`), which is still serving.
-  - Revoke and expiry: Ended in one write, `refresh()`, the answer; then the hold, `GuestPreview.end` and the
+    next `pass.turn_ended`, a move of its state, its close or settling, or the page leaving it), `SharedApps.start`,
+    one write makes the generation Live, a hold on the road, `refresh()`, `PUT` generation 1, the road check (1 s
+    apart for 20 s on the clock, 60 s while it sees only 522, a new tunnel name's answer), Ready. A failure before Ready is
+    Failed, cleaned up at once in order: the write, `refresh()`, the hold, `SharedApps.end`, the router told.
+  - **Start Over** (`startOver`, `POST /review-links/:id/start-over`) gives a Ready or Broken link a fresh copy at its page's
+    newest work, at the same address. One write takes the generation out of Live first, so a daemon that stops part way makes a
+    new copy and never serves the old one; then `refresh()`, the copy and its review commit removed, and the job above,
+    without the road check. Notes and the link's limits stay. A failure leaves it Broken, never Failed: it can be started over again.
+  - Broken: a Ready link whose app was lost past its restarts, whose Start Over failed, or whose entry the door's schema refuses.
+    It leaves the table, lets go of its hold and loses its copy (`SharedApps.clear`); its review commit and notes stay.
+  - A Ready link whose app is not serving at this moment (a restart, a wait for memory, the daemon just started) is still Ready;
+    its DTO says `progress: starting`, and the door answers its reviewer with the asleep page.
+  - Revoke and expiry: Ended in one write, `refresh()`, the answer; then the hold, `SharedApps.end` and the
     router told. A 404 or 401 (its install deleted) counts as told, and so does no router connected; any other
     failure is tried again by the tick after a wait that doubles from a minute to an hour. Ending steps run one
     at a time per link. The router is marked told only once every generation has ended, since retention deletes
     told rows.
   - The tick (each minute on the clock, at `start()`, and a timer at the nearest expiry): expired links end; a
     new UTC day refreshes the table; an Ended or Failed link's generations are ended and the router told.
-  - `start()` runs after `GuestPreview.resume()`, whose `onLost` it registered when made: a hold for each link
-    that serves, `refresh()`, the job again for each Creating link. `stop()` aborts the jobs' waits and is final:
-    a `start()` after it (a shutdown while `resume()` runs) does nothing. The daemon's `GuestPreview.stop()`
-    then aborts a running build, so the row stays Creating for the next daemon's start.
+  - `start()` runs once the daemon's own listener is up, since a share's start asks the daemon's routes. A Creating
+    link's job runs again; a Ready one whose generation is Live has its app run again in the copy it had (`wakeApp`), and
+    takes the job again when a Start Over was cut short. `stop()` aborts the jobs' waits and is final: a `start()` after it does nothing.
   - `endAll` (Disconnect's) ends every link on the Mac, tells the router nothing, and marks told each row whose
     clean-up finished; the tick cleans up the rest, then marks them told with no router to tell.
 - `door-links.ts` (`doorLinks`): the tunnel's source, `serve`d by `createReviewLinks`. One entry for each link
-  that is Ready, or Creating with a Live generation, before its expiry; its shell origin is
-  `reviewShellOrigin` (contracts), which the guest's environment uses too. A door start carries the door's
+  that is Ready, or Creating with a Live generation, before its expiry, and whose app `SharedApps.serving` answers for
+  now: the port, address, `Host` and cookies come from there alone. Its shell origin is `reviewShellOrigin` (contracts). A door start carries the door's
   count into `bytes_used`, a new UTC day clears it, in one write before the entries; each entry is parsed
   alone as a one-link `DoorTable`, and one that fails makes its link Broken and is named to `broke`. The door's `used` lines set
   `bytes_run` when their `quotaFrom` is the row's, compared as an instant.
@@ -112,9 +117,9 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   by the next Connect, which overwrites the items.
 - The `onRunning` resend is wired in `start()`, but `test/review-links.test.ts` drives the resend through the
   one-minute tick: its idle `cloudflared` can't fire `onRunning`.
-- `test/review-links.test.ts` runs links through the same road with a pass's page, the unsandboxed gate and a
-  small Node server as the guest: the assigned `PORT`, selected-route refusal, Ready, a door restart, Revoke,
-  expiry, a daemon restart mid-build and while Ready, a Revoke mid-build, a failed build and Disconnect.
+- `test/review-links.test.ts` runs links through the same road and the real app runtime, with a pass's page, the unsandboxed gate and
+  a small Node server as the project's app: Ready, a restart, a crash, Start Over, Broken and mended, Revoke mid-start,
+  expiry, a daemon restart mid-start and while Ready, a failed start and Disconnect.
 - `test/review-road.test.ts` runs Connect, Test and Disconnect against the router's stand-in (its own
   process), the real door and the tunnel's supervisor with an idle process for `cloudflared`, and holds the
   router's proxy guards through it. `test/review-road.live.test.ts` repeats it against a deployed router with
@@ -123,7 +128,7 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   a new in-time note with a pick, on a serving link, as `pending` and wakes it; `wake()` at start takes up what
   a stopped daemon left. A link keeps its newest eight Pending notes. The note's route is the reviewer's string:
   `routeUrl` is the only thing between it and the browser, and the picture is kept under the link's own route,
-  never the note's. `links.ts` calls `cancel(linkId)` before a link's guest servers end and when it breaks, so
+  never the note's. `links.ts` calls `cancel(linkId)` before a link's app ends, when it starts over and when it breaks, so
   no load meets a port another process has taken. Logs name a note by its id and the outcome only.
   A browser that is `off` is not prepared yet: crops ask for it (`prepare`) and wait up to 60 s as for a fetch.
   `cancel` waits for the load it aborts, which may sit behind another shot's deadline (up to about 100 s).
@@ -132,8 +137,8 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
 
 - The review road is four modules: `review-door/` (a process of its own under the gate's sandbox, importing no
   daemon module), `review-tunnel/` (the pinned `cloudflared` under its own Seatbelt profile), `review-links/`
-  (Connect This Mac, Test, Disconnect and the links) and `review-preview/` (a link's review commit and guest
-  server). `/review-links` passes only `this_mac` and `device`. `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are
+  (Connect This Mac, Test, Disconnect and the links) and `review-preview/` (a link's review commit and the
+  app it serves). `/review-links` passes only `this_mac` and `device`. `~/.10db/review-door`, `~/.10db/review-tunnel` and `~/.cloudflared` are
   protected reads (`sandbox/protected-reads.ts`). `POST /review-router/connect`, `POST /review-router/test` and
   `DELETE /review-router` refuse every principal but `this_mac`. The daemon holds no Cloudflare API token
   (`docs/architecture/03-trust-boundaries.md` §4.15).

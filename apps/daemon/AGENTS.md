@@ -107,7 +107,7 @@ This file keeps what crosses modules.
 - `priority/`: CPU priority for lane and gate processes (`src/priority/AGENTS.md`)
 - `review-door/`: the review door, a process of its own under the gate's sandbox, and the daemon's host for it (`src/review-door/AGENTS.md`)
 - `review-links/`: this Mac's connection to its review router (Connect This Mac, Test and Disconnect), its review links and their mailbox, and how the four review modules make one road (`src/review-links/AGENTS.md`)
-- `review-preview/`: a review link's commit, its guest build and server, and the bind check (`src/review-preview/AGENTS.md`)
+- `review-preview/`: a review link's commit, and the project's app it shares, held, proved and brought back (`src/review-preview/AGENTS.md`)
 - `review-tunnel/`: the pinned `cloudflared`, its own Seatbelt profile and the supervisor that runs the door, then `cloudflared`, while held (`src/review-tunnel/AGENTS.md`)
 - `routing/`: the playbook and the router that picks a model per role (pure) (`src/routing/AGENTS.md`)
 - `runner/`: runs a workstream step by step: checks, messages and launches (`src/runner/AGENTS.md`)
