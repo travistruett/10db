@@ -60,6 +60,7 @@ import {
 import type { StateStore } from '../events';
 import { escalateStep, planSteps, type PlanInput } from '../routing';
 import { keepRetryContext } from './retry-context';
+import { onItsRecord } from './start-record';
 import { handOverStoppedRun, lastFailedGate, recordTry, TryMove } from './stopped-run';
 import { playbookInputs, routingInputs } from './routing-inputs';
 import {
@@ -102,10 +103,22 @@ export function planTaskWith(task: TaskDto, inputs: StepPlanInputs): StepPlanDto
   return planSteps({ rigor: task.effectiveRigor, task, taskKinds: task.kinds, ...inputs });
 }
 
-/** What starting this task would run: its rigor and kinds resolved against the playbook and the catalogue. */
+/**
+ * What starting this task would run: its rigor and kinds resolved against the playbook and the catalogue, with a
+ * larger task's building steps one model up where the picked model keeps stopping on such tasks here (`onItsRecord`).
+ */
 export function resolveStepPlan(db: DbReader, taskId: TaskId): StepPlanDto {
   const task = getTask(db, taskId);
-  return planTaskWith(task, readStepPlanInputs(db, getProject(db, task.projectId)));
+  const inputs = readStepPlanInputs(db, getProject(db, task.projectId));
+  return onItsRecord(db, task, planTaskWith(task, inputs), (step, why) => {
+    const up = escalateStep(step, {
+      budgetCeiling: inputs.project.budgetCeiling,
+      profiles: inputs.profiles,
+      ...(inputs.accountModels === undefined ? {} : { accountModels: inputs.accountModels }),
+      why,
+    });
+    return up.escalated ? up.step : step;
+  });
 }
 
 /**

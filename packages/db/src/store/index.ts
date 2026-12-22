@@ -9,6 +9,7 @@ export * from './rule-record';
 export * from './base-gate-verdicts';
 export * from './batches';
 export * from './board-columns';
+export * from './build-runs';
 export * from './card-runs';
 export * from './claims';
 export * from './conversation-files';
