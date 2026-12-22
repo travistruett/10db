@@ -173,8 +173,7 @@ export function PagePane(props: PagePaneProps) {
       ) : null}
       <ConversationLayout
         label={page.label}
-        // A steady edge: the bar reads the same scrolled or not.
-        edge="always"
+        ruled
         // The page's actions are the pane's own bar, under the title row, which holds only the title and
         // its state, as every view's does; with no panel the bar names the page and its route too.
         header={

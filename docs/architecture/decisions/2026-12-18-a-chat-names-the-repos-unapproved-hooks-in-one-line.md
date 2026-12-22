@@ -1,6 +1,7 @@
 # A chat names the repo's unapproved hooks in one line, and the hook card is answered in the Inbox only
 
 - **Date:** 2026-12-18
+- **Amended by:** `decisions/2026-12-21-a-chats-access-card-says-the-repos-hooks-are-off.md`, where the chat says it
 
 ## Decision
 

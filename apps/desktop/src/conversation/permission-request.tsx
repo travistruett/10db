@@ -26,7 +26,7 @@ const CARD_KINDS: ReadonlySet<string> = new Set([InboxKind.Permission, InboxKind
 
 /**
  * The open permission and question cards this conversation's session is waiting on. The project's hook card
- * is not one of them: the session runs without those hooks, and the Inbox answers it (`HooksLine`).
+ * is not one of them: the session runs without those hooks, and the Inbox answers it.
  */
 export function useConversationCards(conversationId: ConversationId | null): InboxItemDto[] {
   const inbox = useInbox();

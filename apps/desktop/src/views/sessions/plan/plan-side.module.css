@@ -15,7 +15,8 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: var(--shell-content-padding-block, 0px) var(--shell-content-padding-inline, 0px);
+  /* None at the top: the messages scroll to the frame's edge and fade there, and carry their own space. */
+  padding: 0 var(--shell-content-padding-inline, 0px) var(--shell-content-padding-block, 0px);
 }
 
 .side {

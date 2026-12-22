@@ -3,6 +3,7 @@ import { ActionIcon, Alert, HoverCard, List, Stack, Text } from '@mantine/core';
 import { IconShield, IconShieldOff } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useFullAccessPreview, usePatchChat } from '../../daemon/chat-queries';
+import { HooksOffNote } from './hooks-off-note';
 
 /**
  * A chat's access as a header toggle: a dim shield while sandboxed, a muted-orange shield-off with Full access, both
@@ -100,6 +101,7 @@ export function ChatAccessControl({
             ))}
             <List.Item>Load this project’s own settings, hooks and MCP servers too.</List.Item>
           </List>
+          {on ? null : <HooksOffNote projectId={chat.projectId} />}
           <Text size="xs" c="dimmed">
             {on
               ? 'It still asks before a force push, a production deploy or deleting files it didn’t make. Click to sandbox it again.'

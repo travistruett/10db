@@ -125,7 +125,7 @@ function FindBar({
       gap={4}
       wrap="nowrap"
       px="md"
-      py={4}
+      py="xs"
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();

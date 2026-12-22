@@ -1,0 +1,23 @@
+/* The list takes the pane's whole width, out past its column's gutters (`conversation-layout.module.css`), so the
+   space beside the messages scrolls them too and the scrollbar stays at the pane's side. */
+.list {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin-inline: calc(-1 * var(--conversation-gutter, 0px));
+}
+
+/* The messages keep the column's width. */
+.column {
+  padding-inline: calc(var(--conversation-gutter, 0px) + var(--mantine-spacing-md));
+}
+
+/* Over the faded end of the messages, so it covers no line still being read. */
+.latest {
+  position: absolute;
+  bottom: 4px;
+  left: calc(50% - 16px);
+  box-shadow: var(--mantine-shadow-sm);
+}
