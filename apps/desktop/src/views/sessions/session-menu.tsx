@@ -12,6 +12,8 @@ export interface SessionActions {
   readonly onSecondOpinion?: () => void;
   /** The agent offers Open in Terminal and the session can go there now. */
   readonly onOpenInTerminal?: () => void;
+  /** Opens the Radar report or finding the session discusses. */
+  readonly onOpenRadar?: () => void;
   readonly onMakeTask?: () => void;
   readonly onArchive?: () => void;
   readonly onClose: () => void;
@@ -38,6 +40,9 @@ export function SessionMenuItems({ actions }: { readonly actions: SessionActions
         <Menu.Item onClick={actions.onOpenInTerminal}>
           {remote ? 'Copy Command' : 'Open in Terminal'}
         </Menu.Item>
+      )}
+      {actions.onOpenRadar === undefined ? null : (
+        <Menu.Item onClick={actions.onOpenRadar}>Open Radar Report</Menu.Item>
       )}
       {actions.onMakeTask === undefined ? null : (
         <Menu.Item onClick={actions.onMakeTask}>Make a Board Task</Menu.Item>

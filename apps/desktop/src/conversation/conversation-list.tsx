@@ -1,6 +1,5 @@
 import type { ToolCallView } from '@10db/contracts';
-import { Box, Button, ScrollArea, VisuallyHidden } from '@mantine/core';
-import { useMergedRef } from '@mantine/hooks';
+import { ActionIcon, Box, ScrollArea, Tooltip, VisuallyHidden } from '@mantine/core';
 import { IconArrowDown } from '@tabler/icons-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -12,13 +11,11 @@ import {
   type ConversationArticle,
   type ConversationRow,
 } from './conversation-rows';
-import { useHiddenEdges, type HiddenEdges } from '../shell/use-hidden-edges';
 import type { ConversationEntry } from './entry';
 import { ConversationEntryView } from './entry-view';
 import { RowStateProvider, useOpenRow } from './row-state';
 import type { FindTarget } from './find-bar';
 import { clearMatches, FIND_SKIP_ATTRIBUTE, paintMatches, textRanges } from './find-highlight';
-import { useListScrolled } from './list-scrolled';
 import {
   EditGroupRow,
   ENTRY_ATTRIBUTE,
@@ -27,6 +24,7 @@ import {
   ToolGroupRow,
 } from './tool-call-card';
 import { WorkRow } from './work-row';
+import classes from './conversation-list.module.css';
 
 /** Marks a row with the id of the entry it draws, or its group's first. */
 const MESSAGE_ATTRIBUTE = 'data-message-id';
@@ -36,6 +34,8 @@ const OVERSCAN_ARTICLES = 6;
 const estimateArticleSize = (): number => 72;
 /** How far above the tail the builder reads before new rows stop pulling the list down. */
 const FOLLOW_DISTANCE = 120;
+/** How deep an end of the list fades while messages are hidden past it: about a line and a half. */
+const FADE_DEPTH = 32;
 /** How long after the reader's wheel, touch or key a scroll of the list is taken as theirs. */
 const READER_SCROLL_MS = 1000;
 /** Frames find waits for a scrolled-to article to mount before it gives up painting its matches. */
@@ -59,8 +59,6 @@ export interface ConversationListProps {
   readonly working?: boolean;
   /** Every step shows in place, never folded under "Worked · N Steps": a read-only log of the work. */
   readonly unfolded?: boolean;
-  /** Which ends of the list have content scrolled out of view, as it changes (a pane draws edge shadows from it). */
-  readonly onEdges?: (edges: HiddenEdges) => void;
   /** The find bar's match to scroll to and mark; each new `nonce` goes to it again. */
   readonly find?: FindTarget | null;
 }
@@ -166,7 +164,6 @@ export function ConversationList({
   busy = false,
   unfolded = false,
   working = false,
-  onEdges,
   find = null,
 }: ConversationListProps) {
   const rows = conversationRows(entries);
@@ -191,7 +188,6 @@ export function ConversationList({
         onAllow={onAllow}
         agentLabel={agentLabel}
         busy={busy}
-        onEdges={onEdges}
         reveal={find === null ? null : revealFor(articles, find)}
       />
     </RowStateProvider>
@@ -212,7 +208,6 @@ interface WindowedArticlesProps {
   readonly onAllow: ((call: ToolCallView) => void) | undefined;
   readonly agentLabel: string;
   readonly busy: boolean;
-  readonly onEdges: ((edges: HiddenEdges) => void) | undefined;
   readonly reveal: Reveal | null;
 }
 
@@ -227,7 +222,6 @@ function WindowedArticles({
   onAllow,
   agentLabel,
   busy,
-  onEdges,
   reveal,
 }: WindowedArticlesProps) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -262,9 +256,11 @@ function WindowedArticles({
       if (el === null || row === null || row === undefined) return;
       const box = row.getBoundingClientRect();
       const pane = el.getBoundingClientRect();
-      if (box.top < pane.top) el.scrollTop -= pane.top - box.top;
-      else if (box.bottom > pane.bottom)
-        el.scrollTop += Math.min(box.bottom - pane.bottom, box.top - pane.top);
+      // Clear of the fades, so the row reads whole.
+      const top = pane.top + FADE_DEPTH;
+      const bottom = pane.bottom - FADE_DEPTH;
+      if (box.top < top) el.scrollTop -= top - box.top;
+      else if (box.bottom > bottom) el.scrollTop += Math.min(box.bottom - bottom, box.top - top);
     });
     return () => {
       cancelAnimationFrame(frame);
@@ -412,24 +408,6 @@ function WindowedArticles({
     setAboveTail(above);
   }, []);
 
-  // Whether the start is scrolled away, which draws a hairline under the bar above.
-  const hidden = useHiddenEdges();
-  const viewportRef = useMergedRef(viewport, hidden.ref);
-  const reportScrolled = useListScrolled();
-  const { top, bottom, left, right } = hidden.edges;
-  useEffect(() => {
-    onEdges?.({ top, bottom, left, right });
-  }, [onEdges, top, bottom, left, right]);
-  useEffect(() => {
-    reportScrolled?.(hidden.edges.top);
-  }, [reportScrolled, hidden.edges.top]);
-  useEffect(
-    () => () => {
-      reportScrolled?.(false);
-    },
-    [reportScrolled],
-  );
-
   const items = virtualizer.getVirtualItems();
   // An article that scrolled away and came back is drawn anew, so its matches are painted again.
   const mounted = items.map((item) => item.index).join(',');
@@ -438,13 +416,7 @@ function WindowedArticles({
   }, [mounted, paintReveal]);
   return (
     <Box
-      style={{
-        flex: 1,
-        minHeight: 0,
-        position: 'relative',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
+      className={classes['list']}
       onWheel={onReaderMoves}
       onTouchMove={onReaderMoves}
       onKeyDown={onReaderMoves}
@@ -460,21 +432,22 @@ function WindowedArticles({
     >
       <ScrollArea
         style={{ flex: 1, minHeight: 0 }}
-        viewportRef={viewportRef}
+        scrollFade="y"
+        scrollFadeSize={FADE_DEPTH}
+        viewportRef={viewport}
         viewportProps={{
           tabIndex: 0,
           role: 'group',
           'aria-label': 'Messages',
           'aria-busy': busy,
-          onScroll: () => {
-            onScroll();
-            hidden.onScroll();
-          },
+          onScroll,
+          // A control reached with Tab stops clear of the fades.
+          style: { scrollPaddingBlock: FADE_DEPTH },
         }}
       >
         <div ref={sizer} style={{ position: 'relative', height: virtualizer.getTotalSize() }}>
           <Box
-            px="md"
+            className={classes['column']}
             style={{
               position: 'absolute',
               top: 0,
@@ -509,20 +482,20 @@ function WindowedArticles({
         </div>
       </ScrollArea>
       {aboveTail && (
-        <Button
-          size="compact-sm"
-          variant="default"
-          leftSection={<IconArrowDown size={14} stroke={1.5} />}
-          pos="absolute"
-          bottom={12}
-          left="50%"
-          style={{ transform: 'translateX(-50%)' }}
-          onClick={() => {
-            virtualizer.scrollToEnd();
-          }}
-        >
-          Jump to Latest
-        </Button>
+        <Tooltip label="Jump to Latest" openDelay={300}>
+          <ActionIcon
+            className={classes['latest']}
+            variant="default"
+            radius="xl"
+            size={32}
+            aria-label="Jump to Latest"
+            onClick={() => {
+              virtualizer.scrollToEnd();
+            }}
+          >
+            <IconArrowDown size={16} stroke={1.5} />
+          </ActionIcon>
+        </Tooltip>
       )}
     </Box>
   );

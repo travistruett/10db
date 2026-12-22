@@ -7,7 +7,7 @@ import { usePatchChat } from '../../daemon/chat-queries';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
 import { AccessRefusal, ChatAccessControl } from './full-access';
-import { OriginLink } from './origin-link';
+import { useOpenOrigin } from './origin';
 import { SessionMenuItems, type SessionActions } from './session-menu';
 import { TerminalButton } from './terminal-button';
 
@@ -113,6 +113,8 @@ export function SessionTitle({
   const [askedHere, setAskedHere] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
   const editing = typing || renaming;
+  const openOrigin = useOpenOrigin();
+  const { from } = chat;
   // Only a session the agent can take to a terminal, and not one in it already or sealed.
   const offersTerminal = projectPath !== null && canOpenTerminal(conversation);
   const terminalOpen = offersTerminal && (askedHere || openingTerminal);
@@ -131,7 +133,6 @@ export function SessionTitle({
       }
       actions={
         <>
-          {chat.from === null ? null : <OriginLink from={chat.from} />}
           <AccessRefusal
             message={accessError}
             onClose={() => {
@@ -172,6 +173,13 @@ export function SessionTitle({
                   onRename: () => {
                     setEditing(true);
                   },
+                  ...(from === null
+                    ? {}
+                    : {
+                        onOpenRadar: () => {
+                          openOrigin(from);
+                        },
+                      }),
                   // Open in Terminal is the terminal button beside this menu, so the menu leaves it out.
                 }}
               />

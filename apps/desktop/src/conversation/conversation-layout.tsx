@@ -1,8 +1,7 @@
 import { Box } from '@mantine/core';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { CONTENT_WIDTH_PX, ContentWidth } from '../shell/content-width';
 import classes from './conversation-layout.module.css';
-import { ListScrolledContext } from './list-scrolled';
 
 /** The widest a conversation's column is drawn, so a line of the reply stays readable. */
 export const CONVERSATION_WIDTH = CONTENT_WIDTH_PX[ContentWidth.Reading];
@@ -20,15 +19,15 @@ export interface ConversationLayoutProps {
   readonly after?: ReactNode;
   /** A parent that is not a flex column gives its height this way. */
   readonly h?: string;
-  /** The bar's hairline: only while the list is scrolled under it, or always, as the Workbench's page bar. */
-  readonly edge?: 'scrolled' | 'always';
+  /** Rules a hairline under the bar, as the Workbench's page bar has. */
+  readonly ruled?: boolean;
 }
 
 /**
  * Every conversation's frame (Sessions, Plan, the Workbench): the screen's bar on top, then one centred
  * column at most `CONVERSATION_WIDTH` wide, whose list takes the height left over and scrolls inside
- * itself, with what the footer holds pinned at its foot. The bar takes a hairline while the list is
- * scrolled under it.
+ * itself, with what the footer holds pinned at its foot. The list itself reaches past the column to the
+ * space's sides, and fades at an end with messages hidden past it (`conversation-list.tsx`).
  */
 export function ConversationLayout({
   label,
@@ -37,33 +36,22 @@ export function ConversationLayout({
   footer,
   after,
   h,
-  edge = 'scrolled',
+  ruled = false,
 }: ConversationLayoutProps) {
-  const [scrolled, setScrolled] = useState(false);
   return (
-    <Box
-      component="section"
-      aria-label={label}
-      h={h}
-      style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}
-    >
+    <Box component="section" aria-label={label} h={h} className={classes['layout']}>
       {header === undefined ? null : (
-        <Box
-          className={classes['header']}
-          data-scrolled={scrolled || edge === 'always' || undefined}
-        >
+        <Box className={classes['header']} data-ruled={ruled || undefined}>
           {header}
         </Box>
       )}
       <Box
-        maw={CONVERSATION_WIDTH}
-        w="100%"
-        mx="auto"
-        style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+        className={classes['column']}
+        style={{ '--conversation-width': `${String(CONVERSATION_WIDTH)}px` }}
       >
         {/* Each part is the column's own item, as the list sizes itself by `flex: 1` and the rest keep
             their height: another box between them would make the list's height a nested flex's. */}
-        <ListScrolledContext value={setScrolled}>{children}</ListScrolledContext>
+        {children}
         {footer}
         {after}
       </Box>

@@ -12,7 +12,7 @@ export function JudgeLine({ judge }: { readonly judge: JudgeKind }) {
       return null;
     case JudgeKind.Rules:
       return (
-        <Text size="xs" c="dimmed" px="md" style={{ flex: 'none' }}>
+        <Text size="xs" c="dimmed" px="md" pt="xs" style={{ flex: 'none' }}>
           <IconInfoCircle
             size={14}
             stroke={1.5}
