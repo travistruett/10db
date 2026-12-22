@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
-# Makes a Developer ID certificate request and stores the issued certificate in a GitHub environment,
-# so the private key is only ever on this Mac for the minutes between the two.
+# Makes a Developer ID certificate request and stores the issued certificate in 1Password and in a GitHub
+# environment, so the private key is only on this Mac for the minutes between the two.
 #
 #   apple-certificate.sh request <environment>
 #       makes a private key and a certificate request, and prints where to upload the request.
 #   apple-certificate.sh store <environment> <downloaded.cer>
-#       checks that Apple's certificate belongs to that key, stores both as the environment's secrets
-#       APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and APPLE_TEAM_ID, and deletes the local key.
+#       checks that Apple's certificate belongs to that key, saves both in 1Password, stores them as the
+#       environment's secrets, and deletes the local key. Given the file 1Password holds instead of a
+#       download, it stores that one again, on any Mac.
 #   apple-certificate.sh store-api-key <AuthKey_XXXX.p8> <issuer id>
-#       stores the App Store Connect key that notarizes releases, in the release environment.
+#       saves the App Store Connect key that notarizes releases in 1Password and the release environment.
 #
 # <environment> is release (public releases) or main-signing (the builds of main). Each has a
 # certificate of its own, because revoking one stops every app signed with it from opening.
-# No secret is printed or passed as an argument. A lost key needs no backup: make another certificate
-# (an account may have five) and leave the old one to expire.
+# The secrets are APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_TEAM_ID, and for the API key
+# APPLE_API_KEY_P8, APPLE_API_KEY and APPLE_API_ISSUER. None is printed or passed as an argument.
+# GitHub never shows a secret again and an account may have only five certificates, hence the copy.
 set -euo pipefail
 umask 077
 
 fail() { echo "apple-certificate.sh: $*" >&2; exit 1; }
-usage() { sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # macOS's own openssl: `security import` on the runner cannot read a .p12 written with OpenSSL 3's defaults.
 openssl=/usr/bin/openssl
@@ -31,6 +33,20 @@ environment() {
 }
 
 set_secret() { gh secret set "$2" --env "$1" > /dev/null || fail "gh could not store $2 in the $1 environment"; }
+
+# Saves standard input as a 1Password document and reads it back, so nothing here is deleted on the
+# strength of a copy that isn't there. A title already saved is a run that stopped after it: it is kept.
+save_copy() {
+  local title="$1" file="$2" secret
+  secret="$(cat)"
+  command -v op > /dev/null || fail "needs 1Password's command line tool: brew install 1password-cli. Nothing was changed."
+  if ! op document get "$title" > /dev/null 2>&1; then
+    printf '%s\n' "$secret" | op document create - --title "$title" --file-name "$file" --tags 10db > /dev/null ||
+      fail "1Password did not save the copy, so nothing was changed. Unlock it, turn on Settings › Developer › Integrate with 1Password CLI, and run this again."
+  fi
+  [ "$(op document get "$title")" = "$secret" ] ||
+    fail "1Password's document '$title' does not match, so nothing else was changed. Rename or delete it there and run this again."
+}
 
 # One field of a certificate's subject or issuer, such as OU.
 name_field() { "$openssl" x509 -in "$1" -noout "-$2" -nameopt multiline,utf8 | sed -n "s/^ *$3 *= //p" | head -1; }
@@ -50,8 +66,16 @@ request() {
 
 store() {
   environment "${1:-}"
-  local downloaded="${2:-}" key="$folder/key.pem" certificate="$folder/certificate.pem" name team issuer
+  local downloaded="${2:-}" key="$folder/key.pem" certificate="$folder/certificate.pem" name team issuer expires title
+  local request="$folder/10db-$1.certSigningRequest" copy=("$key" "$certificate")
   [ -f "$downloaded" ] || fail "no certificate at '$downloaded'"
+  # The copy from 1Password holds the key beside the certificate. A request waiting here is another key's.
+  if grep -q 'PRIVATE KEY' "$downloaded"; then
+    key="$downloaded"
+    copy=("$downloaded")
+    request=""
+    mkdir -p "$folder"
+  fi
   [ -f "$key" ] || fail "no private key for $1 in $folder; run 'request $1' first"
   "$openssl" x509 -inform DER -in "$downloaded" -out "$certificate" 2> /dev/null ||
     "$openssl" x509 -inform PEM -in "$downloaded" -out "$certificate" 2> /dev/null ||
@@ -68,6 +92,10 @@ store() {
   [[ "$team" =~ $team_pattern ]] || fail "the certificate names no team"
   [ "$issuer" = G2 ] || fail "this certificate is from Apple's older authority, which stops working on February 1, 2027. Make it again and choose G2 Sub-CA."
   "$openssl" x509 -in "$certificate" -noout -checkend 0 > /dev/null || fail "this certificate has expired"
+  expires="$("$openssl" x509 -in "$certificate" -noout -enddate | cut -d= -f2 | awk '{ print $1, $2, $4 }')"
+  title="10db signing certificate, $1, expires $expires, serial $("$openssl" x509 -in "$certificate" -noout -serial | cut -d= -f2)"
+
+  cat "${copy[@]}" | save_copy "$title" "10db-$1.pem"
 
   CERTIFICATE_PASSWORD="$("$openssl" rand -hex 32)"
   export CERTIFICATE_PASSWORD
@@ -77,10 +105,10 @@ store() {
   printf '%s' "$CERTIFICATE_PASSWORD" | set_secret "$1" APPLE_CERTIFICATE_PASSWORD
   printf '%s' "$team" | set_secret "$1" APPLE_TEAM_ID
   # Only what this script wrote: the folder goes when nothing else is in it.
-  rm -f "$key" "$certificate" "$folder/certificate.p12" "$folder/10db-$1.certSigningRequest"
+  rm -f "$key" "$certificate" "$folder/certificate.p12" ${request:+"$request"}
   rmdir "$folder" 2> /dev/null || true
-  echo "Stored '$name' in the $1 environment and deleted the local key."
-  echo "It expires on $("$openssl" x509 -inform DER -in "$downloaded" -noout -enddate 2> /dev/null | cut -d= -f2 || true)."
+  echo "Stored '$name' in the $1 environment and deleted the local key. It expires on $expires."
+  echo "The copy is in 1Password: $title"
 }
 
 store_api_key() {
@@ -91,10 +119,11 @@ store_api_key() {
   [[ "$id" =~ $team_pattern ]] || fail "the file should keep the name Apple gave it, AuthKey_<key id>.p8"
   [[ "$issuer" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || fail "'$issuer' is not an issuer id"
   grep -q 'BEGIN PRIVATE KEY' "$key" || fail "$key does not hold a private key"
+  save_copy "10db App Store Connect API key $id, issuer $issuer" "AuthKey_$id.p8" < "$key"
   set_secret release APPLE_API_KEY_P8 < "$key"
   printf '%s' "$id" | set_secret release APPLE_API_KEY
   printf '%s' "$issuer" | set_secret release APPLE_API_ISSUER
-  echo "Stored the App Store Connect key $id in the release environment. $key is still on this Mac."
+  echo "Stored the App Store Connect key $id in 1Password and in the release environment. You can delete $key."
 }
 
 command="${1:-}"

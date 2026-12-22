@@ -55,8 +55,9 @@ You need an Apple Developer Program membership, as the Account Holder, and `gh` 
    [developer.apple.com](https://developer.apple.com/account/resources/certificates/add) choose **Developer ID
    Application**, then the **G2 Sub-CA**, upload `10db-release.certSigningRequest` and download the certificate. Do
    the same with `10db-main-signing.certSigningRequest`.
-3. **Store them on GitHub.** Each command checks the certificate against its key, stores it in its environment
-   and deletes the local key:
+3. **Store them.** Each command checks the certificate against its key, saves both in 1Password, stores them in
+   the GitHub environment and deletes the local key. It needs 1Password's command line tool (`brew install
+   1password-cli`, then Settings › Developer › Integrate with 1Password CLI):
 
    ```bash
    bash scripts/release/apple-certificate.sh store release <downloaded.cer>
@@ -68,15 +69,20 @@ You need an Apple Developer Program membership, as the Account Holder, and `gh` 
 
 4. **App Store Connect API key, for notarization.** Once only: it does not expire. At appstoreconnect.apple.com,
    Users and Access › Integrations › App Store Connect API › **Team Keys** › +, with the **Developer** role. Note
-   the Issuer ID and download `AuthKey_<key id>.p8`, which Apple serves once: keep it in your password manager.
-   Then:
+   the Issuer ID and download `AuthKey_<key id>.p8`, which Apple serves once. This saves it in
+   1Password and on GitHub:
 
    ```bash
    bash scripts/release/apple-certificate.sh store-api-key <AuthKey_XXXX.p8> <issuer id>
    ```
 
-GitHub is the only place that holds the certificates' keys, and it can't show them again. Losing one costs
-nothing: ask for another certificate (Apple allows five).
+1Password holds a copy of all three, tagged `10db`, because GitHub never shows a secret again and Apple allows
+only five certificates at a time. To store a certificate again, from any Mac, take its file from 1Password and
+give it to the same command, which deletes the file afterwards:
+
+```bash
+op document get "<the document's title>" --out-file 10db-release.pem && bash scripts/release/apple-certificate.sh store release 10db-release.pem
+```
 
 | Secret                                                             | `release` | `main-signing` |
 | ------------------------------------------------------------------ | --------- | -------------- |
