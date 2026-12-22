@@ -7,7 +7,7 @@ import {
   type WorkbenchSetupDto,
 } from '@10db/contracts';
 import { ActionIcon, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
-import { IconSparkles, IconX } from '@tabler/icons-react';
+import { IconPlus, IconX } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { DataTable } from 'mantine-datatable';
 import { useState } from 'react';
@@ -111,17 +111,24 @@ export function FoundPages({
           {...PAGE_TABLE_LOOK}
           columns={[
             {
-              // Where Pages has its checkbox: a mark that says the page is not in the project yet.
-              accessor: 'mark',
+              // Where Pages has its checkbox, and apart from Dismiss: a plus beside a cross reads as one mark.
+              accessor: 'add',
               width: LEAD_COLUMN_PX,
-              render: () => (
-                <IconSparkles
-                  size={14}
-                  stroke={1.5}
-                  color="var(--mantine-color-dimmed)"
-                  aria-hidden
-                  style={{ display: 'block' }}
-                />
+              render: (page) => (
+                <Tooltip label="Add to Pages" withArrow>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    aria-label={`Add ${pageLabel(page)}`}
+                    disabled={patch.isPending || refreshing}
+                    onClick={() => {
+                      send(addPagesPatch(setup, setup.current.areas, [page.name]));
+                    }}
+                  >
+                    <IconPlus size={14} />
+                  </ActionIcon>
+                </Tooltip>
               ),
             },
             {
@@ -146,32 +153,21 @@ export function FoundPages({
               textAlign: 'right',
               width: LAST_COLUMN_PX,
               render: (page) => (
-                <Group gap={4} justify="flex-end" wrap="nowrap">
-                  <Button
-                    size="compact-xs"
-                    variant="default"
+                <Tooltip label="Dismiss: don't offer it again" withArrow>
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    ml="auto"
+                    aria-label={`Dismiss ${pageLabel(page)}`}
                     disabled={patch.isPending || refreshing}
                     onClick={() => {
-                      send(addPagesPatch(setup, setup.current.areas, [page.name]));
+                      send(dismissPagePatch(setup, page.name));
                     }}
                   >
-                    Add
-                  </Button>
-                  <Tooltip label="Dismiss: don't offer it again" withArrow>
-                    <ActionIcon
-                      variant="subtle"
-                      color="gray"
-                      size="sm"
-                      aria-label={`Dismiss ${pageLabel(page)}`}
-                      disabled={patch.isPending || refreshing}
-                      onClick={() => {
-                        send(dismissPagePatch(setup, page.name));
-                      }}
-                    >
-                      <IconX size={14} />
-                    </ActionIcon>
-                  </Tooltip>
-                </Group>
+                    <IconX size={14} />
+                  </ActionIcon>
+                </Tooltip>
               ),
             },
           ]}

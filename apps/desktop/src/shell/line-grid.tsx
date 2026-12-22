@@ -1,25 +1,13 @@
 import { Box } from '@mantine/core';
 import type { ReactNode } from 'react';
+import classes from './line-grid.module.css';
 
 /**
  * Status lines that line up: each `GridLine` is a mark, a sentence and a link, and the grid puts every link at the
- * same x however long its sentence is (the Workbench's start bar).
+ * same x however long its sentence is (the Workbench's start bar). With no line to draw it takes no room.
  */
 export function LineGrid({ children }: { readonly children: ReactNode }) {
-  return (
-    <Box
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'auto minmax(0, max-content) fit-content(42%)',
-        columnGap: 12,
-        rowGap: 4,
-        alignItems: 'center',
-        justifyContent: 'start',
-      }}
-    >
-      {children}
-    </Box>
-  );
+  return <Box className={classes['grid']}>{children}</Box>;
 }
 
 /**

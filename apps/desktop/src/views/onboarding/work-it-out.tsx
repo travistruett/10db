@@ -5,6 +5,7 @@ import { Link } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { showChecklist } from '../../desktop/notify-onboarding';
 import { isRunning, useOnboarding, useOnboardingActions } from '../../daemon/onboarding-queries';
+import { fromNow, useNow } from '../../shell/relative';
 import { SettingsSectionKey } from '../settings/sections';
 import { HostNames } from './host-names';
 import { elapsedWords } from './elapsed-words';
@@ -41,6 +42,7 @@ const HEADINGS: Readonly<Record<OnboardingState, string>> = {
 export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutProps) {
   const run = useOnboarding(projectId);
   const actions = useOnboardingActions(projectId);
+  const now = useNow();
   // While this checklist is drawn, the run's end is not also told by a toast.
   useEffect(() => showChecklist(projectId), [projectId]);
 
@@ -108,6 +110,11 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
           {proved && current.proof !== null ? (
             <Text size="sm" c="dimmed">
               {`Proved in ${elapsedWords(current.proof.elapsedMs)}`}
+            </Text>
+          ) : null}
+          {current.state === OnboardingState.Failed && current.endedAt !== null ? (
+            <Text size="sm" c="dimmed">
+              {fromNow(current.endedAt, now)}
             </Text>
           ) : null}
         </Group>

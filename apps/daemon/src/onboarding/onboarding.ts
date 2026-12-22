@@ -77,6 +77,7 @@ import { checkLane, type CannotWorkOutInput, type OnboardingToolHost } from './r
 import { readRepoFacts } from './repo-facts';
 import {
   initialRows,
+  isWorking,
   deleteRecord,
   readRecord,
   runDto,
@@ -588,6 +589,18 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     );
   }
 
+  /** The rows as a session's proof left them: each step it reached has that step's end and start. */
+  const provedRows = (rows: readonly RecordRow[], updates: readonly RowUpdate[]): RecordRow[] =>
+    updates.reduce<RecordRow[]>(
+      (all, update) =>
+        all.map((row) =>
+          row.step === update.step
+            ? { ...row, state: update.state, startedAt: update.startedAt ?? row.startedAt }
+            : row,
+        ),
+      [...rows],
+    );
+
   /** The row of the failing step is fixing while the session works; the rows after it wait for the next proof. */
   function fixingRows(rows: readonly RecordRow[], step: OnboardingStep): RecordRow[] {
     const at = rows.findIndex((row) => row.step === step);
@@ -756,7 +769,14 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     )
       return LANE_ENDED_WORDS;
     if (!result.ok) {
-      save({ ...current, wait: null, failure: result.failure, tookOver: result.tookOver });
+      save({
+        ...current,
+        wait: null,
+        failure: result.failure,
+        tookOver: result.tookOver,
+        // The session now fixes the step this proof stopped at, which may be past the one it began on.
+        rows: fixingRows(provedRows(current.rows, rows), result.failure.step),
+      });
       return failedWords(result.failure);
     }
     const project = getProject(deps.state.db, projectId);
@@ -1249,9 +1269,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       if (entry !== undefined && target !== null) await deps.runtime.retire(target);
       const stopped = readRecord(deps.state.db, projectId);
       if (stopped === null || !IN_FLIGHT.includes(stopped.state)) return null;
-      const step =
-        stopped.rows.find((row) => row.state === OnboardingRowState.Running)?.step ??
-        OnboardingStep.Read;
+      const step = stopped.rows.find((row) => isWorking(row.state))?.step ?? OnboardingStep.Read;
       save({
         ...stopped,
         state: OnboardingState.Failed,
