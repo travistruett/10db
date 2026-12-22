@@ -5,6 +5,10 @@ import { CommitSha } from '@10db/contracts';
 /** Written beside `daemon.mjs` by `scripts/build.ts`: the commit the bundle was built from. */
 export const BUILD_INFO_FILE = 'build-info.json';
 
+/** What an installed app updates from: the builds of main, or the published releases. */
+export const UpdateChannel = { Main: 'main', Release: 'release' } as const;
+export type UpdateChannel = (typeof UpdateChannel)[keyof typeof UpdateChannel];
+
 export interface BuildInfo {
   /** The commit this bundle was built from. */
   readonly commit: string;
@@ -13,6 +17,8 @@ export interface BuildInfo {
    * `scripts/build.ts`. It is the only repository the app updates from; null when none was baked in.
    */
   readonly repository: string | null;
+  /** What the app updates from. A bundle that names none was built from main. */
+  readonly channel: UpdateChannel;
   /** The folder holding `scripts/release/install-app.sh`, beside the bundle. */
   readonly releaseDir: string;
   /**
@@ -44,9 +50,17 @@ export function readBuildInfo(bundleDir: string, applications = '/Applications')
       ? parsed.repository
       : undefined;
   const repository = typeof baked === 'string' && REPOSITORY.test(baked) ? baked : null;
+  const channel =
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'channel' in parsed &&
+    parsed.channel === UpdateChannel.Release
+      ? UpdateChannel.Release
+      : UpdateChannel.Main;
   return {
     commit: commit.data,
     repository,
+    channel,
     releaseDir: join(bundleDir, 'release'),
     updatable: repository !== null && bundleDir.startsWith(join(applications, '10db.app') + sep),
   };

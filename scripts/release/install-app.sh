@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs 10db as GitHub built it from a branch or tag, so this Mac never compiles the app.
 #   install-app.sh [ref]    ref is a branch or tag, default main (`make install-app REF=<ref>`)
-# It takes the unsigned-dmg artifact of the newest successful release-dry-run run for the newest
+# It takes the signed-dmg artifact, or unsigned-dmg when the build was not signed, of the newest
+# successful release-dry-run run for the newest
 # commit of the ref (among its last 100) that has one, without waiting for the head's build when
 # main has moved on; it prints that commit and how many commits behind the head it is. Only when
 # none of them has a finished build does it wait for a run of the head already under way, or start
@@ -9,7 +10,7 @@
 # group: none of its jobs began and a newer run of the ref exists), it looks again, up to 3
 # cancelled runs; any other cancelled run was stopped by hand, and fails. release-dry-run runs on every push to main as well as by hand (and keeps at
 # most one build waiting per branch), so main's build is usually ready already; starting one is
-# the fallback (another ref, or builds that failed). Then it checks the DMG against SHA256SUMS, backs up the database, zips the current app to
+# the fallback (another ref, or builds that failed). Then it checks the DMG against SHA256SUMS and its signature, backs up the database, zips the current app to
 # 10db-previous/10db-<stamp>.zip beside the data directory, copies the new app in, clears its
 # quarantine and registers it with Launch Services. Only then does it delete older zips and all
 # but the newest 3 database backups and those from the last 7 days. It refuses while 10db runs and never quits it.
@@ -17,7 +18,7 @@
 # the last message says where it is. Exit 2: bad argument.
 #
 # 10db runs it in two halves to update itself (apps/daemon/src/self-update), each with absolute paths:
-#   install-app.sh --stage <dir> [--running <sha>] [--skip <sha>] [--have <sha>] [ref]
+#   install-app.sh --stage <dir> [--running <sha>] [--skip <sha>] [--have <sha>] [--release | ref]
 #                                        choose, fetch and check the build exactly as above, leave it in
 #                                        <dir> with a copy of these scripts, and install nothing; 10db may
 #                                        be running. With --running, a build of that very commit is not
@@ -26,6 +27,8 @@
 #                                        status says step "skipped". With --have (the commit already
 #                                        staged in <dir>), a build of that one is not fetched again
 #                                        and <dir> is left as it is: the status says step "have".
+#                                        With --release it takes the DMG of the latest published release
+#                                        instead of a build of a ref.
 #   <dir>/scripts/release/install-app.sh --apply <dir> [--quit-first [--quit-pid <pid>]...] [--relaunch]
 #                                        install that build. --quit-first asks the running 10db to
 #                                        quit (as ⌘Q does, through its bundle id; a signal to the window
@@ -36,6 +39,9 @@
 #                                        not, the quit step fails and /Applications is untouched.
 #                                        --relaunch opens the app again, the old one when the install
 #                                        failed.
+#                                        Once the installed app is signed, both halves take only a build
+#                                        signed by the same Apple team, and fail at verify-signature
+#                                        otherwise.
 #   --status-file <file>                 either half writes {ok, mode, step, message, commit} there
 #                                        when it ends, so 10db can say which step failed.
 # 10db starts both halves with PATH=/usr/bin:/bin:/usr/sbin:/sbin and TENDB_INSTALL_GH set to the gh
@@ -59,7 +65,7 @@ gh() {
 usage() {
   echo "usage: install-app.sh [branch-or-tag] (default main)" >&2
   echo "  A name of 7 to 40 hex characters is taken for a commit SHA and refused: GitHub builds only a branch or tag." >&2
-  echo "  10db's own update: --stage <dir> [--running <sha>] [--skip <sha>] [--have <sha>] [ref], or --apply <dir> [--quit-first [--quit-pid <pid>]...] [--relaunch]; --status-file <file>; absolute paths." >&2
+  echo "  10db's own update: --stage <dir> [--running <sha>] [--skip <sha>] [--have <sha>] [--release | ref], or --apply <dir> [--quit-first [--quit-pid <pid>]...] [--relaunch]; --status-file <file>; absolute paths." >&2
   exit 2
 }
 
@@ -81,6 +87,7 @@ skip_commit=""
 have_commit=""
 quit_first=0
 relaunch=0
+release=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --stage) [ "$#" -ge 2 ] || usage; stage_dir="$2"; shift 2 ;;
@@ -91,6 +98,7 @@ while [ "$#" -gt 0 ]; do
     --have) [ "$#" -ge 2 ] || usage; have_commit="$2"; shift 2 ;;
     --quit-first) quit_first=1; shift ;;
     --relaunch) relaunch=1; shift ;;
+    --release) release=1; shift ;;
     --quit-pid)
       [ "$#" -ge 2 ] || usage
       # Not pid 1 or 0 (nothing to quit there, and kill -0 0 means this process group).
@@ -124,8 +132,10 @@ if [ -n "$have_commit" ]; then
   [ "$mode" = stage ] && [[ "$have_commit" =~ ^[0-9a-f]{40}$ ]] || usage
 fi
 
+if [ "$release" -eq 1 ]; then [ "$mode" = stage ] && [ "$#" -eq 0 ] || usage; fi
+
 workflow=release-dry-run.yml
-artifact=unsigned-dmg
+artifact=""
 poll_seconds="${TENDB_INSTALL_POLL_SECONDS:-20}"
 # The build's own limit is 60 minutes (release-dry-run.yml), plus time queued for a macOS runner.
 deadline_seconds="${TENDB_INSTALL_DEADLINE_SECONDS:-5400}"
@@ -217,6 +227,47 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
+# The Apple team that signed the installed app; empty when it is not signed. A signature whose team
+# can't be read stops the update rather than passing for none.
+installed_team=""
+if [ -e "$app_path/Contents/_CodeSignature" ]; then
+  step=verify-signature
+  installed_team="$(codesign --display --verbose=4 "$app_path" 2>&1 | sed -n 's/^TeamIdentifier=//p')" || true
+  if [[ ! "$installed_team" =~ ^[A-Z0-9]{10}$ ]]; then
+    [ "$mode" = install ] || fail "could not read which Apple team signed $app_path; install 10db again by hand"
+    installed_team=""
+  fi
+fi
+# An update never swaps a signed app for an unsigned one; the builder may, with make install-app.
+only_signed=0
+if [ "$mode" != install ] && [ -n "$installed_team" ]; then only_signed=1; fi
+
+# Sets artifact to the DMG to take from run $1: the signed one, else the unsigned one where that is
+# allowed. Returns 1 when the run holds neither; unsigned_seen says it held only one not allowed.
+unsigned_seen=0
+pick_artifact() {
+  local names
+  names="$(gh api "repos/{owner}/{repo}/actions/runs/$1/artifacts" \
+    --jq '.artifacts[] | select(.expired | not) | .name | select(. == "signed-dmg" or . == "unsigned-dmg")' 2> "$gh_err")" \
+    || fail "gh could not list what run $1 built: $(cat "$gh_err")"
+  if grep -qx signed-dmg <<< "$names"; then artifact=signed-dmg; return 0; fi
+  grep -qx unsigned-dmg <<< "$names" || return 1
+  if [ "$only_signed" -eq 1 ]; then unsigned_seen=1; return 1; fi
+  artifact=unsigned-dmg
+}
+
+# Fails unless the DMG is signed with a Developer ID certificate Apple issued, to the installed app's
+# team when it has one. The signature covers the whole image, the app inside included. The rule is
+# Apple's own for Developer ID, so a certificate somebody made with the team's name does not pass.
+verify_signature() {
+  local rule='=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+  [ -z "$installed_team" ] || rule="$rule and certificate leaf[subject.OU] = \"$installed_team\""
+  local signer="a Developer ID certificate from Apple"
+  [ -z "$installed_team" ] || signer="Apple team $installed_team, which signed the installed 10db"
+  codesign --verify --strict -R "$rule" "$dmg" 2> "$work/codesign.err" && return 0
+  fail "$(basename "$dmg") is not signed by $signer: $(cat "$work/codesign.err")"
+}
+
 dispatched_runs() {
   gh run list --workflow "$workflow" --branch "$ref" --event workflow_dispatch --limit 20 \
     --json databaseId --jq '.[].databaseId'
@@ -246,6 +297,20 @@ while :; do
     [[ "$head" =~ ^[0-9a-f]{40}$ ]] || fail "$apply_dir/commit holds '$head', not a commit SHA"
     sha="$head"
     run_id=staged
+    break
+  fi
+  if [ "$release" -eq 1 ]; then
+    # Its owner approved and published it, so there is no build to choose and no CI to ask about.
+    ref="the latest release"
+    step=find-commit
+    tag="$(gh api "repos/{owner}/{repo}/releases/latest" --jq .tag_name 2> "$gh_err")" \
+      || fail "gh could not ask GitHub for the latest release: $(cat "$gh_err")"
+    valid_ref "$tag" || fail "GitHub answered '$tag' for the tag of the latest release"
+    head="$(gh api "repos/{owner}/{repo}/commits/$tag" --jq .sha 2> "$gh_err")" \
+      || fail "gh could not ask GitHub about $tag: $(cat "$gh_err")"
+    [[ "$head" =~ ^[0-9a-f]{40}$ ]] || fail "GitHub answered '$head' for the commit of $tag, not a commit SHA"
+    sha="$head"
+    run_id="$tag"
     break
   fi
   step=find-commit
@@ -319,15 +384,13 @@ while :; do
     fi
     for id in $(awk -v commit="$commit" '$2 == commit { print $1 }' <<< "$finished"); do
       [[ "$id" =~ ^[0-9]+$ ]] || continue
-      live="$(gh api "repos/{owner}/{repo}/actions/runs/$id/artifacts" \
-        --jq "[.artifacts[] | select(.name == \"$artifact\" and (.expired | not))] | length")"
-      if [ "$live" -gt 0 ]; then
+      if pick_artifact "$id"; then
         run_id="$id"
         built="$commit"
         behind="$position"
         break
       fi
-      echo "The build of ${commit:0:12} in run $id has expired (GitHub keeps it for 7 days)."
+      echo "The build of ${commit:0:12} in run $id has expired (GitHub keeps it for 7 days) or is not signed as the installed app is."
     done
     [ -z "$run_id" ] || break
     position=$((position + 1))
@@ -339,6 +402,10 @@ while :; do
     else
       echo "The build of the head of $ref (${sha:0:12}) has not finished; using the newest finished one, ${built:0:12} from run $run_id."
     fi
+  elif [ "$unsigned_seen" -eq 1 ]; then
+    # Another build would be no more signed than these: CI has no certificate.
+    step=verify-signature
+    fail "the newest builds of $ref are not signed, and the installed 10db takes only builds its own Apple team signed; docs/signing.md says how to store the certificate"
   else
     run_id="$(gh run list --workflow "$workflow" --commit "$sha" --limit 20 --json databaseId,status \
       --jq '[.[] | select(.status != "completed")][0].databaseId // empty')"
@@ -415,6 +482,7 @@ while :; do
   fi
   [ "$conclusion" = success ] || fail "run $run_id ended in $conclusion; read it with gh run view $run_id --log-failed"
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || fail "run $run_id reports '$head' as its commit"
+  pick_artifact "$run_id" || fail "run $run_id finished with no DMG this 10db can install"
   # The build was of the head, or of a commit pushed after it (a dispatch builds the ref as it is then).
   behind=0
   position=0
@@ -428,7 +496,7 @@ done
 if [ "$mode" != apply ]; then
   # A build found or waited for may be of a commit whose CI is not green (a dispatch builds the ref's
   # head as it is then; a commit pushed since): it is never staged.
-  if [ "$mode" = stage ] && ! grep -qx "$head" <<< "$ci_green"; then
+  if [ "$mode" = stage ] && [ "$release" -eq 0 ] && ! grep -qx "$head" <<< "$ci_green"; then
     step=current
     echo "The build of ${head:0:12} is not of a commit with green CI; nothing was fetched."
     if [ -n "$running_commit" ]; then exit 0; fi
@@ -458,11 +526,16 @@ if [ "$mode" != apply ]; then
   step=download
   # A download can fail on a passing network or GitHub error, and a failed update is not tried again
   # until main moves, so it is tried once more; a second failure says what gh said.
-  if ! gh run download "$run_id" --name "$artifact" --dir "$work/artifact" 2> "$gh_err"; then
+  if [ "$release" -eq 1 ]; then
+    artifact=release
+    fetch() { gh release download "$run_id" --pattern '*.dmg' --pattern SHA256SUMS --dir "$work/artifact"; }
+  else
+    fetch() { gh run download "$run_id" --name "$artifact" --dir "$work/artifact"; }
+  fi
+  if ! fetch 2> "$gh_err"; then
     sleep "${TENDB_INSTALL_RETRY_SECONDS:-15}"
     rm -rf "$work/artifact"
-    gh run download "$run_id" --name "$artifact" --dir "$work/artifact" 2> "$gh_err" \
-      || fail "gh could not download run $run_id's $artifact: $(cat "$gh_err")"
+    fetch 2> "$gh_err" || fail "gh could not download $run_id's $artifact: $(cat "$gh_err")"
   fi
 
   shopt -s nullglob
@@ -472,14 +545,21 @@ if [ "$mode" != apply ]; then
   sums="$work/artifact/SHA256SUMS"
   [ -f "$sums" ] || fail "run $run_id's $artifact has no SHA256SUMS"
 fi
-# SHA256SUMS comes in the same artifact as the DMG, so this catches a corrupt or truncated download,
-# not a forged one. Trust rests on gh fetching the builder's own run over GitHub's authenticated API,
-# from a workflow that holds no secrets and builds exactly the commit the run names.
+# SHA256SUMS comes from the same place as the DMG, so this catches a corrupt or truncated download, not
+# a forged one. Against a forged one stand gh, which fetches the builder's own run or release over
+# GitHub's authenticated API, and, once the installed app is signed, the signature below.
 step=verify-checksum
 expected="$(awk -v name="$(basename "$dmg")" '$2 == name || $2 == "*" name { print $1 }' "$sums")"
 actual="$(shasum -a 256 "$dmg" | awk '{ print $1 }')"
 [ -n "$expected" ] || fail "SHA256SUMS does not list $(basename "$dmg")"
 [ "$expected" = "$actual" ] || fail "checksum mismatch for $(basename "$dmg"): SHA256SUMS says $expected, the download is $actual"
+
+step=verify-signature
+if [ "$only_signed" -eq 1 ] || codesign --display "$dmg" > /dev/null 2>&1; then
+  verify_signature
+elif [ -n "$installed_team" ]; then
+  echo "$script_name: this build is not signed and replaces a signed 10db, so macOS will ask for its permissions again" >&2
+fi
 
 if [ "$mode" = stage ]; then
   step=stage
@@ -502,7 +582,7 @@ if [ "$mode" = stage ]; then
     fail "could not move the build into $stage_dir"
   fi
   step=done
-  echo "Staged the build of $ref at commit $head (GitHub run $run_id) in $stage_dir."
+  echo "Staged the build of $ref at commit $head (from $run_id on GitHub) in $stage_dir."
   exit 0
 fi
 
@@ -542,8 +622,15 @@ if [ -e "$app_path" ]; then
   previous_zip="$(previous_zip_for "$stamp")"
   zip_app "$previous_zip" || fail "could not zip $app_path to $previous_zip and test the zip, so the app stays in place"
   zip_done=1
+  # One rename out of Applications, so macOS refusing it (App Management, which guards a signed app)
+  # leaves the app whole. The zip above is the copy that is kept.
+  step=replace-app
   removing=1
-  rm -rf "$app_path"
+  if ! mv "$app_path" "$work/replaced.app" 2> "$work/mv.err"; then
+    if [ -d "$app_path/Contents" ] && [ ! -e "$work/replaced.app" ]; then removing=0; fi
+    fail "macOS did not let the update replace $app_path: $(cat "$work/mv.err"). Turn on 10db (or the terminal you ran this from) in System Settings › Privacy & Security › App Management, then try again"
+  fi
+  rm -rf "$work/replaced.app" || true
 fi
 
 step=install
