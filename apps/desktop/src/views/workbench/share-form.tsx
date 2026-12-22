@@ -163,11 +163,10 @@ export function ShareForm({
     <>
       <Stack gap={6}>
         <Text size="sm">
-          {`${reviewer ?? 'The reviewer'} gets your app in a copy of its own, already signed in, with ${target.pageLabel} as it is now. They can click through it, save things and leave notes.`}
+          {`${reviewer ?? 'The reviewer'} can use your app as it is now, signed in, in a copy of its own.`}
         </Text>
         <Text size="sm" c="dimmed">
-          It runs on this Mac with the data your copies start with. Anyone with the link can open
-          it, and can read this project&apos;s code. Share again to send later edits.
+          Anyone with the link can open it and read this project&apos;s code.
         </Text>
       </Stack>
       {checkError === null ? null : (
