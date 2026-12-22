@@ -1,6 +1,6 @@
+import type { BoardStatus } from '@10db/contracts';
 import {
   BoardColumnName,
-  BoardStatus,
   SYSTEM_COLUMN_LABEL,
   type BoardColumnDto,
   type BoardColumnId,
@@ -28,6 +28,7 @@ import {
   usePatchBoardColumn,
   useTasks,
 } from '../../daemon/queries';
+import { SYSTEM_COLUMNS } from '../board/board-layout';
 import { SYSTEM_HINT } from '../board/column-hints';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { SettingsPageHeader } from './settings-page';
@@ -99,9 +100,6 @@ function DeleteColumn({
     </Modal>
   );
 }
-
-/** The order work moves through the state columns; it is the board's order and never changes. */
-const SYSTEM_ORDER: readonly BoardStatus[] = Object.values(BoardStatus);
 
 /** The project's human columns: add, rename, reorder, delete. */
 export function BoardColumnsSection({ project }: { readonly project: ProjectDto }) {
@@ -280,7 +278,7 @@ export function BoardColumnsSection({ project }: { readonly project: ProjectDto 
                   </Table.Td>
                 </Table.Tr>
               ))}
-              {SYSTEM_ORDER.map((status) => (
+              {SYSTEM_COLUMNS.map((status) => (
                 <Table.Tr key={status} c="dimmed">
                   <Table.Td />
                   <Table.Td>

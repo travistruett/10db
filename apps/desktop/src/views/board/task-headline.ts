@@ -1,0 +1,138 @@
+import {
+  BatchState,
+  BoardStatus,
+  blockingFindings,
+  DependencyHold,
+  PullRequestState,
+  TaskStatus,
+  WorkstreamFailure,
+  WorkstreamState,
+  type StepFinding,
+} from '@10db/contracts';
+import type { MantineColor } from '@mantine/core';
+import type { RunWithSteps } from '../../daemon/run-steps';
+import { clockTime } from '../../shell/relative';
+import { CardLineKind, cardLine, firstHold, type CardLineInput } from './card-line';
+import { goesOnByItself } from './column-of';
+import { canRetryRun, failureLine, pullRequestState, taskNotices } from './task-state';
+
+/** What the top of a task's drawer says: where it stands in a few words, then one plain sentence. */
+export interface TaskHeadline {
+  readonly kind: CardLineKind;
+  readonly color: MantineColor;
+  readonly head: string;
+  readonly text: string | null;
+}
+
+const NOTHING_TO_DO = 'Nothing for you to do.';
+
+/** "It merges when they pass" becomes a sentence of its own: a capital first and a full stop last. */
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed === '') return trimmed;
+  const whole = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return /[.!?]$/.test(whole) ? whole : `${whole}.`;
+}
+
+/** The problems the failed step's review left open, for a run a review stopped. */
+export function openProblems(run: RunWithSteps | undefined): readonly StepFinding[] {
+  if (run?.state !== WorkstreamState.Failed) return [];
+  if (run.failureKind !== WorkstreamFailure.RejectedAtLimit) return [];
+  const result = run.steps[run.stepIndex]?.result;
+  return result ? blockingFindings(result) : [];
+}
+
+function blockedSentence(input: CardLineInput): string | null {
+  const { blocked } = input.task;
+  if (!blocked) return null;
+  const until = blocked.until === undefined ? '' : `, at ${clockTime(blocked.until)}`;
+  return `${sentence(blocked.why)} ${sentence(`${blocked.next}${until}`)}`;
+}
+
+/** What became of the task this one waits on, when waiting alone will not bring it. */
+function holdSentence({ task, names }: CardLineInput): string | null {
+  const first = firstHold(task.unmetDependencies ?? []);
+  if (first === undefined) return null;
+  const name = names.get(first.taskId) ?? first.title;
+  switch (first.hold) {
+    case DependencyHold.Unfinished:
+    case DependencyHold.Unlanded:
+      return null;
+    case DependencyHold.Failed:
+      return `“${name}” failed. This one starts once that is done.`;
+    case DependencyHold.Cancelled:
+      return `“${name}” was cancelled, so nothing will finish it.`;
+    case DependencyHold.Unmerged:
+      return `“${name}” finished, but its pull request was never merged.`;
+  }
+}
+
+/** The sentence under a run's headline: what it needs from the builder, or that it needs nothing. */
+function runSentence(input: CardLineInput, run: RunWithSteps): string | null {
+  const { task, batch, batches } = input;
+  const shipped = batch?.state === BatchState.Shipped && Boolean(batch.prUrl);
+  switch (run.state) {
+    case WorkstreamState.Queued:
+      if (batch?.passId != null) return 'It runs when you write to it there.';
+      return holdSentence(input) ?? 'It starts by itself when its turn comes.';
+    case WorkstreamState.Starting:
+    case WorkstreamState.Running:
+    case WorkstreamState.Verifying:
+      return NOTHING_TO_DO;
+    case WorkstreamState.PausedLimit:
+      return `It goes on by itself. ${NOTHING_TO_DO}`;
+    case WorkstreamState.Held:
+    case WorkstreamState.WaitingHuman:
+      return goesOnByItself(run)
+        ? `It goes on by itself. ${NOTHING_TO_DO}`
+        : blockedSentence(input);
+    case WorkstreamState.Failed:
+      return shipped
+        ? sentence(pullRequestState(batch, batches)?.line ?? '')
+        : failureLine(run, canRetryRun(task, run, batch));
+    case WorkstreamState.Done:
+      return shipped ? sentence(pullRequestState(batch, batches)?.line ?? '') : null;
+    case WorkstreamState.Cancelled:
+      return null;
+  }
+}
+
+/** What an unstarted or finished task says when its card has no line: its column already did. */
+function restingHeadline(input: CardLineInput): TaskHeadline {
+  const { task, batch } = input;
+  const calm = (head: string): TaskHeadline => ({
+    kind: CardLineKind.Waits,
+    color: 'gray',
+    head,
+    text: null,
+  });
+  if (task.status === TaskStatus.Done || task.boardStatus === BoardStatus.Done)
+    return {
+      kind: CardLineKind.Passed,
+      color: 'green',
+      head: batch?.pr?.state === PullRequestState.Merged ? 'Merged' : 'Finished',
+      text: null,
+    };
+  if (task.boardColumnId !== null) return calm('Parked');
+  if (task.boardStatus === BoardStatus.Ready) return calm('Ready to start');
+  return calm('Not started');
+}
+
+/**
+ * The top of a task's drawer: the words its card shows, so opening a card never changes the story, with the
+ * sentence the card has no room for.
+ */
+export function taskHeadline(input: CardLineInput): TaskHeadline {
+  const { run } = input;
+  const line = cardLine(input);
+  if (line === null) return restingHeadline(input);
+  // A warning that took the line explains itself: its own first paragraph, whole in Activity.
+  const warning = taskNotices(run, input.batch).find((notice) => notice.line === line.text);
+  const said =
+    warning !== undefined
+      ? (warning.body.split('\n\n')[0] ?? null)
+      : run === undefined
+        ? (blockedSentence(input) ?? holdSentence(input))
+        : runSentence(input, run);
+  return { kind: line.kind, color: line.color, head: line.text, text: said === '' ? null : said };
+}

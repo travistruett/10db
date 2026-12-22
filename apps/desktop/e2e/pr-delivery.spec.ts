@@ -97,20 +97,20 @@ test('a task is delivered by pull request: a failed check, the CI fix, green che
     .filter({ has: page.getByText(TITLE, { exact: true }) });
   await card.click();
   const drawer = page.getByRole('dialog', { name: 'Task' });
-  const ci = drawer.getByTestId('ci-line');
+  const now = drawer.getByTestId('task-now');
 
   // The pull request is opened, and its required check fails.
   await expect(drawer.locator(`a[href="${PR_URL}"]`).first()).toBeVisible({ timeout: STEP_MS });
-  await expect(ci).toContainText('CI failed: build', { timeout: STEP_MS });
-  await expect(ci).toHaveAttribute('data-color', 'red');
+  await expect(now).toContainText('CI failed: build', { timeout: STEP_MS });
+  await expect(now).toHaveAttribute('data-color', 'red');
 
   // The daemon files its CI fix, which pushes to the pull request's branch.
-  await expect(ci).toContainText(`fixing in "${FIX_TITLE}"`, { timeout: STEP_MS });
+  await expect(now).toContainText(`fixing in "${FIX_TITLE}"`, { timeout: STEP_MS });
 
   // The check passes, and the pull request merges.
-  await expect(ci).toContainText('CI passed', { timeout: STEP_MS });
-  await expect(ci).toHaveAttribute('data-color', 'green');
-  await expect(ci).toContainText('Merged', { timeout: STEP_MS });
+  await expect(now).toContainText('CI passed', { timeout: STEP_MS });
+  await expect(now).toHaveAttribute('data-color', 'green');
+  await expect(now).toContainText('Merged', { timeout: STEP_MS });
 
   await page.keyboard.press('Escape');
   const done = page.getByRole('list', { name: 'Done tasks' });

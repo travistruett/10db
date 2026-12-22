@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import { z } from 'zod';
+import { editTask, openBriefRow } from './open-brief-row';
 import { E2E_DATA, E2E_DIR, E2E_REPO, E2E_TOKEN } from './paths';
 import { runSeed } from './run-seed';
 import { daemonUrl } from './daemon-url';
@@ -289,8 +290,8 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   // Creating a task opens its drawer, since the card lands at the foot of its column.
   const createdDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(createdDrawer.getByText(OTHER, { exact: true }).first()).toBeVisible();
-  // The model and effort are fields of the Edit tab, which is not mounted until it is opened.
-  await createdDrawer.getByRole('tab', { name: 'Edit' }).click();
+  // The model and effort are fields of its form, which the drawer's menu opens.
+  await editTask(createdDrawer);
   await expect(createdDrawer.getByLabel('Model', { exact: true })).toHaveValue('Claude Fable 5.1');
   await expect(createdDrawer.getByLabel('Effort', { exact: true })).toHaveValue('high');
   await page.keyboard.press('Escape');
@@ -326,22 +327,13 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   await boardSearch.press('Escape');
   await expect(boardSearch).toHaveValue('');
   await expect(ready.getByRole('listitem')).toHaveCount(2);
-  // A task is linked, so the project works from Linear: the task without an issue says so, and its drawer
-  // offers to find or name one.
-  await expect(
-    ready
-      .getByRole('listitem', { name: OTHER, exact: true })
-      .getByTestId('indicator-linear-unlinked'),
-  ).toBeVisible();
-  await expect(
-    ready
-      .getByRole('listitem', { name: TASK, exact: true })
-      .getByTestId('indicator-linear-unlinked'),
-  ).toHaveCount(0);
+  // A task is linked, so the project works from Linear: the drawer of the task without an issue says so.
   await ready.getByRole('button', { name: OTHER, exact: true }).click();
   const otherDrawer = page.getByRole('dialog', { name: 'Task' });
-  // A file handed to the task from its drawer is kept: its chip names it, and the card behind counts it.
-  // A file holding a key is refused in the daemon's words and leaves no chip.
+  await expect(otherDrawer.getByRole('button', { name: /^Linear/ })).toContainText('Not linked');
+  // A file handed to the task from its drawer is kept: its chip names it. A file holding a key is refused in
+  // the daemon's words and leaves no chip.
+  await openBriefRow(otherDrawer, 'Files');
   const attached = otherDrawer.getByRole('list', { name: 'Attached files' });
   await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
     name: 'greeting-spec.md',
@@ -349,9 +341,6 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
     buffer: Buffer.from('# Greeting spec\nSay hello first.\n'),
   });
   await expect(attached.getByRole('button', { name: 'Remove greeting-spec.md' })).toBeVisible();
-  await expect(
-    ready.getByRole('listitem', { name: OTHER, exact: true }).getByTestId('task-card-attachments'),
-  ).toHaveText('1');
   await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
     name: 'keys.env',
     mimeType: 'text/plain',
@@ -488,13 +477,13 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
     .poll(async () => (await activeRuns()).find((w) => w.taskTitle === TASK)?.notice?.line)
     .toBe(waitLine);
   await expect(page.getByRole('listitem', { name: TASK }).getByText(waitLine)).toBeVisible();
-  // Held, the waiting task sits in Blocked, and its card says who held it and what moves it.
+  // Held, the waiting task needs the builder, and its card says it is on hold.
   await page.getByRole('button', { name: `Actions for ${TASK}` }).click();
   await page.getByRole('menuitem', { name: 'Hold', exact: true }).click();
   const blocked = page
-    .getByRole('list', { name: 'Blocked tasks' })
+    .getByRole('list', { name: 'Needs you tasks' })
     .getByRole('listitem', { name: TASK });
-  await expect(blocked).toContainText('Held by the builder. Start it from its card');
+  await expect(blocked).toContainText('On hold');
   await page.getByRole('button', { name: `Actions for ${TASK}` }).click();
   await page.getByRole('menuitem', { name: 'Start', exact: true }).click();
   await expect(blocked).toHaveCount(0);
@@ -544,20 +533,22 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   const taskDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(taskDrawer).toBeVisible();
   await expect(page).toHaveURL(/\/factory\?.*task=/);
-  // Each criterion says who checks it and when, from the moment the task was written: the one only the builder
-  // can try is theirs, after it lands.
+  // The promise only the builder can try says so, from the moment the task was written.
   const promises = taskDrawer.getByRole('list', { name: 'What it promises' });
   await expect(promises.getByRole('listitem').filter({ hasText: DEVICE_CRITERION })).toContainText(
-    'You · after it lands',
+    'Yours to check',
   );
   // What the build wrote last is on the card under its own phase, apart from the review's verdict.
   const report = taskDrawer.getByTestId('task-report');
-  await expect(report.getByText('Implementation Report')).toBeVisible();
-  await expect(report.getByText('Wrote src/greeting/hello.txt and committed it.')).toBeVisible();
-  // For You is the first section: the watchpoint the run's file hit, with the agent's reason, the reviewer's
+  await openBriefRow(taskDrawer, 'Build report');
+  await expect(report.getByText('Implementer')).toBeVisible();
+  await expect(
+    report.getByText('Wrote src/greeting/hello.txt and committed it.').last(),
+  ).toBeVisible();
+  // For you holds what the builder watches: the watchpoint the run's file hit, with the agent's reason, the reviewer's
   // check and the hunk, kept with the run.
   const forYou = taskDrawer.getByTestId('for-you');
-  await expect(forYou.getByText('For You', { exact: true })).toBeVisible();
+  await openBriefRow(taskDrawer, 'For you');
   // A Review watchpoint's fold starts open, and a Show one's closed until the builder opens it.
   await forYou.getByRole('button', { name: /^Greetings/ }).click();
   await expect(
@@ -568,6 +559,8 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await expect(forYou.getByText('added line 1: hello').first()).toBeAttached();
   // Evals sits beside it: the suite the change touched hasn't run since, with its live command to copy.
   const evals = taskDrawer.getByTestId('eval-coverage');
+  await expect(evals).toContainText('1 not run');
+  await openBriefRow(taskDrawer, 'Evals');
   await expect(evals.getByText('Greeting tone')).toBeVisible();
   await expect(evals.getByText('not run', { exact: true })).toBeVisible();
   await expect(evals.getByText('Changes src/greeting/hello.txt')).toBeVisible();
@@ -575,12 +568,19 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   // The run lowered the eval's bar, and the Evals watchpoint says so, naming the line it read.
   await forYou.getByRole('button', { name: /Evals/ }).click();
   await expect(forYou.getByText('bar lowered (GATE = dict(minimum_rate=0.5))')).toBeVisible();
-  await taskDrawer.getByRole('tab', { name: /Reviews/ }).click();
+  await openBriefRow(taskDrawer, 'Reviews');
   await expect(taskDrawer.getByTestId('review-phase').first()).toHaveText('Review');
+  // Activity tells the run in order: its start, the build and the review that passed it.
+  await taskDrawer.getByRole('tab', { name: /Activity/ }).click();
+  const activity = taskDrawer.getByTestId('task-activity');
+  await expect(activity.getByText('Review passed').first()).toBeVisible();
+  await expect(activity.getByText('Built', { exact: true }).first()).toBeVisible();
+  await expect(activity.getByText('Started', { exact: true })).toBeVisible();
+  await taskDrawer.getByRole('tab', { name: 'Brief' }).click();
 
   // The task is linked to a Linear issue, so the reporter writes to it. Its updates are due 30 s after the
-  // events, on the daemon's real clock; the Linear tab lists them and settles with none left waiting.
-  await taskDrawer.getByRole('tab', { name: 'Linear' }).click();
+  // events, on the daemon's real clock; the Linear row lists them and settles with none left waiting.
+  await openBriefRow(taskDrawer, 'Linear');
   const updates = taskDrawer.getByRole('list', { name: 'Linear updates' });
   await expect(updates.getByRole('listitem', { name: 'Run Ended' })).toBeVisible({
     timeout: 90_000,
@@ -773,11 +773,6 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
   // The project's settings list Board Columns, which the rail's Board link would also match.
   await page.goto('/board');
   await expectView(page, 'Board');
-  // The Board's card for the finished task carries the same marker.
-  await expect(
-    page.getByTestId('task-card').filter({ hasText: TASK }).getByTestId('eval-marker'),
-  ).toHaveText('Greeting tone · not run');
-
   // Knowledge: a decision written through the API (as Claude Code would) appears in the open view
   // without a reload, with where it came from.
   await open(page, 'Knowledge');
@@ -838,8 +833,9 @@ test('records a decision, shows the lane screenshot, and lists what the watchpoi
     .getByRole('list', { name: 'Done tasks' })
     .getByRole('listitem', { name: TASK })
     .click();
+  await openBriefRow(page.getByRole('dialog', { name: 'Task' }), 'Pictures');
   const laneGroup = page.getByRole('dialog', { name: 'Task' }).getByRole('group', {
-    name: 'Lane Screenshots',
+    name: 'Screenshots the run took',
   });
   await expect(laneGroup.getByText(LANE_NOTE)).toBeVisible();
   await expect(laneGroup.getByText('http://127.0.0.1:4455/greeting')).toBeVisible();
@@ -969,7 +965,7 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   await page.goto('/board');
   await expectView(page, 'Board');
   await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
-  await page.getByRole('dialog', { name: 'Task' }).getByRole('tab', { name: 'Edit' }).click();
+  await editTask(taskDrawer);
   await expect(page.getByRole('radio', { name: 'Separate copy' })).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();
@@ -1510,14 +1506,12 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
     .poll(async () => (await pulledRun())?.pulledAt ?? null, { timeout: 60_000 })
     .not.toBeNull();
   await open(page, 'Board');
-  await expect(pulledCard.getByTestId('indicator-auto-started')).toContainText('Auto-started');
   await expect(page.getByRole('button', { name: PULLED, exact: true })).toHaveAccessibleDescription(
     /Started by the lane pull, allowed by this project's Auto-start setting\./,
   );
   await page.getByRole('button', { name: PULLED, exact: true }).click();
-  await expect(
-    taskDrawer.getByText('10db started this: the lane pull, allowed by Auto-start.'),
-  ).toBeVisible();
+  await taskDrawer.getByRole('tab', { name: /Activity/ }).click();
+  await expect(taskDrawer.getByText('Started by Auto-start', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();
   const pulledProject = await openProject(page);
@@ -1529,8 +1523,8 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   ).toBeVisible();
   // A task whose prerequisite is not done is passed over, and its card says why: first that it waits for
   // the running one to finish, and, once that run is cancelled, that it was cancelled. Its description opens
-  // with the line 10db writes on a prerequisite it files by itself, so its card also marks how deep in a
-  // chain of prerequisites it sits.
+  // with the line 10db writes on a prerequisite it files by itself, so its card's description also says how
+  // deep in a chain of prerequisites it sits.
   const FOLLOWER = 'Follow the pulled note';
   const taskIdOf = z.object({ id: z.string() });
   const pulledId = taskIdOf.parse(await pulledTask.json()).id;
@@ -1548,12 +1542,10 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   const followerId = taskIdOf.parse(await follower.json()).id;
   await open(page, 'Board');
   const followerCard = page.getByRole('listitem', { name: FOLLOWER, exact: true });
+  await expect(followerCard.getByText(`After ${PULLED}`, { exact: true })).toBeVisible();
   await expect(
-    followerCard.getByText(`Auto-start waits for “${PULLED}” to finish`, { exact: true }),
-  ).toBeVisible();
-  await expect(followerCard.getByTestId('indicator-prerequisite-depth')).toHaveText(
-    'Prerequisite 1',
-  );
+    page.getByRole('button', { name: FOLLOWER, exact: true }),
+  ).toHaveAccessibleDescription(/filed it as a prerequisite of another task/);
   // Off stops new starts and leaves the running task alone; it is stopped after, so later specs see a
   // quiet Factory.
   await open(page, 'Settings');

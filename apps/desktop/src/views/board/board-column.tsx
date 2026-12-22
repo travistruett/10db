@@ -12,7 +12,7 @@ import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
 /** An open column flexes between these widths, so the board fills the window and a card has room. */
-export const COLUMN_MIN_WIDTH = 260;
+export const COLUMN_MIN_WIDTH = 216;
 export const COLUMN_MAX_WIDTH = 380;
 /** A collapsed column's width: room for the count and the label turned on its side. */
 export const RAIL_WIDTH = 44;
@@ -34,6 +34,8 @@ export interface BoardColumnProps {
   readonly rail?: boolean;
   /** Collapses an open column, or opens a rail; absent where the builder can't collapse the column. */
   readonly onToggle?: () => void;
+  /** The column's cards are plain rows, set close together. */
+  readonly rows?: boolean;
 }
 
 /**
@@ -50,6 +52,7 @@ export function BoardColumn({
   targeted = false,
   rail = false,
   onToggle,
+  rows = false,
 }: BoardColumnProps) {
   // A column with cards is a recessed tray under them; an empty one is an unfilled dashed slot.
   const empty = count === 0;
@@ -156,7 +159,7 @@ export function BoardColumn({
             ) : null}
           </Group>
         </Group>
-        <Stack gap="xs" p="lg" flex={1} mih={0}>
+        <Stack gap="xs" p="xs" flex={1} mih={0}>
           {count === 0 ? (
             <Text size="xs" c="dimmed">
               {hint}
@@ -175,7 +178,7 @@ export function BoardColumn({
               <Stack
                 component="ul"
                 ref={listRef}
-                gap="xs"
+                gap={rows ? 0 : 'xs'}
                 m={0}
                 p={0}
                 mih="100%"
@@ -187,7 +190,6 @@ export function BoardColumn({
             </ScrollArea>
           </Box>
         </Stack>
-        {/* The footer sits wider and lower than the cards, set apart from them by the list's own padding. */}
         {footer ? (
           <Box px="xs" pb="xs" style={{ flex: 'none' }}>
             {footer}

@@ -15,6 +15,7 @@ import {
 import { withFixTaskTitles } from './ci-line';
 import { boardRun } from './pass-page';
 import { queuePlaces } from './queue-place';
+import type { StartNote } from './start-note';
 import { columnNameOf, TaskDrawer } from './task-drawer';
 
 export interface ProjectTaskDrawerProps {
@@ -22,6 +23,8 @@ export interface ProjectTaskDrawerProps {
   readonly taskId: TaskId;
   /** Starts the task afresh, where the view that holds the drawer can say how the start went. */
   readonly onStart?: () => void;
+  /** What a Start asked for from here has come to. */
+  readonly startNote?: StartNote | null;
   /** Asks the holder's confirm before the run is cancelled. */
   readonly onCancelRun?: (workstream: WorkstreamSummaryDto) => void;
   readonly onOpenWorkbench?: () => void;
@@ -39,6 +42,7 @@ export function ProjectTaskDrawer({
   project,
   taskId,
   onStart,
+  startNote = null,
   onCancelRun,
   onOpenWorkbench,
   onOpenBoard,
@@ -72,7 +76,7 @@ export function ProjectTaskDrawer({
     <TaskDrawer
       key={task.id}
       task={task}
-      columnName={columnNameOf(task, humanColumns)}
+      columnName={columnNameOf(task, humanColumns, workstream)}
       peers={new Map(tasks.map((t) => [t.id, t]))}
       {...(workstream ? { workstream } : {})}
       {...(batch ? { batch } : {})}
@@ -83,6 +87,8 @@ export function ProjectTaskDrawer({
       placementEditable={pullRequests || project.localCopies}
       gateCommand={project.gateCommand}
       accountId={project.accountId}
+      autoStart={project.autoStart}
+      startNote={startNote}
       projectAreas={project.areas}
       {...(pullRequests ? { pullRequestBase: project.baseBranch } : {})}
       {...(onStart ? { onStart } : {})}

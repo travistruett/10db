@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { claudeIsInstalled } from './claude-is-installed';
+import { openBriefRow } from './open-brief-row';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { escapeMenu } from './escape-menu';
@@ -426,7 +427,7 @@ test.describe.serial('Radar', () => {
     await finding.getByRole('button', { name: 'Open Task' }).click();
     await expect(page).toHaveURL(/task=tsk_/);
     const why = page.getByTestId('radar-why');
-    await expect(why).toBeVisible();
+    await openBriefRow(page.getByRole('dialog', { name: 'Task' }), 'Found by');
     await expect(why.getByText('Lane profile tool list')).toBeVisible();
     await expect(why.getByText("Drop the lane profile's disallowed list")).toBeVisible();
     await expect(why.getByText('Lanes start with a shorter prompt.')).toBeVisible();

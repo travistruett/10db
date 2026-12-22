@@ -60,7 +60,7 @@ function parkRefusal(task: TaskDto, dependent: string): string {
 }
 
 const LOCKED_DROP =
-  'Blocked, In review and Done follow the task’s state; cards can’t be dropped there';
+  'Needs you, In review and Done follow the task’s state; cards can’t be dropped there';
 
 /** Why cards in a column can't be dragged; null when they can. */
 export function dragRefusal(key: ColumnKey): string | null {
@@ -74,7 +74,7 @@ export function dragRefusal(key: ColumnKey): string | null {
     case BoardStatus.InReview:
       return 'In review cards follow their pull request; they can’t be dragged';
     case BoardStatus.Blocked:
-      return 'Blocked cards wait for a retry or an answer; they can’t be dragged';
+      return 'Needs you cards wait for a retry or an answer; they can’t be dragged';
     case BoardStatus.Done:
       return 'Done cards stay where they finished; they can’t be dragged';
   }

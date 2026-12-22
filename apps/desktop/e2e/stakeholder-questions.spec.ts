@@ -269,8 +269,8 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await selectProject(page, project);
   await page.goto('/board');
   const card = page.getByTestId('task-card').filter({ hasText: WAITING_TASK });
-  // Mark has asked a question back, so the task waits on the builder and says where to answer.
-  await expect(card).toContainText('Waiting on your answer. Answer its card in the Inbox');
+  // Mark has asked a question back, so the task waits on the builder.
+  await expect(card).toContainText('Asks you a question');
   await expect(card).toHaveAttribute('data-state-color', 'yellow');
 
   // Found while the run waits on the answer: nothing else moves it until then.

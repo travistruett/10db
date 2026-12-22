@@ -30,6 +30,7 @@ export function SurfaceDrawer({
   closeOnClickOutside = false,
   showing,
   title,
+  pinned,
   footer,
   fill = false,
   children,
@@ -50,6 +51,8 @@ export function SurfaceDrawer({
   readonly showing?: string;
   /** A heading on the top edge, at the left; absent, the top edge holds only the buttons. */
   readonly title?: ReactNode;
+  /** What stays under the top edge while the body scrolls, such as the shown thing's title and its tabs. */
+  readonly pinned?: ReactNode;
   /** The drawer's actions, in a bar pinned to its bottom edge below the scrolling body. */
   readonly footer?: ReactNode;
   /** The body holds panes that scroll on their own (a split): it is not padded or scrolled itself. */
@@ -156,6 +159,7 @@ export function SurfaceDrawer({
           )}
           <CloseButton aria-label={closeLabel} onClick={onClose} />
         </div>
+        {pinned === undefined ? null : <div className={classes['pinned']}>{pinned}</div>}
         <div className={classes['body']} data-fill={fill ? '' : undefined}>
           {children}
         </div>

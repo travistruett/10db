@@ -102,5 +102,5 @@ test('a daemon killed mid-run is started again, the app reconnects and the run i
 
   // Recovery requeues the run with its session to resume; the second session commits and the review lands it.
   await expect(card('Done tasks')).toBeVisible({ timeout: STEP_MS });
-  await expect(card('Blocked tasks')).toHaveCount(0);
+  await expect(card('Needs you tasks')).toHaveCount(0);
 });
