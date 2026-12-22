@@ -21,6 +21,7 @@ import {
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { fromNow, useNow } from '../../shell/relative';
 import { snapshotLabel } from '../workbench/review-snapshot';
+import { START_OVER_ASK } from '../workbench/start-over-ask';
 import { MenuAction } from '../workbench/menu-action';
 import { ConnectionStatus, ConnectionTone } from './connection-status';
 
@@ -41,9 +42,11 @@ function endable(link: ReviewLinkDto): boolean {
 function stateOf(link: ReviewLinkDto): { readonly tone: ConnectionTone; readonly line: string } {
   switch (link.state) {
     case ReviewLinkState.Creating:
-      return { tone: ConnectionTone.Off, line: 'Building' };
+      return { tone: ConnectionTone.Off, line: 'Starting' };
     case ReviewLinkState.Ready:
-      return { tone: ConnectionTone.Works, line: 'Ready' };
+      return link.progress === null
+        ? { tone: ConnectionTone.Works, line: 'Ready' }
+        : { tone: ConnectionTone.Off, line: 'Starting over' };
     case ReviewLinkState.Broken:
       return { tone: ConnectionTone.NeedsYou, line: `Broken: ${link.failure ?? 'it stopped'}` };
     case ReviewLinkState.Failed:
@@ -61,6 +64,7 @@ const ASKS = {
     words: (name: string) =>
       `${name}'s old address stops working immediately. The new address opens the same snapshot. Share again from the Workbench to include edits.`,
   },
+  [LinkAction.StartOver]: START_OVER_ASK,
   [LinkAction.Revoke]: {
     title: 'Revoke Link?',
     confirm: 'Revoke',
@@ -70,7 +74,7 @@ const ASKS = {
 
 interface Asking {
   readonly link: ReviewLinkDto;
-  readonly action: typeof LinkAction.NewLink | typeof LinkAction.Revoke;
+  readonly action: keyof typeof ASKS;
 }
 
 /** What a row says of the last thing done to it. */
@@ -109,6 +113,18 @@ function LinkMenu({
           byline="Same snapshot. The old address stops working."
           onClick={() => {
             onAsk(LinkAction.NewLink);
+          }}
+        />
+        <MenuAction
+          label="Start Over"
+          byline={
+            link.state === ReviewLinkState.Creating || link.progress !== null
+              ? 'It is still starting.'
+              : 'A fresh copy with fresh data, at the same address.'
+          }
+          disabled={link.state === ReviewLinkState.Creating || link.progress !== null}
+          onClick={() => {
+            onAsk(LinkAction.StartOver);
           }}
         />
         <MenuAction

@@ -1272,18 +1272,18 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-snapshots.png') });
   await share.getByRole('button', { name: 'View link' }).click();
   await expect(share.getByLabel('Link address')).toHaveValue(/#s=example$/);
+  // Start Over asks first, and Escape closes only the question.
+  await share.getByRole('button', { name: 'Start Over' }).click();
+  const startOver = page.getByRole('dialog', { name: 'Start Over?' });
+  await expect(startOver.getByText(/Whatever Lee saved in it is gone/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(startOver).toHaveCount(0);
+  await expect(share).toBeVisible();
   await share.getByRole('button', { name: 'Back to snapshots' }).click();
   await share.getByRole('button', { name: 'New snapshot' }).click();
   await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();
   if (SHOTS !== undefined)
     await page.screenshot({ path: join(SHOTS, 'e2e-workbench-share-prerequisites.png') });
-  // Escape closes only the limits modal drawn over the dialog.
-  await share.getByRole('button', { name: 'Ways to limit this' }).click();
-  const limits = page.getByRole('dialog', { name: /^Ways to limit what/ });
-  await expect(limits).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(limits).toHaveCount(0);
-  await expect(share).toBeVisible();
   await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
   await share.getByRole('link', { name: 'Open Remote Access' }).click();
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
@@ -1301,15 +1301,12 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-replace.png') });
   await page.keyboard.press('Escape');
 
-  // Settings › App Preview keeps the Build and Start Commands of Review Builds across a reload.
+  // Settings › App Preview keeps a shared copy's Browser Hosts across a reload.
   await page.goto('/settings/pages-and-pictures');
-  await expect(page.getByText('Review Builds', { exact: true })).toBeVisible();
-  await page
-    .getByRole('textbox', { name: 'Build Command', exact: true })
-    .fill('pnpm install && pnpm build');
-  await page
-    .getByRole('textbox', { name: 'Start Command', exact: true })
-    .fill('pnpm preview --port $PORT');
+  await expect(page.getByText('Shared Copies', { exact: true })).toBeVisible();
+  const browserHosts = page.getByRole('textbox', { name: 'Browser Hosts', exact: true });
+  await browserHosts.fill('fonts.example.com');
+  await browserHosts.press('Enter');
   // A reload cancels a request still in flight, so the save has answered before it.
   const saved = page.waitForResponse(
     (response) =>
@@ -1318,12 +1315,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   expect((await saved).ok()).toBe(true);
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Build Command', exact: true })).toHaveValue(
-    'pnpm install && pnpm build',
-  );
-  await expect(page.getByRole('textbox', { name: 'Start Command', exact: true })).toHaveValue(
-    'pnpm preview --port $PORT',
-  );
+  await expect(page.getByText('fonts.example.com', { exact: true })).toBeVisible();
 
   // A save makes the setup's cached proposal old: it shows while the repository is read again, and
   // Apply waits for that read. The app is moved by its links, since a page load empties the cache.
@@ -1347,7 +1339,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(rebuild).toBeChecked();
   await suggestions.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('link', { name: 'App Preview' }).click();
-  await page.getByRole('textbox', { name: 'Build Command', exact: true }).fill('pnpm build');
+  await page.getByRole('textbox', { name: 'Ready Selector', exact: true }).fill('main h1');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Unsaved changes')).toHaveCount(0);
   const setupRead = /\/workbench-setup$/;

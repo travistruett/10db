@@ -973,19 +973,9 @@ export const ProjectDto = z.object({
    * builder has not said how the project migrates.
    */
   migrateCommand: z.string().nullable(),
-  /** Builds a review link's commit in its worktree, under the gate's sandbox with the project's hosts. */
-  guestBuildCommand: z.string().nullable(),
-  /** Serves a review link's build at `TENDB_APP_URL`, sandboxed with no hosts. */
-  guestStartCommand: z.string().nullable(),
-  /** Drops what a link's run made, when the link ends; null when the run leaves nothing. */
-  guestTeardownCommand: z.string().nullable(),
-  /** Prints a URL or path that signs the reviewer's browser in; null when the build needs no sign-in. */
-  guestLoginCommand: z.string().nullable(),
-  /** Gives the guest commands Docker; the project's own `sandboxDocker` never does. */
-  guestDocker: z.boolean(),
-  /** Hosts the reviewer's browser may call from the build. */
+  /** Hosts a reviewer's browser may call from a shared copy. */
   guestBrowserHosts: z.array(z.string()),
-  /** How the build is previewed; a project that declared none reads as the defaults. */
+  /** How a shared copy is shown; a project that declared none reads as the defaults. */
   guestAdapter: GuestAdapter,
   /** The viewports and themes each page's pictures are taken in. */
   screens: ScreensMatrix,
@@ -1084,15 +1074,6 @@ export const ProjectPatch = z
     appStartCommand: ProjectCommand.nullable(),
     /** Run under the gate's sandbox in the project's folder after a landing brings migrations; blank or null forgets it. */
     migrateCommand: ProjectCommand.nullable(),
-    /** A review link's build; blank or null forgets it, and a project without it shares no link. */
-    guestBuildCommand: ProjectCommand.nullable(),
-    /** A review link's server; blank or null forgets it, and a project without it shares no link. */
-    guestStartCommand: ProjectCommand.nullable(),
-    /** Run when a review link ends; blank or null forgets it. */
-    guestTeardownCommand: ProjectCommand.nullable(),
-    /** Signs the reviewer's browser in; blank or null forgets it. */
-    guestLoginCommand: ProjectCommand.nullable(),
-    guestDocker: z.boolean(),
     /** Replaces the hosts the reviewer's browser may call. */
     guestBrowserHosts: z.array(GuestBrowserHost).max(100),
     /** Replaces the adapter; a field left out takes its default. */

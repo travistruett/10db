@@ -453,14 +453,7 @@ export const projects = sqliteTable('projects', {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'`),
-  /** Builds a review link's commit in its worktree; a project without it shares no link. */
-  guestBuildCommand: text('guest_build_command'),
-  /** Serves a review link's build; a project without it shares no link. */
-  guestStartCommand: text('guest_start_command'),
-  guestTeardownCommand: text('guest_teardown_command'),
-  guestLoginCommand: text('guest_login_command'),
-  /** Gives the guest commands Docker, whatever `sandbox_docker` says. */
-  guestDocker: integer('guest_docker', { mode: 'boolean' }).notNull().default(false),
+  /** Hosts a reviewer's browser may call from a shared copy. */
   guestBrowserHosts: text('guest_browser_hosts', { mode: 'json' })
     .$type<string[]>()
     .notNull()

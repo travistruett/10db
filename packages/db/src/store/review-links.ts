@@ -61,8 +61,7 @@ function progressOf(db: DbReader, row: ReviewLinkRow): ReviewLinkProgress | null
   // A Ready link whose generation is not Live is starting over.
   if (row.state === ReviewLinkState.Ready && newest?.state === ReviewGenerationState.Live)
     return null;
-  if (newest?.reviewSha == null) return ReviewLinkProgress.Copying;
-  if (newest.builtAt === null) return ReviewLinkProgress.Building;
+  if (newest?.builtAt == null) return ReviewLinkProgress.Copying;
   if (newest.state !== ReviewGenerationState.Live) return ReviewLinkProgress.Starting;
   return ReviewLinkProgress.Checking;
 }

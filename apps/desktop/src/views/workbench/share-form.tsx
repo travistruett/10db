@@ -27,7 +27,6 @@ import { DaemonRequestError } from '../../daemon/client';
 import { usePeople } from '../../daemon/people';
 import { useProjects } from '../../daemon/queries';
 import { useCreateReviewLink } from '../../daemon/review-link-queries';
-import { SandboxAlert } from '../settings/sandbox-alert';
 import { SettingsSectionKey } from '../settings/sections';
 
 /** The page the dialog is for. */
@@ -118,7 +117,6 @@ export function ShareForm({
   check,
   checkError,
   onMade,
-  onWaysToLimit,
   onClose,
 }: {
   readonly target: ShareTarget;
@@ -126,8 +124,6 @@ export function ShareForm({
   readonly check: ShareCheckDto | null;
   /** Why the check could not be read; null while it is being read or once it was. */
   readonly checkError: string | null;
-  /** Opens Ways to limit this, which the dialog draws beside itself so Escape closes only that. */
-  readonly onWaysToLimit: (reviewer: string | null) => void;
   readonly onMade: (id: ReviewLinkId) => void;
   readonly onClose: () => void;
 }) {
@@ -165,9 +161,15 @@ export function ShareForm({
   };
   return (
     <>
-      <Text size="sm" c="dimmed">
-        {`${reviewer ?? 'The reviewer'} gets a snapshot of ${target.pageLabel}, including its uncommitted edits and the shared changes it needs. Make another link to share later edits.`}
-      </Text>
+      <Stack gap={6}>
+        <Text size="sm">
+          {`${reviewer ?? 'The reviewer'} gets your app in a copy of its own, already signed in, with ${target.pageLabel} as it is now. They can click through it, save things and leave notes.`}
+        </Text>
+        <Text size="sm" c="dimmed">
+          It runs on this Mac with the data your copies start with. Anyone with the link can open
+          it, and can read this project&apos;s code. Share again to send later edits.
+        </Text>
+      </Stack>
       {checkError === null ? null : (
         <Text size="sm" c="red">
           {checkError}
@@ -230,12 +232,6 @@ export function ShareForm({
           }}
         />
       </Stack>
-      <SandboxAlert
-        reviewer={reviewer ?? 'the reviewer'}
-        onWaysToLimit={() => {
-          onWaysToLimit(reviewer);
-        }}
-      />
       {create.isError && made === null ? (
         <Text size="xs" c="red">
           {create.error.message}

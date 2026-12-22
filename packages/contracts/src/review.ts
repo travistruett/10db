@@ -443,11 +443,6 @@ export const GuestAdapter = z.strictObject({
 });
 export type GuestAdapter = z.infer<typeof GuestAdapter>;
 
-/** The variables each guest command gets, beside `TENDB_APP_URL`. */
-export const GUEST_ID_VARIABLE = 'TENDB_GUEST_ID';
-export const REVIEW_GENERATION_VARIABLE = 'TENDB_REVIEW_GENERATION';
-export const REVIEW_SHELL_ORIGIN_VARIABLE = 'TENDB_REVIEW_SHELL_ORIGIN';
-
 /**
  * Where a link opens: the door's rule for a generation's route, which `open` sends as `Location`. No
  * leading `//` and no backslash anywhere, which a browser reads as a slash, so it stays on the app's host.
@@ -473,10 +468,9 @@ export function extendedExpiry(link: { createdAt: string; expiresAt: string }, n
   return new Date(Math.max(current, Math.min(wanted, ceiling))).toISOString();
 }
 
-/** Where a link is while its app comes up: a Creating one's four steps, or a Ready one's that starts over or again. */
+/** Where a link is while its app comes up: a Creating one's three steps, or a Ready one's that starts over or again. */
 export const ReviewLinkProgress = {
   Copying: 'copying',
-  Building: 'building',
   Starting: 'starting',
   Checking: 'checking',
 } as const;

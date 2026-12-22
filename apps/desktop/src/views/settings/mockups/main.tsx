@@ -5,7 +5,6 @@ import { Box, MantineProvider } from '@mantine/core';
 import { createRoot } from 'react-dom/client';
 import { cssVariablesResolver, theme } from '../../../theme';
 import { FeedbackCardMockup } from './feedback-card-mockup';
-import { GuestPreviewMockup } from './guest-preview-mockup';
 import { ReviewLinksMockup } from './review-links-mockup';
 import { ShareDialogMockup } from './share-dialog-mockup';
 
@@ -13,15 +12,12 @@ import { ShareDialogMockup } from './share-dialog-mockup';
 const SURFACES = {
   share: ShareDialogMockup,
   links: ReviewLinksMockup,
-  guest: GuestPreviewMockup,
   feedback: FeedbackCardMockup,
 };
 
 function surfaceOf(hash: string) {
   const name = hash.replace('#', '');
-  return name === 'links' || name === 'guest' || name === 'feedback'
-    ? SURFACES[name]
-    : SURFACES.share;
+  return name === 'links' || name === 'feedback' ? SURFACES[name] : SURFACES.share;
 }
 
 const Page = surfaceOf(window.location.hash);

@@ -1,11 +1,6 @@
 import { APP_URL_VARIABLE } from './entities';
 import { COMPOSE_PROJECT_VARIABLE } from './copy-profile';
 import { COPY_ID_VARIABLE, COPY_NAME_VARIABLE, PLACE_VARIABLE } from './local-copy';
-import {
-  GUEST_ID_VARIABLE,
-  REVIEW_GENERATION_VARIABLE,
-  REVIEW_SHELL_ORIGIN_VARIABLE,
-} from './review';
 
 /** Variable names a sandboxed command inherits from the daemon's env. */
 export const SANDBOX_INHERITED_ENV_NAMES: ReadonlySet<string> = new Set([
@@ -41,9 +36,6 @@ export const SANDBOX_INHERITED_ENV_NAMES: ReadonlySet<string> = new Set([
   COPY_NAME_VARIABLE,
   COMPOSE_PROJECT_VARIABLE,
   PLACE_VARIABLE,
-  GUEST_ID_VARIABLE,
-  REVIEW_GENERATION_VARIABLE,
-  REVIEW_SHELL_ORIGIN_VARIABLE,
   APP_URL_VARIABLE,
   'npm_config_cache',
   'npm_config_devdir',

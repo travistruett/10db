@@ -1,11 +1,11 @@
 import type { ProjectDto } from '@10db/contracts';
 import { Stack, TextInput } from '@mantine/core';
 import { PicturesStatus } from './pictures-status';
-import { ReviewBuildsCard } from './review-builds-card';
 import { MONO_INPUT, useProjectFields } from './project-fields-state';
 import { ScreensMatrixField } from './screens-matrix-field';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { SettingRow, SettingsCard } from './setting-row';
+import { SharedCopiesCard } from './shared-copies-card';
 import { AppCommandsCard } from './app-commands-card';
 
 /** Where the app runs and how pictures of its pages are taken, saved as one patch of what changed. */
@@ -19,11 +19,6 @@ export function ProjectPagesForm({ project }: { readonly project: ProjectDto }) 
     'copiesRunApp',
     'copyTeardownCommand',
     'readySelector',
-    'guestBuildCommand',
-    'guestStartCommand',
-    'guestLoginCommand',
-    'guestTeardownCommand',
-    'guestDocker',
     'guestBrowserHosts',
     'screens',
   ]);
@@ -83,7 +78,7 @@ export function ProjectPagesForm({ project }: { readonly project: ProjectDto }) 
 
       <AppCommandsCard project={project} fields={fields} />
 
-      <ReviewBuildsCard fields={fields} />
+      <SharedCopiesCard fields={fields} />
 
       <SettingsCard title="Pictures of Pages" action={<PicturesStatus projectId={project.id} />}>
         <SettingRow

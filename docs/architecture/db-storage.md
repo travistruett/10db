@@ -234,8 +234,8 @@ these stores. Add a line here when a migration adds or changes a store.
 - Review links, migrations 0128 and 0129 (generated; `store/review-links.ts`, review loop spec §8): `review_links`, one row per link a builder shared:
   its page (`project_id`, `pass_id`, `task_id`, `route`), the router's `label` (unique) and `hostname`,
   `secret_hash` (the lower-case hex SHA-256 of the link's secret; the store never sees a secret), `state`
-  (`creating`, `ready`, `failed`, `broken`, `ended`) with its `failure`, the guest `commands` and `adapter` as
-  built, and the byte quota: `bytes_run` is the door's count since `quota_from`, `bytes_used` what earlier counts
+  (`creating`, `ready`, `failed`, `broken`, `ended`) with its `failure`, the `commands` (its Browser Hosts) and `adapter` as
+  made, and the byte quota: `bytes_run` is the door's count since `quota_from`, `bytes_used` what earlier counts
   came to (`foldReviewLinkQuota` adds one to the other when a new count begins; `setReviewLinkBytesRun` ignores a
   count for an earlier `quota_from`). `router_told_at` stays null until the router has heard the link ended.
   `review_generations`: a link's copies, unique `(link_id, number)` from 1, each with its review commit; where its app answers and its sign-in are never stored. `review_notes`: notes pulled from the router, keyed by the
@@ -251,8 +251,10 @@ these stores. Add a line here when a migration adds or changes a store.
   write to a link, generation or note emits `review_link.changed` from the store function (never the address);
   `toReviewLinkDto(db, row)` reads `progress`, `pageLabel`, `openNotes` and `feedbackCardId` for the clients. The
   provisional migration 0129 adds both columns; the real one is generated last on the R2b branch.
-- `projects` gains the guest settings: `guest_build_command`, `guest_start_command`, `guest_teardown_command`,
-  `guest_login_command`, `guest_docker` (false), `guest_browser_hosts` (`[]`) and `guest_adapter` (null until the
+- Migration 0186 (generated) drops what a link no longer needs: the four guest commands and `guest_docker` of `projects`, and
+  `port`, `host`, `cookies` and `worktree` of `review_generations`. A link runs the project's own app as any copy does, and
+  where it answers is held in memory.
+- `projects` keeps two sharing settings: `guest_browser_hosts` (`[]`) and `guest_adapter` (null until the
   project declares one; `toProjectDto` reads null, a field left out or a value no longer allowed as the
   contract's defaults and drops a key it no longer has).
 
