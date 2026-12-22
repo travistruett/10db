@@ -1,6 +1,7 @@
 import {
   InboxListState,
   isAssumedQuestion,
+  RoutedBy,
   type ProjectId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -29,10 +30,11 @@ export function useOpenRows(list: InboxList) {
   return { rows, page };
 }
 
-/** What the builder has to decide: Open's rows without the questions a lane already went ahead on. */
+/** What the builder has to decide: the rows the Inbox's badge counts. */
 export interface Decisions {
+  /** Open's rows, less the questions a lane already went ahead on and the cards triage has yet to place. */
   readonly rows: readonly OpenRow[];
-  /** The runs those rows are about, so a run with a card is told apart from one that asks nothing. */
+  /** The runs with a card that asks, so one is told apart from a run that asks nothing. */
   readonly runs: ReadonlySet<WorkstreamId>;
 }
 
@@ -46,7 +48,11 @@ export function useDecisions(project: ProjectId | null): Decisions {
     (row) => row.kind === OpenRowKind.System || !isAssumedQuestion(row.row.items[0]),
   );
   return {
-    rows: decisions,
+    rows: decisions.filter(
+      (row) =>
+        row.kind === OpenRowKind.System ||
+        row.row.items.some((item) => item.routedBy !== RoutedBy.TriagePending),
+    ),
     runs: new Set(
       decisions.flatMap((row) =>
         row.kind === OpenRowKind.System

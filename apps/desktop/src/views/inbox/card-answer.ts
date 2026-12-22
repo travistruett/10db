@@ -46,7 +46,8 @@ export function cardAnswer(
 ): InboxAnswer {
   const own = note.trim();
   // 10db's words go first and whole, so the daemon tells the builder's apart; only they give up room.
-  const given = clipText(startingNote(item, choice), Math.max(0, NOTE_MAX_LENGTH - own.length - 2));
+  const room = NOTE_MAX_LENGTH - own.length - 2;
+  const given = room > 0 ? clipText(startingNote(item, choice), room) : '';
   const sent = [given, own].filter((part) => part !== '').join('\n\n');
   const noted: InboxAnswer = sent === '' ? { choice } : { choice, note: sent };
   // Allow Selected and Keep Off on a hook card send the hooks left ticked; the daemon acts only on those it

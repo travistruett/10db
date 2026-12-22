@@ -198,7 +198,7 @@ export function taskRows(input: TaskRowsInput): TaskRow[] {
         ...common,
         color: ws.stopped === null ? 'red' : 'gray',
         state: ws.stopped === null ? 'Failed' : "Couldn't finish",
-        detail: ws.failureReason,
+        detail: ws.stopped?.why ?? ws.failureReason,
         running: null,
         failed: ws,
         retryable: canRetryRun(task, ws, batch),

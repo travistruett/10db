@@ -132,7 +132,9 @@ export function CardActions({
   readonly decision?: string | null;
 }) {
   const [composing, setComposing] = useState(sendBack !== null && sendBack.note !== '');
-  const [noting, setNoting] = useState(false);
+  // Once the note's field has been shown for the builder's words it stays, however the note or the answer changes:
+  // a field that went while they typed would leave the next key to the Inbox's shortcuts.
+  const [noting, setNoting] = useState(note !== null && note.value !== '');
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const noteField = useRef<HTMLTextAreaElement>(null);
   const sendBackRef = useRef<HTMLButtonElement>(null);
@@ -179,7 +181,7 @@ export function CardActions({
     focusNext.current = 'send-back';
     setComposing(false);
   };
-  const noteOpen = note !== null && (noting || note.required === true || note.value !== '');
+  const noteOpen = note !== null && (noting || note.required === true);
   const busy = (sendBack?.pending ?? false) || (primary?.loading ?? false);
 
   const answers =
@@ -205,7 +207,10 @@ export function CardActions({
               onChange={(e) => {
                 note.onChange(e.currentTarget.value);
               }}
-              {...(note.onFocus === undefined ? {} : { onFocus: note.onFocus })}
+              onFocus={() => {
+                setNoting(true);
+                note.onFocus?.();
+              }}
               onKeyDown={(event) => {
                 if (!isSend(event)) return;
                 event.preventDefault();

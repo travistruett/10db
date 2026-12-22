@@ -1,4 +1,4 @@
-import type { GoalDigestDto } from '@10db/contracts';
+import type { GoalDigestDto, WorkstreamId } from '@10db/contracts';
 import {
   Alert,
   Anchor,
@@ -150,10 +150,21 @@ export function NeedsYou({ digest }: { readonly digest: GoalDigestDto }) {
   );
 }
 
-/** The goal's tasks whose run stopped, each with what stopped it and its Retry. Draws nothing when none has. */
-export function Stopped({ rows }: { readonly rows: readonly TaskRow[] }) {
+/**
+ * The goal's tasks whose run stopped with no card (`asked`, which Needs You lists), each with what stopped it and
+ * its Retry. Draws nothing when none has.
+ */
+export function Stopped({
+  rows,
+  asked,
+}: {
+  readonly rows: readonly TaskRow[];
+  readonly asked: ReadonlySet<WorkstreamId>;
+}) {
   const retry = useRetryWorkstream();
-  const failed = rows.flatMap((row) => (row.failed ? [{ row, ws: row.failed }] : []));
+  const failed = rows.flatMap((row) =>
+    row.failed && !asked.has(row.failed.id) ? [{ row, ws: row.failed }] : [],
+  );
   if (failed.length === 0) return null;
   return (
     <Zone title="Stopped">
@@ -163,7 +174,7 @@ export function Stopped({ rows }: { readonly rows: readonly TaskRow[] }) {
             <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
               <StatusDot color={ws.stopped === null ? 'red' : 'gray'} />
               <Tooltip
-                label={ws.failureReason}
+                label={ws.stopped?.why ?? ws.failureReason}
                 disabled={!ws.failureReason}
                 withArrow
                 multiline
