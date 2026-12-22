@@ -1,4 +1,6 @@
+import { WorkstreamFailure } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
+import { isOursToFinish } from '../team';
 import { nextMove, parseDiagnosis } from './stopped-run-diagnosis';
 
 const LISTED = ['1a2b3c4d5e feat: draw the rows (AMP-7)'];
@@ -51,4 +53,23 @@ describe('what 10db does with a stopped run', () => {
       expect(parseDiagnosis(text)).toBeNull();
     },
   );
+
+  // Value: protects=10db tries again only a stop another try can end, and leaves the builder's own to them;
+  // fails_when=10db retries a refused landing, a judge's question or the builder's send-backs, or asks about the rest;
+  // why_new=core recovery: a pure rule table; no_claim=which facts the runner hands it.
+  it.each([
+    [WorkstreamFailure.RejectedAtLimit, { redo: true, builds: true }, true],
+    [WorkstreamFailure.RejectedAtLimit, { redo: false, builds: true }, false],
+    [WorkstreamFailure.NothingBuilt, { redo: true, builds: true }, true],
+    [WorkstreamFailure.GateFailed, { redo: false, builds: true }, true],
+    [WorkstreamFailure.GateFailed, { redo: false, builds: false }, false],
+    [WorkstreamFailure.RetryLimit, { redo: false, builds: true }, true],
+    [WorkstreamFailure.HandoffLoop, { redo: false, builds: false }, true],
+    [WorkstreamFailure.LandingRefused, { redo: true, builds: true }, false],
+    [WorkstreamFailure.Blocked, { redo: true, builds: true }, false],
+    [WorkstreamFailure.SessionFailed, { redo: true, builds: true }, false],
+  ])('takes on %s at %o: %s', (kind, at, ours) => {
+    expect(isOursToFinish({ kind }, at)).toBe(ours);
+    expect(isOursToFinish({ kind, notOurs: true }, at)).toBe(false);
+  });
 });

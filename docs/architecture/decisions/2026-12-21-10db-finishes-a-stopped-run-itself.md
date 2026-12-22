@@ -1,6 +1,8 @@
 # 10db finishes a stopped run itself
 
 - **Date:** 2026-12-21
+- **Amended by:** `decisions/2026-12-22-10db-finishes-a-run-its-checks-files-or-hand-offs-stopped.md`, which kinds of failure
+  are 10db's to finish
 - **Amends:** `decisions/2026-12-01-the-daily-ceiling-counts-only-runs-10db-started-by-itself.md`,
   `decisions/2026-12-05-a-batch-ships-without-the-runs-its-review-stopped.md`,
   `decisions/2026-12-05-a-blocker-at-the-review-limit-stops-the-run.md`,

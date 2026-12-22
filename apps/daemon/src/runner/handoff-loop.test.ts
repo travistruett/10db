@@ -81,6 +81,9 @@ it('raises the line once after three context hand-offs that add nothing to an ea
       'context at 90%',
     ]);
 
+  // 10db tries a run its hand-offs stopped by itself first, so its card comes only once it has given up.
+  expect.soft(listInbox(db, { states: [InboxState.Open] })).toEqual([]);
+  engine.runner.parkStoppedRun(workstream.id, { why: 'It kept stopping.', needs: 'nothing' });
   const card = listInbox(db, { states: [InboxState.Open] }).find(
     (item) => item.detail?.[RETRY_NOTE_DETAIL] !== undefined,
   );

@@ -1,14 +1,16 @@
-import { WorkstreamState, type WorkstreamId } from '@10db/contracts';
+import { WorkstreamFailure, WorkstreamState, type WorkstreamId } from '@10db/contracts';
 import {
   getTask,
   getWorkstreamRow,
+  latestHandoffForStep,
   listSessions,
   listWorkstreamPlaces,
   type DbReader,
+  type WorkstreamRow,
 } from '@10db/db';
 import type { Git } from '../git';
 import type { Logger } from '../log';
-import { readStoppedRun } from '../team';
+import { lastFailedGate, readStoppedRun } from '../team';
 import { checkoutOf } from './checkout';
 import { committedByRun, diffOfRanges, ownWork } from './run-commits';
 import type { StopFacts } from './stopped-run-diagnosis';
@@ -18,6 +20,8 @@ const DIFF_MAX_BYTES = 60_000;
 const COMMITS_LISTED = 60;
 const FILES_LISTED = 150;
 const ELSEWHERE_LISTED = 20;
+/** A failed check says what went wrong at the end of its output. */
+const OUTPUT_MAX = 6_000;
 
 type RunWork = Pick<StopFacts, 'commits' | 'files' | 'diff'> & { readonly shas: readonly string[] };
 
@@ -63,6 +67,29 @@ async function workOf(
     diff: parts.join('\n'),
     shas: own.commits,
   };
+}
+
+/** What stopped the run, in the words of the check, the hand-off or the folder that did; null for a review's stop. */
+function evidenceOf(db: DbReader, row: WorkstreamRow): string | null {
+  if (row.failureKind === WorkstreamFailure.GateFailed)
+    return lastFailedGate(db, row.id)?.summary.slice(-OUTPUT_MAX) ?? null;
+  if (row.failureKind === WorkstreamFailure.RetryLimit)
+    return row.nextAction.kind === 'uncommitted' || row.nextAction.kind === 'merge'
+      ? row.nextAction.paths.slice(0, FILES_LISTED).join('\n')
+      : null;
+  const handoff =
+    row.failureKind === WorkstreamFailure.HandoffLoop ? latestHandoffForStep(db, row) : null;
+  if (handoff === null) return null;
+  const { continuity, progress, validation } = handoff.content;
+  const lines = (items: readonly string[]): string[] => items.map((item) => `- ${item}`);
+  return [
+    'In its way:',
+    ...lines([...continuity.blockers, ...validation.environmentProblems]),
+    'What it left to do:',
+    ...lines([...progress.notDone, progress.nextAction]),
+  ]
+    .join('\n')
+    .slice(0, OUTPUT_MAX);
 }
 
 /** What the diagnosis of a stopped run is read from. A read of git that fails leaves its part empty. */
@@ -111,7 +138,9 @@ export async function readStopFacts(
     description: task.description,
     criteria: task.acceptanceCriteria,
     rigor: task.effectiveRigor,
-    reason: row.failureReason ?? 'its review rejected the work',
+    kind: row.failureKind,
+    reason: row.failureReason ?? 'not recorded',
+    evidence: evidenceOf(db, row),
     steps: row.steps,
     sessions: listSessions(db, id).map((s) => ({
       model: s.model,

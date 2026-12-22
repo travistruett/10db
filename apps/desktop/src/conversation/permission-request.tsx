@@ -8,6 +8,7 @@ import { Box, Button, Group, Stack } from '@mantine/core';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox, useInbox } from '../daemon/queries';
+import type { NoteHandle } from '../views/inbox/card-actions';
 import { cardAnswer, recommended } from '../views/inbox/card-answer';
 import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from '../views/inbox/hook-approval';
 import { InboxCard } from '../views/inbox/inbox-card';
@@ -62,7 +63,7 @@ function Request({
   readonly onAnswered: (() => void) | undefined;
 }) {
   const answer = useAnswerInbox();
-  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<NoteHandle>(null);
   const [draft, setDraft] = useState<CardDraft>(EMPTY);
   const choice = draft.choice ?? recommended(item);
   const recording = draft.record !== undefined ? draft.record : defaultRecording(item);

@@ -2,6 +2,7 @@ import { Button, Group, Kbd, Stack, Text, Textarea, Tooltip } from '@mantine/cor
 import {
   Fragment,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type KeyboardEvent,
@@ -30,7 +31,10 @@ export interface BarPrimary extends BarButton {
   readonly hint?: KeyHint;
 }
 
-/** An answer's optional note, in the bar beside the primary, so it is in reach however long the card is. */
+/**
+ * An answer's note, in the bar beside the primary, so it is in reach however long the card is. An optional one is
+ * a button until it is opened, and an answer that needs one shows its field at once.
+ */
 export interface BarNote {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -39,6 +43,11 @@ export interface BarNote {
   readonly onSubmit: () => void;
   /** The chosen answer needs the note, so the field says so before anything is sent. */
   readonly required?: boolean;
+}
+
+/** What a card's holder does with its note from outside, such as the Inbox's `n`. */
+export interface NoteHandle {
+  readonly open: () => void;
 }
 
 /**
@@ -75,14 +84,17 @@ export function CardLinkButton({
   label,
   onClick,
   loading = false,
+  size = 'sm',
 }: {
   readonly label: string;
   readonly onClick: () => void;
   /** Shown but not yet ready, such as View Task while its run is read, so the bar keeps its shape. */
   readonly loading?: boolean;
+  /** Smaller inside a card's own body. */
+  readonly size?: 'sm' | 'xs';
 }) {
   return (
-    <Button variant="default" loading={loading} onClick={onClick}>
+    <Button variant="default" size={size} loading={loading} onClick={onClick}>
       {label}
     </Button>
   );
@@ -110,8 +122,8 @@ export function CardActions({
   /** The ways out: View Task, Open Session, Open on GitHub, Full Diff. */
   readonly start?: readonly ReactNode[];
   readonly note?: BarNote | null;
-  /** The note's field, which the Inbox's `n` focuses. */
-  readonly noteRef?: Ref<HTMLTextAreaElement>;
+  /** Opens and focuses the note, which the Inbox's `n` does. */
+  readonly noteRef?: Ref<NoteHandle>;
   readonly sendBack?: BarSendBack | null;
   /** A control of its own before the buttons, such as Ask Someone's popover. */
   readonly extra?: ReactNode;
@@ -123,15 +135,29 @@ export function CardActions({
   readonly decision?: string | null;
 }) {
   const [composing, setComposing] = useState(sendBack !== null && sendBack.note !== '');
+  // Once the note's field has been shown for the builder's words it stays, however the note or the answer changes:
+  // a field that went while they typed would leave the next key to the Inbox's shortcuts.
+  const [noting, setNoting] = useState(note !== null && note.value !== '');
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const noteField = useRef<HTMLTextAreaElement>(null);
   const sendBackRef = useRef<HTMLButtonElement>(null);
-  // Set when the builder opens or cancels the composer, so a kept draft shown again never takes focus.
-  const focusNext = useRef<'composer' | 'send-back' | null>(null);
+  // Set when the builder opens or cancels a field, so a kept draft shown again never takes focus.
+  const focusNext = useRef<'composer' | 'send-back' | 'note' | null>(null);
   useEffect(() => {
     if (focusNext.current === 'composer') composerRef.current?.focus();
     if (focusNext.current === 'send-back') sendBackRef.current?.focus();
+    if (focusNext.current === 'note') noteField.current?.focus();
     focusNext.current = null;
-  }, [composing]);
+  }, [composing, noting]);
+  const openNote = (): void => {
+    if (noteField.current !== null) {
+      noteField.current.focus();
+      return;
+    }
+    focusNext.current = 'note';
+    setNoting(true);
+  };
+  useImperativeHandle(noteRef, () => ({ open: openNote }));
 
   // A way the card lacks is null and takes no room. A holder passes null, never an element that draws nothing,
   // so the bar can tell when it has nothing to show.
@@ -158,15 +184,20 @@ export function CardActions({
     focusNext.current = 'send-back';
     setComposing(false);
   };
+  const noteOpen = note !== null && (noting || note.required === true);
   const busy = (sendBack?.pending ?? false) || (primary?.loading ?? false);
 
   const answers =
     composer === null ? (
       <>
-        {note === null ? null : (
+        {note === null ? null : !noteOpen ? (
+          <Button variant="default" onClick={openNote}>
+            Add a Note
+          </Button>
+        ) : (
           <div style={{ flex: '1 1 14rem', minWidth: 0 }}>
             <Textarea
-              ref={noteRef}
+              ref={noteField}
               aria-label="Note"
               placeholder={
                 note.required === true ? 'Add your note (required)' : 'Add a note (optional)'
@@ -179,7 +210,10 @@ export function CardActions({
               onChange={(e) => {
                 note.onChange(e.currentTarget.value);
               }}
-              {...(note.onFocus === undefined ? {} : { onFocus: note.onFocus })}
+              onFocus={() => {
+                setNoting(true);
+                note.onFocus?.();
+              }}
               onKeyDown={(event) => {
                 if (!isSend(event)) return;
                 event.preventDefault();

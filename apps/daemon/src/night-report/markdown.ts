@@ -224,20 +224,25 @@ function reviewRoundLines({ tasks, rows, raised }: NightReportDto['reviewRounds'
 
 function stoppedRunLines(runs: NightReportDto['stoppedRuns']): string[] {
   const title = '## Stopped runs';
+  const per = (count: number, of: number, what: string): string =>
+    of === 0 ? '' : `, ${String(Math.round((count / of) * 100) / 100)} for each ${what}`;
+  const asked = `Tasks finished in the same time: ${String(runs.tasksFinished)}. Cards you had to decide: ${String(runs.decisions)}${per(runs.decisions, runs.tasksFinished, 'of them')}. Runs 10db couldn't finish: ${String(runs.couldNotFinish)}${per(runs.couldNotFinish, runs.tasksFinished, 'of them')}.`;
   if (runs.stopped === 0)
-    return [title, '', 'No run was stopped by its review in the last two weeks.', ''];
+    return [title, '', 'No run stopped in the last two weeks.', '', asked, ''];
   const finished = runs.finishedFirstTry + runs.finishedLater;
   const over = runs.stopped - runs.going;
   return [
     title,
     '',
-    `Runs stopped by their review, or with nothing built, since ${localStamp(new Date(runs.since))}, whatever this report's window: ${String(runs.stopped)}.`,
+    `Runs that stopped and were 10db's to finish since ${localStamp(new Date(runs.since))}, whatever this report's window: ${String(runs.stopped)}.`,
     '',
     `- Finished by 10db itself: ${String(finished)} (${String(runs.finishedFirstTry)} on the first try, ${String(runs.finishedLater)} on the second).`,
     `- Couldn't finish: ${String(runs.couldNotFinish)}${runs.oldestUnfinishedAt === null ? '' : `, the oldest since ${localStamp(new Date(runs.oldestUnfinishedAt))}`}.`,
     `- Taken over by you or an agent: ${String(runs.takenOver)}.`,
     `- Still going: ${String(runs.going)}.`,
-    `- What the tries used, except on runs taken over: ${String(runs.sessions)} sessions, ${String(runs.minutes)} minutes.`,
+    `- What the tries used, except on runs taken over: ${String(runs.sessions)} sessions${per(runs.sessions, finished, 'run they finished')}, ${String(runs.minutes)} minutes${per(runs.minutes, finished, 'run they finished')}.`,
+    '',
+    asked,
     '',
     over === 0
       ? 'None has settled yet.'

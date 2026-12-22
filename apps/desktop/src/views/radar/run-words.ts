@@ -178,6 +178,7 @@ export function isFolded(state: FindingState): boolean {
     case FindingState.Principled:
     case FindingState.NotDoing:
     case FindingState.Watching:
+    case FindingState.Done:
       return true;
     case FindingState.Open:
     case FindingState.Discussing:

@@ -14,6 +14,7 @@ export {
   summariseChecks,
   failuresMidRun,
   checksOfRuns,
+  jobIdsOfLink,
   type CheckRollupEntry,
   type CheckRollupItem,
   type CiJob,

@@ -3,16 +3,24 @@ import { EvalDefinitionHit } from './eval-definition-change';
 import { AccountId, BatchId } from './ids';
 
 /**
- * How loudly a watchpoint tells the builder: shown in the task, checked by a fresh reviewer who raises a card only when
- * it doubts, asked about in the Inbox, or held before merge.
+ * How loudly a watchpoint tells the builder: told in the Inbox's Updates, told there once a fresh reviewer has checked
+ * it, or held before merge until they answer a card.
  */
 export const WatchpointLoudness = {
   Show: 'show',
   Review: 'review',
-  Ask: 'ask',
   Hold: 'hold',
 } as const;
 export type WatchpointLoudness = (typeof WatchpointLoudness)[keyof typeof WatchpointLoudness];
+
+/** A level a list or a reading may still hold: it raised a card nothing waited on, which is what Show now tells. */
+const RETIRED_ASK = 'ask';
+
+/** A loudness as it is stored, where the retired `ask` reads as Show. */
+export const StoredLoudness = z.preprocess(
+  (value) => (value === RETIRED_ASK ? WatchpointLoudness.Show : value),
+  z.enum(WatchpointLoudness),
+);
 
 /**
  * What a hit's change does to what already exists: `risky` breaks or rewrites it, `additive` only adds beside it, and
@@ -59,7 +67,7 @@ export const WatchpointSnapshot = z.object({
   label: z.string(),
   why: z.string(),
   guidance: z.string(),
-  loudness: z.enum(WatchpointLoudness),
+  loudness: StoredLoudness,
 });
 export type WatchpointSnapshot = z.infer<typeof WatchpointSnapshot>;
 
@@ -90,31 +98,9 @@ export const WatchpointHit = z.object({
 });
 export type WatchpointHit = z.infer<typeof WatchpointHit>;
 
-/** What the judge made of a watchpoint hit: whether its hunks meet the guidance and whether it is destructive. */
-export const WatchpointReadVerdict = {
-  Clean: 'clean',
-  Finding: 'finding',
-  Doubt: 'doubt',
-  Destructive: 'destructive',
-  /** The watchpoint is set to Hold: no judge was asked. */
-  Hold: 'hold',
-  /** The watchpoint is set to Ask and no judge was ready. */
-  Unread: 'unread',
-} as const;
-export type WatchpointReadVerdict =
-  (typeof WatchpointReadVerdict)[keyof typeof WatchpointReadVerdict];
-
-/** One hit's read. `acted` false: asked in shadow, and nothing acts on it. */
-export const WatchpointRead = z.object({
-  key: z.string(),
-  verdict: z.enum(WatchpointReadVerdict),
-  /** The probability the hunks meet the watchpoint's guidance; null when none was asked or answered. */
-  meets: z.number().min(0).max(1).nullable(),
-  /** The probability the change is destructive; null when none was asked or answered. */
-  destructive: z.number().min(0).max(1).nullable(),
-  acted: z.boolean(),
-});
-export type WatchpointRead = z.infer<typeof WatchpointRead>;
+/** Why a hit keeps a pull request from merging: its watchpoint is set to Hold. */
+export const WatchpointHoldReason = { Hold: 'hold' } as const;
+export type WatchpointHoldReason = (typeof WatchpointHoldReason)[keyof typeof WatchpointHoldReason];
 
 /** What a fresh reviewer made of a hit; `unavailable` is a reviewer that could not answer, never a model's choice. */
 export const ReviewerVerdict = {
@@ -174,8 +160,6 @@ export const WatchpointDetail = z.object({
   skipped: z.string().nullable(),
   /** The questions asked in shadow; absent when none was. Never a hit, and nothing reads it to act. */
   shadow: z.array(WatchpointShadow).optional(),
-  /** The judge's read of each hit, when one was taken; absent on a row from before reads. */
-  reads: z.array(WatchpointRead).optional(),
   /** The fresh reviewer's answer on each hit of a watchpoint set to Review; absent on a row from before reviewers. */
   reviews: z.array(WatchpointReview).optional(),
 });
@@ -234,10 +218,8 @@ export const WatchpointCardDetail = z.object({
     z.object({
       key: z.string(),
       label: z.string(),
-      /** What the judge read of the hit, when it was read. */
-      verdict: z.enum(WatchpointReadVerdict).optional(),
-      /** Set when a fresh reviewer passed the hit to the builder: what it made of it, with its reason and notes. */
-      review: ReviewerAnswer.optional(),
+      /** Set when the hit holds the pull request. */
+      verdict: z.enum(WatchpointHoldReason).optional().catch(undefined),
       /** The hash of the diff the card showed; Merge approves that diff only. */
       hash: z.string().optional(),
     }),

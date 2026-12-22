@@ -7,8 +7,8 @@ import {
   ChangedFilePicture,
   FoldChip,
   ForYouPicture,
-  LookCardPicture,
   LookChip,
+  UpdateRowPicture,
 } from './watchpoint-pictures';
 
 export const WATCHPOINTS_GUIDE = 'How watchpoints work';
@@ -43,9 +43,9 @@ export function WatchpointsGuide({
           picture: <ForYouPicture />,
         },
         {
-          title: 'Ask also asks you',
-          caption: 'One Look card per task. The task never waits for your answer.',
-          picture: <LookCardPicture />,
+          title: 'Updates lists it',
+          caption: 'One row per watchpoint in the Inbox. Nothing waits for you to read it.',
+          picture: <UpdateRowPicture />,
         },
       ]}
       scope={
@@ -63,10 +63,10 @@ export function WatchpointsGuide({
   );
 }
 
-/** The stills beside the rungs that leave something to see: Show's fold and Ask's card. */
+/** The stills beside the rungs that leave something to see: Show's fold and Hold's card. */
 const PICTURES: Partial<Record<WatchpointLoudness, ReactNode>> = {
-  [WatchpointLoudness.Show]: <FoldChip loudness="Show" />,
-  [WatchpointLoudness.Ask]: <LookChip />,
+  [WatchpointLoudness.Show]: <FoldChip />,
+  [WatchpointLoudness.Hold]: <LookChip />,
 };
 
 const RUNGS: readonly HelpOption[] = LADDER.map((rung) => {

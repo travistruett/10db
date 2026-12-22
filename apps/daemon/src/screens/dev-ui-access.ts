@@ -236,7 +236,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/app-runtime': "The copy apps and this Mac's memory are for the 10db app.",
   '/night-report':
     "The night report is about 10db's own work, read from the CLI and the saved file.",
-  '/report': "The Report is about 10db's own work, drawn only in the 10db app's Inbox.",
+  '/updates': "Updates are about 10db's own work, drawn only in the 10db app's Inbox.",
   '/admission': "The machine's load, free disk and lane count are for the 10db app.",
 };
 

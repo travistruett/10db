@@ -199,6 +199,7 @@ import {
   type LinearReporter,
 } from '../linear';
 import {
+  createDoneFindings,
   createRadar,
   createRadarLaunch,
   createRadarRuns,
@@ -425,7 +426,6 @@ import { oneLine, readCommitted, readComposeServices } from '../folders';
 import { createHazardAssessor, subscribeHazardAssessment } from '../hazards';
 import {
   announceCoverage,
-  applyReadAllowedAnswer,
   backgroundSubjects,
   createWatchpointCoverage,
   ReviewerUnavailableError,
@@ -722,7 +722,7 @@ import {
   createNightReportService,
   NIGHT_ENDS_HOUR,
 } from '../night-report';
-import { createReportService } from '../report';
+import { createUpdatesService } from '../updates';
 import { createStatusService } from '../status';
 import {
   createAdmission,
@@ -1672,8 +1672,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const held = applyHeldAnswer(runner, ctx, item, answer, logger);
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
-      // Let It Act or Keep Asking Me on the watchpoint read's card is stored for its project in this write.
-      applyReadAllowedAnswer(ctx, item, answer);
       applyRepeatFindingsAnswer(ctx, item, answer);
       // File Fix Task on a red base branch's card files one task to fix the branch.
       applyBaseRedAnswer(ctx, item, answer);
@@ -1807,7 +1805,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dir: join(opts.dataDir, 'night-reports'),
     machineLaneCap: () => capacitySettings(state.db).machineLaneCap,
   });
-  const report = createReportService({ state, clock });
   // Holds that pause work and end by themselves show as a line in the app's header, not as Inbox cards.
   const status = createStatusService({
     clock,
@@ -3708,6 +3705,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // Labels say what each item is, and items of removed accounts or workspaces are reported once.
   void tidyKeychain({ state, keychain: judgeKeychain, slack: slackClients !== null, log: logger });
   const slackConnections = createSlackConnections({ state, off: slackClients === null });
+  const updates = createUpdatesService({
+    state,
+    clock,
+    connectedTeams: () => slackConnections.connectedTeams(),
+  });
   const projectQuestions: ProjectQuestionDeps = {
     adapter,
     launcher,
@@ -4973,7 +4975,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     gateSlots,
     status,
     nightReport,
-    report,
+    updates,
     systemCheck: () =>
       opts.systemCheck
         ? opts.systemCheck({ git: gitBin, gh: ghBin }, () =>
@@ -5762,6 +5764,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     topics: radarTopics,
     subscribe: (listener) => bus.subscribe(listener),
   });
+  // An upgrade Radar asked for that the project has since made is settled, so it stops being news.
+  const doneFindings = createDoneFindings({
+    state,
+    clock,
+    log: logger.child({ component: 'radar' }),
+    git,
+  });
   const radar = createRadar({
     state,
     runs: radarRuns,
@@ -5950,6 +5959,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   await secondOpinionRuns.recover();
   // After recovery, so a topic missed while the daemon was down runs once; each next time moves on from now.
   radarSchedule.start();
+  doneFindings.start();
   // A takeover the daemon lost while it was opening left files for a chat that is not in the terminal.
   takeover.recover();
   await finishSeals({
@@ -6308,6 +6318,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       linearReconciler.stop();
       await linearReporter.stop();
       radarSchedule.stop();
+      doneFindings.stop();
       radarRuns.stop();
       secondOpinionRuns.close();
       await exploreEngine.close();

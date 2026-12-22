@@ -1,9 +1,11 @@
 import {
+  ASSUMED_OPTION_DETAIL,
   CARD_TYPE,
   CARD_WAITS_UNTIL,
   EventType,
   EvidenceKind,
   InboxState,
+  WorkstreamState,
   type AccountId,
   type AssumptionOutcome,
   type BatchId,
@@ -11,9 +13,8 @@ import {
   type ProjectId,
   type TaskId,
   type WorkstreamId,
-  type WorkstreamState,
 } from '@10db/contracts';
-import { and, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
 import { projectFollowUpSources } from './follow-up-chain';
 import type { DbReader } from './store';
@@ -154,6 +155,60 @@ const isAsk = (tier: string | null, decider: string | null): boolean =>
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 
+/**
+ * The cards that are the builder's to decide. A failure still waiting for 10db is not yet one, and a question its run
+ * went ahead on is no longer one, so the count is the Inbox's.
+ */
+function asksWhere(db: DbReader, where: SQL) {
+  return db
+    .select({
+      id: schema.inboxItems.id,
+      projectId: schema.inboxItems.projectId,
+      title: schema.inboxItems.title,
+      urgency: schema.inboxItems.urgency,
+      tier: schema.inboxItems.tier,
+      decider: sql<
+        string | null
+      >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
+      owns: sql<string | null>`json_extract(${schema.inboxItems.detail}, '$.owns')`,
+      waits: sql<
+        string | null
+      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_WAITS_UNTIL)}')`,
+      assumed: sql<
+        string | null
+      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(ASSUMED_OPTION_DETAIL)}')`,
+    })
+    .from(schema.inboxItems)
+    .where(where)
+    .orderBy(schema.inboxItems.createdAt)
+    .all()
+    .filter((row) => row.waits === null && row.assumed === null && isAsk(row.tier, row.decider));
+}
+
+/** The cards raised since then that were the builder's to decide, open or closed. */
+export function countDecisions(db: DbReader, since: string): number {
+  return asksWhere(db, gte(schema.inboxItems.createdAt, since)).length;
+}
+
+/** The tasks a run finished since then, not counting work 10db filed for itself. */
+export function countFinishedTasks(db: DbReader, since: string): number {
+  return (
+    db
+      .select({ tasks: sql<number>`count(distinct ${schema.workstreams.taskId})` })
+      .from(schema.events)
+      .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.events.entityId))
+      .where(
+        and(
+          eq(schema.events.type, EventType.WorkstreamChanged),
+          gte(schema.events.at, since),
+          sql`json_extract(${schema.events.data}, '$.to') = ${WorkstreamState.Done}`,
+          eq(schema.workstreams.selfStarted, false),
+        ),
+      )
+      .get()?.tasks ?? 0
+  );
+}
+
 /** What the morning sections read: the cards and assumptions of the window, the asks open now and the accounts' use. */
 export type MorningInputs = Pick<
   NightReportInputs,
@@ -227,28 +282,9 @@ export function readMorningInputs(
     .orderBy(schema.assumptions.createdAt)
     .all();
 
-  const openAsks = db
-    .select({
-      id: schema.inboxItems.id,
-      projectId: schema.inboxItems.projectId,
-      title: schema.inboxItems.title,
-      urgency: schema.inboxItems.urgency,
-      tier: schema.inboxItems.tier,
-      decider: sql<
-        string | null
-      >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
-      owns: sql<string | null>`json_extract(${schema.inboxItems.detail}, '$.owns')`,
-      waits: sql<
-        string | null
-      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_WAITS_UNTIL)}')`,
-    })
-    .from(schema.inboxItems)
-    .where(eq(schema.inboxItems.state, InboxState.Open))
-    .orderBy(schema.inboxItems.createdAt)
-    .all()
-    // A failure still waiting for 10db is not yet a decision the builder needs to make.
-    .filter((row) => row.waits === null && isAsk(row.tier, row.decider))
-    .map(({ id, projectId, title, urgency, owns }) => ({ id, projectId, title, urgency, owns }));
+  const openAsks = asksWhere(db, eq(schema.inboxItems.state, InboxState.Open)).map(
+    ({ id, projectId, title, urgency, owns }) => ({ id, projectId, title, urgency, owns }),
+  );
 
   const accountUse = db
     .select({

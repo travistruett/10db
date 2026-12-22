@@ -16,7 +16,7 @@ import { useInbox } from '../daemon/queries';
 import { ViewBoundary } from '../shell/view-boundary';
 import { AppError } from '../shell/app-error';
 import { InboxItemId, InboxListState } from '@10db/contracts';
-import { inboxSearch, rememberSelected } from '../views/inbox/inbox-search';
+import { inboxSearch, InboxTab, rememberSelected } from '../views/inbox/inbox-search';
 import { InboxView } from '../views/inbox/inbox-view';
 import { useInOpenChat } from '../views/inbox/open-chat-cards';
 import { ResolvedContent } from '../views/inbox/resolved-content';
@@ -98,7 +98,7 @@ function NotificationTarget({ id }: { readonly id: InboxItemId }) {
       if (list.hasMore && !list.loadingMore) list.loadMore();
       return;
     }
-    rememberSelected(InboxListState.Open, row.key);
+    rememberSelected(InboxTab.Decisions, row.key);
     openCardDirectly(id);
     void navigate({ to: '/inbox', replace: true });
   }, [current, hidden, id, list, navigate, row]);

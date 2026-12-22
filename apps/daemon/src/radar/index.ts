@@ -7,3 +7,5 @@ export { createTopicDraftTools } from './topic-draft';
 export { createReleaseFeed } from './release-feed';
 export { createRadarTopics } from './topics';
 export { createRadarSchedule } from './schedule';
+export { createDoneFindings } from './done-findings';
+export { reportName } from './report-notice';

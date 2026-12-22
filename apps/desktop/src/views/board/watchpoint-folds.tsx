@@ -13,19 +13,17 @@ import { ChangesPanel } from '../sessions/changes-panel';
 import { parseChanges } from '../sessions/changes-files';
 
 // The folds of a watchpoint reading, one per watchpoint, each file with the agent's reason, the reviewer's check and
-// only its matching hunks. The task's For You and the Inbox's Look card both draw them.
+// only its matching hunks. The task's For You, the Inbox's Look card and its Updates draw them.
 
 const LOUDNESS_COLOR: Readonly<Record<WatchpointLoudness, string>> = {
   [WatchpointLoudness.Show]: 'gray',
   [WatchpointLoudness.Review]: 'blue',
-  [WatchpointLoudness.Ask]: 'yellow',
   [WatchpointLoudness.Hold]: 'red',
 };
 
 const LOUDNESS_LABEL: Readonly<Record<WatchpointLoudness, string>> = {
   [WatchpointLoudness.Show]: 'Show',
   [WatchpointLoudness.Review]: 'Review',
-  [WatchpointLoudness.Ask]: 'Ask',
   [WatchpointLoudness.Hold]: 'Hold',
 };
 
@@ -136,6 +134,17 @@ function FileHunks({
   );
 }
 
+/** A match's files, each with its notes and the hunks the reading kept. */
+export function HitFiles({ hit }: { readonly hit: Hit }) {
+  return (
+    <Stack gap="lg" role="list" aria-label={`Files under ${hit.watchpoint.label}`}>
+      {hit.files.map((file, index) => (
+        <FileHunks key={file.path} file={file} first={index === 0} />
+      ))}
+    </Stack>
+  );
+}
+
 function Fold({ hit }: { readonly hit: Hit }) {
   const { watchpoint, files } = hit;
   return (
@@ -161,11 +170,7 @@ function Fold({ hit }: { readonly hit: Hit }) {
               {watchpoint.guidance}
             </Text>
           )}
-          <Stack gap="lg" role="list" aria-label={`Files under ${watchpoint.label}`}>
-            {files.map((file, index) => (
-              <FileHunks key={file.path} file={file} first={index === 0} />
-            ))}
-          </Stack>
+          <HitFiles hit={hit} />
         </Stack>
       </Accordion.Panel>
     </Accordion.Item>
@@ -207,7 +212,7 @@ export function WholeDiff({
   );
 }
 
-/** The reading's folds. `open` says which start open: those that ask or hold, or all of them. */
+/** The reading's folds. `open` says which start open: those a reviewer checks or that hold, or all of them. */
 export function WatchpointFolds({
   hits,
   open,

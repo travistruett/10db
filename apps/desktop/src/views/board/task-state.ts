@@ -11,6 +11,7 @@ import {
   retryTargetAfterRejection,
   REVERT_COMMIT_LINE,
   REVERTED_NOTICE_KEY,
+  RunStopState,
   StepRole,
   TaskStatus,
   WorkspaceMode,
@@ -21,6 +22,7 @@ import {
   type ShippedAtLimit,
   type Notice,
   type QueueWait,
+  type RunStop,
   type TaskDto,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
@@ -175,12 +177,17 @@ export function failureLine(
     readonly failureKind: string | null;
     readonly notice?: Notice | null;
     readonly revertTold?: boolean;
+    readonly stopped?: RunStop | null;
   },
   retryable: boolean,
 ): string {
+  if (workstream.stopped?.state === RunStopState.Working)
+    return 'It stopped. 10db is working out why, and goes on by itself.';
   const failed = workstream.steps[workstream.stepIndex];
   const step = failed ? STEP_NAME[failed.role] : null;
-  const happened = whatHappened(workstream.failureKind, step);
+  const why = workstream.stopped?.why ?? null;
+  const happened =
+    why === null ? whatHappened(workstream.failureKind, step) : `10db couldn't finish it: ${why}`;
   if (!retryable) return happened;
   return `${happened} ${whatRetryDoes(workstream.failureKind, workstream.steps, workstream.stepIndex, step, workstream.notice ?? null, workstream.revertTold ?? false)}`;
 }
@@ -659,7 +666,12 @@ function stateOf(
             ? canRetryRun(task, workstream, batch)
             : batchAllowsRetry(undefined, workstream, batch),
         ),
-        color: 'red',
+        color:
+          workstream.stopped === null
+            ? 'red'
+            : workstream.stopped.state === RunStopState.Working
+              ? 'blue'
+              : 'gray',
         detail: workstream.failureReason,
       };
     case S.Done:

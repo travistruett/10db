@@ -216,6 +216,9 @@ export function findingsRefusal(input: {
 /** The `detail` key of a failed workstream's card when a reviewer's rejection ended it. */
 export const REVIEW_CARD_DETAIL = 'reviewRejection';
 
+/** The answer that ships a task whose review stopped it, as it stands: the card shows what the review found first. */
+export const SHIP_ANYWAY_CHOICE = 'Ship anyway';
+
 /** What that card shows of the review that failed the workstream; the summary is the whole review. */
 export const ReviewCardDetail = z.object({
   role: z.enum(StepRole),

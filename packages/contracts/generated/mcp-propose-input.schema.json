@@ -200,7 +200,6 @@
                       "enum": [
                         "show",
                         "review",
-                        "ask",
                         "hold"
                       ]
                     },
@@ -326,7 +325,6 @@
                   "enum": [
                     "show",
                     "review",
-                    "ask",
                     "hold"
                   ]
                 },

@@ -39,7 +39,6 @@ export const ProjectChoice = {
   Default: 'default',
   Show: WatchpointLoudness.Show,
   Review: WatchpointLoudness.Review,
-  Ask: WatchpointLoudness.Ask,
   Hold: WatchpointLoudness.Hold,
   Off: 'off',
 } as const;

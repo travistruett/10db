@@ -1,4 +1,4 @@
-import { endedOnBranch, WorkstreamState } from '@10db/contracts';
+import { endedOnBranch, RunStopState, WorkstreamState } from '@10db/contracts';
 import { Badge, Box, Tooltip, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { RunWithSteps } from '../../daemon/run-steps';
@@ -22,7 +22,9 @@ export function doing(ws: RunWithSteps): string {
         ? 'Waiting on you'
         : `Question out with ${ws.waitingOn.names.join(', ')}`;
     case S.Failed:
-      return ws.failureReason ?? 'Failed';
+      return ws.stopped?.state === RunStopState.Working
+        ? 'Stopped · 10db is working out why'
+        : whyStopped(ws);
     case S.Queued:
       // A notice says it in more words; else what the run waits for, as the Board's queue line has it.
       return ws.notice?.line ?? (ws.wait ? `Waiting ${ws.wait.line}` : 'Waiting for a free lane');
@@ -46,10 +48,14 @@ export function doing(ws: RunWithSteps): string {
   }
 }
 
-/** A failed line's quiet detail: the step it stopped at. Its dot's hover card says the rest. */
-export function failedAt(run: RunWithSteps): string {
+/** Why a run stopped, in a line: 10db's words when it gave up on the run, else the reason's first sentence. */
+export function whyStopped(
+  run: Pick<RunWithSteps, 'stopped' | 'failureReason' | 'steps' | 'stepIndex'>,
+): string {
+  const why = run.stopped?.why ?? run.failureReason;
+  if (why !== null) return /^[\s\S]*?[.!?](?=\s|$)/.exec(why.trim())?.[0] ?? why.trim();
   const step = run.steps[run.stepIndex];
-  return step === undefined ? 'Failed' : `Failed at ${STEP_LABEL[step.role]}`;
+  return step === undefined ? 'Stopped' : `Stopped at ${STEP_LABEL[step.role]}`;
 }
 
 export const LineTone = { You: 'you', Plain: 'plain' } as const;
@@ -69,7 +75,6 @@ export function TaskLine({
   tone = LineTone.Plain,
   when,
   action,
-  compact = false,
   onOpen,
 }: {
   readonly mark: ReactNode;
@@ -80,8 +85,6 @@ export function TaskLine({
   readonly tone?: LineTone;
   readonly when: string;
   readonly action?: ReactNode;
-  /** Outside a project card: no bar or model columns, so the title and state take the room. */
-  readonly compact?: boolean;
   readonly onOpen: () => void;
 }) {
   // A held run says what it is held for in place of its step: nothing of it is moving.
@@ -94,7 +97,7 @@ export function TaskLine({
   const step = running?.steps[running.stepIndex];
   return (
     <div className={classes['line']}>
-      <div className={classes['cols']} data-compact={compact || undefined}>
+      <div className={classes['cols']}>
         <span className={classes['lineMark']}>{mark}</span>
         <UnstyledButton className={classes['lineOpen']} onClick={onOpen}>
           <span className={classes['lineTitleCell']}>
@@ -155,7 +158,7 @@ export function WaitRing() {
   );
 }
 
-/** The mark for a run's line: a ring waits on the builder, a dot runs, red failed, green merged, gray waits. */
+/** The mark for a run's line: a ring waits on the builder, a dot runs, green merged, gray waits. */
 export function RunMark({ color }: { readonly color: string }) {
   if (color === 'yellow') return <WaitRing />;
   return <StatusDot color={color} />;

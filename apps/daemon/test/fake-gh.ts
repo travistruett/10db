@@ -40,6 +40,7 @@ export type GhMethod =
   | 'runFailedJobs'
   | 'rerunFailed'
   | 'jobHadNoRunner'
+  | 'jobRefusedForBilling'
   | 'baseChecks'
   | 'baseRequiredContexts'
   | 'baseLandingRules'
@@ -96,6 +97,8 @@ export class FakeGh implements Gh {
   readonly failRerunOf = new Map<string, GhError>();
   /** The Actions jobs GitHub cancelled because no hosted runner picked them up (no runner, no steps). */
   readonly noRunnerJobs = new Set<string>();
+  /** The Actions jobs GitHub would not start over billing. */
+  readonly billingRefusedJobs = new Set<string>();
   /** The merge commit of a merged pull request, by its URL; a stand-in that is no commit otherwise. */
   readonly mergeShas = new Map<string, string>();
   /** The checks not green on the base branch, as `baseChecks` reads them. */
@@ -330,6 +333,10 @@ export class FakeGh implements Gh {
 
   jobHadNoRunner(input: { readonly repo: string; readonly jobId: string }): Promise<boolean> {
     return this.call('jobHadNoRunner', input, () => this.noRunnerJobs.has(input.jobId));
+  }
+
+  jobRefusedForBilling(input: { readonly repo: string; readonly jobId: string }): Promise<boolean> {
+    return this.call('jobRefusedForBilling', input, () => this.billingRefusedJobs.has(input.jobId));
   }
 
   baseChecks(input: { readonly repo: string; readonly branch: string }): Promise<BaseStatus> {

@@ -27,7 +27,8 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
   the newest review or QA verdict, counts only. The same runs size each rigor's default review rounds, stored by the
   08:00 job and at each start, never by a GET
   (`docs/architecture/decisions/2026-12-06-review-rounds-are-sized-from-10dbs-own-runs.md`).
-- **Stopped runs** (`stopped-runs.ts`, over `team`'s records) ignore the window too: two weeks, counts only. It is the
+- **Stopped runs** (`stopped-runs.ts`, over `team`'s records) ignore the window too: two weeks, counts only, beside the tasks
+  finished and the cards the builder had to decide in them. It is the
   measure `docs/architecture/decisions/2026-12-21-10db-finishes-a-stopped-run-itself.md` is kept or dropped by.
 - Lane figures replay the recorded states and waits per minute. A run records one wait at a time, so blocked time
   names the last wait, not every blocker.
@@ -38,9 +39,9 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
   plan use per account sums the window's sessions by account. A Claude plan shows its share of the plan's limit; a
   keyed or Bedrock account shows tokens and dollars marked "no plan limit"; a Codex plan shows Codex tokens.
   Asks are counted apart from statuses and rule cards in `asksByKind` and `otherCardsByKind`.
-- **The Inbox's Report** (`../report/AGENTS.md`) is where the builder reads these sections: the same `morningSections`, over a
-  rolling window. The 08:00 notice is retired; the saved file (`save=true`, the CLI's `report`, the 08:00 job and the
-  start catch-up) stays for the CLI and for keeping, and posts nothing.
+- **Where it is read:** the saved file (`save=true`, the CLI's `report`, the 08:00 job and the start catch-up) and the
+  CLI. It posts nothing: what the builder asked to be told of is the Inbox's Updates (`../updates/AGENTS.md`), and
+  Activity is 10db's log.
 - **Card diet.** A card with no choice that does work is not an ask. Notices, each swept by `daemon/notice-sweep.ts`: a
   failed Radar run (`radar-run-failed`), a ready report (`radar-report-ready`), "app did not start"
   (`app-start-failed`, so setup health does not list it) and agent-os differing from Knowledge (`agent-os-differs`).

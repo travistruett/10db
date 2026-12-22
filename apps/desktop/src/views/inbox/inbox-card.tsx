@@ -7,10 +7,12 @@ import {
   AccountCardDetail,
   AccountProblem,
   InboxKind,
+  isAssumedQuestion,
   isParkChoice,
   PROPOSAL_ATTACH_FILES,
   PROPOSAL_ATTACH_TASK_DETAIL,
   RECOMMENDATION_REASON_DETAIL,
+  SHIP_ANYWAY_CHOICE,
   TaskId,
   UNSANDBOXED_DETAIL,
   type DecisionRecording,
@@ -44,7 +46,8 @@ import { isPrecedentCard, PrecedentCard } from './precedent-card';
 import { ReviewRejection, reviewRejection } from '../review/review-rejection';
 import { HookApprovalDetails, hookReview, useNoHookPicked } from './hook-approval';
 import { McpApprovalDetails, mcpReview } from './mcp-approval';
-import { CardActions, KeyHint } from './card-actions';
+import { CardActions, KeyHint, type NoteHandle } from './card-actions';
+import { startingNote } from './card-answer';
 import { marks } from './card-brief';
 import { CardDetails, YoursLine } from './card-details';
 import { cardSentence, repeatsTitle } from './card-sentence';
@@ -57,6 +60,7 @@ import { KIND_ICONS } from './kind-icons';
 import { optionLabel } from './permission-labels';
 import { usePrincipleOf } from './principle-card';
 import { RecordDecision } from './record-decision';
+import { whyYou } from './why-you';
 import { PRINCIPLE_KIND_LABELS } from '../knowledge/knowledge-labels';
 import { SettingsSectionKey } from '../settings/sections';
 import { usePeople } from '../../daemon/people';
@@ -90,7 +94,7 @@ export interface InboxCardProps {
   readonly recording: DecisionRecording | null;
   readonly error: string | null;
   readonly pending: boolean;
-  readonly noteRef: RefObject<HTMLTextAreaElement | null>;
+  readonly noteRef: RefObject<NoteHandle | null>;
   readonly onChoose: (choice: string) => void;
   readonly onNote: (note: string) => void;
   readonly onRecord: (recording: DecisionRecording | null) => void;
@@ -246,6 +250,22 @@ function attachTaskOf(item: InboxItemDto): TaskId | null {
   return task.success ? task.data : null;
 }
 
+/** What 10db tells the next run when the card's try-again answer is sent, and which answer that is. */
+function retryNoteOf(
+  item: InboxItemDto,
+): { readonly choice: string; readonly note: string } | null {
+  const option = item.options.find((o) => startingNote(item, o.label) !== '');
+  return option === undefined
+    ? null
+    : { choice: optionLabel(item, option, null), note: startingNote(item, option.label) };
+}
+
+/** The recommended answer's own words on the card, "this" when the card names none. */
+function optionLabelOf(item: InboxItemDto, area: string | null): string {
+  const option = item.options.find((o) => o.label === item.recommendation);
+  return option === undefined ? 'this' : optionLabel(item, option, area);
+}
+
 function cardLink(item: InboxItemDto): string | null {
   if (item.kind !== InboxKind.Flag) return null;
   const link = item.detail?.['link'];
@@ -309,6 +329,8 @@ export function InboxCard({
         )
       }
       sentence={sentence}
+      // A question 10db went ahead on waits on no one, and a hook card says why in full above its answers.
+      why={isAssumedQuestion(item) || hooks !== null ? null : whyYou(item)}
       count={count}
       framed={framed}
       extra={extra}
@@ -411,6 +433,12 @@ export function InboxCard({
   // The chosen answer asks for the builder's note: the field says so, and Send Answer waits for it.
   const noteRequired = item.options.find((option) => option.label === choice)?.needsNote === true;
   const noteMissing = noteRequired && note.trim() === '';
+  // What a review found opens by itself for an answer that rests on it: one that ships the work as it stands, or
+  // one that says what to do differently.
+  const findingsOpen = rejection !== null && (choice === SHIP_ANYWAY_CHOICE || noteRequired);
+  const findingCount = rejection === null || findingsOpen ? 0 : rejection.findings.length;
+  // A review's findings are what its note repeats, so only another kind of stop shows the note.
+  const nextRun = rejection === null ? retryNoteOf(item) : null;
   const attachTo = attachTaskOf(item);
   const why = recommendationReasonOf(item);
   const link = cardLink(item);
@@ -508,7 +536,6 @@ export function InboxCard({
         {guardrailDiff && !wholeAbove && !replacesBody ? (
           <GuardrailDiffBlock detail={item.detail} />
         ) : null}
-        {rejection ? <ReviewRejection review={rejection} /> : null}
         {hasOptions ? (
           <Radio.Group value={choice} onChange={onChoose} aria-label="Answer">
             <Stack gap="xs">
@@ -557,11 +584,6 @@ export function InboxCard({
                             {marks(option)}
                           </Text>
                         )}
-                        {why === null || item.recommendation !== option.label ? null : (
-                          <Text size="xs" mt={4}>
-                            {why}
-                          </Text>
-                        )}
                       </div>
                     </Group>
                   </Radio.Card>
@@ -570,6 +592,7 @@ export function InboxCard({
             </Stack>
           </Radio.Group>
         ) : null}
+        {rejection !== null && findingsOpen ? <ReviewRejection review={rejection} /> : null}
         {attachTo === null ? null : (
           // A lane asked for files: they are attached here, to its task, and the first to land picks the answer.
           <TaskAttachments
@@ -639,13 +662,42 @@ export function InboxCard({
           item={item}
           happened={hiddenHappened}
           yoursAbove={yoursAbove !== null}
+          holds={
+            findingCount === 0
+              ? null
+              : `${String(findingCount)} ${findingCount === 1 ? 'finding' : 'findings'}`
+          }
           more={
+            (rejection !== null && !findingsOpen) ||
+            why !== null ||
+            nextRun !== null ||
             bodyInDetails ||
             laneContext !== null ||
             context !== null ||
             (splitReasons && hasConsequence(item))
           }
         >
+          {why === null ? null : (
+            <Text size="sm">
+              <Text span fw={600}>
+                {`Why ${optionLabelOf(item, principle?.area ?? null)}: `}
+              </Text>
+              {why}
+            </Text>
+          )}
+          {rejection !== null && !findingsOpen ? <ReviewRejection review={rejection} /> : null}
+          {nextRun === null ? null : (
+            <Stack gap={4}>
+              <Text size="sm" fw={600}>{`What ${nextRun.choice} tells the next run`}</Text>
+              <Text
+                size="xs"
+                c="dimmed"
+                style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+              >
+                {nextRun.note}
+              </Text>
+            </Stack>
+          )}
           {splitReasons ? <CardReasonRows item={item} part="consequence" /> : null}
           {bodyInDetails ? <CardBody item={item} withDiff={false} /> : null}
           {laneContext === null ? null : <CardBody item={laneContext} />}

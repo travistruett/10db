@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { NOISY_MIN_RAISED, NOISY_SHARE } from './inbox-card-types';
 import { AreaName, DEFAULT_HAZARDS, DEPS_HAZARD, PathPattern } from './entities';
 import { TopicKey } from './knowledge';
-import { WatchpointLoudness } from './watchpoint-hit';
+import { StoredLoudness, WatchpointLoudness } from './watchpoint-hit';
 
 /** A regex over a changed line, matched case-insensitively; it must compile. */
 export const WatchpointLinePattern = z
@@ -50,12 +50,12 @@ export const Watchpoint = z.object({
    * guidance in the build and review briefs. A list stored before this field reads as none.
    */
   knowledge: z.array(TopicKey).max(MAX_WATCHPOINT_KNOWLEDGE).default([]),
-  loudness: z.enum(WatchpointLoudness),
+  loudness: StoredLoudness,
   /** The library key it came from, so a starter's later revision knows which watchpoints to touch. */
   starter: z.string().nullable().default(null),
   /**
-   * Opt-in: a hit whose change is additive (`WatchpointChange`) acts as Show, an Activity notice with no card and no
-   * hold; risky and unknown hits keep the loudness. Off reads as before.
+   * Opt-in: a hit whose change is additive (`WatchpointChange`) acts as Show, an update with no card and no hold;
+   * risky and unknown hits keep the loudness. Off reads as before.
    */
   cardOnlyOnRisky: z.boolean().default(false),
 });
@@ -198,7 +198,7 @@ export const STARTER_WATCHPOINTS: readonly Watchpoint[] = [
     guidance:
       'Check that the migration can run on existing data, that it is safe to apply while the old code still runs, and that nothing depends on a rollback.',
     knowledge: [],
-    loudness: WatchpointLoudness.Ask,
+    loudness: WatchpointLoudness.Show,
     starter: 'migrations',
     cardOnlyOnRisky: false,
   },
@@ -362,7 +362,7 @@ export const INITIAL_WATCHPOINTS: readonly Watchpoint[] = STARTER_WATCHPOINTS.fi
  * The starters' revision now. A list saved before revisions existed counts as revision 1; every save stamps the
  * current one, so a revision is applied to a list once and a builder's later choice is never undone by it.
  */
-export const STARTER_REVISION = 4;
+export const STARTER_REVISION = 5;
 
 /**
  * The starters as an earlier revision shipped them, for those whose loudness or guidance later changed. A builder's
@@ -374,30 +374,7 @@ export const STARTER_WATCHPOINT_REVISIONS: readonly {
   readonly was: Watchpoint;
 }[] = [
   {
-    since: 2,
-    was: {
-      key: 'migrations',
-      label: 'Migrations',
-      why: "A revert can't undo a migration that ran.",
-      globs: [
-        '**/migrations/**',
-        '**/drizzle/**',
-        '**/alembic/versions/**',
-        '**/db/migrate/**',
-        '**/prisma/migrations/**',
-      ],
-      lines: [],
-      question: null,
-      guidance:
-        'Check that the migration can run on existing data, that it is safe to apply while the old code still runs, and that nothing depends on a rollback.',
-      knowledge: [],
-      loudness: WatchpointLoudness.Show,
-      starter: 'migrations',
-      cardOnlyOnRisky: false,
-    },
-  },
-  {
-    since: 2,
+    since: 5,
     was: {
       key: 'contracts',
       label: 'Contracts and API',
@@ -409,40 +386,6 @@ export const STARTER_WATCHPOINT_REVISIONS: readonly {
         'Check that every change is additive, that nothing is removed or narrowed, and that callers are updated.',
       knowledge: [],
       loudness: WatchpointLoudness.Show,
-      starter: 'contracts',
-      cardOnlyOnRisky: false,
-    },
-  },
-  {
-    since: 3,
-    was: {
-      key: 'contracts',
-      label: 'Contracts and API',
-      why: 'Other code and other people depend on these shapes, and a break reaches them late.',
-      globs: ['**/contracts/**', '**/*.proto', '**/openapi*.{yaml,json}', '**/schema.graphql'],
-      lines: [],
-      question: null,
-      guidance:
-        'Check that every change is additive, that nothing is removed or narrowed, and that callers are updated.',
-      knowledge: [],
-      loudness: WatchpointLoudness.Ask,
-      starter: 'contracts',
-      cardOnlyOnRisky: false,
-    },
-  },
-  {
-    since: 4,
-    was: {
-      key: 'contracts',
-      label: 'Contracts and API',
-      why: 'Other code and other people depend on these shapes, and a break reaches them late.',
-      globs: ['**/contracts/**', '**/*.proto', '**/openapi*.{yaml,json}', '**/schema.graphql'],
-      lines: [],
-      question: null,
-      guidance:
-        'Check that nothing is removed or narrowed without its callers updated, and that nothing outside this repository breaks.',
-      knowledge: [],
-      loudness: WatchpointLoudness.Ask,
       starter: 'contracts',
       cardOnlyOnRisky: false,
     },
@@ -501,7 +444,7 @@ export function revisedWatchpoints(stored: readonly Watchpoint[], savedAt = 1): 
 /**
  * Whether 10db has a risky-or-additive rule table for what a watchpoint covers: the Migrations and Contracts starters
  * and any watchpoint whose globs reach only `.sql` files or TypeScript files under a contracts folder. Only such a
- * watchpoint can use "card only on risky changes"; for any other the option would do nothing.
+ * watchpoint can act on only risky changes; for any other the option would do nothing.
  */
 export function hasChangeClassifier(w: Pick<Watchpoint, 'key' | 'starter' | 'globs'>): boolean {
   const named = ['migrations', 'contracts'];

@@ -1,6 +1,7 @@
 # Leaving the Report marks it read, and the Inbox row says where the news is, not how much
 
 - **Date:** 2026-12-06
+- **Superseded by:** `decisions/2026-12-22-what-the-builder-asked-to-be-told-is-an-update-in-the-inbox.md`
 
 ## Decision
 

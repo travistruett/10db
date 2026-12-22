@@ -1,4 +1,4 @@
-import type { GoalDigestDto } from '@10db/contracts';
+import type { GoalDigestDto, WorkstreamId } from '@10db/contracts';
 import {
   Alert,
   Anchor,
@@ -125,21 +125,10 @@ export function GoalBar({
   );
 }
 
-/**
- * What needs the builder: the open Inbox cards on the goal's tasks, and each task whose run failed
- * with its Retry. Draws nothing when neither exists.
- */
-export function NeedsYou({
-  digest,
-  rows,
-}: {
-  readonly digest: GoalDigestDto;
-  readonly rows: readonly TaskRow[];
-}) {
-  const retry = useRetryWorkstream();
+/** What needs the builder: the open Inbox cards on the goal's tasks. Draws nothing when none is open. */
+export function NeedsYou({ digest }: { readonly digest: GoalDigestDto }) {
   const cards = [...digest.waitingOn.recent, ...digest.waitingOn.earlier];
-  const failed = rows.flatMap((row) => (row.failed ? [{ row, ws: row.failed }] : []));
-  if (cards.length === 0 && failed.length === 0) return null;
+  if (cards.length === 0) return null;
   return (
     <Zone title="Needs You">
       <Stack gap={4}>
@@ -156,27 +145,51 @@ export function NeedsYou({
             </Anchor>
           </Group>
         ))}
+      </Stack>
+    </Zone>
+  );
+}
+
+/**
+ * The goal's tasks whose run stopped with no card (`asked`, which Needs You lists), each with what stopped it and
+ * its Retry. Draws nothing when none has.
+ */
+export function Stopped({
+  rows,
+  asked,
+}: {
+  readonly rows: readonly TaskRow[];
+  readonly asked: ReadonlySet<WorkstreamId>;
+}) {
+  const retry = useRetryWorkstream();
+  const failed = rows.flatMap((row) =>
+    row.failed && !asked.has(row.failed.id) ? [{ row, ws: row.failed }] : [],
+  );
+  if (failed.length === 0) return null;
+  return (
+    <Zone title="Stopped">
+      <Stack gap={4}>
         {failed.map(({ row, ws }) => (
           <Group key={ws.id} gap="xs" wrap="nowrap" justify="space-between">
             <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
-              <StatusDot color="red" />
+              <StatusDot color={ws.stopped === null ? 'red' : 'gray'} />
               <Tooltip
-                label={ws.failureReason}
-                disabled={!ws.failureReason}
+                label={ws.stopped?.why ?? ws.failureReason}
+                disabled={!(ws.stopped?.why ?? ws.failureReason)}
                 withArrow
                 multiline
                 maw={360}
                 openDelay={300}
               >
                 <Text size="sm" lineClamp={2}>
-                  {`Failed: ${row.label}. ${failureLine(ws, row.retryable)}`}
+                  {`${row.label}. ${failureLine(ws, row.retryable)}`}
                 </Text>
               </Tooltip>
             </Group>
             {row.retryable ? (
               <Button
                 size="compact-xs"
-                variant="light"
+                variant="default"
                 loading={retry.isPending && retry.variables.id === ws.id}
                 onClick={() => {
                   retry.mutate({ id: ws.id });

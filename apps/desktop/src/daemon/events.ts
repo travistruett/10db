@@ -62,7 +62,7 @@ import { designCheckKeys, projectCommandsKeys, screenKeys } from './screen-queri
 import { skipKeys } from './skip-queries';
 import { attachmentKeys } from './task-attachment-queries';
 import { evalMarkerKeys } from './evals-queries';
-import { reportKeys } from './report-queries';
+import { updatesKeys } from './updates-queries';
 import { watchpointKeys } from './watchpoint-queries';
 import { statusKeys } from './status-queries';
 import {
@@ -192,8 +192,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     taskSessionKeys.all,
     shapeKeys.startCountsAll,
   ],
-  // A session's span says which tasks ran that day.
-  session: [...WORK, humanTouchKeys.all, reportKeys.all],
+  session: [...WORK, humanTouchKeys.all],
   claim: [...WORK, CANDIDATES],
   handoff: WORK,
   // A run's watchpoint reading is an evidence row, so its For You section follows it.
@@ -203,7 +202,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     watchpointKeys.hits,
     watchpointKeys.allStats,
     evalMarkerKeys.all,
-    reportKeys.all,
+    updatesKeys.all,
   ],
   // An account pause moves workstreams, which send their own events.
   account: [accountKeys.all, modelKeys.all, trustKeys.signIns],
@@ -216,7 +215,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     cardTypesKeys.all,
     acceptanceFiguresKeys.all,
     watchpointKeys.allStats,
-    reportKeys.all,
+    updatesKeys.all,
   ],
   app_setting: [
     linearReadKeys.all,
@@ -227,7 +226,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     queryKeys.cleanupReport,
     watchpointKeys.all,
     capacityKey,
-    reportKeys.all,
+    updatesKeys.all,
   ],
   // Settings › People lists people and the routes each answers; Question Routing and a task's question routes
   // name them. Step plans, which only the batch sheet shows, are not read from people; they follow personas,
@@ -237,13 +236,13 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   // A link's row, generation or note changed: the links list, the dialog and its address follow.
   review_link: [reviewLinkKeys.all],
   // A Radar run filed, failed or moved, or a finding was triaged: the lists, the report and a task's why follow.
-  research_run: [radarKeys.all],
-  research_finding: [radarKeys.all],
+  research_run: [radarKeys.all, updatesKeys.all],
+  research_finding: [radarKeys.all, updatesKeys.all],
   // A topic was saved, edited, paused, run or deleted: its page, the Topics table and the panel's groups follow.
   research_topic: [radarKeys.all],
   // Placement follows the live connection: a sent card is Waiting's while Slack is connected, so every list
   // and every count is read again.
-  slack: [SLACK_KEY, queryKeys.inbox, ['inbox-rows']],
+  slack: [SLACK_KEY, queryKeys.inbox, ['inbox-rows'], updatesKeys.all],
   stakeholder_timers: [TIMERS_KEY],
   // A send going out or coming back changes how many questions a project has out, which its Slack Select reads.
   // The runs its card targets show who the question is out with (`waitingOn`): the send names them, and they are

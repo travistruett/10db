@@ -1,17 +1,28 @@
-import { WorkstreamFailure, WorkstreamId, WorkstreamState } from '@10db/contracts';
+import {
+  EvidenceKind,
+  RunStopState,
+  WorkstreamFailure,
+  WorkstreamId,
+  WorkstreamState,
+  type EvidenceDto,
+  type RunStop,
+  type WorkstreamDto,
+} from '@10db/contracts';
 import {
   getAppSetting,
   getWorkstreamRow,
   listAppSettings,
+  listEvidence,
   setAppSetting,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
 
-// A run its review stopped, or that built nothing, is 10db's to finish: it works out why, tries again at most
-// `MOST_TRIES` times, and then parks it. This is the record of that, one per run, so a restart carries on where the
-// last daemon was and never gives a run more tries than it has.
+// A run its review stopped, that built nothing, or that ran out of moves on its checks, its own files or its
+// hand-offs, is 10db's to finish: it works out why, tries again at most `MOST_TRIES` times, and then parks it. This is
+// the record of that, one per run, so a restart carries on where the last daemon was and never gives a run more tries
+// than it has.
 
 /** How many times 10db tries a stopped run again by itself before it parks it. */
 export const MOST_TRIES = 2;
@@ -75,9 +86,48 @@ export function listStoppedRuns(db: DbReader): { id: WorkstreamId; run: StoppedR
   });
 }
 
-/** Whether 10db finishes a run that failed this way by itself. */
+const FINISHABLE: readonly (string | null)[] = [
+  WorkstreamFailure.RejectedAtLimit,
+  WorkstreamFailure.NothingBuilt,
+  WorkstreamFailure.GateFailed,
+  WorkstreamFailure.RetryLimit,
+  WorkstreamFailure.HandoffLoop,
+];
+
+/** Whether 10db can finish a run that failed this way by itself; `isOursToFinish` says whether it does. */
 export function isFinishable(kind: string | null): boolean {
-  return kind === WorkstreamFailure.RejectedAtLimit || kind === WorkstreamFailure.NothingBuilt;
+  return FINISHABLE.includes(kind);
+}
+
+/** The newest check of the run that failed, with its output; null when none has. */
+export function lastFailedGate(db: DbReader, id: WorkstreamId): EvidenceDto | null {
+  return (
+    listEvidence(db, id).findLast((e) => e.kind === EvidenceKind.Gate && e.exitCode !== 0) ?? null
+  );
+}
+
+/** What the call that fails a run knows of the stop, beside what the run's row says. */
+interface StopCause {
+  readonly kind: WorkstreamFailure;
+  /** Another try can't help, or somebody chose the stop: it stays the builder's. */
+  readonly notOurs?: true;
+}
+
+/**
+ * Pure: whether the stop is 10db's to finish. `redo` says an earlier step can do the rejected work again, `builds`
+ * that an implement step can fix a failed check.
+ */
+export function isOursToFinish(
+  cause: StopCause,
+  at: { readonly redo: boolean; readonly builds: boolean },
+): boolean {
+  if (cause.notOurs === true || !isFinishable(cause.kind)) return false;
+  if (cause.kind === WorkstreamFailure.GateFailed) return at.builds;
+  return (
+    at.redo ||
+    cause.kind === WorkstreamFailure.RetryLimit ||
+    cause.kind === WorkstreamFailure.HandoffLoop
+  );
 }
 
 /** Marks a run 10db is to finish, in the write that fails it. The tries it has had still count. */
@@ -135,6 +185,24 @@ export function isStopDue(db: DbReader, id: WorkstreamId): boolean {
   if (readStoppedRun(db, id)?.state !== StopState.Due) return false;
   const row = getWorkstreamRow(db, id);
   return row.state === WorkstreamState.Failed && isFinishable(row.failureKind);
+}
+
+/** What clients are told of a failed run's stop, from its record; null when the run is not 10db's to finish. */
+export function stopOf(
+  run: Pick<WorkstreamDto, 'state'>,
+  record: StoppedRun | null | undefined,
+): RunStop | null {
+  if (run.state !== WorkstreamState.Failed || record == null) return null;
+  const tries = record.tries.length;
+  switch (record.state) {
+    case StopState.Due:
+      return { state: RunStopState.Working, why: null, tries };
+    case StopState.Parked:
+      return { state: RunStopState.Parked, why: record.parkedWhy, tries };
+    case StopState.Trying:
+    case StopState.Theirs:
+      return null;
+  }
 }
 
 /** The try the run is in, when 10db started it again; null for a run anyone else started. */

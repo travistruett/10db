@@ -9,7 +9,7 @@ export interface LadderRung {
   readonly label: string;
   /** What the builder gets, in one short sentence: the dropdown's line and the line under the control. */
   readonly gets: string;
-  /** How far up the ladder it is: 1 for Show to 4 for Hold. */
+  /** How far up the ladder it is: 1 for Show to 3 for Hold. */
   readonly level: number;
 }
 
@@ -21,26 +21,20 @@ export const LADDER: readonly LadderRung[] = [
   {
     value: WatchpointLoudness.Show,
     label: 'Show',
-    gets: 'Shown in the task and Activity. No card.',
+    gets: 'Listed in Updates and shown in the task.',
     level: 1,
   },
   {
     value: WatchpointLoudness.Review,
     label: 'Review',
-    gets: 'A fresh reviewer checks it. You get a card only if it doubts.',
+    gets: 'A fresh reviewer checks it first. Updates leads with any concern.',
     level: 2,
-  },
-  {
-    value: WatchpointLoudness.Ask,
-    label: 'Ask',
-    gets: 'A card in your Inbox. The task doesn’t wait for it.',
-    level: 3,
   },
   {
     value: WatchpointLoudness.Hold,
     label: 'Hold',
-    gets: 'A card in your Inbox, and the merge waits for your answer.',
-    level: 4,
+    gets: 'A card in Decisions, and the merge waits for your answer.',
+    level: 3,
   },
 ];
 

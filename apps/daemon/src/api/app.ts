@@ -244,8 +244,8 @@ import {
   SessionsSettingsPatch,
   CapacitySettingsInput,
   NightReportQuery,
-  ReportQuery,
-  ReportReadInput,
+  UpdateFixInput,
+  UpdatesReadInput,
   TicketScope,
   EventTicketDto,
   PairRequest,
@@ -4097,15 +4097,16 @@ export function createApp(deps: ApiDeps) {
       validator('query', (value): NightReportQuery => NightReportQuery.parse(value)),
       async (c) => c.json(await deps.services.nightReport(c.req.valid('query'))),
     )
-    .get(
-      '/report',
-      validator('query', (value): ReportQuery => ReportQuery.parse(value)),
-      (c) => c.json(deps.services.report(c.req.valid('query'))),
+    .get('/updates', (c) => c.json(deps.services.updates()))
+    .post(
+      '/updates/read',
+      validator('json', (value): UpdatesReadInput => UpdatesReadInput.parse(value)),
+      (c) => c.json(deps.services.markUpdatesRead(c.req.valid('json'))),
     )
     .post(
-      '/report/read',
-      validator('json', (value): ReportReadInput => ReportReadInput.parse(value)),
-      (c) => c.json(deps.services.markReportRead(c.req.valid('json'))),
+      '/updates/fix',
+      validator('json', (value): UpdateFixInput => UpdateFixInput.parse(value)),
+      (c) => c.json(deps.services.fixUpdate(c.req.valid('json')), 201),
     )
     .get('/settings/sessions', (c) => c.json(deps.services.sessionsSettings()))
     .put(

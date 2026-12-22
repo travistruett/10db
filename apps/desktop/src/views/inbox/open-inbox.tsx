@@ -1,7 +1,6 @@
 import {
   InboxKind,
   InboxListState,
-  isAssumedQuestion,
   isDismissable,
   type DecisionRecording,
   type InboxItemDto,
@@ -13,28 +12,23 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DaemonRequestError } from '../../daemon/client';
 import { dropCard, refreshCard as refreshCardEverywhere } from '../../daemon/inbox-live';
-import { useInboxRows, type InboxRow } from '../../daemon/inbox-queries';
-import { useInOpenChat } from './open-chat-cards';
-import { usePeople, useSlackStatus } from '../../daemon/people';
+import type { InboxRow } from '../../daemon/inbox-queries';
+import { usePeople } from '../../daemon/people';
 import { useDaemon } from '../../daemon/provider';
-import { queryKeys, useAnswerInbox, useSystemCheck } from '../../daemon/queries';
+import { queryKeys, useAnswerInbox } from '../../daemon/queries';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
-import { cardAnswer, recommended, startingNote } from './card-answer';
+import type { NoteHandle } from './card-actions';
+import { cardAnswer, recommended } from './card-answer';
 import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from './hook-approval';
+import { useDecisionRows } from './decision-rows';
 import { InboxEmpty } from './inbox-empty';
 import { InboxRowList } from './inbox-row-list';
-import {
-  inboxRowOf,
-  InboxRowDismiss,
-  InboxRowItem,
-  OpenRowKind,
-  systemRow,
-  type OpenRow,
-} from './inbox-row-item';
+import { InboxRowDismiss, InboxRowItem, OpenRowKind } from './inbox-row-item';
 import {
   inboxList,
-  inboxStateMemory,
+  InboxTab,
+  inboxTabMemory,
   narrowed,
   rememberScroll,
   type InboxSearch,
@@ -42,10 +36,8 @@ import {
 import { OpenContent } from './open-content';
 import { useOpenPassWorkbench } from './pass-ready-row';
 import { usePrefetchNextRow } from './prefetch-next-row';
-import { ReportRow } from './report-row';
 import { defaultRecording } from './record-decision';
 import { stakeholderMode, StakeholderMode } from './route-line';
-import { systemCards } from './system-cards';
 import { useInboxKeys } from './use-inbox-keys';
 import { useInboxSelection } from './use-inbox-selection';
 
@@ -67,7 +59,7 @@ interface Draft {
 }
 
 /**
- * Open: the cards that wait on the builder. The rows go into the panel's list (`listHost`) and the selected
+ * Decisions: the cards that wait on the builder, then the questions out with someone else. The rows go into the panel's list (`listHost`) and the selected
  * row's card is the content, with its draft, its keys and its answer.
  */
 export function OpenInbox({
@@ -75,35 +67,22 @@ export function OpenInbox({
   listHost,
   onClearFilters,
   onHelp,
-  onOpenReport,
 }: {
   readonly search: InboxSearch;
   /** The element in the panel the list is drawn into; null until the frame has drawn the panel. */
   readonly listHost: HTMLElement | null;
   readonly onClearFilters: () => void;
   readonly onHelp: () => void;
-  /** The pinned Report row was chosen. */
-  readonly onOpenReport: () => void;
 }) {
   const now = useNow();
   const list = inboxList(search, new Date(now));
-  const open = useInboxRows(list);
-  const inOpenChat = useInOpenChat();
-  const slack = useSlackStatus();
-  const systemChecks = systemCards(useSystemCheck().data, slack.data);
-  // 10db's own cards are not in the daemon's list, so a search or a kind would otherwise leave them showing.
-  const ownCards = search.q === undefined && search.kind === undefined ? systemChecks : [];
+  const { rows: shown, page: open } = useDecisionRows(list);
   const answer = useAnswerInbox();
   const queryClient = useQueryClient();
   const { client } = useDaemon();
   const { closeSheet, panelOverContent } = useFrameSlots();
   const openWorkbench = useOpenPassWorkbench();
   const people = usePeople().data ?? [];
-
-  const shown: OpenRow[] = [
-    ...ownCards.map(systemRow),
-    ...open.rows.filter((row) => !row.items.every(inOpenChat)).map(inboxRowOf),
-  ];
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -114,13 +93,13 @@ export function OpenInbox({
   } | null>(null);
   // A check card's Send Back note, by card, so deselecting the card does not lose it.
   const [sendBackNotes, setSendBackNotes] = useState<Readonly<Record<string, string>>>({});
-  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<NoteHandle>(null);
   // Cards the builder chose to answer themselves instead of sending the drafted message.
   const [myself, setMyself] = useState<ReadonlySet<string>>(new Set());
 
   // A row that leaves takes its draft with it; the notice stays until the builder moves the selection.
   const selection = useInboxSelection({
-    state: InboxListState.Open,
+    tab: InboxTab.Decisions,
     list,
     rows: shown,
     page: open,
@@ -141,7 +120,7 @@ export function OpenInbox({
   const choice = mine?.choice ?? null;
   const error = mine?.error ?? null;
   const effectiveChoice = selected ? (choice ?? recommended(selected)) : null;
-  const note = mine?.note ?? (selected ? startingNote(selected, effectiveChoice) : '');
+  const note = mine?.note ?? '';
   // Until the builder changes it, a question is recorded as the daemon would record it by default.
   const recording =
     mine?.record !== undefined ? mine.record : selected ? defaultRecording(selected) : null;
@@ -207,11 +186,9 @@ export function OpenInbox({
       openWorkbench(selected.projectId);
       return;
     }
-    // Each assumed question is answered by its own card in the row, never by a key.
     if (
       !selectedInbox ||
       !selected ||
-      isAssumedQuestion(selected) ||
       // A check card is answered by its own buttons, never by a key.
       selected.kind === InboxKind.Check ||
       selected.kind === InboxKind.Plan ||
@@ -267,7 +244,6 @@ export function OpenInbox({
       selected?.kind === InboxKind.Acceptance ||
       selected?.kind === InboxKind.Watchpoint ||
       selected?.kind === InboxKind.Feedback ||
-      (selected !== null && isAssumedQuestion(selected)) ||
       previewing
         ? 0
         : (selected?.options.length ?? 0),
@@ -277,7 +253,7 @@ export function OpenInbox({
       if (selectedInbox && option) choose(selectedInbox, option.label);
     },
     onNote: () => {
-      noteRef.current?.focus();
+      noteRef.current?.open();
     },
     onSubmit: submit,
     onDismiss: () => {
@@ -302,10 +278,10 @@ export function OpenInbox({
       loadingMore={open.loadingMore}
       moreError={open.moreError}
       onNearEnd={open.loadMore}
-      // The scroll the builder left Open at comes back with them.
-      initialScroll={inboxStateMemory(InboxListState.Open).scrollTop}
+      // The scroll the builder left Decisions at comes back with them.
+      initialScroll={inboxTabMemory(InboxTab.Decisions).scrollTop}
       onScrollTop={(scrollTop) => {
-        rememberScroll(InboxListState.Open, scrollTop);
+        rememberScroll(InboxTab.Decisions, scrollTop);
       }}
       focusOnArrival
       onPick={(row) => {
@@ -337,20 +313,14 @@ export function OpenInbox({
   // An empty list is told where the eye is: in the sheet when one covers the content, else in the content.
   const listEmpty = !open.isPending && shown.length === 0;
   const empty = (
-    <InboxEmpty state={InboxListState.Open} narrowed={narrowed(search)} onClear={onClearFilters} />
+    <InboxEmpty tab={InboxTab.Decisions} narrowed={narrowed(search)} onClear={onClearFilters} />
   );
 
   return (
     <>
       {listHost === null
         ? null
-        : createPortal(
-            <>
-              {!narrowed(search) ? <ReportRow onOpen={onOpenReport} /> : null}
-              {listEmpty && panelOverContent ? empty : picker}
-            </>,
-            listHost,
-          )}
+        : createPortal(listEmpty && panelOverContent ? empty : picker, listHost)}
       {open.error ? (
         <Alert color="red" title="Couldn't load the inbox">
           {open.error.message}

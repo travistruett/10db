@@ -102,3 +102,18 @@ export function builderStatuses(src: string): CardBuilder[] {
       /\bCardTier\.Status\b/.test(builder.own) && /\bdecidedByBuilder\(/.test(builder.own),
   );
 }
+
+/**
+ * The card builders in `src` that ask the builder, close only by an answer and give no answers: the card then holds
+ * a Dismiss and nothing to decide. A spread of an offer (`...worktreeOffer(`, `...offer`) counts as answers, since
+ * offers are what build them; answers from any other spread can't be seen here.
+ */
+export function unansweredBuilders(src: string): CardBuilder[] {
+  return cardBuilders(src).filter(
+    (builder) =>
+      /\bCardTier\.Ask\b/.test(builder.own) &&
+      /\bclosesWhen:\s*BY_ANSWER\b/.test(builder.own) &&
+      !builder.properties.includes('options') &&
+      !/\.\.\.\s*(?:\w+O|o)ffer\b/.test(builder.own),
+  );
+}

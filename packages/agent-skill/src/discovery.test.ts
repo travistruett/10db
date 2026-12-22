@@ -478,6 +478,8 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
         going: 0,
         sessions: 0,
         minutes: 0,
+        tasksFinished: 0,
+        decisions: 0,
       },
       constraint: `${other} is at its cap`,
       notes: [],

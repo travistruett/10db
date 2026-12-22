@@ -211,7 +211,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
         why: 'What users read first.',
         globs: ['src/greeting/**'],
         guidance: 'Check the wording is friendly.',
-        loudness: 'ask',
+        loudness: 'show',
       },
       {
         key: 'greeting-check',
@@ -225,7 +225,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
         // The scripted reviewer on the fake adapter doubts this watch's hit (`SCRIPTED_DOUBT_LABEL`).
         key: 'greeting-doubt',
         label: 'Greeting Doubt',
-        why: 'A reviewer that is unsure sends the hit to you.',
+        why: 'A reviewer that is unsure says so in Updates.',
         globs: ['src/greeting/**'],
         guidance: 'Check the wording is friendly.',
         loudness: 'review',
@@ -558,7 +558,8 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   // check and the hunk, kept with the run.
   const forYou = taskDrawer.getByTestId('for-you');
   await expect(forYou.getByText('For You', { exact: true })).toBeVisible();
-  // An ask watchpoint's fold starts open; the Review watchpoint on the same file shows it again beside it.
+  // A Review watchpoint's fold starts open, and a Show one's closed until the builder opens it.
+  await forYou.getByRole('button', { name: /^Greetings/ }).click();
   await expect(
     forYou.getByText('Adds the greeting file the gate looks for.').first(),
   ).toBeVisible();
@@ -680,18 +681,18 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
     ).entries;
   const yoursBefore = await readYours();
   await page.goto('/settings/all-watchpoints');
-  // When It Matches is a fader of five stops: a stop's tooltip says what it gets, and one click sets it.
+  // When It Matches is a fader of four stops: a stop's tooltip says what it gets, and one click sets it.
   const promptsFader = page.getByRole('radiogroup', { name: 'When Prompts matches' });
   await promptsFader.getByRole('radio', { name: 'Hold' }).hover();
   await expect(page.getByRole('tooltip')).toContainText('the merge waits for your answer');
-  await promptsFader.getByRole('radio', { name: 'Ask' }).click();
+  await promptsFader.getByRole('radio', { name: 'Review' }).click();
   await expect
     .poll(async () => (await readYours()).find((w) => w.key === 'prompts')?.loudness)
-    .toBe('ask');
+    .toBe('review');
   // Sort by Loudness is on: the row sits in its band, which says what the band gets.
   await expect(page.getByRole('switch', { name: 'Sort by Loudness' })).toBeChecked();
   await expect(
-    page.getByRole('group', { name: 'Ask' }).getByRole('listitem', { name: 'Prompts' }),
+    page.getByRole('group', { name: 'Review' }).getByRole('listitem', { name: 'Prompts' }),
   ).toBeVisible();
   // The row carries its 14-day noise bar. The risky-only option lives in the drawer, under the fader, and is
   // offered where the watchpoint's changes can be told apart: Migrations has it, Prompts does not.
@@ -701,16 +702,17 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
     .getByText('Prompts', { exact: true })
     .click();
   const prompts = page.getByRole('dialog', { name: 'Watchpoint Prompts' });
-  await expect(prompts.getByRole('radio', { name: 'Ask' })).toBeChecked();
-  await expect(prompts.getByRole('switch', { name: 'Card only on risky changes' })).toHaveCount(0);
+  await expect(prompts.getByRole('radio', { name: 'Review' })).toBeChecked();
+  await expect(prompts.getByRole('switch', { name: 'Review only risky changes' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel' }).click();
   await page
     .getByRole('listitem', { name: 'Migrations' })
     .getByText('Migrations', { exact: true })
     .click();
-  await page
-    .getByRole('dialog', { name: 'Watchpoint Migrations' })
-    .getByRole('switch', { name: 'Card only on risky changes' })
+  const migrations = page.getByRole('dialog', { name: 'Watchpoint Migrations' });
+  await migrations.getByRole('radio', { name: 'Hold' }).click();
+  await migrations
+    .getByRole('switch', { name: 'Hold only risky changes' })
     .locator('xpath=..')
     .click();
   await page.getByRole('button', { name: 'Save Watchpoint' }).click();
@@ -724,7 +726,7 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
     .click();
   const promptsHere = page.getByRole('radiogroup', { name: 'When Prompts matches' });
   // A row that follows All Projects shows All Projects' choice; there is no separate Default.
-  await expect(promptsHere.getByRole('radio', { name: 'Ask' })).toBeChecked();
+  await expect(promptsHere.getByRole('radio', { name: 'Review' })).toBeChecked();
   // Rows keep their place while the level changes in your order, so the rest of the page works unsorted.
   await page.getByRole('switch', { name: 'Sort by Loudness' }).locator('xpath=..').click();
   await expect(page.getByRole('switch', { name: 'Sort by Loudness' })).not.toBeChecked();
@@ -743,10 +745,10 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
     .poll(async () => (await readHere()).find((e) => e.key === 'prompts'))
     .toEqual({ key: 'prompts', off: true });
   // Picking All Projects' choice again goes back to following it.
-  await promptsHere.getByRole('radio', { name: 'Ask' }).click();
+  await promptsHere.getByRole('radio', { name: 'Review' }).click();
   await expect.poll(async () => (await readHere()).some((e) => e.key === 'prompts')).toBe(false);
   // The project page changed only the project's entries: your list is as All Projects left it.
-  expect((await readYours()).find((w) => w.key === 'prompts')?.loudness).toBe('ask');
+  expect((await readYours()).find((w) => w.key === 'prompts')?.loudness).toBe('review');
   expect((await readHere()).map((e) => e.key)).toEqual([
     'greetings',
     'greeting-check',
@@ -761,7 +763,7 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
   expect(restored.ok()).toBe(true);
 });
 
-test('records a decision, shows the lane screenshot, and closes the Inbox Look card', async ({
+test('records a decision, shows the lane screenshot, and lists what the watchpoints matched under Updates', async ({
   page,
   request,
 }) => {
@@ -859,66 +861,37 @@ test('records a decision, shows the lane screenshot, and closes the Inbox Look c
   // A passing gate raises no card: the only answer it could offer was one that closed it.
   await expect(page.getByText(`Review: ${TASK}`)).toHaveCount(0);
   await expect(page.getByText(QUESTION)).toHaveCount(0);
-  // The ask watchpoint left one Look card for the task, written as the run moved on. It shows the same hunk and
-  // notes as For You, and Looks Right closes it and records the builder's verdict as a decision.
-  const lookTitle = page.getByText('A change touches “Greetings” and 1 more');
-  await lookTitle.first().click();
-  // The doubting Review watch is on the same card, led by the reviewer's words; the cleared one is not.
-  const doubt = page.getByRole('region', { name: 'Reviewer on Greeting Doubt' });
-  await expect(doubt).toContainText('Reviewer is not sure');
-  await expect(doubt.getByText('Unsure the greeting wording is friendly.')).toBeVisible();
-  await expect(
-    doubt.getByText('The text reads curt; check it against the voice guide.'),
-  ).toBeVisible();
-  // The bar says what the answers do; the card's body already names the areas.
-  await expect(
-    page.getByText(
-      'Nothing is waiting on this. Looks Right records it as a decision; Send Back files a follow-up task.',
-    ),
-  ).toBeVisible();
-  // View Task, in the card's bar, opens the task's drawer over the Inbox; Back closes it and the card is still there.
-  await page.getByRole('button', { name: 'View Task', exact: true }).click();
+  // No watchpoint here holds, so none left a card: each has a row under Updates, told once its reviewer ended.
+  await expect(page.getByText(/A change touches/)).toHaveCount(0);
+  await page
+    .getByRole('radiogroup', { name: 'Inbox list' })
+    .locator('label', { hasText: 'Updates' })
+    .click();
+  const updateRow = (name: string) =>
+    page.getByRole('option', { name: new RegExp(`${name} · \\d+ tasks?`) });
+  // A reviewer's doubt leads its row and its task, in the reviewer's words.
+  await expect(updateRow('Greeting Doubt')).toContainText(`A reviewer has a concern: ${TASK}`);
+  await updateRow('Greeting Doubt').click();
+  await expect(page.getByText('Unsure the greeting wording is friendly.')).toBeVisible();
+  await expect(page.getByText('src/greeting/hello.txt').first()).toBeVisible();
+  await page.screenshot({ path: resolve(E2E_DIR, 'updates-concern.png') });
+  // View Changes has the hunks and the notes For You has.
+  await page.getByRole('button', { name: 'View Changes' }).first().click();
+  const changed = page.getByRole('dialog', { name: `Greeting Doubt in ${TASK}` });
+  await expect(changed.getByText('Adds the greeting file the gate looks for.')).toBeVisible();
+  await expect(changed.getByText('added line 1: hello')).toBeAttached();
+  await page.keyboard.press('Escape');
+  await expect(changed).toBeHidden();
+  // View Task opens the task's drawer over the Inbox; Back closes it and the update is still there.
+  await page.getByRole('button', { name: 'View Task', exact: true }).first().click();
   await expect(taskDrawer).toBeVisible();
   await expect(page).toHaveURL(/\/inbox\?.*task=/);
   await expectView(page, 'Inbox');
   await page.goBack();
   await expect(taskDrawer).toBeHidden();
-  // Send Back turns the bar into a composer: its note is focused and required, and Esc cancels it.
-  await page.getByRole('button', { name: 'Send Back', exact: true }).click();
-  const whatToChange = page.getByRole('textbox', { name: 'What Needs to Change' });
-  await expect(whatToChange).toBeFocused();
-  const sendItBack = page.getByRole('button', { name: 'Send It Back' });
-  await expect(sendItBack).toBeDisabled();
-  await whatToChange.fill('Say where the greeting is read.');
-  await expect(sendItBack).toBeEnabled();
-  await whatToChange.press('Escape');
-  await expect(whatToChange).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Send Back', exact: true })).toBeFocused();
-  await expect(page.getByText('Adds the greeting file the gate looks for.').first()).toBeVisible();
-  await expect(page.getByText('added line 1: hello').first()).toBeAttached();
-  await page.getByRole('button', { name: 'Looks Right', exact: true }).click();
-  await expect(lookTitle).toHaveCount(0);
-  const looked = await request.get(`${daemonUrl}/projects/${projectId}/knowledge`, {
-    headers: { Authorization: `Bearer ${E2E_TOKEN}` },
-    params: { q: 'look right', kind: 'decision' },
-  });
-  expect(looked.ok()).toBe(true);
-  const lookedAt = z
-    .object({ items: z.array(z.looseObject({ question: z.string(), choice: z.string() })) })
-    .parse(await looked.json())
-    .items.map((item) => `${item.question} ${item.choice}`);
-  expect(lookedAt).toContain(
-    `Did the changes to Greetings, Greeting Doubt in «${TASK}» look right? Looks right`,
-  );
-
-  // The cleared hit is a Report line under its watchpoint, with the reviewer's reason.
-  await open(page, 'Inbox');
-  await page.getByRole('button', { name: /^Open the Report/ }).click();
-  await expect(page.getByText('Greeting Check').first()).toBeVisible();
+  // A hit the reviewer cleared says why under its own watchpoint.
+  await updateRow('Greeting Check').click();
   await expect(page.getByText('Reviewer cleared it: Only adds a greeting file.')).toBeVisible();
-  await page.screenshot({
-    path: resolve(E2E_DIR, 'review-cleared.png'),
-  });
 
   // A locked card's reason is reachable from the keyboard, not only on hover.
   await open(page, 'Board');

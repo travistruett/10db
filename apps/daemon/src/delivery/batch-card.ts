@@ -1,5 +1,6 @@
 import {
   BatchId,
+  SHIP_ANYWAY_CHOICE,
   WorkstreamId,
   type InboxAnswer,
   type InboxItemDto,
@@ -14,7 +15,7 @@ export const BATCH_CARD_DETAIL = 'batchCard';
 
 export const BatchCardChoice = {
   Retry: 'Retry',
-  ShipAnyway: 'Ship anyway',
+  ShipAnyway: SHIP_ANYWAY_CHOICE,
   ShipWithout: 'Ship without it',
   Later: 'Later',
 } as const;

@@ -76,8 +76,8 @@ export const JudgeDecision = {
   /** Watchpoints: does a run's change do what a watchpoint's question asks about, in the files its rules left open? */
   WatchpointQuestion: 'watchpoint_question',
   /**
-   * Watchpoints: do the hunks of a hit on a watchpoint set to Ask meet the watchpoint's guidance, and is the change
-   * destructive? Read in shadow until the builder lets it act.
+   * Retired with the Ask level it read for: nothing asks it. Its logged calls still parse and show, and a stored
+   * config that holds it reads with the key dropped.
    */
   WatchpointRead: 'watchpoint_read',
   /**
@@ -173,9 +173,6 @@ const CRITERIA_KIND_DECISION: JudgeDecisionConfig = {
 /** A watchpoint's question ships switched off and in shadow: its answer is logged and kept, and acts on nothing. */
 const WATCHPOINT_QUESTION_DECISION: JudgeDecisionConfig = { ...DEFAULT_DECISION, enabled: false };
 
-/** A watchpoint read is configured as a watchpoint's question is: switched off, floor 0.8, in shadow. */
-const WATCHPOINT_READ_DECISION: JudgeDecisionConfig = { ...DEFAULT_DECISION, enabled: false };
-
 export const JudgeConfig = z.object({
   enabled: z.boolean(),
   /** The OpenRouter, Anthropic API key or Bedrock account decisions run on; null until the builder picks one. */
@@ -207,9 +204,6 @@ export const JudgeConfig = z.object({
     [JudgeDecision.WatchpointQuestion]: JudgeDecisionConfig.default({
       ...WATCHPOINT_QUESTION_DECISION,
     }),
-    [JudgeDecision.WatchpointRead]: JudgeDecisionConfig.default({
-      ...WATCHPOINT_READ_DECISION,
-    }),
     [JudgeDecision.OwnershipTest]: shapeDecision(),
     [JudgeDecision.ProposalMatch]: shapeDecision(),
     [JudgeDecision.CapabilityGap]: shapeDecision(),
@@ -217,7 +211,7 @@ export const JudgeConfig = z.object({
 });
 export type JudgeConfig = z.infer<typeof JudgeConfig>;
 
-/** A decision 10db still asks a model, and so still configures: every one but the retired `review_size` and `shape_ready`. */
+/** A decision 10db still asks a model, and so still configures: every one but the retired ones. */
 export type AskedDecision = keyof JudgeConfig['decisions'];
 
 export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
@@ -246,7 +240,6 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.AcceptanceSecond]: { ...ACCEPTANCE_SECOND_DECISION },
     [JudgeDecision.CriteriaKind]: { ...CRITERIA_KIND_DECISION },
     [JudgeDecision.WatchpointQuestion]: { ...WATCHPOINT_QUESTION_DECISION },
-    [JudgeDecision.WatchpointRead]: { ...WATCHPOINT_READ_DECISION },
     [JudgeDecision.OwnershipTest]: { ...DEFAULT_DECISION },
     [JudgeDecision.ProposalMatch]: { ...DEFAULT_DECISION },
     [JudgeDecision.CapabilityGap]: { ...DEFAULT_DECISION },
@@ -339,7 +332,6 @@ export const JudgeConfigPatch = z
         [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfigPatch,
         [JudgeDecision.CriteriaKind]: JudgeDecisionConfigPatch,
         [JudgeDecision.WatchpointQuestion]: JudgeDecisionConfigPatch,
-        [JudgeDecision.WatchpointRead]: JudgeDecisionConfigPatch,
         [JudgeDecision.OwnershipTest]: JudgeDecisionConfigPatch,
         [JudgeDecision.ProposalMatch]: JudgeDecisionConfigPatch,
         [JudgeDecision.CapabilityGap]: JudgeDecisionConfigPatch,

@@ -1,4 +1,4 @@
-/* The fader: a rail of five stops with one knob on the current one. Positions run along the rail between its padded
+/* The fader: a rail of four stops with one knob on the current one. Positions run along the rail between its padded
    ends, so a stop's centre is the same in a row and under the column header. */
 .fader {
   --pad: 10px;
@@ -22,7 +22,7 @@
 }
 
 .fill {
-  width: calc((100% - 2 * var(--pad)) * var(--reach) / 4);
+  width: calc((100% - 2 * var(--pad)) * var(--reach) / 3);
   background: var(--tone);
   transition: width 160ms ease;
 }
@@ -30,7 +30,7 @@
 .stop {
   position: absolute;
   top: 0;
-  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 4);
+  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 3);
   width: 28px;
   height: 28px;
   transform: translateX(-50%);
@@ -82,7 +82,7 @@
 .knob {
   position: absolute;
   top: 7px;
-  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 4);
+  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 3);
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -103,7 +103,7 @@
     inset 0 0 0 2px var(--mantine-color-dimmed);
 }
 
-/* Half filled: a card only on risky changes. */
+/* Half filled: only risky changes get the level. */
 .knob[data-risky] {
   background: linear-gradient(
     90deg,
@@ -130,7 +130,7 @@
 
 .name {
   position: absolute;
-  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 4);
+  left: calc(var(--pad) + (100% - 2 * var(--pad)) * var(--i) / 3);
   transform: translateX(-50%);
   font-size: 10px;
   white-space: nowrap;

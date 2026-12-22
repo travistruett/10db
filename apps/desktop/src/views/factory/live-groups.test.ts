@@ -28,6 +28,9 @@ describe('liveGroups', () => {
       [task(10), { status: 'open', boardStatus: 'done', workstreamId: null }],
       [task(11), { status: 'open', boardStatus: 'in_progress', workstreamId: null }],
       [task(12), { status: 'open', boardStatus: 'in_progress', workstreamId: null }],
+      [task(13), { status: 'open', boardStatus: 'in_progress', workstreamId: null }],
+      [task(14), { status: 'open', boardStatus: 'in_progress', workstreamId: null }],
+      [task(15), { status: 'open', boardStatus: 'in_progress', workstreamId: null }],
     ]);
     const groups = liveGroups(
       [
@@ -85,20 +88,44 @@ describe('liveGroups', () => {
           state: 'FAILED',
           ...at(24 * 8),
         }),
+        workstreamDto({
+          taskTitle: '10db is on it',
+          taskId: task(13),
+          state: 'FAILED',
+          stopped: { state: 'working', why: null, tries: 0 },
+          ...at(2),
+        }),
+        // What 10db gave up on stays, however old.
+        workstreamDto({
+          taskTitle: 'Given up on',
+          taskId: task(14),
+          state: 'FAILED',
+          stopped: { state: 'parked', why: 'No answer in the code.', tries: 2 },
+          ...at(24 * 20),
+        }),
+        workstreamDto({
+          id: run(15),
+          taskTitle: 'On a card',
+          taskId: task(15),
+          state: 'FAILED',
+          stopped: { state: 'parked', why: 'Which plan?', tries: 1 },
+          ...at(6),
+        }),
         workstreamDto({ taskTitle: 'Dropped', taskId: task(12), state: 'CANCELLED', ...at(1) }),
       ],
       tasks,
       // Every task list was read; the closed task (2) is missing from them, as the daemon lists it.
       true,
       new Set([task(5)]),
+      new Set([run(15)]),
       NOW,
     );
     expect(groups.map((g) => [g.group, g.rows.map((r) => r.taskTitle)])).toEqual([
-      [LiveGroup.NeedsYou, ['Asks']],
-      [LiveGroup.Failed, ['Broke']],
-      [LiveGroup.Running, ['Started over']],
+      [LiveGroup.NeedsYou, ['Asks', 'On a card']],
+      [LiveGroup.Running, ['Started over', '10db is on it']],
       [LiveGroup.InReview, ['PR open']],
       [LiveGroup.Waiting, ['Out with Sam']],
+      [LiveGroup.Stopped, ['Broke', 'Given up on']],
       [LiveGroup.Done, ['Landed']],
     ]);
   });

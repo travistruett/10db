@@ -2,12 +2,9 @@ import {
   InboxListState,
   InboxOutcome,
   inboxOutcome,
-  isAssumedQuestion,
   isDismissable,
-  Urgency,
   type InboxItemDto,
 } from '@10db/contracts';
-import { assumedQuestionsTitle } from './assumed-questions-row';
 import { cardSentence, repeatsTitle } from './card-sentence';
 import { cardWorkOf } from './card-work';
 import { useFeedbackSentence } from './feedback-page';
@@ -31,11 +28,11 @@ export const OUTCOME_LABELS: Readonly<Record<InboxOutcome, string>> = {
   [InboxOutcome.Slack]: 'Slack Answer',
 };
 
-export const OpenRowKind = { System: 'system', Inbox: 'inbox' } as const;
+export const OpenRowKind = { System: 'system', Inbox: 'inbox', Sent: 'sent' } as const;
 export type OpenRowKind = (typeof OpenRowKind)[keyof typeof OpenRowKind];
 
 /**
- * A row of Open: one of 10db's own cards, or a row the daemon sent. `key` is what selection follows.
+ * A row of Decisions: one of 10db's own cards, a row the daemon sent, or a question out with someone else. `key` is what selection follows.
  * `element` is what the row's element is kept by: a flag's key holds its words, so a card whose words change
  * gets a new key, and keyed by that its element would be replaced under the pointer, losing a click whose
  * press came before the change and release after. The row's first card stays the same through it.
@@ -48,7 +45,7 @@ export type OpenRow =
       readonly card: SystemCard;
     }
   | {
-      readonly kind: typeof OpenRowKind.Inbox;
+      readonly kind: typeof OpenRowKind.Inbox | typeof OpenRowKind.Sent;
       readonly key: string;
       readonly element: string;
       readonly row: InboxRow;
@@ -64,6 +61,15 @@ export function inboxRowOf(row: InboxRow): OpenRow {
   return { kind: OpenRowKind.Inbox, key: row.key, element: row.items[0].id, row };
 }
 
+/**
+ * A question out with someone else. Its key is not the card's, so sending a card moves the selection to the next
+ * decision instead of following the card down to the sent ones.
+ */
+export function sentRow(row: InboxRow): OpenRow {
+  const key = `sent:${row.key}`;
+  return { kind: OpenRowKind.Sent, key, element: key, row };
+}
+
 const firstLine = (text: string): string => text.split('\n')[0] ?? '';
 
 export function Lines({
@@ -74,6 +80,7 @@ export function Lines({
   second,
   failure,
   titleLines = 1,
+  unread,
 }: {
   /** How many lines the title may take before it is cut; Activity's rows keep one. */
   readonly titleLines?: 1 | 2;
@@ -84,15 +91,20 @@ export function Lines({
   readonly age: string | null;
   readonly second: ReactNode;
   readonly failure: string | null;
+  /** For a row that is read: an unread one is bold behind a dot, a read one plain. Other rows are never read. */
+  readonly unread?: boolean;
 }) {
   return (
-    <div className={classes['item']}>
+    <div className={classes['item']} data-readable={unread === undefined ? undefined : ''}>
       <div className={classes['titleLine']}>
+        {unread === true ? (
+          <span className={classes['unread']} role="img" aria-label="Unread" />
+        ) : null}
         {mark}
         <Text
           fz={13}
-          fw={500}
-          c="var(--mantine-color-bright)"
+          fw={unread === undefined ? 500 : unread ? 600 : 400}
+          c={unread === false ? 'var(--mantine-color-text)' : 'var(--mantine-color-bright)'}
           lineClamp={titleLines}
           title={title}
           style={{ minWidth: 0, lineHeight: 1.3, overflowWrap: 'anywhere' }}
@@ -127,7 +139,7 @@ export function Lines({
   );
 }
 
-/** What a Waiting or Resolved row's second line says after the project. */
+/** What a sent or Resolved row's second line says after the project. */
 function closedLine(state: InboxListState, item: InboxItemDto, now: number): string {
   if (state === InboxListState.Waiting) {
     const sent = item.send?.sentAt;
@@ -139,24 +151,11 @@ function closedLine(state: InboxListState, item: InboxItemDto, now: number): str
   return `${OUTCOME_LABELS[inboxOutcome(item)]} · ${answer}`;
 }
 
-/** How long ago a row's card happened: Open's arrived, Waiting's was sent, Resolved's closed. */
+/** How long ago a row's card happened: an open one arrived, a sent one was sent, a resolved one closed. */
 function rowAge(state: InboxListState, item: InboxItemDto, now: number): string {
   if (state === InboxListState.Waiting && item.send?.sentAt != null)
     return shortAgo(item.send.sentAt, now);
   return shortAgo(state === InboxListState.Resolved ? item.updatedAt : item.createdAt, now);
-}
-
-/**
- * A High marker on an Open row: Open lists the most urgent first, so it says why a row sits above
- * a newer one. Normal and Low rows are the common case and carry none.
- */
-function UrgencyMark({ urgency }: { readonly urgency: Urgency }) {
-  if (urgency !== Urgency.High) return null;
-  return (
-    <Badge size="xs" color="red" variant="light" style={{ flexShrink: 0 }}>
-      High
-    </Badge>
-  );
 }
 
 /** A row's one sentence, none when the title already says it. */
@@ -216,11 +215,12 @@ function OpenSource({ item }: { readonly item: InboxItemDto }) {
  */
 export function InboxRowItem({
   row,
-  state,
+  state: list,
   now,
   failure,
 }: {
   readonly row: OpenRow;
+  /** The list the row is in; a sent question says who has it wherever it is. */
   readonly state: InboxListState;
   readonly now: number;
   /** Why this row's last dismiss failed, shown on the row. */
@@ -245,26 +245,23 @@ export function InboxRowItem({
   const items = row.row.items;
   const [first] = items;
   const pass = row.row.passId !== null;
-  const assumed = state === InboxListState.Open && isAssumedQuestion(first);
+  const state = row.kind === OpenRowKind.Sent ? InboxListState.Waiting : list;
   return (
     <Lines
       titleLines={2}
-      mark={state === InboxListState.Open ? <UrgencyMark urgency={first.urgency} /> : null}
-      title={assumed ? assumedQuestionsTitle(items.length) : first.title}
-      count={pass || assumed ? 1 : items.length}
+      title={first.title}
+      count={pass ? 1 : items.length}
       age={rowAge(state, first, now)}
       second={
-        state === InboxListState.Open && !pass && !assumed ? (
+        state === InboxListState.Open && !pass ? (
           <OpenSource item={first} />
         ) : (
           <>
             <ProjectLabel projectId={first.projectId} />
             <Text fz={12} c="dimmed" truncate style={{ minWidth: 0 }}>
-              {state !== InboxListState.Open
-                ? closedLine(state, first, now)
-                : pass
-                  ? passReadyTitle(items.length)
-                  : 'Nothing is waiting on you'}
+              {state === InboxListState.Open
+                ? passReadyTitle(items.length)
+                : closedLine(state, first, now)}
             </Text>
           </>
         )

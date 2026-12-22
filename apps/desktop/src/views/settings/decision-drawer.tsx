@@ -1,10 +1,9 @@
-import {
-  JudgeDecision,
-  type DecisionModelDto,
-  type DecisionStatsDto,
-  type AskedDecision,
-  type JudgeStatusDto,
-  type ShadowAgreementDto,
+import type {
+  DecisionModelDto,
+  DecisionStatsDto,
+  AskedDecision,
+  JudgeStatusDto,
+  ShadowAgreementDto,
 } from '@10db/contracts';
 import { Badge, Stack, Switch, Text, Title } from '@mantine/core';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
@@ -13,12 +12,7 @@ import { DaemonRequestError } from '../../daemon/client';
 import { usePatchJudge } from '../../daemon/judge-queries';
 import { DECISIONS, DecisionMode } from './decision-catalogue';
 import { DecisionModelPicker } from './decision-model-picker';
-import {
-  decisionIsRunning,
-  decisionStatus,
-  formatDecisionUsd,
-  watchpointReadOutcome,
-} from './decision-numbers';
+import { decisionStatus, formatDecisionUsd } from './decision-numbers';
 import { StatusMark } from './decisions-table';
 import { RecentDecisions } from './recent-decisions';
 import { ReplaySection } from './replay-section';
@@ -108,13 +102,11 @@ function DrawerBody({
             </Text>
           )}
           <Text size="xs" c="dimmed">
-            {decision === JudgeDecision.WatchpointRead
-              ? `${watchpointReadOutcome(decisionIsRunning(status, decision), shadow)}${shadow === undefined ? '' : `; ${String(shadow.answered)} answered in shadow`}`
-              : agreementText(shadow)}
+            {agreementText(shadow)}
           </Text>
           {shadow?.canShow ? (
             <Badge size="xs" variant="light" w="fit-content">
-              {decision === JudgeDecision.WatchpointRead ? 'Ready to Act' : 'Ready to Show'}
+              Ready to Show
             </Badge>
           ) : null}
         </Stack>

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   builderStatuses,
   cardBuilders,
+  unansweredBuilders,
   undeclaredBuilders,
   unbriefedBuilders,
 } from './card-builders';
@@ -17,6 +18,17 @@ const SOURCE = 'apps/daemon/src/**/*.ts';
  */
 const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
   'apps/daemon/src/delivery/skipped-card.ts': 1,
+};
+
+/**
+ * Cards that ask with no `options` in their literal, as the number each file raises: their answers come from a
+ * spread, or are still missing.
+ */
+const NOT_YET_ANSWERED: Readonly<Record<string, number>> = {
+  'apps/daemon/src/delivery/cards.ts': 1,
+  'apps/daemon/src/delivery/copy-landing-cards.ts': 3,
+  'apps/daemon/src/runner/runner.ts': 1,
+  'apps/daemon/src/watcher/watcher.ts': 4,
 };
 
 /** Builders that insert a card of their own instead of a flag literal; each must call `withBrief`. */
@@ -119,6 +131,27 @@ describe('every card builder declares its decider', () => {
       unbriefed,
       'permission cards with no `withBrief`, by file (fix the card, not this list)',
     ).toEqual(PERMISSION_NOT_YET_BRIEFED);
+  });
+
+  it('holds: a card that asks gives its answers, bar the files still being converted', () => {
+    const bare = `export const a = { tier: CardTier.Ask, closesWhen: BY_ANSWER, title: 'x' };`;
+    const answered = `export const a = { tier: CardTier.Ask, closesWhen: BY_ANSWER, options: [KEEP] };`;
+    const offered = `export const a = { tier: CardTier.Ask, closesWhen: BY_ANSWER, ...worktreeOffer(batch) };`;
+    const status = `export const a = { tier: CardTier.Status, closesWhen: BY_ANSWER };`;
+    expect([bare, answered, offered, status].map((src) => unansweredBuilders(src).length)).toEqual([
+      1, 0, 0, 0,
+    ]);
+
+    const unanswered: Record<string, number> = {};
+    for (const file of globSync(SOURCE, { cwd: repoRoot })) {
+      if (file.endsWith('.test.ts')) continue;
+      const count = unansweredBuilders(readFileSync(`${repoRoot}/${file}`, 'utf8')).length;
+      if (count !== 0) unanswered[file] = count;
+    }
+    expect(
+      unanswered,
+      'cards that ask and give no `options`, by file (give the card its answers, not this list)',
+    ).toEqual(NOT_YET_ANSWERED);
   });
 
   it('finds a status that names the builder as its decider', () => {

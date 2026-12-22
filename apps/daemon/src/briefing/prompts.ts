@@ -1282,14 +1282,29 @@ function roundSection(
   ];
 }
 
+/**
+ * What `blocking` means, for every role that gives a verdict and whoever wrote its persona. A blocker sends the
+ * work back for another round, so the bar is what a person meets in ordinary use of the product as it is now.
+ */
+export const BLOCKING_RULE = [
+  'What blocks. Mark a finding `blocking: true` only when landing the change as it is (or, for a plan, building it as written) would do one of these, and say which:',
+  '- an acceptance criterion fails in ordinary use, or what was asked is not built;',
+  '- someone doing the main thing this task is for, in ordinary use, gets a wrong result, an error or a dead end;',
+  '- data is lost, damaged or shown to someone who may not see it, or a trust boundary gets weaker;',
+  '- something that worked before stops working, or a required check fails.',
+  "Everything else is `blocking: false`, however right it is: a case that needs an unusual state, timing, corrupt data or a chain of unlikely steps; a problem that clears by itself or has an easy way round; a missing or thin test, unless the project's own rules ask for that one; wording, structure, notes, or a better design. A criterion that holds in ordinary use and fails only in such a case is met.",
+  "Judge it for the product as it is now: read what the project's own documents say about who uses it. Where they say no one does yet, a problem only later users could meet does not block.",
+  'Data and trust come first: work that loses, damages or exposes data, or weakens a trust boundary, blocks at every stage and in an unusual case too, unless only an accident made of several unlikely steps gets there. Someone trying on purpose is never unlikely.',
+].join('\n');
+
 /** Evidence the run could not produce is not a defect: the reviewer lists it, and the work can pass with it. */
 export const NOT_VERIFIED_RULE =
-  'Reject for a defect you can name in the code, or for an acceptance criterion the work fails. Never reject because evidence is missing that this environment cannot produce: an external service with no test double, a tool 10db skipped or blocked for the environment (listed below under "Could not run here"), or a check 10db\'s step check did not cover. This covers only that list. A call a judge or safety check withheld (listed under "Withheld by a judge") is not excused, whatever limit it names: weigh whether the work is verified some other way, and question what rests on it if not. List each under a "Not verified here" heading in your verdict, with why, and approve if nothing else blocks. If you can produce the evidence yourself in your own session (run the test, read the file, start the service), do that instead of asking for it.';
+  'Reject for a blocking defect you can name in the code, or for an acceptance criterion the work fails. Never reject because evidence is missing that this environment cannot produce: an external service with no test double, a tool 10db skipped or blocked for the environment (listed below under "Could not run here"), or a check 10db\'s step check did not cover. This covers only that list. A call a judge or safety check withheld (listed under "Withheld by a judge") is not excused, whatever limit it names: weigh whether the work is verified some other way, and question what rests on it if not. List each under a "Not verified here" heading in your verdict, with why, and approve if nothing else blocks. If you can produce the evidence yourself in your own session (run the test, read the file, start the service), do that instead of asking for it.';
 
 /** The skipped calls and check coverage a reviewer reads to tell what the run could not do from what it did not. */
 function reviewFactsSection(role: StepRole, facts: ReviewFacts | undefined): string[] {
   if (!REVIEW_ROLES.includes(role)) return [];
-  const lines = ['', NOT_VERIFIED_RULE];
+  const lines = ['', BLOCKING_RULE, '', NOT_VERIFIED_RULE];
   if (facts === undefined) return lines;
   // The command text is the agent's own: shown as a quoted string, one line, never as an instruction.
   const oneLine = (text: string): string =>
