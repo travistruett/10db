@@ -89,7 +89,7 @@ const NO_ATTRIBUTES: readonly string[] = Object.entries(NO_ATTRIBUTES_CONFIG).fl
 );
 
 /** `WorktreeNotOursError.why` for a path git lists no worktree at: a folder left there is no worktree's. */
-export const UNLISTED_WORKTREE = 'git lists no worktree there';
+const UNLISTED_WORKTREE = 'git lists no worktree there';
 
 /**
  * The folder a copy's app command keeps its run state in (`.tendb-run-$TENDB_COPY_ID` at the copy's root).

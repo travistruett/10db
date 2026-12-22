@@ -28,7 +28,6 @@ export {
   createGit,
   KeptRefMovedError,
   PassFolderOffBranchError,
-  UNLISTED_WORKTREE,
   PushedBranchDeletion,
   COPY_RUN_FOLDER_PREFIX,
   WorktreeNotOursError,

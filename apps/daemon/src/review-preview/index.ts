@@ -5,7 +5,6 @@ export {
   createSharedApps,
   /** @public */
   SHARE_DISK_FLOOR_BYTES,
-  type ServedApp,
   type SharedApps,
 } from './shared-apps';
 export { cookieOf } from './route-check';
