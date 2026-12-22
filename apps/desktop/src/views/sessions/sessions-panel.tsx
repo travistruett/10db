@@ -23,8 +23,16 @@ import { PanelActions, PanelCreate } from '../../shell/panel-actions';
 import { PanelSearch } from '../../shell/panel-search';
 import { ProjectTile } from '../../shell/project-tile';
 import { canOpenTerminal } from './can-open-terminal';
-import { dropTarget, panelRowProject, type PanelGroup, type PanelRow } from './panel-order';
-import type { RowState } from './row-state';
+import { canNest } from './nested';
+import {
+  dropTarget,
+  panelRowProject,
+  rowsInside,
+  unfoldedRows,
+  type PanelGroup,
+  type PanelRow,
+} from './panel-order';
+import { foldedState, type RowState } from './row-state';
 import { SessionRow } from './session-row';
 import classes from './session-row.module.css';
 import { SessionMenuItems } from './session-menu';
@@ -46,10 +54,14 @@ export interface SessionsPanelProps {
   readonly selectedKey: string | null;
   /** What each chat row shows. */
   readonly states: ReadonlyMap<string, RowState>;
+  /** The rows folded over those nested in them, by key. */
+  readonly folded: ReadonlySet<string>;
+  readonly onFold: (row: PanelRow, folded: boolean) => void;
   readonly onSelect: (row: PanelRow) => void;
   readonly onClose: (row: PanelRow) => void;
   readonly onNew: () => void;
   readonly onRename: (row: PanelRow) => void;
+  readonly onNest: (chat: ChatDto) => void;
   readonly onArchive: (row: PanelRow) => void;
   readonly onOpenInTerminal: (row: PanelRow) => void;
   readonly onMakeTask: (row: PanelRow) => void;
@@ -97,7 +109,7 @@ function Found({
  * view are drawn, and drag is off, since a row that is not drawn cannot be a drop.
  */
 export function SessionsPanel(props: SessionsPanelProps): ReactNode {
-  const { projects, selectedKey, states } = props;
+  const { projects, selectedKey, states, folded } = props;
   // A fresh tab has no row: the pane's New Session title and its open composer say where the builder is, and
   // New Session is the button above. A project with only a fresh tab has no group.
   const groups = props.groups.flatMap((g): PanelGroup[] => {
@@ -127,7 +139,9 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
   // A folded group still shows the selected session, as Slack's folded sections do, so the row the content
   // shows is always in the list.
   const shownRows = (g: PanelGroup): readonly PanelRow[] =>
-    isOpen(g) ? g.rows : g.rows.filter((r) => r.key === selectedKey);
+    isOpen(g)
+      ? unfoldedRows(g.rows, folded, selectedKey)
+      : g.rows.filter((r) => r.key === selectedKey);
   const scroller = useRef<HTMLDivElement | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
@@ -183,7 +197,20 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
   const renderRow = (row: PanelRow): ReactNode => {
     const project = nameOf(panelRowProject(row));
     if (row.kind === 'fresh') return null;
-    const state = states.get(row.key);
+    const inside = rowsInside(
+      groups.flatMap((g) => g.rows),
+      row.key,
+    );
+    const open = !folded.has(row.key);
+    const hidden = open ? [] : inside.filter((r) => r.key !== selectedKey);
+    const own = states.get(row.key);
+    const state =
+      own === undefined
+        ? undefined
+        : foldedState(
+            own,
+            hidden.flatMap((r) => states.get(r.key) ?? []),
+          );
     const label = row.chat.conversation.capabilities.label;
     return (
       <SessionRow
@@ -196,6 +223,18 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
         detail={[project, label].filter((p) => p !== '').join(' · ')}
         selected={row.key === selectedKey}
         tabbable={row.key === tabbableKey}
+        level={row.under.length}
+        {...(inside.length === 0
+          ? {}
+          : {
+              fold: {
+                open,
+                hidden: hidden.length,
+                onToggle: () => {
+                  props.onFold(row, open);
+                },
+              },
+            })}
         draggable={!virtual && !searching}
         onSelect={() => {
           props.onSelect(row);
@@ -377,6 +416,13 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
                       onRename: () => {
                         props.onRename(menu.row);
                       },
+                      ...(canNest(menuChat) && projects.some((p) => p.id === menuChat.projectId)
+                        ? {
+                            onNest: () => {
+                              props.onNest(menuChat);
+                            },
+                          }
+                        : {}),
                       ...(canOpenTerminal(menuChat.conversation) &&
                       projects.some((p) => p.id === menuChat.projectId)
                         ? {

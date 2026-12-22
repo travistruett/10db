@@ -43,8 +43,43 @@
   font-size: var(--mantine-font-size-sm);
 }
 
+/* A row that folds keeps its chevron beside its title, so titles line up with and without one. */
+.row[data-fold] .title {
+  flex: 0 1 auto;
+}
+
+.fold {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-inline: -3px;
+  border-radius: var(--mantine-radius-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.fold:hover {
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+}
+
+.fold svg {
+  transition: rotate 120ms ease;
+}
+
+.row[data-fold='open'] .fold svg {
+  rotate: 90deg;
+}
+
+.count {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
 .end {
   flex: none;
+  margin-left: auto;
   min-width: 14px;
   height: 14px;
   display: flex;

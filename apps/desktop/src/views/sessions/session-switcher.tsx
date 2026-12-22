@@ -58,6 +58,11 @@ export function SessionSwitcher({
                   key={row.key}
                   aria-current={row.key === selectedKey ? 'true' : undefined}
                   fw={row.key === selectedKey ? 600 : 400}
+                  {...(row.under.length === 0
+                    ? {}
+                    : {
+                        pl: `calc(var(--mantine-spacing-sm) + ${String(row.under.length * 16)}px)`,
+                      })}
                   onClick={() => {
                     onSelect(row);
                   }}

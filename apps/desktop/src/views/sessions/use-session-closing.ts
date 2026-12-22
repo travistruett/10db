@@ -41,11 +41,18 @@ export function useSessionClosing({
     readonly preview: ArchivePreviewDto;
   } | null>(null);
 
-  /** Focus moves to the row below, or above when the closed row was last; with no row left, `onNoneLeft`. */
+  /**
+   * Focus moves to the row below, or above when the closed row was last; with no row left, `onNoneLeft`. A fresh tab
+   * that was to be nested goes back to the session it was opened from.
+   */
   const moveFrom = (row: PanelRow): void => {
     if (row.key !== selected?.key) return;
     const index = rows.findIndex((r) => r.key === row.key);
-    const next = rows[index + 1] ?? rows[index - 1];
+    const from = row.kind === 'fresh' ? (row.tab.parent?.chatId ?? null) : null;
+    const next =
+      rows.find((r) => r.kind === 'chat' && r.chat.id === from) ??
+      rows[index + 1] ??
+      rows[index - 1];
     if (next === undefined) onNoneLeft(row);
     else onSelect(next);
   };

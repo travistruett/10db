@@ -8,6 +8,7 @@ import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
 import { AccessRefusal, ChatAccessControl } from './full-access';
 import { useOpenOrigin } from './origin';
+import { ParentLink } from './parent-link';
 import { SessionMenuItems, type SessionActions } from './session-menu';
 import { TerminalButton } from './terminal-button';
 
@@ -121,15 +122,20 @@ export function SessionTitle({
   return (
     <TitleRow
       title={
-        <Title
-          chat={chat}
-          editing={editing}
-          switcherFor={switcherFor}
-          onDone={() => {
-            setEditing(false);
-            onRenamed?.();
-          }}
-        />
+        <>
+          {chat.parent === null ? null : (
+            <ParentLink chatId={chat.parent.chatId} title={chat.parent.title} />
+          )}
+          <Title
+            chat={chat}
+            editing={editing}
+            switcherFor={switcherFor}
+            onDone={() => {
+              setEditing(false);
+              onRenamed?.();
+            }}
+          />
+        </>
       }
       actions={
         <>

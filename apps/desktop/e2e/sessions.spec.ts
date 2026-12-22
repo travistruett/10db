@@ -466,3 +466,78 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
     await setting('terminal');
   }
 });
+
+test('a session nested in another: ⌥⏎ sends to one that knows the conversation, its need shows on the folded parent, and closing the parent keeps it', async ({
+  page,
+  request,
+}) => {
+  const projectId = await createProject(
+    request,
+    'sessions-nested',
+    [{ name: 'repo', globs: ['**'] }],
+    { 'notes.md': '# Notes\n' },
+  );
+  await claudeIsInstalled(page);
+  await page.addInitScript((id) => {
+    window.localStorage.setItem('tendb.project', JSON.stringify(id));
+    if (window.localStorage.getItem('mantine-color-scheme-value') === null)
+      window.localStorage.setItem('mantine-color-scheme-value', 'dark');
+  }, projectId);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/board');
+  await expect(page.getByRole('button', { name: /^Project: sessions-nested/ })).toBeVisible();
+  await page.keyboard.press('Meta+t');
+  await expect(page).toHaveURL(/\/sessions\?fresh=/);
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.click();
+  await composer.pressSequentially('Plan the settings page');
+  await composer.press('Enter');
+  await expect(page.getByText('The page has three parts.')).toBeVisible();
+  const parentUrl = page.url();
+
+  // ⌥⏎ leaves the builder in the conversation: the new session is a row under it and a card where it split off.
+  const parent = sessionRow(page, /^Plan the settings page/);
+  const child = sessionRow(page, /^Fix the notes heading/);
+  await composer.click();
+  await composer.pressSequentially('Fix the notes heading');
+  await composer.press('Alt+Enter');
+  await expect(composer).toHaveValue('');
+  await expect(child).toHaveAttribute('data-level', '1');
+  expect(page.url()).toBe(parentUrl);
+  await expect(
+    page.getByRole('button', { name: /^Nested session Fix the notes heading, needs you/ }),
+  ).toBeVisible();
+
+  // Folded, the parent shows what its nested session needs, and ⌘J finds that session and unfolds to it.
+  await expect(parent).not.toHaveAttribute('data-state', 'needs_you');
+  await parent.getByTestId('fold').click();
+  await expect(child).toHaveCount(0);
+  await expect(parent).toHaveAttribute('data-state', 'needs_you');
+  await page.keyboard.press('Meta+j');
+  await expect(child).toHaveAttribute('aria-selected', 'true');
+  await expect(parent).toHaveAttribute('data-fold', 'open');
+  await expect(page.getByText('Knows “Plan the settings page” up to here')).toBeVisible();
+  await expect(page.getByText('Changing the heading.')).toBeVisible();
+
+  // With its parent closed it stands on its own; its title still leads up, which opens the parent again.
+  await parent.click();
+  await expect(page.getByText('The page has three parts.')).toBeVisible();
+  await page.keyboard.press('Meta+w');
+  await expect(parent).toHaveCount(0);
+  await expect(child).toHaveAttribute('data-level', '0');
+  await child.click();
+  await page.getByRole('button', { name: 'Plan the settings page', exact: true }).click();
+  await expect(parent).toHaveAttribute('aria-selected', 'true');
+  await expect(child).toHaveAttribute('data-level', '1');
+
+  // From the menu it asks what the session should know; one that knows nothing says nothing of its parent.
+  await page.getByRole('button', { name: 'More session actions' }).click();
+  await page.getByRole('menuitem', { name: 'New Nested Session' }).click();
+  await page.getByRole('radio', { name: 'Nothing' }).click();
+  await composer.click();
+  await composer.pressSequentially('Name three fonts');
+  await composer.press('Enter');
+  await expect(page.getByText('Inter, Söhne and Geist.')).toBeVisible();
+  await expect(sessionRow(page, /^Name three fonts/)).toHaveAttribute('data-level', '1');
+  await expect(page.getByText(/^Knows “/)).toHaveCount(0);
+});

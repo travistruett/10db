@@ -3,6 +3,7 @@ import {
   type ChatDto,
   type ChatId,
   type Effort,
+  type NestedKnows,
   type ProjectId,
   type ProjectViewDto,
   type ShapeFileDto,
@@ -21,12 +22,13 @@ import {
   type DraftChange,
 } from '../../conversation/drafts';
 import { ModelMenu } from '../../conversation/model-menu';
-import { useChatModels, useCreateChat, useShowPlan } from '../../daemon/chat-queries';
+import { useChat, useChatModels, useCreateChat, useShowPlan } from '../../daemon/chat-queries';
 import { useUploadChatFile } from '../../daemon/shape-queries';
 import { dropNotes } from './plan/drop-notes';
 import { PlanSide } from './plan/plan-side';
 import { planChoice, usePlanOpen } from './plan/plan-choice';
 import type { FreshTab as FreshTabState } from './fresh-tabs';
+import { NestedStart } from './nested-start';
 import { DROP_WORDS, PLANNING_PLACEHOLDER } from './plan/plan-words';
 import { AttachedChips } from './attached-chips';
 import { attachedFiles, heldFiles, useWaitingFiles } from './attached-files';
@@ -63,6 +65,8 @@ export interface FreshTabProps {
   /** Before the first message, whether the session starts with a Plan. */
   readonly onPlan: (on: boolean) => void;
   readonly onModel: (model: string | null, effort: Effort | null) => void;
+  /** On a tab that is to be nested, what the session starts with of its parent's conversation. */
+  readonly onKnows: (knows: NestedKnows) => void;
   /** The chat exists: the screen replaces this tab with it and, when `send` is set, sends the draft there. */
   readonly onChatMade: (chat: ChatDto, send: SendRequest | null) => void;
 }
@@ -75,6 +79,7 @@ export function FreshTab({
   onPickUp,
   onProject,
   onModel,
+  onKnows,
   onPlan,
   onChatMade,
 }: FreshTabProps) {
@@ -85,6 +90,10 @@ export function FreshTab({
   const narrow = width > 0 && width < NARROW_PX;
   const [draft, setDraft] = useSessionDraft(draftKey.fresh(tab.id));
   const models = useChatModels(tab.projectId);
+  const parent = useChat(tab.parent?.chatId ?? null).data;
+  // A nested tab opens on its parent's model, which the account may no longer offer.
+  const offered = models.data?.offered.some((m) => m.model === tab.model) === true;
+  const picked = tab.parent === null || offered ? tab.model : null;
   const create = useCreateChat();
   const upload = useUploadChatFile();
   const showPlan = useShowPlan();
@@ -133,9 +142,11 @@ export function FreshTab({
     const promise = create
       .mutateAsync({
         projectId: tab.projectId,
-        model: tab.model,
+        // A nested session left without a model takes its parent's, so the default is named.
+        model: picked ?? (tab.parent === null ? null : (models.data?.default ?? null)),
         effort: tab.effort,
         tabPosition,
+        ...(tab.parent === null ? {} : { parent: tab.parent }),
         ...(tab.plan || want.plan ? { plan: true } : {}),
       })
       .then(async (made) => {
@@ -215,7 +226,7 @@ export function FreshTab({
     onPlan(!tab.plan);
   };
 
-  const phase = composerPhase({
+  const own = composerPhase({
     state: 'idle_cold',
     hasText: hasContent(draft),
     steer: 'inject',
@@ -223,35 +234,47 @@ export function FreshTab({
     fresh: true,
     narrow: narrow,
   });
+  const phase = tab.parent === null ? own : { ...own, placeholder: 'What should this session do?' };
   const chosen = create.isPending;
 
   const conversation = (
     <Box style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto' }}>
       <Container size={ContentWidth.Reading} px="md" pt="12vh" pb="xl">
-        <Group gap="sm" mb="sm" wrap="wrap">
-          <Select
-            aria-label="Project"
-            placeholder="Find a project"
-            size="xs"
-            w={220}
-            searchable
-            allowDeselect={false}
+        {tab.parent === null ? (
+          <>
+            <Group gap="sm" mb="sm" wrap="wrap">
+              <Select
+                aria-label="Project"
+                placeholder="Find a project"
+                size="xs"
+                w={220}
+                searchable
+                allowDeselect={false}
+                disabled={chosen}
+                data={projects.map((p) => ({ value: p.id, label: p.name }))}
+                value={tab.projectId}
+                onChange={(value) => {
+                  const next = projects.find((p) => p.id === value);
+                  if (next !== undefined) onProject(next.id);
+                }}
+              />
+            </Group>
+            <Title order={2} size={20} fw={600} mb={4}>
+              What are we working on?
+            </Title>
+            <Text size="sm" c="dimmed" mb="md">
+              Talk it through, or bring something in. When it turns into work, the tasks show up
+              beside the conversation.
+            </Text>
+          </>
+        ) : (
+          <NestedStart
+            parent={parent}
+            knows={tab.parent.knows}
             disabled={chosen}
-            data={projects.map((p) => ({ value: p.id, label: p.name }))}
-            value={tab.projectId}
-            onChange={(value) => {
-              const next = projects.find((p) => p.id === value);
-              if (next !== undefined) onProject(next.id);
-            }}
+            onKnows={onKnows}
           />
-        </Group>
-        <Title order={2} size={20} fw={600} mb={4}>
-          What are we working on?
-        </Title>
-        <Text size="sm" c="dimmed" mb="md">
-          Talk it through, or bring something in. When it turns into work, the tasks show up beside
-          the conversation.
-        </Text>
+        )}
         <Box mx="calc(var(--mantine-spacing-md) * -1)">
           <Composer
             draft={draft}
@@ -263,7 +286,7 @@ export function FreshTab({
             // The alert under the composer says why, once, and offers Try Again.
             onFailure={setCreateError}
             inputRef={input}
-            onShiftTab={switchPlan}
+            {...(tab.parent === null ? { onShiftTab: switchPlan } : {})}
             uploads={{
               onFiles: bring,
               refused: [],
@@ -276,7 +299,7 @@ export function FreshTab({
                 <ModelMenu
                   offered={models.data.offered}
                   default={models.data.default}
-                  picked={tab.model}
+                  picked={picked}
                   effort={tab.effort}
                   busy={false}
                   pending={chosen}
@@ -291,16 +314,18 @@ export function FreshTab({
             onRedo={() => undefined}
           />
         </Box>
-        <StarterRow>
-          <Starter
-            title="Plan from a Document"
-            line="Feedback, a spec or mock-ups. Ends as a goal and tasks."
-            disabled={chosen}
-            onClick={() => picker.current?.click()}
-          />
-          {project === undefined ? null : <PlanFromLinear project={project} />}
-          <PickUpPlan chats={chats} projects={projects} onPick={onPickUp} />
-        </StarterRow>
+        {tab.parent !== null ? null : (
+          <StarterRow>
+            <Starter
+              title="Plan from a Document"
+              line="Feedback, a spec or mock-ups. Ends as a goal and tasks."
+              disabled={chosen}
+              onClick={() => picker.current?.click()}
+            />
+            {project === undefined ? null : <PlanFromLinear project={project} />}
+            <PickUpPlan chats={chats} projects={projects} onPick={onPickUp} />
+          </StarterRow>
+        )}
         <input
           ref={picker}
           type="file"
@@ -328,9 +353,11 @@ export function FreshTab({
             heldFiles.change(tab.id, (now) => now.filter((_, index) => index !== at));
           }}
         />
-        <Group justify="flex-end" mt={4}>
-          <PlanChip open={tab.plan} onToggle={switchPlan} pending={chosen} />
-        </Group>
+        {tab.parent !== null ? null : (
+          <Group justify="flex-end" mt={4}>
+            <PlanChip open={tab.plan} onToggle={switchPlan} pending={chosen} />
+          </Group>
+        )}
         {createError === null ? null : (
           <Alert color="red" mt="sm" py={6} role="alert">
             <Group justify="space-between" wrap="nowrap">

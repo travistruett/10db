@@ -32,6 +32,7 @@ export const chatKeys = {
   all: ['chats'],
   open: ['chats', 'open'],
   one: (id: ChatId) => ['chats', 'one', id] as const,
+  nested: (id: ChatId) => ['chats', 'nested', id] as const,
   recent: (projectId: ProjectId) => ['chats', 'recent', projectId] as const,
   models: (projectId: ProjectId, accountId: AccountId | null = null) =>
     ['chat-models', projectId, accountId] as const,
@@ -56,6 +57,16 @@ export function useOpenChats() {
     queryKey: chatKeys.open,
     queryFn: async () => readJson(await client.chats.$get({ query: { open: '1' } }), ChatList),
   });
+}
+
+/** The sessions nested in a chat, oldest first, closed and archived ones included. */
+export function useNestedChats(id: ChatId): readonly ChatDto[] {
+  const { client } = useDaemon();
+  const query = useQuery({
+    queryKey: chatKeys.nested(id),
+    queryFn: async () => readJson(await client.chats.$get({ query: { nestedIn: id } }), ChatList),
+  });
+  return query.data ?? NO_CHATS;
 }
 
 /** One chat by id, open, closed or archived: a discussion's chat is read this way, since its tab may be closed. */

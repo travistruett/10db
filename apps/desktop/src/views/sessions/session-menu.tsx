@@ -5,6 +5,8 @@ import { planToggleLabel } from './plan/plan-words';
 /** What a session's menu does; an action left out leaves its item out. */
 export interface SessionActions {
   readonly onRename?: () => void;
+  /** Opens a fresh tab to nest in the session; left out where it is as deep as sessions nest. */
+  readonly onNest?: () => void;
   /** Opens or closes the planning panel; the item says to close it while `planOpen`, else to show it. */
   readonly onTogglePlan?: () => void;
   readonly planOpen?: boolean;
@@ -27,6 +29,9 @@ export function SessionMenuItems({ actions }: { readonly actions: SessionActions
     <>
       {actions.onRename === undefined ? null : (
         <Menu.Item onClick={actions.onRename}>Rename</Menu.Item>
+      )}
+      {actions.onNest === undefined ? null : (
+        <Menu.Item onClick={actions.onNest}>New Nested Session</Menu.Item>
       )}
       {actions.onTogglePlan === undefined ? null : (
         <Menu.Item onClick={actions.onTogglePlan}>
