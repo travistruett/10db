@@ -29,6 +29,7 @@ const PATTERN_WORDS: Readonly<Record<string, string>> = {
   slack_token: 'a Slack token',
   openai_key: 'an API key',
   anthropic_key: 'an API key',
+  service_key: 'an API key',
   jwt: 'a login token',
   credential_assignment: 'a password or token',
   credential_flag: 'a password or token',

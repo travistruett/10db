@@ -229,6 +229,13 @@ export interface PortOwner {
 const MINUTE_MS = 60_000;
 
 /**
+ * How many times a pinned owner asks for a reading that failed, or for who accepts a connection nothing took in
+ * time: a busy Mac's or a busy app's one late answer says nothing of who holds the port, and losing the pin ends
+ * the browser's session. An unpinned refusal is only read again.
+ */
+const PINNED_LOOKS = 3;
+
+/**
  * `pin`, when set, is the one origin the browser may reach: it holds a sign-in to the app there, which no
  * other server may see.
  * - Another port or host, and a plain request to an https app, are refused before any reading. A tunnel
@@ -264,6 +271,7 @@ export function createPortOwner(
       ? null
       : [...ledgerFileMemberKeys(session.runtimeApp.ledgerPath)].sort().join(' ');
   const inFlight = new Map<number, Promise<PortVerdict>>();
+  const looks = pin === null ? 1 : PINNED_LOOKS;
   const ownedAt = new Map<number, number>();
   let fresh: { port: number; at: number }[] = [];
 
@@ -320,14 +328,16 @@ export function createPortOwner(
       return chain;
     };
 
-    let listeners: PortReadings['listeners'];
-    try {
-      const found = await deps.readers.listeners(port);
-      listeners = await Promise.all(
-        found.map(async ({ pid, address }) => ({ address, chain: await chainOf(pid) })),
-      );
-    } catch {
-      listeners = 'unread';
+    let listeners: PortReadings['listeners'] = 'unread';
+    for (let look = 0; look < looks && listeners === 'unread'; look += 1) {
+      try {
+        const found = await deps.readers.listeners(port);
+        listeners = await Promise.all(
+          found.map(async ({ pid, address }) => ({ address, chain: await chainOf(pid) })),
+        );
+      } catch {
+        listeners = 'unread';
+      }
     }
     // Reads who accepts a connection to the address the judgement named, then judges again.
     const probed = async (
@@ -335,17 +345,19 @@ export function createPortOwner(
       readings: PortReadings,
     ): Promise<PortVerdict> => {
       if (judgement.kind !== 'probe') return judgement;
-      let acceptors: PortReadings['acceptors'];
-      // The acceptor may have started after the first reading.
-      rows = null;
-      try {
-        const pids = await deps.readers.acceptors(judgement.connectTo, port);
-        acceptors =
-          pids === 'unaccepted'
-            ? pids
-            : await Promise.all(pids.map(async (pid) => ({ chain: await chainOf(pid) })));
-      } catch {
-        acceptors = 'unread';
+      let acceptors: PortReadings['acceptors'] = 'unread';
+      for (let look = 0; look < looks && typeof acceptors === 'string'; look += 1) {
+        // The acceptor may have started after the last reading.
+        rows = null;
+        try {
+          const pids = await deps.readers.acceptors(judgement.connectTo, port);
+          acceptors =
+            pids === 'unaccepted'
+              ? pids
+              : await Promise.all(pids.map(async (pid) => ({ chain: await chainOf(pid) })));
+        } catch {
+          acceptors = 'unread';
+        }
       }
       // The acceptor wait may outlive the captured publication. No proof from before it crosses that wait.
       const final = judge({ ...readings, acceptors }, await publisherNow());

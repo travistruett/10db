@@ -1,5 +1,6 @@
 import {
   CARD_RELEASED_WORKSTREAMS,
+  CARD_WAITS_UNASKED,
   isBuilderCard,
   CARD_RESOLVES_WHEN,
   ReleasedWorkstreams,
@@ -34,6 +35,7 @@ import {
   waitingSentence,
 } from './failed-card-choices';
 import { fitSentence, fitTitle, firstSentence } from './card-words';
+import { ParkedNeed } from './failure-words';
 import { flagCard, withdrawCard } from './service';
 
 /** The task a failure card's fold key names, or null for any other card. */
@@ -70,6 +72,8 @@ export interface FailedCardContent {
   readonly recommendation?: string;
   readonly options?: readonly InboxOption[];
   readonly detail?: Record<string, Json>;
+  /** What 10db needs for a run it could not finish: with nothing, the card is not in Open until a task waits on it. */
+  readonly parked?: ParkedNeed;
 }
 
 /**
@@ -93,6 +97,18 @@ function failedBrief(input: {
         : ['Stopped the run and kept its work as it stood.'],
     ifLeft: input.ifLeft,
   };
+}
+
+/**
+ * Whether the card waits before it is the builder's. 10db and the agents get 30 minutes to settle a first failure; a
+ * run 10db could not finish has had its tries, so what only the builder can give is asked at once.
+ */
+function waitOf(
+  parked: ParkedNeed | undefined,
+  tier: CardTier,
+): boolean | typeof CARD_WAITS_UNASKED {
+  if (parked === undefined) return tier === CardTier.Ask;
+  return parked === ParkedNeed.Nothing ? CARD_WAITS_UNASKED : false;
 }
 
 /**
@@ -157,8 +173,7 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
     ...(Object.keys(stored).length === 0 ? {} : { detail: stored }),
     foldKey,
     refresh: true,
-    // 10db and the agents get 30 minutes to settle a first failure before it is the builder's.
-    waits: tier === CardTier.Ask,
+    waits: waitOf(content.parked, tier),
   });
   if (earlier.length > 0)
     updateInboxItem(ctx, card.id, { targets: [{ workstreamId: run.id, sessionId: null }] });

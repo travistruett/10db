@@ -10,11 +10,18 @@ export type {
 export { refusedCamera, ShotOutcome } from './camera';
 export type { LaneCopySite, LaneSignIn, Pictures, PicturesOutlook } from './pictures';
 export type { StorageState } from './storage-state';
-export { MISSED_AFTER_MS, pictureCoverage, startPictures, taskStories } from './pictures';
+export {
+  MISSED_AFTER_MS,
+  pictureCoverage,
+  startPictures,
+  runPageReports,
+  taskStories,
+} from './pictures';
 export { createSignInReporter } from './sign-in-record';
 export { createSignInRepairStarter, type SignInRepairStarter } from './sign-in-repair-start';
 export { markNotNow } from './sign-in-repair-ledger';
 export { isAppNotReady } from './page-ready';
+export { shownText } from './story-player';
 export {
   BROWSER_CLOSE_MS,
   BROWSER_IDLE_MS,
@@ -54,6 +61,7 @@ export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
 export {
   APP_NOT_HELD_PROBLEM,
+  APP_NOT_PROVEN_PROBLEM,
   loginOutputTail,
   maskedProse,
   signInFailsSentence,

@@ -114,14 +114,18 @@ export function pagesShowing<A extends Pick<AreaDef, 'role' | 'globs'>>(
   );
 }
 
-/** A file no page shows: a test, an end-to-end spec, Markdown, or CI configuration. */
+/** A file no page shows: a test, a snapshot, an end-to-end spec, Markdown about the code, or CI configuration. */
 const UNSHOWN = [
-  /\.(test|spec)\.[^/]+$/,
+  /\.(test|spec)s?\.[^/]+$/,
+  /_(test|spec)\.(go|rb|py|exs?|dart)$/,
+  /(^|\/)(__tests__|__snapshots__|e2e)\//,
+  // pytest's layout: anything in a tests folder, and a module it collects or loads by name anywhere.
   /(^|\/)tests?\/(?:[^/]+\/)*[^/]+\.py$/,
-  /(^|\/)conftest\.py$/,
-  /(^|\/)e2e\//,
-  /\.md$/,
-  /^\.github\//,
+  /(^|\/)(test_[^/]*|tests|conftest)\.py$/,
+  /\.md$/i,
+  /(^|\/)(README|CHANGELOG)(\.(rst|adoc|txt))?$/i,
+  /(^|\/)\.(github|circleci|buildkite)\//,
+  /(^|\/)\.gitlab-ci\.ya?ml$/,
 ];
 
 /** Whether a change to `path` can show on no page: it checks the app, explains it or builds it. */

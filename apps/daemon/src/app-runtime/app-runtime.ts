@@ -576,6 +576,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           entry.drained.push(resolve);
         });
 
+  /**
+   * Whether a started app still answers. One slow answer on a busy Mac is not an app that ended, and ending it
+   * would take it from everyone using it; an app that did end refuses each look at once.
+   */
+  async function stillAnswers(appUrl: AppUrl): Promise<boolean> {
+    for (let looks = 0; looks < 3; looks += 1) if (await deps.signIn.answers(appUrl)) return true;
+    return false;
+  }
+
   /** Starts the entry's app once, or answers with the address it already has. */
   async function ensureStarted(
     entry: Entry,
@@ -584,7 +593,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   ): Promise<AppStart> {
     if (entry.external !== null) return { up: true, appUrl: entry.external };
     if (entry.state === EntryState.Running && entry.appUrl !== null) {
-      if (await deps.signIn.answers(entry.appUrl)) return { up: true, appUrl: entry.appUrl };
+      if (await stillAnswers(entry.appUrl)) return { up: true, appUrl: entry.appUrl };
       // Ended from outside: it starts again.
       await endApp(entry);
       entry.state = EntryState.Stopped;
@@ -1465,7 +1474,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.state === EntryState.Running &&
         reaches(last.through, options.through) &&
         entry.appUrl !== null &&
-        (entry.external !== null || (await deps.signIn.answers(entry.appUrl)))
+        (entry.external !== null || (await stillAnswers(entry.appUrl)))
       )
         return last;
       let signedIn = false;

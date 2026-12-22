@@ -29,6 +29,8 @@ export function copyAppRuntime(
     readonly refusesDocker?: (command: string) => boolean;
     /** The ledger of a pass's running app; absent, no pass app has one. */
     readonly passLedger?: Parameters<typeof createAppRuntime>[0]['passLedger'];
+    /** Whether the app answers each time it is asked; absent, it always does. */
+    readonly answers?: SignInDeps['answers'];
     /** The Compose stacks the runtime's sign-in and publisher proof read. */
     readonly stacks?: CopyStacks;
     /** The readable copy name used for its Compose project. */
@@ -59,7 +61,7 @@ export function copyAppRuntime(
     sessionEnv,
     rules: () => [],
     checkouts: () => [h.repo],
-    answers: () => Promise.resolve(true),
+    answers: extra.answers ?? (() => Promise.resolve(true)),
     stacks: extra.stacks ?? {
       containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
       stackOnPort: () => Promise.resolve([]),

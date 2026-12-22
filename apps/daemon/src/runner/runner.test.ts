@@ -563,6 +563,37 @@ describe('runner', () => {
     ]);
   });
 
+  it('gives a later failure its own tries once a check has passed', async () => {
+    // The build breaks the check, its fix passes, and the rework after a rejection breaks it again.
+    const gate = 'if grep -q BROKEN src/api/a.txt; then echo BROKEN; exit 2; fi';
+    const writes = (opId: string, text: string) => [
+      write('src/api/a.txt', text),
+      commit(opId, ['src/api/a.txt']),
+      turn,
+    ];
+    engine = await createTestEngine(
+      {
+        Alpha: [
+          writes('op-tries-1', 'BROKEN one'),
+          writes('op-tries-2', 'mended'),
+          [verdict('op-tries-3', 'reject'), turn],
+          writes('op-tries-4', 'BROKEN two'),
+        ],
+      },
+      { gateCommand: gate },
+    );
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ attempt: 0, stepIndex: 1 });
+    engine.launch(workstream.id);
+    await engine.runner.idle();
+    expect(ws(workstream.id)).toMatchObject({ attempt: 1, stepIndex: 0 });
+  });
+
   it("checks a step with the project's changed-packages command, not its gate command, and sends a failed check back as a fix with its output", async () => {
     const changed = 'test -f src/api/fixed.txt || { echo MISSING-CHANGED-FILE; exit 2; }';
     engine = await createTestEngine(

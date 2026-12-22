@@ -754,6 +754,11 @@ export interface Git extends ChatGit {
    * that brought another branch in is listed, the commits it brought are not.
    */
   commitsSince(repo: string, base: string, tip?: string): Promise<string[]>;
+  /**
+   * The newest commits on any branch, remote ones included, whose message names `key` as a whole word whatever its
+   * case, at most `max`: each its hash and one line of its short hash, subject and day.
+   */
+  commitsNaming(repo: string, key: string, max: number): Promise<{ sha: string; line: string }[]>;
   /** The newest commit on HEAD that changed `path`, or null when none did (a path never committed). */
   lastCommitOf(repo: string, path: string): Promise<string | null>;
   /**
@@ -5802,6 +5807,32 @@ export function createGit(opts: GitOptions = {}): Git {
       )
         .split('\n')
         .filter(Boolean);
+    },
+    async commitsNaming(repo, key, max) {
+      // Git's own match is a substring, so "AB-5" finds "AB-56": the whole word is matched here, on the message.
+      const out = await git(await pinned(repo), [
+        'log',
+        '--all',
+        '-z',
+        `--max-count=${String(max * 10)}`,
+        '--no-show-signature',
+        '--no-mailmap',
+        '--regexp-ignore-case',
+        '--fixed-strings',
+        `--grep=${key}`,
+        '--format=%H%x00%h %s (%as)%x00%B',
+        '--',
+      ]);
+      const word = new RegExp(`(?<![\\w-])${key.replace(/[^\w]/g, '\\$&')}(?![\\w-])`, 'i');
+      const fields = out.split('\0');
+      const found: { sha: string; line: string }[] = [];
+      for (let at = 0; at + 2 < fields.length && found.length < max; at += 3) {
+        const sha = fields[at]?.trim();
+        const line = fields[at + 1];
+        if (sha && OBJECT_ID.test(sha) && line !== undefined && word.test(fields[at + 2] ?? ''))
+          found.push({ sha, line });
+      }
+      return found;
     },
     async lastCommitOf(repo, path) {
       const out = (

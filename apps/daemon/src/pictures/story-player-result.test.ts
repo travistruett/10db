@@ -3,6 +3,7 @@ import type { Page } from 'playwright-core';
 import { describe, expect, it } from 'vitest';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
+import { SettleReason } from './page-ready';
 import { runSteps } from './story-player';
 
 const APP = 'http://127.0.0.1:4000';
@@ -36,6 +37,7 @@ function browser(
   const locator = (name: string) => {
     const self = {
       first: () => self,
+      filter: () => self,
       count: () => Promise.resolve(name in state.shown ? 1 : 0),
       isVisible: () => Promise.resolve(name in state.shown && !state.hidden.has(name)),
       waitFor: ({ timeout }: { state: 'visible'; timeout: number }) => {
@@ -90,9 +92,13 @@ function play(
   steps: StoryStep[],
   {
     frames = true,
-    settle = () => undefined,
+    settle = () => null,
     flagged = () => false,
-  }: { frames?: boolean; settle?: () => void; flagged?: (text: string) => boolean } = {},
+  }: {
+    frames?: boolean;
+    settle?: () => SettleReason | null;
+    flagged?: (text: string) => boolean;
+  } = {},
 ) {
   return runSteps(
     // The player's browser boundary: only what these steps touch is faked.
@@ -112,10 +118,7 @@ function play(
     },
     clock,
     {
-      settle: () => {
-        settle();
-        return Promise.resolve();
-      },
+      settle: () => Promise.resolve(settle()),
       load: () => Promise.reject(new Error('no step loads a page')),
       logger: silentLogger,
     },
@@ -174,13 +177,15 @@ describe('a story’s result', () => {
     const run = await play(app, clock, [click('Ada'), click('Documents')]);
     expect(run).toMatchObject({ ok: true, why: null });
     expect(run.frames).toHaveLength(3);
+    // Each click's frame shows the control it is about to press, which the click then takes away.
+    expect(app.shots).toEqual([['Ada'], ['Documents'], []]);
     expect(app.clicks).toEqual([
       { name: 'Ada', timeout: 5_000 },
       { name: 'Documents', timeout: 1_600 },
     ]);
   });
 
-  it('waits for a premounted next control to become visible before retaining the pending frame', async () => {
+  it('waits for a premounted next control to become visible before drawing it', async () => {
     const clock = new ManualClock();
     const app = browser(
       { list: { Ada: 'detail' }, detail: { Documents: 'docs' }, docs: {} },
@@ -192,7 +197,7 @@ describe('a story’s result', () => {
     const run = await play(app, clock, [click('Ada'), click('Documents')]);
 
     expect(run).toMatchObject({ ok: true, why: null });
-    expect(app.shots[0]).toContain('Documents');
+    expect(app.shots[1]).toContain('Documents');
     expect(app.clicks).toEqual([
       { name: 'Ada', timeout: 5_000 },
       { name: 'Documents', timeout: 1_600 },
@@ -253,6 +258,22 @@ describe('a story’s result', () => {
     expect(run).toMatchObject({ ok: false, why: StoryFailure.LandedOff, frames: [] });
   });
 
+  // Value: protects=a story never ends on a spinner; fails_when=the reason a page did not settle is dropped,
+  // so a loading screen is posted as the change; why_new=escaped bug: replays drew the page they were waiting
+  // on; no_claim=which markers count as loading (`page-ready.test.ts`).
+  it.each([{ frames: true }, { frames: false }])(
+    'fails when the page still says it is loading at the end (frames: $frames)',
+    async ({ frames }) => {
+      const clock = new ManualClock();
+      const app = browser({ list: { Ada: 'detail' }, detail: {} }, clock);
+      const run = await play(app, clock, [click('Ada')], {
+        frames,
+        settle: () => SettleReason.BusyMarker,
+      });
+      expect(run).toMatchObject({ ok: false, why: StoryFailure.StillLoading, frames: [] });
+    },
+  );
+
   // A rehearsal keeps no frames and fails the same way, so QA hears of it while it can still correct.
   it.each([{ frames: true }, { frames: false }])(
     'fails when the waited-for control is gone once the page is quiet (frames: $frames)',
@@ -263,6 +284,7 @@ describe('a story’s result', () => {
         frames,
         settle: () => {
           app.show('gone');
+          return null;
         },
       });
       const why = StoryFailure.NoMatch;

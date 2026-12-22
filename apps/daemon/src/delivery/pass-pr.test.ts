@@ -1008,13 +1008,14 @@ describe('a task whose page looks the same', () => {
 
   /**
    * A finished task with a before and an after of each route (a `new` route has no before), a story reported on
-   * `storyRoute` if named, and what its QA step answered of the screens.
+   * `storyRoute` if named, what its QA step answered of the screens, and the text each route's after shows.
    */
   function finished(
     title: string,
     routes: Record<string, 'same' | 'changed' | 'new'>,
     storyRoute: string | null,
     pageAnswer?: PageAnswer,
+    texts: Readonly<Record<string, string>> = {},
   ) {
     const task = h.addTask(title, { areas: ['settings', 'people'] });
     // The run starts before its pictures: a before older than the task's first run judges nothing.
@@ -1043,6 +1044,7 @@ describe('a task whose page looks the same', () => {
           keptSha: null,
           settled: true,
           pageTime: '2000-01-01T00:00:00.000Z',
+          ariaText: (kind === 'after' ? texts[route] : undefined) ?? null,
         }),
       );
     };
@@ -1136,19 +1138,19 @@ describe('a task whose page looks the same', () => {
     },
   );
 
-  it('refreshes the task when its issue changes during channel lookup', async () => {
-    let linked = false;
+  it('refreshes the task each time its issue changes during channel lookup', async () => {
+    let linked = 81;
     const slack = slackOver({
       afterFetch: async (method) => {
-        if (method !== 'conversations.list' || linked) return;
-        linked = true;
+        if (method !== 'conversations.list' || linked === 84) return;
+        linked += 1;
         await Promise.resolve();
         h.state.write((w) =>
           setTaskExternal(w, task.id, {
             kind: 'linear',
-            id: 'EX-84',
-            issueId: 'issue-84',
-            url: 'https://linear.app/acme/issue/EX-84/billing-page',
+            id: `EX-${String(linked)}`,
+            issueId: `issue-${String(linked)}`,
+            url: `https://linear.app/acme/issue/EX-${String(linked)}/billing-page`,
           }),
         );
       },
@@ -1232,6 +1234,25 @@ describe('a task whose page looks the same', () => {
     expect(slack.uploads).toHaveLength(1);
   });
 
+  // Core: what leaves the Mac. A replay's page was scanned before it was kept, and a still's was not.
+  it('posts no still of a page that shows a key, and says so without naming it', async () => {
+    const slack = slackOver();
+    const key = ['sk', 'live', 'a1'.repeat(12)].join('_');
+    finished('Keys', { '/people': 'changed', '/settings': 'changed' }, null, undefined, {
+      '/people': `- text: "Key: ${key}"`,
+      '/settings': '- link "Reset":\n  - /url: /reset?token=abc',
+    });
+    const pictures = startPicturesOver(new FakeCamera());
+    await waitFor(() => slack.uploads.length > 0 || undefined);
+    await pictures.stop();
+
+    expect(slack.uploads[0]?.names).toEqual(['1-settings-change.png']);
+    expect(slack.uploads[0]?.comment).toContain(
+      'Not pictured, the page shows what looks like a key or password: `/people`',
+    );
+    expect(JSON.stringify(slack.uploads)).not.toContain(key);
+  });
+
   it('says which story lacked an after when another page was pictured', async () => {
     const slack = slackOver();
     const task = finished('Settings', { '/settings': 'changed' }, '/people');
@@ -1257,62 +1278,65 @@ describe('a task whose page looks the same', () => {
     const afterFile = writePicture(h.dataDir, afterBytes);
     const gifBytes = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
     const gifFile = writePicture(h.dataDir, gifBytes, PictureFormat.Gif);
-    h.state.write((w) => {
-      const after = insertTaskScreen(w, {
-        taskId: task.id,
-        turnId: null,
-        kind: 'after',
-        route: '/people',
-        viewport: { width: 1440, height: 900 },
-        theme: 'default',
-        sha256: afterFile.sha256,
-        size: afterBytes.length,
-        width: 64,
-        height: 64,
-        storedPath: afterFile.storedPath,
-        keptSha: null,
-        settled: false,
-        settleReason: 'loading text',
-        pageTime: '2000-01-01T00:00:00.000Z',
-      });
-      if (after === null) throw new Error('the unsettled after was not stored');
-      savePictureVerdict(w, {
-        taskId: task.id,
-        afterId: after.id,
-        routes: [
+    const take = (caption: string): string =>
+      h.state.write((w) => {
+        const after = insertTaskScreen(w, {
+          taskId: task.id,
+          turnId: null,
+          kind: 'after',
+          route: '/people',
+          viewport: { width: 1440, height: 900 },
+          theme: 'default',
+          sha256: afterFile.sha256,
+          size: afterBytes.length,
+          width: 64,
+          height: 64,
+          storedPath: afterFile.storedPath,
+          keptSha: null,
+          settled: false,
+          settleReason: 'loading text',
+          pageTime: '2000-01-01T00:00:00.000Z',
+        });
+        if (after === null) throw new Error('the unsettled after was not stored');
+        savePictureVerdict(w, {
+          taskId: task.id,
+          afterId: after.id,
+          routes: [
+            {
+              route: '/people',
+              viewport: after.viewport,
+              theme: after.theme,
+              verdict: PictureVerdict.Unsettled,
+              beforeId: null,
+              afterId: after.id,
+              reason: 'loading text',
+              pixels: 0,
+              clusters: 0,
+              steps: { shown: true, failedStep: null, why: null },
+            },
+          ],
+        });
+        replacePictureComposites(w, task.id, [
           {
+            afterId: after.id,
+            beforeId: null,
             route: '/people',
             viewport: after.viewport,
             theme: after.theme,
-            verdict: PictureVerdict.Unsettled,
-            beforeId: null,
-            afterId: after.id,
-            reason: 'loading text',
-            pixels: 0,
-            clusters: 0,
-            steps: { shown: true, failedStep: null, why: null },
+            sha256: gifFile.sha256,
+            storedPath: gifFile.storedPath,
+            format: PictureFormat.Gif,
+            size: gifBytes.length,
+            width: 1,
+            height: 1,
+            caption,
+            alsoIn: null,
           },
-        ],
+        ]);
+        setTaskStatus(w, task.id, 'done');
+        return after.id;
       });
-      replacePictureComposites(w, task.id, [
-        {
-          afterId: after.id,
-          beforeId: null,
-          route: '/people',
-          viewport: after.viewport,
-          theme: after.theme,
-          sha256: gifFile.sha256,
-          storedPath: gifFile.storedPath,
-          format: PictureFormat.Gif,
-          size: gifBytes.length,
-          width: 1,
-          height: 1,
-          caption: 'The editor opened',
-          alsoIn: null,
-        },
-      ]);
-      setTaskStatus(w, task.id, 'done');
-    });
+    take('The editor opened');
 
     poster?.announceTask(task.id);
     await waitFor(() => slack.uploads.length > 0 || undefined);
@@ -1335,6 +1359,17 @@ describe('a task whose page looks the same', () => {
     ).toEqual([]);
     expect(slack.uploads[0]?.comment).not.toContain('the after');
     expect(slack.uploads[0]?.comment).not.toContain('No picture was taken');
+
+    // A page that never settles is taken again and again: a try that shows and says the same is not posted.
+    const marked = () =>
+      (
+        getAppSetting(h.state.db, `slack-pictures-posted.${h.project.id}`) as Record<string, string>
+      )[task.id];
+    await waitFor(() => marked() ?? undefined);
+    const again = take('The editor opened');
+    poster?.announceTask(task.id);
+    await waitFor(() => marked() === again || undefined);
+    expect(slack.uploads).toHaveLength(1);
   });
 
   // The bug that escaped: a page that looked the same was posted as the change.

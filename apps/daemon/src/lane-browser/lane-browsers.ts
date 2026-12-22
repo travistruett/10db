@@ -10,6 +10,7 @@ import {
   DeadlineError,
   launchOptions,
   APP_NOT_HELD_PROBLEM,
+  APP_NOT_PROVEN_PROBLEM,
   NO_LEDGER_PROBLEM,
   openBrowserLedger,
   withDeadline,
@@ -257,7 +258,7 @@ export function createLaneBrowsers(deps: {
       const pin = signedInPin(copySite.appUrl);
       // The address to sign in at must be the one whose listeners the runtime's ledger can prove.
       if (pin === null || pin.port !== runtimeApp.port || runtimeApp.publisherRefused === true) {
-        return { ...unsigned, note: `${COULD_NOT_SIGN_IN}${APP_NOT_HELD_PROBLEM}` };
+        return { ...unsigned, note: `${COULD_NOT_SIGN_IN}${APP_NOT_PROVEN_PROBLEM}` };
       }
       // Each proof reads afresh, under the signed-in rule: the lane's own allowance, a builder's app, a
       // compose stack and a kept verdict never stand in for the runtime's launch.
@@ -555,7 +556,12 @@ export function createLaneBrowsers(deps: {
           deps.clock.setTimeout(() => {
             if (isSettled()) return;
             own.carry.push(RESTARTED);
-            void shutBrowser(own, sessionId, 'a call that would not stop');
+            shutBrowser(own, sessionId, 'a call that would not stop').catch((error: unknown) => {
+              logger.warn(
+                { sessionId, err: message(error) },
+                'a stuck lane browser was not stopped',
+              );
+            });
           }, BROWSER_CLOSE_MS);
         }
         throw asLaneError(error);

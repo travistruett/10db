@@ -53,6 +53,7 @@ import {
   type InboxService,
 } from '../inbox';
 import { listNetworkHosts } from '../permissions';
+import { markStopDue } from '../team';
 import { gateTimeoutFor } from '../verify';
 import { guardrailHoldKey } from './guardrail-hold';
 import { createGuardrailHoldAnswers, guardrailHoldCardKey } from './guardrail-hold-card';
@@ -843,7 +844,7 @@ describe('a push the remote declines by repository rule or hook', () => {
 });
 
 describe('Ship anyway, Retry and Abandon', () => {
-  it('refuses Ship anyway from the Board and the card alike until work a reviewer rejected is reviewed again', async () => {
+  it('refuses Ship from the Board and the card alike while 10db decides what to do about a run its review stopped', async () => {
     h = createDeliveryHarness();
     const { batch, workstreams } = await openBatch('Greetings', 'Alpha', 'Beta');
     const [alpha, beta] = workstreams;
@@ -858,8 +859,11 @@ describe('Ship anyway, Retry and Abandon', () => {
         patch: { failureKind: 'rejected_at_limit' },
       }),
     );
+    h.state.write((c) => {
+      markStopDue(c, beta.id);
+    });
     for (const ask of [() => h.shipper.ship(batch.id), () => h.shipper.shipAnyway(batch.id)])
-      expect(ask).toThrow(/Beta failed review, and 10db reviews it again/);
+      expect(ask).toThrow(/why "Beta" stopped and may try it again/);
     expect(getBatch(h.store.db, batch.id).state).toBe('OPEN');
     expect(h.jobs.pending()).toBe(0);
   });

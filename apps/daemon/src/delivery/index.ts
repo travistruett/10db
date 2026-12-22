@@ -217,12 +217,7 @@ export {
   resolveOverBatchCards,
   resolveShippedReviewCards,
 } from './stale-cards';
-export {
-  runSecondReviews,
-  secondReviewDueFor,
-  secondReviewRequested,
-  shipAnywayOffered,
-} from './second-review';
+export { createStoppedRuns, type StopQuestion, type StoppedRuns } from './stopped-runs';
 export { settleLeftOutByReviewCards } from './left-out-by-review';
 export { createStartCardAnswers } from './start-card';
 export { createLostMigrationsAnswers } from './lost-migrations';

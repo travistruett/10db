@@ -20,6 +20,7 @@ import {
   ShotOutcome,
   type PageCamera,
   type Shot,
+  type StoryFrame,
   type StoryPlay,
 } from './camera';
 import { LIVE_TEXT_SCRIPT } from './live-text';
@@ -28,6 +29,7 @@ import { DeadlineError, withDeadline } from './deadline';
 import { addressForLog, loadFailure } from './load-failure';
 import { capOverlayText, OVERLAY_SELECTORS } from './overlay';
 import {
+  callKey,
   EVIDENCE_SCRIPT,
   failedCallTracker,
   pageNotReady,
@@ -38,6 +40,7 @@ import {
 import { decodePicture, GRID, motionCells } from './picture-diff';
 import { shotOutcome, type PageLoad } from './shot-outcome';
 import { StorageState } from './storage-state';
+import { captionedFrameHtml, frameSize } from './story-frames';
 import { runSteps, storyUrl } from './story-player';
 
 /** How long a page gets to load. */
@@ -170,21 +173,24 @@ async function load(
   const startedAt = Date.now();
   const left = (cap: number): number =>
     Math.max(1, Math.min(cap, budgetMs - (Date.now() - startedAt)));
-  // The page's own data requests that fail on the server while it loads: its error shows, not the app.
-  let dataError: PageLoad['dataError'] = null;
+  // The page's own data requests that fail on the server while it loads: its error shows, not the app. An app
+  // that asks again and gets its answer, even once the load is over, shows its pages.
+  const failing = new Map<string, number>();
+  let loading = true;
   const appOrigin = new URL(url).origin;
-  const onResponse = (response: Response): void => {
-    if (dataError !== null || response.status() < 500) return;
-    const kind = response.request().resourceType();
-    if (kind !== 'fetch' && kind !== 'xhr') return;
-    const at = new URL(response.url());
-    if (at.origin === appOrigin) dataError = { status: response.status() };
-  };
-  page.on('response', onResponse);
+  page.on('response', (response: Response): void => {
+    const request = response.request();
+    const kind = request.resourceType();
+    if ((kind !== 'fetch' && kind !== 'xhr') || new URL(response.url()).origin !== appOrigin)
+      return;
+    const call = callKey(request.method(), response.url());
+    if (response.status() < 500) failing.delete(call);
+    else if (loading) failing.set(call, response.status());
+  });
   try {
     return await loadWatched();
   } finally {
-    page.off('response', onResponse);
+    loading = false;
   }
 
   async function loadWatched(): Promise<PageLoad> {
@@ -229,7 +235,10 @@ async function load(
       },
       overlayText: await overlayOn(page),
       unanswered: false,
-      dataError,
+      get dataError() {
+        const [failed] = failing.values();
+        return failed === undefined ? null : { status: failed };
+      },
     };
   }
 }
@@ -425,7 +434,37 @@ async function pageKept(page: Page): Promise<{
   return { fullPng, ariaText, liveBoxes: boxes.success ? boxes.data : [] };
 }
 
-/** What one shot or sign-in runs with. */
+/**
+ * The story's frames with their captions under them, drawn on a blank page beside the app's, so a caption
+ * is never on a signed-in page and the browser does the scaling and the wrapping.
+ */
+async function captioned(
+  context: CameraContext,
+  frames: readonly StoryFrame[],
+  viewport: { readonly width: number; readonly height: number },
+): Promise<StoryFrame[]> {
+  const size = frameSize(viewport);
+  const page = await context.newPage();
+  await page.setViewportSize(size);
+  const captions = frames.map((frame) => frame.caption);
+  const drawn: StoryFrame[] = [];
+  for (const [at, { png, caption }] of frames.entries()) {
+    await page.setContent(captionedFrameHtml({ png, at, captions, size }), {
+      waitUntil: 'load',
+      timeout: PAGE_KEEP_MS,
+    });
+    const picture = await page.screenshot({
+      type: 'png',
+      fullPage: true,
+      caret: 'hide',
+      scale: 'css',
+      timeout: PAGE_KEEP_MS,
+    });
+    drawn.push({ png: new Uint8Array(picture), caption });
+  }
+  return drawn;
+}
+
 /** One lost proof ends this use, including simultaneous requests that answer out of order. */
 function guardedReach(
   app: string,
@@ -450,6 +489,7 @@ function guardedReach(
   };
 }
 
+/** What one shot or sign-in runs with. */
 interface ContextRun {
   readonly browser: CameraBrowser;
   readonly proxy: AppProxy;
@@ -638,6 +678,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
   return {
     async playStory(input) {
       const { appUrl, route, viewport, theme, storageState, devUi, signal, fixedTime } = input;
+      const readySelector = input.readySelector ?? null;
       const ended = (
         why: StoryFailure,
         extra: Partial<Pick<StoryPlay, 'elsewhere' | 'cameraFailed'>> = {},
@@ -666,26 +707,61 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
           },
           async (context): Promise<StoryPlay> => {
             const page = await context.newPage();
-            if (fixedTime !== undefined) await page.clock.setFixedTime(fixedTime);
+            // The clock starts at the time its picture was taken at and runs on: a search that waits for
+            // typing to stop reads the time to know when, and never runs on a page whose time stands still.
+            if (fixedTime !== undefined) await page.clock.install({ time: fixedTime });
             const latestStatus = documentStatus(page);
-            const loaded = await load(page, url, undefined, latestStatus);
+            const calls = failedCallTracker((at) => requestAllowed(reach, at));
+            watchCalls(page, calls);
+            const settleFor = async (
+              budgetMs: number,
+              watched?: FailedCallTracker,
+            ): Promise<SettleReason | null> =>
+              (
+                await settle(page, clock, {
+                  readySelector: null,
+                  budgetMs,
+                  viewport,
+                  signal,
+                  ...(watched === undefined ? {} : { calls: watched }),
+                })
+              ).reason;
+            /** Loads a page of the story; one whose data failed gets the time to ask for it again. */
+            const open = async (to: string, budgetMs?: number): Promise<PageLoad> => {
+              const until = clock.now().getTime() + (budgetMs ?? Number.POSITIVE_INFINITY);
+              const opened = await load(page, to, budgetMs, latestStatus);
+              if (opened.dataError !== null)
+                await settleFor(
+                  Math.max(0, Math.min(SETTLE_TIMEOUT_MS, until - clock.now().getTime())),
+                  calls,
+                );
+              return opened;
+            };
+            const loaded = await open(url);
             const { outcome } = shotOutcome(appUrl, route, loaded);
             if (outcome !== ShotOutcome.Clean) {
               return ended(StoryFailure.NotLoaded, {
                 elsewhere: outcome === ShotOutcome.Elsewhere,
               });
             }
-            const settleFor = async (budgetMs: number): Promise<void> => {
-              await settle(page, clock, { readySelector: null, budgetMs, viewport, signal });
-            };
             await settleFor(SETTLE_TIMEOUT_MS);
             const run = await runSteps(page, input, clock, {
-              settle: settleFor,
+              settle: (budgetMs) => settleFor(budgetMs),
+              readyDeclared: async () =>
+                (await evidenceOf(page, readySelector, null)).readySelector === true,
               documentFailed: () => (latestStatus() ?? 0) >= 400,
-              load: (to, budgetMs) => load(page, to, budgetMs, latestStatus),
+              load: open,
               logger: log,
             });
-            return { ...run, elsewhere: false, cameraFailed: false };
+            const story = { ...run, elsewhere: false, cameraFailed: false };
+            if (run.frames.length === 0) return story;
+            try {
+              return { ...story, frames: await captioned(context, run.frames, viewport) };
+            } catch (error) {
+              signal.throwIfAborted();
+              log.warn({ err: String(error) }, 'the captions of a story could not be drawn');
+              return ended(StoryFailure.NotDrawn);
+            }
           },
         ),
       );
@@ -764,7 +840,8 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
             const calls = failedCallTracker((at) => requestAllowed(reach, at));
             watchCalls(page, calls);
             const loaded = await load(page, url);
-            const { outcome, reason } = shotOutcome(appUrl, route, loaded);
+            // Data that failed while the page loaded is judged once the page had the time to ask again.
+            const { outcome, reason } = shotOutcome(appUrl, route, { ...loaded, dataError: null });
             if (outcome !== ShotOutcome.Clean && outcome !== ShotOutcome.Overlay) {
               return { ...failed(reason ?? '', loaded.landedUrl), outcome };
             }

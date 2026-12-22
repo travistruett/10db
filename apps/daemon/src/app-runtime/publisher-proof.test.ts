@@ -36,19 +36,19 @@ const changedPort = (change: Partial<StackContainer['ports'][number]>): StackCon
   ports: [{ ...publication(), ...change }],
 });
 
+/** An engine that answers what `read` says; one that throws gave no answer. */
 function stacks(read: () => readonly StackContainer[]): CopyStacks {
+  const answer = async (keep: (container: StackContainer) => boolean) => {
+    await Promise.resolve();
+    return read().filter(keep);
+  };
   return {
-    containersOf: (project) =>
-      Promise.resolve({
-        engineDown: false,
-        containers: read().filter((container) => container.project === project),
-      }),
+    containersOf: async (project) => ({
+      engineDown: false,
+      containers: await answer((container) => container.project === project),
+    }),
     stackOnPort: (port) =>
-      Promise.resolve(
-        read().filter((container) =>
-          container.ports.some((published) => published.publicPort === port),
-        ),
-      ),
+      answer((container) => container.ports.some((published) => published.publicPort === port)),
   };
 }
 
@@ -92,6 +92,34 @@ describe('a runtime launch Compose publisher', () => {
       containers = replacement;
       await expect(publisherStillHeld(engine, proof.proof)).resolves.toBe(false);
     }
+  });
+
+  // Value: protects=a busy engine's one late answer neither refuses a launch nor signs its browser out, and
+  // silence never reads as proof; fails_when=a read that threw is final, or is taken for a yes;
+  // why_new=permissions core; no_claim=how long a real engine stalls.
+  it('asks an engine that gave no answer again, and never takes silence for the publisher', async () => {
+    let containers: readonly StackContainer[] = [exact()];
+    let silent = 0;
+    const engine = stacks(() => {
+      if (silent > 0) {
+        silent -= 1;
+        throw new Error('no answer in 3000 ms');
+      }
+      return containers;
+    });
+    silent = 1;
+    const capture = await capturePublisher(engine, input);
+    if (capture.kind !== 'held') throw new Error('one late answer refused the launch');
+    silent = 2;
+    await expect(publisherStillHeld(engine, capture.proof)).resolves.toBe(true);
+    // The answer that comes in the end decides, whatever it says.
+    silent = 1;
+    containers = [{ ...exact(), id: 'fedcba9876543210'.repeat(4) }];
+    await expect(publisherStillHeld(engine, capture.proof)).resolves.toBe(false);
+    containers = [exact()];
+    silent = Number.POSITIVE_INFINITY;
+    await expect(publisherStillHeld(engine, capture.proof)).resolves.toBe(false);
+    await expect(capturePublisher(engine, input)).resolves.toEqual({ kind: 'refused' });
   });
 
   it('distinguishes no Compose app from a publication that failed exact proof', async () => {

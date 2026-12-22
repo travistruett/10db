@@ -3,6 +3,8 @@
 - **Date:** 2026-12-01
 - **Amends:** `decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md` and
   `decisions/2026-11-30-destinations-post-a-tasks-stored-picture-verdict.md`
+- **Amended by:** `decisions/2026-12-21-a-page-that-shows-a-secret-is-not-pictured-outside-the-mac.md`, a page that
+  shows a secret
 
 ## Decision
 

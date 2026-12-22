@@ -58,7 +58,9 @@ import {
   SKIPPED_CALLS_DETAIL,
   SkipKind,
   SkipSource,
+  retryTargetAfterRejection,
   REVIEW_ROLES,
+  sendsBack,
   StepRole,
   StepStatus,
   ToolAccess,
@@ -81,6 +83,7 @@ import {
   type ProjectDto,
   type ProjectId,
   type ReviewCardDetail,
+  type StepResult,
   type SessionId,
   type BatchDto,
   type TaskMessageId,
@@ -356,9 +359,6 @@ import {
   judgeGateFailure,
   recordBaseVerdict,
   syncBaseRedCards,
-  secondReviewDueFor,
-  secondReviewRequested,
-  shipAnywayOffered,
   diffOfRanges,
   filesOfCommits,
   filesOfRanges,
@@ -463,6 +463,7 @@ import {
   createProjectMcpReader,
   blockedBySetup,
   failureCauseLine,
+  couldNotFinishWords,
   failedTitle,
   flagFailedRun,
   flagMcpFailure,
@@ -470,6 +471,8 @@ import {
   gateWords,
   handoffWords,
   isMechanicalGateFailure,
+  ParkedNeed,
+  type ParkedRun,
   reviewWords,
   whyTryAgain,
   failedYours,
@@ -579,7 +582,15 @@ import {
   builderNotesOf,
   countSendBack,
   failStep,
+  isFinishable,
+  handOverStoppedRun,
+  isStopDue,
+  markStopDue,
+  MOST_TRIES,
   outstandingRetryContext,
+  readStoppedRun,
+  recordParked,
+  tryOf,
   moveAfter,
   nextStepIndex,
   playbookInputs,
@@ -957,6 +968,10 @@ export interface RunnerOptions {
   readonly appRuntime?: () => AppRuntime | null;
 }
 
+/** Why 10db's own try stopped before its review (`stopUnanswered`). */
+const UNANSWERED_REASON =
+  'The last try changed no code, so there was nothing new to review and the last rejection stands';
+
 /** What has to happen after the write that changed a workstream has committed. */
 export type AfterCommit = () => void;
 
@@ -999,11 +1014,11 @@ export interface Runner {
   /** Whether a `restartStalled` call for the run has not returned. */
   isRestarting(id: WorkstreamId): boolean;
   /**
-   * Raises the failed card of a run a reviewer rejected at its round limit, which the failing write held back
-   * for a second review that then could not start. The card does not offer Ship anyway. A run in any other
-   * state or failure raises nothing.
+   * Records that 10db could not finish a run its review stopped, and raises the card its failing write held back.
+   * A card that needs nothing for now is not in Open. A run 10db has already decided about, or
+   * someone else took on, is left as it is.
    */
-  raiseRejectedCard(id: WorkstreamId): void;
+  parkStoppedRun(id: WorkstreamId, parked: ParkedRun): void;
   /**
    * Reads the acceptance of a loop run that landed with no usable read, from its own commits (the base to the
    * newest commit its evidence names, never the lane branch, which may be gone). `read`: a new Acceptance row was
@@ -2047,6 +2062,20 @@ export function createRunner(opts: RunnerOptions): Runner {
     opts.inbox.cancelForWorkstream(id);
   }
 
+  /**
+   * Whether 10db finishes the failed run by itself (`delivery/stopped-runs.ts`): its review stopped it, or it built
+   * nothing, and an earlier step can do the work again. An onboarding repair ends with its onboarding run, and a
+   * Workbench page is the builder's to steer.
+   */
+  function finishesItself(reader: DbReader, row: WorkstreamRow): boolean {
+    return (
+      isFinishable(row.failureKind) &&
+      retryTargetAfterRejection(row.steps, row.stepIndex) !== null &&
+      onboardingProjectOf(reader, row.taskId) === null &&
+      !passOfWorkstream(reader, row.id)
+    );
+  }
+
   /** FAILED inside a write the caller owns; `patch` adds to what the failure records. */
   function failIn(
     ctx: WriteContext,
@@ -2078,6 +2107,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       },
       reason,
     });
+    if (finishesItself(ctx.tx, getWorkstreamRow(ctx.tx, id))) markStopDue(ctx, id);
     // A run on a lane branch keeps its claims until its work is out of Your folder (the scheduler's
     // park), so no lane starts on its files meanwhile.
     if (laneBranchOf(row) === null) releaseClaims(ctx, id);
@@ -2098,26 +2128,21 @@ export function createRunner(opts: RunnerOptions): Runner {
     outOfMoves = false,
     told?: FailureWords,
     stopped: Pick<Failure, 'askedByJudge' | 'timedOutOnly' | 'failedChecks'> = {},
-    secondReviewNeverRan = false,
+    parked?: ParkedRun,
   ): void {
-    // A rejection that 10db's second review is about to look at again raises no card: the review would close
-    // it at once and a second rejection would raise it again. One notice says why, and the card comes only
-    // once that review has rejected the work or could not start (`raiseRejectedCard`).
-    if (
-      kind === WorkstreamFailure.RejectedAtLimit &&
-      !secondReviewNeverRan &&
-      secondReviewDueFor(db, row)
-    ) {
+    // A run 10db finishes by itself raises no card while it works out what to do: the card comes only once 10db
+    // could not finish it (`parkStoppedRun`).
+    if (parked === undefined && isStopDue(db, row.id)) {
       const title = getTask(db, row.taskId).title;
       opts.state.write((ctx) => {
         postNotice(ctx, {
           tier: CardTier.Notice,
           projectId: row.projectId,
           taskId: row.taskId,
-          key: `second-review:${row.id}`,
+          key: `stopped-run:${row.id}`,
           tone: 'info',
-          line: `Reviewing "${title}" a second time`,
-          body: `${reason}\n\nThe rest of its batch has settled, so 10db is reviewing the work again before it asks you. Your card comes only if that review rejects it too.`,
+          line: `Working out why "${title}" stopped`,
+          body: `${reason}\n\n10db finds out what stopped it and tries again by itself, at most ${String(MOST_TRIES)} times.`,
         });
       });
       return;
@@ -2139,17 +2164,11 @@ export function createRunner(opts: RunnerOptions): Runner {
               handoff.content.validation.environmentProblems[0] ??
               null,
           });
-    // Work a reviewer rejected is offered Ship anyway only once 10db's second review has rejected it too.
     const blocked = kind === WorkstreamFailure.Blocked ? blockedEvidence(row.id) : null;
     const batch = batchCardFields(
       row,
       undefined,
       undefined,
-      shipAnywayOffered(
-        { state: S.Failed, failureKind: kind ?? null },
-        // A review that never ran has not rejected the work again, though its request is on record.
-        secondReviewRequested(db, row.id) && !secondReviewNeverRan,
-      ),
       // A run that never sent a prompt has no work to ship, with or without it, and a run 10db's own
       // setup stopped has nothing to ship or send back either: only Retry and Later fit.
       neverStarted(db, row.id) || blocked?.setup === true,
@@ -2174,8 +2193,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       oom === null && batch === null && kind !== undefined && whyTryAgain(kind) !== null
         ? loneRunCardFields(row.id)
         : null;
-    const options = oom?.options ?? batch?.options ?? lone?.options;
     const tryAgain = oom === null ? BatchCardChoice.Retry : OutOfMovesChoice.More;
+    // The answer 10db needs goes in the note of the try it is for.
+    const answers = parked?.needs === ParkedNeed.Answer;
+    const options = (oom?.options ?? batch?.options ?? lone?.options)?.map((option) =>
+      answers && option.label === tryAgain ? { ...option, needsNote: true } : option,
+    );
     const retries = options?.some((option) => option.label === tryAgain) === true;
     const nothingBuilt = nothingBuiltCard(blocker);
     const advice =
@@ -2185,13 +2208,36 @@ export function createRunner(opts: RunnerOptions): Runner {
           retries && kind !== undefined && !askedByJudge
           ? { choice: tryAgain, why: whyTryAgain(kind, timedOutOnly) }
           : null;
-    const advised = advice?.why == null ? null : { choice: advice.choice, why: advice.why };
+    // What 10db tried without success it does not advise the builder to try as it stands.
+    const advised =
+      advice?.why == null || parked !== undefined
+        ? null
+        : { choice: advice.choice, why: advice.why };
+    const gaveUp =
+      parked === undefined
+        ? null
+        : couldNotFinishWords(parked, readStoppedRun(db, row.id)?.tries.length ?? 0);
     // Where a lane run's work went is added to the card by its take-out, once it has moved it: only
     // then is it known whether there is a lane branch to name.
     opts.state.write((ctx) => {
-      const cause = timedOutOnly
-        ? null
-        : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
+      if (parked !== undefined && gaveUp !== null) {
+        recordParked(ctx, row.id, parked.why);
+        if (parked.needs === ParkedNeed.Nothing)
+          postNotice(ctx, {
+            tier: CardTier.Notice,
+            projectId: row.projectId,
+            taskId: row.taskId,
+            key: `stopped-run:${row.id}`,
+            tone: 'info',
+            line: `Couldn't finish "${getTask(ctx.tx, row.taskId).title}"`,
+            body: `${parked.why}\n\n${gaveUp.yours}`,
+          });
+      }
+      // A parked run's card opens with what stopped it, which its kind of failure alone can't say.
+      const cause =
+        timedOutOnly || parked !== undefined
+          ? null
+          : failureCauseLine(kind ?? null, blocked?.setup === true, stopped.failedChecks);
       const said = builtNothingKind
         ? nothingBuilt.body
         : cause === null
@@ -2203,34 +2249,40 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (attempt !== null && row.batchId !== null) markResolveCarded(ctx, row.batchId);
       flagFailedRun(ctx, row, {
         body: attempt === null ? said : `${attempt}\n\n${said}`,
-        title: failedTitle({
-          kind: stoppedBy,
-          timedOutOnly,
-          ask: builtNothingKind ? 'change' : oom !== null ? 'more' : retries ? 'retry' : null,
-        }),
-        ...(builtNothingKind
-          ? { happened: nothingBuilt.happened }
-          : words === undefined
-            ? {}
-            : { happened: words.happened }),
-        ...(askedByJudge
-          ? {
-              yours:
-                'The judge read the failed check and chose to ask you before another try, so only you can say what happens next.',
-            }
-          : stoppedBy === undefined
-            ? {}
-            : {
-                yours: failedYours({
-                  kind: stoppedBy,
-                  role: step.role,
-                  fixLimit: opts.limits.maxFixAttempts,
-                  timedOutOnly,
-                  // `reviewRound` is one past the earlier rejections, which counts the current one.
-                  rejections: reviewRound(step),
-                  noFixRound: step.sentBack === 0,
+        title:
+          gaveUp?.title ??
+          failedTitle({
+            kind: stoppedBy,
+            timedOutOnly,
+            ask: builtNothingKind ? 'change' : oom !== null ? 'more' : retries ? 'retry' : null,
+          }),
+        ...(gaveUp !== null
+          ? { happened: gaveUp.happened, ...(parked === undefined ? {} : { parked: parked.needs }) }
+          : builtNothingKind
+            ? { happened: nothingBuilt.happened }
+            : words === undefined
+              ? {}
+              : { happened: words.happened }),
+        ...(gaveUp !== null
+          ? { yours: gaveUp.yours }
+          : askedByJudge
+            ? {
+                yours:
+                  'The judge read the failed check and chose to ask you before another try, so only you can say what happens next.',
+              }
+            : stoppedBy === undefined
+              ? {}
+              : {
+                  yours: failedYours({
+                    kind: stoppedBy,
+                    role: step.role,
+                    fixLimit: opts.limits.maxFixAttempts,
+                    timedOutOnly,
+                    // `reviewRound` is one past the earlier rejections, which counts the current one.
+                    rejections: reviewRound(step),
+                    noFixRound: step.sentBack === 0,
+                  }),
                 }),
-              }),
         ...(advised === null ? {} : { recommendation: advised.choice }),
         ...(options ? { options } : {}),
         ...(batch || oom || lone || review || blocked?.skipped.length
@@ -2242,7 +2294,7 @@ export function createRunner(opts: RunnerOptions): Runner {
                 ...(review ? { [REVIEW_CARD_DETAIL]: review } : {}),
                 ...(blocked?.skipped.length ? { [SKIPPED_CALLS_DETAIL]: blocked.skipped } : {}),
                 ...(advised === null ? {} : { [RECOMMENDATION_REASON_DETAIL]: advised.why }),
-                ...(retries && words !== undefined
+                ...(retries && words !== undefined && !answers
                   ? { [RETRY_NOTE_DETAIL]: { choice: tryAgain, note: words.retryNote } }
                   : {}),
               },
@@ -2281,13 +2333,9 @@ export function createRunner(opts: RunnerOptions): Runner {
     };
   }
 
-  /**
-   * The failed card of a run a reviewer rejected at its round limit, raised late: its second review could
-   * not start, so nothing has looked at the work again and Ship anyway stays unoffered.
-   */
-  function raiseRejectedCard(id: WorkstreamId): void {
+  function parkStoppedRun(id: WorkstreamId, parked: ParkedRun): void {
     const row = getWorkstreamRow(db, id);
-    if (row.state !== S.Failed || row.failureKind !== WorkstreamFailure.RejectedAtLimit) return;
+    if (row.failureKind === null || !isStopDue(db, id)) return;
     const step = currentStep(row);
     const rejection = step.result ? rejectionOf(step, step.result) : undefined;
     flagFailed(
@@ -2298,8 +2346,78 @@ export function createRunner(opts: RunnerOptions): Runner {
       false,
       rejection?.words,
       {},
-      true,
+      parked,
     );
+  }
+
+  /**
+   * The rejection a build of 10db's own try was to fix and changed nothing for, or null: a review of the same code
+   * rejects it again. A run that never committed gets one review a try, since its answer may be that nothing needs
+   * building.
+   */
+  async function unansweredRejection(row: WorkstreamRow): Promise<StepResult | null> {
+    const tried = tryOf(db, row.id);
+    if (tried === null || currentStep(row).role !== StepRole.Implement || row.baseHead === null)
+      return null;
+    const rejection = row.steps
+      .slice(row.stepIndex + 1)
+      .flatMap((s) => (s.result && sendsBack(s.result) ? [s.result] : []))
+      .reduce<StepResult | null>((a, b) => (a !== null && a.at > b.at ? a : b), null);
+    if (rejection === null) return null;
+    try {
+      const newest = newestOwnCommit(
+        await ownWork(ownDeps, row, checkoutOf(db, row), row.baseHead),
+      );
+      const same = newest === null ? rejection.at > tried.at : rejection.head === newest;
+      return same ? rejection : null;
+    } catch (err) {
+      opts.logger.warn({ workstreamId: row.id, err }, "could not read the run's newest commit");
+      return null;
+    }
+  }
+
+  /**
+   * Stops a run at the review whose rejection its build changed nothing for, in the write that would have started the
+   * review: the step is not entered, so the rejection stays its latest result. Answers false when the steps as they
+   * are planned now no longer hold it.
+   */
+  function stopUnanswered(
+    ctx: WriteContext,
+    id: WorkstreamId,
+    fence: number | null,
+    current: WorkstreamRow,
+    steps: readonly WorkstreamStep[],
+    rejection: StepResult,
+  ): boolean {
+    const at = steps.findIndex((s) => s.result?.at === rejection.at);
+    const review = steps[at];
+    if (review === undefined || at <= current.stepIndex) return false;
+    failIn(
+      ctx,
+      id,
+      fence,
+      current,
+      {
+        kind:
+          rejection.head === undefined
+            ? WorkstreamFailure.NothingBuilt
+            : WorkstreamFailure.RejectedAtLimit,
+        reason: UNANSWERED_REASON,
+      },
+      {
+        steps: failStep(advanceSteps(steps, current.stepIndex, -1, entryFor(ctx, id)), at),
+        stepIndex: at,
+        model: review.model,
+        effort: review.effort,
+      },
+    );
+    return true;
+  }
+
+  /** Says a run stopped by `stopUnanswered` is being looked at, once its write is done. */
+  function tellUnanswered(id: WorkstreamId): void {
+    const row = getWorkstreamRow(db, id);
+    flagFailed(row, UNANSWERED_REASON, undefined, row.failureKind ?? undefined);
   }
 
   /**
@@ -5683,7 +5801,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           mcpTokenHash: hash,
           briefed,
           briefingBaselinePct: inheritedBaselinePct,
-          selfStarted: row.selfStarted,
+          selfStarted: isChecked(ctx.tx, row),
           harnessSettings: harnessSettings === null ? null : JSON.stringify(harnessSettings),
         });
         patchWorkstream(ctx, id, ctl.fence, {
@@ -7890,6 +8008,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         })
       : null;
     const lands = loop && !(await loopHoldsCheck(row, checkout));
+    const unanswered = await unansweredRejection(row);
     if (stopRequested(ctl) === 'cancelled') {
       cancelNow(id, ctl.fence);
       return;
@@ -7898,7 +8017,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     // short: record nothing, and the step ends again.
     if (acceptance === ACCEPTANCE_STOPPED || leavesStateAlone(stopRequested(ctl))) return;
     const noGateHold: { after: AfterCommit | null } = { after: null };
-    const landing = opts.state.write((ctx): 'land' | null => {
+    const landing = opts.state.write((ctx): 'land' | 'unanswered' | null => {
       recordEvalCoverage(ctx, id, evalCoverage);
       // Planned again first: a rigor changed while the session ran decides whether a step follows, and a
       // step it put ahead of this one runs next.
@@ -7918,6 +8037,8 @@ export function createRunner(opts: RunnerOptions): Runner {
       const move = moveAfter(net.steps, current.stepIndex);
       const next = move.kind === 'advance' ? net.steps[move.to] : undefined;
       if (move.kind === 'advance' && next) {
+        if (unanswered && stopUnanswered(ctx, id, ctl.fence, current, net.steps, unanswered))
+          return 'unanswered';
         transitionWorkstream(ctx, id, {
           to: S.Queued,
           fence: ctl.fence,
@@ -7952,6 +8073,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       return null;
     });
     noGateHold.after?.();
+    if (landing === 'unanswered') tellUnanswered(id);
     if (landing === 'land') await landThenDone(id, ctl.fence, NO_GATE_VERIFIED_BY_STEPS);
   }
 
@@ -8260,6 +8382,21 @@ export function createRunner(opts: RunnerOptions): Runner {
   function fullGateDue(tx: DbReader, row: WorkstreamRow): boolean {
     if (row.batchId !== null || finalCheck(getProject(tx, row.projectId)) === null) return false;
     return row.steps.slice(0, row.stepIndex + 1).some((s) => s.role === StepRole.Implement);
+  }
+
+  /**
+   * Whether a Commit Directly task's full gate has failed in this run. Its step check then passes on work the full
+   * gate refuses, so that pass keeps the count: without it the two could send the work round for ever.
+   */
+  function fullGateFailedBefore(tx: DbReader, row: WorkstreamRow): boolean {
+    if (row.batchId !== null) return false;
+    const full = finalCheck(getProject(tx, row.projectId));
+    return (
+      full !== null &&
+      listEvidence(tx, row.id).some(
+        (e) => e.kind === EvidenceKind.Gate && e.command === full.command && e.exitCode !== 0,
+      )
+    );
   }
 
   /**
@@ -8782,6 +8919,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         command: gateCommand,
         summary: evidence.summary,
       });
+      const unanswered = await unansweredRejection(row);
       const note = coverageNote(await coverageOf(row, checkout, head, gateCommand));
       if (note !== null) evidence.summary = `${note}\n\n${evidence.summary}`;
       // The read took time; a cancel that landed meanwhile must not be overwritten.
@@ -8792,8 +8930,12 @@ export function createRunner(opts: RunnerOptions): Runner {
       // Shutdown stopped it: record nothing, and recovery runs the gate again.
       // An acceptance check a stop cut short is the same: stay Verifying, and the gate and the check run again.
       if (leavesStateAlone(stopRequested(ctl)) || acceptance === ACCEPTANCE_STOPPED) return;
-      const landing = opts.state.write((ctx): 'land' | 'full_gate' | null => {
+      const landing = opts.state.write((ctx): 'land' | 'full_gate' | 'unanswered' | null => {
         basePassed(ctx, insertEvidence(ctx, evidence).id);
+        // Tries are for one failing check: a pass that leads to more work ends that count, so a later failure gets its
+        // own. A run this pass finishes keeps the count: it says what the work took.
+        const ownTries =
+          row.attempt > 0 && !fullGateFailedBefore(ctx.tx, row) ? { attempt: 0 } : {};
         // Before the acceptance card, which names the suites the change touched.
         recordEvalCoverage(ctx, id, evalCoverage);
         // Planned again first, and the move chosen from those steps: a rigor changed while the gate ran
@@ -8815,8 +8957,10 @@ export function createRunner(opts: RunnerOptions): Runner {
             acceptance,
             evidence.commitShas,
           )
-        )
+        ) {
+          patchWorkstream(ctx, id, null, ownTries);
           return null;
+        }
         recordWatchpointReading(ctx, row, watchpoints);
         const after = moveAfter(steps, current.stepIndex);
         countFinished(ctx, step);
@@ -8824,10 +8968,13 @@ export function createRunner(opts: RunnerOptions): Runner {
           fileTestValueFollowUps(ctx, row.taskId, testValue);
         const next = after.kind === 'advance' ? steps[after.to] : undefined;
         if (after.kind === 'advance' && next) {
+          if (unanswered && stopUnanswered(ctx, id, ctl.fence, current, steps, unanswered))
+            return 'unanswered';
           transitionWorkstream(ctx, id, {
             to: S.Queued,
             fence: ctl.fence,
             patch: {
+              ...ownTries,
               nextAction: { kind: 'start' },
               steps: advanceSteps(steps, current.stepIndex, after.to, entryFor(ctx, id)),
               stepIndex: after.to,
@@ -8844,12 +8991,16 @@ export function createRunner(opts: RunnerOptions): Runner {
             steps: advanceSteps(steps, current.stepIndex, -1, entryFor(ctx, id)),
           });
         // The step check was not the full gate: it runs now, once, as the last thing before Done.
-        if (fullGateDue(ctx.tx, current)) return 'full_gate';
+        if (fullGateDue(ctx.tx, current)) {
+          patchWorkstream(ctx, id, ctl.fence, ownTries);
+          return 'full_gate';
+        }
         // A lane branch lands before the run is done, outside the write: it is git's work.
         if (laneBranchOf(current) !== null) return 'land';
         markDone(ctx, id, ctl.fence, current, 'gate passed');
         return null;
       });
+      if (landing === 'unanswered') tellUnanswered(id);
       if (landing === 'full_gate') await verify(id, ctl, true);
       if (landing === 'land') await landThenDone(id, ctl.fence, 'gate passed');
       return;
@@ -9574,7 +9725,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         // the ceiling, so this is reached once; a run the builder or their agent started is never checked.
         if (
           opts.ceiling !== undefined &&
-          isChecked(getWorkstreamRow(db, id)) &&
+          isChecked(db, getWorkstreamRow(db, id)) &&
           opts.ceiling.reached(lane.id) !== null
         ) {
           requeue(id, ctl, '10db reached its daily limit in this project', 'waits for tomorrow');
@@ -9975,7 +10126,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       return call;
     },
     isRestarting: (id) => restarting.has(id),
-    raiseRejectedCard,
+    parkStoppedRun,
     async rereadAcceptance(id, signal) {
       try {
         return await rereadNow(id, signal);
@@ -10261,6 +10412,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         throw new ConflictError(
           `Workstream ${id} is not waiting for the builder to approve the plan`,
         );
+      handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
       const evidence = insertEvidence(ctx, {
         workstreamId: id,
@@ -10385,6 +10537,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           'the builder approved the skipped calls',
         );
       }
+      handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
       if (attempt > opts.limits.maxFixAttempts) {
         // The builder keeps sending the same run back with nothing changing: the failure card takes over.
@@ -10423,6 +10576,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const row = getWorkstreamRow(ctx.tx, id);
       if (!waitsForCheck(row))
         throw new ConflictError(`Workstream ${id} is not waiting for the builder's check`);
+      handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
       const evidence = insertEvidence(ctx, {
         workstreamId: id,

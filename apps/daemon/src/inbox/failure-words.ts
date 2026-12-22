@@ -280,6 +280,52 @@ export function whyTryAgain(kind: WorkstreamFailure, timedOutOnly = false): stri
   }
 }
 
+/** What a run 10db could not finish needs from the builder. */
+export const ParkedNeed = {
+  /** Nothing for now: the work is kept, and the card is not in Open. */
+  Nothing: 'nothing',
+  /** An answer only the builder has. */
+  Answer: 'answer',
+  /** Something in the way of another try, which only the builder can clear. */
+  Clearing: 'clearing',
+} as const;
+export type ParkedNeed = (typeof ParkedNeed)[keyof typeof ParkedNeed];
+
+/** A run 10db could not finish: why, in the builder's words, or the question it needs answered. */
+export interface ParkedRun {
+  readonly why: string;
+  readonly needs: ParkedNeed;
+}
+
+const PARKED_TITLE: Record<ParkedNeed, string> = {
+  [ParkedNeed.Nothing]: "10db couldn't finish a task",
+  [ParkedNeed.Answer]: '10db needs an answer to finish a task',
+  [ParkedNeed.Clearing]: "10db can't try a task again",
+};
+const PARKED_YOURS: Record<ParkedNeed, string> = {
+  [ParkedNeed.Nothing]:
+    'The work so far is kept. Nothing needs you now: try it again with a note, or close it, when it suits you.',
+  [ParkedNeed.Answer]: 'Only you can answer this: put the answer in the note and try it again.',
+  [ParkedNeed.Clearing]: 'Once that is out of the way, try it again.',
+};
+
+/** What the card of a run 10db could not finish says: what stopped it, and what 10db did before it gave up. */
+export function couldNotFinishWords(
+  parked: ParkedRun,
+  /** How many times 10db tried it again by itself. */
+  tries: number,
+): { readonly title: string; readonly happened: string; readonly yours: string } {
+  const did =
+    tries === 0
+      ? ''
+      : `10db tried it again ${tries === 1 ? 'once' : tries === 2 ? 'twice' : `${String(tries)} times`} by itself. `;
+  return {
+    title: PARKED_TITLE[parked.needs],
+    happened: parked.why,
+    yours: `${did}${PARKED_YOURS[parked.needs]}`,
+  };
+}
+
 /** What a failed task's card asks: another try, more attempts, a run with a note, or nothing. */
 export type FailedAsk = 'retry' | 'more' | 'change' | null;
 

@@ -1,6 +1,7 @@
 # A batch ships without the runs its review stopped
 
 - **Date:** 2026-12-05
+- **Amended by:** `decisions/2026-12-21-10db-finishes-a-stopped-run-itself.md`, for when a stopped run leaves its batch, and for the second review being gone
 - **Amends:** "Shipping work that failed review" in `what-reaches-the-builder` (the second review and Ship Anyway)
 
 ## Decision

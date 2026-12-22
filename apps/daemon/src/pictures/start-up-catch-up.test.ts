@@ -1,5 +1,5 @@
 import { readAppPreviewHealth } from '../app-preview-health';
-import { AppUrl } from '@10db/contracts';
+import { AppUrl, PictureFormat } from '@10db/contracts';
 import {
   getPictureVerdict,
   insertTaskScreen,
@@ -7,8 +7,12 @@ import {
   setTaskStatus,
   insertBatch,
   insertLocalCopy,
+  insertTaskPageReports,
   insertWorkstream,
   listPairedScreenRows,
+  listPictureComposites,
+  listTaskPageReports,
+  setTaskPageStory,
 } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
@@ -148,6 +152,77 @@ it('retries a local copy when an early route is loading and a later one is ready
     await waitFor(() => verdict()?.afterId !== initial.afterId || undefined);
     expect(verdict()?.routes[0]?.verdict).toBe('after_only');
     expect(listPairedScreenRows(h.state.db, task.id)).toHaveLength(6);
+  } finally {
+    await pictures.stop();
+  }
+});
+
+// Value: protects=a page that failed to load once beside another that did is asked for again;
+// fails_when=one failed load is final, so the route goes out of the post with no word;
+// why_new=escaped bug: a page answering an error once lost its picture; no_claim=which failures the browser reports.
+it('asks again for the one route whose page failed to load', async () => {
+  const { task } = finishedCopy();
+  const camera = new FakeCamera();
+  camera.outcomes = ['failed'];
+  const pictures = start(camera);
+  try {
+    const verdict = await waitFor(() => getPictureVerdict(h.state.db, task.id) ?? undefined);
+    expect(verdict.routes.map((r) => r.route).sort()).toEqual(['/people', '/settings']);
+  } finally {
+    await pictures.stop();
+  }
+});
+
+// Value: protects=a verified replay outlives a later try that cannot play it, on the same code only;
+// fails_when=a retry's failed replay replaces the kept GIF, or a GIF of older code stands for newer code;
+// why_new=escaped bug: the retry of one slow page deleted another page's verified replay; no_claim=what the GIF shows.
+it.each([
+  { what: 'keeps a verified replay a later try of the same code cannot play', moves: false },
+  { what: 'drops a verified replay that newer code cannot play', moves: true },
+])('$what', async ({ moves }) => {
+  const { task, run } = finishedCopy();
+  h.state.write((w) => {
+    insertTaskPageReports(w, {
+      taskId: task.id,
+      workstreamId: run.id,
+      turnId: null,
+      routes: ['/people'],
+    });
+    const [report] = listTaskPageReports(w.tx, { taskId: task.id, workstreamId: run.id });
+    if (report === undefined) throw new Error('no report');
+    setTaskPageStory(w, {
+      reportId: report.id,
+      steps: [{ action: 'click', target: { role: 'link', name: 'Ada' }, caption: 'Open Ada' }],
+    });
+  });
+  const clock = new ManualClock();
+  const camera = new FakeCamera();
+  const shoot = camera.shoot.bind(camera);
+  let slow = true;
+  camera.shoot = async (input) => {
+    const shot = await shoot(input);
+    return slow && input.route === '/settings'
+      ? { ...shot, settled: false, settleReason: 'loading text' }
+      : shot;
+  };
+  const pictures = start(camera, undefined, clock);
+  try {
+    const gif = () =>
+      listPictureComposites(h.state.db, task.id).find((c) => c.format === PictureFormat.Gif);
+    const first = await waitFor(gif);
+    const initial = await waitFor(() => getPictureVerdict(h.state.db, task.id) ?? undefined);
+    slow = false;
+    camera.story = () => {
+      throw new Error('the browser went away');
+    };
+    if (moves) h.commit('src/ui/another-task.ts');
+    clock.advance(60_000);
+    const later = await waitFor(() => {
+      const verdict = getPictureVerdict(h.state.db, task.id);
+      return verdict === null || verdict.afterId === initial.afterId ? undefined : verdict;
+    });
+    expect(gif()?.sha256).toBe(moves ? undefined : first.sha256);
+    expect(later.routes.find((r) => r.route === '/people')?.steps?.shown).toBe(!moves);
   } finally {
     await pictures.stop();
   }

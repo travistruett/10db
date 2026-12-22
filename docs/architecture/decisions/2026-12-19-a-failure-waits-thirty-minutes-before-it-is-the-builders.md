@@ -1,6 +1,7 @@
 # A failure waits thirty minutes before it is the builder's
 
 - **Date:** 2026-12-19
+- **Amended by:** `decisions/2026-12-21-10db-finishes-a-stopped-run-itself.md`, for the card of a run 10db could not finish
 - **Amends:** `decisions/2026-11-30-a-status-card-is-never-the-builders.md` (a failed run's card and a ship-failed card are the builder's asks only once they have waited 30 minutes; a skipped-calls listing with nothing to approve, an app proof, a changed `10db.json` and the "10db is setting up" sign-in card are statuses), and the rule-asks card in `apps/daemon/src/inbox/AGENTS.md` (a rule that now asks is a notice, not a card)
 
 ## Decision

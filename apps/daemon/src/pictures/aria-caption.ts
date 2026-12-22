@@ -177,13 +177,33 @@ function hunksOf(a: readonly string[], b: readonly string[]): Hunk[] {
   return hunks;
 }
 
+/** Roles whose own name reads as code, in a reader's words. */
+const ROLE_WORDS: Readonly<Record<string, string>> = {
+  columnheader: 'Column',
+  rowheader: 'Row heading',
+  gridcell: 'Cell',
+  listitem: 'Item',
+  menuitem: 'Menu item',
+  textbox: 'Field',
+};
+
 const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
-const described = (item: Item): string => `${capital(item.role)} ${item.label}`.trim();
+const described = (item: Item): string =>
+  `${ROLE_WORDS[item.role] ?? capital(item.role)} ${item.label}`.trim();
+
+/** A change in words, and the role of the line that changed. */
+interface Change {
+  readonly role: string;
+  readonly words: string;
+}
 
 /** The words for one hunk: a changed line is "X is now Y", an added one "New: X", a removed one "Removed: X". */
-function wordsOf(hunk: Hunk): string[] {
+function changesOf(hunk: Hunk): Change[] {
   const removed = [...hunk.removed];
-  const words: string[] = [];
+  const changes: Change[] = [];
+  const say = ({ role }: Item, words: string): void => {
+    changes.push({ role, words });
+  };
   for (const [index, added] of hunk.added.entries()) {
     const at = removed.findIndex((r) => r.role === added.role);
     const match = at < 0 ? undefined : removed.splice(at, 1)[0];
@@ -192,15 +212,15 @@ function wordsOf(hunk: Hunk): string[] {
       const next = hunk.added[index + 1];
       if (added.role === 'region' && next?.role === 'heading' && next.label === added.label)
         continue;
-      if (added.label !== '') words.push(`New: ${described(added)}`);
+      if (added.label !== '') say(added, `New: ${described(added)}`);
     } else if (match.label !== added.label)
-      words.push(`${described(match)} is now ${added.label === '' ? 'empty' : added.label}`);
+      say(added, `${described(match)} is now ${added.label === '' ? 'empty' : added.label}`);
     else if (match.value !== added.value)
-      words.push(`${described(added)} is now ${added.value === '' ? 'empty' : added.value}`);
-    else if (added.label !== '') words.push(`${described(added)} changed`);
+      say(added, `${described(added)} is now ${added.value === '' ? 'empty' : added.value}`);
+    else if (added.label !== '') say(added, `${described(added)} changed`);
   }
-  for (const gone of removed) if (gone.label !== '') words.push(`Removed: ${described(gone)}`);
-  return words;
+  for (const gone of removed) if (gone.label !== '') say(gone, `Removed: ${described(gone)}`);
+  return changes;
 }
 
 /** A hunk without its live pairs: a removed line and an added line that differ only in live words are no change. */
@@ -217,10 +237,14 @@ function withoutLivePairs(hunk: Hunk): Hunk {
  * changed cannot make an unchanged line elsewhere differ) and live lines changing alike are not a change.
  */
 export function ariaWords(before: string, after: string, live: LiveTexts = NO_LIVE): string[] {
+  return ariaChanges(before, after, live).map((c) => c.words);
+}
+
+function ariaChanges(before: string, after: string, live: LiveTexts): Change[] {
   const declared = [...live.before, ...live.after];
   return hunksOf(linesOf(before, declared), linesOf(after, declared))
     .map(withoutLivePairs)
-    .flatMap(wordsOf);
+    .flatMap(changesOf);
 }
 
 /**
@@ -232,7 +256,10 @@ export function ariaCaption(
   after: string,
   live: LiveTexts = NO_LIVE,
 ): string | null {
-  const changes = ariaWords(before, after, live).slice(0, MAX_CHANGES);
+  const all = ariaChanges(before, after, live);
+  // A row is named by all its cells, so it changes with any of them: the cells say it better.
+  const cells = all.filter((c) => c.role !== 'row');
+  const changes = (cells.length > 0 ? cells : all).slice(0, MAX_CHANGES).map((c) => c.words);
   const words = changes.join('; ');
   if (words === '') return null;
   // Scanned whole, before any cut: a secret split by the cut would no longer match its pattern.

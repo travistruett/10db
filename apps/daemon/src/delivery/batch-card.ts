@@ -98,11 +98,6 @@ export function batchCardFields(
   row: { readonly id: WorkstreamId; readonly batchId: BatchId | null },
   revert?: string | null,
   covers?: readonly WorkstreamId[],
-  /**
-   * Whether Ship anyway is offered. Work a reviewer rejected is not offered it until 10db's second review has
-   * rejected it too (`shipAnywayOffered`), so the card says only what the builder can do meanwhile.
-   */
-  shipAnyway = true,
   /** The run never sent a prompt: there is no work to ship, so the ship answers are left out. */
   neverStarted = false,
 ): { options: InboxOption[]; detail: Record<string, Json> } | null {
@@ -110,10 +105,9 @@ export function batchCardFields(
   const card = { batchId: row.batchId, workstreamId: row.id };
   const offered = revert ? REVERTED_OPTIONS : OPTIONS;
   return {
-    options: offered.filter((o) =>
-      neverStarted
-        ? o.label === BatchCardChoice.Retry || o.label === BatchCardChoice.Later
-        : shipAnyway || o.label !== BatchCardChoice.ShipAnyway,
+    options: offered.filter(
+      (o) =>
+        !neverStarted || o.label === BatchCardChoice.Retry || o.label === BatchCardChoice.Later,
     ),
     detail: {
       [BATCH_CARD_DETAIL]: revert

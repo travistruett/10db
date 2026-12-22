@@ -18,6 +18,7 @@ import {
   type DbReader,
   type WorkstreamPlace,
 } from '@10db/db';
+import { isStopDue } from '../team';
 
 /** The run states a run only leaves to work, and it can't while its task has a dependency that is not done. */
 const BLOCKABLE: ReadonlySet<WorkstreamState> = new Set([
@@ -89,13 +90,16 @@ function heldOnBranch(db: DbReader, runs: readonly WorkstreamPlace[]): boolean {
 
 function holderOf(db: DbReader, batch: BatchDto, runs: readonly WorkstreamPlace[]): CopyHolder {
   const open = runs.filter((run) => !isTerminal(run.state));
-  // A card on a run, a run set aside, or a failed copy with nothing left to run: the builder's move.
+  // A card on a run, a run set aside, or a failed copy with nothing left to run: the builder's move, unless 10db has
+  // yet to decide about the failure.
   const onBuilder =
     open.find(
       (run) => run.state === WorkstreamState.WaitingHuman || run.state === WorkstreamState.Held,
     ) ??
     (open.length === 0
-      ? latestPerTask(runs).find((run) => run.state === WorkstreamState.Failed)
+      ? latestPerTask(runs).find(
+          (run) => run.state === WorkstreamState.Failed && !isStopDue(db, run.id),
+        )
       : undefined);
   const named = onBuilder ?? open[0];
   return {

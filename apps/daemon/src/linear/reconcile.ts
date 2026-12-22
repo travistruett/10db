@@ -24,6 +24,7 @@ import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import { CardTier, type InboxService } from '../inbox';
 import type { Logger } from '../log';
+import { isStopDue } from '../team';
 import type { ReconciledCheck } from './reporter';
 import { isLoopTask } from './loop';
 import { reporterBlockedBy } from './reporter-events';
@@ -189,7 +190,11 @@ export function createLinearReconciler(deps: {
       const own = taskTransition({
         status: task.status,
         boardStatus: task.boardStatus,
-        run: run.success ? run.data : null,
+        // A failure 10db has yet to decide about is no end.
+        run:
+          run.success && !(latest !== undefined && isStopDue(state.db, latest.id))
+            ? run.data
+            : null,
         onBranch: latest !== undefined && endedOnBranch(latest),
         landed,
       });

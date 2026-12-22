@@ -1,15 +1,8 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  mintId,
-  Verdict,
-  WorkstreamFailure,
-  type TaskDto,
-  type WorkstreamId,
-} from '@10db/contracts';
+import { mintId, WorkstreamFailure, type TaskDto, type WorkstreamId } from '@10db/contracts';
 import {
   getBatch,
-  getWorkstream,
   insertSkipFollowUp,
   insertToolOp,
   listWorkstreams,
@@ -20,10 +13,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn } from '../../test/delivery-worlds';
 import { flagFailedRun } from '../inbox';
-import { silentLogger } from '../log';
+import { markStopDue, recordParked } from '../team';
 import { batchCardFields } from './batch-card';
 import { settleLeftOutByReviewCards } from './left-out-by-review';
-import { runSecondReviews } from './second-review';
 
 let h: DeliveryHarness;
 beforeEach(() => {
@@ -56,6 +48,9 @@ function recordCommit(workstreamId: WorkstreamId, path: string, sha: string): vo
 }
 
 describe('a batch whose last run was stopped by its review', () => {
+  // Value: protects=a batch never ships around a run 10db is about to try again, and ships without one it parked;
+  // fails_when=it ships or reverts the run while 10db decides, or waits for ever on a parked run;
+  // why_new=core recovery and git: what a pull request holds; no_claim=how 10db decides.
   it('ships without that run on its own: the copy lands the finished work, and the stopped run keeps a card with no Ship anyway', async () => {
     const alpha = inCopy('Alpha');
     const started = h.starter.startTask(alpha.id);
@@ -82,41 +77,18 @@ describe('a batch whose last run was stopped by its review', () => {
     h.settle(b.id, 'FAILED');
     h.state.write((w) => {
       patchWorkstream(w, b.id, null, { failureKind: WorkstreamFailure.RejectedAtLimit });
+      markStopDue(w, b.id);
     });
-    // The second review is asked for. A retry that never ran leaves the first rejection the newest, so the
-    // batch keeps waiting.
-    runSecondReviews(
-      {
-        state: h.state,
-        retryForReview: () => undefined,
-        raiseCard: () => undefined,
-        log: silentLogger,
-      },
-      batch.id,
-    );
+    // 10db has not decided what to do about it yet, so nothing ships it or leaves it out.
     h.shipper.checkBatch(batch.id);
     await h.jobs.idle();
     expect(getBatch(h.store.db, batch.id).state).toBe('OPEN');
 
-    // The review ran again and rejected the work again: the run's card is the one the runner raises.
-    const rejectedAt = new Date(Date.now() + 60_000).toISOString();
+    expect(() => h.shipper.ship(batch.id)).toThrow('may try it again');
+
+    // 10db could not finish it: the run's card is the one the runner raises.
     h.state.write((w) => {
-      const run = getWorkstream(w.tx, b.id);
-      patchWorkstream(w, b.id, null, {
-        steps: run.steps.map((step, i) =>
-          i === run.stepIndex
-            ? {
-                ...step,
-                result: {
-                  summary: '1. src/beta.txt:1 The empty state has no test.',
-                  verdict: Verdict.Reject,
-                  sessionId: mintId('Session'),
-                  at: rejectedAt,
-                },
-              }
-            : step,
-        ),
-      });
+      recordParked(w, b.id, 'The empty state has no test.');
       const fields = batchCardFields({ id: b.id, batchId: batch.id });
       flagFailedRun(
         w,

@@ -488,11 +488,16 @@ describe('createPortOwner', () => {
     ledger([300]);
     let owner = 200;
     let reads = 0;
+    let unread = 0;
     let listening = true;
     const readers: PortReaders = {
       acceptors: () => Promise.resolve([owner]),
       listeners: () => {
         reads += 1;
+        if (unread > 0) {
+          unread -= 1;
+          return Promise.reject(new Error('lsof timed out'));
+        }
         return Promise.resolve(listening ? [{ pid: owner, address: '127.0.0.1' }] : []);
       },
       table: () =>
@@ -522,6 +527,8 @@ describe('createPortOwner', () => {
       give: (pid: number) => (owner = pid),
       reads: () => reads,
       silence: () => (listening = false),
+      /** The next `count` listener readings fail. */
+      fail: (count: number) => (unread = count),
       ledger,
     };
   };
@@ -540,7 +547,7 @@ describe('createPortOwner', () => {
     }
 
     let lost = 0;
-    const { portOwner, give, reads, ledger } = setup(pin, () => (lost += 1));
+    const { portOwner, give, reads, ledger, fail } = setup(pin, () => (lost += 1));
     give(300);
     expect(await portOwner.check(3001)).toEqual(pinned);
     expect(await portOwner.check(3000, { host: 'localhost', tunnel: false })).toEqual(pinned);
@@ -557,6 +564,18 @@ describe('createPortOwner', () => {
     expect((await setup().portOwner.check(3000)).kind).toBe('owned');
     // The pin never widens reach: the daemon's own port stays refused.
     expect((await setup({ ...pin, port: 7433 }).portOwner.check(7433)).kind).toBe('refused');
+
+    // One reading a busy Mac did not finish says nothing of who holds the port: it is taken again. A port no
+    // reading can be had of is refused.
+    const busy = setup(pin);
+    busy.give(300);
+    busy.fail(1);
+    expect((await busy.portOwner.check(3000)).kind).toBe('owned');
+    const blind = setup(pin);
+    blind.give(300);
+    blind.fail(100);
+    expect((await blind.portOwner.check(3000)).kind).toBe('refused');
+    fail(0);
 
     // A ledger emptied inside the kept verdict's five seconds is read at the next connection, and the
     // browser stays refused even when the ledger names the server again.
