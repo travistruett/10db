@@ -7,16 +7,14 @@ import type {
   TaskDto,
   TaskId,
 } from '@10db/contracts';
-import { Button, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
-import { ModelMenu } from '../../conversation/model-menu';
-import { LineGrid } from '../../shell/line-grid';
-import { AppPreviewHealthLine } from '../settings/app-preview-health-line';
-import { WorkItOutLine } from '../onboarding/work-it-out-line';
+import { ModelMenuItems } from '../../conversation/model-menu';
+import { chipLabel } from '../../conversation/model-menu-options';
+import { useModels } from '../../daemon/model-queries';
+import { SplitButton } from '../../shell/split-button';
 import { FoundPages } from './found-pages';
 import { PageList } from './page-list';
-import { StartLines } from './start-lines';
-import { LoopbackLine } from './prerequisite-lines';
 import {
   joinableTasks,
   NO_PICK,
@@ -38,10 +36,8 @@ export interface StartPassProps {
   /** Now, in epoch milliseconds. */
   readonly now: number;
   readonly onStart: (request: PassOpenRequest) => void;
-  /** Whether the app-setup checklist is open above the page (the address says so). */
-  readonly workItOut: boolean;
   readonly starting: boolean;
-  /** Why the daemon refused the last Start Pass; said above the button. */
+  /** Why the daemon refused the last Start Pass; said under the button. */
   readonly error: string | null;
   /** What the setup found, and how to scan again; null when there is no setup to open. */
   readonly setUp?: {
@@ -52,19 +48,22 @@ export interface StartPassProps {
   } | null;
 }
 
+/** What runs until the builder picks a model for the whole pass. */
+const EACH_TASKS_MODEL = "Each Task's Model";
+
 /**
- * The Workbench with no pass open (spec §4.2): the project's pages and open UI tasks to tick, then
- * Start Pass with what is ticked beside it.
+ * The Workbench with no pass open (spec §4.2): the project's pages and open UI tasks to tick. Once something is
+ * ticked, a bar floats at the foot with what is ticked and Start Pass, and nothing else.
  */
 export function StartPass(props: StartPassProps) {
   const { project, start, tasks, initial, goalId, now, onStart, starting, error, setUp } = props;
-  const open = props.workItOut;
   const joinable = joinableTasks(tasks, project.areas);
   const [ticks, setTicks] = useState<PickTicks>(() => ({
     pages: initial.pages.filter((page) => start.pages.some((p) => p.area === page)),
     tasks: joinable.filter((task) => initial.taskIds.includes(task.taskId)),
   }));
   const [pick, setPick] = useState<PassPick>(NO_PICK);
+  const rows = new Map((useModels(null).data ?? []).map((row) => [row.model, row]));
   const count = ticks.pages.length + ticks.tasks.length;
   const refusal = error ?? start.refusal?.message ?? null;
   return (
@@ -83,66 +82,75 @@ export function StartPass(props: StartPassProps) {
               found: <FoundPages project={project} pages={setUp.newPages} />,
             })}
       />
-      <Stack
-        gap="xs"
-        // The bar stays at the panel's foot while the lists scroll under it, so Start Pass is always in view.
-        pos="sticky"
-        // The panel pads its content, and a sticky edge is measured inside that padding: reach over it.
-        bottom="calc(var(--shell-content-padding-block) * -1)"
-        py="sm"
-        // Reaches over the side padding, so the tables' shadows never show beside the bar as they pass under it.
-        mx="calc(var(--shell-content-padding-inline) * -1)"
-        px="var(--shell-content-padding-inline)"
-        // Reaches over the panel's bottom padding, so the page ends at the bar: no extra scroll below it.
-        mb="calc(var(--shell-content-padding-block) * -1)"
-        bg="var(--mantine-color-body)"
-        style={{
-          borderTop: '1px solid var(--mantine-color-default-border)',
-          zIndex: 'var(--mantine-z-index-app)',
-        }}
-        data-start-bar
-      >
-        {/* Only what is wrong with the app: a healthy one says nothing, and sharing speaks for itself in Share. */}
-        <LineGrid>
-          <AppPreviewHealthLine projectId={project.id} linkToSettings onlyProblems inGrid />
-          <WorkItOutLine projectId={project.id} open={open} card />
-          <StartLines start={start} />
-          <LoopbackLine project={project} />
-        </LineGrid>
-        {refusal === null ? null : (
-          <Text size="sm" c="red" role="alert">
-            {refusal}
-          </Text>
-        )}
-        <Group justify="space-between" gap="md">
-          <Text size="sm" c="dimmed">
-            {count === 0 ? 'Tick the pages to work on.' : tickedWords(ticks)}
-          </Text>
-          <Group gap="md" justify="flex-end" ml="auto">
-            <ModelMenu
-              offered={start.offered}
-              default={null}
-              automatic="Each Task's Model"
-              picked={pick.model}
-              effort={pick.effort}
-              busy={false}
-              onPick={(model, effort) => {
-                setPick({ model, effort });
-              }}
-            />
+      {count === 0 ? null : (
+        <Paper
+          role="region"
+          aria-label="Start a pass"
+          data-start-bar
+          shadow="float"
+          radius="lg"
+          bg="var(--tendb-color-card)"
+          px="md"
+          py="xs"
+          // It floats at the panel's foot while the lists scroll under it, so Start Pass is always in view.
+          pos="sticky"
+          bottom={0}
+          mx="auto"
+          w="fit-content"
+          maw="100%"
+          style={{ zIndex: 'var(--mantine-z-index-app)' }}
+        >
+          <Group gap="sm">
+            <Text size="sm" fw={500}>
+              {tickedWords(ticks)}
+            </Text>
             <Button
-              // The daemon would refuse to open now, for the reason above the button.
-              disabled={count === 0 || start.refusal !== null}
+              variant="subtle"
+              color="gray"
+              size="compact-sm"
+              onClick={() => {
+                setTicks({ pages: [], tasks: [] });
+              }}
+            >
+              Clear
+            </Button>
+            {/* The model is said only once picked: until then each page runs its own. */}
+            {pick.model === null && pick.effort === null ? null : (
+              <Text size="sm" c="dimmed">
+                {chipLabel(pick.model, pick.effort, rows, EACH_TASKS_MODEL)}
+              </Text>
+            )}
+            <SplitButton
+              // The daemon would refuse to open now, for the reason under the button.
+              disabledReason={start.refusal?.message ?? null}
               loading={starting}
               onClick={() => {
                 onStart(openRequest(ticks, goalId, project.areas, pick));
               }}
+              menuLabel="Model and effort"
+              menu={
+                <ModelMenuItems
+                  offered={start.offered}
+                  default={null}
+                  automatic={EACH_TASKS_MODEL}
+                  picked={pick.model}
+                  effort={pick.effort}
+                  onPick={(model, effort) => {
+                    setPick({ model, effort });
+                  }}
+                />
+              }
             >
               Start Pass
-            </Button>
+            </SplitButton>
           </Group>
-        </Group>
-      </Stack>
+          {refusal === null ? null : (
+            <Text size="sm" c="red" role="alert" maw={420} mt={4}>
+              {refusal}
+            </Text>
+          )}
+        </Paper>
+      )}
     </Stack>
   );
 }

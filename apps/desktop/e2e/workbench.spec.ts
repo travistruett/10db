@@ -372,11 +372,8 @@ test.describe.serial('the pass', () => {
     // The start page's list of pages, narrow and dark, then wide.
     await page.setViewportSize({ width: 480, height: 900 });
     await expect(page.getByRole('checkbox', { name: 'Settings', exact: true })).toBeVisible();
-    // The project has an app address and no command that starts or signs in to it: its health line says
-    // nothing has been checked, and has no failure to show.
-    await expect(page.locator('[data-app-preview-health="unchecked"]')).toContainText(
-      'No command starts or signs in to the app',
-    );
+    // With nothing ticked there is no start bar.
+    await expect(page.locator('[data-start-bar]')).toHaveCount(0);
     // The one Apply split the server area and gave its open task every part, so it lost no file.
     const tasks = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
       headers: auth,
@@ -387,8 +384,6 @@ test.describe.serial('the pass', () => {
     ).toEqual(['server-shared', 'auth', 'orders', 'search']);
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    // The longest settings link must remain clickable above the model picker.
-    await page.getByRole('link', { name: 'Set Changed-Files Check' }).click({ trial: true });
     if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-start.png') });
     // Scan for Pages reads the repository again and shows what it found before anything is saved: Billing,
     // left out above, is offered unticked.
@@ -441,10 +436,9 @@ test.describe.serial('the pass', () => {
         data: { devLoginCommand: command },
       });
     // The pass's pages each run their own Build cell until the builder picks; the pick goes with Start Pass.
-    const choice = page
-      .locator('[data-start-bar]')
-      .getByRole('button', { name: 'Model and effort' });
-    await expect(choice).toHaveText("Each Task's Model");
+    const bar = page.locator('[data-start-bar]');
+    const choice = bar.getByRole('button', { name: 'Model and effort' });
+    await expect(bar).toContainText('2 pages');
     await choice.click();
     await page
       .getByRole('menuitemradio', { name: /^Claude (Opus|Sonnet)/ })
@@ -453,7 +447,7 @@ test.describe.serial('the pass', () => {
     await choice.click();
     await page.getByRole('menuitem', { name: /^Effort/ }).hover();
     await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
-    await expect(choice).toHaveText(/^Claude .+ High$/);
+    await expect(bar).toContainText(/Claude .+ High/);
     const opening = page.waitForRequest(
       (sent) => sent.method() === 'POST' && /\/projects\/[^/]+\/passes$/.test(sent.url()),
     );
@@ -831,7 +825,7 @@ test.describe.serial('the pass', () => {
     await expect(discardPass.getByText('Stays: Settings (committed).')).toBeVisible();
     await expect(discardPass.getByText(/^Discards:/)).toHaveCount(0);
     await discardPass.getByRole('button', { name: 'Discard Pass' }).click();
-    await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scan for Pages', exact: true })).toBeVisible();
     await expect
       .poll(async () => {
         const live = await request.get(`${daemonUrl}/passes?live=true`, {
@@ -917,7 +911,7 @@ test.describe.serial('the pass', () => {
       .getByRole('dialog', { name: 'Discard Pass' })
       .getByRole('button', { name: 'Discard Pass' })
       .click();
-    await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scan for Pages', exact: true })).toBeVisible();
     await expect
       .poll(async () => {
         const live = await request.get(`${daemonUrl}/passes?live=true`, {
@@ -958,7 +952,9 @@ test.describe.serial('the pass', () => {
       window.localStorage.setItem('tendb.project', JSON.stringify(id));
     }, againId);
     await page.reload();
-    await expect(page.getByText('App setup failed.')).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByRole('button', { name: 'App setup failed' })).toBeVisible({
+      timeout: 120_000,
+    });
     await page.getByRole('checkbox', { name: 'Settings', exact: true }).check();
     await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeEnabled();
 
@@ -1396,5 +1392,5 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     .getByRole('dialog', { name: 'Discard Pass' })
     .getByRole('button', { name: 'Discard Pass' })
     .click();
-  await expect(page.getByRole('button', { name: 'Start Pass', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Scan for Pages', exact: true })).toBeVisible();
 });
