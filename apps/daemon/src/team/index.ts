@@ -57,6 +57,5 @@ export {
   StopState,
   TryMove,
   tryOf,
-  type StopCause,
   type StoppedRun,
 } from './stopped-run';

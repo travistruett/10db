@@ -107,7 +107,7 @@ export function lastFailedGate(db: DbReader, id: WorkstreamId): EvidenceDto | nu
 }
 
 /** What the call that fails a run knows of the stop, beside what the run's row says. */
-export interface StopCause {
+interface StopCause {
   readonly kind: WorkstreamFailure;
   /** Another try can't help, or somebody chose the stop: it stays the builder's. */
   readonly notOurs?: true;
