@@ -47,6 +47,122 @@ export interface ModelMenuProps {
 export const MENU_FITS_WINDOW = { flip: true, shift: true } as const;
 
 /**
+ * The rows of a model menu: the models, an Effort submenu and More Models. They draw inside any `Menu.Dropdown`,
+ * and a choice closes it.
+ */
+export function ModelMenuItems({
+  offered,
+  default: defaultModel,
+  picked,
+  effort,
+  automatic,
+  onPick,
+}: Pick<ModelMenuProps, 'offered' | 'default' | 'picked' | 'effort' | 'automatic' | 'onPick'>) {
+  const models = useModels(null);
+  const [query, setQuery] = useState('');
+  const rows = new Map((models.data ?? []).map((row) => [row.model, row]));
+  const inUse = picked ?? defaultModel;
+  const efforts =
+    inUse === null && automatic !== undefined
+      ? effortsOfAny(
+          offered.map((o) => o.model),
+          rows,
+        )
+      : effortsOf(inUse, rows);
+  // The effort the next turn runs on, which the submenu's label and its radio both show.
+  const runs = effortRun(inUse, effort, rows);
+  const { main, more } = splitModels(offered, inUse);
+  const found = matching(more, query, rows);
+
+  const pickModel = (value: string): void => {
+    const model = value === AUTOMATIC ? null : value;
+    if (model === inUse) return;
+    // The effort stays while the new model offers it, else the model's own; until the list is known
+    // nothing says it doesn't, so it stays. Naming no model rules no effort out.
+    const kept =
+      effort !== null &&
+      (model === null || rows.size === 0 || effortsOf(model, rows).includes(effort));
+    onPick(model === defaultModel ? null : model, kept ? effort : null);
+  };
+  const pickEffort = (value: string): void => {
+    const next = efforts.find((e) => e === value) ?? null;
+    if (next !== effort) onPick(picked, next);
+  };
+  const item = (model: string) => (
+    <Menu.RadioItem closeMenuOnClick key={model} value={model}>
+      {model === defaultModel ? `${nameOf(model, rows)} (default)` : nameOf(model, rows)}
+    </Menu.RadioItem>
+  );
+
+  return (
+    <>
+      <Menu.Label>Model</Menu.Label>
+      <Menu.RadioGroup value={inUse ?? AUTOMATIC} onChange={pickModel}>
+        {automatic === undefined ? null : (
+          <Menu.RadioItem closeMenuOnClick value={AUTOMATIC}>
+            {automatic}
+          </Menu.RadioItem>
+        )}
+        {main.map(item)}
+      </Menu.RadioGroup>
+      <Menu.Divider />
+      <Menu.Sub openDelay={80} closeDelay={150}>
+        <Menu.Sub.Target>
+          <Menu.Sub.Item
+            closeMenuOnClick={false}
+            disabled={efforts.length === 0}
+            rightSection={
+              <Text size="xs" c="dimmed">
+                {runs === null ? 'Automatic' : effortLabel(runs)}
+              </Text>
+            }
+          >
+            Effort
+          </Menu.Sub.Item>
+        </Menu.Sub.Target>
+        <Menu.Sub.Dropdown>
+          <Menu.RadioGroup value={runs ?? AUTOMATIC} onChange={pickEffort}>
+            <Menu.RadioItem closeMenuOnClick value={AUTOMATIC}>
+              Automatic
+            </Menu.RadioItem>
+            {efforts.map((e) => (
+              <Menu.RadioItem closeMenuOnClick key={e} value={e}>
+                {effortLabel(e)}
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Sub.Dropdown>
+      </Menu.Sub>
+      {more.length === 0 ? null : (
+        <Menu.Sub openDelay={80} closeDelay={150}>
+          <Menu.Sub.Target>
+            <Menu.Sub.Item closeMenuOnClick={false}>More Models</Menu.Sub.Item>
+          </Menu.Sub.Target>
+          <Menu.Sub.Dropdown>
+            <Menu.Search
+              value={query}
+              placeholder="Search models"
+              onChange={(event) => {
+                setQuery(event.currentTarget.value);
+              }}
+            />
+            {found.length === 0 ? (
+              <Text size="sm" c="dimmed" ta="center" py="xs">
+                No model matches
+              </Text>
+            ) : (
+              <Menu.RadioGroup value={inUse ?? ''} onChange={pickModel}>
+                {found.map(item)}
+              </Menu.RadioGroup>
+            )}
+          </Menu.Sub.Dropdown>
+        </Menu.Sub>
+      )}
+    </>
+  );
+}
+
+/**
  * The model and effort a conversation's next turn runs on, as one chip in the composer: a menu of the
  * account's models, an Effort submenu listing what the model in use offers, and More models, searchable.
  */
@@ -63,45 +179,11 @@ export function ModelMenu({
 }: ModelMenuProps) {
   const models = useModels(null);
   const [opened, setOpened] = useState(false);
-  const [query, setQuery] = useState('');
   if (offered.length === 0) return null;
 
   const rows = new Map((models.data ?? []).map((row) => [row.model, row]));
   const inUse = picked ?? defaultModel;
-  const efforts =
-    inUse === null && automatic !== undefined
-      ? effortsOfAny(
-          offered.map((o) => o.model),
-          rows,
-        )
-      : effortsOf(inUse, rows);
-  // The effort the next turn runs on, which the chip, the submenu's label and its radio all show.
-  const runs = effortRun(inUse, effort, rows);
-  const { main, more } = splitModels(offered, inUse);
-  const found = matching(more, query, rows);
   const off = busy || pending;
-
-  const pickModel = (value: string): void => {
-    setOpened(false);
-    const model = value === AUTOMATIC ? null : value;
-    if (model === inUse) return;
-    // The effort stays while the new model offers it, else the model's own; until the list is known
-    // nothing says it doesn't, so it stays. Naming no model rules no effort out.
-    const kept =
-      effort !== null &&
-      (model === null || rows.size === 0 || effortsOf(model, rows).includes(effort));
-    onPick(model === defaultModel ? null : model, kept ? effort : null);
-  };
-  const pickEffort = (value: string): void => {
-    setOpened(false);
-    const next = efforts.find((e) => e === value) ?? null;
-    if (next !== effort) onPick(picked, next);
-  };
-  const item = (model: string) => (
-    <Menu.RadioItem key={model} value={model}>
-      {model === defaultModel ? `${nameOf(model, rows)} (default)` : nameOf(model, rows)}
-    </Menu.RadioItem>
-  );
 
   return (
     <Group gap="xs" wrap="nowrap">
@@ -130,63 +212,14 @@ export function ModelMenu({
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
-              <Menu.Label>Model</Menu.Label>
-              <Menu.RadioGroup value={inUse ?? AUTOMATIC} onChange={pickModel}>
-                {automatic === undefined ? null : (
-                  <Menu.RadioItem value={AUTOMATIC}>{automatic}</Menu.RadioItem>
-                )}
-                {main.map(item)}
-              </Menu.RadioGroup>
-              <Menu.Divider />
-              <Menu.Sub openDelay={80} closeDelay={150}>
-                <Menu.Sub.Target>
-                  <Menu.Sub.Item
-                    disabled={efforts.length === 0}
-                    rightSection={
-                      <Text size="xs" c="dimmed">
-                        {runs === null ? 'Automatic' : effortLabel(runs)}
-                      </Text>
-                    }
-                  >
-                    Effort
-                  </Menu.Sub.Item>
-                </Menu.Sub.Target>
-                <Menu.Sub.Dropdown>
-                  <Menu.RadioGroup value={runs ?? AUTOMATIC} onChange={pickEffort}>
-                    <Menu.RadioItem value={AUTOMATIC}>Automatic</Menu.RadioItem>
-                    {efforts.map((e) => (
-                      <Menu.RadioItem key={e} value={e}>
-                        {effortLabel(e)}
-                      </Menu.RadioItem>
-                    ))}
-                  </Menu.RadioGroup>
-                </Menu.Sub.Dropdown>
-              </Menu.Sub>
-              {more.length === 0 ? null : (
-                <Menu.Sub openDelay={80} closeDelay={150}>
-                  <Menu.Sub.Target>
-                    <Menu.Sub.Item>More Models</Menu.Sub.Item>
-                  </Menu.Sub.Target>
-                  <Menu.Sub.Dropdown>
-                    <Menu.Search
-                      value={query}
-                      placeholder="Search models"
-                      onChange={(event) => {
-                        setQuery(event.currentTarget.value);
-                      }}
-                    />
-                    {found.length === 0 ? (
-                      <Text size="sm" c="dimmed" ta="center" py="xs">
-                        No model matches
-                      </Text>
-                    ) : (
-                      <Menu.RadioGroup value={inUse ?? ''} onChange={pickModel}>
-                        {found.map(item)}
-                      </Menu.RadioGroup>
-                    )}
-                  </Menu.Sub.Dropdown>
-                </Menu.Sub>
-              )}
+              <ModelMenuItems
+                offered={offered}
+                default={defaultModel}
+                picked={picked}
+                effort={effort}
+                {...(automatic === undefined ? {} : { automatic })}
+                onPick={onPick}
+              />
             </Menu.Dropdown>
           </Menu>
         </span>

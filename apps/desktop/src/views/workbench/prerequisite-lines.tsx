@@ -8,16 +8,14 @@ import { SettingsSectionKey } from '../settings/sections';
 
 function SettingsLink({
   section,
-  size = 'sm',
   children,
 }: {
   readonly section: SettingsSectionKey;
-  readonly size?: 'xs' | 'sm';
   readonly children: string;
 }) {
   return (
     <Anchor
-      size={size}
+      size="sm"
       renderRoot={(props) => <Link {...props} to="/settings/$section" params={{ section }} />}
     >
       {children}
@@ -26,23 +24,12 @@ function SettingsLink({
 }
 
 /** Said only when the project's app servers can't be reached in a copy; nothing when they can. */
-export function LoopbackLine({
-  project,
-  size = 'sm',
-}: {
-  readonly project: ProjectDto;
-  /** Small beside Start Pass, where every line is. */
-  readonly size?: 'xs' | 'sm';
-}) {
+function LoopbackLine({ project }: { readonly project: ProjectDto }) {
   if (project.sandboxLoopback) return null;
   return (
     <GridLine
-      text={<Text size={size}>App servers need Allow localhost.</Text>}
-      link={
-        <SettingsLink section={SettingsSectionKey.NetworkHosts} size={size}>
-          Open Sandbox
-        </SettingsLink>
-      }
+      text={<Text size="sm">App servers need Allow localhost.</Text>}
+      link={<SettingsLink section={SettingsSectionKey.NetworkHosts}>Open Sandbox</SettingsLink>}
     />
   );
 }

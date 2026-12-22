@@ -4,10 +4,10 @@ import {
   type ProjectAppStatusDto,
   type ProjectId,
 } from '@10db/contracts';
-import { Button } from '@mantine/core';
+import { Button, Text } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { isRunning, useAppStatuses } from '../../daemon/onboarding-queries';
-import { GridLine, LineText } from '../../shell/line-grid';
+import { GridLine } from '../../shell/line-grid';
 
 /**
  * Whether the project's app was never set up, so a pass must wait: a run that works or failed, or no run with
@@ -37,30 +37,30 @@ export function workItOutLine(
 
 /**
  * The Workbench start page's line for the app: Set Up the App when it isn't set up, is failing or is
- * unchecked, Review for a proof not yet committed. The checklist opens inline, and closes from its own card. One
- * line of the start bar's `LineGrid`.
+ * unchecked, Review for a proof not yet committed. The checklist opens inline, and closes from its own card. It
+ * draws inside a `LineGrid`.
  */
 export function WorkItOutLine({
   projectId,
   open,
-  card = false,
 }: {
   readonly projectId: ProjectId;
   /** Whether the checklist is open; the address holds it (`?workItOut`), so a notification can open it too. */
   readonly open: boolean;
-  /** Whether the setup card above the page already speaks for an app that needs setting up. */
-  readonly card?: boolean;
 }) {
   const navigate = useNavigate();
   const status = useAppStatuses().data?.find((s) => s.projectId === projectId);
   const line = status === undefined ? null : workItOutLine(status.state, status.health);
   // While the checklist is open its card says it all, and closes itself.
   if (line === null || open) return null;
-  if (card && status !== undefined && appNeedsSetup(status)) return null;
   return (
     <GridLine
       data-work-it-out-line=""
-      text={<LineText>{line.words}</LineText>}
+      text={
+        <Text size="sm" c="dimmed">
+          {line.words}
+        </Text>
+      }
       link={
         <Button
           variant="subtle"

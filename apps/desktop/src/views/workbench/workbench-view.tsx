@@ -40,6 +40,7 @@ import { SettingsSectionKey } from '../settings/sections';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { useNow } from '../../shell/relative';
 import { useSelectedProject } from '../../shell/selected-project';
+import { AppProblems } from './app-problems';
 import { AbandonModal } from './abandon-modal';
 import { AddPageModal } from './add-page-modal';
 import { ClosePassModal } from './close-pass-modal';
@@ -71,10 +72,13 @@ import type { WorkbenchSearch } from './workbench-search';
 function StartPageHeader({
   project,
   app,
+  problems,
 }: {
   /** The project's name, which the icons-only rail does not show. */ readonly project?: string;
   /** Draws Preview the App; given only where the project's start page is. */
   readonly app?: ProjectViewDto;
+  /** What is wrong with the project's app; given with `app`. */
+  readonly problems?: ReactNode;
 }) {
   return (
     <>
@@ -83,9 +87,10 @@ function StartPageHeader({
         {...(project === undefined ? {} : { meta: <ScopeBadge name={project} /> })}
       />
       <PageIntro
-        description="Work through pages with the agents, live."
+        description="Tick the pages to work through with the agents, live."
         actions={
           <>
+            {problems}
             {app === undefined ? null : (
               <>
                 <RunningApps />
@@ -317,7 +322,13 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
   if (live === null || !passHoldsTasks(live.pass.state))
     return (
       <Stack gap="md">
-        <StartPageHeader project={project.name} app={project} />
+        <StartPageHeader
+          project={project.name}
+          app={project}
+          problems={
+            <AppProblems project={project} start={start} setupOpen={search.workItOut === true} />
+          }
+        />
         <HeldNoteAsk project={project} />
         <WorkbenchSetupModal project={project} opened={dialog === 'setup'} onClose={closeSetup} />
         {closed === null ? null : (
@@ -342,7 +353,6 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
             tasks={tasks}
             initial={{ pages: goalPages, taskIds: search.tasks ?? [] }}
             goalId={search.goal ?? null}
-            workItOut={search.workItOut === true}
             now={now}
             onStart={(request) => {
               opening.mutate(request);
