@@ -49,7 +49,9 @@ jobs:
 
   # Signs main's build, so macOS takes every update for the same app and keeps the permissions it was
   # given. It is not notarized: only a download with quarantine needs that. The certificate is not the
-  # releases' one, and this environment has no notary key, so neither can be used to publish.
+  # releases' one, and this environment has no notary key, so neither can be used to publish. The build job
+  # has already started a hardened copy of the app; doing it again here would run code from the build beside
+  # the certificate, and a job of its own would need one more scarce macOS runner per merge.
   sign:
     needs: build
     if: github.ref == 'refs/heads/main'
@@ -60,7 +62,6 @@ jobs:
       contents: read
     outputs:
       expires_soon: ${{ steps.sign.outputs.expires_soon }}
-      signed: ${{ steps.sign.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,25 +91,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Starts the signed app's runtime, which is code from the build: a runner keeps every secret of its job
-  # in memory, so this never runs in the job that signs.
-  check:
-    needs: sign
-    if: needs.sign.outputs.signed == 'true'
-    runs-on: macos-15
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: signed-dmg
-          path: signed
-      - run: bash scripts/release/check-launch.sh signed/*.dmg
-
   renewal:
     needs: sign
     if: needs.sign.outputs.expires_soon != ''
@@ -131,12 +113,12 @@ jobs:
           [ "$open" -gt 0 ] || gh issue create --title "$TITLE" \
             --body "The certificate that signs the builds of main expires on $EXPIRES. The releases' one was made at about the same time. docs/signing.md says how to renew both. Installed apps keep working; new builds can't be signed after that day."
 
-  # GitHub cancels a job no macOS runner took within 15 minutes, which fails the run. One more try, by a
+  # GitHub cancels a job no macOS runner took within 15 minutes, which fails the run. Up to three more tries, by a
   # workflow outside it, since a run can't be rerun while it is in progress. A run stopped by hand is
   # cancelled as a whole and stays stopped.
   rerun:
-    needs: [build, sign, check]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.run_attempt == 1 && contains(needs.*.result, 'cancelled') }}
+    needs: [build, sign]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.run_attempt <= 3 && contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

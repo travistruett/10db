@@ -12,7 +12,7 @@ the self-update, which set no quarantine, so its signature is enough: it lets ma
 Keychain access given to 10db from one build to the next. Until `main-signing` holds a certificate, the builds of
 `main` stay unsigned and the run says so in a warning.
 
-Each workflow builds, signs and checks in three jobs:
+Each workflow builds and signs in two jobs:
 
 1. `build` runs `scripts/release/build-macos.sh`: Tauri builds an unsigned DMG. This runs the build scripts of
    every dependency, so the job sees no secret. It signs a copy ad hoc and starts its Node runtime, so a build
@@ -22,9 +22,12 @@ Each workflow builds, signs and checks in three jobs:
    native modules, the Node runtime with `entitlements/node.plist`, the other executables, then the bundle with
    `entitlements/desktop.plist` (both in `apps/desktop/src-tauri`). A release's app and DMG are then notarized,
    stapled and checked by Gatekeeper.
-3. `check` starts the signed app's runtime. That is code from the build, so it runs in a job with no secrets.
 
-In `release.yml` a last job, `publish`, runs only for a pushed tag.
+In `release.yml` two more follow. `check` starts the signed app's runtime, which is code from the build, in a job
+with no secrets. `publish` runs only for a pushed tag.
+
+GitHub cancels a job that gets no macOS runner within 15 minutes. A build of `main` is then tried up to three more
+times; a release is rerun by hand (`gh run rerun <id> --failed`).
 
 An installed app that is signed takes only builds its own team signed (`install-app.sh`, step `verify-signature`).
 

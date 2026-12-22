@@ -1,8 +1,8 @@
 name: ci-rerun
 
-# Runs the failed jobs of one run on main again, once: a ci run whose e2e jobs alone failed (ci.yml's
-# rerun-e2e job starts it), or a build of main that no macOS runner took (release-dry-run.yml's rerun
-# job). A run can't be rerun while it is in progress, and the job that asks is part of it.
+# Runs the failed jobs of one run on main again: once for a ci run whose e2e jobs alone failed (ci.yml's
+# rerun-e2e job starts it), up to three times for a build of main that no macOS runner took
+# (release-dry-run.yml's rerun job). A run can't be rerun while it is in progress, and the job that asks is part of it.
 # A green rerun turns the run's conclusion to success, which is what install-app.sh reads
 # (decisions/2026-12-07-main-reruns-failed-e2e-once.md).
 
@@ -39,8 +39,10 @@ jobs:
                   '.github/workflows/release-dry-run.yml workflow_dispatch main') ;;
                 *) echo "Run $RUN_ID is not ci or a build of main"; exit 1 ;;
               esac
-              if [ "$attempt" != 1 ]; then
-                echo "Run $RUN_ID has been rerun already"
+              most=1
+              [ "${path%%@*}" != .github/workflows/release-dry-run.yml ] || most=3
+              if [ "$attempt" -gt "$most" ]; then
+                echo "Run $RUN_ID has been rerun $most time(s) already"
                 exit 0
               fi
               [ "$status" != completed ] || break

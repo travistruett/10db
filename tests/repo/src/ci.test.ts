@@ -595,16 +595,16 @@ describe('the Apple signing secrets', () => {
       ).toEqual([]);
       const commands = steps.map(({ run }) => run ?? '').join('\n');
       expect(commands).not.toMatch(/\b(pnpm|npm|npx|node|mise|cargo|brew|curl)\b/);
-      // The signed app is code from the build, and a runner holds its job's secrets in memory: the app
-      // is started in a job of its own, which no environment gives a secret.
+      // The signed app is code from the build, and a runner holds its job's secrets in memory.
       expect(commands).not.toContain('check-launch.sh');
-      expect(JSON.stringify(jobs['check']?.steps)).toContain('check-launch.sh');
-      expect(jobs['check']?.environment).toBeUndefined();
     }
   });
 
-  it('publish nothing unless a release tag was pushed', () => {
-    const publish = signing.find(({ file }) => file === 'release.yml')?.jobs['publish'];
+  it('publish nothing unless a release tag was pushed and the signed app started', () => {
+    const jobs = signing.find(({ file }) => file === 'release.yml')?.jobs;
+    const publish = jobs?.['publish'];
+    expect(JSON.stringify(jobs?.['check']?.steps)).toContain('check-launch.sh');
+    expect(jobs?.['check']?.environment).toBeUndefined();
     expect(publish?.if).toBe("github.event_name == 'push'");
     expect(publish?.needs).toBe('check');
   });
