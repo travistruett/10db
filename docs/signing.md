@@ -33,7 +33,7 @@ An installed app that is signed takes only builds its own team signed (`install-
 
 ## Set it up, or renew it
 
-A certificate lasts **one year**, so this comes back every year. 30 days before the certificate of `main`
+A certificate lasts **about a year**, so this comes back every year. 30 days before the certificate of `main`
 expires, its workflow opens the issue "Renew the Apple signing certificates". Installed apps and published
 releases keep working after a certificate expires; only new builds can't be signed. **Never revoke a certificate
 to replace it**: macOS then refuses to open the apps it signed.
@@ -53,7 +53,7 @@ You need an Apple Developer Program membership, as the Account Holder, and `gh` 
 
 2. **Have Apple issue them.** At
    [developer.apple.com](https://developer.apple.com/account/resources/certificates/add) choose **Developer ID
-   Application**, then the **G2 Sub-CA**, upload `10db-release.certSigningRequest` and download the certificate. Do
+   Application**, and the **G2 Sub-CA** if it asks, upload `10db-release.certSigningRequest` and download the certificate. Do
    the same with `10db-main-signing.certSigningRequest`.
 3. **Store them.** Each command checks the certificate against its key, saves both in 1Password, stores them in
    the GitHub environment and deletes the local key. It needs 1Password's command line tool (`brew install

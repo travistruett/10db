@@ -61,7 +61,7 @@ request() {
   echo "The request for $1 is ready:"
   echo "  $folder/10db-$1.certSigningRequest"
   echo "Upload it at https://developer.apple.com/account/resources/certificates/add"
-  echo "Choose Developer ID Application, then G2 Sub-CA, then download the certificate."
+  echo "Choose Developer ID Application (and G2 Sub-CA, if it asks), then download the certificate."
 }
 
 store() {
@@ -90,7 +90,7 @@ store() {
     *) fail "this is '$name', not a Developer ID Application certificate" ;;
   esac
   [[ "$team" =~ $team_pattern ]] || fail "the certificate names no team"
-  [ "$issuer" = G2 ] || fail "this certificate is from Apple's older authority, which stops working on February 1, 2027. Make it again and choose G2 Sub-CA."
+  [ "$issuer" = G2 ] || fail "this certificate is from Apple's older authority, which stops working on February 1, 2027. Make it again; choose G2 Sub-CA if the page asks."
   "$openssl" x509 -in "$certificate" -noout -checkend 0 > /dev/null || fail "this certificate has expired"
   expires="$("$openssl" x509 -in "$certificate" -noout -enddate | cut -d= -f2 | awk '{ print $1, $2, $4 }')"
   title="10db signing certificate, $1, expires $expires, serial $("$openssl" x509 -in "$certificate" -noout -serial | cut -d= -f2)"
