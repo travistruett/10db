@@ -175,6 +175,7 @@ import { createBenchmarkServices } from './benchmark-services';
 import { checkoutState } from './checkout-state';
 import { createTaskAreaPicker } from './task-area-pick';
 import { keepSocketsAlive } from './socket-keepalive';
+import { createShortTitleService } from '../short-titles';
 import { createSizingService, readTaskPicturesNeed } from '../sizing';
 import { settleSecondOpinionModel } from './decision-offer';
 import { createJudgeLogRetention } from './judge-log-retention';
@@ -1031,6 +1032,11 @@ export interface DaemonOptions {
    * `judgeOff` or `benchmarksOff`.
    */
   readonly openRouterSync?: boolean;
+  /**
+   * Ask each project's own account for short names of its long task titles. Off unless given, so a test never
+   * asks a model it did not mean to; the entry point turns it on unless `TENDB_JUDGE=off`.
+   */
+  readonly shortTitles?: boolean;
   /** What listens on this Mac, for the Workbench setup's app address; `lsof` unless given. */
   readonly listeners?: ListenerReader;
   /** Whether a loopback address answers, for the Workbench setup's app address; one GET unless given. */
@@ -3719,6 +3725,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     scratchRoot: tmpdir(),
     toolReady: (harness) => toolReadyOn(opts.agents, harness),
   };
+  const shortTitles =
+    opts.shortTitles === true
+      ? createShortTitleService({
+          state,
+          bus,
+          clock,
+          log: logger.child({ component: 'short-titles' }),
+          ask: async (projectId, question, asked) => {
+            const prepared = prepareProjectQuestion(projectQuestions, projectId);
+            return prepared.kind === 'declined' ? null : prepared.ask(question, asked);
+          },
+        })
+      : null;
   stoppedRuns = createStoppedRuns({
     state,
     git,
@@ -6169,6 +6188,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   timerWatch.start();
   // Tasks made while the daemon was down are sized now; the judge is asked about the last day's only.
   sizing.sweep();
+  shortTitles?.start();
   if (selfUpdate) {
     selfUpdate.start();
     selfUpdate.tick().catch((error: unknown) => {
@@ -6241,6 +6261,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeIssueMatches();
       unsubscribePassSettles();
       sizing.stop();
+      shortTitles?.stop();
       unsubscribeSignOffWaits();
       unsubscribePassPickups();
       unsubscribeMergedPasses();

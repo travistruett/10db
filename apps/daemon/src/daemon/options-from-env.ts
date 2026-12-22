@@ -19,6 +19,7 @@ export type EnvDaemonOptions = Pick<
   | 'judgeOff'
   | 'benchmarksOff'
   | 'openRouterSync'
+  | 'shortTitles'
   | 'slack'
   | 'tailscaleOff'
   | 'tailscaleCli'
@@ -75,6 +76,7 @@ export function daemonOptionsFromEnv(env: DaemonEnv, bundled: boolean): EnvDaemo
     ...(env.TENDB_JUDGE === 'off' ? { judgeOff: true } : {}),
     ...(env.TENDB_BENCHMARKS === 'off' ? { benchmarksOff: true } : {}),
     openRouterSync: env.TENDB_JUDGE !== 'off' && env.TENDB_BENCHMARKS !== 'off',
+    shortTitles: env.TENDB_JUDGE !== 'off',
     slack: slackOnFromEnv(env),
     ...(env.TENDB_TAILSCALE === 'off' ? { tailscaleOff: true } : {}),
     ...(env.TENDB_TAILSCALE_CLI === undefined ? {} : { tailscaleCli: env.TENDB_TAILSCALE_CLI }),

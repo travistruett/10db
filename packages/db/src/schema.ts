@@ -648,6 +648,11 @@ export const tasks = sqliteTable(
       .notNull()
       .references(() => projects.id),
     title: text('title').notNull(),
+    /**
+     * The few words the Board's card shows for a long title, with the title they were made from: once the
+     * title changes they no longer count. Null while none were made.
+     */
+    shortTitle: text('short_title', { mode: 'json' }).$type<{ name: string; of: string }>(),
     /** One optional sentence on why the task matters; empty when none was given. */
     why: text('why').notNull().default(''),
     description: text('description').notNull(),

@@ -14,6 +14,7 @@ import { BoardStatus, TaskStatus, WorkspaceMode } from './states';
 const Core = TaskDto.pick({
   id: true,
   title: true,
+  shortTitle: true,
   why: true,
   boardOrder: true,
   updatedAt: true,
@@ -66,6 +67,7 @@ export function toTaskRow(task: TaskDto): TaskRowDto {
   const core = {
     id: task.id,
     title: task.title,
+    ...(task.shortTitle === undefined ? {} : { shortTitle: task.shortTitle }),
     boardOrder: task.boardOrder,
     updatedAt: task.updatedAt,
     ...(task.why === '' ? {} : { why: task.why }),
@@ -112,6 +114,7 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     id: row.id,
     projectId,
     title: row.title,
+    ...(row.shortTitle === undefined ? {} : { shortTitle: row.shortTitle }),
     why: row.why ?? '',
     description: '',
     acceptanceCriteria: [],

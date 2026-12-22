@@ -1237,11 +1237,21 @@ export const UnmetDependency = z.object({
 });
 export type UnmetDependency = z.infer<typeof UnmetDependency>;
 
+/** A title longer than this gets a short one for its card; a shorter one is read at a glance as it is. */
+export const LONG_TITLE_OVER = 45;
+/** The longest short title. */
+export const SHORT_TITLE_MAX = 40;
+
 export const TaskDto = z.object({
   id: TaskId,
   projectId: ProjectId,
   /** The task's one name: the plain-words what, shown everywhere and the source of the pull request title. */
   title: z.string(),
+  /**
+   * A few words a glance can read, for the Board's cards. Absent while the title is short enough to be its own
+   * (`LONG_TITLE_OVER`), and until a long one has been given a name.
+   */
+  shortTitle: z.string().optional(),
   /** One sentence on why the task matters; empty when none was written. */
   why: z.string(),
   description: z.string(),

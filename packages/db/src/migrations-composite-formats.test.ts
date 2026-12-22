@@ -1,14 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PictureFormat, ScreenKind, ScreenTheme } from '@10db/contracts';
+import { PictureFormat, ScreenKind, ScreenTheme, TaskId } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrateDatabase, openDatabase, type TendbDatabase } from './index';
 import { migrationsBefore } from './migrations-test-support';
 import { listPictureComposites, replacePictureComposites } from './store/picture-verdicts';
 import { createStore } from './store/store';
 import { insertTaskScreen } from './store/task-screens';
-import { insertTask } from './store/tasks';
 import { seedProject } from './store/test-support';
 
 const MIGRATION = '0184_small_master_mold';
@@ -29,9 +28,16 @@ describe('a route keeps its comparison and its GIF', () => {
     migrateDatabase(db, migrationsBefore(dir, MIGRATION));
     const store = createStore(db);
     const project = seedProject(store);
-    const task = store.write((ctx) =>
-      insertTask(ctx, project.id, { title: 'People', acceptanceCriteria: ['kept'], areas: ['ui'] }),
-    ).value;
+    // Written as SQL: the repository writes every column the schema has now, and this database has fewer.
+    const task = { id: TaskId.parse('tsk_01890000-0000-7000-8000-000000000001') };
+    const at = new Date().toISOString();
+    db.$client
+      .prepare(
+        `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status,
+           board_order, workspace_mode, created_at, updated_at)
+         VALUES (?, ?, 'People', '', '["kept"]', '["ui"]', 'open', 1, 'shared', ?, ?)`,
+      )
+      .run(task.id, project.id, at, at);
     const viewport = { width: 1440, height: 900 };
     const after = store.write((ctx) =>
       insertTaskScreen(ctx, {
