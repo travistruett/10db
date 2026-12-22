@@ -59,16 +59,18 @@
   route during settling cannot supply a comparison. The stored revision comes from the captured folder.
 - The story player (`story-player.ts`, `PageCamera.playStory`): a story is loaded as a shot is (same context, reach, viewport,
   storage state and fixed time; a start that is not `clean` ends it `NotLoaded`, an `elsewhere` one flagged so the service signs in
-  again) and run by `runSteps` under 20 s for the steps and 5 s a step to find then act. Each step finds one element by role, label, text or
-  test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles up to 3 s, must land on the app's own origin and a `keptRoute` page area
+  again) and run by `runSteps` under 45 s for the steps and 5 s a step to find then act. Each step finds one visible element by role, label, text or
+  test id (never CSS: none is `NoMatch`, several `ManyMatched`), acts, settles, must land on the app's own origin and a `keptRoute` page area
   (`kept-route.ts`'s `landedRoute`, after every step and `goto`; else `LandedOff`, the path never kept) and passes the outbound scan (caption, value, aria text without its `- /url:` link-target lines, which read as file
   paths on linked pages; else `Flagged`). A `goto` waits up to `LOAD_TIMEOUT_MS` (a dev server compiles a route on
-  first visit), not a step's 5 s, within the story's 20 s.
-  Draw a `wait_for` frame immediately. When another step leaves the next target still missing, use the next
-  step's wait, then let the newly arrived page settle within the story deadline before drawing the previous frame.
+  first visit), not a step's 5 s, within the story's 45 s.
+  The page's clock starts at the fixed time and runs, so a debounced search fires. A click's or a press's frame is
+  drawn before it acts, while its control is still there; any other step's is drawn once the page has settled. A page
+  that says it is loading gets 8 s to finish, one that only moves gets 1 s, and a story whose last page still says it
+  is loading fails `StillLoading`: a spinner is never the result.
   A deferred target must be visible. Recheck the route after waits and verify the route and outbound
-  text after scrolling and around frame capture. Keep the caption clear of a bottom control and
-  account for fractional CSS pixels when encoding all frames at the same size. Otherwise a slow tab can pass the replay with a loading screen in the GIF.
+  text after scrolling and around frame capture. Account for fractional CSS pixels when encoding all frames at the
+  same size.
   A step's `why` is a `StoryFailure` key, never an error message, target or page text (message logged, masked).
   `awaitedBox` rechecks the last `wait_for` (`decisions/2026-12-12-a-story-proves-the-screen-that-changed.md`).
 - The sign-in check (`app-verify/` runs it; `sign-in-check.ts`, `sign-in-schedule.ts`; `POST /projects/:projectId/pictures/sign-in-check`,
@@ -276,12 +278,14 @@
   cluster makes the verdict `changed` (`its text changed`). Known limit: an app that scrolls an inner container has
   a full page equal to its viewport.
 - `pictures/story-frames.ts` is pure (`gifenc` loads as CommonJS, so its names come from `default`). A caption is
-  agent text drawn into a signed-in page, so it is escaped (`& < > " '`) and never part of an attribute; numbers go
-  through `px`. The caller checks a GIF against `GIF_MAX_BYTES`.
+  agent text, so it is escaped (`& < > " '`), never part of an attribute, and drawn on a blank page of its own as a
+  strip below the picture: it covers no control, and wraps on a phone's width. The caller checks a GIF against `GIF_MAX_BYTES`.
 - The replay (`playReplay` in `pictures.ts`): once a task's verdicts are final, the newest story of each verdict
   route is replayed, run as an after is, even when no route changed. A story played whole becomes a GIF, kept beside
   its PNG composites in the verdict's write; a story that failed or was dropped keeps the composite and a failure
   key. A story route with no verdict route posts nothing, and a newer after's replay supersedes the older. Every
-  sentence and caption kept passes `scanOutbound` first.
+  sentence and caption kept passes `scanOutbound` first. Each story is played on its own, twice at most, and one that
+  fails takes nothing from the others. When a retry of the same run can't play a story an earlier try did, the
+  verified GIF stays (`earlierReplay`), unless the outbound scan is what stopped it.
 - A copy profile (`repoFile.copy`) starts a copy (`copy-stack-ready.ts`): the address is `http://127.0.0.1:<port>`, `webBinding` and each health path replace `answersInTime`, and `lastCommandRuns` reads either command's run.
 - `browserSignIn`: Open in Browser's one-use dev-login link, `next` = route; never logged.

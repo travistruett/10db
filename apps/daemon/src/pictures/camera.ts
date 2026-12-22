@@ -147,6 +147,8 @@ export interface StoryInput {
   readonly storageState: StorageState | null;
   readonly devUi: DevUiHandOff | null;
   readonly fixedTime?: Date;
+  /** The project's ready selector: a story may end on a page that shows it, whatever still says it is loading. */
+  readonly readySelector?: string | null;
   /** A replay keeps frames; a rehearsal keeps none. */
   readonly frames: boolean;
   /** The outbound scan: true when the text must not leave the Mac. */
@@ -154,7 +156,7 @@ export interface StoryInput {
   readonly signal: AbortSignal;
 }
 
-/** One picture of a replay: the window of the page a step ended on, drawn with its caption. */
+/** One picture of a replay: the window of the page a step acts in or ends on, with its caption below it. */
 export interface StoryFrame {
   readonly png: Uint8Array;
   readonly caption: string;

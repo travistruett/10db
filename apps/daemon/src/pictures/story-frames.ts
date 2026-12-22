@@ -6,9 +6,9 @@ import type { DecodedPicture } from './picture-diff.js';
 const { applyPalette, GIFEncoder, quantize } =
   typeof gifenc.GIFEncoder === 'function' ? gifenc : gifenc.default;
 
-// A story step's picture: the window the step is drawn in, the outline and caption the browser
-// overlays, and the GIF the shots become. The caption is agent text drawn into a signed-in page, so
-// it is escaped and never part of an attribute.
+// A story step's picture: the window the step is drawn in, the outline the browser overlays, the caption
+// strip below it and the GIF the shots become. The caption is agent text, so it is escaped, never part of
+// an attribute, and drawn on a page of 10db's own rather than on the signed-in app.
 
 export const GIF_WIDTH = 800;
 export const GIF_HEIGHT = 500;
@@ -98,38 +98,42 @@ export function outlineHtml(target: Box): string {
   );
 }
 
-const BAR_HEIGHT = 44;
-const BAR_FONT = 17;
+/** The size of every frame's page picture in a story: the GIF's, or a smaller viewport's own. */
+export function frameSize(viewport: ScreenViewport): {
+  readonly width: number;
+  readonly height: number;
+} {
+  return viewport.width < GIF_WIDTH || viewport.height < GIF_HEIGHT
+    ? { width: viewport.width, height: viewport.height }
+    : { width: GIF_WIDTH, height: GIF_HEIGHT };
+}
 
 /**
- * The caption sits at the bottom of the window or above a control it would hide. Its height and font are
- * scaled by `window.width / GIF_WIDTH`, so it reads the same once the picture is scaled to the GIF.
- * `n` null is the result frame.
+ * A page of 10db's own that shows frame `at` of a story over its caption: the strip sits below the
+ * picture, so it hides nothing on it. Every caption is laid out in the one strip and only the frame's own
+ * shows, so the longest sets the height and all frames are one size. Frame 0 is the result.
  */
-export function captionBarHtml(input: {
-  readonly n: number | null;
-  readonly of: number;
-  readonly caption: string;
-  readonly window: Box;
-  readonly target?: Box | null;
+export function captionedFrameHtml(input: {
+  readonly png: Uint8Array;
+  readonly at: number;
+  readonly captions: readonly string[];
+  readonly size: { readonly width: number; readonly height: number };
 }): string {
-  const { window } = input;
-  const scale = window.width / GIF_WIDTH;
-  const height = BAR_HEIGHT * scale;
-  const bottom = window.y + window.height - height;
-  const target = input.target ?? null;
-  const overlaps =
-    target !== null && target.y < bottom + height && target.y + target.height > bottom;
-  const top = overlaps ? Math.max(window.y, target.y - height) : bottom;
-  const label =
-    input.n === null ? 'Result' : `${String(Math.trunc(input.n))}/${String(Math.trunc(input.of))}`;
+  const { size, captions } = input;
+  const strips = captions.map((caption, i) => {
+    const label = i === 0 ? 'Result' : `${String(i)}/${String(captions.length - 1)}`;
+    return `<p${i === input.at ? ' class="now"' : ''}><span>${label}</span>${escapeText(caption)}</p>`;
+  });
   return (
-    `<div style="position:fixed;left:${px(window.x)};top:${px(top)};` +
-    `width:${px(window.width)};height:${px(height)};background:rgba(10,14,20,.92);color:#fff;` +
-    `font:600 ${px(BAR_FONT * scale)}/${px(height)} -apple-system,Helvetica,Arial,sans-serif;` +
-    `padding:0 ${px(14 * scale)};box-sizing:border-box;white-space:nowrap;overflow:hidden">` +
-    `<span style="opacity:.65;margin-right:${px(10 * scale)}">${label}</span>` +
-    `${escapeText(input.caption)}</div>`
+    '<!doctype html><meta charset="utf-8"><style>' +
+    `body{margin:0;width:${px(size.width)};background:#0a0e14;color:#fff;` +
+    'font:600 17px/24px -apple-system,Helvetica,Arial,sans-serif}' +
+    `img{display:block;width:${px(size.width)};height:${px(size.height)}}` +
+    'div{display:grid;align-items:center}' +
+    'p{grid-area:1/1;margin:0;padding:10px 14px;overflow-wrap:anywhere;visibility:hidden}' +
+    'p.now{visibility:visible}span{opacity:.65;margin-right:10px}</style>' +
+    `<img src="data:image/png;base64,${Buffer.from(input.png).toString('base64')}">` +
+    `<div>${strips.join('')}</div>`
   );
 }
 

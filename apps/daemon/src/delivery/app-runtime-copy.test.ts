@@ -369,6 +369,7 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
 
   let current: StackContainer[] = [];
   let printedOrigin: 'assigned' | 'alias' = 'assigned';
+  let lateAnswers = 0;
   let holdPortRead = false;
   let portReadEntered: (() => void) | null = null;
   let allowPortRead = (): void => undefined;
@@ -394,6 +395,11 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
   const runtime = copyAppRuntime(h, () => Promise.resolve({ cookies: [], origins: [] }), {
     clock,
     stacks,
+    answers: () => {
+      if (lateAnswers === 0) return Promise.resolve(true);
+      lateAnswers -= 1;
+      return Promise.resolve(false);
+    },
     wrapGate: (inner) => ({
       run: async (request) => {
         if (request.command === 'make dev-login')
@@ -444,6 +450,18 @@ it('binds a task lease to the exact Compose publisher captured by its launch', a
   expect(proof).toBeTypeOf('function');
   expect(runtimeAppFor(held.lease)).toMatchObject({ port: held.lease.port });
   await expect(proof?.()).resolves.toBe(true);
+
+  // Two answers a busy Mac gives too late are not an app that ended: another holder takes nothing from this one.
+  lateAnswers = 2;
+  const beside = await runtime.hold(
+    target,
+    { through: VerifyThrough.App, holdFor: HoldFor.Work, forRun: null },
+    new AbortController().signal,
+  );
+  if (!beside.ok) throw new Error(beside.problem);
+  expect(lateAnswers).toBe(0);
+  await expect(proof?.()).resolves.toBe(true);
+  beside.lease.release();
 
   const file = join(h.dataDir, 'browser', h.project.id, `copy-${held.lease.copy.copyId}.json`);
   expect(existsSync(file)).toBe(false);

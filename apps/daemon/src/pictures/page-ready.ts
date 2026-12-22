@@ -24,14 +24,21 @@ export function isAppNotReady(reason: string | null | undefined): boolean {
   );
 }
 
+/** Whether the page still says it is loading: it shows a busy marker or loading text. */
+export function saysLoading(reason: SettleReason | null): boolean {
+  return reason === SettleReason.BusyMarker || reason === SettleReason.LoadingText;
+}
+
 /**
  * What marks a page as still loading: `aria-busy`, a progress bar with no value, and the loaders and
- * skeletons the common component libraries draw (Mantine, MUI, Ant, Chakra, shadcn, Tailwind).
+ * skeletons the common component libraries draw (Mantine, MUI, Ant, Chakra, shadcn, Tailwind). Mantine
+ * keeps a skeleton's root class around its loaded children, so only a visible one counts.
  */
 export const BUSY_SELECTORS: readonly string[] = [
   '[aria-busy="true"]',
   '[role="progressbar"]:not([aria-valuenow])',
-  '.mantine-Skeleton-root',
+  '.mantine-Skeleton-root[data-visible]',
+  '.mantine-Skeleton-visible',
   '.mantine-Loader-root',
   '.MuiSkeleton-root',
   '.MuiCircularProgress-indeterminate',
@@ -94,7 +101,8 @@ const NOT_THE_APPS_FAILURE = /ABORTED|BLOCKED_BY_CLIENT/;
 /** The lowest status that says the server failed; a 401 or 404 is an answer a healthy page can get. */
 const SERVER_ERROR = 500;
 
-function callKey(method: string, url: string): string {
+/** What names a call for its later answer: its method and path, never its query. */
+export function callKey(method: string, url: string): string {
   try {
     return `${method} ${new URL(url).pathname}`;
   } catch {

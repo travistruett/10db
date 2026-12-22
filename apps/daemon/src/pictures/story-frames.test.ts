@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DecodedPicture } from './picture-diff.js';
-import { captionBarHtml, StepGifError, stepGif, zoomWindow } from './story-frames.js';
+import { captionedFrameHtml, StepGifError, stepGif, zoomWindow } from './story-frames.js';
 
 const VIEW = { width: 1440, height: 900 };
 
@@ -53,29 +53,16 @@ describe('zoomWindow', () => {
   });
 });
 
-describe('captionBarHtml', () => {
+describe('captionedFrameHtml', () => {
   it('turns agent text into text, never markup', () => {
-    const html = captionBarHtml({
-      n: 2,
-      of: 3,
-      caption: '<img src=x onerror=alert(1)>"',
-      window: { x: 0, y: 0, width: 800, height: 500 },
+    const html = captionedFrameHtml({
+      png: new Uint8Array(),
+      at: 1,
+      captions: ['Saved', '<img src=x onerror=alert(1)>"'],
+      size: { width: 800, height: 500 },
     });
-    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;&quot;');
-  });
-
-  it('moves above a bottom action instead of covering it', () => {
-    const html = captionBarHtml({
-      n: 1,
-      of: 1,
-      caption: 'Save',
-      window: { x: 0, y: 400, width: 800, height: 500 },
-      target: { x: 24, y: 858, width: 96, height: 32 },
-    });
-
-    expect(html).toContain('top:814.00px');
-    expect(html).not.toContain('top:856.00px');
   });
 });
 

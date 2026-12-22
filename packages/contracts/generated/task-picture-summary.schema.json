@@ -183,6 +183,7 @@
                           "NoMatch",
                           "ManyMatched",
                           "TimedOut",
+                          "StillLoading",
                           "LandedOff",
                           "Flagged",
                           "NotLoaded",

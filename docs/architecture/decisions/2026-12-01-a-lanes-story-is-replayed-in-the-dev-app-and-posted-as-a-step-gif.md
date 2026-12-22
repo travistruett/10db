@@ -3,6 +3,7 @@
 - **Date:** 2026-12-01
 - **Amends:** `decisions/2026-11-10-task-pictures-come-from-a-pinned-chromium-and-stay-on-the-mac.md` and
   `decisions/2026-12-01-a-changed-page-is-posted-as-one-composite-drawn-by-the-pictures-browser.md`
+- **Amended by:** `decisions/2026-12-21-a-replay-shows-the-control-before-it-is-pressed-and-outlives-a-failed-retry.md`, for when a frame is drawn and where its caption sits
 
 ## Decision
 

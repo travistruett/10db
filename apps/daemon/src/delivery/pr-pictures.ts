@@ -23,7 +23,7 @@ import {
   type DbReader,
   type PictureCompositeRow,
 } from '@10db/db';
-import { isAppNotReady, taskStories } from '../pictures';
+import { isAppNotReady, runPageReports, taskStories } from '../pictures';
 import { scanOutbound } from '../stakeholders';
 
 // Decision 2026-11-12-a-pass-pull-request-can-show-before-and-after-pictures: with the project's
@@ -85,17 +85,23 @@ export function pageScreensOf(
   const newest = listPairedScreenRows(db, task.id).findLast((r) => r.kind === ScreenKind.After);
   const stored = getPictureVerdict(db, task.id);
   const verdict = newest !== undefined && stored?.afterId === newest.id ? stored : null;
+  const stories = taskStories(db, task.id);
+  /** Which of `routes` this after says nothing of; none while there is no verdict to miss them. */
+  const without = (routes: Iterable<string>): string[] =>
+    verdict === null
+      ? []
+      : [...new Set(routes)].filter(
+          (route) => routeMayLeave(route) && !verdict.routes.some((r) => r.route === route),
+        );
   return {
     title: task.title,
     screens: listTaskScreens(db, task.id),
     composites: verdict === null ? [] : listPictureComposites(db, task.id),
     verdict,
-    missingStories:
-      verdict === null
-        ? []
-        : [...taskStories(db, task.id).keys()].filter(
-            (route) => routeMayLeave(route) && !verdict.routes.some((r) => r.route === route),
-          ),
+    missingStories: without(stories.keys()),
+    missingRoutes: without(
+      runPageReports(db, task.id).flatMap((r) => (stories.has(r.route) ? [] : [r.route])),
+    ),
     pending: newest !== undefined && verdict === null && newest.pageTime !== null,
     answer: pageAnswerOf(db, task.workstreamId),
   };
@@ -111,6 +117,8 @@ function pageAnswerOf(db: DbReader, run: WorkstreamId | null): PageAnswer | null
 export interface PageScreens {
   /** A current story for which another route's after was the only evidence. */
   readonly missingStories?: readonly string[];
+  /** The other routes the run reported that gave no after picture, where another route did. */
+  readonly missingRoutes?: readonly string[];
   readonly title: string;
   /** What its QA step said in place of a story: nothing changed on screen, or the replay is waived. */
   readonly answer: PageAnswer | null;
@@ -150,6 +158,8 @@ export interface PictureNotes {
   readonly unchanged?: readonly { readonly route: string; readonly differs: boolean }[];
   /** Routes of a task whose QA waived the replay, and none was replayed. */
   readonly waived?: readonly { readonly route: string }[];
+  /** Reported routes whose page gave no after picture. */
+  readonly unopened?: readonly { readonly route: string }[];
   /** A finished task's routes with no before and no replayed story, so no picture of them is posted. */
   readonly unproven?: readonly { readonly route: string; readonly why: string }[];
 }
@@ -185,7 +195,6 @@ export function picturePlan(pages: readonly PageScreens[]): PagePicturePair[] {
   return pages.flatMap(pagePlan);
 }
 
-/** One page's part of the plan; `index` is its place among the pages, which its file names carry. */
 /** A replay belongs to a particular after and look. The still itself can be unsettled. */
 function stepsFor(
   page: PageScreens,
@@ -203,6 +212,7 @@ function stepsFor(
   );
 }
 
+/** One page's part of the plan; `index` is its place among the pages, which its file names carry. */
 function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
   const name = (route: string, kind: string, format: PictureFormat = PictureFormat.Png) =>
     pictureName(index, route, kind, format);
@@ -398,7 +408,7 @@ export function slackAfterOnly(pages: readonly PageScreens[]): PictureNotes['aft
   return pictureNotes(pages.map(withoutSteps)).afterOnly;
 }
 
-/** Whether a page's after showed the app's own error or loading state, so none was posted. */
+/** Whether a page's after showed the app's own error or loading state, so it is taken again, replayed or not. */
 export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
   return pages.some(
     (page) =>
@@ -408,8 +418,7 @@ export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
         (r) =>
           routeMayLeave(r.route) &&
           r.verdict === PictureVerdict.Unsettled &&
-          isAppNotReady(r.reason) &&
-          !replayed([page], r.route),
+          isAppNotReady(r.reason),
       ) === true,
   );
 }
@@ -418,9 +427,9 @@ export function appNotReadyIn(pages: readonly PageScreens[]): boolean {
  * What Slack says beside a task's pictures: QA's word that nothing changed or that it waived the replay, the
  * changed routes when the task has no replay, the routes with no before and why, the routes that look the same (and,
  * when nothing else is pictured, that the change was not), the steps of a story that were not shown, an app that
- * was not ready (once, unless `notReadySaid`), and any other page that did not settle.
+ * was not ready, and any other page that did not settle.
  */
-export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = false): string[] {
+export function slackNoteLines(pages: readonly PageScreens[]): string[] {
   const noStory: string[] = [];
   const notReady: string[] = [];
   const other: PictureNotes['loading'][number][] = [];
@@ -444,7 +453,7 @@ export function slackNoteLines(pages: readonly PageScreens[], notReadySaid = fal
   return [
     ...noStory.map((route) => `No story was recorded for ${route}`),
     ...stepsLines(notes),
-    ...(notReady.length > 0 && !notReadySaid
+    ...(notReady.length > 0
       ? [
           `The app was not ready: ${notReady.join(', ')}. No picture was taken; 10db will try again a few times`,
         ]
@@ -542,6 +551,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
   const stepsFailed: PictureNotes['stepsFailed'][number][] = [];
   const unchanged: NonNullable<PictureNotes['unchanged']>[number][] = [];
   const waived: NonNullable<PictureNotes['waived']>[number][] = [];
+  const unopened: NonNullable<PictureNotes['unopened']>[number][] = [];
   for (const page of pages) {
     const { verdict } = page;
     if (verdict === null) continue;
@@ -554,6 +564,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
       );
       continue;
     }
+    unopened.push(...(page.missingRoutes ?? []).map((route) => ({ route })));
     for (const route of page.missingStories ?? []) {
       if (routeMayLeave(route))
         stepsFailed.push({
@@ -595,6 +606,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
     stepsFailed,
     unchanged,
     waived,
+    unopened,
   };
 }
 
@@ -670,6 +682,7 @@ export function noteLines(notes: PictureNotes, afterOnlyLabel = 'After only'): s
   const unchanged = safe(notes.unchanged ?? []);
   const unproven = safe(notes.unproven ?? []);
   const waived = safe(notes.waived ?? []);
+  const unopened = safe(notes.unopened ?? []);
   const differs = unchanged.filter((n) => n.differs);
   const withWhy = (list: PictureNotes['afterOnly'] | NonNullable<PictureNotes['unproven']>) =>
     list.map((n) => `${routeCode(n.route)} (${n.why})`).join(', ');
@@ -684,6 +697,7 @@ export function noteLines(notes: PictureNotes, afterOnlyLabel = 'After only'): s
     ...(unproven.length > 0
       ? [`Not pictured, with no before and no verified replay: ${withWhy(unproven)}`]
       : []),
+    ...(unopened.length > 0 ? [`Not pictured, its page did not open: ${routes(unopened)}`] : []),
     ...(waived.length > 0
       ? [`QA waived the replay on ${routes(waived)}; the QA step summary in 10db says why`]
       : []),
