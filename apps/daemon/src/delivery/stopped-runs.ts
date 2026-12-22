@@ -2,6 +2,7 @@ import {
   BatchState,
   ConflictError,
   TaskStatus,
+  WorkspaceMode,
   WorkstreamFailure,
   type BatchId,
   type ProjectId,
@@ -29,6 +30,7 @@ import {
   type Diagnosis,
 } from './stopped-run-diagnosis';
 import { readStopFacts } from './stopped-run-facts';
+import { batchPlacement } from './placement';
 import { isUnownedFix } from './unowned-fix';
 
 // A run that stopped in a way another try can end (`isOursToFinish`) is 10db's to finish. The runner marks it due in
@@ -75,12 +77,14 @@ function isOver(db: DbReader, id: WorkstreamId): boolean {
 
 /**
  * What parking the run needs of the builder: nothing for now, unless something waits on it that no one else can move.
- * Files it left uncommitted or in conflict stay in the way of the work after it, and a fix for files no run owns holds
- * every gate that failed on them.
+ * Files left uncommitted or in conflict in the builder's own folder are in their way, and in that of the work after it;
+ * in a copy they are in nobody's. A fix for files no run owns holds every gate that failed on them.
  */
 function parkedNeed(db: DbReader, id: WorkstreamId): ParkedNeed {
   const row = getWorkstreamRow(db, id);
-  return row.failureKind === WorkstreamFailure.RetryLimit ||
+  const inTheirFolder =
+    row.batchId === null || batchPlacement(getBatch(db, row.batchId)) === WorkspaceMode.Shared;
+  return (row.failureKind === WorkstreamFailure.RetryLimit && inTheirFolder) ||
     isUnownedFix(db, row.projectId, row.taskId)
     ? ParkedNeed.Clearing
     : ParkedNeed.Nothing;

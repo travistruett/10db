@@ -21,6 +21,9 @@ import { watchedAsPass } from './pass-watch';
 /** How often a refused run is asked to run again. */
 const RETRY_MS = 30 * 60_000;
 
+/** The full rounds after a start in which a pull request that can't be read keeps its owner's card open. */
+const PATIENT_ROUNDS = 3;
+
 /**
  * The owners whose card was raised since their jobs were last all running: a card the builder
  * dismissed stays away, through a restart too.
@@ -38,15 +41,16 @@ interface Waiting {
   readonly repo: string;
   readonly prUrl: string;
   readonly projectId: ProjectId;
-  readonly runs: readonly string[];
+  /** The refused jobs of each run, by run id, as one text. */
+  readonly runs: ReadonlyMap<string, string>;
 }
 
 interface Run {
   readonly owner: string;
   /** When 10db last asked for a rerun; null when it has not yet. */
   askedAt: number | null;
-  /** GitHub would not rerun it, so it is not asked again. */
-  stuck: boolean;
+  /** The refused jobs (`Waiting.runs`) GitHub would not rerun: it is not asked again while they are the same ones. */
+  stuckOn: string | null;
 }
 
 export interface RefusedJobs {
@@ -85,19 +89,28 @@ export function createRefusedJobs(input: {
 }): RefusedJobs {
   const { ctx, clock, rerun, isDown, stillRunning } = input;
   const logger = ctx.logger.child({ module: 'refused-jobs' });
-  /** Whether GitHub refused each job (by job id): a job's record never changes. */
+  /**
+   * Whether GitHub refused each job (by job id). A refusal holds for good; "not refused" only once it was read twice,
+   * since the annotation that says so can come after the job's end.
+   */
   const jobs = new Map<string, boolean>();
+  const readOnce = new Set<string>();
   const runs = new Map<string, Run>();
   const waiting = new Map<BatchId, Waiting>();
   /** The pull requests read since the last round ended. */
   const seen = new Set<BatchId>();
+  /** The owners `tryNow` named this round: whether their reruns are refused too shows at the next one. */
+  const trying = new Set<string>();
+  /** Full rounds so far. A pull request none of the first few could read keeps no card open. */
+  let fullRounds = 0;
 
   async function isRefused(repo: string, jobId: string, signal: AbortSignal): Promise<boolean> {
     const known = jobs.get(jobId);
     if (known !== undefined) return known;
     try {
       const answer = await ctx.gh.jobRefusedForBilling({ repo, jobId }, ghCall(ctx, signal));
-      jobs.set(jobId, answer);
+      if (answer || readOnce.has(jobId)) jobs.set(jobId, answer);
+      else readOnce.add(jobId);
       return answer;
     } catch (error) {
       if (signal.aborted || isDown(error)) throw error;
@@ -107,12 +120,17 @@ export function createRefusedJobs(input: {
     }
   }
 
-  async function ask(repo: string, runId: string, signal: AbortSignal): Promise<void> {
+  async function ask(
+    repo: string,
+    runId: string,
+    refused: string,
+    signal: AbortSignal,
+  ): Promise<void> {
     const key = `${repo}/${runId}`;
-    const run = runs.get(key) ?? { owner: ownerOf(repo), askedAt: null, stuck: false };
+    const run = runs.get(key) ?? { owner: ownerOf(repo), askedAt: null, stuckOn: null };
     runs.set(key, run);
     const now = clock.now().getTime();
-    if (run.stuck || (run.askedAt !== null && now - run.askedAt < RETRY_MS)) return;
+    if (run.stuckOn === refused || (run.askedAt !== null && now - run.askedAt < RETRY_MS)) return;
     try {
       await rerun(repo, runId, signal);
     } catch (error) {
@@ -120,7 +138,7 @@ export function createRefusedJobs(input: {
       // Another job of the run is still going: ask again next round.
       if (stillRunning(error)) return;
       logger.warn({ repo, runId, err: detailOf(error) }, 'could not rerun a refused job');
-      run.stuck = !ASK_LATER.test(detailOf(error));
+      run.stuckOn = ASK_LATER.test(detailOf(error)) ? null : refused;
     }
     run.askedAt = now;
   }
@@ -180,11 +198,11 @@ export function createRefusedJobs(input: {
         if (link !== null && jobId !== null && runId !== null) failed.set(link, { jobId, runId });
       }
       const links = new Set<string>();
-      const refusedRuns = new Set<string>();
+      const refusedRuns = new Map<string, string>();
       for (const [link, { jobId, runId }] of failed) {
         if (!(await isRefused(repo, jobId, signal))) continue;
         links.add(link);
-        refusedRuns.add(runId);
+        refusedRuns.set(runId, [refusedRuns.get(runId), jobId].join(' ').trim());
       }
       if (links.size === 0) {
         waiting.delete(root.id);
@@ -195,10 +213,11 @@ export function createRefusedJobs(input: {
         repo,
         prUrl,
         projectId: root.projectId,
-        runs: [...refusedRuns],
+        runs: refusedRuns,
       });
       // Not while the pull request is in the merge queue, or that read gave no answer.
-      if (queued === false) for (const runId of refusedRuns) await ask(repo, runId, signal);
+      if (queued === false)
+        for (const [runId, refused] of refusedRuns) await ask(repo, runId, refused, signal);
       return {
         ...found,
         status: without(status, links),
@@ -225,10 +244,13 @@ export function createRefusedJobs(input: {
       for (const id of waiting.keys()) if (!watched.has(id)) waiting.delete(id);
       const unread = new Set(
         groups.flatMap(({ rootId, repo }) =>
-          repo === null || seen.has(rootId) ? [] : [ownerOf(repo)],
+          repo === null || seen.has(rootId) || fullRounds >= PATIENT_ROUNDS ? [] : [ownerOf(repo)],
         ),
       );
+      if (complete) fullRounds += 1;
       seen.clear();
+      const tried = new Set(trying);
+      trying.clear();
       const stored = Raised.safeParse(getAppSetting(ctx.state.db, RAISED_KEY));
       const raised = new Set(stored.success ? stored.data : []);
       const open = listOpenByFoldKeyPrefix(ctx.state.db, prCardKey.refusedJobs(''));
@@ -252,7 +274,9 @@ export function createRefusedJobs(input: {
             continue;
           }
           const stuck = entries.filter((entry) =>
-            entry.runs.some((runId) => runs.get(`${entry.repo}/${runId}`)?.stuck === true),
+            [...entry.runs].some(
+              ([runId, refused]) => runs.get(`${entry.repo}/${runId}`)?.stuckOn === refused,
+            ),
           );
           const text = prCards.refusedJobs(
             owner,
@@ -262,7 +286,7 @@ export function createRefusedJobs(input: {
           if (card !== undefined) {
             // A round that ended early leaves an open card as it is.
             if (complete) rewriteIn(write, card.projectId, text);
-          } else if (!raised.has(owner)) {
+          } else if (!raised.has(owner) && !tried.has(owner)) {
             raiseIn(write, first.projectId, text);
             raised.add(owner);
           }
@@ -272,6 +296,7 @@ export function createRefusedJobs(input: {
     },
 
     tryNow(owner) {
+      trying.add(owner);
       for (const [key, run] of runs) if (run.owner === owner) runs.delete(key);
       ctx.state.write((write) => {
         const stored = Raised.safeParse(getAppSetting(write.tx, RAISED_KEY));

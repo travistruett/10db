@@ -17,8 +17,9 @@ budget for a run, whatever mix of kinds stopped it. `isOursToFinish` is the rule
   from the last hand-off. The step runs one model up in every case.
 - **What the diagnosis reads:** the end of the failed check's output, the last hand-off, or the files, as data.
 - **A parked run raises a card, not a quiet line, when something waits on it that only the builder can move:** files it
-  left uncommitted or in conflict, and a fix for files no run owns, which gates are held on. A run made to resolve a
-  pull request's conflict parks quietly and leaves the asking to that pull request's own card.
+  left uncommitted or in conflict in the builder's own folder, and a fix for files no run owns, which gates are held on.
+  Files left in a copy are in nobody's way. A run made to resolve a pull request's conflict parks quietly and leaves the
+  asking to that pull request's own card.
 - **Fix runs count.** A CI fix, a conflict resolver, a ship gate's fix and a base's fix are finished the same way. What
   waits on one reads it as working while 10db decides, and as stopped once it is parked.
 - **Left alone:** a refused landing, a base that can't be merged, a blocked run, a session that crashed or gave no

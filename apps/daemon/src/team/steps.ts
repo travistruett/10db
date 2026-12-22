@@ -352,9 +352,18 @@ const STOPPED_BY: Partial<Record<WorkstreamFailure, string>> = {
   [WorkstreamFailure.HandoffLoop]: 'it kept handing off',
 };
 
+/** The files a run that ran out of tries left uncommitted or in conflict (`Failure.next`), for its next session. */
+function leftFiles(row: WorkstreamRow): NextAction | null {
+  const left = row.nextAction;
+  return row.failureKind === WorkstreamFailure.RetryLimit &&
+    (left.kind === 'uncommitted' || left.kind === 'merge')
+    ? left
+    : null;
+}
+
 /**
  * Where 10db's own try of a run no rejection stopped starts, and with what: a failed check goes to the step that
- * can fix it with the check's output, files left uncommitted or in conflict to the same step (`Failure.next`). A null
+ * can fix it with the check's output, files left uncommitted or in conflict to the same step (`leftFiles`). A null
  * `next` leaves the restart its usual one: the step's latest hand-off, or a plain start.
  */
 function ownRestart(
@@ -366,15 +375,12 @@ function ownRestart(
     return {
       at: gateFixStep(row.steps, row.stepIndex) ?? row.stepIndex,
       next:
-        failed === null ? null : { kind: 'fix', evidenceId: failed.id, providerSessionId: null },
+        failed === null
+          ? { kind: 'start' }
+          : { kind: 'fix', evidenceId: failed.id, providerSessionId: null },
     };
   }
-  const next =
-    row.failureKind === WorkstreamFailure.RetryLimit &&
-    (row.nextAction.kind === 'uncommitted' || row.nextAction.kind === 'merge')
-      ? row.nextAction
-      : null;
-  return { at: row.stepIndex, next };
+  return { at: row.stepIndex, next: leftFiles(row) };
 }
 
 /**
@@ -597,11 +603,12 @@ export function retryWorkstream(
         steps,
         ...(again === undefined ? {} : { model: again.model, effort: again.effort }),
         // A new note is the fix; otherwise work the builder sent back that ran out of attempts keeps
-        // its note, and a gate failure its output, for the restarted step.
+        // its note, a gate failure its output and leftover files their names, for the restarted step.
         nextAction: evidence
           ? { kind: 'fix', evidenceId: evidence.id, providerSessionId: null }
           : (restart?.next ??
             keptFix ??
+            leftFiles(row) ??
             (latest ? { kind: 'continue_from_handoff', handoffId: latest.id } : { kind: 'start' })),
       },
       reason,
