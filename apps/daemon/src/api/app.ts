@@ -1805,6 +1805,12 @@ export function createApp(deps: ApiDeps) {
     .post('/goals/:goalId/discuss', (c) =>
       c.json(deps.services.discussGoal(GoalId.parse(c.req.param('goalId')))),
     )
+    .get('/tasks/:taskId/discussion', (c) =>
+      c.json(deps.services.taskDiscussion(TaskId.parse(c.req.param('taskId')))),
+    )
+    .post('/tasks/:taskId/discuss', (c) =>
+      c.json(deps.services.discussTask(TaskId.parse(c.req.param('taskId')))),
+    )
     .get('/tasks/:taskId/shape', (c) =>
       c.json(deps.services.getTaskShape(TaskId.parse(c.req.param('taskId')))),
     )

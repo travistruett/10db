@@ -53,6 +53,8 @@ export interface TaskActions {
   readonly more: readonly TaskAction[];
   /** The retry takes a note for its next session. */
   readonly retryNote: { readonly value: string; readonly onChange: (note: string) => void } | null;
+  /** Retries with these words for the next session, whatever its note holds; null where a retry isn't offered. */
+  readonly retryWith: ((note: string) => void) | null;
   /** What the last action answered: a refusal, or when a task put first will run. */
   readonly answer: { readonly text: string; readonly failed: boolean } | null;
   /** The confirm one of the actions asks first. */
@@ -235,6 +237,13 @@ export function useTaskActions({
     now,
     more,
     retryNote: retryable ? { value: note, onChange: setNote } : null,
+    retryWith: retryable
+      ? (words) => {
+          doing(() => {
+            retry.mutate({ id: run.id, note: words });
+          })();
+        }
+      : null,
     answer:
       failed !== null
         ? { text: failed.message, failed: true }

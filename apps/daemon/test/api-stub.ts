@@ -82,6 +82,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     searchChats: none,
     createChat: none,
     discussGoal: none,
+    taskDiscussion: none,
+    discussTask: none,
     patchChat: none,
     archiveChat: none,
     unarchiveChat: none,

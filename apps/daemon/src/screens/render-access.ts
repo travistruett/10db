@@ -304,6 +304,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/chats/search':
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
+  '/tasks/:taskId/discussion':
+    "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/chats/:chatId':
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/chats/:chatId/files':

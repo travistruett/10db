@@ -42,6 +42,7 @@ import type { ChatToolHandlers, ChatToolsFor } from '../mcp';
 import { z } from 'zod';
 import type { ChatLiveSessions } from './live-sessions';
 import { chatGitTools, type ChatGitToolsDeps } from './git-tools';
+import { taskForChat } from './task-view';
 import { CHAT_TOOL_POLICY, ChatToolPolicy } from './tool-policy';
 
 // Sessions spec §6.6: a chat's tools. Each is the builder's own tool held to the chat's project.
@@ -345,6 +346,19 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         ),
       [ChatToolName.ListProposals]: (args) =>
         run(BuilderToolName.ListProposals, inProject(args, projectId)),
+      [ChatToolName.GetTask]: (args) =>
+        Promise.resolve(
+          taskForChat(state.db, ownTask(ChatToolInputs[ChatToolName.GetTask].parse(args).taskId)),
+        ),
+      [ChatToolName.OfferTaskActions]: (args) => {
+        const { taskId, actions } = ChatToolInputs[ChatToolName.OfferTaskActions].parse(args);
+        const result: ChatToolResult = {
+          kind: 'task_offer',
+          taskId: ownTask(taskId).id,
+          actions,
+        };
+        return Promise.resolve(result);
+      },
       [ChatToolName.GetRadarFinding]: (args) => {
         const { findingId } = ChatToolInputs[ChatToolName.GetRadarFinding].parse(args);
         const finding = requireResearchFinding(state.db, findingId);

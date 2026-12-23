@@ -359,6 +359,7 @@ import type {
   TaskPatch,
   WorkstreamChangesDto,
   ChangesScope,
+  TaskDiscussionDto,
   TaskSessionDto,
   SkippedActionDto,
   WorkstreamDto,
@@ -1132,6 +1133,10 @@ export interface ApiServices extends PlanRecordServices {
   createChat(input: ChatCreateInput): ChatDto;
   /** Discuss a goal: a new Plan session in its project that starts from the goal; NotFoundError for an unknown goal. */
   discussGoal(goalId: GoalId): ChatDto;
+  /** The chat the builder asks about a task in, from its drawer; null before the first question. */
+  taskDiscussion(taskId: TaskId): TaskDiscussionDto;
+  /** The same chat, made when there is none open; NotFoundError for an unknown task. It starts no turn. */
+  discussTask(taskId: TaskId): ChatDto;
   /** Renames, moves or closes a tab, or picks a model between turns. */
   patchChat(id: ChatId, input: ChatPatchInput): Promise<ChatDto>;
   /** Ends the chat's session in whatever state it is in, then archives it and removes its folder. */

@@ -2324,10 +2324,15 @@ export const chats = sqliteTable(
     parentKnows: text('parent_knows').$type<NestedKnows>(),
     /** The last of the parent's items its first start was given; null until then, and where it knows nothing. */
     parentSeq: integer('parent_seq'),
+    /** The task it was started to ask about, from that task's drawer; null for any other chat. */
+    aboutTaskId: text('about_task_id')
+      .$type<TaskId>()
+      .references(() => tasks.id),
   },
   (t) => [
     index('chats_project_idx').on(t.projectId),
     index('chats_parent_idx').on(t.parentChatId),
+    index('chats_about_task_idx').on(t.aboutTaskId),
     uniqueIndex('chats_conversation_unique').on(t.conversationId),
     uniqueIndex('chats_worktree_path_unique')
       .on(t.worktreePath)
