@@ -16,7 +16,7 @@ A pass's commit or merge the builder allowed still runs inside the gate's sandbo
   case-insensitive APFS. The daemon makes the branch's ref and reflog folders before the call, because the
   sandboxed git can't make them for a branch that is only packed. A branch name that would leave `refs/heads`
   is refused. A contained call runs with `gc.auto=0` and `maintenance.auto=false`.
-- **The srt field that does it.** 10db's patch of srt (`patches/@anthropic-ai__sandbox-runtime@0.0.81.patch`)
+- **The srt field that does it.** 10db's patch of srt (`patches/@anthropic-ai__sandbox-runtime@0.0.84.patch`)
   adds `filesystem.allowWriteWithinDeny`: literal paths rendered as
   `(allow file-write* file-write-unlink file-write-create (literal …))` in both spellings, after every write
   deny and move-blocking deny. The allow is literal, so the deny still holds for every other name in the
