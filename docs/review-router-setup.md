@@ -79,8 +79,9 @@ Cloudflare shows the token once. Copy it, run this, and paste it when asked, so 
 security add-generic-password -U -s cloudflare-review -a router-token -w
 ```
 
-Never give the router the deploy token. The script falls back to it only when `router-token` is missing, and
-says so; Test then warns about the token until you store the narrow one and deploy again.
+Never give the router the deploy token. With no `router-token` stored, a redeploy leaves the router the token it has.
+Only a first deploy falls back to the deploy token, and says so; Test then warns about it until you store the narrow one
+and deploy again.
 
 ## 5. Deploy, connect and test
 
