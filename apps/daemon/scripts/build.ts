@@ -147,10 +147,18 @@ if (commit) {
   // The repository is fixed here, from GitHub's own runner, and is the only one the app updates
   // from. A build with none (a local one) shows its commit and never updates itself.
   const repository = builtRepository();
-  writeFileSync(
-    resolve(outDir, 'build-info.json'),
-    `${JSON.stringify(repository ? { commit, repository } : { commit })}\n`,
-  );
+  // release.yml names the build it publishes a release's, which then updates from the releases. Any
+  // other build carries no channel and updates from main.
+  const channel = z
+    .enum(['main', 'release'])
+    .default('main')
+    .parse(process.env['TENDB_BUILD_CHANNEL']);
+  const info = {
+    commit,
+    ...(repository ? { repository } : {}),
+    ...(channel === 'release' ? { channel } : {}),
+  };
+  writeFileSync(resolve(outDir, 'build-info.json'), `${JSON.stringify(info)}\n`);
 } else {
   console.warn('No commit found for this build: the app will show none and never update itself.');
 }

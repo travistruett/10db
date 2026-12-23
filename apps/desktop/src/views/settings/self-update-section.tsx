@@ -48,9 +48,9 @@ export function updateProgressText(data: SelfUpdateStatusDto): string | null {
   if (data.availableCommit === null) return null;
   const build = short(data.availableCommit);
   if (data.notInstalling === 'failed')
-    return `The update to ${build} failed, so 10db is not installing it. It tries again when main has a newer commit; to try now, press Update.`;
+    return `The update to ${build} failed, so 10db is not installing it. It tries again when there is a newer build; to try now, press Update.`;
   if (data.notInstalling === 'rolled-back')
-    return `You rolled back from ${build}, so 10db is not installing it. It takes the next finished build, once main has a newer commit; to try ${build} again now, flip "${SELF_UPDATE_SWITCH}" and flip it back.`;
+    return `You rolled back from ${build}, so 10db is not installing it. It takes the next newer build; to try ${build} again now, flip "${SELF_UPDATE_SWITCH}" and flip it back.`;
   // What happens once a build that is not here yet arrives.
   const onArrival = installsUnasked(data)
     ? 'installs it when nothing is running'
@@ -134,10 +134,10 @@ export function SelfUpdateSection() {
     <SettingsCard>
       <SettingRow
         label={SELF_UPDATE_SWITCH}
-        description={`Installs main's newest build and restarts when no task is mid-session. Off, a build waits for you to press Update. ${running ?? ''}`.trim()}
+        description={`Installs the newest build and restarts when no task is mid-session. Off, a build waits for you to press Update. ${running ?? ''}`.trim()}
         help={
           <HelpText>
-            On, 10db installs main's newest finished build and restarts when no task is mid-session,
+            On, 10db installs the newest finished build and restarts when no task is mid-session,
             which suits unattended runs. Off, the build waits behind the Update button at the top
             right and 10db does not restart by itself. Either way queued and waiting tasks carry on.
             It follows the repository this app was built from, whatever your projects are.

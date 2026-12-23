@@ -36,7 +36,7 @@
 - [ ] M2: per-project overrides and security settings for the repo's MCP servers (decisions 39, 50–53): approve a subset of a server's variables, list and revoke approvals in Settings, and check `canUseTool`'s `mcpServer.source` in the adapter.
 - [ ] M2: a setting to allow overage spending per project (decision 41).
 - [ ] M2: evaluate the Tauri MCP bridge (`hypothesi/mcp-server-tauri`) as a debug-only build feature for driving the real webview.
-- [ ] M2: signing and notarization for distributing the .app beyond this machine (spike 8 notes).
+- [x] M2: signing and notarization for distributing the .app beyond this machine (spike 8 notes). (`docs/signing.md`.)
 - [ ] M2: the ⌘K palette.
 - [ ] M2: "Pause all" in the menu bar (spec §10); M1's tray shows lanes, inbox count and keep-awake only.
 - [ ] M3: §1.3 live on the pilot project.

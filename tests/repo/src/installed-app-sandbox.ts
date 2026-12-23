@@ -49,6 +49,7 @@ const STUBS: Record<string, readonly string[]> = {
     // The commits whose ci.yml push run finished green: STUB_CI_GREEN, else every commit the stub lists.
     "  'api repos/{owner}/{repo}/actions/workflows/ci.yml/runs'*)",
     '    for sha in ${STUB_CI_GREEN-${STUB_COMMITS:-$STUB_HEAD_SHA}}; do echo "$sha"; done ;;',
+    '  \'api repos/{owner}/{repo}/commits/v9.9.9 \'*) echo "$STUB_RELEASE_SHA" ;;',
     "  'api repos/{owner}/{repo}/commits/'*)",
     '    [ -n "$STUB_HEAD_SHA" ] || { echo "gh: No commit found for SHA: x (HTTP 422)" >&2; exit 1; }',
     '    echo "$STUB_HEAD_SHA" ;;',
@@ -56,7 +57,11 @@ const STUBS: Record<string, readonly string[]> = {
     '  \'api repos/{owner}/{repo}/commits?\'*) for sha in ${STUB_COMMITS:-$STUB_HEAD_SHA}; do echo "$sha"; done ;;',
     "  'api repos/{owner}/{repo}/actions/runs/'*/artifacts*)",
     '    id="${2#repos/\\{owner\\}/\\{repo\\}/actions/runs/}"; id="${id%%/*}"',
-    '    case " ${STUB_EXPIRED_RUNS:-} " in *" $id "*) echo 0 ;; *) echo "${STUB_ARTIFACT_LIVE:-1}" ;; esac ;;',
+    '    case " ${STUB_EXPIRED_RUNS:-} " in *" $id "*) ;; *)',
+    // The names of the run's live DMGs: STUB_ARTIFACTS, or main's unsigned one.
+    '      [ "${STUB_ARTIFACT_LIVE:-1}" = 0 ] || for name in ${STUB_ARTIFACTS:-unsigned-dmg}; do echo "$name"; done ;; esac ;;',
+    // The latest release and its commit, STUB_RELEASE_SHA.
+    "  'api repos/{owner}/{repo}/releases/latest '*) echo v9.9.9 ;;",
     // Successful runs, newest first, as "<run id> <commit>": STUB_SUCCESS_RUN built the head, then STUB_RUNS.
     "  'run list '*'--status success'*)",
     '    [ -z "$STUB_SUCCESS_RUN" ] || echo "$STUB_SUCCESS_RUN $STUB_HEAD_SHA"',
@@ -86,7 +91,7 @@ const STUBS: Record<string, readonly string[]> = {
     '      printf \'completed\\ncancelled\\n%s\\n\' "$STUB_HEAD_SHA"; exit 0 ;;',
     '    esac',
     '    printf \'%s\\n%s\\n%s\\n\' "${STUB_RUN_STATUS:-completed}" "${STUB_RUN_CONCLUSION-success}" "$STUB_HEAD_SHA" ;;',
-    "  'run download '*)",
+    "  'run download '* | 'release download v9.9.9 '*)",
     `    ${count('download')}`,
     '    if [ "$n" -le "${STUB_DOWNLOAD_FAILS:-0}" ]; then echo "error downloading unsigned-dmg: HTTP 502: Bad Gateway" >&2; exit 1; fi',
     '    while [ "$#" -gt 0 ]; do [ "$1" = --dir ] && dir="$2"; shift; done',
@@ -206,6 +211,8 @@ const STUBS: Record<string, readonly string[]> = {
     '      [ "$n" -gt "$STUB_MV_UNPACK_FAILS" ] || exit 1',
     '    fi ;;',
     '  *.next) [ -z "${STUB_MV_NEXT_FAILS:-}" ] || exit 1 ;;',
+    // As macOS refuses it when the app that asks is not allowed to change other apps.
+    '  */Applications/10db.app) [ -z "${STUB_MV_APP_REFUSED:-}" ] || { echo "Operation not permitted" >&2; exit 1; } ;;',
     'esac',
     'exec /bin/mv "$@"',
   ],
@@ -219,6 +226,18 @@ const STUBS: Record<string, readonly string[]> = {
     'exec /bin/cp "$@"',
   ],
   xattr: ['exit 0'],
+  // An installed app signed by STUB_APP_TEAM (once a test gave it a Contents/_CodeSignature) and a DMG
+  // signed by STUB_DMG_TEAM. A check passes when Apple's own chain is asked for and, where the rule
+  // names a team, it is the DMG's.
+  codesign: [
+    'case "$1 ${!#}" in',
+    '  --display\\ *.app) echo "TeamIdentifier=${STUB_APP_TEAM:-not set}" >&2 ;;',
+    '  --display\\ *) [ -n "${STUB_DMG_TEAM:-}" ] ;;',
+    '  --verify\\ *) case "$*" in *"anchor apple generic"*) ;; *) exit 3 ;; esac',
+    '    case "$*" in *"subject.OU"*"= \\"${STUB_DMG_TEAM:-none}\\""*) exit 0 ;; *"subject.OU"*) ;; *) [ -z "${STUB_DMG_TEAM:-}" ] || exit 0 ;; esac',
+    '    echo "code failed to satisfy specified code requirement(s)" >&2; exit 3 ;;',
+    'esac',
+  ],
   // Asks the running app to quit and starts it again. A quit request through osascript (what ⌘Q does)
   // can end the pids in STUB_QUIT_KILLS, and a signal sent through kill those in STUB_SIGNAL_KILLS,
   // as an app that quits would. With STUB_REAL_APP_ROOT it signals for real, but only a process whose

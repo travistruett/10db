@@ -218,11 +218,18 @@ describe('repository settings', () => {
     expect(settings.forkPullRequestApproval.approval_policy).toBe('first_time_contributors');
   });
 
-  it('holds every release run for the builder, from v* tags only, and the bot, site and agent checks to main', () => {
+  it('holds every release run for the builder, from v* tags and main only, and main’s signing, the bot, site and agent checks to main', () => {
     expect(settings.environments).toEqual({
       'agent-checks': { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
+      'main-signing': { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
       'release-bot': { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
-      release: { reviewers: ['travistruett'], deploymentPolicies: [{ name: 'v*', type: 'tag' }] },
+      release: {
+        reviewers: ['travistruett'],
+        deploymentPolicies: [
+          { name: 'v*', type: 'tag' },
+          { name: 'main', type: 'branch' },
+        ],
+      },
       site: { reviewers: [], deploymentPolicies: [{ name: 'main', type: 'branch' }] },
     });
   });
@@ -315,12 +322,16 @@ describe('scripts/github-settings.mjs against a fake gh', () => {
       'api --method PUT repos/owner/10db/environments/agent-checks',
       'api --method GET repos/owner/10db/environments/agent-checks/deployment-branch-policies',
       'api --method POST repos/owner/10db/environments/agent-checks/deployment-branch-policies',
+      'api --method PUT repos/owner/10db/environments/main-signing',
+      'api --method GET repos/owner/10db/environments/main-signing/deployment-branch-policies',
+      'api --method POST repos/owner/10db/environments/main-signing/deployment-branch-policies',
       'api --method PUT repos/owner/10db/environments/release-bot',
       'api --method GET repos/owner/10db/environments/release-bot/deployment-branch-policies',
       'api --method POST repos/owner/10db/environments/release-bot/deployment-branch-policies',
       'api --method GET users/travistruett',
       'api --method PUT repos/owner/10db/environments/release',
       'api --method GET repos/owner/10db/environments/release/deployment-branch-policies',
+      'api --method POST repos/owner/10db/environments/release/deployment-branch-policies',
       'api --method POST repos/owner/10db/environments/release/deployment-branch-policies',
       'api --method PUT repos/owner/10db/environments/site',
       'api --method GET repos/owner/10db/environments/site/deployment-branch-policies',
@@ -348,12 +359,13 @@ describe('scripts/github-settings.mjs against a fake gh', () => {
       release: [
         { id: 5, name: 'v*', type: 'tag' },
         { id: 6, name: 'main', type: 'branch' },
+        { id: 7, name: 'next', type: 'branch' },
       ],
     };
     expect(runWith([], '', live).status).toBe(0);
     expect(calls().filter((call) => call.includes('environments/release/deployment'))).toEqual([
       'api --method GET repos/owner/10db/environments/release/deployment-branch-policies',
-      'api --method DELETE repos/owner/10db/environments/release/deployment-branch-policies/6',
+      'api --method DELETE repos/owner/10db/environments/release/deployment-branch-policies/7',
     ]);
   });
 

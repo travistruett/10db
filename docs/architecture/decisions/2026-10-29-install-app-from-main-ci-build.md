@@ -3,6 +3,7 @@
 - **Date:** 2026-10-29
 - **Amended by:** `decisions/2026-10-29-previous-app-zipped-outside-applications.md`, for where the previous app is kept
 - **Amended by:** `decisions/2026-11-02-install-takes-the-newest-finished-build.md`, for which build it installs
+- **Amended by:** `decisions/2026-12-22-a-signed-app-takes-only-builds-its-own-team-signed.md`, for the signed build
 
 ## Decision
 
