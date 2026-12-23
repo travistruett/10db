@@ -21,7 +21,9 @@ async function choose(scope: HTMLElement, label: string, option: string) {
     expect(el).not.toBeNull();
     return el ?? document.body;
   });
-  fireEvent.click(within(list).getByRole('option', { name: option, hidden: true }));
+  // By its text: Mantine keeps a dropdown invisible until it has a position, which jsdom never gives it,
+  // and an invisible option has no accessible name.
+  fireEvent.click(within(list).getByText(option));
 }
 
 describe('recording', () => {

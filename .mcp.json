@@ -2,7 +2,7 @@
   "mcpServers": {
     "mantine": {
       "command": "npx",
-      "args": ["-y", "@mantine/mcp-server@9.9.0"]
+      "args": ["-y", "@mantine/mcp-server@9.9.1"]
     },
     "artificial-analysis": {
       "type": "http",
