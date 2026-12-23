@@ -51,7 +51,9 @@ jobs:
   # tools. Travis approves every run.
   sign:
     needs: build
-    runs-on: macos-15
+    # Signing runs only macOS's own tools, and GitHub's Intel Macs are easier to get than its arm64 ones. A job
+    # that gets none has to be approved again.
+    runs-on: macos-15-intel
     # Apple's notary service usually answers in minutes and may hold a new account's first app for days.
     # A run that ends here is run again, with a new submission, once the log's submission was accepted.
     timeout-minutes: 120

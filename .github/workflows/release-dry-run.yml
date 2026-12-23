@@ -55,7 +55,8 @@ jobs:
   sign:
     needs: build
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
+    # Signing runs only macOS's own tools, and GitHub's Intel Macs are easier to get than its arm64 ones.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     environment: main-signing
     permissions:
