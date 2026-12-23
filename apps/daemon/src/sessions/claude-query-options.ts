@@ -106,7 +106,7 @@ function sandboxEnv(
 }
 
 /**
- * Inline settings and the sandbox merged into them go to Claude Code over stdin. The SDK's default puts them
+ * A lane's and Plan's inline settings, with the sandbox merged into them, go to Claude Code over stdin. The SDK's default puts them
  * on its command line, which any local account can read, and the builder's `env` can hold a credential.
  */
 const SETTINGS_OFF_ARGV = { settingsDelivery: 'initialize' } as const;
@@ -330,7 +330,9 @@ export function fullAccessOptions(
   return {
     settingSources: ['user', 'project', 'local'],
     strictMcpConfig: false,
-    ...SETTINGS_OFF_ARGV,
+    // These hold no secret (the helper names a Keychain item), and sent over stdin Claude Code leaves
+    // `apiKeySource` out of the account it reports, by which `checkAccount` knows the helper is in use.
+    settingsDelivery: 'argv',
     settings: {
       autoCompactEnabled: true,
       ...(full.apiKeyHelper === null ? {} : { apiKeyHelper: full.apiKeyHelper }),
