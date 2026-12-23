@@ -8,7 +8,7 @@ import {
   UpstreamError,
   type RouterSetupDto,
 } from '@10db/contracts';
-import type { Clock } from '../clock';
+import { pause, type Clock } from '../clock';
 import type { Logger } from '../log';
 import { outboundFetch } from '../outbound';
 import type { Tunnel } from '../review-tunnel';
@@ -39,6 +39,9 @@ const IDLE: RouterSetupDto = {
   domain: null,
   message: null,
 };
+
+/** How long a sign-in is held for a slow download; another Connect waits on the same one. */
+const DOWNLOAD_WAIT_MS = 60_000;
 
 /** One sign-in and what 10db does with it. */
 interface Run {
@@ -99,6 +102,23 @@ export function createRouterSetup(deps: {
     }
   }
 
+  /** Whether the download is done, waited for no longer than a sign-in should be held; throws once cancelled. */
+  async function preparedInTime(run: Run): Promise<boolean> {
+    const done = new AbortController();
+    try {
+      const inTime = await Promise.race([
+        run.prepared.then(() => true),
+        pause(deps.clock, DOWNLOAD_WAIT_MS, AbortSignal.any([run.abort.signal, done.signal])).then(
+          () => false,
+        ),
+      ]);
+      run.abort.signal.throwIfAborted();
+      return inTime;
+    } finally {
+      done.abort();
+    }
+  }
+
   /** The sign-in to the connected Mac; false when the accounts hold no router. */
   async function connect(run: Run): Promise<boolean> {
     let token: CloudflareToken | null = await run.signIn.token;
@@ -117,7 +137,10 @@ export function createRouterSetup(deps: {
           'More than one of those accounts has a link service. Connect again and tick only the one you want to use.',
         );
       move(run, { step: RouterSetupStep.Finding, ...found, domain: router.domain });
-      await untilAborted(run.prepared, run.abort.signal);
+      if (!(await preparedInTime(run)))
+        throw new UpstreamError(
+          '10db is still downloading the program that carries links to this Mac. Wait a minute, then press Connect Cloudflare again.',
+        );
       // Nothing is changed at the router for a Connect that can't happen.
       const refused = deps.connection.connectRefusal();
       if (refused !== null) throw refused;
@@ -254,19 +277,4 @@ export function createRouterSetup(deps: {
       await Promise.all(working);
     },
   };
-}
-
-/** `work`, or a rejection as soon as `signal` aborts. */
-async function untilAborted(work: Promise<unknown>, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted();
-  const ended = Promise.withResolvers<never>();
-  const onAbort = (): void => {
-    ended.reject(new DOMException('ended', 'AbortError'));
-  };
-  signal.addEventListener('abort', onAbort, { once: true });
-  try {
-    await Promise.race([work, ended.promise]);
-  } finally {
-    signal.removeEventListener('abort', onAbort);
-  }
 }
