@@ -35,12 +35,11 @@ import {
   useStartRouterSetup,
 } from '../../daemon/router-setup-queries';
 import { openSignInPage } from '../../desktop/tauri';
-import { refusalWords, TestResult, useRoadTest } from './review-road-test';
+import { refusalWords, STEPS_GUIDE, TestResult, useRoadTest } from './review-road-test';
 
 const TITLE = 'Set Up Review Links';
 const SIGN_UP = 'https://dash.cloudflare.com/sign-up';
 const FIND_A_NAME = 'https://dash.cloudflare.com/?to=/:account/registrar/register';
-const STEPS_GUIDE = 'https://github.com/travistruett/10db/blob/main/docs/review-router-setup.md';
 
 /** What this Mac's own Connect takes: the router's address and its setup key. */
 function useConnectByHand() {
@@ -271,10 +270,20 @@ function Waiting({
           </Stack>
         </Stack>
       </Group>
-      <Text size="xs" c="dimmed">
-        Cloudflare notes that 10db has not verified a domain. That is expected. 10db uses this
-        permission once, to connect, and then gives it up. This window carries on by itself.
-      </Text>
+      <Divider />
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>
+          What you are allowing
+        </Text>
+        <Text size="xs" c="dimmed">
+          10db may edit the Workers in the account you tick, and read its name and web addresses.
+          Your link service is a Worker. 10db puts a new setup key on it, then gives the permission
+          back before it connects this Mac. It never saves it.
+        </Text>
+        <Text size="xs" c="dimmed">
+          Cloudflare also notes that 10db has not verified a domain. That is expected.
+        </Text>
+      </Stack>
       <Group justify="flex-end" gap="sm">
         <Button variant="default" loading={ending} onClick={onCancel}>
           Cancel

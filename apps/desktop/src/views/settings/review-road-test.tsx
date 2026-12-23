@@ -1,9 +1,15 @@
 import { ReviewRoadFailure, ReviewRoadTestDto, ReviewRoadWarning } from '@10db/contracts';
-import { Stack, Text } from '@mantine/core';
+import { Anchor, Stack, Text } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { DaemonRequestError, readJson } from '../../daemon/client';
 import { useDaemon } from '../../daemon/provider';
 import { reviewRouterKeys } from '../../daemon/review-link-queries';
+import { openSignInPage } from '../../desktop/tauri';
+
+/** The written steps for the link service, on GitHub. */
+export const STEPS_GUIDE =
+  'https://github.com/travistruett/10db/blob/main/docs/review-router-setup.md';
+const TOKEN_STEP = `${STEPS_GUIDE}#4-the-narrow-token-for-the-router-make-it-before-the-deploy`;
 
 /** The daemon's words for a refusal; a 403 is a window that isn't this Mac's. */
 export function refusalWords(error: Error): string {
@@ -45,7 +51,7 @@ function warningWords(warning: ReviewRoadWarning, result: ReviewRoadTestDto): st
     case ReviewRoadWarning.ClockSkew:
       return `Your link service's clock and this Mac's are ${String(Math.abs(result.clockSkewSeconds ?? 0))} seconds apart; a signature is good for 60.`;
     case ReviewRoadWarning.WideToken:
-      return "Your link service's Cloudflare token can do more than tunnels and DNS. Give it a narrower one.";
+      return 'Links work, but your link service holds a Cloudflare token that can also change the programs in that account. Links only need one for tunnels and DNS.';
     case ReviewRoadWarning.TokenPolicy:
       return `Your link service's Cloudflare token lacks ${result.missingPolicy ?? 'a policy'}.`;
   }
@@ -67,6 +73,19 @@ export function TestResult({ result }: { readonly result: ReviewRoadTestDto }) {
       {result.warnings.map((warning) => (
         <Text key={warning} size="xs" c="yellow.8">
           {warningWords(warning, result)}
+          {warning === ReviewRoadWarning.ClockSkew ? null : (
+            <>
+              {' '}
+              <Anchor
+                size="xs"
+                component="button"
+                type="button"
+                onClick={() => void openSignInPage(TOKEN_STEP)}
+              >
+                Show How to Fix It
+              </Anchor>
+            </>
+          )}
         </Text>
       ))}
     </Stack>

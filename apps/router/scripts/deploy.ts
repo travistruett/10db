@@ -216,8 +216,8 @@ async function main(): Promise<void> {
   }
   if (routerToken === null) {
     process.stdout.write(
-      'Warning: no narrow router token (cloudflare-review/router-token), so the Worker gets the deploy token.\n' +
-        'Test will say "wide token" until the narrow one is stored and this script runs again.\n',
+      'Warning: no narrow token is stored (cloudflare-review/router-token), so the link service gets the deploy token,\n' +
+        'which can also change the Workers in this account. Follow step 4 of docs/review-router-setup.md, then run this again.\n',
     );
   }
   secrets['CF_API_TOKEN'] = routerToken ?? token;
