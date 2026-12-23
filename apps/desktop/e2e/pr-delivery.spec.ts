@@ -9,7 +9,7 @@ import { E2E_DIR, WORKER_INDEX, workerDir } from './paths';
 import { test } from './routed-test';
 import { auth, createRepository } from './shape-project';
 
-// Core flow 12: a task delivered by pull request. The project's origin is github.com/acme/widgets, which the
+// Core flow 12: a task asked about, started and delivered by pull request. The project's origin is github.com/acme/widgets, which the
 // daemon's fetches and pushes reach through fake-ssh.mjs, a bare repository on disk, and its `gh` is fake-gh.mjs. The stand-in reports a
 // failed required check until the pull request's branch moves, so the daemon's CI fix is what turns it
 // green, and then auto-merge squash-merges it.
@@ -43,7 +43,7 @@ function publishRepository(repo: string): void {
   });
 }
 
-async function startDelivery(request: APIRequestContext, repo: string): Promise<string> {
+async function createDelivery(request: APIRequestContext, repo: string): Promise<string> {
   const project = await request.post(`${daemonUrl}/projects`, {
     headers: auth,
     data: {
@@ -66,22 +66,17 @@ async function startDelivery(request: APIRequestContext, repo: string): Promise<
     data: { title: TITLE, acceptanceCriteria: ['the file is written'], areas: ['repo'] },
   });
   expect(task.ok()).toBe(true);
-  const batch = await request.post(`${daemonUrl}/projects/${projectId}/batches`, {
-    headers: auth,
-    data: { title: TITLE, taskIds: [Id.parse(await task.json()).id] },
-  });
-  expect(batch.ok()).toBe(true);
   return projectId;
 }
 
-test('a task is delivered by pull request: a failed check, the CI fix, green checks and the merge', async ({
+test('a task is asked about in its drawer, started from the answer, and delivered by pull request: a failed check, the CI fix, green checks and the merge', async ({
   page,
   request,
 }) => {
   test.setTimeout(120_000);
   const repo = join(E2E_DIR, 'pr-delivery-repo');
   publishRepository(repo);
-  const projectId = await startDelivery(request, repo);
+  const projectId = await createDelivery(request, repo);
 
   await claudeIsInstalled(page);
   await page.addInitScript((id: string) => {
@@ -98,6 +93,22 @@ test('a task is delivered by pull request: a failed check, the CI fix, green che
   await card.click();
   const drawer = page.getByRole('dialog', { name: 'Task' });
   const now = drawer.getByTestId('task-now');
+
+  // The box at the foot of the drawer is one line until it is used, then offers the questions that fit the task.
+  const ask = drawer.getByRole('textbox', { name: 'Ask about this task' });
+  const suggested = drawer.getByRole('group', { name: 'Suggested questions' });
+  await expect(ask).toBeVisible();
+  await expect(suggested).toBeHidden();
+  await ask.click();
+  await suggested.getByRole('button', { name: 'Is anything unclear in it?' }).click();
+  const answers = drawer.getByRole('region', { name: 'Discussion' });
+  await expect(answers.getByText('it is ready to start')).toBeVisible();
+  // Of the two actions the answer offers, only the one the task can take now is drawn; pressing it takes it.
+  const offers = drawer.getByTestId('task-offers');
+  await expect(offers.getByRole('button')).toHaveText(['Start']);
+  await offers.getByRole('button', { name: 'Start' }).click();
+  await expect(offers).toBeHidden();
+  await drawer.getByRole('tab', { name: 'Brief' }).click();
 
   // The pull request is opened, and its required check fails.
   await expect(drawer.locator(`a[href="${PR_URL}"]`).first()).toBeVisible({ timeout: STEP_MS });

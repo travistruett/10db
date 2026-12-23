@@ -103,6 +103,8 @@ export interface ComposerProps {
   readonly modelControl?: ReactNode;
   /** The screen's own items waiting to go, drawn above the input (a page's picks). */
   readonly pending?: ReactNode;
+  /** At rest it is the input's one line: the bar and the hint under it are left out until it is used. */
+  readonly quiet?: boolean;
   /** What the builder sent here, newest first: ↑ in the input recalls it, ↓ walks forward, Esc leaves it. */
   readonly history?: readonly string[];
 }
@@ -143,6 +145,7 @@ export function Composer({
   notes,
   onFailure,
   pending,
+  quiet = false,
   history = [],
 }: ComposerProps) {
   // A send and a Stop are on their way on their own: each clears only its own mark. The refs answer a
@@ -316,7 +319,8 @@ export function Composer({
           mentions={mentions}
           slashCommands={capabilities.slashCommands === true}
           label={label}
-          describedBy={phase.hint === null ? undefined : 'composer-hint'}
+          describedBy={phase.hint === null || quiet ? undefined : 'composer-hint'}
+          minRows={quiet ? 1 : 2}
           placeholder={phase.placeholder}
           disabled={locked}
           inputRef={field}
@@ -378,74 +382,76 @@ export function Composer({
             ))}
           </Group>
         )}
-        <Group justify="space-between" wrap="nowrap" gap="xs" pt={4}>
-          <Group gap="xs" wrap="nowrap">
-            {leading}
-            {canAttach ? (
-              <ActionIcon
-                variant="subtle"
-                size="lg"
-                aria-label={attachLabel}
-                disabled={locked}
-                onClick={() => {
-                  openPicker.current?.();
-                }}
-              >
-                <IconPaperclip size={18} stroke={1.5} />
-              </ActionIcon>
-            ) : null}
-            <DictationButton inputRef={field} disabled={locked} onError={setFailure} />
-            {modelControl}
-          </Group>
-          <Group gap="xs" wrap="nowrap">
-            {disabledReason !== null ? (
-              <Text size="xs" c="dimmed" lineClamp={2}>
-                {disabledReason}
-              </Text>
-            ) : (failure ?? error) === null ? null : (
-              <Text size="xs" c="red" lineClamp={2}>
-                {failure ?? error}
-              </Text>
-            )}
-            {phase.stop === null ? null : (
-              <ActionIcon
-                variant="default"
-                size="lg"
-                loading={stopping !== null}
-                disabled={locked}
-                aria-label={phase.stop === 'stop_and_redo' ? 'Stop and Redo' : 'Stop'}
-                onClick={stop}
-              >
-                <IconPlayerStopFilled size={16} />
-              </ActionIcon>
-            )}
-            {actions}
-            {/* A send on its way keeps its button and spinner though the input emptied at once. */}
-            {phase.send === 'hidden' && !sending ? null : (
-              <Tooltip
-                label="Send ↩, or ⌥↩ in a nested session"
-                openDelay={500}
-                disabled={onSendNested === undefined}
-                withinPortal
-              >
+        {quiet ? null : (
+          <Group justify="space-between" wrap="nowrap" gap="xs" pt={4}>
+            <Group gap="xs" wrap="nowrap">
+              {leading}
+              {canAttach ? (
                 <ActionIcon
-                  variant={phase.send === 'filled' ? 'filled' : 'default'}
+                  variant="subtle"
                   size="lg"
-                  loading={sending}
-                  disabled={locked || disabledReason !== null || !filled}
-                  aria-label="Send"
-                  onClick={(event) => {
-                    send(event.altKey && onSendNested !== undefined ? onSendNested : onSend);
+                  aria-label={attachLabel}
+                  disabled={locked}
+                  onClick={() => {
+                    openPicker.current?.();
                   }}
                 >
-                  <IconCornerDownLeft size={18} stroke={1.5} />
+                  <IconPaperclip size={18} stroke={1.5} />
                 </ActionIcon>
-              </Tooltip>
-            )}
+              ) : null}
+              <DictationButton inputRef={field} disabled={locked} onError={setFailure} />
+              {modelControl}
+            </Group>
+            <Group gap="xs" wrap="nowrap">
+              {disabledReason !== null ? (
+                <Text size="xs" c="dimmed" lineClamp={2}>
+                  {disabledReason}
+                </Text>
+              ) : (failure ?? error) === null ? null : (
+                <Text size="xs" c="red" lineClamp={2}>
+                  {failure ?? error}
+                </Text>
+              )}
+              {phase.stop === null ? null : (
+                <ActionIcon
+                  variant="default"
+                  size="lg"
+                  loading={stopping !== null}
+                  disabled={locked}
+                  aria-label={phase.stop === 'stop_and_redo' ? 'Stop and Redo' : 'Stop'}
+                  onClick={stop}
+                >
+                  <IconPlayerStopFilled size={16} />
+                </ActionIcon>
+              )}
+              {actions}
+              {/* A send on its way keeps its button and spinner though the input emptied at once. */}
+              {phase.send === 'hidden' && !sending ? null : (
+                <Tooltip
+                  label="Send ↩, or ⌥↩ in a nested session"
+                  openDelay={500}
+                  disabled={onSendNested === undefined}
+                  withinPortal
+                >
+                  <ActionIcon
+                    variant={phase.send === 'filled' ? 'filled' : 'default'}
+                    size="lg"
+                    loading={sending}
+                    disabled={locked || disabledReason !== null || !filled}
+                    aria-label="Send"
+                    onClick={(event) => {
+                      send(event.altKey && onSendNested !== undefined ? onSendNested : onSend);
+                    }}
+                  >
+                    <IconCornerDownLeft size={18} stroke={1.5} />
+                  </ActionIcon>
+                </Tooltip>
+              )}
+            </Group>
           </Group>
-        </Group>
+        )}
       </Box>
-      {phase.hint === null ? null : (
+      {phase.hint === null || quiet ? null : (
         <Text id="composer-hint" size="xs" c="dimmed">
           {phase.hint}
         </Text>

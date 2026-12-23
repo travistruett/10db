@@ -7,7 +7,7 @@ import {
   type ConversationItemDto,
   type ProjectId,
 } from '@10db/contracts';
-import { ActionIcon, Anchor, Box, Group, Splitter, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Anchor, Box, Button, Group, Splitter, Text, Tooltip } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
 import {
@@ -38,6 +38,7 @@ import {
 } from '../../daemon/conversation-queries';
 import { ScrollPane } from '../../shell/scroll-edges';
 import { px, storedWidth } from '../../shell/stored-width';
+import { chatToolResult } from '../sessions/chat-entries';
 import { AccessRefusal, ChatAccessControl } from '../sessions/full-access';
 import { useOpenSessionNotice } from '../sessions/open-session';
 import { DockedModel } from './topic-conversation';
@@ -103,8 +104,14 @@ export function DiscussionSplit({
 export function DiscussionThread({
   chat,
   column = false,
+  hideable = true,
+  foot = null,
 }: {
   readonly chat: ChatDto;
+  /** It shares its place with what it discusses, so it is named and can be hidden; false where it has a tab. */
+  readonly hideable?: boolean;
+  /** Drawn under the last message, such as the buttons an answer offers. */
+  readonly foot?: ReactNode;
   /** The report page's content column: the header, messages and working line share the report's width. */
   readonly column?: boolean;
 }) {
@@ -118,6 +125,8 @@ export function DiscussionThread({
   const caps = conversation.capabilities;
   const shown: ConversationItemDto[] = [];
   for (const item of items) {
+    // What an answer offers is drawn as its buttons, never as the call that asked for them.
+    if (item.kind === 'tool_call' && chatToolResult(item.call)?.kind === 'task_offer') continue;
     if (item.kind !== 'message') shown.push(item);
     else {
       const text = visibleText(item.text);
@@ -143,9 +152,9 @@ export function DiscussionThread({
   const tool = last?.kind === 'tool_call' && last.call !== null ? toolDoing(last.call) : undefined;
   const body = (
     <Box className={classes['thread']} role="region" aria-label="Discussion">
-      <Box className={classes['bar']}>
+      <Box className={classes['bar']} data-plain={hideable ? undefined : ''}>
         <Group
-          justify="space-between"
+          justify={hideable ? 'space-between' : 'flex-end'}
           {...(column ? {} : { px: 'md' })}
           h={36}
           wrap="nowrap"
@@ -154,9 +163,11 @@ export function DiscussionThread({
             column ? { paddingInline: 'var(--shell-content-padding-inline, 24px)' } : undefined
           }
         >
-          <Text size="xs" c="dimmed">
-            Discussion
-          </Text>
+          {hideable ? (
+            <Text size="xs" c="dimmed">
+              Discussion
+            </Text>
+          ) : null}
           <Group gap="sm" wrap="nowrap">
             <ChatAccessControl
               chat={chat}
@@ -174,19 +185,21 @@ export function DiscussionThread({
             >
               Open in Sessions
             </Anchor>
-            <Tooltip label="Hide discussion" openDelay={300}>
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                size="sm"
-                aria-label="Hide discussion"
-                onClick={() => {
-                  setHidden(true);
-                }}
-              >
-                <IconX size={14} />
-              </ActionIcon>
-            </Tooltip>
+            {hideable ? (
+              <Tooltip label="Hide discussion" openDelay={300}>
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  size="sm"
+                  aria-label="Hide discussion"
+                  onClick={() => {
+                    setHidden(true);
+                  }}
+                >
+                  <IconX size={14} />
+                </ActionIcon>
+              </Tooltip>
+            ) : null}
           </Group>
         </Group>
       </Box>
@@ -212,6 +225,7 @@ export function DiscussionThread({
           starting="Working…"
           {...(tool === undefined ? {} : { tool })}
         />
+        {foot}
       </Box>
     </Box>
   );
@@ -226,14 +240,18 @@ const WORKING: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The box under a finding or a report: the first question makes the discussion's chat (`start`, which says where)
- * and carries the setup in front of it; later ones go to the same chat.
+ * The box under a finding, a report or a task: the first question makes the discussion's chat (`start`, which says
+ * where) and carries the setup in front of it; later ones go to the same chat.
  */
 export function DiscussionAsk({
   about,
   chat,
   start,
   scope,
+  quiet = false,
+  suggestions = [],
+  disabledReason = null,
+  onAsk,
 }: {
   readonly about: DiscussionAbout;
   readonly chat: ChatDto | null;
@@ -241,6 +259,14 @@ export function DiscussionAsk({
   readonly scope: { readonly projectId: ProjectId | null; readonly accountId: AccountId | null };
   /** Makes (or goes back to) the discussion's chat and answers its id. */
   readonly start: (project: ProjectId | null) => Promise<ChatId>;
+  /** Nobody is using the box: while it holds nothing it is one line. */
+  readonly quiet?: boolean;
+  /** Questions to ask with one press, over the empty box. */
+  readonly suggestions?: readonly string[];
+  /** Why nothing can be asked, such as an account with no model for a chat. */
+  readonly disabledReason?: string | null;
+  /** Told as a question is sent, before it has arrived. */
+  readonly onAsk?: () => void;
 }) {
   const readChat = useReadChat();
   const [hidden, setHidden] = useDiscussionHidden(chat?.id ?? null);
@@ -266,8 +292,8 @@ export function DiscussionAsk({
   const working = conversation !== null && WORKING.has(conversation.state);
   const noun = about.kind;
   const asked = chat !== null && items.some((item) => item.kind === 'message');
-  // A hidden thread leaves the box as it was before the first question.
-  const replying = asked && !hidden;
+  // A hidden thread leaves the box as it was before the first question, and a task's thread is in a tab of its own.
+  const replying = asked && !hidden && about.kind !== 'task';
   const phase = composerPhase({
     state: conversation?.state ?? ConversationState.IdleCold,
     hasText: hasContent(draft),
@@ -279,6 +305,7 @@ export function DiscussionAsk({
   const onSend = async (sent: Draft): Promise<void> => {
     try {
       setHidden(false);
+      onAsk?.();
       const target = chat ?? (await readChat(await start(null)));
       // The pick stays until it has been applied, so a refused patch is tried again with the next send.
       if (pick !== null) {
@@ -296,8 +323,38 @@ export function DiscussionAsk({
       throw failure;
     }
   };
+  const idle = !hasContent(draft) && !working && error === null;
+  /** A suggestion goes as it is pressed; one that fails is left in the box, to send again. */
+  const askSuggested = (question: string): void => {
+    setError(null);
+    onSend({ ...EMPTY_DRAFT, text: question }).catch(() => {
+      setDraft((now) => (hasContent(now) ? now : { ...now, text: question }));
+    });
+  };
   return (
     <Box className={classes['ask']}>
+      {idle && asks.length === 0 && suggestions.length > 0 && disabledReason === null ? (
+        <Group gap={6} px="md" pt="xs" role="group" aria-label="Suggested questions">
+          {suggestions.map((question) => (
+            <Button
+              key={question}
+              size="compact-sm"
+              variant="default"
+              fw={400}
+              radius="xl"
+              // The press must not take the focus from the box, which would put the questions away before the click.
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
+              onClick={() => {
+                askSuggested(question);
+              }}
+            >
+              {question}
+            </Button>
+          ))}
+        </Group>
+      ) : null}
       {hidden ? (
         <Group justify="flex-end" px="md" pb={4}>
           <Anchor
@@ -343,7 +400,8 @@ export function DiscussionAsk({
               ? phase
               : { ...phase, placeholder: replying ? 'Reply…' : `Ask about this ${noun}…` }
           }
-          disabledReason={null}
+          quiet={quiet && idle}
+          disabledReason={disabledReason}
           error={error}
           label={`Ask about this ${noun}`}
           {...(chat === null

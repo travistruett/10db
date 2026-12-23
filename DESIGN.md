@@ -105,7 +105,7 @@ favors legibility and calm over decoration.
   failure of a kind 10db doesn't take on.
 - **Task drawer:** a side panel over the Board, which stays visible and usable beside it (`SurfaceDrawer`'s
   width). Its head never scrolls and nothing is ever inserted above or into it: the column the card sits in with
-  the state's icon and color, the links out (pull request, CI job, Linear), one ⋯ menu, the whole title, and two
+  the state's icon and color, the links out (pull request, CI job, Linear), one ⋯ menu, the whole title, and three
   tabs. **Brief**, the default, reads in the order the builder needs it:
   1. where the task stands in the card's own words, one plain sentence on what that means for them, and at most
      one filled button; or, when the task asks something, the question itself with its answers, answered here;
@@ -113,10 +113,14 @@ favors legibility and calm over decoration.
   3. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
      its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn.
 
+  **Chat** is what the builder asked about the task and the answers, with a button for each action an answer offers.
+  The box to ask in is the drawer's foot on every tab: one line at rest, and while it is used it grows upward with two
+  or three suggested questions, the model and Send, so nothing above it moves. Asking opens Chat.
+
   **Activity** is what happened, newest first, one line per event, a repeat folded into a count. Notices are
   lines here, never banners. Every other action, Edit Task among them, is in the ⋯ menu; an action the daemon
-  would refuse stays there, disabled, with its reason. Editing takes the body over with a pinned Cancel / Save
-  Changes bar, and leaving it with unsaved changes asks first.
+  would refuse stays there, disabled, with its reason. Editing takes over the body and the foot, which becomes a
+  pinned Cancel / Save Changes bar; leaving it with unsaved changes asks first.
 
 - **Goal line:** the Board has no goal strips and no goal drawer; a goal's detail lives in Factory. Choosing a
   goal in the toolbar's Goal select shows one compact line at the toolbar's left: the status dot, "Idle · 4 in review ·

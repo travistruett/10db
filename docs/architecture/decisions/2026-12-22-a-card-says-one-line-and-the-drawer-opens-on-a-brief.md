@@ -1,6 +1,7 @@
 # A card says one line, and the drawer opens on a brief
 
 - **Date:** 2026-12-22
+- **Amended by:** `decisions/2026-12-22-a-task-is-asked-about-at-the-foot-of-its-drawer.md`, a third tab and a box at the foot
 
 ## Decision
 

@@ -36,6 +36,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useActivityRows } from '../../daemon/activity-queries';
+import { useTaskDiscussion } from '../../daemon/chat-queries';
 import { useInbox, usePatchTask } from '../../daemon/queries';
 import { useRunSteps, withSteps } from '../../daemon/run-steps';
 import { SurfaceDrawer } from '../../shell/surface-drawer';
@@ -50,6 +51,7 @@ import type { StartNote } from './start-note';
 import { TaskActivity } from './task-activity';
 import { TaskBrief } from './task-brief';
 import { cardName } from './task-card';
+import { TaskAsk, TaskChat } from './task-chat';
 import {
   draftChanged,
   taskDraftOf,
@@ -58,13 +60,17 @@ import {
   type TaskEditScope,
 } from './task-draft';
 import { TaskEditForm } from './task-edit-form';
-import { taskHeadline, type TaskHeadline } from './task-headline';
+import { openProblems, taskHeadline, type TaskHeadline } from './task-headline';
 import { ActionAnswer } from './task-now';
+import { taskQuestions } from './task-questions';
 import { taskTimeline } from './task-timeline';
 import { useTaskActions, type TaskAction } from './use-task-actions';
 
-const DrawerTab = { Brief: 'brief', Activity: 'activity' } as const;
+const DrawerTab = { Brief: 'brief', Chat: 'chat', Activity: 'activity' } as const;
 type DrawerTab = (typeof DrawerTab)[keyof typeof DrawerTab];
+
+const isTab = (value: string | null): value is DrawerTab =>
+  Object.values<string | null>(DrawerTab).includes(value);
 
 export interface TaskDrawerProps {
   readonly task: TaskDto;
@@ -126,8 +132,9 @@ export interface TaskDrawerProps {
 }
 
 /**
- * A task's drawer. Its head stays put: where the task stands, its title, and two tabs. Brief says what to do now
- * and what the task promises; Activity what happened to it. Editing takes the body over, from the menu.
+ * A task's drawer. Its head stays put: where the task stands, its title, and three tabs. Brief says what to do now
+ * and what the task promises; Chat holds what the builder asked about it, from the box at the foot; Activity what
+ * happened to it. Editing takes the body and the foot over, from the menu.
  */
 export function TaskDrawer({
   task,
@@ -232,6 +239,9 @@ export function TaskDrawer({
   const events = taskTimeline(run, batch, activity.rows);
   const live = run !== undefined && !isTerminal(run.state);
   const editing = draft !== null;
+  const chat = useTaskDiscussion(task.id);
+  // The thread scrolls on its own, so the body gives it all of its room.
+  const threadShown = !editing && tab === DrawerTab.Chat && chat !== null;
 
   return (
     <SurfaceDrawer
@@ -274,11 +284,12 @@ export function TaskDrawer({
             <Tabs
               value={tab}
               onChange={(value) => {
-                if (value === DrawerTab.Brief || value === DrawerTab.Activity) setTab(value);
+                if (isTab(value)) setTab(value);
               }}
             >
               <Tabs.List>
                 <Tabs.Tab value={DrawerTab.Brief}>Brief</Tabs.Tab>
+                <Tabs.Tab value={DrawerTab.Chat}>Chat</Tabs.Tab>
                 <Tabs.Tab
                   value={DrawerTab.Activity}
                   rightSection={
@@ -296,32 +307,49 @@ export function TaskDrawer({
           )}
         </Stack>
       }
-      {...(editing
-        ? {
-            footer: (
-              <EditBar
-                message={
-                  refused?.error ??
-                  (patch.error
-                    ? `Couldn't save: ${patch.error.message}`
-                    : live
-                      ? "Changes apply from the task's next session."
-                      : null)
-                }
-                failed={refused !== null || patch.error !== null}
-                saving={patch.isPending}
-                onCancel={() => {
-                  if (dirty) setDiscarding('read');
-                  else stopEditing();
-                }}
-                onSave={save}
-              />
-            ),
-          }
-        : {})}
+      fill={threadShown}
+      footer={
+        editing ? (
+          <EditBar
+            message={
+              refused?.error ??
+              (patch.error
+                ? `Couldn't save: ${patch.error.message}`
+                : live
+                  ? "Changes apply from the task's next session."
+                  : null)
+            }
+            failed={refused !== null || patch.error !== null}
+            saving={patch.isPending}
+            onCancel={() => {
+              if (dirty) setDiscarding('read');
+              else stopEditing();
+            }}
+            onSave={save}
+          />
+        ) : (
+          <TaskAsk
+            task={task}
+            chat={chat}
+            questions={taskQuestions({
+              kind: headline.kind,
+              done: task.status === TaskStatus.Done || task.boardStatus === BoardStatus.Done,
+              question: card !== null,
+              problems: openProblems(run).length > 0,
+              waitsOnTasks: (task.unmetDependencies ?? []).length > 0,
+            })}
+            chatShown={tab === DrawerTab.Chat}
+            onAsk={() => {
+              setTab(DrawerTab.Chat);
+            }}
+          />
+        )
+      }
     >
       {/* The menu works from everywhere, so what it answers shows where the headline and its buttons don't. */}
-      {(editing || tab !== DrawerTab.Brief || card !== null) && actions.answer !== null ? (
+      {!threadShown &&
+      (editing || tab !== DrawerTab.Brief || card !== null) &&
+      actions.answer !== null ? (
         <Box pb="md">
           <ActionAnswer answer={actions.answer} />
         </Box>
@@ -359,6 +387,8 @@ export function TaskDrawer({
           offersPlanSession={offersPlanSession}
           onOpenWorkbench={onOpenWorkbench}
         />
+      ) : tab === DrawerTab.Chat ? (
+        <TaskChat task={task} chat={chat} actions={actions} />
       ) : (
         <TaskActivity
           events={events}

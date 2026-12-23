@@ -1,5 +1,6 @@
 import {
   BoardStatus,
+  TaskOfferAction,
   type ChatId,
   type ChatToolResult,
   type ProjectId,
@@ -34,6 +35,18 @@ const FIELD_WORDS: Readonly<Record<keyof TaskEditPrevious, string>> = {
   effortPin: 'the effort',
   areas: 'the areas',
   landing: 'the landing',
+};
+
+/** What each action an answer offers is called in "Suggested Retry or Close Task": the drawer's own labels. */
+const OFFER_WORDS: Readonly<Record<TaskOfferAction, string>> = {
+  [TaskOfferAction.Retry]: 'Retry',
+  [TaskOfferAction.Start]: 'Start',
+  [TaskOfferAction.StartOver]: 'Start Over',
+  [TaskOfferAction.RunNext]: 'Run Next',
+  [TaskOfferAction.Reopen]: 'Reopen Task',
+  [TaskOfferAction.Hold]: 'Hold',
+  [TaskOfferAction.CancelRun]: 'Cancel Run',
+  [TaskOfferAction.Close]: 'Close Task',
 };
 
 /** "the title", "the title and the criteria", "the title, the why and the criteria". */
@@ -144,6 +157,15 @@ export function TaskRow({
         return {
           dot: false,
           title: `Started ${startedTitle ?? 'a task'}`,
+          meta: '',
+          board: result.taskId,
+          undo: null,
+          undone: '',
+        };
+      case 'task_offer':
+        return {
+          dot: false,
+          title: `Suggested ${result.actions.map(({ action }) => OFFER_WORDS[action]).join(' or ')}`,
           meta: '',
           board: result.taskId,
           undo: null,
