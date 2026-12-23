@@ -17,8 +17,12 @@ git clone https://github.com/travistruett/10db && cd 10db && make install-app
   how many commits behind the head it is. Only when none of the last 100 commits has a finished build does it
   wait for the head's build (about 15 minutes) or start one. `make install-app REF=<branch or tag>`
   installs another ref. It needs `gh` signed in, and it refuses while 10db runs; it never quits 10db for you.
-- The build is unsigned, so install it only this way. Gatekeeper refuses a copy opened from a download, and the
-  Keychain may ask for access again after an update.
+- A build of main is not notarized, so install it only this way: Gatekeeper refuses a copy opened from a download.
+  Once builds are signed ([signing](signing.md)), 10db takes only builds its own Apple team signed, and macOS keeps
+  its permissions and Keychain access across updates. The first signed build is a new app to macOS, so it asks for
+  them once more. `make install-app REF=<branch>` still installs that branch's unsigned build, and says so.
+- If macOS does not let an update replace the app, nothing changes and an Inbox card says so. Turn on 10db (or your
+  terminal, for `make install-app`) in System Settings › Privacy & Security › App Management, then try again.
 - The database is backed up first, to `~/Library/Application Support/10db-backup-<stamp>/10db.sqlite`; the stamp
   is the UTC time, such as `20261029T101500Z`. Each install keeps the newest 3 of the backups it made, plus any
   from the last 7 days, and deletes older ones; a backup you named yourself (such as `10db-pre-<something>`)
@@ -28,7 +32,9 @@ git clone https://github.com/travistruett/10db && cd 10db && make install-app
   the same stamp. Nothing else is left in `/Applications`, so the Dock, Launchpad and Spotlight open the new
   app; the install warns about any other `10db.app.*` copy there, which the Dock icon may still open. Each
   install keeps only its newest zip; a zip you named yourself stays.
-- The installed app also follows main
+- An app installed from a release's DMG updates from the latest release, in the same way as below, and also needs
+  `gh` installed and signed in.
+- An app installed with `make install-app` follows main
   ([decision](architecture/decisions/2026-11-03-app-follows-main-by-itself.md),
   [the Update button](architecture/decisions/2026-12-08-an-update-waits-behind-a-button.md)). Each minute 10db
   checks main's head; when it is ahead of the commit the app runs, 10db fetches main's newest finished build while

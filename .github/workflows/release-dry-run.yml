@@ -19,7 +19,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  dry-run:
+  # Runs the build scripts of every dependency, so it sees no secret. install-app.sh looks for this
+  # workflow and for the artifact names unsigned-dmg and signed-dmg, and an installed app runs the
+  # script it shipped with: renaming any of the three leaves installed apps with no update.
+  build:
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -36,10 +39,92 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Check that the version files agree
         run: node scripts/release/check-version.mjs "$(node -p "require('./package.json').version")"
-      - run: bash scripts/release/build-macos.sh unsigned
+      - run: bash scripts/release/build-macos.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-dmg
           path: dist/release/
           retention-days: 7
           if-no-files-found: error
+
+  # Signs main's build, so macOS takes every update for the same app and keeps the permissions it was
+  # given. It is not notarized: only a download with quarantine needs that. The certificate is not the
+  # releases' one, and this environment has no notary key, so neither can be used to publish. The build job
+  # has already started a hardened copy of the app; doing it again here would run code from the build beside
+  # the certificate, and a job of its own would need one more scarce macOS runner per merge.
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 30
+    environment: main-signing
+    permissions:
+      contents: read
+    outputs:
+      expires_soon: ${{ steps.sign.outputs.expires_soon }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-dmg
+          path: unsigned
+      - name: Sign
+        id: sign
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "::warning::main-signing holds no certificate, so this build stays unsigned (docs/signing.md)"
+            exit 0
+          fi
+          bash scripts/release/sign-macos.sh unsigned/*.dmg sign-only
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.sign.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-dmg
+          path: dist/release/
+          retention-days: 7
+          if-no-files-found: error
+
+  renewal:
+    needs: sign
+    if: needs.sign.outputs.expires_soon != ''
+    # The app installs only a build whose run ended well, so a reminder never fails one.
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open one issue to renew the certificates
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPIRES: ${{ needs.sign.outputs.expires_soon }}
+          TITLE: Renew the Apple signing certificates
+        run: |
+          open="$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq length)"
+          [ "$open" -gt 0 ] || gh issue create --title "$TITLE" \
+            --body "The certificate that signs the builds of main expires on $EXPIRES. The releases' one was made at about the same time. docs/signing.md says how to renew both. Installed apps keep working; new builds can't be signed after that day."
+
+  # GitHub cancels a job no macOS runner took within 15 minutes, which fails the run. Up to three more tries, by a
+  # workflow outside it, since a run can't be rerun while it is in progress. A run stopped by hand is
+  # cancelled as a whole and stays stopped.
+  rerun:
+    needs: [build, sign]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.run_attempt <= 3 && contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ci-rerun.yml --ref main -f run_id="$GITHUB_RUN_ID"

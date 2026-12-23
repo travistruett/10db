@@ -746,6 +746,8 @@ import {
   createSelfUpdateCardAnswers,
   githubCommitSubjects,
   githubHeadOfMain,
+  githubHeadOfRelease,
+  UpdateChannel,
   githubMainIsAhead,
   holdBoth,
   midSessionWork,
@@ -5418,6 +5420,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             workDir: selfUpdateDir,
             dataDir: opts.dataDir,
             gh: ghBin,
+            channel: build.channel,
             env: () => delivery.networkEnv(),
             logger: updateLogger,
           }));
@@ -5444,7 +5447,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         cardProject: () => listActiveProjects(state.db)[0]?.id ?? null,
         headOf:
           opts.selfUpdate?.headOf ??
-          githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
+          githubBudget.paced(
+            updateIntervalMs,
+            build.channel === UpdateChannel.Release
+              ? githubHeadOfRelease(ghExec, ghCall)
+              : githubHeadOfMain(ghExec, ghCall),
+          ),
         isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
         commitSubjects: opts.selfUpdate?.commitSubjects ?? githubCommitSubjects(ghExec, ghCall),
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),

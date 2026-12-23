@@ -9,6 +9,7 @@
 - **Amended by:** `decisions/2026-11-25-self-updates-install-in-windows.md`, for how it installs
 - **Amended by:** `decisions/2026-12-04-install-now-ends-an-updates-hold.md`, for the hold on an update
 - **Amended by:** `decisions/2026-12-08-an-update-waits-behind-a-button.md`, for the switch that is now off by default
+- **Amended by:** `decisions/2026-12-22-a-signed-app-takes-only-builds-its-own-team-signed.md`, for what a signed app accepts and what a release follows
 
 Nothing is superseded: `make install-app` and `make rollback-app` work as before, with the same lock, the same
 database backup and the same kept zip. This adds a second caller of the install script, and it changes what the

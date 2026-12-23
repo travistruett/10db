@@ -578,6 +578,43 @@ describe.each(workflowPaths())('%s is hardened', (path) => {
   });
 });
 
+describe('the Apple signing secrets', () => {
+  const signing = ['release.yml', 'release-dry-run.yml'].map((file) => {
+    const { jobs } = readWorkflow(`.github/workflows/${file}`);
+    return { file, jobs, holders: holdersOf(jobs) };
+  });
+
+  it('reach only a job that installs nothing and runs no code from the build', () => {
+    // A build runs every dependency's scripts; beside the certificate, one of them could take it.
+    for (const { file, jobs, holders } of signing) {
+      expect({ file, holders }).toEqual({ file, holders: ['sign'] });
+      const steps = jobs['sign']?.steps ?? [];
+      const actions = steps.flatMap(({ uses }) => (uses === undefined ? [] : [uses.split('@')[0]]));
+      expect(
+        actions.filter((name) => !/^actions\/(checkout|(down|up)load-artifact)$/.test(name ?? '')),
+      ).toEqual([]);
+      const commands = steps.map(({ run }) => run ?? '').join('\n');
+      expect(commands).not.toMatch(/\b(pnpm|npm|npx|node|mise|cargo|brew|curl)\b/);
+      // The signed app is code from the build, and a runner holds its job's secrets in memory.
+      expect(commands).not.toContain('check-launch.sh');
+    }
+  });
+
+  it('publish nothing unless a release tag was pushed and the signed app started', () => {
+    const jobs = signing.find(({ file }) => file === 'release.yml')?.jobs;
+    const publish = jobs?.['publish'];
+    expect(JSON.stringify(jobs?.['check']?.steps)).toContain('check-launch.sh');
+    expect(jobs?.['check']?.environment).toBeUndefined();
+    expect(publish?.if).toBe("github.event_name == 'push'");
+    expect(publish?.needs).toBe('check');
+  });
+});
+
+/** The jobs that name an Apple secret anywhere. */
+function holdersOf(jobs: Record<string, unknown>): string[] {
+  return Object.keys(jobs).filter((name) => JSON.stringify(jobs[name]).includes('secrets.APPLE_'));
+}
+
 describe('scripts/policy.sh', () => {
   let repo: ThrowawayRepo;
   let base: string;
