@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CopyId, CopyName } from '@10db/contracts';
-import { noCopyName, prepareCommandEnv, withRunTarget, withoutTempDirPaths } from './command-env';
+import {
+  copyAppPort,
+  noCopyName,
+  prepareCommandEnv,
+  withRunTarget,
+  withoutTempDirPaths,
+} from './command-env';
 import { deniedEnvNames } from './env-allowlist';
 
 let root: string;
@@ -163,5 +169,16 @@ describe('withRunTarget place', () => {
       expect
         .soft(withRunTarget(inherited, target, nameOf), name)
         .toEqual({ KEEP: 'yes', ...expected });
+  });
+});
+
+describe('copyAppPort', () => {
+  it('names no port that macOS or Linux hands to an outgoing connection', () => {
+    // Consecutive ids name consecutive ports, so these cover the whole range.
+    const ports = Array.from({ length: 40_000 }, (_, id) =>
+      copyAppPort(CopyId.parse(id.toString(16).padStart(12, '0'))),
+    );
+    // Linux hands out 32768 and up, macOS 49152 and up.
+    expect(Math.max(...ports)).toBeLessThan(32_768);
   });
 });

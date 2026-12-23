@@ -4,6 +4,7 @@
 - **Amends:** `decisions/2026-11-25-a-copys-pictures-come-from-its-own-app.md`,
   `decisions/2026-12-07-a-pull-request-copys-pictures-come-from-its-own-app.md`
 - **Amended by:** `decisions/2026-12-07-one-app-command-per-intent-proven-in-a-copy.md`, for the Copy App Command it names
+- **Amended by:** `decisions/2026-12-22-a-copys-port-sits-below-linuxs-range-too.md`, for the range the port comes from
 
 ## Decision
 

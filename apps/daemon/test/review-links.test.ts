@@ -234,12 +234,15 @@ describe('review links', () => {
     w.h.state.write((ctx) => patchProject(ctx, w.h.project.id, patch));
   }
 
-  /** A start command that returns once its server, which it leaves running, listens; it does `first` before. */
+  /**
+   * A start command that returns once its server, which it leaves running, listens, and fails with the server's
+   * own words when it ends first; it does `first` before.
+   */
   const serves = (first = ''): string =>
     [
       first,
       `rm -f "${marks}/up-$PORT"`,
-      `nohup "${process.execPath}" "${script}" "${marks}" >/dev/null 2>&1 & until [ -e "${marks}/up-$PORT" ]; do sleep 0.05; done`,
+      `nohup "${process.execPath}" "${script}" "${marks}" >"${marks}/log-$PORT" 2>&1 & until [ -e "${marks}/up-$PORT" ]; do kill -0 $! 2>/dev/null || { cat "${marks}/log-$PORT"; exit 1; }; sleep 0.05; done`,
       'echo "$TENDB_APP_URL"',
     ]
       .filter((line) => line !== '')
