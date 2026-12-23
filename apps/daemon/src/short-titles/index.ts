@@ -1,1 +1,1 @@
-export { createShortTitleService, type ShortTitleService } from './short-title-service';
+export { createShortTitleService } from './short-title-service';

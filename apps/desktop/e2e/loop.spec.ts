@@ -537,11 +537,11 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   const taskDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(taskDrawer).toBeVisible();
   await expect(page).toHaveURL(/\/factory\?.*task=/);
-  // The promise only the builder can try says so, from the moment the task was written.
-  const promises = taskDrawer.getByRole('list', { name: 'What it promises' });
-  await expect(promises.getByRole('listitem').filter({ hasText: DEVICE_CRITERION })).toContainText(
-    'Yours to check',
-  );
+  // With no judge set up every promise is the builder's to check, which is said once, over the list.
+  await expect(
+    taskDrawer.getByRole('list', { name: 'What it promises' }).getByText(DEVICE_CRITERION),
+  ).toBeVisible();
+  await expect(taskDrawer.getByText('Yours to check', { exact: true })).toHaveCount(1);
   // What the build wrote last is on the card under its own phase, apart from the review's verdict.
   const report = taskDrawer.getByTestId('task-report');
   await openBriefRow(taskDrawer, 'Build report');

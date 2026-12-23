@@ -224,6 +224,7 @@ function runningLine(run: RunWithSteps): CardLine {
   if (held === QueueWaitKind.Update) return paused('Held for an update to install');
   if (held === QueueWaitKind.Before) return running('Taking a before picture', run.wait?.since);
   if (run.state === WorkstreamState.Verifying) return running('Running checks');
+  if (run.handingOff) return running('Handing off');
   const step = run.steps[run.stepIndex];
   return step === undefined ? running('Working') : running(STEP_DOING[step.role], step.startedAt);
 }
