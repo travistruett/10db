@@ -356,8 +356,12 @@ const NOT_INSTALLING: Readonly<Partial<Record<TickResult, SelfUpdateNotInstallin
  */
 const REPLACE_APP_STEP = 'replace-app';
 
+/** The install script's step that asks GitHub which release is the latest. */
+const FIND_RELEASE_STEP = 'find-release';
+
 const STEP_LABELS: Readonly<Record<string, string>> = {
   'find-commit': 'asking GitHub for the newest commit',
+  [FIND_RELEASE_STEP]: 'asking GitHub for the latest release',
   'find-build': 'finding the newest build',
   'wait-for-build': 'waiting for the newest build',
   download: 'downloading the build',
@@ -377,7 +381,11 @@ const STEP_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** The steps of a stage that come before it knows which build is newest. */
-const LOOKING_STEPS: ReadonlySet<string> = new Set(['find-commit', 'find-build']);
+const LOOKING_STEPS: ReadonlySet<string> = new Set([
+  'find-commit',
+  'find-build',
+  FIND_RELEASE_STEP,
+]);
 
 /** gh's words for a rate limit or a 5xx from GitHub: errors that are not about the repository. */
 const GITHUB_SIDE_ERROR = /rate limit|abuse detection|\bHTTP 5\d\d\b/i;
@@ -1057,7 +1065,12 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
           // a failed update: nothing is recorded and the same head is looked at again. Nothing
           // installs, since a stage that was not confirmed kept may have lost the folder; the wait
           // and the drain are forgotten, and the builder's request stays.
-          if (LOOKING_STEPS.has(result.step) && GITHUB_SERVER_ERROR.test(result.message)) {
+          // A release is looked for with one small download, and the next one can be weeks away, so any
+          // failure of that look counts.
+          if (
+            result.step === FIND_RELEASE_STEP ||
+            (LOOKING_STEPS.has(result.step) && GITHUB_SERVER_ERROR.test(result.message))
+          ) {
             logger.warn(
               { step: result.step, message: result.message },
               'GitHub failed while looking for the newest build: trying again at the next check',

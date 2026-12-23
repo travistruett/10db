@@ -64,7 +64,7 @@ export default defineConfig({
     react(),
     // Babel targets what the build targets. Named here, it also never looks for a browserslist
     // config above the checkout, where a sandbox refuses even a stat.
-    babel({ presets: [reactCompilerPreset()], targets: { safari: '18' } }),
+    babel({ presets: [reactCompilerPreset()], targets: { safari: '18' }, parallel: true }),
     servedAppInDev,
     factoryConnectionInDev(factoryDataDir),
     e2ePreviewConnection,
