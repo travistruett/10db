@@ -20,13 +20,14 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Box, VisuallyHidden } from '@mantine/core';
-import { useRef, useState, type ReactNode } from 'react';
+import { Box, Text, VisuallyHidden } from '@mantine/core';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACH_KEY_ATTRIBUTE } from '../../attach';
 import styles from './board-dnd.module.css';
 import { columnKeyId, type LayoutColumn } from './board-layout';
 import { dragRefusal, dropTarget, type DropTarget } from './drop-rules';
+import type { GoalRuns } from './goal-runs';
 
 function SortableCard({
   task,
@@ -35,6 +36,7 @@ function SortableCard({
   menu,
   link,
   summary,
+  row,
   children,
 }: {
   readonly task: TaskDto;
@@ -43,6 +45,8 @@ function SortableCard({
   readonly menu: ReactNode;
   readonly link: ReactNode;
   readonly summary: string;
+  /** The card is one plain row, so its menu sits level with it. */
+  readonly row: boolean;
   readonly children: ReactNode;
 }) {
   // dnd-kit's sortable handle is a bag of refs and listeners the compiler cannot analyze.
@@ -54,10 +58,11 @@ function SortableCard({
     // The list item is the sortable node; the card inside it is the one button that drags and opens. A
     // pointer drag starts only after 4px of movement, so a click still opens. A card that can't move
     // says why through its description, which a keyboard user hears on focus, after a summary of what
-    // the card shows. The card's menu and pull request link are siblings laid over it, not children: a
+    // the card shows. The card's menu and its link are siblings laid over it, not children: a
     // button can't hold another control, and their clicks and keys then never reach the card.
     <li
       ref={sortable.setNodeRef}
+      className={styles['card']}
       aria-label={task.title}
       // Files dropped on the card attach to its task (the Board's `AttachTarget` reads the key).
       {...{ [ATTACH_KEY_ATTRIBUTE]: task.id }}
@@ -94,7 +99,7 @@ function SortableCard({
       >
         {children}
       </div>
-      <Box pos="absolute" top={8} right={8}>
+      <Box pos="absolute" top={row ? 4 : 7} right={row ? 4 : 7} className={styles['menu']}>
         {menu}
       </Box>
       <Box pos="absolute" bottom={8} left={12} right={12}>
@@ -136,13 +141,17 @@ export interface BoardDndProps {
     listRef: (element: HTMLElement | null) => void,
     targeted: boolean,
   ) => ReactNode;
-  readonly renderCard: (task: TaskDto) => ReactNode;
+  readonly renderCard: (task: TaskDto, row: boolean) => ReactNode;
   /** The card's actions menu, laid over its corner. */
   readonly renderMenu: (task: TaskDto) => ReactNode;
-  /** The card's pull request link, laid over its bottom edge; null when it has none. */
+  /** A link laid over the card's bottom edge; null when it has none. */
   readonly renderLink: (task: TaskDto) => ReactNode;
   /** What the card shows besides its title, for a screen reader. */
   readonly summary: (task: TaskDto) => string;
+  /** The column's cards are plain rows. */
+  readonly rows: (column: LayoutColumn) => boolean;
+  /** The runs of a column's cards that serve one goal: each is labelled, and what follows it stands apart. */
+  readonly runs: (cards: readonly TaskDto[]) => GoalRuns;
   /** A card was clicked, or Enter pressed on it: open its details. */
   readonly onOpen: (task: TaskDto) => void;
 }
@@ -158,6 +167,8 @@ export function BoardDnd({
   renderMenu,
   renderLink,
   summary,
+  rows,
+  runs,
   onOpen,
 }: BoardDndProps) {
   // A drop ends with a click on the card under the pointer; that click isn't an open. The flag clears
@@ -235,6 +246,8 @@ export function BoardDnd({
       {layout.map((column) => {
         const cards = shown(column);
         const refusal = dragRefusal(column.key);
+        const row = rows(column);
+        const { labels, after } = runs(cards);
         return (
           <DroppableColumn key={columnKeyId(column.key)} column={column}>
             {(listRef) =>
@@ -245,19 +258,35 @@ export function BoardDnd({
                   strategy={verticalListSortingStrategy}
                 >
                   {cards.map((task) => (
-                    <SortableCard
-                      key={task.id}
-                      task={task}
-                      refusal={refusal}
-                      menu={renderMenu(task)}
-                      link={renderLink(task)}
-                      summary={summary(task)}
-                      onOpen={() => {
-                        open(task);
-                      }}
-                    >
-                      {renderCard(task)}
-                    </SortableCard>
+                    <Fragment key={task.id}>
+                      {labels.has(task.id) ? (
+                        <Text
+                          component="li"
+                          size="xs"
+                          c="dimmed"
+                          truncate
+                          px={8}
+                          pt={4}
+                          data-testid="goal-run"
+                        >
+                          {labels.get(task.id)}
+                        </Text>
+                      ) : null}
+                      {after.has(task.id) ? <Box component="li" role="presentation" h={4} /> : null}
+                      <SortableCard
+                        task={task}
+                        refusal={refusal}
+                        menu={renderMenu(task)}
+                        link={renderLink(task)}
+                        summary={summary(task)}
+                        row={row}
+                        onOpen={() => {
+                          open(task);
+                        }}
+                      >
+                        {renderCard(task, row)}
+                      </SortableCard>
+                    </Fragment>
                   ))}
                 </SortableContext>,
                 listRef,
@@ -270,7 +299,7 @@ export function BoardDnd({
       {/* Portaled to the body, so neither a column nor its scroll area clips the card in flight. */}
       {createPortal(
         <DragOverlay {...(styles['dragged'] === undefined ? {} : { className: styles['dragged'] })}>
-          {dragging ? renderCard(dragging) : null}
+          {dragging ? renderCard(dragging, false) : null}
         </DragOverlay>,
         document.body,
       )}

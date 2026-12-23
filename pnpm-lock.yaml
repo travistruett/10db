@@ -236,7 +236,7 @@ importers:
         version: link:../../packages/harness
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.353
-        version: 0.3.353(@anthropic-ai/sdk@0.137.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
+        version: 0.3.353(@anthropic-ai/sdk@1.24.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.84
         version: 0.0.84(patch_hash=3be011c87e554d72207c62ad0139c0d19eab5d460b85baa7eb67e493446cefec)
@@ -295,8 +295,8 @@ importers:
         specifier: 8.14.1
         version: 8.14.1
       unpdf:
-        specifier: 2.2.3
-        version: 2.2.3
+        specifier: 3.1.0
+        version: 3.1.0
       web-push:
         specifier: 4.0.0
         version: 4.0.0(supports-color@10.2.2)
@@ -311,8 +311,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@anthropic-ai/sdk':
-        specifier: 0.137.0
-        version: 0.137.0(zod@4.6.7)
+        specifier: 1.24.0
+        version: 1.24.0(zod@4.6.7)
       '@types/better-sqlite3':
         specifier: 9.6.0
         version: 9.6.0
@@ -645,8 +645,8 @@ packages:
       '@microsoft/mxc-sdk':
         optional: true
 
-  '@anthropic-ai/sdk@0.137.0':
-    resolution: {integrity: sha512-YpEnbPz8kWF1BWthwUCnRhci7OvDLSUO8NFKoevoPkjNkK9CJeibZITgxr9vhqOP8Le61e5tNDHFTxw1dc6Png==}
+  '@anthropic-ai/sdk@1.24.0':
+    resolution: {integrity: sha512-FvU0d+67HEz7d/66DA10xmhW6Qi8krvlVvGPv6tdWQ+RZKmXRh6pcWAwo/eb+SwpWTiaXtdznoR9FcPC9DWILw==}
     hasBin: true
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
@@ -5659,8 +5659,8 @@ packages:
   unist-util-visit@5.2.0:
     resolution: {integrity: sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ==}
 
-  unpdf@2.2.3:
-    resolution: {integrity: sha512-fDdQW4Wh+fYow4W0/Cid+Hh4ql1hw3RxhpwXCVHrDzwOpcptqww5QejjssClz7l/srO1S8ObdYswXQbtg+bjbg==}
+  unpdf@3.1.0:
+    resolution: {integrity: sha512-QR8UEfSvfKoj6dJ94p9Ao91ozcyGQlUHwYs3/ev0fYXW++WMBo7KFQYQ9VAvnDzbx+WHeaf/ZsacUaUqnWfhYg==}
     peerDependencies:
       '@napi-rs/canvas': ^0.1.69 || ^1.0.0
       pdfjs-dist: '*'
@@ -6122,9 +6122,9 @@ snapshots:
       package-manager-detector: 1.9.0
       tinyexec: 1.3.1
 
-  '@anthropic-ai/claude-agent-sdk@0.3.353(@anthropic-ai/sdk@0.137.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)':
+  '@anthropic-ai/claude-agent-sdk@0.3.353(@anthropic-ai/sdk@1.24.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)':
     dependencies:
-      '@anthropic-ai/sdk': 0.137.0(zod@4.6.7)
+      '@anthropic-ai/sdk': 1.24.0(zod@4.6.7)
       '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@4.6.7)
       zod: 4.6.7
 
@@ -6135,7 +6135,7 @@ snapshots:
       node-forge: 1.4.5
       zod: 4.6.7
 
-  '@anthropic-ai/sdk@0.137.0(zod@4.6.7)':
+  '@anthropic-ai/sdk@1.24.0(zod@4.6.7)':
     dependencies:
       '@opentelemetry/api': 1.10.0
       json-schema-to-ts: 3.1.1
@@ -11004,7 +11004,7 @@ snapshots:
       unist-util-is: 6.0.1
       unist-util-visit-parents: 6.1.0
 
-  unpdf@2.2.3: {}
+  unpdf@3.1.0: {}
 
   unpipe@1.0.0: {}
 

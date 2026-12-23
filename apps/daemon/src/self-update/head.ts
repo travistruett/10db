@@ -39,44 +39,6 @@ export function githubHeadOfMain(
   };
 }
 
-const LatestRelease = z.object({ tag_name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/) });
-
-/**
- * The commit of the latest published release of an `owner/name` repository, through gh: what an app
- * installed from a release follows. Rejects as `githubHeadOfMain` does, and costs nothing of the rate
- * limit until a release is published.
- */
-export function githubHeadOfRelease(
-  exec: GhExec,
-  call: () => GhCall,
-): (repo: string) => Promise<string> {
-  const get = createConditionalGet(exec);
-  return async (repo) => {
-    if (!REPOSITORY.test(repo)) throw new Error(`'${repo}' is not a GitHub repository name`);
-    const read = async (path: string, accept?: string): Promise<string> => {
-      const result = await get(accept === undefined ? { path } : { path, accept }, call());
-      if (result.exitCode !== 0) throw ghFailureOf(['api', path], result);
-      return result.stdout.trim();
-    };
-    const unusable = (what: string): GhError =>
-      new GhError(GhFailure.Failed, `GitHub answered something that is not ${what} of ${repo}`);
-    let answer: unknown;
-    try {
-      answer = JSON.parse(await read(`repos/${repo}/releases/latest`));
-    } catch (error) {
-      if (error instanceof SyntaxError) throw unusable('the latest release');
-      throw error;
-    }
-    const release = LatestRelease.safeParse(answer);
-    if (!release.success) throw unusable('the latest release');
-    const sha = CommitSha.safeParse(
-      await read(`repos/${repo}/commits/${release.data.tag_name}`, SHA_ONLY),
-    );
-    if (!sha.success) throw unusable(`the commit of ${release.data.tag_name}`);
-    return sha.data;
-  };
-}
-
 const Subjects = z.array(z.string());
 
 /**

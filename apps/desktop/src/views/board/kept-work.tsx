@@ -1,8 +1,9 @@
 import type { TaskId } from '@10db/contracts';
-import { Button, Group, Text } from '@mantine/core';
+import { Button, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useDiscardKeptWork } from '../../daemon/pass-queries';
 import { FormModal } from '../../shell/form-modal';
+import { BriefRow } from './brief-row';
 
 /**
  * The task drawer's word on work the task saved from an earlier run (a cancelled or parked lane, or a
@@ -16,10 +17,7 @@ export function KeptWork({ taskId }: { readonly taskId: TaskId }) {
     discard.reset();
   };
   return (
-    <Group gap="sm" wrap="wrap">
-      <Text size="sm" c="dimmed">
-        Has saved work: its next start puts it back.
-      </Text>
+    <BriefRow label="Saved work" value="Its next start puts it back">
       <Button
         size="compact-sm"
         variant="default"
@@ -57,6 +55,6 @@ export function KeptWork({ taskId }: { readonly taskId: TaskId }) {
           This can't be undone.
         </Text>
       </FormModal>
-    </Group>
+    </BriefRow>
   );
 }

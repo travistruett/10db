@@ -214,27 +214,29 @@ export async function deleteInstallTunnel(
 export interface TokenProbe {
   tunnels: boolean;
   dns: boolean;
-  /** The token can read Workers scripts, which a tunnels-and-DNS token can't: it is wider than it needs. */
+  /** The token can see a Worker, which a tunnels-and-DNS token can't: it is wider than it needs. */
   wide: boolean;
 }
 
-/** Three reads: a refused tunnel or DNS list names the missing policy; a Workers read means too wide. */
+/**
+ * Three reads. A refused tunnel or DNS list names the missing policy. Any token of the account may list the Workers,
+ * but one without a Workers policy gets an empty list; this router is a Worker, so a token that has one sees it.
+ */
 export async function probeToken(config: RouterConfig): Promise<TokenProbe> {
-  const reads = async (step: string, path: string) => {
+  const lists = async (step: string, path: string) => {
     try {
-      await call(config, step, 'GET', path, z.unknown());
-      return true;
+      return await call(config, step, 'GET', path, z.array(z.unknown()));
     } catch {
-      return false;
+      return null;
     }
   };
-  const [tunnels, dns, wide] = await Promise.all([
-    reads(
+  const [tunnels, dns, workers] = await Promise.all([
+    lists(
       'list the tunnels',
       `/accounts/${config.accountId}/cfd_tunnel?per_page=1&is_deleted=false`,
     ),
-    reads('list the DNS records', `/zones/${config.zoneId}/dns_records?per_page=1`),
-    reads('list the Workers', `/accounts/${config.accountId}/workers/scripts`),
+    lists('list the DNS records', `/zones/${config.zoneId}/dns_records?per_page=1`),
+    lists('list the Workers', `/accounts/${config.accountId}/workers/scripts`),
   ]);
-  return { tunnels, dns, wide };
+  return { tunnels: tunnels !== null, dns: dns !== null, wide: (workers?.length ?? 0) > 0 };
 }

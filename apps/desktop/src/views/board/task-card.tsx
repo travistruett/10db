@@ -1,20 +1,23 @@
 import {
   DependencyHold,
   TaskStatus,
+  WorkstreamState,
   type AreaDef,
   type BatchDto,
   type EvalMarkerDto,
   type TaskDto,
+  type TaskId,
 } from '@10db/contracts';
-import { Box, Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
-import { IconPaperclip } from '@tabler/icons-react';
+import { Group, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { useNow } from '../../shell/relative';
 import { boardAreaLabel } from './area-label';
-import { AUTO_STARTED_LABEL, AUTO_STARTED_LINE, autoStartLine } from './auto-started';
-import { ciResult } from './ci-line';
-import { EvalMarkerLines } from './eval-marker';
-import { IndicatorRow, type Indicator } from './indicator-row';
+import { AUTO_STARTED_LINE, autoStartLine } from './auto-started';
+import { CardLineKind, cardLine, type CardLine } from './card-line';
+import { CARD_LINE_ICON } from './card-line-icon';
+import { RunSteps } from './run-steps-bar';
 import type { StartNote } from './start-note';
+import classes from './task-card.module.css';
 import { reviewSentBackLine, shippedAtLimitLine, taskState, type TaskState } from './task-state';
 
 export interface TaskCardProps {
@@ -34,12 +37,21 @@ export interface TaskCardProps {
   readonly startNote?: StartNote | null | undefined;
   /** A queued task's place in line, counting from 1. */
   readonly place?: number | undefined;
-  /** The title of the goal the task belongs to, shown as a short badge; none under a Goal filter. */
-  readonly goalTitle?: string | undefined;
+  /** What each of the project's tasks is called on its card, for a line that names one it waits for. */
+  readonly names?: ReadonlyMap<TaskId, string> | undefined;
   /** The eval suites the task's change touched, with where each stands. */
   readonly evalMarkers?: readonly EvalMarkerDto[] | undefined;
   /** The project's Auto-start setting: a Ready card it leaves for the builder says so. */
   readonly autoStart?: boolean | undefined;
+  /** The task's drawer is open. */
+  readonly selected?: boolean | undefined;
+  /** A parked task is one plain row: nothing happens to it until the builder moves it. */
+  readonly row?: boolean | undefined;
+}
+
+/** What a task is called where there is room for a glance: its short title, else the title. */
+export function cardName(task: Pick<TaskDto, 'title' | 'shortTitle'>): string {
+  return task.shortTitle ?? task.title;
 }
 
 /**
@@ -52,7 +64,16 @@ function noteState(note: StartNote): TaskState {
   return { line: note.line, color: NOTE_COLOR[note.kind] };
 }
 
-/** What the Waits On mark adds after a dependency's title; one simply unfinished needs nothing. */
+const NO_NAMES: ReadonlyMap<TaskId, string> = new Map();
+
+/** The states in which a run is on one of its steps, so the card draws how far it has come. */
+const UNDER_WAY: ReadonlySet<WorkstreamState> = new Set([
+  WorkstreamState.Starting,
+  WorkstreamState.Running,
+  WorkstreamState.Verifying,
+]);
+
+/** What the summary adds after a dependency's title; one simply unfinished needs nothing. */
 const HOLD_NOTES: Record<DependencyHold, string> = {
   [DependencyHold.Unfinished]: '',
   [DependencyHold.Unlanded]: ' (not landed)',
@@ -128,87 +149,50 @@ export function cardSummary(
     .join(' ');
 }
 
-/**
- * The state colors whose line the card shows: waiting on the builder, failed or paused (spec §5). A
- * task in Blocked shows its line whatever the color, whole: it says why and what moves it.
- */
-const LINE_COLORS: ReadonlySet<string> = new Set(['yellow', 'red', 'orange']);
+/** ", 12 min" beside a step under way, kept true while the card is on screen. */
+function Elapsed({ since }: { readonly since: string }) {
+  const minutes = Math.floor((useNow() - Date.parse(since)) / 60_000);
+  if (minutes < 1) return null;
+  return minutes < 60
+    ? `, ${String(minutes)} min`
+    : `, ${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`;
+}
 
-/** The goal badge's longest label, ellipsis included; the tooltip carries the whole title. */
-const GOAL_BADGE_LENGTH = 18;
-
-function shortGoalTitle(title: string): string {
-  const chars = Array.from(title);
-  return chars.length <= GOAL_BADGE_LENGTH
-    ? title
-    : `${chars
-        .slice(0, GOAL_BADGE_LENGTH - 1)
-        .join('')
-        .trimEnd()}…`;
+/** The card's one line: an icon in the state's color and a few words. The whole reason is its tooltip. */
+function Line({ line, whole }: { readonly line: CardLine; readonly whole: string | null }) {
+  const Glyph = CARD_LINE_ICON[line.kind];
+  const quiet = line.color === 'gray';
+  return (
+    <Tooltip
+      label={whole}
+      disabled={whole === null}
+      withArrow
+      multiline
+      maw={360}
+      openDelay={500}
+      position="bottom-start"
+    >
+      <Group gap={6} wrap="nowrap" data-testid="card-line" data-color={line.color}>
+        <Glyph
+          size={14}
+          stroke={1.75}
+          aria-hidden
+          style={{ flex: 'none' }}
+          color={quiet ? 'var(--mantine-color-dimmed)' : `var(--mantine-color-${line.color}-text)`}
+        />
+        <Text size="xs" truncate c={quiet ? 'dimmed' : line.color} style={{ minWidth: 0 }}>
+          {line.text}
+          {line.since === undefined ? null : <Elapsed since={line.since} />}
+        </Text>
+      </Group>
+    </Tooltip>
+  );
 }
 
 /**
- * The card's indicators, in the order they show: the goal it serves, whether 10db started it by itself,
- * then only what says where it stands (it waits on another task, its CI failed, it was cancelled). Rigor,
- * kinds, a passing CI, a shared branch and the Workbench are the drawer's to say.
- */
-function indicatorsOf(
-  task: TaskDto,
-  workstream: RunWithSteps | undefined,
-  batch: BatchDto | undefined,
-  batches: readonly BatchDto[],
-  goalTitle: string | undefined,
-): Indicator[] {
-  const waits = waitsOn(task);
-  const ci = ciResult(batch, batches);
-  const prerequisite = prerequisiteLine(task);
-  return [
-    goalTitle
-      ? {
-          kind: 'goal',
-          label: shortGoalTitle(goalTitle),
-          color: 'gray',
-          tooltip: goalTitle,
-        }
-      : null,
-    workstream?.pulledAt
-      ? {
-          kind: 'auto-started',
-          label: AUTO_STARTED_LABEL,
-          color: 'gray',
-          tooltip: AUTO_STARTED_LINE,
-        }
-      : null,
-    ci === 'failed' ? { kind: 'ci', label: 'CI failed', color: 'red' } : null,
-    task.prerequisiteDepth !== undefined && prerequisite !== null
-      ? {
-          kind: 'prerequisite-depth',
-          label: `Prerequisite ${String(task.prerequisiteDepth)}`,
-          color: 'gray',
-          tooltip: `${prerequisite}.`,
-        }
-      : null,
-    waits.length > 0
-      ? { kind: 'waits-on', label: 'Waits On', color: 'gray', tooltip: waits.join(', ') }
-      : null,
-    task.status === TaskStatus.Cancelled
-      ? { kind: 'cancelled', label: 'Cancelled', color: 'gray' }
-      : null,
-    task.linearUnlinked === true
-      ? {
-          kind: 'linear-unlinked',
-          label: 'Not in Linear',
-          color: 'gray',
-          tooltip: 'No Linear issue matched this task. Link one from its Linear tab.',
-        }
-      : null,
-  ].filter((indicator) => indicator !== null);
-}
-
-/**
- * A board card: what (the title), why, and where it stands: a status line only when the task needs the
- * builder, has failed or is in Blocked, then the indicator row (its goal, and what holds it up).
- * Everything else about the task is in its drawer; `cardSummary` still speaks it.
+ * A board card: what the task is called, and one short line when there is something to act on or wait for.
+ * Its column says the rest, its drawer holds everything else, and `cardSummary` still speaks it. A card that
+ * asks the builder something wears a yellow edge; the open one a blue one.
  */
 export function TaskCard({
   task,
@@ -218,100 +202,76 @@ export function TaskCard({
   gateCommand = null,
   startNote = null,
   place,
-  goalTitle,
+  names = NO_NAMES,
   evalMarkers = [],
   autoStart = false,
+  selected = false,
+  row = false,
 }: TaskCardProps) {
-  const state = startNote
-    ? noteState(startNote)
-    : taskState(workstream, batch, gateCommand, place, batches, task);
-  // The border takes the state's DESIGN.md color whatever the line says, thicker when it is the builder's
-  // turn: no fill, no stripe, no animation. Queued keeps the plain border, and so does a done task: its
-  // column says it, and a column of green borders would be the Board's loudest.
-  const colored =
-    state !== null &&
-    state.color !== 'gray' &&
-    state.plainBorder !== true &&
-    task.status !== TaskStatus.Done;
-  const waiting = colored && state.color === 'yellow';
-  const blocked = task.blocked !== undefined;
-  const line = state !== null && (blocked || LINE_COLORS.has(state.color)) ? state : null;
-  const indicators = indicatorsOf(task, workstream, batch, batches, goalTitle);
-  const skipped = startNote === null ? autoStartLine(autoStart, task) : null;
+  const name = cardName(task);
+  const title = (
+    // The whole title is a hover away wherever the card shows a shorter one.
+    <Tooltip
+      label={task.title}
+      disabled={name === task.title && !row}
+      withArrow
+      multiline
+      maw={360}
+      openDelay={500}
+      position="bottom-start"
+    >
+      <Text size="sm" {...(row ? { truncate: true } : { fw: 500, lineClamp: 2 })} pr={row ? 24 : 0}>
+        {name}
+      </Text>
+    </Tooltip>
+  );
+  if (row)
+    return (
+      <div
+        className={classes['row']}
+        data-testid="task-card"
+        data-keeps-drawer
+        {...(selected ? { 'data-selected': true } : {})}
+      >
+        {title}
+      </div>
+    );
+  const line = cardLine({
+    task,
+    run: workstream,
+    batch,
+    batches,
+    startNote,
+    place,
+    autoStart,
+    names,
+    evals: evalMarkers,
+  });
+  const whole = startNote
+    ? startNote.line
+    : (taskState(workstream, batch, gateCommand, place, batches, task)?.line ??
+      autoStartLine(autoStart, task));
+  const asks = line?.kind === CardLineKind.Asks;
+  const running = workstream !== undefined && UNDER_WAY.has(workstream.state);
   return (
     <Paper
-      withBorder
       radius="md"
-      p="sm"
+      px="sm"
+      py={10}
       variant="raised"
+      className={classes['card']}
       data-testid="task-card"
       data-keeps-drawer
-      {...(colored ? { 'data-state-color': state.color } : {})}
-      style={
-        colored
-          ? {
-              borderColor: `var(--mantine-color-${state.color}-filled)`,
-              borderWidth: waiting ? 2 : 1,
-            }
-          : // A queued card's border is its own fill: the tone lifts it off the column, not a line.
-            { borderColor: 'var(--tendb-color-card)', borderWidth: 1 }
-      }
+      {...(line ? { 'data-state-color': line.color } : {})}
+      {...(asks ? { 'data-asks': true } : {})}
+      {...(selected ? { 'data-selected': true } : {})}
     >
-      <Stack gap="xs">
-        {/* The card's menu sits over the top-right corner, outside this element. */}
-        <Text size="sm" fw={500} pr={28} lineClamp={3}>
-          {task.title}
-        </Text>
-        {task.why ? (
-          <Text size="xs" c="dimmed" lineClamp={2} data-testid="task-card-why">
-            {task.why}
-          </Text>
-        ) : null}
-        {line ? (
-          <Group gap={6} wrap="nowrap" align="flex-start">
-            <Box
-              data-testid="state-dot"
-              data-color={line.color}
-              mt={5}
-              w={8}
-              h={8}
-              style={{
-                flex: 'none',
-                borderRadius: '50%',
-                background: `var(--mantine-color-${line.color}-filled)`,
-              }}
-            />
-            {/* Leave room for the failed jobs and the next action on a blocked pull request.
-                The full reason remains available on hover and in the drawer. */}
-            <Tooltip label={line.detail ?? line.line} withArrow multiline maw={360} openDelay={300}>
-              <Text
-                size="sm"
-                fw={waiting ? 600 : 400}
-                lineClamp={task.blocked && line.link ? 3 : 2}
-                style={{ minWidth: 0, overflowWrap: 'anywhere' }}
-              >
-                {line.line}
-              </Text>
-            </Tooltip>
-          </Group>
-        ) : null}
-        {/* Dimmed, not a state color: it says why Auto-start leaves the task, not that it failed. */}
-        {skipped ? (
-          <Text size="xs" c="dimmed">
-            {skipped}
-          </Text>
-        ) : null}
-        <EvalMarkerLines markers={evalMarkers} />
-        <IndicatorRow indicators={indicators} />
-        {task.attachmentCount === undefined ? null : (
-          // The count is the task row's own: the files are read only when the drawer opens.
-          <Group gap={4} c="dimmed" data-testid="task-card-attachments" aria-hidden>
-            <IconPaperclip size={14} stroke={1.5} />
-            <Text size="xs">{task.attachmentCount}</Text>
-          </Group>
-        )}
-        {/* The Inbox link and the tracker link are laid over this space by the board, outside the card's button. */}
-        {startNote?.inbox || task.external != null ? <div style={{ height: 20 }} /> : null}
+      <Stack gap={6}>
+        {title}
+        {line ? <Line line={line} whole={whole === line.text ? null : whole} /> : null}
+        {running ? <RunSteps steps={workstream.steps} at={workstream.stepIndex} /> : null}
+        {/* The Inbox link is laid over this space by the board, outside the card's button. */}
+        {startNote?.inbox ? <div style={{ height: 20 }} /> : null}
       </Stack>
     </Paper>
   );

@@ -28,6 +28,7 @@ import {
   useTaskLinks,
 } from '../../daemon/task-attachment-queries';
 import { canChooseFolder, chooseFile, chooseFolder } from '../../desktop/choose-folder';
+import { BriefRow } from './brief-row';
 import { useTaskAttachAdapter } from './task-attach';
 
 // The task drawer's Attachments: the files the builder handed the task (copies every session reads at
@@ -167,13 +168,17 @@ function LinkPathField({
   );
 }
 
+/**
+ * A task's files. With a `label` they are drawn under it; without one they are a row of the task's Brief, which
+ * takes a drop or a paste while it is closed too.
+ */
 export function TaskAttachments({
   taskId,
   label,
   onAttached,
 }: {
   readonly taskId: TaskId;
-  readonly label: ReactNode;
+  readonly label?: ReactNode;
   /** Told each time a file lands on the task (a card whose answer is the files). */
   readonly onAttached?: () => void;
 }) {
@@ -216,6 +221,130 @@ export function TaskAttachments({
   const failure =
     addLink.error ?? remove.error ?? open.error ?? unlink.error ?? files.error ?? links.error;
   const empty = attached.length === 0 && linked.length === 0 && attach.items.length === 0;
+  const problems = (
+    <>
+      <AttachRefusals reasons={attach.refused} onDismiss={attach.dismissRefused} />
+      {failure ? (
+        <Group gap="xs" align="center">
+          <Text size="xs" c="red" role="alert">
+            {failure.message}
+          </Text>
+          {failure === addLink.error && refusedAsProtected(tried, failure.message) ? (
+            <Button
+              variant="default"
+              size="compact-xs"
+              onClick={() => {
+                closePath();
+                openPicker.current?.();
+              }}
+            >
+              Attach a Copy Instead
+            </Button>
+          ) : null}
+        </Group>
+      ) : null}
+    </>
+  );
+  const body = (
+    <>
+      <Text size="sm" c="dimmed">
+        {empty ? 'Drop files anywhere, paste a screenshot, or add one. ' : ''}A copy is uploaded; a
+        link is read where it is, read-only, and never committed.
+      </Text>
+      {empty ? null : (
+        <Group component="ul" gap="xs" p={0} m={0} aria-label="Attached files">
+          {attached.map((file) => (
+            <AttachedChip
+              key={file.id}
+              taskId={taskId}
+              file={file}
+              onOpen={() => {
+                open.mutate(file.id);
+              }}
+              onRemove={() => {
+                remove.mutate(file.id);
+              }}
+            />
+          ))}
+          {linked.map((link) => (
+            <LinkedChip
+              key={link.id}
+              link={link}
+              onRemove={() => {
+                unlink.mutate(link.id);
+              }}
+            />
+          ))}
+          {attach.items.map((item) => (
+            <FileChip
+              key={item.id}
+              listItem
+              file={item.file}
+              progress={item.progress}
+              onRemove={() => {
+                attach.remove(item.id);
+              }}
+            />
+          ))}
+        </Group>
+      )}
+      {label === undefined ? null : problems}
+      {typing ? (
+        <LinkPathField
+          path={path}
+          onPath={(next) => {
+            addLink.reset();
+            setPath(next);
+          }}
+          onLink={link}
+          onClose={closePath}
+          pending={addLink.isPending}
+          failed={addLink.isError}
+        />
+      ) : null}
+      <Group gap="xs">
+        <Menu position="bottom-start" withinPortal>
+          <Menu.Target>
+            <Button
+              variant="default"
+              size="compact-sm"
+              leftSection={<IconPlus size={14} stroke={1.5} />}
+              rightSection={<IconChevronDown size={14} stroke={1.5} />}
+            >
+              Add
+            </Button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item
+              onClick={() => {
+                openPicker.current?.();
+              }}
+            >
+              Attach a Copy…
+            </Menu.Item>
+            {native ? (
+              <>
+                <Menu.Item onClick={choose(() => chooseFile('Choose a file to link'))}>
+                  Link a File…
+                </Menu.Item>
+                <Menu.Item onClick={choose(() => chooseFolder('Choose a folder to link'))}>
+                  Link a Folder…
+                </Menu.Item>
+              </>
+            ) : null}
+            <Menu.Item
+              onClick={() => {
+                setTyping(true);
+              }}
+            >
+              Type a Path…
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      </Group>
+    </>
+  );
+  const count = attached.length + linked.length;
   return (
     <AttachTarget
       window="Drop Files to Attach"
@@ -225,123 +354,29 @@ export function TaskAttachments({
         attach.add(dropped);
       }}
     >
-      <Stack gap="xs" data-testid="task-attachments">
-        {label}
-        <Text size="sm" c="dimmed">
-          {empty ? 'Drop files anywhere, paste a screenshot, or add one. ' : ''}A copy is uploaded;
-          a link is read where it is, read-only, and never committed.
-        </Text>
-        {empty ? null : (
-          <Group component="ul" gap="xs" p={0} m={0} aria-label="Attached files">
-            {attached.map((file) => (
-              <AttachedChip
-                key={file.id}
-                taskId={taskId}
-                file={file}
-                onOpen={() => {
-                  open.mutate(file.id);
-                }}
-                onRemove={() => {
-                  remove.mutate(file.id);
-                }}
-              />
-            ))}
-            {linked.map((link) => (
-              <LinkedChip
-                key={link.id}
-                link={link}
-                onRemove={() => {
-                  unlink.mutate(link.id);
-                }}
-              />
-            ))}
-            {attach.items.map((item) => (
-              <FileChip
-                key={item.id}
-                listItem
-                file={item.file}
-                progress={item.progress}
-                onRemove={() => {
-                  attach.remove(item.id);
-                }}
-              />
-            ))}
-          </Group>
-        )}
-        <AttachRefusals reasons={attach.refused} onDismiss={attach.dismissRefused} />
-        {failure ? (
-          <Group gap="xs" align="center">
-            <Text size="xs" c="red" role="alert">
-              {failure.message}
-            </Text>
-            {failure === addLink.error && refusedAsProtected(tried, failure.message) ? (
-              <Button
-                variant="default"
-                size="compact-xs"
-                onClick={() => {
-                  closePath();
-                  openPicker.current?.();
-                }}
-              >
-                Attach a Copy Instead
-              </Button>
-            ) : null}
-          </Group>
-        ) : null}
-        {typing ? (
-          <LinkPathField
-            path={path}
-            onPath={(next) => {
-              addLink.reset();
-              setPath(next);
-            }}
-            onLink={link}
-            onClose={closePath}
-            pending={addLink.isPending}
-            failed={addLink.isError}
-          />
-        ) : null}
-        <Group gap="xs">
-          <Menu position="bottom-start" withinPortal>
-            <Menu.Target>
-              <Button
-                variant="default"
-                size="compact-sm"
-                leftSection={<IconPlus size={14} stroke={1.5} />}
-                rightSection={<IconChevronDown size={14} stroke={1.5} />}
-              >
-                Add
-              </Button>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                onClick={() => {
-                  openPicker.current?.();
-                }}
-              >
-                Attach a Copy…
-              </Menu.Item>
-              {native ? (
-                <>
-                  <Menu.Item onClick={choose(() => chooseFile('Choose a file to link'))}>
-                    Link a File…
-                  </Menu.Item>
-                  <Menu.Item onClick={choose(() => chooseFolder('Choose a folder to link'))}>
-                    Link a Folder…
-                  </Menu.Item>
-                </>
-              ) : null}
-              <Menu.Item
-                onClick={() => {
-                  setTyping(true);
-                }}
-              >
-                Type a Path…
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        </Group>
-      </Stack>
+      {label === undefined ? (
+        <>
+          <BriefRow
+            label="Files"
+            value={
+              attach.items.length > 0
+                ? 'Attaching…'
+                : count === 0
+                  ? 'None. Drop one anywhere'
+                  : `${String(count)} attached`
+            }
+            testId="task-attachments"
+          >
+            <Stack gap="xs">{body}</Stack>
+          </BriefRow>
+          {problems}
+        </>
+      ) : (
+        <Stack gap="xs" data-testid="task-attachments">
+          {label}
+          {body}
+        </Stack>
+      )}
     </AttachTarget>
   );
 }

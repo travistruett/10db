@@ -180,6 +180,8 @@ What to know:
 - **Cloudflare and the router see what a reviewer sees:** every preview byte, the notes and the link names.
   They never see a 10db token, 10db's database or a model key. Use a Cloudflare account
   for nothing else.
+- **Setup signs in to Cloudflare once.** 10db can then edit Workers in the account you tick, for the seconds it
+  takes to connect your Mac. It never saves that permission, and gives it up before it finishes.
 - **A link opens your app itself, running in a copy.** Anyone with the link can use it as the signed-in user and can
   read the project's code, since a development server sends its source. What they save stays in the copy.
 - **A shared copy can reach your Mac's other local servers.** Like an agent's own server, it can reach anything on

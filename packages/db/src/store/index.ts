@@ -114,6 +114,7 @@ export * from './task-page-reports';
 export * from './task-context';
 export * from './task-thread';
 export * from './tasks';
+export * from './short-titles';
 export * from './task-sizing';
 export * from './tool-ops';
 export * from './usage';

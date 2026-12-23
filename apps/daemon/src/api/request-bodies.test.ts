@@ -83,6 +83,8 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /sharing/connect': 'connects this Mac',
   'POST /review-router/test': 'tests the router already connected',
   'DELETE /review-router': 'disconnects the one router',
+  'POST /review-router/setup': 'starts the one sign-in',
+  'DELETE /review-router/setup': 'ends the one sign-in',
   'POST /review-links/revoke-all': 'revokes every link',
   'POST /review-links/:id/new-link': 'the path names the link',
   'POST /review-links/:id/end-sessions': 'the path names the link',
@@ -172,6 +174,7 @@ const app = createApp({
     [
       'remote',
       'reviewRouter',
+      'routerSetup',
       'reviewLinks',
       'radar',
       'taskRemoval',
