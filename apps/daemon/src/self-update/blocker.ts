@@ -1,13 +1,13 @@
 import type { SelfUpdateBlockerDto } from '@10db/contracts';
-import type { BuildInfo } from './build-info';
+import { UpdateChannel, type BuildInfo } from './build-info';
 
 /**
  * Why this app can never update itself, whatever the switch says, or null when it can. These are
  * facts about the install, known at start: a run from source, a build that knows no repository, a
- * copy that is not the one in Applications, no gh to ask GitHub with.
+ * copy that is not the one in Applications, no gh to fetch main's builds with. A release needs no gh.
  */
 export function cannotUpdate(
-  build: Pick<BuildInfo, 'repository' | 'updatable'> | null,
+  build: Pick<BuildInfo, 'repository' | 'updatable' | 'channel'> | null,
   ghInstalled: boolean,
 ): SelfUpdateBlockerDto | null {
   if (build === null) {
@@ -30,7 +30,7 @@ export function cannotUpdate(
         'This copy of 10db is not the one in /Applications, so it is left as it is. Run the app installed in /Applications to have it update itself.',
     };
   }
-  if (!ghInstalled) {
+  if (!ghInstalled && build.channel === UpdateChannel.Main) {
     return {
       kind: 'gh-missing',
       message:
