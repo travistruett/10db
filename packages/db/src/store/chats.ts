@@ -117,12 +117,22 @@ export function chatOrigins(
   return origins;
 }
 
-/** The chat the builder asks about the task in: the newest started from its drawer and not archived, or null. */
+/**
+ * The chat the builder asks about the task in: the newest started from its drawer that still takes messages, or null.
+ * An archived one takes none, nor does a sealed one, whose work was handed to a task.
+ */
 export function taskDiscussion(db: DbReader, taskId: TaskId): ChatId | null {
   const row = db
     .select({ id: schema.chats.id })
     .from(schema.chats)
-    .where(and(eq(schema.chats.aboutTaskId, taskId), isNull(schema.chats.archivedAt)))
+    .innerJoin(schema.conversations, eq(schema.conversations.id, schema.chats.conversationId))
+    .where(
+      and(
+        eq(schema.chats.aboutTaskId, taskId),
+        isNull(schema.chats.archivedAt),
+        ne(schema.conversations.state, ConversationState.Sealed),
+      ),
+    )
     .orderBy(desc(schema.chats.id))
     .limit(1)
     .get();

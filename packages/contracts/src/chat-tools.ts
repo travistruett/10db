@@ -72,6 +72,15 @@ export const TaskOffer = z
   });
 export type TaskOffer = z.infer<typeof TaskOffer>;
 
+/** What one answer offers. Each action once, so at most one carries a note and the result fits where it is stored. */
+const TaskOffers = z
+  .array(TaskOffer)
+  .min(1)
+  .max(TASK_OFFERS_MAX)
+  .refine((offers) => new Set(offers.map(({ action }) => action)).size === offers.length, {
+    error: 'Offer each action once',
+  });
+
 /** The builder tools' inputs with the project left out: a chat's tools act in its own project. */
 export const ChatToolInputs = {
   [ChatToolName.ListProjects]: BuilderToolInputs.list_projects,
@@ -100,7 +109,7 @@ export const ChatToolInputs = {
   [ChatToolName.GetTask]: z.object({ taskId: TaskId }),
   [ChatToolName.OfferTaskActions]: z.object({
     taskId: TaskId,
-    actions: z.array(TaskOffer).min(1).max(TASK_OFFERS_MAX),
+    actions: TaskOffers,
   }),
   [ChatToolName.GetRadarFinding]: z.object({ findingId: ResearchFindingId }),
   [ChatToolName.GetRadarReport]: z.object({ runId: ResearchRunId }),
@@ -141,7 +150,7 @@ export const ChatToolResult = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('task_offer'),
     taskId: TaskId,
-    actions: z.array(TaskOffer).min(1).max(TASK_OFFERS_MAX),
+    actions: TaskOffers,
   }),
 ]);
 export type ChatToolResult = z.infer<typeof ChatToolResult>;

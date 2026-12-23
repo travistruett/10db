@@ -309,26 +309,29 @@ export function TaskDrawer({
       }
       fill={threadShown}
       footer={
-        editing ? (
-          <EditBar
-            message={
-              refused?.error ??
-              (patch.error
-                ? `Couldn't save: ${patch.error.message}`
-                : live
-                  ? "Changes apply from the task's next session."
-                  : null)
-            }
-            failed={refused !== null || patch.error !== null}
-            saving={patch.isPending}
-            onCancel={() => {
-              if (dirty) setDiscarding('read');
-              else stopEditing();
-            }}
-            onSave={save}
-          />
-        ) : (
+        <>
+          {editing ? (
+            <EditBar
+              message={
+                refused?.error ??
+                (patch.error
+                  ? `Couldn't save: ${patch.error.message}`
+                  : live
+                    ? "Changes apply from the task's next session."
+                    : null)
+              }
+              failed={refused !== null || patch.error !== null}
+              saving={patch.isPending}
+              onCancel={() => {
+                if (dirty) setDiscarding('read');
+                else stopEditing();
+              }}
+              onSave={save}
+            />
+          ) : null}
+          {/* Kept while the task is edited, so a question half written is still there after it. */}
           <TaskAsk
+            hidden={editing}
             task={task}
             chat={chat}
             questions={taskQuestions({
@@ -343,7 +346,7 @@ export function TaskDrawer({
               setTab(DrawerTab.Chat);
             }}
           />
-        )
+        </>
       }
     >
       {/* The menu works from everywhere, so what it answers shows where the headline and its buttons don't. */}
@@ -388,7 +391,7 @@ export function TaskDrawer({
           onOpenWorkbench={onOpenWorkbench}
         />
       ) : tab === DrawerTab.Chat ? (
-        <TaskChat task={task} chat={chat} actions={actions} />
+        <TaskChat task={task} run={run} chat={chat} actions={actions} />
       ) : (
         <TaskActivity
           events={events}

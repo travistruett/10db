@@ -25,16 +25,23 @@ const KEYS_OF: Readonly<Record<TaskOfferAction, readonly string[]>> = {
 
 const NOTHING: readonly TaskOffer[] = [];
 
-/** What the latest answer offers to do about the task; nothing once the builder has written again. */
+/**
+ * What the latest answer offers to do about the task; nothing once the builder has written again. An offer was made
+ * for the task as it stood: once its run has worked since, only stopping that run still means what it did.
+ */
 export function standingOffers(
   items: readonly ConversationItemDto[],
   taskId: TaskId,
+  runWorkedAt: string | null,
 ): readonly TaskOffer[] {
   for (const item of items.toReversed()) {
     if (item.kind === 'message' && item.purpose !== 'carry_on') return NOTHING;
     if (item.kind !== 'tool_call') continue;
     const result = chatToolResult(item.call);
-    if (result?.kind === 'task_offer' && result.taskId === taskId) return result.actions;
+    if (result?.kind !== 'task_offer' || result.taskId !== taskId) continue;
+    if (runWorkedAt === null || Date.parse(runWorkedAt) <= Date.parse(item.createdAt))
+      return result.actions;
+    return result.actions.filter(({ action }) => action === TaskOfferAction.CancelRun);
   }
   return NOTHING;
 }

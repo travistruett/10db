@@ -10,7 +10,8 @@
   upward, over the drawer's end, with two or three questions that fit where the task stands and the model it asks.
   Nothing above it moves. It shrinks again when the builder turns to the rest of the drawer.
 - **A question starts at once, and is answered in the drawer.** The first one makes the task's chat; the answer is in
-  a third tab, Chat, between Brief and Activity. A task has one ongoing chat, so a later question knows the earlier ones.
+  a third tab, Chat, between Brief and Activity. A task has one ongoing chat, so a later question knows the earlier ones;
+  one that is archived, or whose work was handed to a task, gives way to a fresh one.
 - **It is an ordinary chat.** It runs on the project's account and model, in the sandbox every chat has, and Open in
   Sessions continues it there. It takes no tab in Sessions until then.
 - **The agent looks the task up; it is not told it.** The chat's system prompt names the task by id and says to read it
@@ -18,7 +19,8 @@
   may have written, never enter the prompt.
 - **An answer offers, the builder acts.** `offer_task_actions` names up to two of the drawer's own actions, a retry with
   the words for its next session. It changes nothing. The drawer draws a button for each one the task can take at
-  that moment, and pressing it is the drawer's own action with its own confirm. The buttons go once the builder writes again.
+  that moment, and pressing it is the drawer's own action with its own confirm. The buttons go once
+  the builder writes again, or once the task has run since: an offer was made for the task as it stood.
 
 ## Per provider
 

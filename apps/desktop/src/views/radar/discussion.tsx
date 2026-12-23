@@ -324,16 +324,28 @@ export function DiscussionAsk({
     }
   };
   const idle = !hasContent(draft) && !working && error === null;
+  // The message a pressed suggestion was asked after: until the question stands under it, a second press is the
+  // same press.
+  const newest = items.findLast((item) => item.kind === 'message')?.id ?? null;
+  const [pressed, setPressed] = useState<{ readonly after: typeof newest } | null>(null);
+  const suggested = pressed !== null && pressed.after === newest;
   /** A suggestion goes as it is pressed; one that fails is left in the box, to send again. */
   const askSuggested = (question: string): void => {
+    if (suggested) return;
     setError(null);
+    setPressed({ after: newest });
     onSend({ ...EMPTY_DRAFT, text: question }).catch(() => {
+      setPressed(null);
       setDraft((now) => (hasContent(now) ? now : { ...now, text: question }));
     });
   };
   return (
     <Box className={classes['ask']}>
-      {idle && asks.length === 0 && suggestions.length > 0 && disabledReason === null ? (
+      {idle &&
+      !suggested &&
+      asks.length === 0 &&
+      suggestions.length > 0 &&
+      disabledReason === null ? (
         <Group gap={6} px="md" pt="xs" role="group" aria-label="Suggested questions">
           {suggestions.map((question) => (
             <Button
@@ -396,7 +408,7 @@ export function DiscussionAsk({
           }}
           capabilities={{ images: [] }}
           phase={
-            working
+            working || conversation?.state === ConversationState.TakenOver
               ? phase
               : { ...phase, placeholder: replying ? 'Reply…' : `Ask about this ${noun}…` }
           }

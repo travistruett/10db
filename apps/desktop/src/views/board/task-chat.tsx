@@ -1,4 +1,9 @@
-import { ConversationState, type ChatDto, type TaskDto } from '@10db/contracts';
+import {
+  ConversationState,
+  type ChatDto,
+  type TaskDto,
+  type WorkstreamSummaryDto,
+} from '@10db/contracts';
 import { Box, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type FocusEvent, type RefObject } from 'react';
 import { useChatModels, useDiscussTask } from '../../daemon/chat-queries';
@@ -16,10 +21,12 @@ const SETTLED: ReadonlySet<ConversationState> = new Set([
 /** The Chat tab: what was asked about the task and answered, with what the last answer offers to do under it. */
 export function TaskChat({
   task,
+  run,
   chat,
   actions,
 }: {
   readonly task: TaskDto;
+  readonly run: WorkstreamSummaryDto | undefined;
   /** Null before the first question. */
   readonly chat: ChatDto | null;
   readonly actions: TaskActions;
@@ -30,22 +37,26 @@ export function TaskChat({
         Ask anything about this task. The answer shows up here.
       </Text>
     );
-  return <Asked key={chat.id} task={task} chat={chat} actions={actions} />;
+  return <Asked key={chat.id} task={task} run={run} chat={chat} actions={actions} />;
 }
 
 function Asked({
   task,
+  run,
   chat,
   actions,
 }: {
   readonly task: TaskDto;
+  readonly run: WorkstreamSummaryDto | undefined;
   readonly chat: ChatDto;
   readonly actions: TaskActions;
 }) {
   const { items } = useConversationItemsState(chat.conversationId);
   const state = (useConversation(chat.conversationId).data ?? chat.conversation).state;
   // A turn under way may still take back what it offered.
-  const offers = SETTLED.has(state) ? standingOffers(items, task.id) : [];
+  const offers = SETTLED.has(state)
+    ? standingOffers(items, task.id, run?.lastActivityAt ?? null)
+    : [];
   return (
     <Box className={classes['chat']}>
       <DiscussionThread
@@ -115,6 +126,7 @@ function useInUse(box: RefObject<HTMLElement | null>): {
  * stands and the model it asks. The first question makes the task's chat; every one is answered in the Chat tab.
  */
 export function TaskAsk({
+  hidden,
   task,
   chat,
   questions,
@@ -127,15 +139,20 @@ export function TaskAsk({
   /** The Chat tab is open. */
   readonly chatShown: boolean;
   readonly onAsk: () => void;
+  /** Something else has the foot for now; what is written in the box waits in it. */
+  readonly hidden: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const { inUse, onFocus, onBlur } = useInUse(box);
   const discuss = useDiscussTask(task.id);
   const models = useChatModels(task.projectId);
-  const asked = chat !== null && chat.lastActivityAt !== null;
+  // Read from the thread itself: the questions leave with the first one drawn in it, never a moment later, when a
+  // second click of the same press would ask again.
+  const { items } = useConversationItemsState(chat?.conversationId ?? null);
+  const asked = items.some((item) => item.kind === 'message');
   const suggest = chatShown ? !asked : inUse;
   return (
-    <Box ref={box} className={classes['ask']} onFocus={onFocus} onBlur={onBlur}>
+    <Box ref={box} hidden={hidden} className={classes['ask']} onFocus={onFocus} onBlur={onBlur}>
       <DiscussionAsk
         about={{ kind: 'task', id: task.id }}
         chat={chat}
