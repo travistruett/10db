@@ -428,11 +428,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     };
   /** The files the chat was given of its parent's: copied in the write that made it, so they share its time. */
   const parentFilesOf = (conv: ConversationRow, chat: ChatRow): readonly string[] =>
-    fileLinesOf(conv)(
-      listFiles(state.db, conv.id)
-        .filter((file) => file.itemId === null && file.createdAt === chat.createdAt)
-        .map((file) => file.id),
-    );
+    knownParent(chat) === null
+      ? []
+      : fileLinesOf(conv)(
+          listFiles(state.db, conv.id)
+            .filter((file) => file.itemId === null && file.createdAt === chat.createdAt)
+            .map((file) => file.id),
+        );
   /**
    * What was said in the chats this one was nested to know, the outermost first, each up to where its nested one
    * split off. A file is named without its path, which only its own chat can read.
