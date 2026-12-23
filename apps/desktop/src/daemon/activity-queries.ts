@@ -3,8 +3,6 @@ import {
   ActivityPageDto,
   type ActivityPageQuery,
   type ActivityRow,
-  type Notice,
-  type TaskId,
 } from '@10db/contracts';
 import {
   keepPreviousData,
@@ -27,7 +25,6 @@ export const activityKeys = {
 };
 
 const ACTIVITY_ROWS_PAGE = 50;
-const TASK_NOTICES_PAGE = 20;
 
 async function fetchActivity(
   client: DaemonClient,
@@ -143,21 +140,4 @@ export function useMarkActivitySeen() {
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: activityKeys.all }),
   });
-}
-
-/** A task's latest notices as the drawer draws them; none, and no request, without a task. */
-export function useTaskNotices(taskId: TaskId | null): readonly Notice[] {
-  const { client } = useDaemon();
-  const list: ActivityList = taskId === null ? {} : { task: taskId };
-  const query = useQuery({
-    queryKey: [...activityKeys.list(list), 'task-notices'],
-    queryFn: () => fetchActivity(client, list, { pageSize: TASK_NOTICES_PAGE }),
-    enabled: taskId !== null,
-  });
-  return (query.data?.rows ?? []).map((row) => ({
-    key: `activity:${String(row.seq)}`,
-    tone: row.tone,
-    line: row.count > 1 ? `${row.line} ×${String(row.count)}` : row.line,
-    body: row.body,
-  }));
 }

@@ -19,15 +19,21 @@ export function WorkbenchSetupModal({
   readonly returnFocus?: boolean;
 }) {
   return (
-    <Modal
-      opened={opened}
-      onClose={onClose}
-      title={`Pages in ${project.name}`}
-      size="xl"
-      returnFocus={returnFocus}
-      scrollAreaComponent={ScrollArea.Autosize}
-    >
-      {opened ? <WorkbenchSetup project={project} onCancel={onClose} onApplied={onClose} /> : null}
-    </Modal>
+    // Set Up Review Links opens over it.
+    <Modal.Stack>
+      <Modal
+        stackId="workbench-setup"
+        opened={opened}
+        onClose={onClose}
+        title={`Pages in ${project.name}`}
+        size="xl"
+        returnFocus={returnFocus}
+        scrollAreaComponent={ScrollArea.Autosize}
+      >
+        {opened ? (
+          <WorkbenchSetup project={project} onCancel={onClose} onApplied={onClose} />
+        ) : null}
+      </Modal>
+    </Modal.Stack>
   );
 }

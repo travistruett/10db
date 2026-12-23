@@ -303,6 +303,9 @@ const rows = (): Row[] => [
       ['POST', '/review-router/connect'],
       ['POST', '/review-router/test'],
       ['DELETE', '/review-router'],
+      ['GET', '/review-router/setup'],
+      ['POST', '/review-router/setup'],
+      ['DELETE', '/review-router/setup'],
     ] as const
   ).map(([method, path]): Row => ({
     row: `6 share: a device token may not ${method} ${path}, which hands a router this Mac's previews`,
@@ -316,7 +319,9 @@ const rows = (): Row[] => [
           Origin: PHONE,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ address: 'https://router.example', setupKey: 'key' }),
+        ...(method === 'GET'
+          ? {}
+          : { body: JSON.stringify({ address: 'https://router.example', setupKey: 'key' }) }),
       }),
   })),
   // A link sends a build of the builder's work out: no token code an agent may edit holds reaches one.

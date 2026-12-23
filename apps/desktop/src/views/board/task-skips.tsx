@@ -8,6 +8,7 @@ import {
 import { Alert, Button, Group, Stack, Text } from '@mantine/core';
 import { useRunSkippedCalls, useWorkstreamSkips } from '../../daemon/skip-queries';
 import { absoluteTime, fromNow, useNow } from '../../shell/relative';
+import { BriefRow } from './brief-row';
 
 // Trust line §5: in a task's drawer, what its run skipped while nobody watched and the questions it
 // was answered at once, each with why and when. A run that skipped nothing shows nothing.
@@ -45,7 +46,7 @@ export function TaskSkips({
   earlier = false,
 }: {
   readonly workstream: WorkstreamSummaryDto | undefined;
-  /** An earlier run of the task than the one the drawer shows: its heading says so. */
+  /** An earlier run of the task than the one the drawer shows: its row says so. */
   readonly earlier?: boolean;
 }) {
   const now = useNow();
@@ -58,51 +59,64 @@ export function TaskSkips({
     workstream.state === WorkstreamState.Done || workstream.state === WorkstreamState.Failed;
   const runnable = ended && skipped.some((r) => r.approval !== Approval.None);
   return (
-    <Stack gap={4}>
-      <Group justify="space-between" wrap="nowrap">
-        <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-          {earlier
-            ? `Skipped by an earlier run, ${absoluteTime(workstream.createdAt)}`
-            : 'Skipped While Nobody Was Watching'}
-        </Text>
-        {runnable ? (
-          <Button
-            size="compact-xs"
-            variant="default"
-            loading={run.isPending}
-            disabled={run.isSuccess}
-            onClick={() => {
-              run.mutate(workstream.id);
-            }}
-          >
-            {run.isSuccess ? 'Follow-up Started' : 'Run These Now'}
-          </Button>
-        ) : null}
-      </Group>
-      {run.error === null ? null : (
-        <Alert color="red" title="Couldn't run these">
-          {run.error.message}
-        </Alert>
-      )}
-      {skipped.length > 0 ? (
-        <Stack gap={6} role="list" aria-label="Skipped calls">
-          {skipped.map((skip) => (
-            <SkipRow key={skip.id} skip={skip} now={now} />
-          ))}
-        </Stack>
-      ) : null}
-      {asked.length > 0 ? (
-        <>
-          <Text size="xs" fw={600} c="dimmed">
-            Questions It Would Have Asked
+    <BriefRow
+      label={earlier ? 'Skipped before' : 'Skipped'}
+      value={[
+        ...(skipped.length === 0
+          ? []
+          : [`${String(skipped.length)} ${skipped.length === 1 ? 'command' : 'commands'}`]),
+        ...(asked.length === 0
+          ? []
+          : [`${String(asked.length)} ${asked.length === 1 ? 'question' : 'questions'}`]),
+      ].join(', ')}
+      testId="task-skips"
+    >
+      <Stack gap={4}>
+        <Group justify="space-between" wrap="nowrap">
+          <Text size="xs" c="dimmed">
+            {earlier
+              ? `By an earlier run, ${absoluteTime(workstream.createdAt)}`
+              : 'Left out while nobody was watching'}
           </Text>
-          <Stack gap={6} role="list" aria-label="Questions It Would Have Asked">
-            {asked.map((skip) => (
+          {runnable ? (
+            <Button
+              size="compact-xs"
+              variant="default"
+              loading={run.isPending}
+              disabled={run.isSuccess}
+              onClick={() => {
+                run.mutate(workstream.id);
+              }}
+            >
+              {run.isSuccess ? 'Follow-up Started' : 'Run These Now'}
+            </Button>
+          ) : null}
+        </Group>
+        {run.error === null ? null : (
+          <Alert color="red" title="Couldn't run these">
+            {run.error.message}
+          </Alert>
+        )}
+        {skipped.length > 0 ? (
+          <Stack gap={6} role="list" aria-label="Skipped calls">
+            {skipped.map((skip) => (
               <SkipRow key={skip.id} skip={skip} now={now} />
             ))}
           </Stack>
-        </>
-      ) : null}
-    </Stack>
+        ) : null}
+        {asked.length > 0 ? (
+          <>
+            <Text size="xs" c="dimmed">
+              Questions it would have asked
+            </Text>
+            <Stack gap={6} role="list" aria-label="Questions It Would Have Asked">
+              {asked.map((skip) => (
+                <SkipRow key={skip.id} skip={skip} now={now} />
+              ))}
+            </Stack>
+          </>
+        ) : null}
+      </Stack>
+    </BriefRow>
   );
 }

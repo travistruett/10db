@@ -3,6 +3,7 @@ import { Anchor, Group, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useQuestionRoutes } from '../../daemon/people';
 import { SettingsSectionKey } from '../settings/sections';
+import { BriefRow } from './brief-row';
 
 const FROM_WORDS: Readonly<Record<QuestionRouteDto['from'], string>> = {
   task: 'this task',
@@ -31,7 +32,7 @@ function groups(routes: readonly QuestionRouteDto[]): Group_[] {
   return found;
 }
 
-/** The task drawer's Overview line on who answers this task's questions, and the way to change it. */
+/** The task drawer's row on who answers this task's questions, and the way to change it. */
 export function QuestionRoutesLine({ task }: { readonly task: TaskDto }) {
   const routes = useQuestionRoutes(task.id);
   const found = groups(routes.data ?? []);
@@ -40,20 +41,22 @@ export function QuestionRoutesLine({ task }: { readonly task: TaskDto }) {
     .map((g) => `${g.people} (${g.kinds.join(', ')}), from ${FROM_WORDS[g.from]}`)
     .join('; ');
   return (
-    <Group gap="xs">
-      <Text size="sm">{`Questions go to ${words}`}</Text>
-      <Anchor
-        size="sm"
-        renderRoot={(props) => (
-          <Link
-            {...props}
-            to="/settings/$section"
-            params={{ section: SettingsSectionKey.RoutingRules }}
-          />
-        )}
-      >
-        Change
-      </Anchor>
-    </Group>
+    <BriefRow label="Questions to" value={words}>
+      <Group gap="xs">
+        <Text size="sm">{words}</Text>
+        <Anchor
+          size="sm"
+          renderRoot={(props) => (
+            <Link
+              {...props}
+              to="/settings/$section"
+              params={{ section: SettingsSectionKey.RoutingRules }}
+            />
+          )}
+        >
+          Change
+        </Anchor>
+      </Group>
+    </BriefRow>
   );
 }

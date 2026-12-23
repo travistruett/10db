@@ -109,6 +109,8 @@ export interface InboxCardProps {
   readonly onDismiss: () => void;
   /** Whether the card draws its own border; false in the Inbox's content area, which frames it. */
   readonly framed?: boolean;
+  /** The card is drawn inside its own task, so it does not name the task or the project again. */
+  readonly inTask?: boolean;
   /** What the Inbox adds under the card's body, such as a question's last messages. */
   readonly context?: ReactNode;
   /** Whether the Inbox's keys answer the card, so each option shows its digit and Send its Enter. */
@@ -293,6 +295,7 @@ export function InboxCard({
   onSubmit,
   onDismiss,
   framed = true,
+  inTask = false,
   context = null,
   shortcuts: shortcutsWanted = true,
   answeringMyself = false,
@@ -319,10 +322,10 @@ export function InboxCard({
     sentence: { readonly text: string; readonly testId: string } | null = null,
   ) => (
     <CardHeader
-      item={item}
+      item={inTask ? { ...item, projectId: null } : item}
       icon={KIND_ICONS[item.kind]}
       source={
-        session === null ? (
+        inTask ? null : session === null ? (
           <CardSource item={item} linked={!framed} />
         ) : (
           <SessionSource chat={session} />

@@ -2,3 +2,23 @@
 .dragged > * {
   box-shadow: var(--tendb-shadow-float);
 }
+
+/* The menu shows when the card is pointed at or holds the focus, so a resting board is only its cards. */
+.menu {
+  opacity: 0;
+  background: var(--tendb-color-card);
+  border-radius: var(--mantine-radius-sm);
+  transition: opacity 120ms ease;
+}
+
+.card:hover .menu,
+.card:focus-within .menu,
+.menu:has([aria-expanded='true']) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .menu {
+    opacity: 1;
+  }
+}
