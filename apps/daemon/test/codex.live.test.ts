@@ -114,14 +114,12 @@ const MODEL = 'gpt-5.6-sol';
 const STAND_IN = { email: 'live@example.invalid', workspace: 'ws-live' } as const;
 
 /**
- * The tools a lane's model is offered on the verified Codex (`CODEX_VERIFIED_ON`), by name, as the fake model records them: code
- * mode's `exec` and the tools its scripts call.
+ * The tools a lane's model is offered, by name, as the fake model records them: code mode's `exec` and the
+ * tools its scripts call.
  */
-const OFFERED_TOOLS: readonly string[] = [
-  'functions.exec',
-  'functions.request_user_input',
-  'functions.wait',
-];
+const OFFERED_TOOLS: readonly string[] = ['functions.exec', 'functions.wait'];
+/** Offered by the verified Codex (`CODEX_VERIFIED_ON`) and gone from 0.176; no lane relies on it. */
+const MAY_BE_OFFERED = 'functions.request_user_input';
 const EXEC_TOOLS: readonly string[] = [
   'apply_patch',
   'exec_command',
@@ -1184,11 +1182,11 @@ describe.skipIf(!live)(
       expect(world.calls[0]).toMatchObject({ toolName: 'Bash' });
       expect(world.calls[0]?.input).toContain('echo hooked > hooked.txt');
       expect(readFileSync(join(world.checkout, 'hooked.txt'), 'utf8')).toBe('hooked\n');
-      // A command's environment holds no 10db variable but the sandbox's mark: not the session's
-      // token, nor the guard's socket.
+      // A command's environment holds no 10db variable but the sandbox's mark and the command's place:
+      // not the session's token, nor the guard's socket.
       expect(outputs[1]).toContain('PATH');
       expect(outputs[1]).toContain('TENDB_SANDBOX');
-      expect(outputs[1]).not.toMatch(/TENDB_(?!SANDBOX\b)/);
+      expect(outputs[1]).not.toMatch(/TENDB_(?!(?:SANDBOX|PLACE)\b)/);
     });
 
     it('refuses a call the guard denies, for Bash, apply_patch and an MCP tool', async () => {
@@ -1502,7 +1500,8 @@ describe.skipIf(!live)(
       );
       expect(outputs[0]).toContain('SOCKET-GOES-NOW');
       expect(world.calls).toHaveLength(1);
-      expect(outputs[1]).toContain('10db could not check this call, so it was refused.');
+      // Codex may quote the hook's reason without its full stop.
+      expect(outputs[1]).toContain('10db could not check this call, so it was refused');
       expect(existsSync(join(world.checkout, 'after-socket.txt'))).toBe(false);
     });
 
@@ -1763,7 +1762,7 @@ describe.skipIf(!live)(
           off,
         ).toEqual([]);
       // A tool a later Codex adds shows here before it reaches a lane.
-      expect(run.request?.tools).toEqual(OFFERED_TOOLS);
+      expect(run.request?.tools.filter((tool) => tool !== MAY_BE_OFFERED)).toEqual(OFFERED_TOOLS);
       expect(run.request?.execTools).toEqual(EXEC_TOOLS);
     });
 
@@ -2010,7 +2009,7 @@ describe.skipIf(!live)(
       );
       // So 10db sends Codex every picture as a local image, on every push.
       expect(outputs[0]).toContain('does not allow the tool "view_image" in this session');
-      expect(outputs[1]).toContain('operation not permitted');
+      expect(outputs[1]).toMatch(/operation not permitted/i);
       expect(outputs[1]).toContain('exit=1');
     });
 
