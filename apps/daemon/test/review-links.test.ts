@@ -207,6 +207,8 @@ describe('review links', () => {
   let keychain: MemoryKeychain;
   let clock: ManualClock;
   let mac: Mac | null = null;
+  /** The project's commands that run now, by the address each was told: a wait that gives up names them. */
+  const inFlight = new Set<{ readonly appPort: string; readonly began: number }>();
 
   beforeAll(async () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), '10db-links-')));
@@ -234,12 +236,16 @@ describe('review links', () => {
     w.h.state.write((ctx) => patchProject(ctx, w.h.project.id, patch));
   }
 
-  /** A start command that returns once its server, which it leaves running, listens; it does `first` before. */
+  /**
+   * A start command that returns once its server, which it leaves running, listens, and fails with the server's own
+   * words when that ends first; it does `first` before.
+   */
   const serves = (first = ''): string =>
     [
       first,
       `rm -f "${marks}/up-$PORT"`,
-      `nohup "${process.execPath}" "${script}" "${marks}" >/dev/null 2>&1 & until [ -e "${marks}/up-$PORT" ]; do sleep 0.05; done`,
+      `nohup "${process.execPath}" "${script}" "${marks}" >"${marks}/said-$PORT" 2>&1 &`,
+      `until [ -e "${marks}/up-$PORT" ]; do kill -0 $! || { cat "${marks}/said-$PORT"; exit 1; }; sleep 0.05; done`,
       'echo "$TENDB_APP_URL"',
     ]
       .filter((line) => line !== '')
@@ -339,6 +345,14 @@ describe('review links', () => {
       { ...w.h, state: deps.state, ctx: { ...w.h.ctx, state: deps.state, git: deps.git } },
       () => Promise.resolve(SIGNED_IN),
       {
+        wrapGate: (inner) => ({
+          run: async (request) => {
+            const appPort = request.appPort ?? new URL(request.appUrl ?? '').port;
+            const command = { appPort: String(appPort), began: Date.now() };
+            inFlight.add(command);
+            return inner.run(request).finally(() => inFlight.delete(command));
+          },
+        }),
         answers: (appUrl) => Promise.resolve(listenerAt(Number(new URL(appUrl).port)) !== null),
         openLedger: () =>
           openPreviewLedger(
@@ -444,6 +458,18 @@ describe('review links', () => {
     return boot(w.restart(), createEventBus());
   }
 
+  /** What the project's commands are at, with what the server of each printed. */
+  function commandsNow(): string {
+    if (inFlight.size === 0) return 'no command of the project was running';
+    return [...inFlight]
+      .map(({ appPort, began }) => {
+        const said = join(marks, `said-${appPort}`);
+        const printed = existsSync(said) ? readFileSync(said, 'utf8').trim() : '';
+        return `the command for port ${appPort} had run for ${String(Date.now() - began)} ms, and its server printed: ${printed === '' ? 'nothing' : printed}`;
+      })
+      .join('\n');
+  }
+
   /** Waits for `ok`, stepping the clock a second at a time. */
   async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
     const deadline = Date.now() + 90_000;
@@ -454,7 +480,7 @@ describe('review links', () => {
           failure: link.failure,
           generations: listReviewGenerations(w.h.store.db, link.id).map((g) => g.state),
         }));
-        throw new Error(`${what} did not happen: ${JSON.stringify(links)}`);
+        throw new Error(`${what} did not happen: ${JSON.stringify(links)}; ${commandsNow()}`);
       }
       // A road that is coming up is real time's to bring, so the road check's own wait stands still for it.
       const road = mac?.tunnel.status().state;
@@ -664,7 +690,7 @@ describe('review links', () => {
     await on.tunnel.idle();
 
     // A start that waits for its go: the daemon stops during it, and the next one finishes the link.
-    const waits = `echo $$ > "${marks}/starting"; while [ ! -e "${marks}/go" ]; do sleep 0.05; done`;
+    const waits = `echo $$ > "${marks}/starting.new"; mv "${marks}/starting.new" "${marks}/starting"; while [ ! -e "${marks}/go" ]; do sleep 0.05; done`;
     setProject({ appStartCommand: serves(waits) });
     const kept = await share(on);
     await until('the app starts', () => existsSync(join(marks, 'starting')));
