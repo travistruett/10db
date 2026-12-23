@@ -113,18 +113,28 @@ jobs:
           [ "$open" -gt 0 ] || gh issue create --title "$TITLE" \
             --body "The certificate that signs the builds of main expires on $EXPIRES. The releases' one was made at about the same time. docs/signing.md says how to renew both. Installed apps keep working; new builds can't be signed after that day."
 
-  # GitHub cancels a job no macOS runner took within 15 minutes, which fails the run. Up to three more tries, by a
-  # workflow outside it, since a run can't be rerun while it is in progress. A run stopped by hand is
-  # cancelled as a whole and stays stopped.
+  # GitHub cancels a job no macOS runner took within 15 minutes. Up to three more tries, by a workflow outside
+  # the run, since a run can't be rerun while it is in progress. `needs` can't tell such a job from one that broke
+  # or was stopped, so the note GitHub leaves on the job decides.
   rerun:
     needs: [build, sign]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.run_attempt <= 3 && contains(needs.*.result, 'cancelled') }}
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.run_attempt <= 3 && (needs.build.result != 'success' || needs.sign.result != 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
+      checks: read
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run ci-rerun.yml --ref main -f run_id="$GITHUB_RUN_ID"
+        run: |
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "cancelled") | .id')"
+          for job in $jobs; do
+            notes="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
+            if grep -q 'not acquired by Runner' <<< "$notes"; then
+              gh workflow run ci-rerun.yml --ref main -f run_id="$GITHUB_RUN_ID"
+              exit 0
+            fi
+          done
+          echo "No job of this run lacked a runner; nothing to rerun"

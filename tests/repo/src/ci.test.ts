@@ -117,6 +117,45 @@ describe('CI workflow', () => {
     expect(steps.filter((step) => step.run?.includes('${{'))).toEqual([]);
   });
 
+  it.each([
+    ['The job was not acquired by Runner of type hosted even after multiple attempts', true],
+    ['The run was canceled by @builder.', false],
+  ])('reruns a build of main when GitHub says "%s": %s', (note, reruns) => {
+    const job = readWorkflow('.github/workflows/release-dry-run.yml').jobs['rerun'];
+    // Such a job fails its run, so a condition on needs' "cancelled" or on cancelled() may never hold.
+    expect(job?.if).toContain('always()');
+    expect(job?.if).not.toContain('cancelled');
+    const root = mkdtempSync(join(tmpdir(), '10db-rerun-'));
+    try {
+      writeFileSync(
+        join(root, 'gh'),
+        `#!/bin/bash
+case "$*" in
+  *annotations*) echo "$NOTE" ;;
+  *jobs*) echo 7 ;;
+  workflow*) echo "asked: $*" ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      const step = spawnSync('bash', ['-eo', 'pipefail', '-c', job?.steps?.[0]?.run ?? 'exit 1'], {
+        encoding: 'utf8',
+        env: {
+          PATH: `${root}:${process.env['PATH'] ?? ''}`,
+          GH_REPO: 'o/r',
+          GITHUB_RUN_ID: '42',
+          NOTE: note,
+        },
+      });
+      expect(step.status).toBe(0);
+      expect(step.stdout.includes('asked: workflow run ci-rerun.yml --ref main -f run_id=42')).toBe(
+        reruns,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('runs the test report on pull requests only, after a failed shard too, without blocking', () => {
     const { jobs } = readWorkflow(CI);
     expect(jobs['test-report']?.needs).toEqual(['gate-test', 'gate-e2e', 'release-scope']);
