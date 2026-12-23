@@ -430,12 +430,14 @@ describe.skipIf(!live)('Claude adapter, live', () => {
     });
     const edits: ToolCallView[] = [];
     for await (const event of handle.events) {
-      if (event.type === 'tool_call' && event.call.kind === 'edit') edits.push(event.call);
+      // A provisional call is shown while its input streams, before there is anything to diff.
+      if (event.type === 'tool_call' && event.provisional !== true && event.call.kind === 'edit')
+        edits.push(event.call);
       if (event.type === 'turn_complete') await handle.stop();
     }
     cleanup();
 
-    // The call as first shown, the running view built when the frame was mapped.
+    // The real call as first shown, the running view built when the frame was mapped.
     // The model sometimes ends the rewritten file with one more newline, which the diff rightly counts as a
     // second added line; the whole file added would be 20.
     expect(edits[0]).toMatchObject({ change: 'update', removedLines: 1 });
