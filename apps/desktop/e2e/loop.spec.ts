@@ -1495,10 +1495,11 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   await expect(leftInFolder).toBeVisible();
   await open(page, 'Board');
   const pulledCard = page.getByRole('listitem', { name: PULLED, exact: true });
-  // The card's hidden summary speaks the same line, so each of these asks for the visible one exactly.
-  await expect(
-    pulledCard.getByText("Auto-start won't start it in Your folder", { exact: true }),
-  ).toBeVisible();
+  // The card says it in short; why is in its description and its drawer.
+  await expect(pulledCard.getByText('Auto-start skips it', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: PULLED, exact: true })).toHaveAccessibleDescription(
+    /Auto-start won't start it in Your folder/,
+  );
   expect((await projectRuns()).some((run) => run.taskTitle === PULLED)).toBe(false);
   await open(page, 'Settings');
   await chooseScope(page, 'This Project');
@@ -1578,9 +1579,13 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   };
   await setAutoStart(true);
   await open(page, 'Board');
+  await expect(followerCard.getByText('Waits on a cancelled task', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: FOLLOWER, exact: true }).click();
   await expect(
-    followerCard.getByText(`Auto-start skips it: “${PULLED}” was cancelled`, { exact: true }),
+    taskDrawer.getByText(`“${PULLED}” was cancelled, so nothing will finish it.`),
   ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(taskDrawer).toBeHidden();
   expect((await projectRuns()).some((run) => run.taskTitle === FOLLOWER)).toBe(false);
   await setAutoStart(false);
   const removed = await request.post(`${daemonUrl}/tasks/${followerId}/remove`, {
