@@ -396,7 +396,7 @@ test.describe.serial('the pass', () => {
     const found = page.getByRole('dialog', { name: 'Pages in workbench' });
     await expect(found.getByRole('checkbox', { name: 'Billing', exact: true })).not.toBeChecked();
     // What sharing still needs is said here and in Share for Review, never in the start bar.
-    await expect(found.getByRole('link', { name: 'Open Remote Access' })).toBeVisible();
+    await expect(found.getByRole('button', { name: 'Set Up Review Links' })).toBeVisible();
     await found.getByRole('checkbox', { name: 'Billing', exact: true }).check();
     const staleProposal = WorkbenchSetupDto.parse(await (await setupProposal).json());
     const refreshedProposal = page.waitForResponse(
@@ -1286,11 +1286,24 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await expect(startOver).toHaveCount(0);
   await share.getByRole('button', { name: 'Back to snapshots' }).click();
   await share.getByRole('button', { name: 'New snapshot' }).click();
-  await expect(share.getByText('Connect this Mac to a review router first.')).toBeVisible();
+  await expect(share.getByText('Review links need a one-time setup first.')).toBeVisible();
   if (SHOTS !== undefined)
     await page.screenshot({ path: join(SHOTS, 'e2e-workbench-share-prerequisites.png') });
   await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
-  await share.getByRole('link', { name: 'Open Remote Access' }).click();
+  // The setup says all that a link needs before anything starts, and closing it leaves Share as it was.
+  await share.getByRole('button', { name: 'Set Up Review Links' }).click();
+  const linkSetup = page.getByRole('dialog', { name: 'Set Up Review Links' });
+  for (const need of [
+    'A Cloudflare account',
+    'A web address for your links',
+    "10db's link service",
+  ])
+    await expect(linkSetup.getByText(need, { exact: true })).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'workbench-set-up-review-links.png') });
+  await page.keyboard.press('Escape');
+  await expect(linkSetup).toHaveCount(0);
+  await expect(share.getByRole('button', { name: 'Make Link' })).toBeDisabled();
+  await page.goto('/settings/remote-access');
   await expect(page.getByRole('heading', { name: 'Remote Access' }).first()).toBeVisible();
   // Wait for the host checks above Links to take their space before opening the anchored menu.
   await expect(page.getByText('Keep This Mac Reachable', { exact: true }).first()).toBeVisible();

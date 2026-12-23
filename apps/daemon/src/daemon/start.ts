@@ -270,6 +270,7 @@ import {
   feedbackForMessage,
   createRouterConnection,
   createRouterSettings,
+  createRouterSetup,
   type ReviewLinks,
 } from '../review-links';
 import { createSharedApps } from '../review-preview';
@@ -5736,7 +5737,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           ? null
           : "This daemon runs without the gate's sandbox, so it can't share an app.",
     });
-    return { tunnel, connection, mailbox, crops, links: links.current };
+    const setup = createRouterSetup({ connection, tunnel, clock, logger: roadLog });
+    return { tunnel, connection, setup, mailbox, crops, links: links.current };
   }
   const slowWorkLog = logger.child({ component: 'slow-work' });
   const workMeter = createWorkMeter({
@@ -5796,7 +5798,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     listenPort: () => listenPort,
     share: { allowlists: () => sharing.allowlists(), hostLogin: () => sharing.hostLogin() },
     remote: { sharing, devices },
-    ...(reviewRoad ? { reviewRouter: reviewRoad.connection, reviewLinks: reviewRoad.links } : {}),
+    ...(reviewRoad
+      ? {
+          reviewRouter: reviewRoad.connection,
+          routerSetup: reviewRoad.setup,
+          reviewLinks: reviewRoad.links,
+        }
+      : {}),
     radar: radar.routes,
     appDir: opts.appDir ?? null,
     push: pushService,
@@ -6182,6 +6190,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
       await decisionReplay.stop();
+      // Before the road it connects: a sign-in to Cloudflare is given up while calls can still be made.
+      await reviewRoad?.setup.stop();
       reviewRoad?.mailbox.stop();
       await reviewRoad?.links.stop();
       await reviewRoad?.crops.stop();

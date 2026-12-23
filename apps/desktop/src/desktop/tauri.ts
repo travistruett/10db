@@ -50,7 +50,7 @@ export function isTauri(): boolean {
  * Opens a web page in the default browser, for the desktop app, whose webview follows no
  * `target="_blank"` link. The capability allows only `https://github.com/*` and
  * `https://artificialanalysis.ai/*`, whose credit beside its scores links its site, the System Settings pane of Developer Tools (the Gatekeeper card's link), and Slack's own pages (`api.slack.com`,
- * and a question's thread on the workspace's `slack.com` address), and `https://linear.app/*` (a task's issue), besides the sign-in page
+ * and a question's thread on the workspace's `slack.com` address), and `https://linear.app/*` (a task's issue), besides the sign-in pages
  * `openSignInPage` opens and the loopback pages `openAppPage` opens through the shell's own command.
  */
 export function openInBrowser(url: string): Promise<void> {
@@ -163,7 +163,8 @@ export async function openAppPageLater(address: () => Promise<string>): Promise<
 
 /**
  * Opens the page an agent names for a browser sign-in. The capability allows only
- * `https://auth.openai.com/*` besides GitHub and Artificial Analysis; a plain browser opens a tab.
+ * `https://auth.openai.com/*` and `https://dash.cloudflare.com/*` besides GitHub and Artificial Analysis; a plain
+ * browser opens a tab.
  */
 export function openSignInPage(url: string): Promise<void> {
   if (isTauri()) return openUrl(url);

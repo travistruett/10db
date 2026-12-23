@@ -9,6 +9,7 @@ import {
   useShareCheck,
 } from '../../daemon/review-link-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
+import { ReviewLinksSetup } from '../settings/review-links-setup';
 import { useNow } from '../../shell/relative';
 import { snapshotLabel } from './review-snapshot';
 import { ShareForm, type ShareTarget } from './share-form';
@@ -38,6 +39,7 @@ export function ShareForReview({
   const followed = own === 'form' ? null : (own ?? building);
   // Drawn beside the dialog, not inside it: Escape then closes only this one.
   const [startingOver, setStartingOver] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
   const act = useLinkAction();
   const askStartOver = () => {
     act.reset();
@@ -57,6 +59,9 @@ export function ShareForReview({
       check={check.data ?? null}
       checkError={check.isError ? check.error.message : null}
       onMade={setOwn}
+      onSetUp={() => {
+        setSettingUp(true);
+      }}
       onClose={onClose}
     />
   );
@@ -64,7 +69,7 @@ export function ShareForReview({
     <>
       <Modal
         opened
-        closeOnEscape={!startingOver}
+        closeOnEscape={!startingOver && !settingUp}
         onClose={onClose}
         title="Share for Review"
         size={520}
@@ -122,6 +127,12 @@ export function ShareForReview({
       >
         {link === null ? '' : START_OVER_ASK.words(link.name)}
       </ConfirmModal>
+      <ReviewLinksSetup
+        opened={settingUp}
+        onClose={() => {
+          setSettingUp(false);
+        }}
+      />
     </>
   );
 }

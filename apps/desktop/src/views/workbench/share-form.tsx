@@ -56,9 +56,9 @@ function fixOf(code: ShareRefusalCode) {
   switch (code) {
     case ShareRefusalCode.NoRouter:
       return {
-        section: SettingsSectionKey.RemoteAccess,
-        label: 'Open Remote Access',
-        words: 'Connect this Mac to a review router first.',
+        section: null,
+        label: 'Set Up Review Links',
+        words: 'Review links need a one-time setup first.',
       };
     case ShareRefusalCode.NoApp:
       return {
@@ -85,17 +85,23 @@ function fixOf(code: ShareRefusalCode) {
 function Refusal({
   words,
   fix,
+  onSetUp,
   onClose,
 }: {
   readonly words: string;
   readonly fix: ReturnType<typeof fixOf>;
+  readonly onSetUp: () => void;
   readonly onClose: () => void;
 }) {
   return (
     <Alert variant="light" color="yellow" icon={<IconAlertTriangle size={16} />} p="sm">
-      <Stack gap={4}>
+      <Stack gap={fix?.section === null ? 'xs' : 4} align="flex-start">
         <Text size="sm">{fix?.words ?? words}</Text>
-        {fix === null ? null : (
+        {fix === null ? null : fix.section === null ? (
+          <Button size="xs" onClick={onSetUp}>
+            {fix.label}
+          </Button>
+        ) : (
           <Anchor
             size="sm"
             renderRoot={(props) => (
@@ -117,6 +123,7 @@ export function ShareForm({
   check,
   checkError,
   onMade,
+  onSetUp,
   onClose,
 }: {
   readonly target: ShareTarget;
@@ -125,6 +132,8 @@ export function ShareForm({
   /** Why the check could not be read; null while it is being read or once it was. */
   readonly checkError: string | null;
   readonly onMade: (id: ReviewLinkId) => void;
+  /** Opens Set Up Review Links, while this Mac has no router. */
+  readonly onSetUp: () => void;
   readonly onClose: () => void;
 }) {
   const people = usePeople().data ?? [];
@@ -175,10 +184,15 @@ export function ShareForm({
         </Text>
       )}
       {refusal === null ? null : (
-        <Refusal words={refusal.words} fix={fixOf(refusal.code)} onClose={onClose} />
+        <Refusal
+          words={refusal.words}
+          fix={fixOf(refusal.code)}
+          onSetUp={onSetUp}
+          onClose={onClose}
+        />
       )}
       {made === null || refusal !== null ? null : (
-        <Refusal words={made.message} fix={null} onClose={onClose} />
+        <Refusal words={made.message} fix={null} onSetUp={onSetUp} onClose={onClose} />
       )}
       <Stack gap="sm">
         <Autocomplete
