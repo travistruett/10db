@@ -734,8 +734,13 @@ describe('review links', () => {
     rmSync(join(marks, 'starting'));
     setProject({ appStartCommand: serves(waits) });
     const revoked = await share(on);
-    await until('the second app starts', () => existsSync(join(marks, 'starting')));
-    const pid = Number(readFileSync(join(marks, 'starting'), 'utf8').trim());
+    // The shell makes the file before it writes its pid, and pid 0 would always read as alive.
+    let pid = 0;
+    await until('the second app starts', () => {
+      const mark = join(marks, 'starting');
+      pid = existsSync(mark) ? Number(readFileSync(mark, 'utf8')) : 0;
+      return pid > 0;
+    });
     await on.links.revoke(revoked.link.id);
     await until(
       'the revoked link is cleaned up',
