@@ -31,7 +31,7 @@ The checksum travels with the DMG, so whoever could replace one could replace bo
 check that does not depend on GitHub.
 
 Turned down: notarizing every build of `main` (Apple allows 75 a day, and a slow answer would hold every update),
-one certificate for both (every push to `main` would then use the one that vouches for releases), and Tauri's
+one certificate for both (every push to `main` would then use the one that vouches for releases), Tauri's
 updater (it needs a signing key and an update server of its own, and knows nothing of the database backup, the
 drain or the rollback), and asking GitHub's API for the latest release (without an account it allows 60 requests
 an hour for everyone behind one address).

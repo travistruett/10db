@@ -45,7 +45,7 @@
 #   --status-file <file>                 either half writes {ok, mode, step, message, commit} there
 #                                        when it ends, so 10db can say which step failed.
 # 10db starts both halves with PATH=/usr/bin:/bin:/usr/sbin:/sbin and TENDB_INSTALL_GH set to the gh
-# it resolved from its fixed install prefixes, and GH_REPO set to the repository the app was built
+# it resolved from its fixed install prefixes (unset with none installed, as --release allows), and GH_REPO set to the repository the app was built
 # from (its build-info.json), so nothing here is looked up on the login PATH or in a checkout.
 # The builder's MCP bridge (tendb-node builder-mcp.mjs) is not waited for when quitting.
 set -euo pipefail
@@ -314,10 +314,12 @@ while :; do
     # match there is no update.
     step=verify-signature
     [ "$only_signed" -eq 1 ] || fail "the installed 10db is not signed, so it can't tell whose release this is; download 10db again"
-    step=find-commit
+    step=find-release
     [[ "${GH_REPO:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ ]] || fail "--release needs GH_REPO, the repository the app was built from"
     release_file latest/download/release.json "$work/release.json" 2> "$gh_err" \
       || fail "could not ask GitHub for the latest release: $(cat "$gh_err")"
+    # GitHub answered, so what is wrong from here on is the release.
+    step=find-commit
     release_field() { sed -nE "s/.*\"$1\": *\"([^\"]*)\".*/\1/p" "$work/release.json"; }
     tag="$(release_field tag)"
     valid_ref "$tag" || fail "the latest release names '$tag' as its tag"
@@ -539,7 +541,7 @@ if [ "$mode" != apply ]; then
 
   step=download
   # A download can fail on a passing network or GitHub error, and a failed update is not tried again
-  # until main moves, so it is tried once more; a second failure says what gh said.
+  # until main moves, so it is tried once more; a second failure says what gh or curl said.
   if [ "$release" -eq 1 ]; then
     artifact=release
     fetch() {
@@ -665,8 +667,8 @@ else
   echo "$script_name: could not detach the DMG at $mount, even with -force; the app is installed. Eject it in Finder later." >&2
 fi
 
-# Safe to clear: the app is the builder's own CI build of a named commit, fetched through gh, and
-# its DMG matched the run's SHA256SUMS above.
+# Safe to clear: the app is the builder's own CI build of a named commit, fetched through gh, or a
+# release its own Apple team signed, and its DMG matched the SHA256SUMS above.
 clear_quarantine || fail "com.apple.quarantine is still set inside $app_path"
 installed=1
 register_app

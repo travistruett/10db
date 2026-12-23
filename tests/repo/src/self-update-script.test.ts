@@ -151,6 +151,10 @@ describe('install-app.sh --stage', () => {
     // Somebody who downloaded 10db may have no gh.
     expect(gh()).toEqual([]);
 
+    // A look GitHub did not answer is told apart from a release that failed: 10db looks again.
+    expect(stage({ ...own, GH_REPO: 'o/none' }, following).status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, step: 'find-release' });
+
     const again = run(['--stage', join(box.root, 'other'), '--running', release, '--release'], own);
     expect(again.status).toBe(0);
     expect(status()).toMatchObject({ ok: true, step: 'current' });

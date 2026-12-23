@@ -7,6 +7,10 @@ import type { SelfUpdateDeps } from './self-update';
 /** How long an answer about the latest release stands: releases are days apart, and most apps only wait for one. */
 const RELEASE_FRESH_MS = 60 * 60_000;
 const TIMEOUT_MS = 30_000;
+/** How long the API is left alone once it has refused: its limit is by the hour and shared by a network. */
+const LIMITED_MS = 10 * 60_000;
+
+const LIMITED = 'GitHub is limiting requests from this network';
 
 /** Written beside each release's DMG by `.github/workflows/release.yml`. */
 const PublishedRelease = z.object({ commit: CommitSha });
@@ -25,25 +29,37 @@ export class PublishedReleaseError extends Error {
  * What an app installed from a release asks GitHub, with no account and no gh: somebody who downloaded
  * 10db may have neither. The latest release's commit is read from its `release.json` download, which
  * GitHub's hourly limit on requests without an account does not count; how two commits compare is asked
- * of the API once per pair.
+ * of the API once per pair, whose answer never changes.
  */
 export function createPublishedRelease(deps: {
   readonly fetch: typeof fetch;
   readonly clock: Clock;
 }): Pick<SelfUpdateDeps, 'headOf' | 'isAhead' | 'commitSubjects'> {
   let latest: { readonly commit: string; readonly at: number } | null = null;
-  let compared: { readonly url: string; readonly comparison: Comparison | null } | null = null;
+  const compared = new Map<string, Comparison | null>();
+  let limitedUntil = 0;
 
   async function read(url: string): Promise<unknown> {
     let response: Response;
     try {
       response = await deps.fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (response.ok) return await response.json();
     } catch (error) {
       throw new PublishedReleaseError('GitHub could not be reached', { cause: error });
     }
+    if (response.ok) {
+      try {
+        return await response.json();
+      } catch (error) {
+        throw new PublishedReleaseError("GitHub's answer could not be read", { cause: error });
+      }
+    }
+    await response.body?.cancel();
     // A commit GitHub does not have, or cannot compare with: an answer, not an error to retry.
     if (response.status === 404 || response.status === 422) return null;
+    if (response.status === 403 || response.status === 429) {
+      limitedUntil = deps.clock.now().getTime() + LIMITED_MS;
+      throw new PublishedReleaseError(LIMITED);
+    }
     throw new PublishedReleaseError(`GitHub answered HTTP ${String(response.status)}`);
   }
 
@@ -52,13 +68,16 @@ export function createPublishedRelease(deps: {
     if (!CommitSha.safeParse(base).success || !CommitSha.safeParse(head).success)
       throw new PublishedReleaseError('a commit to compare is not a full commit SHA');
     const url = `https://api.github.com/repos/${checked(repo)}/compare/${base}...${head}`;
-    if (compared?.url === url) return compared.comparison;
+    const known = compared.get(url);
+    if (known !== undefined) return known;
+    if (deps.clock.now().getTime() < limitedUntil) throw new PublishedReleaseError(LIMITED);
     const answer = await read(url);
     const comparison = answer === null ? null : Comparison.safeParse(answer);
     if (comparison?.success === false)
       throw new PublishedReleaseError('GitHub answered something that is not a comparison');
-    compared = { url, comparison: comparison?.data ?? null };
-    return compared.comparison;
+    const result = comparison?.data ?? null;
+    compared.set(url, result);
+    return result;
   }
 
   return {

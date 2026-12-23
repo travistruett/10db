@@ -50,4 +50,15 @@ it('follows the latest release with no account, asking at most once an hour', as
     new Response('busy', { status: 503 });
   clock.advance(60 * 60_000);
   await expect(release.headOf(REPO)).rejects.toThrow('HTTP 503');
+
+  // The API's limit is by the hour, so a refusal is not answered with a request every minute.
+  const pair = `https://api.github.com/repos/o/r/compare/${RUNNING}...${'d'.repeat(40)}`;
+  answers[pair] = () => new Response('', { status: 403 });
+  const before = asked.length;
+  await expect(release.isAhead(REPO, RUNNING, 'd'.repeat(40))).rejects.toThrow('limiting');
+  await expect(release.isAhead(REPO, RUNNING, 'd'.repeat(40))).rejects.toThrow('limiting');
+  expect(asked).toHaveLength(before + 1);
+  answers[pair] = () => Response.json({ status: 'ahead', commits: [] });
+  clock.advance(10 * 60_000);
+  expect(await release.isAhead(REPO, RUNNING, 'd'.repeat(40))).toBe(true);
 });
