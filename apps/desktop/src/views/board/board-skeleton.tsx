@@ -4,7 +4,7 @@ import { useLoadingDelayElapsed } from '../../shell/page-loading';
 import { COLUMN_MAX_WIDTH, COLUMN_MIN_WIDTH, RAIL_WIDTH } from './board-column';
 import { columnKeyId, type LayoutColumn } from './board-layout';
 import { BoardScroll, COLUMNS_MIN_HEIGHT } from './board-scroll';
-import { isRail, useCollapsedColumns } from './column-rail';
+import { isRail, useColumnFolds, type TurnedColumns } from './column-rail';
 
 /** Card placeholders in an open column: its task count when known, kept between these. */
 const MIN_CARDS = 2;
@@ -12,10 +12,9 @@ const MAX_CARDS = 3;
 
 function CardPlaceholder() {
   return (
-    <Paper withBorder p="md">
+    <Paper p="sm" variant="raised">
       <Stack gap="xs">
-        <Skeleton height={14} width="60%" />
-        <Skeleton height={10} width="85%" />
+        <Skeleton height={14} width="85%" />
         <Skeleton height={10} width="45%" />
       </Stack>
     </Paper>
@@ -70,7 +69,7 @@ function OpenPlaceholder({ cards }: { readonly cards: number }) {
           <Skeleton height={14} width="40%" />
           <Skeleton height={12} width={12} />
         </Group>
-        <Stack gap="xs" p="lg">
+        <Stack gap="xs" p="xs">
           {Array.from({ length: cards }, (_, i) => (
             <CardPlaceholder key={i} />
           ))}
@@ -82,10 +81,10 @@ function OpenPlaceholder({ cards }: { readonly cards: number }) {
 
 function SkeletonColumns({
   layout,
-  collapsed,
+  turned,
 }: {
   readonly layout: readonly LayoutColumn[];
-  readonly collapsed: readonly string[];
+  readonly turned: TurnedColumns;
 }) {
   return (
     <Stack
@@ -97,7 +96,7 @@ function SkeletonColumns({
     >
       <BoardScroll>
         {layout.map((column) =>
-          isRail(column, collapsed) ? (
+          isRail(column, turned) ? (
             <RailPlaceholder key={columnKeyId(column.key)} empty={column.tasks.length === 0} />
           ) : (
             <OpenPlaceholder
@@ -118,14 +117,14 @@ function ProjectSkeletonColumns({
   readonly projectId: ProjectId;
   readonly layout: readonly LayoutColumn[];
 }) {
-  const { collapsed } = useCollapsedColumns(projectId);
-  return <SkeletonColumns layout={layout} collapsed={collapsed} />;
+  const { turned } = useColumnFolds(projectId);
+  return <SkeletonColumns layout={layout} turned={turned} />;
 }
 
 /**
  * What the Board shows while its tasks and columns load: the loaded Board's row of columns drawn as
  * outlines, so the page keeps its shape when the data arrives. `layout` is the board's own, so what
- * is already known (the columns, the tasks, and the builder's collapsed choice for the project)
+ * is already known (the columns, the tasks, and the columns the builder folded or opened in the project)
  * sets each column's width, and an unknown column is a narrow rail, as an empty one is. Ready is always open.
  * Like the other placeholders it waits out a short delay, so a quick load shows none.
  */
@@ -133,14 +132,14 @@ export function BoardSkeleton({
   projectId,
   layout,
 }: {
-  /** Absent while the projects load; the collapsed choice is read per project. */
+  /** Absent while the projects load; which columns are folded is read per project. */
   readonly projectId: ProjectId | null;
   readonly layout: readonly LayoutColumn[];
 }) {
   const late = useLoadingDelayElapsed();
   if (!late) return null;
   return projectId === null ? (
-    <SkeletonColumns layout={layout} collapsed={[]} />
+    <SkeletonColumns layout={layout} turned={[]} />
   ) : (
     <ProjectSkeletonColumns projectId={projectId} layout={layout} />
   );

@@ -524,9 +524,9 @@ test.describe.serial('the pass', () => {
       .getByRole('button', { name: /^Settings/ })
       .first()
       .click();
-    const status = page.getByRole('dialog', { name: 'Task' }).getByTestId('status-line');
+    const status = page.getByRole('dialog', { name: 'Task' }).getByTestId('task-now');
     await expect(status.getByText('In the UI Workbench', { exact: true })).toBeVisible();
-    await expect(status.getByText('runs when you write to it there')).toBeVisible();
+    await expect(status.getByText('It runs when you write to it there.')).toBeVisible();
     await expect(status.getByText(/in line/)).toHaveCount(0);
     await expect(status.getByRole('button', { name: 'Run Next' })).toHaveCount(0);
     await page.goto('/workbench');

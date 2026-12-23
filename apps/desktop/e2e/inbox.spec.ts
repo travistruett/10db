@@ -867,9 +867,11 @@ test('a held run asks to go on, the Board shows it waiting with no Start, and Ru
   ).toBeVisible();
   // The task behind it waits on the same one card and raises no Stuck card of its own.
   await expect(page.getByText('which waits on your answer').first()).toBeVisible();
-  // Its drawer reads Waits on You, not a gray Held.
+  // Its drawer opens on the question itself, with its answers, not on a gray Held.
   await page.getByText(title, { exact: true }).first().click();
-  await expect(page.getByText('Waits on You', { exact: true }).first()).toBeVisible();
+  const drawer = page.getByRole('dialog', { name: 'Task' });
+  await expect(drawer.getByText('Needs you', { exact: true })).toBeVisible();
+  await expect(drawer.getByRole('radio', { name: /Run the Skipped Calls/ })).toBeVisible();
   await page.keyboard.press('Escape');
   // Its card is the only way on: the task's menu offers no Start.
   await page.getByRole('button', { name: `Actions for ${title}` }).click();

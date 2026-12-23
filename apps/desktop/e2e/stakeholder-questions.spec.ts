@@ -275,8 +275,8 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await selectProject(page, project);
   await page.goto('/board');
   const card = page.getByTestId('task-card').filter({ hasText: WAITING_TASK });
-  // Mark has asked a question back, so the task waits on the builder and says where to answer.
-  await expect(card).toContainText('Waiting on your answer. Answer its card in the Inbox');
+  // Mark has asked a question back, so the task waits on the builder.
+  await expect(card).toContainText('Asks you a question');
   await expect(card).toHaveAttribute('data-state-color', 'yellow');
 
   // Found while the run waits on the answer: nothing else moves it until then.
@@ -291,7 +291,7 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   expect(run).toBeDefined();
 
   // Mark's question came back to the Inbox: the words are quoted, and with Slack off the reply box is disabled
-  // and says why. Answering the card with an option resolves it and it leaves the list.
+  // and says why.
   await page.goto('/inbox?q=Which%20retry%20window');
   const row = page.getByRole('option', { name: /Which retry window/ });
   await expect(row).toBeVisible();
@@ -300,8 +300,16 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await expect(page.getByText('what is this for?', { exact: false })).toBeVisible();
   await expect(page.getByLabel('Reply To Mark')).toBeDisabled();
   await expect(page.getByText('Slack is off on this daemon', { exact: false })).toBeVisible();
-  await page.getByRole('radio', { name: /Seven days/ }).check();
-  await page.getByRole('button', { name: 'Send Answer' }).click();
+
+  // The same card is in the task's drawer, where the question is answered beside its work; it leaves both.
+  await page.goto('/board');
+  await card.click();
+  const drawer = page.getByRole('dialog', { name: 'Task' });
+  await expect(drawer.getByText(/Which retry window/).first()).toBeVisible();
+  await drawer.getByRole('radio', { name: /Seven days/ }).check();
+  await drawer.getByRole('button', { name: 'Send Answer' }).click();
+  await expect(drawer.getByRole('button', { name: 'Send Answer' })).toHaveCount(0);
+  await page.goto('/inbox?q=Which%20retry%20window');
   await expect(page.getByRole('option', { name: /Which retry window/ })).toHaveCount(0);
 
   // The answer restarts the run with no fake script, so it may fail on its own within a second. Cancel

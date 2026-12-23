@@ -1,0 +1,49 @@
+/* The edge is always there, so a card that starts to ask or opens its drawer never shifts its text. */
+.card {
+  border: 1.5px solid transparent;
+  transition: border-color 120ms ease;
+}
+
+.card:hover {
+  border-color: var(--mantine-color-default-border);
+}
+
+.card[data-asks] {
+  border-color: var(--mantine-color-yellow-filled);
+}
+
+.card[data-selected],
+.row[data-selected] {
+  border-color: var(--mantine-color-blue-filled);
+}
+
+.row {
+  border: 1.5px solid transparent;
+  border-radius: var(--mantine-radius-sm);
+  padding: 5px 8px;
+}
+
+.row:hover {
+  background: var(--tendb-color-card);
+}
+
+.step {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--mantine-color-default-border);
+}
+
+.step[data-done] {
+  background: color-mix(in srgb, var(--mantine-color-blue-filled) 55%, transparent);
+}
+
+.step[data-now] {
+  background: var(--mantine-color-blue-filled);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+}

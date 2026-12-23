@@ -84,7 +84,7 @@ const BOARD_WORDS: Readonly<Record<BoardStatus, string>> = {
   [BoardStatus.Ready]: 'Ready',
   [BoardStatus.InProgress]: 'In Progress',
   [BoardStatus.InReview]: 'In Review',
-  [BoardStatus.Blocked]: 'Blocked',
+  [BoardStatus.Blocked]: 'Needs You',
   [BoardStatus.Done]: 'Done',
 };
 

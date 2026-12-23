@@ -1,0 +1,81 @@
+/* The rows reach a little past the text above them, so a hovered row's edge does not cut its own words. */
+.row {
+  display: block;
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 7px 8px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.row[data-opens]:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.chevron {
+  flex: none;
+  color: var(--mantine-color-dimmed);
+  transition: transform 120ms ease;
+}
+
+.chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+.promise {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* A review's own words, set off from 10db's by the edge its headline's color names. */
+.problem {
+  border-left: 2px solid var(--mantine-color-red-filled);
+  padding-left: 12px;
+}
+
+/* Buttons and links that may all turn out empty: an empty row takes no gap. */
+.actions:empty {
+  display: none;
+}
+
+.steps {
+  display: flex;
+  gap: 6px;
+}
+
+.stepOf {
+  flex: 1;
+  min-width: 0;
+}
+
+.stepOf > span {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--mantine-color-default-border);
+}
+
+.stepOf[data-done] > span {
+  background: color-mix(in srgb, var(--mantine-color-blue-filled) 55%, transparent);
+}
+
+.stepOf[data-now] > span {
+  background: var(--mantine-color-blue-filled);
+}
+
+.event {
+  position: relative;
+  padding-left: 26px;
+}
+
+.event > svg {
+  position: absolute;
+  left: 0;
+  top: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}

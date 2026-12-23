@@ -26,17 +26,6 @@ export interface CiLine {
   readonly link: CiLink | null;
 }
 
-const OPEN_PREFIX = 'Pull request open · ';
-
-/**
- * A CI line as the drawer's status line says it, after the state it follows: "CI running" for "Pull
- * request open · CI running". The status line already says where the task stands and carries the
- * pull request link, so the pull request needs no second mention.
- */
-export function ciStatus(line: string): string {
-  return line.startsWith(OPEN_PREFIX) ? line.slice(OPEN_PREFIX.length) : line;
-}
-
 /** An https github.com address, the only kind the app opens; null for anything else. */
 function githubUrl(url: string | null): string | null {
   if (url === null) return null;
@@ -141,26 +130,6 @@ const PASS_UNSHIPPED: ReadonlySet<BatchState> = new Set([
  */
 export function passUnshipped(batch: BatchDto): boolean {
   return batch.passId != null && PASS_UNSHIPPED.has(batch.state);
-}
-
-/**
- * Whether the required checks of a pull request passed or failed, for the card's indicator;
- * null while they run, when a conflict or the merge queue is what the pull request waits on, or when
- * the pull request has no required checks. It reads the same data as `ciLine`.
- */
-export function ciResult(
-  batch: BatchDto | undefined,
-  batches: readonly BatchDto[],
-): 'passed' | 'failed' | null {
-  const line = ciLine(batch, batches);
-  if (line === null || batch === undefined) return null;
-  if (line.color === 'green') return 'passed';
-  if (line.color !== 'red') return null;
-  const root = ciRoot(batch, batches);
-  // Red is also a conflict or a base that moved on, which is no CI result.
-  return root.prMergeBlocked === null && root.prRequired?.state === RequiredChecksState.Failing
-    ? 'failed'
-    : null;
 }
 
 /**
@@ -279,4 +248,56 @@ export function ciLine(batch: BatchDto | undefined, batches: readonly BatchDto[]
       };
     }
   }
+}
+
+export interface CiWords {
+  readonly text: string;
+  readonly color: MantineColor;
+  /** 10db is putting the failure right: a fix is being made, or pushed and waiting for the checks it started. */
+  readonly fixing?: true;
+}
+
+/**
+ * The same facts as `ciLine` in the few words a card has room for: "2 checks failed". Null exactly when
+ * `ciLine` is, and once the pull request merged, when the card's column says it.
+ */
+export function ciWords(batch: BatchDto | undefined, batches: readonly BatchDto[]): CiWords | null {
+  const line = ciLine(batch, batches);
+  if (line === null || batch === undefined || batch.pr?.state === PullRequestState.Merged)
+    return null;
+  const root = ciRoot(batch, batches);
+  if (root.prMergeBlocked === PullRequestMergeBlocked.Queued)
+    return { text: 'Queued to merge', color: 'gray' };
+  if (root.landingInLine) return { text: 'Waiting its turn to land', color: 'gray' };
+  if (root.prMergeBlocked !== null)
+    return {
+      text:
+        root.prMergeBlocked === PullRequestMergeBlocked.Conflicts
+          ? `Conflicts with ${batch.baseBranch}`
+          : `Behind ${batch.baseBranch}`,
+      color: 'red',
+    };
+  if (line.color === 'green') return { text: 'Checks passed', color: 'green' };
+  if (line.color === 'orange') return { text: 'Checks were cancelled', color: 'orange' };
+  if (line.color !== 'red') return { text: 'Checks running', color: 'gray' };
+  const fixes = batches.filter((b) => b.ciFixOf === root.id && b.projectId === root.projectId);
+  if (fixes.some((b) => FIX_RUNNING.has(b.state)))
+    return { text: 'Fixing failed checks', color: 'blue', fixing: true };
+  // A pushed fix is judged by the checks it started: until they report, there is nothing to act on.
+  const pushed = fixes.some((b) => b.state === BatchState.Shipped && b.prUrl === root.prUrl);
+  if (pushed && root.ciStopped === null)
+    return { text: 'Fix pushed, checks running', color: 'gray', fixing: true };
+  const failed = new Set(root.prRequired?.failing.map((check) => check.name)).size;
+  // GitHub can say the checks failed before it names one.
+  if (failed === 0) return { text: 'Checks failed', color: 'red' };
+  return { text: failed > 1 ? `${String(failed)} checks failed` : '1 check failed', color: 'red' };
+}
+
+/** What stops the pull request of a Workbench pass that is still open; null when nothing does. */
+export function passFailure(
+  batch: BatchDto | undefined,
+  batches: readonly BatchDto[],
+): CiWords | null {
+  const words = batch !== undefined && passUnshipped(batch) ? ciWords(batch, batches) : null;
+  return words?.color === 'red' ? words : null;
 }

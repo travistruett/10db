@@ -2,17 +2,17 @@ import {
   EvalCoverageState,
   type EvalCoverageSideDto,
   type EvalCoverageSuiteDto,
-  type EvalMarkerDto,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
 import { Code, Group, Stack, Text } from '@mantine/core';
 import { useTaskEvalCoverage } from '../../daemon/evals-queries';
 import { LiveRunControls } from '../evals/live-run-modal';
+import { BriefRow } from './brief-row';
 
 // A task whose change touched a suite's covered code says where that suite stands: "not run" until the builder
 // runs the suite's live command in their checkout after the task lands, then passing, failing or regressed. The
-// card shows one line per suite; the drawer shows the results either side of the task. Status is text, never a pill.
+// drawer shows the results either side of the task; the card says only that one fails. Status is text, never a pill.
 
 const STATE_WORDS: Readonly<Record<EvalCoverageState, string>> = {
   [EvalCoverageState.NotRun]: 'not run',
@@ -29,25 +29,6 @@ const STATE_COLOR: Readonly<Record<EvalCoverageState, string>> = {
   [EvalCoverageState.Regressed]: 'red',
   [EvalCoverageState.EvalChanged]: 'yellow',
 };
-
-/** The card's lines, one per touched suite; nothing when the task touched none. */
-export function EvalMarkerLines({ markers }: { readonly markers: readonly EvalMarkerDto[] }) {
-  return (
-    <>
-      {markers.map((m) => (
-        <Text
-          key={m.suiteKey}
-          size="xs"
-          c={STATE_COLOR[m.state]}
-          data-testid="eval-marker"
-          lineClamp={1}
-        >
-          {`${m.label} · ${STATE_WORDS[m.state]}`}
-        </Text>
-      ))}
-    </>
-  );
-}
 
 function resultWords(side: EvalCoverageSideDto | null, none: string): string {
   if (side === null) return none;
@@ -90,7 +71,24 @@ function Suite({
   );
 }
 
-/** The drawer's block, beside For You; nothing when the task touched no covered suite. */
+/** The states in the order a row says them: what needs a look first. */
+const STATE_ORDER: readonly EvalCoverageState[] = [
+  EvalCoverageState.Regressed,
+  EvalCoverageState.Failing,
+  EvalCoverageState.EvalChanged,
+  EvalCoverageState.NotRun,
+  EvalCoverageState.Passing,
+];
+
+/** Where the touched suites stand, counted: "1 failing, 28 not run". */
+function standing(suites: readonly EvalCoverageSuiteDto[]): string {
+  return STATE_ORDER.flatMap((state) => {
+    const n = suites.filter((s) => s.state === state).length;
+    return n === 0 ? [] : [`${String(n)} ${STATE_WORDS[state]}`];
+  }).join(', ');
+}
+
+/** The drawer's row, beside For You; nothing when the task touched no covered suite. */
 export function TaskEvalCoverage({
   taskId,
   projectId,
@@ -101,13 +99,12 @@ export function TaskEvalCoverage({
   const coverage = useTaskEvalCoverage(taskId).data;
   if (coverage === undefined || coverage.suites.length === 0) return null;
   return (
-    <Stack gap="xs" data-testid="eval-coverage">
-      <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-        Evals
-      </Text>
-      {coverage.suites.map((suite) => (
-        <Suite key={suite.suiteKey} suite={suite} projectId={projectId} />
-      ))}
-    </Stack>
+    <BriefRow label="Evals" value={standing(coverage.suites)} testId="eval-coverage">
+      <Stack gap="md">
+        {coverage.suites.map((suite) => (
+          <Suite key={suite.suiteKey} suite={suite} projectId={projectId} />
+        ))}
+      </Stack>
+    </BriefRow>
   );
 }

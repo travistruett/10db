@@ -30,8 +30,9 @@ favors legibility and calm over decoration.
 - **Density:** `size="sm"` controls in lists and tables; `md` in forms and dialogs.
 - **Board cards:** compact `Paper`s that drag from anywhere on the card, with no handle: a pointer drag
   starts after a few pixels of movement, so a click still opens the card, and Space picks a focused card
-  up. A card that can't move (In progress, Blocked, Done) says why in a tooltip. The card's actions menu
-  sits in its corner and keeps its own clicks and keys. Human columns sit left of the system columns.
+  up. A card that can't move (In progress, Needs you, Done) says why in a tooltip. The card's actions menu
+  sits in its corner and keeps its own clicks and keys. Human columns sit left of the system columns,
+  and Needs you is the first of those: what waits on the builder is read before what is on its way.
   Open columns flex (`flex: 1 1 0`) between 260 and 380 px, so they fill the window and a card gets
   about 300 px; the board scrolls sideways only when the open columns can't fit at 260 px. An empty
   column folds to a 44 px rail: its label turned on its side and its count. The rail is the column's
@@ -39,16 +40,13 @@ favors legibility and calm over decoration.
   Task. The builder can collapse the human columns (Icebox among them) and Done with the chevron in
   the column's header, and open a rail again with the chevron on it; the choice is remembered per
   project in this browser (`localStorage`, `tendb.board-collapsed.<project id>`), not on the daemon.
-  A card's face, top to bottom: the goal's title (small, dimmed, when the task is in a goal); the task's
-  title (weight 500, at most three lines); the why (dimmed, `xs`, at most
-  two lines, only when there is one); a status line (see Card state); and a row of indicators, only when
-  the task has one. Areas, the criteria count, the landing line, the placement badge, the pull request and
-  CI links, "Review sent back" and the shipped-at-limit line are not on the face: the task drawer holds
-  them, and the card's screen-reader summary still speaks them. The indicator row is one component that
-  takes a list of small labelled badges, and it holds only where the task stands beyond its status line:
-  the goal it serves, CI failed on a shipped pull request, waits on (the titles of the unfinished
-  dependencies are its tooltip) and Cancelled. Rigor, kinds, a passing CI, a shared branch and the
-  Workbench are the drawer's. A done card keeps the plain border: its column says it.
+  A card's face is the task's short name (weight 500, at most two lines; the whole title is its tooltip) and at
+  most **one short line**, the thing the builder would act on or wait for ("Asks you a question", "3 review
+  problems", "After Export invoices", "2nd in line"). A card its column already explains has no line. A run under
+  way adds a thin track of its steps. Cards of one goal that sit together share the goal's title once, above the
+  first. A card has no badges, icons row, why, or links: the drawer holds them, and the card's screen-reader
+  summary still speaks them. A parked task, in a human column, is one quiet
+  row with its name.
 - **Board depth:** depth comes from tone, not lines, and every tone is a Selenized background. A column
   with cards is a recessed tray (`--tendb-color-column`) under a header band of its own tone, with a soft
   `bg_1` edge; an empty column or rail is an unfilled dashed slot. Cards are raised (level 1 of the
@@ -65,7 +63,7 @@ favors legibility and calm over decoration.
     its Needs you panel and its project cards, and every page-level table or chart (Knowledge's lists, the
     Plan record's tables, each Settings table, Factory's Metrics tables). It takes the card tone
     (`--tendb-color-card`: `bg_1` in dark, `bg_0` in light) and the `lift` shadow (`--tendb-elevation-raised`),
-    and no border besides; a Board card's border is its state color, and a filter tile (Evals' four counts) that is
+    and no border besides; a Board card wears an edge only while it asks or is open, and a filter tile (Evals' four counts) that is
     selected takes a border in its own color.
   - **2, overlay:** what floats above the page. Menus, popovers, hover cards, tooltips and a card in flight take the `float`
     shadow (`Popover`'s default in `theme.ts`, which they all render through); a drawer and the sidebar sheet
@@ -89,41 +87,43 @@ favors legibility and calm over decoration.
     a select at the left and a mode at the right (Models' Rigor and Every Effort | Best Value Only), apart
     from the page's toolbar and its section heading. Factory's project cards are accordion items, not
     `Paper`, so their stylesheet reads the same two tokens.
-- **Card state:** the card's border takes the status color (blue running, yellow waiting on you, orange
-  paused, red failed, green done); a queued card's border is its own tone, so it shows none. No fill, no left stripe, no pulsing. A
-  card waiting on the builder is the most prominent: a full 2 px yellow border. The card writes the state
-  as a line with a dot, such as "Waiting on you: answer in Inbox", only when the color is yellow, red or
-  orange, because only then does the builder have something to do or read. A failed task's line is the
-  plain-words one below. Blue, green and gray cards show no line: the border and the column say it, and
-  the screen-reader summary still does. A Sessions row follows the same states as a pill: a 1 px yellow ring
-  waits on you, a 1 px red ring stopped on an error, and its one state mark sits at the row's right edge.
+- **Card state:** the card's line says it, with one icon and a few words in the status color (blue running,
+  yellow asks you, orange paused or needs a look, red a problem, green passed, dimmed waiting). The card itself
+  has no colored border but one: a card that asks the builder something wears a yellow edge, so yellow edges are
+  the to-do list. The open card wears a blue one. No fill, no left stripe, no pulsing. A Sessions row follows the
+  same colors as a pill: a 1 px yellow ring waits on you, a 1 px red ring stopped on an error, and its one state
+  mark sits at the row's right edge.
 - **A failure in plain words:** a failed task says what happened and what Retry will do, in one line from
-  `failureLine` (`task-state.ts`), the same on the card, in the task drawer and on a stopped line's hover card in Factory:
+  `failureLine` (`task-state.ts`), the same in the task drawer, in the card's tooltip and on a stopped line's hover card in Factory:
   "The review session stopped without reporting a result. Retry runs the review step again." The line is
   worded from the failure kind the daemon records, and its Retry half from the rule the daemon's retry
   follows, so after a review's rejection at the retry limit it names the earlier step that runs again. A run
-  with no kind, or one this build doesn't know, gets a generic line. The raw reason is the line's tooltip
-  on the card and is shown under the line in the drawer. Factory turns it round: a stopped line in a project says
+  with no kind, or one this build doesn't know, gets a generic line. The card says it in three or four words
+  ("Checks keep failing"), and the raw reason is the drawer's Error row. Factory turns it round: a stopped line in a project says
   why it stopped, with Retry and Close Task at its end, and its dot opens a hover card with the plain line and the
   whole reason. A run 10db tried again and gave up on is stopped, not failed: its marks are gray, and red is for a
   failure of a kind 10db doesn't take on.
-- **Task drawer:** a side panel, `min(640px, 50vw)` wide and never wider, so the Board stays visible beside
-  it. Top to bottom: the title with the why under it (no line when there
-  is none); **one status line** (the run's state,
-  or the column's name once the run has finished; where the required checks stand; the Pull request and CI
-  job links; the run actions Retry, Start over, Cancel Run, Close task, Start, Remove, Run Next and Hold);
-  an alert only when the task needs the builder or has failed; then the tabs **Overview** (the default),
-  **Reviews** (with a count of rounds) and **Edit**. There is no column badge and no separate links row.
-  Overview reads What it promises (the criteria), Waits on (one task a line), Delivery (branch and Abandon) and the latest
-  review. Only Edit holds the form and the sticky Cancel / Save Changes bar, so the drawer reads as a
-  record when the builder came only to look; closing it with an unsaved edit still asks first. A Hold the
-  daemon would refuse stays as a disabled button with its reason in a tooltip, and the reason never names
-  the task.
+- **Task drawer:** a side panel over the Board, which stays visible and usable beside it (`SurfaceDrawer`'s
+  width). Its head never scrolls and nothing is ever inserted above or into it: the column the card sits in with
+  the state's icon and color, the links out (pull request, CI job, Linear), one ⋯ menu, the whole title, and two
+  tabs. **Brief**, the default, reads in the order the builder needs it:
+  1. where the task stands in the card's own words, one plain sentence on what that means for them, and at most
+     one filled button; or, when the task asks something, the question itself with its answers, answered here;
+  2. what it promises, one line each, checked once a review accepted it;
+  3. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
+     its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn.
+
+  **Activity** is what happened, newest first, one line per event, a repeat folded into a count. Notices are
+  lines here, never banners. Every other action, Edit Task among them, is in the ⋯ menu; an action the daemon
+  would refuse stays there, disabled, with its reason. Editing takes the body over with a pinned Cancel / Save
+  Changes bar, and leaving it with unsaved changes asks first.
+
 - **Goal line:** the Board has no goal strips and no goal drawer; a goal's detail lives in Factory. Choosing a
   goal in the toolbar's Goal select shows one compact line at the toolbar's left: the status dot, "Idle · 4 in review ·
   1 ready", **Start Ready** and **Open in Factory ›**. With All goals selected nothing shows. A goal is never a
-  card in a column: cards are tasks, and the columns stay about tasks. Each of a goal's task cards carries the
-  goal's title as a small dimmed label, except while the Goal select shows that goal.
+  card in a column: cards are tasks, and the columns stay about tasks. A goal's cards that sit
+  together in a column carry the goal's title once, small and dimmed, above the first, except while the Goal
+  select shows that goal.
 - **Goal status:** a goal says its status once, in a dot and one short word or phrase ("Running", "Waiting on
   Mark Ellis"), with the mechanics (progress, questions and how long they have waited, a lane it waits for,
   open pull requests, news) in a card on hover and the whole verdict as the row's accessible name; the first
