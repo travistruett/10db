@@ -1169,7 +1169,7 @@ function startSession(
       resolvePreflight(false);
       return;
     }
-    // The builder's harness settings share one `--settings` object with 10db's sandbox and ask rules, and a
+    // The builder's harness settings share one settings object with 10db's sandbox and ask rules, and a
     // value Claude Code refuses makes it skip the object whole. With none, 10db wrote every value itself.
     const laneSandbox = spec.sandbox ?? null;
     // An open chat's read profile is checked whatever else it carries, and so is the closed twin it falls back to.

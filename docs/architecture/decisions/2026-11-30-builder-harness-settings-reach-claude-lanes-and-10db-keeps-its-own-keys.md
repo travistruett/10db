@@ -1,6 +1,8 @@
 # The builder's harness settings reach Claude lanes, and 10db keeps its own keys
 
 - **Date:** 2026-11-30
+- **Amended by:** `decisions/2026-12-22-claude-code-takes-its-settings-over-stdin.md`, on how the settings
+  reach Claude Code and what the editor warns of
 
 ## Decision
 

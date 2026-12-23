@@ -32,8 +32,10 @@ describe('a Full access chat on each kind of account', () => {
     expect(fullAccessEnv({ ANTHROPIC_API_KEY: 'sk-secret', PATH: '/bin' }, keyed)).toEqual({
       PATH: '/bin',
     });
-    expect(fullAccessOptions(profile, keyed).settings).toMatchObject({
-      apiKeyHelper: keyed.apiKeyHelper,
+    // Over stdin the account check would not see the key helper, and refuse the chat.
+    expect(fullAccessOptions(profile, keyed)).toMatchObject({
+      settingsDelivery: 'argv',
+      settings: { apiKeyHelper: keyed.apiKeyHelper },
     });
     const bedrockKey = fullAccessSettings({ ...base, kind: AccountKind.Bedrock, keyInEnv: true });
     expect(bedrockKey).toMatchObject({ permissionMode: 'default', scrub: true });

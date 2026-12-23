@@ -4,7 +4,7 @@ import { MONO_INPUT } from './project-fields-state';
 import { SettingRow, SettingsCard } from './setting-row';
 
 const CLAUDE_HELP =
-  "Claude Code's own settings, as in a settings.json file, given to every Claude lane of this project with --settings. Use it for what Claude Code reads only from settings, such as an experimental switch in env. 10db keeps its own values for the sandbox, permissions, auto mode and the hooks it adds, and for the env names it sets itself; everything else here is yours and wins over 10db's defaults. A key Claude Code doesn't know is kept, and Claude Code ignores it.";
+  "Claude Code's own settings, as in a settings.json file, given to every Claude lane of this project. Use it for what Claude Code reads only from settings, such as an experimental switch in env. 10db keeps its own values for the sandbox, permissions, auto mode and the hooks it adds, and for the env names it sets itself; everything else here is yours and wins over 10db's defaults. A key Claude Code doesn't know is kept, and Claude Code ignores it.";
 
 const PLACEHOLDER = '{\n  "env": { "BASH_DEFAULT_TIMEOUT_MS": "300000" }\n}';
 
@@ -70,8 +70,7 @@ export function ClaudeSettingsCard({
           <Stack gap="xs">
             <ClaudeNotes text={text} />
             <Text size="xs" c="dimmed">
-              Claude Code takes these on its command line, where other programs on this Mac can read
-              them, so keep tokens and passwords out of env.
+              10db stores these unencrypted on this Mac, so keep tokens and passwords out of env.
             </Text>
           </Stack>
         }

@@ -907,7 +907,7 @@ export const ProjectDto = z.object({
    */
   sandboxDockerOptOut: z.boolean(),
   /**
-   * The builder's Claude settings JSON, passed to every Claude lane of the project through `--settings`
+   * The builder's Claude settings JSON, passed to every Claude lane of the project as inline settings
    * with 10db's own keys kept (`TENDB_CLAUDE_KEYS`); null for none.
    */
   claudeHarnessSettings: z.string().nullable(),

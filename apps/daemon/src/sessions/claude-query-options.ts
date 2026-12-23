@@ -46,7 +46,7 @@ export type ClaudeProfile =
       readonly setup: ClaudeProfileSetup;
       /** Days Claude Code keeps the session's transcript, over the builder's own setting; absent leaves theirs. */
       readonly transcriptDays?: number;
-      /** The project's harness settings, merged into `--settings` with 10db's own keys kept; null for none. */
+      /** The project's harness settings, merged into the inline settings with 10db's own keys kept; null for none. */
       readonly builderSettings: Readonly<Record<string, unknown>> | null;
       /** The repo's approved hooks, run after the builder's when the lane is sandboxed; null for none. */
       readonly projectHooks?: Readonly<Record<string, unknown>> | null;
@@ -77,6 +77,7 @@ export type ClaudeProfileOptions = Pick<
   | 'settingSources'
   | 'strictMcpConfig'
   | 'settings'
+  | 'settingsDelivery'
   | 'plugins'
   | 'sandbox'
   | 'systemPrompt'
@@ -104,6 +105,12 @@ function sandboxEnv(
   return { ...sandbox.env, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: mode === 'auto' ? '0' : '1' };
 }
 
+/**
+ * A lane's and Plan's inline settings, with the sandbox merged into them, go to Claude Code over stdin. The SDK's default puts them
+ * on its command line, which any local account can read, and the builder's `env` can hold a credential.
+ */
+const SETTINGS_OFF_ARGV = { settingsDelivery: 'initialize' } as const;
+
 const localPlugins = (paths: readonly string[]) =>
   paths.map((path) => ({ type: 'local' as const, path }));
 
@@ -121,7 +128,7 @@ const without = (
 /**
  * The builder's harness settings less what 10db keeps: its sandbox, permission and auto mode keys, the hook
  * events it injects (a builder hook there could rewrite a call after the guard judged it), and every env name
- * the session sets itself. Claude Code applies `--settings` env over the process env, so a name left in
+ * the session sets itself. Claude Code applies inline settings' env over the process env, so a name left in
  * would replace 10db's value. Every other key is the builder's, unknown ones included.
  */
 function builderPart(
@@ -204,6 +211,7 @@ function laneOptions(
     // Claude Code reads no MCP config itself. No `mcpServers` here either: the SDK would put them on claude's
     // command line, readable by any local account. They arrive over the control channel (setMcpServers).
     strictMcpConfig: true,
+    ...SETTINGS_OFF_ARGV,
     // Set explicitly: the builder's own autoCompactEnabled: false (global ~/.claude.json) reaches the session despite
     // settingSources. Compaction stays on as the emergency fallback. Claude Code reads `autoMode` only from user,
     // managed or inline settings, never the repository's, so a repository cannot loosen the classifier's rules. The
@@ -262,6 +270,7 @@ function exploreOptions(
   return {
     settingSources: [],
     strictMcpConfig: true,
+    ...SETTINGS_OFF_ARGV,
     settings: sandbox
       ? {
           autoCompactEnabled: true,
@@ -321,6 +330,9 @@ export function fullAccessOptions(
   return {
     settingSources: ['user', 'project', 'local'],
     strictMcpConfig: false,
+    // These hold no secret (the helper names a Keychain item), and sent over stdin Claude Code leaves
+    // `apiKeySource` out of the account it reports, by which `checkAccount` knows the helper is in use.
+    settingsDelivery: 'argv',
     settings: {
       autoCompactEnabled: true,
       ...(full.apiKeyHelper === null ? {} : { apiKeyHelper: full.apiKeyHelper }),
