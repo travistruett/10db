@@ -9,7 +9,7 @@ its contents closed but answers `stat` and `access`: its existence, size and mti
 it, and a rename or removal of it, are refused. A `.env*` folder, and a link that leads outside the
 checkout, stay closed down to a stat. `sandbox/secret-stat.ts` (`splitSecrets`) decides which; the gate puts
 the first kind in `filesystem.denyReadData`, a field only 10db's patched srt has
-(`patches/@anthropic-ai__sandbox-runtime@0.0.81.patch`): `(deny file-read-data)` and
+(`patches/@anthropic-ai__sandbox-runtime@0.0.84.patch`): `(deny file-read-data)` and
 `(deny file-write-unlink)` on the path, with `file-read-metadata` left to the profile's default. Drop the
 patch once srt has a data-only deny.
 

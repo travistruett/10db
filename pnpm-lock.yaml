@@ -186,7 +186,7 @@ overrides:
   '@axe-core/playwright>playwright-core': 1.66.1
 
 patchedDependencies:
-  '@anthropic-ai/sandbox-runtime@0.0.81': 6ef7d3d9a11fb8c14eef57f4e9ffa3d8c3d02ebd8ca9dd2cdba5bed1a4fece38
+  '@anthropic-ai/sandbox-runtime@0.0.84': 3be011c87e554d72207c62ad0139c0d19eab5d460b85baa7eb67e493446cefec
 
 importers:
 
@@ -238,8 +238,8 @@ importers:
         specifier: 0.3.353
         version: 0.3.353(@anthropic-ai/sdk@1.24.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
       '@anthropic-ai/sandbox-runtime':
-        specifier: 0.0.81
-        version: 0.0.81(patch_hash=6ef7d3d9a11fb8c14eef57f4e9ffa3d8c3d02ebd8ca9dd2cdba5bed1a4fece38)
+        specifier: 0.0.84
+        version: 0.0.84(patch_hash=3be011c87e554d72207c62ad0139c0d19eab5d460b85baa7eb67e493446cefec)
       '@aws-sdk/client-bedrock-runtime':
         specifier: 3.1193.0
         version: 3.1193.0
@@ -635,10 +635,15 @@ packages:
       '@modelcontextprotocol/sdk': ^1.29.0
       zod: ^4.0.0
 
-  '@anthropic-ai/sandbox-runtime@0.0.81':
-    resolution: {integrity: sha512-bjHDu87gjIR7+Oxy9jPiK3v8CvSELCzfpXa3fjqfSKdvlZET2iF51xcXILWPayTpowB3xtZeQVf2JR916nVW/w==}
+  '@anthropic-ai/sandbox-runtime@0.0.84':
+    resolution: {integrity: sha512-uwaZWMpoaZ8mqIsbCRwtsTMFi1eXcuKSZryjijvej63jb8y934KE3B9VMIAUZkpQOV2YECVjeJWNJccd5yz0Og==}
     engines: {node: '>=22.12.0'}
     hasBin: true
+    peerDependencies:
+      '@microsoft/mxc-sdk': ^1.0.1
+    peerDependenciesMeta:
+      '@microsoft/mxc-sdk':
+        optional: true
 
   '@anthropic-ai/sdk@1.24.0':
     resolution: {integrity: sha512-FvU0d+67HEz7d/66DA10xmhW6Qi8krvlVvGPv6tdWQ+RZKmXRh6pcWAwo/eb+SwpWTiaXtdznoR9FcPC9DWILw==}
@@ -6123,7 +6128,7 @@ snapshots:
       '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@4.6.7)
       zod: 4.6.7
 
-  '@anthropic-ai/sandbox-runtime@0.0.81(patch_hash=6ef7d3d9a11fb8c14eef57f4e9ffa3d8c3d02ebd8ca9dd2cdba5bed1a4fece38)':
+  '@anthropic-ai/sandbox-runtime@0.0.84(patch_hash=3be011c87e554d72207c62ad0139c0d19eab5d460b85baa7eb67e493446cefec)':
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0
