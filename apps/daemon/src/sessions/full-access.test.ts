@@ -39,6 +39,7 @@ describe('a Full access chat on each kind of account', () => {
     expect(bedrockKey).toMatchObject({ permissionMode: 'default', scrub: true });
     expect(fullAccessOptions(profile, bedrockKey)).toMatchObject({
       permissionMode: 'default',
+      settingsDelivery: 'initialize',
       sandboxEnv: { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' },
     });
     expect(

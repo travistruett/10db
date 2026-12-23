@@ -77,6 +77,8 @@ describe("a lane with the builder's harness settings", () => {
 
   it("keeps the builder's env but every name 10db sets", () => {
     expect(settings.env).toEqual({ CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' });
+    // The SDK's default puts the env on the command line, where any local account reads it.
+    expect(options.settingsDelivery).toBe('initialize');
   });
 
   it("runs with 10db's permissions, auto mode and sandbox", () => {
@@ -117,6 +119,7 @@ describe("a lane with the builder's harness settings", () => {
       sandbox,
     );
     expect(chat.settingSources).toEqual([]);
+    expect(chat.settingsDelivery).toBe('initialize');
     const chatHooks = typeof chat.settings === 'object' ? chat.settings.hooks : null;
     expect(chatHooks).toEqual({ Stop: [repoStop] });
   });

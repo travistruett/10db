@@ -49,7 +49,7 @@ export interface SettingsProblem {
 
 /**
  * Why a sandboxed lane must not get its prompt, or null when its inline settings are in force. 10db's
- * sandbox and ask rules travel in one `--settings` object with the builder's harness settings, and Claude
+ * sandbox and ask rules travel in one settings object with the builder's harness settings, and Claude
  * Code skips the whole object when one value in it fails its schema. So the lane runs only once Claude
  * Code itself reports the sandbox on and every ask rule present; an answer that is missing, late or
  * unreadable counts as not loaded.

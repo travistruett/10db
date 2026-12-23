@@ -70,8 +70,7 @@ export function ClaudeSettingsCard({
           <Stack gap="xs">
             <ClaudeNotes text={text} />
             <Text size="xs" c="dimmed">
-              Claude Code takes these on its command line, where other programs on this Mac can read
-              them, so keep tokens and passwords out of env.
+              10db stores these unencrypted on this Mac, so keep tokens and passwords out of env.
             </Text>
           </Stack>
         }
