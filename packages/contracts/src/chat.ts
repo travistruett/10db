@@ -36,15 +36,16 @@ export const CHAT_DEFAULT_TITLE = 'New session';
 /** Most characters of a builder's name for a chat. */
 export const CHAT_RENAME_MAX = 120;
 
-/** What made a chat the builder did not start in Sessions: a Radar report's or a finding's discussion. */
+/** What made a chat the builder did not start in Sessions: a Radar report's or a finding's discussion, or a task's. */
 export const ChatOriginKind = {
   RadarReport: 'radar_report',
   RadarFinding: 'radar_finding',
+  Task: 'task',
 } as const;
 export type ChatOriginKind = ValueOf<typeof ChatOriginKind>;
 
-export const ChatOrigin = z.object({
-  kind: z.enum(ChatOriginKind),
+export const RadarChatOrigin = z.object({
+  kind: z.enum([ChatOriginKind.RadarReport, ChatOriginKind.RadarFinding]),
   /** The report; a finding's own report too, which is where its link goes. */
   runId: ResearchRunId,
   /** The finding a finding's discussion is about; null for a report's. */
@@ -52,6 +53,17 @@ export const ChatOrigin = z.object({
   /** The report's name or the finding's title. */
   title: z.string(),
 });
+export type RadarChatOrigin = z.infer<typeof RadarChatOrigin>;
+
+/** A chat started from a task's drawer, to ask about that task. */
+export const TaskChatOrigin = z.object({
+  kind: z.literal(ChatOriginKind.Task),
+  taskId: TaskId,
+  title: z.string(),
+});
+export type TaskChatOrigin = z.infer<typeof TaskChatOrigin>;
+
+export const ChatOrigin = z.discriminatedUnion('kind', [RadarChatOrigin, TaskChatOrigin]);
 export type ChatOrigin = z.infer<typeof ChatOrigin>;
 
 /** What a nested session starts with: a copy of its parent's conversation so far, or nothing of it. */
@@ -107,12 +119,16 @@ export const ChatDto = z.object({
   fullAccess: z.boolean(),
   /** Whether `fullAccess` was switched during a turn and starts with the next message; the running turn keeps its access. */
   fullAccessPending: z.boolean(),
-  /** Where the chat came from when Radar made it; null for a chat the builder started. */
+  /** What the chat was started to discuss, from Radar or a task's drawer; null for one started in Sessions. */
   from: ChatOrigin.nullable(),
   /** The session it is nested in; null for one that stands on its own. */
   parent: ChatParent.nullable(),
 });
 export type ChatDto = z.infer<typeof ChatDto>;
+
+/** `GET /tasks/:taskId/discussion`: the chat the builder asks about the task in; null before the first question. */
+export const TaskDiscussionDto = z.object({ chat: ChatDto.nullable() });
+export type TaskDiscussionDto = z.infer<typeof TaskDiscussionDto>;
 
 /** What the Full access confirmation tells the builder about where this chat's setup comes from. */
 export const FullAccessPreviewDto = z.object({ notes: z.array(z.string()) });

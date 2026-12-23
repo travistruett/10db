@@ -56,8 +56,9 @@ export interface ChatRowView {
 }
 
 /**
- * The Radar report or finding whose discussion each chat is, read from the columns that name it: one query per
- * table for the whole list. A chat Radar did not make has no entry. A finding's own discussion wins over a report's.
+ * What each chat was started to discuss (a task, a Radar report or a finding), read from the columns that name it:
+ * one query per table for the whole list. A chat started in Sessions has no entry. A finding's own discussion wins
+ * over a report's.
  */
 export function chatOrigins(
   db: DbReader,
@@ -102,7 +103,30 @@ export function chatOrigins(
       title: finding.title,
     });
   }
+  for (const about of db
+    .select({ chatId: schema.chats.id, taskId: schema.tasks.id, title: schema.tasks.title })
+    .from(schema.chats)
+    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.chats.aboutTaskId))
+    .where(inArray(schema.chats.id, ids))
+    .all())
+    origins.set(about.chatId, {
+      kind: ChatOriginKind.Task,
+      taskId: about.taskId,
+      title: about.title,
+    });
   return origins;
+}
+
+/** The chat the builder asks about the task in: the newest started from its drawer and not archived, or null. */
+export function taskDiscussion(db: DbReader, taskId: TaskId): ChatId | null {
+  const row = db
+    .select({ id: schema.chats.id })
+    .from(schema.chats)
+    .where(and(eq(schema.chats.aboutTaskId, taskId), isNull(schema.chats.archivedAt)))
+    .orderBy(desc(schema.chats.id))
+    .limit(1)
+    .get();
+  return row?.id ?? null;
 }
 
 /** What the Sessions screen reads of a row's place; null while the session only reads. */
@@ -302,6 +326,8 @@ export function insertChat(
     readonly tabPosition: number | null;
     /** The chat it is nested in, and what it starts with of it. */
     readonly parent?: { readonly chatId: ChatId; readonly knows: NestedKnows };
+    /** The task it is started to ask about. */
+    readonly aboutTaskId?: TaskId;
   },
 ): ChatRow {
   const row: ChatRow = {
@@ -327,6 +353,7 @@ export function insertChat(
     parentChatId: input.parent?.chatId ?? null,
     parentKnows: input.parent?.knows ?? null,
     parentSeq: null,
+    aboutTaskId: input.aboutTaskId ?? null,
   };
   ctx.tx.insert(schema.chats).values(row).run();
   placeTab(ctx, row.id, input.tabPosition);

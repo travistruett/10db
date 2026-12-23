@@ -78,6 +78,7 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /shapes/:shapeId/proposals/:proposalId/restore': 'the path names the proposal',
   'POST /shapes/:shapeId/proposals/:proposalId/drop': 'the path names the proposal',
   'POST /goals/:goalId/discuss': 'the path names the goal',
+  'POST /tasks/:taskId/discuss': 'the path names the task',
   'POST /goals/:goalId/remove-draft': 'the path names the goal',
   'POST /sharing/certificate': "asks for this Mac's own certificate",
   'POST /sharing/connect': 'connects this Mac',

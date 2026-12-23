@@ -41,6 +41,7 @@ import {
   type ConversationItemId,
   type ProjectId,
   type ShapeModelOption,
+  type TaskId,
   WorkPlace,
 } from '@10db/contracts';
 import {
@@ -49,6 +50,7 @@ import {
   deleteAppSetting,
   findOpenByFoldKey,
   chatOrigins,
+  taskDiscussion,
   chatView,
   getChat,
   getTask,
@@ -98,6 +100,7 @@ import type { Logger } from '../log';
 import { chatFolder } from './hooks';
 import { forgetAskedFor } from './last-choice';
 import type { ChatWorkService } from './work-service';
+import { discussTask } from './task-discussion';
 import { chatWorkCardKey } from './work-card';
 
 // Sessions spec §7.1, §10: a chat's life on the daemon. It is made with its conversation on the
@@ -201,6 +204,10 @@ export interface ChatMessageInput {
 
 export interface ChatService {
   create(input: ChatCreateInput): ChatDto;
+  /** The chat the builder asks about the task in; null while there is none open. */
+  taskDiscussion(taskId: TaskId): ChatDto | null;
+  /** The same chat, made when there is none. It starts no turn and opens no tab. */
+  discussTask(taskId: TaskId): ChatDto;
   get(id: ChatId): ChatDto;
   open(): ChatDto[];
   /** The chats nested in this one, oldest first, closed and archived ones included. */
@@ -499,6 +506,13 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       });
       return dtoOf(id);
     },
+
+    taskDiscussion(taskId) {
+      const id = taskDiscussion(state.db, taskId);
+      return id === null ? null : dtoOf(id);
+    },
+
+    discussTask: (taskId) => dtoOf(discussTask(state, taskId)),
 
     get: dtoOf,
 

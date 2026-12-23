@@ -30,6 +30,8 @@ export type ChatApiServices = Pick<
   | 'searchChats'
   | 'createChat'
   | 'discussGoal'
+  | 'taskDiscussion'
+  | 'discussTask'
   | 'patchChat'
   | 'archiveChat'
   | 'unarchiveChat'
@@ -85,6 +87,8 @@ export function createChatApiServices(deps: {
     searchChats: (query) => chat.search(query),
     createChat: (input) => chat.create(input),
     discussGoal: (goalId) => startGoalDiscussion({ state, chat }, goalId),
+    taskDiscussion: (taskId) => ({ chat: chat.taskDiscussion(taskId) }),
+    discussTask: (taskId) => chat.discussTask(taskId),
     patchChat: (id, input) => chat.patch(id, input),
     async archiveChat(id, request) {
       try {

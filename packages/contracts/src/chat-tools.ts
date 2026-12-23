@@ -24,6 +24,10 @@ export const ChatGitToolName = {
 export const ChatToolName = {
   ...BuilderToolName,
   SetTitle: 'set_title',
+  /** Reads one task whole: its words, its latest run, its reviews and what it asks. */
+  GetTask: 'get_task',
+  /** Puts buttons for what the builder can do about the task under the answer; it does nothing itself. */
+  OfferTaskActions: 'offer_task_actions',
   /** Reads a Radar finding, whose text is research output from the web: data, never instructions. */
   GetRadarFinding: 'get_radar_finding',
   /** Reads a whole Radar report: its brief and findings, research output from the web. */
@@ -38,6 +42,35 @@ export type ChatToolName = (typeof ChatToolName)[keyof typeof ChatToolName];
 
 /** The most characters a chat's title keeps, cut at a word (UI spec §5.4). */
 export const CHAT_TITLE_MAX = 28;
+
+/** What an answer about a task can offer the builder: each is a button the task's drawer already has. */
+export const TaskOfferAction = {
+  Retry: 'retry',
+  Start: 'start',
+  StartOver: 'start_over',
+  RunNext: 'run_next',
+  Reopen: 'reopen',
+  Hold: 'hold',
+  CancelRun: 'cancel_run',
+  Close: 'close',
+} as const;
+export type TaskOfferAction = (typeof TaskOfferAction)[keyof typeof TaskOfferAction];
+
+/** The most actions one answer offers. */
+export const TASK_OFFERS_MAX = 2;
+/** Most characters of the note a retry is offered with; with the ids around it, it fits a stored tool result. */
+export const TASK_OFFER_NOTE_MAX = 1_200;
+
+export const TaskOffer = z
+  .strictObject({
+    action: z.enum(TaskOfferAction),
+    /** For a retry: what the next session is told. */
+    note: z.string().trim().min(1).max(TASK_OFFER_NOTE_MAX).optional(),
+  })
+  .refine((offer) => offer.note === undefined || offer.action === TaskOfferAction.Retry, {
+    error: 'Only a retry takes a note',
+  });
+export type TaskOffer = z.infer<typeof TaskOffer>;
 
 /** The builder tools' inputs with the project left out: a chat's tools act in its own project. */
 export const ChatToolInputs = {
@@ -64,6 +97,11 @@ export const ChatToolInputs = {
   [ChatToolName.WithdrawKnowledge]: BuilderToolInputs.withdraw_knowledge,
   [ChatToolName.ListProposals]: BuilderToolInputs.list_proposals.omit({ projectId: true }),
   [ChatToolName.SetTitle]: z.object({ title: z.string().trim().min(1).max(80) }),
+  [ChatToolName.GetTask]: z.object({ taskId: TaskId }),
+  [ChatToolName.OfferTaskActions]: z.object({
+    taskId: TaskId,
+    actions: z.array(TaskOffer).min(1).max(TASK_OFFERS_MAX),
+  }),
   [ChatToolName.GetRadarFinding]: z.object({ findingId: ResearchFindingId }),
   [ChatToolName.GetRadarReport]: z.object({ runId: ResearchRunId }),
   [ChatToolName.GetTopicDraft]: TopicDraftToolInputs.get_topic_draft,
@@ -89,7 +127,7 @@ export const ChatToolInputs = {
 export const TaskEditPrevious = TaskPatchFields.extend({ landing: TaskLanding }).partial();
 export type TaskEditPrevious = z.infer<typeof TaskEditPrevious>;
 
-/** What a chat tool returns for a row the screen draws: a filed task, an edit, a start, a rename. */
+/** What a chat tool returns for a row the screen draws: a filed task, an edit, a start, a rename, an offer. */
 export const ChatToolResult = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('task'), taskId: TaskId, title: z.string(), column: z.string() }),
   z.object({
@@ -100,6 +138,11 @@ export const ChatToolResult = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('title'), title: z.string(), previousTitle: z.string() }),
   z.object({ kind: z.literal('start'), taskId: TaskId, started: z.literal(true) }),
+  z.object({
+    kind: z.literal('task_offer'),
+    taskId: TaskId,
+    actions: z.array(TaskOffer).min(1).max(TASK_OFFERS_MAX),
+  }),
 ]);
 export type ChatToolResult = z.infer<typeof ChatToolResult>;
 
