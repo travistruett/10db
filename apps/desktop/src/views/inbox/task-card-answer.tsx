@@ -6,7 +6,7 @@ import {
   isWaitingCard,
   type DecisionRecording,
   type InboxItemDto,
-  type WorkstreamId,
+  type WorkstreamSummaryDto,
 } from '@10db/contracts';
 import { Text } from '@mantine/core';
 import { useRef, useState } from 'react';
@@ -17,27 +17,40 @@ import { InboxCard } from './inbox-card';
 import { defaultRecording } from './record-decision';
 import { useCardAnswer } from './use-card-answer';
 
+/** Cards about something a run did on the side, or that it failed: its work does not wait on their answer. */
+const ASIDE: readonly CardType[] = [
+  CardType.TaskFailed,
+  CardType.SkippedCalls,
+  CardType.SettingsChanged,
+  CardType.StrayWrite,
+  CardType.GuardrailStray,
+  CardType.ForeignClaimWrite,
+];
+
 /**
- * The open card a task's run waits on, newest first when there are several: one that asks for an answer. A flag
- * that only tells, a card 10db is still handling and a question it went ahead on ask nothing here. Nor does a
- * failed run's: the drawer shows its problems with the same ways on, whether or not the card has answers too.
+ * The open card a task's work waits on: the one its run names, else the newest that targets the run and asks for
+ * an answer. A flag that only tells, a card 10db is still handling, a question it went ahead on and a card about
+ * something else the run did ask nothing here. Nor does a failed run's: the drawer shows its problems with the
+ * same ways on. A red base is fixed for every run it holds, so its card stays in the Inbox.
  */
 export function cardOfRun(
   items: readonly InboxItemDto[],
-  run: WorkstreamId | undefined,
+  run: Pick<WorkstreamSummaryDto, 'id' | 'nextAction'> | undefined,
 ): InboxItemDto | null {
-  if (run === undefined) return null;
+  if (run === undefined || run.nextAction.kind === 'base_red') return null;
+  const asking = items.filter(
+    (item) =>
+      item.targets.some((target) => target.workstreamId === run.id) &&
+      !isDismissable(item) &&
+      !isWaitingCard(item) &&
+      !isAssumedQuestion(item) &&
+      !ASIDE.some((type) => isCardType(item, type)),
+  );
+  const named = 'inboxId' in run.nextAction ? run.nextAction.inboxId : null;
   return (
-    items
-      .filter(
-        (item) =>
-          item.targets.some((target) => target.workstreamId === run) &&
-          !isDismissable(item) &&
-          !isCardType(item, CardType.TaskFailed) &&
-          !isWaitingCard(item) &&
-          !isAssumedQuestion(item),
-      )
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
+    asking.find((item) => item.id === named) ??
+    asking.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ??
+    null
   );
 }
 

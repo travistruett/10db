@@ -478,7 +478,9 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await expect
     .poll(async () => (await activeRuns()).find((w) => w.taskTitle === TASK)?.notice?.line)
     .toBe(waitLine);
-  await expect(page.getByRole('listitem', { name: TASK }).getByText(waitLine)).toBeVisible();
+  await expect(
+    page.getByRole('listitem', { name: TASK }).getByText(waitLine, { exact: true }),
+  ).toBeVisible();
   // Held, the waiting task needs the builder, and its card says it is on hold.
   await page.getByRole('button', { name: `Actions for ${TASK}` }).click();
   await page.getByRole('menuitem', { name: 'Hold', exact: true }).click();

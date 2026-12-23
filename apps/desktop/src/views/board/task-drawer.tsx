@@ -228,7 +228,7 @@ export function TaskDrawer({
     evals,
   });
   // A pass's page is answered and signed off in the Workbench, never here.
-  const card = batch?.passId == null ? cardOfRun(inbox, run?.id) : null;
+  const card = batch?.passId == null ? cardOfRun(inbox, run) : null;
   const events = taskTimeline(run, batch, activity.rows);
   const live = run !== undefined && !isTerminal(run.state);
   const editing = draft !== null;

@@ -53,8 +53,9 @@ function blockedSentence(input: CardLineInput, said?: string): string | null {
   return blocked.why === said ? next : `${sentence(blocked.why)} ${next}`;
 }
 
-/** Why Auto-start passes over the task, without the words the headline has already said. */
+/** Why Auto-start passes over the task, without the words the headline has already said; a wait says itself. */
 function skippedSentence({ autoStart, task }: CardLineInput): string | null {
+  if ((task.unmetDependencies ?? []).length > 0) return null;
   const line = autoStartLine(autoStart, task);
   return line === null ? null : sentence(line.replace(/^Auto-start skips it: /, ''));
 }
