@@ -7,7 +7,7 @@
   - disable-library-validation: the daemon loads native modules (better_sqlite3.node) from the
     bundle's Resources. scripts/release/sign-app.sh signs them with the same identity, but a build
     signed ad hoc has no Team ID to match, so the check is turned off for this one process.
-  The desktop binary gets no entitlements.
+  The desktop binary has its own, desktop.plist.
 -->
 <plist version="1.0">
 <dict>

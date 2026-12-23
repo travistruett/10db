@@ -345,6 +345,7 @@ async function startUpdatable() {
     build: {
       commit: 'a'.repeat(40),
       repository: 'acme/10db',
+      channel: 'main',
       releaseDir: skill.home,
       updatable: true,
     },

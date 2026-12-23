@@ -27,7 +27,7 @@ It is for people who would rather build more of the product than babysit ten ter
 control of what ships.
 
 > **Early.** 10db is built by one person and changes daily. It has been building itself since its third week:
-> 655 of its first 1,181 merged pull requests were shipped by 10db. Builds are unsigned and macOS only.
+> 655 of its first 1,181 merged pull requests were shipped by 10db. Builds are macOS only.
 
 ## What you get
 
@@ -78,7 +78,7 @@ GitHub builds the app, so nothing compiles on your Mac. `make install-app` insta
 
 Once installed, 10db follows `main`: when a newer build is ready, an Update button appears at the top right.
 Settings › Updates can have 10db install updates by itself instead, when nothing is mid-session.
-The build is unsigned, so install it only this way: Gatekeeper refuses a copy opened from a download. Backups,
+These builds are not notarized, so install them only this way: Gatekeeper refuses a copy opened from a download. Backups,
 rollback and the self-update are covered in [Install and update](docs/install.md).
 
 ## First run

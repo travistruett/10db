@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
 import { silentLogger } from '../log';
+import { readBuildInfo } from './build-info';
 import { createScriptInstaller, type ScriptInstaller } from './script-installer';
 
 const COMMIT = 'd'.repeat(40);
@@ -84,6 +85,25 @@ describe('stage', () => {
     await installer.stage(TARGET, RUNNING, null, COMMIT);
     expect(invocations()[0]).not.toContain('--have');
     expect(existsSync(join(workDir, 'stage', 'old.dmg'))).toBe(false);
+  });
+
+  it('stages from the releases for an app built as one, and from main for any other', async () => {
+    fakeScript(stagedOk());
+    const bundle = join(dir.path, 'bundle');
+    mkdirSync(bundle);
+    for (const [channel, source] of [
+      ['release', '--release'],
+      [undefined, 'main'],
+    ]) {
+      writeFileSync(
+        join(bundle, 'build-info.json'),
+        JSON.stringify({ commit: RUNNING, repository: TARGET.repo, channel }),
+      );
+      const built = readBuildInfo(bundle);
+      if (built === null) throw new Error('the build info was not read');
+      await installerWith({ channel: built.channel }).stage(TARGET, RUNNING);
+      expect(invocations().at(-1)?.split(' ').at(-1)).toBe(source);
+    }
   });
 
   it('starts from an empty stage directory, so an old build is never installed', async () => {

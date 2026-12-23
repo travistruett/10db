@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -100,6 +100,51 @@ describe('install-app.sh --stage', () => {
     expect(existsSync(join(box.root, 'waited', 'commit'))).toBe(false);
   });
 
+  it('once the app is signed, takes only a build the same Apple team signed', () => {
+    mkdirSync(join(app(), 'Contents', '_CodeSignature'));
+    const signed = { STUB_APP_TEAM: 'M2N974MWZX', STUB_ARTIFACTS: 'signed-dmg unsigned-dmg' };
+    const staged = () => existsSync(join(stageDir, 'commit'));
+
+    // Signed by somebody else, and a run that holds only main's unsigned build.
+    expect(stage({ ...signed, STUB_DMG_TEAM: 'EVILTEAM99' }).status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, step: 'verify-signature' });
+    expect(stage({ ...signed, STUB_ARTIFACTS: 'unsigned-dmg' }).status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, step: 'verify-signature' });
+    // An installed app whose signature names no team can't say whose builds to take.
+    expect(stage({ ...signed, STUB_APP_TEAM: '', STUB_DMG_TEAM: 'M2N974MWZX' }).status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, step: 'verify-signature' });
+    expect(staged()).toBe(false);
+
+    const own = stage({ ...signed, STUB_DMG_TEAM: 'M2N974MWZX' });
+    expect(own.stderr).toBe('');
+    expect(staged()).toBe(true);
+    expect(
+      gh()
+        .filter((call) => call.startsWith('gh run download'))
+        .at(-1),
+    ).toContain('--name signed-dmg');
+
+    // The staged build is checked again before 10db is asked to quit.
+    expect(apply({ ...signed, STUB_DMG_TEAM: 'EVILTEAM99' }).status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, step: 'verify-signature' });
+    expect(osascripts()).toEqual([]);
+    expect(box.marker(app())).toBe('old build');
+  });
+
+  it('for an app installed from a release, stages the latest release and never a build of main', () => {
+    const release = 'c'.repeat(40);
+    const result = stage({ STUB_RELEASE_SHA: release }, ['--running', 'e'.repeat(40), '--release']);
+    expect(result.stderr).toBe('');
+    expect(readFileSync(join(stageDir, 'commit'), 'utf8').trim()).toBe(release);
+    expect(gh().filter((call) => /^gh (run|workflow) /.test(call))).toEqual([]);
+
+    const again = run(['--stage', join(box.root, 'other'), '--running', release, '--release'], {
+      STUB_RELEASE_SHA: release,
+    });
+    expect(again.status).toBe(0);
+    expect(status()).toMatchObject({ ok: true, step: 'current' });
+  });
+
   it.each([
     {
       name: 'GitHub cannot be reached',
@@ -136,6 +181,18 @@ describe('install-app.sh --stage', () => {
 describe('install-app.sh --apply', () => {
   beforeEach(() => {
     expect(stage().status).toBe(0);
+  });
+
+  it('leaves the app whole and starts it again when macOS refuses to let it be replaced', () => {
+    expect(stage().status).toBe(0);
+    const result = apply({ STUB_MV_APP_REFUSED: '1' });
+    expect(result.status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, mode: 'apply', step: 'replace-app' });
+    expect(String(status()['message'])).toContain('App Management');
+    expect(result.stderr).not.toContain('could not put the previous app back');
+    expect(box.marker(app())).toBe('old build');
+    expect(box.list(box.previousDir)).toEqual([]);
+    expect(opened()).toHaveLength(1);
   });
 
   it('quits the app, installs the staged build without asking GitHub, and starts it again', () => {
