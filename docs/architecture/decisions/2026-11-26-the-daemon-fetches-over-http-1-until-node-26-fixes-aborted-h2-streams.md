@@ -1,6 +1,8 @@
 # The daemon fetches over HTTP/1.1 until Node 26 fixes aborted HTTP/2 streams
 
 - **Date:** 2026-11-26
+- **Amended by:** `decisions/2026-12-22-the-daemon-stays-on-http-1-until-undici-fixes-orphaned-h2-streams.md`, on when to
+  return to HTTP/2 and what goes then
 
 ## Decision
 
