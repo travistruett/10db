@@ -115,7 +115,7 @@ jobs:
       - run: |
           uname -m; sw_vers -productVersion; xcrun notarytool --version
           security find-certificate -a -c "Developer ID Certification Authority" -p /Library/Keychains/System.keychain > ca.pem
-          awk '/BEGIN/{n++} {print > "ca" n ".crt"}' ca.pem
+          awk '/BEGIN/{n++} {print > ("ca" n ".crt")}' ca.pem
           for c in ca[0-9]*.crt; do /usr/bin/openssl x509 -in "$c" -noout -subject -enddate; done
           mkdir mnt && hdiutil attach -quiet -nobrowse -readonly -mountpoint mnt signed/*.dmg
           codesign --verify --deep --strict --verbose=2 mnt/10db.app
