@@ -39,8 +39,8 @@ import {
   insertItem,
   listFiles,
   listItemFiles,
+  hasItemOfKind,
   listItems,
-  listItemsOfKind,
   listPrecedents,
   planIdOfChat,
   planOfChat,
@@ -476,10 +476,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           };
     const parent = knownParent(chatOf(conv));
     // A session that started from the text holds none of the parent's.
-    if (
-      parent === null ||
-      listItemsOfKind(state.db, conv.id, ConversationItemKind.Digest).length > 0
-    )
+    if (parent === null || hasItemOfKind(state.db, conv.id, ConversationItemKind.Digest))
       return own;
     // The parent's as they stand now, which is at least what the copy holds: a picture too many goes as a path.
     const copied = carriedBy(getConversation(state.db, parent.conversationId), limits);
@@ -1253,8 +1250,18 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       const chat = chatOf(conv);
       // Until a nested chat was given its parent's words, its own are only the message it starts with.
       const begins = knownParent(chat) !== null && chat.parentSeq === null;
+      // The first start's note names the files it was given; a later one finds them here.
+      const given = begins ? [] : parentFilesOf(conv, chat);
       return [
         ...saidBefore(chat),
+        ...(given.length === 0
+          ? []
+          : [
+              [
+                'The files given to the session this one was split off from, copied for you:',
+                ...given,
+              ].join('\n'),
+            ]),
         ...(begins ? [] : [chatDigest(state, conv.id, fileLinesOf(conv))]),
         ...(shapeId === null || deps.plan === undefined ? [] : [deps.plan.digest(shapeId)]),
       ]
@@ -1280,6 +1287,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
 
     copied(ctx, conv, given) {
       const chat = chatOf(conv);
+      // Claude Code says a session has started at each turn; where it split off is told once.
+      if (chat.parentSeq !== null) return;
       setParentSeq(ctx, chat.id, given.seq);
       const parent = knownParent(chat);
       if (given.as !== CopiedAs.Digest || parent === null) return;

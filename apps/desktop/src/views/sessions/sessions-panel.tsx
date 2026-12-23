@@ -201,7 +201,8 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
       groups.flatMap((g) => g.rows),
       row.key,
     );
-    const open = !folded.has(row.key);
+    // The selected session stays drawn inside a folded one, whose fold hides what is in it as well.
+    const open = !folded.has(row.key) && !row.under.some((key) => folded.has(key));
     const hidden = open ? [] : inside.filter((r) => r.key !== selectedKey);
     const own = states.get(row.key);
     const state =

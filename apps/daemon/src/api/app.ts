@@ -661,7 +661,7 @@ async function builderMessage(c: Context): Promise<{
   };
 }
 
-/** `GET /chats?open=1`: the open tabs, the only list this route serves. */
+/** `GET /chats?open=1`: the open tabs. `GET /chats?nestedIn=<id>`: the chats nested in one, open or not. */
 const OpenChatsQuery = z.union([
   z.strictObject({ open: z.literal('1') }),
   z.strictObject({ nestedIn: ChatId }),

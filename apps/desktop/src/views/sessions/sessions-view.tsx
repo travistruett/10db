@@ -24,7 +24,7 @@ import {
   writeFreshTabs,
   type FreshTab as FreshTabState,
 } from './fresh-tabs';
-import { draftKey, sessionDrafts, type SendRequest } from './session-drafts';
+import { draftKey, freshHolds, sessionDrafts, type SendRequest } from './session-drafts';
 import type { SessionsSearch } from './sessions-search';
 import { closedTabs, useClosedTabs } from './closed-tabs';
 import { usePlanOpen } from './plan/plan-choice';
@@ -100,8 +100,8 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const list = projects.data ?? [];
   // A fresh tab holds nothing yet, so one whose project is gone is dropped once the projects are known. It goes
   // through `dropped`, as a closed one does, so the URL's `?fresh=` cannot restore it from storage again.
-  // One to be nested in a session that has closed goes too, unless it is on screen: only that session's menu leads
-  // back to it.
+  // One to be nested in a session that has closed goes too, unless it is on screen or holds words or files: only
+  // that session's menu leads back to it, and opening the session again must find them.
   const chats = open.data ?? [];
   const orphans = fresh.filter(
     (tab) =>
@@ -109,6 +109,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
       (open.isSuccess &&
         tab.parent !== null &&
         tab.id !== search.fresh &&
+        !freshHolds(tab.id) &&
         !chats.some((chat) => chat.id === tab.parent?.chatId)),
   );
   if (orphans.length > 0) {
@@ -242,6 +243,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
 
   const closing = useSessionClosing({
     rows,
+    folded,
     selected,
     chatCount: chats.length,
     onSelect: select_,
@@ -428,8 +430,10 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           onFold={(row, fold) => {
             setFolded((now) => {
               const next = new Set(now);
-              if (fold) next.add(row.key);
-              else next.delete(row.key);
+              if (fold) return next.add(row.key);
+              next.delete(row.key);
+              // The selected session is drawn inside a folded one too: showing what is in it opens the way to it.
+              if (row.kind === 'chat') for (const key of row.under) next.delete(key);
               return next;
             });
           }}

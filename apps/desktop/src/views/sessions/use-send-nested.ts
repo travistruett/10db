@@ -1,28 +1,31 @@
 import { NestedKnows, type ChatDto, type ShapeFileDto } from '@10db/contracts';
-import type { Draft } from '../../conversation/drafts';
+import { afterFailedSend, type Draft } from '../../conversation/drafts';
 import { useCreateChat } from '../../daemon/chat-queries';
 import { useSendConversationMessage } from '../../daemon/conversation-queries';
 import { useReadChatFiles, useRemoveChatFile } from '../../daemon/shape-queries';
 import { attachedFiles } from './attached-files';
 import { draftKey, sessionDrafts } from './session-drafts';
 
-/** The nested session's own copies of its parent's `files`, each taken once. */
+/** The nested session's own copies of its parent's `files`, by the parent's, each taken once. */
 function copiesOf(
   files: readonly ShapeFileDto[],
   stored: readonly ShapeFileDto[],
-): readonly ShapeFileDto[] {
+): ReadonlyMap<ShapeFileDto, ShapeFileDto> {
   // Newest first: a file waiting to be sent was dropped after any other of its name.
   const left = stored.toReversed();
-  return files.flatMap((file) => {
+  const copies = new Map<ShapeFileDto, ShapeFileDto>();
+  for (const file of files) {
     const at = left.findIndex((copy) => copy.name === file.name && copy.size === file.size);
-    return at === -1 ? [] : left.splice(at, 1);
-  });
+    const [copy] = at === -1 ? [] : left.splice(at, 1);
+    if (copy !== undefined) copies.set(file, copy);
+  }
+  return copies;
 }
 
 /**
  * Sends a message to a new session nested in `chat`, which starts with a copy of its conversation, and leaves the
  * builder where they are. The files waiting beside the composer go with it. Rejects when no session was made;
- * when one was and the message did not go, the message waits in its composer and the answer says so.
+ * when one was and the message or a file did not go, the answer says where it waits.
  */
 export function useSendNested(chat: ChatDto): (draft: Draft) => Promise<string | null> {
   const create = useCreateChat();
@@ -38,7 +41,7 @@ export function useSendNested(chat: ChatDto): (draft: Draft) => Promise<string |
         tabPosition: chat.tabPosition ?? 0,
         parent: { chatId: chat.id, knows: NestedKnows.Conversation },
       });
-      let copies: readonly ShapeFileDto[] = [];
+      let copies: ReadonlyMap<ShapeFileDto, ShapeFileDto> = new Map();
       try {
         if (files.length > 0) copies = copiesOf(files, await readFiles(made.id));
         await send.mutateAsync({
@@ -46,20 +49,24 @@ export function useSendNested(chat: ChatDto): (draft: Draft) => Promise<string |
           text: draft.text,
           mentions: draft.mentions,
           pictures: draft.pictures,
-          fileIds: copies.map((file) => file.id),
+          fileIds: [...copies.values()].map((file) => file.id),
         });
       } catch (error) {
-        sessionDrafts.set(draftKey.chat(made.id), draft);
-        attachedFiles.change(made.id, () => copies);
+        const key = draftKey.chat(made.id);
+        sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), draft));
+        attachedFiles.change(made.id, (now) => [...copies.values(), ...now]);
         failure = `The nested session is made, but your message waits in its composer: ${error instanceof Error ? error.message : String(error)}`;
       }
       // A file whose copy was not read back stays beside the parent's composer, so it is never beside neither.
-      if (copies.length < files.length) {
-        attachedFiles.change(chat.id, (now) => [...files, ...now]);
-        return;
+      const kept = files.filter((file) => !copies.has(file));
+      if (kept.length > 0) {
+        attachedFiles.change(chat.id, (now) => [...kept, ...now]);
+        failure = `${(failure ?? 'The nested session has your message').replace(/\.$/, '')}. Not copied, so still here: ${kept.map((file) => file.name).join(', ')}.`;
       }
       await Promise.allSettled(
-        files.map((file) => removeFile.mutateAsync({ chatId: chat.id, fileId: file.id })),
+        [...copies.keys()].map((file) =>
+          removeFile.mutateAsync({ chatId: chat.id, fileId: file.id }),
+        ),
       );
     });
     return failure;

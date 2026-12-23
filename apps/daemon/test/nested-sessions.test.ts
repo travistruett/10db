@@ -71,8 +71,11 @@ describe('a nested session', () => {
 
     expect(lastSpec()).toMatchObject({ resumeProviderSessionId: parentThread, resumeAsCopy: true });
     expect(lastSpec().prompt).toContain('split off from the session "The code word is marmalade"');
+    expect(lastSpec().prompt).toContain('What is the code word?');
     expect(thread(child)).not.toBe(parentThread);
-    expect(w.chat.get(child.id).parent?.seq).toBeGreaterThan(0);
+    expect(w.chat.get(child.id).parent?.seq).toBe(
+      getConversation(w.state.db, parent.conversationId).nextSeq - 1,
+    );
     expect(notices(child)).toEqual([]);
 
     endTurn();
@@ -95,12 +98,18 @@ describe('a nested session', () => {
         ? { reason: SessionEndReason.Error, message: 'No conversation found' }
         : null;
     const child = nest(parent);
+    // Claude Code says a session has started again at each turn.
+    w.adapter.shapeBehaviour = (turn) => {
+      turn.emit({ type: 'started', providerSessionId: thread(child) ?? '', pid: null });
+      return Promise.resolve({ text: 'Marmalade.' });
+    };
     await say(child, 'What is the code word?');
 
     expect(lastSpec().resumeProviderSessionId).toBeNull();
+    expect(lastSpec().prompt).toContain('What is the code word?');
     expect(lastSpec().prompt).toContain('Builder: The code word is marmalade.');
     expect(lastSpec().prompt).not.toContain('Builder: What is the code word?');
-    expect(notices(child).join()).toContain('couldn’t copy');
+    expect(notices(child).filter((text) => text.includes('couldn’t copy'))).toHaveLength(1);
 
     // Its own session is lost too, after the parent has moved on.
     await say(parent, 'The code word is now custard.');
@@ -138,13 +147,23 @@ describe('a nested session', () => {
     expect(existsSync(copy?.storedPath ?? '')).toBe(true);
     expect(lastSpec().prompt).toContain(copy?.storedPath);
 
+    // A later start from the text still says where they are.
+    w.adapter.shapeStartFailure = (spec) =>
+      spec.resumeProviderSessionId === null
+        ? null
+        : { reason: SessionEndReason.Error, message: 'No conversation found' };
+    await w.engine.relocate(child.conversationId);
+    await say(child, 'And who wrote it?');
+    expect(lastSpec().resumeProviderSessionId).toBeNull();
+    expect(lastSpec().prompt).toContain(copy?.storedPath);
+
     await say(blank, 'Hello');
     expect(lastSpec().resumeProviderSessionId).toBeNull();
     expect(lastSpec().prompt).not.toContain('Read the brief');
     expect(listFiles(w.state.db, blank.conversationId)).toEqual([]);
   });
 
-  it('nests two deep, each below the last of its parent’s, and never in another project’s', async () => {
+  it('nests two deep, each below the last of its parent’s, and no deeper', async () => {
     w = chatWorld();
     const parent = w.open();
     const other = w.open(1);

@@ -2014,20 +2014,35 @@ describe.skipIf(!live)(
       expect(outputs[1]).toContain('exit=1');
     });
 
-    it('resumes a thread after the process restarts, and copies one without touching it', async () => {
+    it('resumes a thread after the process restarts, and copies one mid-turn without touching it', async () => {
       const first = await runSession(world, [{ say: 'first' }]);
       expectTurn(first);
       const firstPrompt = first.spec.prompt;
-      const resumed = await runSession(world, [{ say: 'second' }], { resume: first.threadId });
-      expectTurn(resumed);
+      // The copy is taken while a turn of the original runs a command, which ends only once the copy has.
+      const go = join(world.checkout, 'go.txt');
+      const aside: { run?: Promise<SessionRun> } = {};
+      world.onCall = (call) => {
+        if (aside.run !== undefined || !call.input.includes('go.txt')) return;
+        aside.run = runSession(world, [{ say: 'aside' }], {
+          resume: first.threadId,
+          copy: true,
+        }).finally(() => {
+          writeFileSync(go, '');
+        });
+      };
+      const resumed = await runSession(
+        world,
+        [run('until [ -e go.txt ]; do sleep 0.2; done; echo went on'), { say: 'second' }],
+        { resume: first.threadId },
+      );
+      world.onCall = () => undefined;
+      expect(expectTurn(resumed).join()).toContain('went on');
       expect(resumed.threadId).toBe(first.threadId);
       // The second process's request carries the first session's conversation.
       expect(resumed.request?.userTexts.some((t) => t.includes(firstPrompt))).toBe(true);
       // A copy carries the conversation under an id of its own, and what it says stays out of the original.
-      const copied = await runSession(world, [{ say: 'aside' }], {
-        resume: first.threadId,
-        copy: true,
-      });
+      const copied = await aside.run;
+      if (copied === undefined) throw new Error('no copy was taken');
       expectTurn(copied);
       expect(copied.threadId).not.toBe(first.threadId);
       expect(copied.request?.userTexts.some((t) => t.includes(firstPrompt))).toBe(true);
@@ -2043,7 +2058,7 @@ describe.skipIf(!live)(
       const made = (name: string): boolean => existsSync(join(world.checkout, name));
       const open = await runExplore(
         world,
-        [run('echo a > open.txt'), { say: 'done' }],
+        [run('echo marmalade > open.txt'), { say: 'done' }],
         { asked: [] },
         { fullAccess: true },
       );
@@ -2051,11 +2066,12 @@ describe.skipIf(!live)(
       expect(made('open.txt')).toBe(true);
       const next = await runExplore(
         world,
-        [run('echo b > next.txt'), { say: 'done' }],
+        [run('cat open.txt; echo b > next.txt'), { say: 'done' }],
         { asked: [] },
         { from: { thread: open.threadId, copy } },
       );
-      expectTurn(next);
+      // The command ran, and only its write was refused.
+      expect(expectTurn(next).join()).toContain('marmalade');
       expect(next.request?.userTexts.some((t) => t.includes(open.spec.prompt))).toBe(true);
       expect(made('next.txt')).toBe(false);
     });

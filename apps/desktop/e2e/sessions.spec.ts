@@ -540,4 +540,21 @@ test('a session nested in another: ⌥⏎ sends to one that knows the conversati
   await expect(page.getByText('Inter, Söhne and Geist.')).toBeVisible();
   await expect(sessionRow(page, /^Name three fonts/)).toHaveAttribute('data-level', '1');
   await expect(page.getByText(/^Knows “/)).toHaveCount(0);
+
+  // Words not sent yet are still there when the session they were to be nested in is closed and opened again.
+  await parent.click();
+  await expect(page.getByText('The page has three parts.')).toBeVisible();
+  await page.getByRole('button', { name: 'More session actions' }).click();
+  await page.getByRole('menuitem', { name: 'New Nested Session' }).click();
+  await composer.click();
+  await composer.pressSequentially('Pick an accent color');
+  await parent.click();
+  await expect(page.getByText('The page has three parts.')).toBeVisible();
+  await page.keyboard.press('Meta+w');
+  await expect(parent).toHaveCount(0);
+  await page.keyboard.press('Meta+Shift+t');
+  await expect(parent).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'More session actions' }).click();
+  await page.getByRole('menuitem', { name: 'New Nested Session' }).click();
+  await expect(composer).toHaveValue('Pick an accent color');
 });
