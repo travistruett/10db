@@ -642,6 +642,20 @@ describe('the Apple signing secrets', () => {
     }
   });
 
+  it('publish a release under the names installed apps ask for', () => {
+    const publish = readWorkflow('.github/workflows/release.yml').jobs['publish'];
+    const uploads = publish?.steps?.map((step) => step.run ?? '').join('\n') ?? '';
+    const installer = readRepoFile('scripts/release/install-app.sh');
+    for (const name of ['10db.dmg', 'SHA256SUMS', 'release.json']) {
+      expect(uploads).toContain(`dist/release/${name}`);
+      expect(installer).toMatch(new RegExp(`release_file "?(latest/)?download/(\\$tag/)?${name}`));
+    }
+    expect(readRepoFile('scripts/release/sign-macos.sh')).toContain('name=10db\n');
+    expect(readRepoFile('apps/daemon/src/self-update/published-release.ts')).toContain(
+      '/releases/latest/download/release.json',
+    );
+  });
+
   it('publish nothing unless a release tag was pushed and the signed app started', () => {
     const jobs = signing.find(({ file }) => file === 'release.yml')?.jobs;
     const publish = jobs?.['publish'];

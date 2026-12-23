@@ -14,7 +14,8 @@
   certificate, checked when the build is fetched and again before 10db quits. `make install-app REF=<branch>`,
   which the builder runs by hand, may still put an unsigned build over it.
 - **An app installed from a release updates from the latest release**, never from `main`. The channel is written
-  into the build by `release.yml` on a pushed tag; any other build follows `main`.
+  into the build by `release.yml` on a pushed tag; any other build follows `main`. Each release carries
+  `release.json`, its tag and commit, so an app learns of it and fetches it with no `gh` and no account.
 - **A swap macOS refuses waits for the builder.** The old app leaves Applications in one rename, so a refusal
   changes nothing. 10db then asks once, naming App Management, and tries no newer build until told to.
 
@@ -32,4 +33,5 @@ check that does not depend on GitHub.
 Turned down: notarizing every build of `main` (Apple allows 75 a day, and a slow answer would hold every update),
 one certificate for both (every push to `main` would then use the one that vouches for releases), and Tauri's
 updater (it needs a signing key and an update server of its own, and knows nothing of the database backup, the
-drain or the rollback).
+drain or the rollback), and asking GitHub's API for the latest release (without an account it allows 60 requests
+an hour for everyone behind one address).

@@ -133,14 +133,25 @@ describe('install-app.sh --stage', () => {
 
   it('for an app installed from a release, stages the latest release and never a build of main', () => {
     const release = 'c'.repeat(40);
-    const result = stage({ STUB_RELEASE_SHA: release }, ['--running', 'e'.repeat(40), '--release']);
+    const own = { STUB_RELEASE_SHA: release, GH_REPO: 'o/r', STUB_APP_TEAM: 'M2N974MWZX' };
+    const following = ['--running', 'e'.repeat(40), '--release'];
+    // An app that is not signed has nothing to hold a public download against.
+    expect(stage({ ...own, STUB_DMG_TEAM: 'M2N974MWZX' }, following).status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, step: 'verify-signature' });
+    mkdirSync(join(app(), 'Contents', '_CodeSignature'));
+    for (const team of ['EVILTEAM99', '']) {
+      expect(stage({ ...own, STUB_DMG_TEAM: team }, following).status).toBe(1);
+      expect(status()).toMatchObject({ ok: false, step: 'verify-signature' });
+    }
+    expect(existsSync(join(stageDir, 'commit'))).toBe(false);
+
+    const result = stage({ ...own, STUB_DMG_TEAM: 'M2N974MWZX' }, following);
     expect(result.stderr).toBe('');
     expect(readFileSync(join(stageDir, 'commit'), 'utf8').trim()).toBe(release);
-    expect(gh().filter((call) => /^gh (run|workflow) /.test(call))).toEqual([]);
+    // Somebody who downloaded 10db may have no gh.
+    expect(gh()).toEqual([]);
 
-    const again = run(['--stage', join(box.root, 'other'), '--running', release, '--release'], {
-      STUB_RELEASE_SHA: release,
-    });
+    const again = run(['--stage', join(box.root, 'other'), '--running', release, '--release'], own);
     expect(again.status).toBe(0);
     expect(status()).toMatchObject({ ok: true, step: 'current' });
   });

@@ -746,7 +746,7 @@ import {
   createSelfUpdateCardAnswers,
   githubCommitSubjects,
   githubHeadOfMain,
-  githubHeadOfRelease,
+  createPublishedRelease,
   UpdateChannel,
   githubMainIsAhead,
   holdBoth,
@@ -5413,7 +5413,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const updateLogger = logger.child({ component: 'self-update' });
     const installer =
       opts.selfUpdate?.installer ??
-      (ghBin === null
+      (ghBin === null && build.channel === UpdateChannel.Main
         ? null
         : createScriptInstaller({
             releaseDir: build.releaseDir,
@@ -5433,6 +5433,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         timeoutMs: delivery.limits.networkTimeoutMs,
       });
       const updateIntervalMs = opts.selfUpdate?.intervalMs ?? DEFAULTS.selfUpdateIntervalMs;
+      const fromRelease = build.channel === UpdateChannel.Release;
+      const github = fromRelease
+        ? createPublishedRelease({ fetch: outbound, clock })
+        : {
+            headOf: githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
+            isAhead: githubMainIsAhead(ghExec, ghCall),
+            commitSubjects: githubCommitSubjects(ghExec, ghCall),
+          };
       selfUpdate = createSelfUpdate({
         state,
         inbox,
@@ -5445,18 +5453,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         automatic: () => selfUpdateSetting(state.db).enabled,
         // A card only needs a project to sit under in the Inbox.
         cardProject: () => listActiveProjects(state.db)[0]?.id ?? null,
-        headOf:
-          opts.selfUpdate?.headOf ??
-          githubBudget.paced(
-            updateIntervalMs,
-            build.channel === UpdateChannel.Release
-              ? githubHeadOfRelease(ghExec, ghCall)
-              : githubHeadOfMain(ghExec, ghCall),
-          ),
-        isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
-        commitSubjects: opts.selfUpdate?.commitSubjects ?? githubCommitSubjects(ghExec, ghCall),
+        headOf: opts.selfUpdate?.headOf ?? github.headOf,
+        isAhead: opts.selfUpdate?.isAhead ?? github.isAhead,
+        commitSubjects: opts.selfUpdate?.commitSubjects ?? github.commitSubjects,
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
-        mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
+        // A release is fetched without the builder's account, so its rate limit has no say.
+        mayStage: (lastAt) => fromRelease || githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),
         apply: async (staged) => {
           // The install quits the daemon, which stops each pass's app under the builder: each pass says so.
