@@ -1,0 +1,3 @@
+# GitHub answers this address with the newest release's file, so a release needs no change here. The DMG
+# is not served from the site: a static asset holds at most 25 MiB, and it is over 100.
+/download https://github.com/travistruett/10db/releases/latest/download/10db.dmg 302

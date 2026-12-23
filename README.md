@@ -59,10 +59,14 @@ control of what ships.
 You need:
 
 - a Mac with Apple Silicon;
-- [`gh`](https://cli.github.com), signed in (`gh auth login`);
 - an account to run on: a Claude subscription you're signed in to with Claude Code (`claude /login`), or a
   ChatGPT plan, an Anthropic API key or Bedrock, added in Settings › Accounts. 10db downloads and pins its own
   copies of Claude Code and Codex, checked against recorded checksums.
+
+**[Download 10db for Mac](https://10db.app/download)**, open it and drag 10db to Applications. It is signed and
+notarized by Apple, and offers you each new release with an Update button.
+
+To follow `main` instead, with [`gh`](https://cli.github.com) signed in (`gh auth login`):
 
 ```bash
 git clone https://github.com/travistruett/10db && cd 10db && make install-app
@@ -76,7 +80,7 @@ GitHub builds the app, so nothing compiles on your Mac. `make install-app` insta
 | Install or update 10db from main     | quit 10db (⌘Q), then `make install-app`, then open 10db                              |
 | Something's wrong with the new build | quit 10db, then `make rollback-app` (it prints the matching database backup command) |
 
-Once installed, 10db follows `main`: when a newer build is ready, an Update button appears at the top right.
+Installed this way, 10db follows `main`: when a newer build is ready, an Update button appears at the top right.
 Settings › Updates can have 10db install updates by itself instead, when nothing is mid-session.
 These builds are not notarized, so install them only this way: Gatekeeper refuses a copy opened from a download. Backups,
 rollback and the self-update are covered in [Install and update](docs/install.md).

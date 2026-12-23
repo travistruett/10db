@@ -22,6 +22,8 @@ The 10db.app website: static pages served by a Cloudflare Worker with static ass
   Google Fonts for Geist, plus Cloudflare Web Analytics, which the zone injects on its own (its
   cookieless beacon script and the endpoint it reports to). Nothing else comes from off the site; a new
   outside origin needs a line there.
+- **`/download`** is a redirect in `public/_redirects` to the latest GitHub release's `10db.dmg`, the one name
+  every release uses (`.github/workflows/release.yml`). Every download button links to `/download`.
 - **Run it:** `pnpm --filter @10db/site dev` serves it at `http://localhost:8787` through wrangler's local
   runtime, headers included.
 - **Deploy:** `.github/workflows/site.yml` runs `wrangler deploy` on every push to main, or by hand

@@ -1,7 +1,11 @@
 # Install and update 10db
 
-10db is built by GitHub Actions and installed from a checkout of this repository, so nothing compiles on your
-Mac. You need macOS on Apple Silicon and [`gh`](https://cli.github.com) signed in (`gh auth login`).
+You need macOS on Apple Silicon. There are two ways to install 10db, and each updates from where it came:
+
+- **[Download the latest release](https://10db.app/download)**, open it and drag 10db to Applications. It is signed
+  and notarized, and needs nothing else.
+- **Follow main**, from a checkout of this repository, with [`gh`](https://cli.github.com) signed in
+  (`gh auth login`). GitHub Actions builds it, so nothing compiles on your Mac:
 
 ```bash
 git clone https://github.com/travistruett/10db && cd 10db && make install-app
