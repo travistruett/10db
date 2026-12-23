@@ -1310,6 +1310,13 @@
       "when": 1797922322952,
       "tag": "0186_jittery_shriek",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "6",
+      "when": 1797974391734,
+      "tag": "0187_pale_fixer",
+      "breakpoints": true
     }
   ]
 }

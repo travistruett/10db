@@ -298,6 +298,17 @@ function claudeSetup(spec: {
   };
 }
 
+/** The Claude Code session this one goes on from, itself or as a copy of it; nothing for a fresh one. */
+const claudeResume = (
+  spec: Pick<LaneSessionSpec, 'resumeProviderSessionId' | 'resumeAsCopy'>,
+): Pick<Options, 'resume' | 'forkSession'> =>
+  spec.resumeProviderSessionId === null
+    ? {}
+    : {
+        resume: spec.resumeProviderSessionId,
+        ...(spec.resumeAsCopy === true ? { forkSession: true } : {}),
+      };
+
 export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Options {
   const { sandboxEnv, ...profileOptions } = claudeQueryOptions(
     {
@@ -327,7 +338,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
     cwd: spec.cwd,
     model: spec.model,
     effort: spec.effort,
-    ...(spec.resumeProviderSessionId ? { resume: spec.resumeProviderSessionId } : {}),
+    ...claudeResume(spec),
     env: {
       ...spec.env,
       ...laneToolSearchEnv(spec.env, spec.model),
@@ -454,7 +465,7 @@ function exploreQueryOptions(
     cwd: spec.cwd,
     model: spec.model,
     effort: spec.effort,
-    ...(spec.resumeProviderSessionId ? { resume: spec.resumeProviderSessionId } : {}),
+    ...claudeResume(spec),
     // The updater switch comes last, so neither env moves the pinned copy.
     env: {
       ...(full === undefined ? spec.env : fullAccessEnv(spec.env, full)),
@@ -1443,8 +1454,12 @@ function startSession(
       );
   };
 
-  /** Whether an assistant message has come yet: only the first can show the model was refused. */
-  let repliedYet = rules.resumeHasReplied && spec.resumeProviderSessionId !== null;
+  /**
+   * Whether an assistant message has come yet: only the first can show the model was refused. A copy may run on
+   * another model than the session it was made from, so what that one replied shows nothing.
+   */
+  let repliedYet =
+    rules.resumeHasReplied && spec.resumeProviderSessionId !== null && spec.resumeAsCopy !== true;
   const pump = async (): Promise<void> => {
     try {
       for await (const msg of q) {

@@ -9,6 +9,7 @@ import type {
   WatchpointDetail,
   EvalCoverageDetail,
   ChatId,
+  NestedKnows,
   ConversationFileId,
   ConversationId,
   ConversationItemAuthor,
@@ -2310,9 +2311,18 @@ export const chats = sqliteTable(
     workAskedAt: text('work_asked_at'),
     /** Whether the builder turned Full access on: the chat runs as Claude Code does in a terminal, outside the sandbox. */
     fullAccess: integer('full_access', { mode: 'boolean' }).notNull().default(false),
+    /** The session this one is nested in; null for one that stands on its own. */
+    parentChatId: text('parent_chat_id')
+      .$type<ChatId>()
+      .references((): AnySQLiteColumn => chats.id),
+    /** What it starts with of its parent (`NestedKnows`); null without one. */
+    parentKnows: text('parent_knows').$type<NestedKnows>(),
+    /** The last of the parent's items its first start was given; null until then, and where it knows nothing. */
+    parentSeq: integer('parent_seq'),
   },
   (t) => [
     index('chats_project_idx').on(t.projectId),
+    index('chats_parent_idx').on(t.parentChatId),
     uniqueIndex('chats_conversation_unique').on(t.conversationId),
     uniqueIndex('chats_worktree_path_unique')
       .on(t.worktreePath)

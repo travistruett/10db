@@ -667,7 +667,11 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       thread =
         resumeId === null
           ? await ask('thread/start', params, ThreadResponse)
-          : await ask('thread/resume', { threadId: resumeId, ...params }, ThreadResponse);
+          : await ask(
+              spec.resumeAsCopy === true ? 'thread/fork' : 'thread/resume',
+              { threadId: resumeId, ...params },
+              ThreadResponse,
+            );
     } catch (error) {
       if (isModelRefusal(error))
         throw new StartRefused(SessionEndReason.ModelRefused, modelRefusal(spec.model));
@@ -697,7 +701,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       if (resumeId !== null && error instanceof StdioRpcError)
         throw new StartRefused(
           SessionEndReason.Error,
-          `Codex could not resume thread ${resumeId}. ${NO_PROMPT}`,
+          `Codex could not ${spec.resumeAsCopy === true ? 'copy' : 'resume'} thread ${resumeId}. ${NO_PROMPT}`,
         );
       throw error;
     }

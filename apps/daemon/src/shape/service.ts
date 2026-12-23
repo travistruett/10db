@@ -241,6 +241,8 @@ export interface ShapeService {
    * and records it without making a plan. Throws InvalidError, naming the file, when it is refused.
    */
   addChatFile(chatId: ChatId, file: DroppedFile): Promise<ShapeFileDto>;
+  /** The files dropped into a chat, oldest first, those copied from its parent included. */
+  chatFiles(chatId: ChatId): ShapeFileDto[];
   /**
    * Removes a file dropped into a chat that no message carries: its row and its copy on disk, which frees its
    * place under the cap. A picture the plan shows as a mock-up is kept. Throws NotFoundError for a file that is
@@ -903,6 +905,14 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
         rmSync(storedPath, { force: true });
         throw error;
       }
+    },
+
+    chatFiles(chatId) {
+      const { conversationId } = getChat(state.db, chatId);
+      const shapeId = planIdOfChat(chatId);
+      return listFiles(state.db, conversationId)
+        .filter((row) => row.itemId === null)
+        .map((row) => fileDtoOf({ ...row, shapeId }));
     },
 
     removeChatFile(chatId, fileId) {

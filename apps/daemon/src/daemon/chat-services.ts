@@ -24,6 +24,7 @@ import type { ChatChanges } from './chat-changes';
 export type ChatApiServices = Pick<
   ApiServices,
   | 'openChats'
+  | 'nestedChats'
   | 'recentChats'
   | 'getChat'
   | 'searchChats'
@@ -78,6 +79,7 @@ export function createChatApiServices(deps: {
   const { state, chat } = deps;
   return {
     openChats: () => chat.open(),
+    nestedChats: (id) => chat.nested(id),
     recentChats: (projectId, limit) => chat.recent(projectId, limit),
     getChat: (id) => chat.get(id),
     searchChats: (query) => chat.search(query),

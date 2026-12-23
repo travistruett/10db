@@ -96,6 +96,8 @@ async function liveSession(spec: {
   readonly promptUuid?: string;
   readonly repo?: TempDir;
   readonly resume?: string;
+  /** Starts as a copy of `resume`, which is left as it was. */
+  readonly copy?: boolean;
   readonly allowedTools?: readonly string[];
 }) {
   const claudePath = await liveClaude();
@@ -138,6 +140,7 @@ async function liveSession(spec: {
     model: launch.model,
     effort: 'low',
     resumeProviderSessionId: spec.resume ?? null,
+    resumeAsCopy: spec.copy === true,
     env: launch.env,
     account: launch.expect,
     projectMcpServers: {},
@@ -374,6 +377,45 @@ describe.skipIf(!live)('Claude adapter, live', () => {
     expect(providerSessionId).not.toBe('');
     expect(consumed).toContain(again);
   }, 180_000);
+
+  it('copies a session under an id of its own from another folder, and leaves the original as it was', async () => {
+    const turn = async (
+      prompt: string,
+      from?: { readonly resume: string; readonly copy: boolean },
+    ): Promise<{ readonly ids: ReadonlySet<string>; readonly said: string }> => {
+      const session = await liveSession({ prompt, ...from });
+      const ids = new Set<string>();
+      let said = '';
+      try {
+        for await (const event of session.handle.events) {
+          if (event.type === 'started') ids.add(event.providerSessionId);
+          if (event.type === 'message') said += event.text.toLowerCase();
+          if (event.type === 'turn_complete') await session.handle.stop();
+        }
+      } finally {
+        session.cleanup();
+      }
+      return { ids, said };
+    };
+    // Each turn has a folder of its own, as a nested session has when its parent works on a branch.
+    const first = await turn('The code word is marmalade. Reply with the single word: ready');
+    const [original = ''] = first.ids;
+    const copy = await turn('The second word is custard. Reply with the code word I gave you.', {
+      resume: original,
+      copy: true,
+    });
+    expect(copy.said).toContain('marmalade');
+    expect(copy.ids.size).toBe(1);
+    expect(copy.ids).not.toContain(original);
+    const later = await turn('List every word I gave you, and nothing else.', {
+      resume: original,
+      copy: false,
+    });
+    expect(later.ids).toEqual(new Set([original]));
+    expect(later.said).toContain('marmalade');
+    expect(later.said).not.toContain('custard');
+  }, 180_000);
+
   // Claude Code may write the assistant frame before the PreToolUse hook's control request. The card
   // must still diff against the file as it was: a whole file shown as added means the capture lost.
   it('shows a Write over an existing file as a diff of the changed line, not the whole file added', async () => {

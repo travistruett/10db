@@ -1,7 +1,7 @@
 import { rmdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { planningSwitch } from '../shape';
+import { copyFiles, planningSwitch } from '../shape';
 import {
   ACTIVE_STATES,
   CHAT_DEFAULT_TITLE,
@@ -18,6 +18,8 @@ import {
   FolderWhileHeld,
   InvalidError,
   mintId,
+  NESTED_LEVELS_MAX,
+  NestedKnows,
   TASK_MESSAGE_MAX_CHARS,
   TaskStatus,
   TASK_MESSAGE_PICTURES_MAX,
@@ -60,6 +62,10 @@ import {
   insertPlanSession,
   latestWorkstreamOf,
   listFiles,
+  markFilesTold,
+  nestedChats,
+  nestedLevel,
+  nestedTabPosition,
   moveChatTab,
   listActiveProjects,
   openChats,
@@ -73,7 +79,9 @@ import {
   touchChat,
   unarchiveChat,
   type ChatRow,
+  type ConversationFileRow,
   type ConversationItemRow,
+  type ConversationRow,
   type DbReader,
   planIdOfChat,
   planOfChat,
@@ -121,6 +129,8 @@ export const CHAT_ARCHIVED = 'This session is archived.';
 /** What a message to a sealed chat, whose work moved to a task, is refused with. */
 export const SEALED_NO_MESSAGES =
   'This session’s work moved to a task, so it takes no more messages.';
+/** What a session nested deeper than the panel shows is refused with. */
+export const NESTED_TOO_DEEP = 'Sessions nest two levels deep at most.';
 /** What Show Plan Tasks is refused with on a chat whose work moved to a task. */
 export const SEALED_NO_PLAN = 'This session’s work moved to a task, so it has no Plan.';
 /** What archive is refused with while the task a chat was handed to is unfinished. */
@@ -193,6 +203,8 @@ export interface ChatService {
   create(input: ChatCreateInput): ChatDto;
   get(id: ChatId): ChatDto;
   open(): ChatDto[];
+  /** The chats nested in this one, oldest first, closed and archived ones included. */
+  nested(id: ChatId): ChatDto[];
   recent(projectId: ProjectId, limit?: number): ChatDto[];
   search(query: ChatSearchQuery): ChatSearchPage;
   patch(id: ChatId, input: ChatPatchInput): Promise<ChatDto>;
@@ -324,6 +336,30 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       throw new InvalidError(MODEL_NOT_OFFERED);
   };
 
+  /** What a new session takes from the one it is nested in: its model and effort, and the files it is to know of. */
+  const nestedIn = (
+    projectId: ProjectId,
+    parent: NonNullable<ChatCreateInput['parent']>,
+  ): Pick<ConversationRow, 'model' | 'effort'> & { files: readonly ConversationFileRow[] } => {
+    const chat = getChat(state.db, parent.chatId);
+    if (chat.projectId !== projectId)
+      throw new InvalidError('A session nests in one of its own project’s.');
+    if (chat.archivedAt !== null) throw new ConflictError(CHAT_ARCHIVED);
+    if (nestedLevel(state.db, chat.id) >= NESTED_LEVELS_MAX)
+      throw new InvalidError(NESTED_TOO_DEEP);
+    const { model, effort } = getConversation(state.db, chat.conversationId);
+    // The account may have changed since the parent chose its model: the default runs where it isn't offered now.
+    const runs = deps.modelsOf(projectId).offered.some((m) => m.model === model);
+    return {
+      model: runs ? model : null,
+      effort: runs || model === null ? effort : null,
+      files:
+        parent.knows === NestedKnows.Conversation
+          ? listFiles(state.db, chat.conversationId).filter((file) => file.itemId === null)
+          : [],
+    };
+  };
+
   // The words a refused action gives while a session is moving to its branch.
   const MOVING_WORDS = 'Wait for the move to finish.';
   // Whether the chat has a worktree of its own that Archive removes: a branch session that still has one.
@@ -429,23 +465,36 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
         );
         return dtoOf(planned);
       }
+      const nested = input.parent === undefined ? null : nestedIn(input.projectId, input.parent);
+      const model = input.model ?? nested?.model ?? null;
+      // An effort is its model's: one picked without the other runs at the model's own.
+      const effort = input.effort ?? (input.model === null ? nested?.effort : null) ?? null;
+      const chatId = mintId('Chat');
+      const copies = copyFiles(deps.shapesDir, nested?.files ?? [], planIdOfChat(chatId));
       const id = state.write((ctx) => {
-        const chatId = mintId('Chat');
         const conv = insertConversation(ctx, {
           projectId: input.projectId,
           owner: { kind: ConversationOwnerKind.Chat, id: chatId },
           profile: ConversationProfile.Explore,
           state: ConversationState.IdleCold,
         });
-        const effort = input.effort ?? null;
-        if (input.model !== null || effort !== null)
-          patchConversation(ctx, conv.id, { model: input.model, effort });
+        if (model !== null || effort !== null) patchConversation(ctx, conv.id, { model, effort });
+        const files = insertFiles(ctx, conv.id, null, copies);
+        // Its first message names them, so a plan made later does not tell the agent of them again.
+        markFilesTold(
+          ctx,
+          files.map((file) => file.id),
+        );
         return insertChat(ctx, {
           id: chatId,
           projectId: input.projectId,
           conversationId: conv.id,
           title: CHAT_DEFAULT_TITLE,
-          tabPosition: input.tabPosition,
+          tabPosition:
+            input.parent === undefined
+              ? input.tabPosition
+              : (nestedTabPosition(ctx.tx, input.parent.chatId) ?? input.tabPosition),
+          ...(input.parent === undefined ? {} : { parent: input.parent }),
         }).id;
       });
       return dtoOf(id);
@@ -456,6 +505,12 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     open: () => {
       const live = new Set(listActiveProjects(state.db).map((p) => p.id));
       const rows = openChats(state.db).filter((row) => live.has(row.projectId));
+      const origins = originsOf(rows);
+      return rows.map((row) => dtoOf(row.id, origins));
+    },
+
+    nested(id) {
+      const rows = nestedChats(state.db, id);
       const origins = originsOf(rows);
       return rows.map((row) => dtoOf(row.id, origins));
     },

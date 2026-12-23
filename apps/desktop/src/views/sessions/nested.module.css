@@ -1,0 +1,81 @@
+/* The parent's name before a nested session's title: quiet beside the title, and the way back up. */
+.parent {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mantine-color-dimmed);
+  font: inherit;
+  font-weight: 400;
+}
+
+.parent:hover {
+  color: var(--mantine-color-text);
+  text-decoration: underline;
+}
+
+.parent:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+/* The title's fill reaches 8 px past its text, so the slash stands at least that far from it. */
+.slash {
+  flex: none;
+  align-self: center;
+  margin-inline: 10px;
+  color: var(--mantine-color-dimmed);
+  font-weight: 400;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  margin: 4px 0 14px;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.card:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+.cardIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  color: var(--mantine-color-dimmed);
+}
+
+.cardTitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.cardSays {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: right;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}

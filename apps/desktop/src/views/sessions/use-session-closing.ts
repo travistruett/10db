@@ -2,11 +2,14 @@ import type { ArchivePreviewDto, ArchiveRequest, ChatId, ProjectId } from '@10db
 import { useState } from 'react';
 import { useArchiveChat, usePatchChat, useUnarchiveChat } from '../../daemon/chat-queries';
 import { closedTabs, type ClosedChat } from './closed-tabs';
-import type { PanelRow } from './panel-order';
+import { unfoldedRows, type PanelRow } from './panel-order';
+import { freshHolds } from './session-drafts';
 
 export interface SessionClosing {
-  /** Every row, in the order the keys walk. */
+  /** Every row, in the panel's order, those inside a folded session too. */
   readonly rows: readonly PanelRow[];
+  /** The keys of the folded sessions. */
+  readonly folded: ReadonlySet<string>;
   readonly selected: PanelRow | null;
   /** The number of sessions open, which bounds where a reopened one can go. */
   readonly chatCount: number;
@@ -24,6 +27,7 @@ export interface SessionClosing {
  */
 export function useSessionClosing({
   rows,
+  folded,
   selected,
   chatCount,
   onSelect,
@@ -41,11 +45,25 @@ export function useSessionClosing({
     readonly preview: ArchivePreviewDto;
   } | null>(null);
 
-  /** Focus moves to the row below, or above when the closed row was last; with no row left, `onNoneLeft`. */
+  /**
+   * Focus moves to the row below, or above when the closed row was last; with no row left, `onNoneLeft`. A row inside
+   * a folded session is passed over, but the closed row's own come out as it goes. A fresh tab that was to be nested
+   * goes back to the session it was opened from, and one is moved to only when it alone is left and holds something.
+   */
   const moveFrom = (row: PanelRow): void => {
     if (row.key !== selected?.key) return;
-    const index = rows.findIndex((r) => r.key === row.key);
-    const next = rows[index + 1] ?? rows[index - 1];
+    const around = unfoldedRows(
+      rows,
+      new Set([...folded].filter((key) => key !== row.key)),
+      row.key,
+    ).filter((r) => r.key === row.key || r.kind === 'chat' || r.tab.parent === null);
+    const index = around.findIndex((r) => r.key === row.key);
+    const from = row.kind === 'fresh' ? (row.tab.parent?.chatId ?? null) : null;
+    const next =
+      rows.find((r) => r.kind === 'chat' && r.chat.id === from) ??
+      around[index + 1] ??
+      around[index - 1] ??
+      rows.find((r) => r.kind === 'fresh' && r.key !== row.key && freshHolds(r.tab.id));
     if (next === undefined) onNoneLeft(row);
     else onSelect(next);
   };

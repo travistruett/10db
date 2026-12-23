@@ -161,6 +161,8 @@ export interface Runtime {
   lastSession: Session | null;
   /** The session starting resumes an earlier one, and has not started yet. */
   resuming: boolean;
+  /** The session starting was a copy of another conversation's and ended first, so the next start makes none. */
+  copyFailed: boolean;
   /** The reset the session's last refused rate limit named. */
   rateReset: Date | null;
   /** While paused: when it resumes, null when it waits on the account; and the timer that checks. */
@@ -207,6 +209,7 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
     redo: null,
     lastSession: null,
     resuming: false,
+    copyFailed: false,
     rateReset: null,
     pausedUntil: null,
     pauseTimer: null,

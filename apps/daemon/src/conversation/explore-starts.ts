@@ -18,10 +18,12 @@ import {
   markItemsDelivered,
   getSessionOfConversationThread,
   markItemsHandedBack,
+  type ConversationRow,
 } from '@10db/db';
 import { markModelUnusable } from '../catalogue';
 import { SessionEndReason } from '../sessions';
 import { clientUuid } from './delivery-rules';
+import { CopiedAs } from './explore-hooks';
 import { openSession } from './explore-session';
 import {
   endedHow,
@@ -33,6 +35,7 @@ import {
 import { combined, type ExploreTurns } from './explore-turns';
 import { capItemBody, writeFullOutput } from './full-output';
 import { pictureLimitsFor, type PictureLimits } from './picture-limits';
+import { startFrom, type AgentThread } from './start-from';
 
 // Sessions spec §6.3, §6.4 and §6.6: how a conversation's session starts. The owner says what it
 // resumes, carries and launches; the session row is written before the session is prepared, and a
@@ -85,6 +88,16 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     }
   };
 
+  /** The conversation's agent session and what it ran on, or null while it has none. */
+  const threadOf = (conv: ConversationRow): AgentThread | null => {
+    if (conv.providerSessionId === null) return null;
+    const ran = getSessionOfConversationThread(state.db, conv.id, conv.providerSessionId);
+    return {
+      id: conv.providerSessionId,
+      ran: ran === undefined ? null : { accountId: ran.accountId, harness: ran.provider },
+    };
+  };
+
   const openFor = async (
     rt: Runtime,
     waiting: ReadonlySet<ConversationItemId>,
@@ -116,21 +129,40 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     }
     // A thread belongs to the account and harness that ran it, so a project on another pair starts fresh from
     // the digest, as after a failed resume, instead of trying a resume that can't work. The owner may also
-    // refuse a resume (what it would carry no longer fits the account).
-    const ran =
-      conv.providerSessionId === null
-        ? undefined
-        : getSessionOfConversationThread(state.db, conv.id, conv.providerSessionId);
-    const ranElsewhere =
-      ran !== undefined && (ran.accountId !== account.id || ran.provider !== account.harness);
-    const resume =
-      conv.providerSessionId !== null && (ranElsewhere || hooks.keepsResume?.(conv) === false)
-        ? null
-        : conv.providerSessionId;
+    // refuse a resume (what it would carry no longer fits the account), and names the conversation this one
+    // begins from, whose agent session its first start copies.
+    const own = threadOf(conv);
+    const source = hooks.copySource?.(conv) ?? null;
+    const from = startFrom({
+      on: { accountId: account.id, harness: account.harness },
+      own,
+      keepsOwn: () => hooks.keepsResume?.(conv) !== false,
+      spoke: turns.spoke(rt),
+      source:
+        source === null
+          ? null
+          : {
+              thread: threadOf(source.conversation),
+              taken: source.taken,
+              fits: source.fits,
+              failed: rt.copyFailed,
+            },
+    });
+    const resume = from.kind === 'resume' || from.kind === 'copy' ? from.id : null;
+    const copy = from.kind === 'copy';
     const fresh = resume === null;
-    // A fresh session after the agent has spoken is told what came before; the digest is kept with the
+    // A fresh session is told what came before it, if anything did; the digest is kept with the
     // session's row, so a start that fails or is cancelled stores none.
-    const digest = fresh && turns.spoke(rt) ? hooks.digest(conv) : null;
+    const said = from.kind === 'digest' ? hooks.digest(conv) : '';
+    const digest = said === '' ? null : said;
+    // What the first start was given of the source, as it stood now: what is said there later stays there.
+    const given =
+      source === null || source.taken
+        ? null
+        : {
+            seq: source.conversation.nextSeq - 1,
+            as: copy ? CopiedAs.Copy : digest === null ? CopiedAs.Nothing : CopiedAs.Digest,
+          };
     const limits: PictureLimits =
       hooks.limits?.(conv) ??
       pictureLimitsFor(account.kind, {
@@ -168,6 +200,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       sessionId,
       mcpToken: token,
       resume,
+      copy,
       digest,
       first: out,
       observer: {
@@ -236,6 +269,9 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       launch,
       fresh,
       sink: {
+        recordStart: (ctx) => {
+          if (given !== null) hooks.copied?.(ctx, conv, given);
+        },
         started: () => {
           if (self === null || rt.session !== self) return;
           self.started = true;

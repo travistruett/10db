@@ -11,6 +11,7 @@ import {
   FolderHolderKind,
   ConversationItemAuthor,
   ConversationItemKind,
+  NestedKnows,
   DeniedBy,
   ShapeEventKind,
   parseItemBody,
@@ -38,10 +39,13 @@ import {
   insertItem,
   listFiles,
   listItemFiles,
+  hasItemOfKind,
   listItems,
   listPrecedents,
   planIdOfChat,
+  planOfChat,
   planOfConversation,
+  setParentSeq,
   touchChat,
   type ConversationItemRow,
   type ChatRow,
@@ -49,6 +53,7 @@ import {
 } from '@10db/db';
 import {
   BUSY,
+  CopiedAs,
   heldInlineBytes,
   outgoingMessage,
   pathImageReasons,
@@ -109,7 +114,7 @@ import {
   outsideSandboxRefusal,
   type ChatPlace,
 } from './confinement';
-import { workNote } from './work-note';
+import { nestedNote, workNote } from './work-note';
 import { enterHere } from './work-takes-checkout';
 import { chatRoot, withWorktreeOnDisk } from './work-root';
 import { JUDGED_CHAT_TOOLS } from './git-rule';
@@ -378,6 +383,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     if (chat === null) throw new Error(`conversation ${conv.id} is no chat's`);
     return chat;
   };
+  /** The chat whose conversation this one was nested to know, or null. */
+  const knownParent = (chat: ChatRow): ChatRow | null =>
+    chat.parentChatId === null || chat.parentKnows !== NestedKnows.Conversation
+      ? null
+      : getChat(state.db, chat.parentChatId);
+  const titleOf = (chat: ChatRow): string => chat.title ?? CHAT_DEFAULT_TITLE;
   /** The plan of a conversation's chat, or null. */
   const planOf = (conv: ConversationRow): ShapeId | null => planOfConversation(state.db, conv.id);
   /**
@@ -415,6 +426,64 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         ];
       });
     };
+  /** The files the chat was given of its parent's: copied in the write that made it, so they share its time. */
+  const parentFilesOf = (conv: ConversationRow, chat: ChatRow): readonly string[] =>
+    knownParent(chat) === null
+      ? []
+      : fileLinesOf(conv)(
+          listFiles(state.db, conv.id)
+            .filter((file) => file.itemId === null && file.createdAt === chat.createdAt)
+            .map((file) => file.id),
+        );
+  /**
+   * What was said in the chats this one was nested to know, the outermost first, each up to where its nested one
+   * split off. A file is named without its path, which only its own chat can read.
+   */
+  const saidBefore = (chat: ChatRow): string[] => {
+    const parent = knownParent(chat);
+    if (parent === null) return [];
+    const { conversationId } = parent;
+    const named = new Map(listFiles(state.db, conversationId).map((file) => [file.id, file.name]));
+    const upTo = chat.parentSeq ?? Number.POSITIVE_INFINITY;
+    const text = digestText(
+      listItems(state.db, conversationId, {}).filter((item) => item.seq <= upTo),
+      (ids) => ids.map((id) => `[file] ${named.get(id) ?? id}`),
+    );
+    return [
+      ...saidBefore(parent),
+      ...(text === ''
+        ? []
+        : [
+            `What was said in the session "${titleOf(parent)}", which this one was split off from:\n\n${text}`,
+          ]),
+    ];
+  };
+  /** The pictures the conversation's session resends with every request: its own, and those a copy came with. */
+  const carriedBy = (
+    conv: ConversationRow,
+    limits: PictureLimits,
+  ): { readonly bytes: number; readonly pictures: number } => {
+    const shapeId = planOf(conv);
+    const files = listFiles(state.db, conv.id);
+    // A plan's session counts its screens and Reads too: one budget for everything it carries.
+    const own =
+      shapeId !== null && deps.plan !== undefined
+        ? {
+            bytes: deps.plan.inlineSpent(shapeId, limits),
+            pictures: deps.plan.picturesHeld(shapeId),
+          }
+        : {
+            bytes: heldInlineBytes(files, limits),
+            pictures: files.filter((file) => file.inlineSent).length,
+          };
+    const parent = knownParent(chatOf(conv));
+    // A session that started from the text holds none of the parent's.
+    if (parent === null || hasItemOfKind(state.db, conv.id, ConversationItemKind.Digest))
+      return own;
+    // The parent's as they stand now, which is at least what the copy holds: a picture too many goes as a path.
+    const copied = carriedBy(getConversation(state.db, parent.conversationId), limits);
+    return { bytes: own.bytes + copied.bytes, pictures: own.pictures + copied.pictures };
+  };
   const describe = (conv: ConversationRow, model: string | null) => {
     const launch = deps.launch(conv.projectId, model, conv.effort);
     const name = storedModelNames(state.db).find((m) => m.id === launch.modelId)?.name;
@@ -956,7 +1025,22 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         chat.workPlace === WorkPlace.Branch
           ? workNote(chat, launch.cwd, deps.firstStartAfterMove?.delete(chat.id) ?? false)
           : null;
+      // Said at the start that is given the parent's conversation, whose copy keeps it.
+      const parent = knownParent(chat);
+      const nested =
+        parent !== null && (start.copy || (chat.parentSeq === null && start.digest !== null))
+          ? nestedNote(
+              {
+                workPlace: parent.workPlace,
+                branch: parent.branch,
+                title: titleOf(parent),
+                plan: planOfChat(state.db, parent.id) !== null,
+              },
+              { copy: start.copy, files: parentFilesOf(conv, chat) },
+            )
+          : null;
       const parts = [
+        ...(nested === null ? [] : [nested]),
         ...(where === null ? [] : [where]),
         ...(ready?.note === null || ready?.note === undefined ? [] : [ready.note]),
         ...(start.resume === null ? [principlesBrief(state.db, conv.projectId, false)] : []),
@@ -1008,6 +1092,7 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
           model: launch.model,
           effort: launch.effort,
           resumeProviderSessionId: start.resume,
+          ...(start.copy ? { resumeAsCopy: true } : {}),
           env: launch.env,
           account: launch.account,
           // Codex's web search, under the Web switch as a lane's is; Claude's web is its hook's.
@@ -1164,9 +1249,58 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
 
     digest(conv) {
       const shapeId = planOf(conv);
-      const chat = chatDigest(state, conv.id, fileLinesOf(conv));
-      if (shapeId === null || deps.plan === undefined) return chat;
-      return [chat, deps.plan.digest(shapeId)].filter((part) => part !== '').join('\n\n');
+      const chat = chatOf(conv);
+      // Until a nested chat was given its parent's words, its own are only the message it starts with.
+      const begins = knownParent(chat) !== null && chat.parentSeq === null;
+      // The first start's note names the files it was given; a later one finds them here.
+      const given = begins ? [] : parentFilesOf(conv, chat);
+      return [
+        ...saidBefore(chat),
+        ...(given.length === 0
+          ? []
+          : [
+              [
+                'The files given to the session this one was split off from, copied for you:',
+                ...given,
+              ].join('\n'),
+            ]),
+        ...(begins ? [] : [chatDigest(state, conv.id, fileLinesOf(conv))]),
+        ...(shapeId === null || deps.plan === undefined ? [] : [deps.plan.digest(shapeId)]),
+      ]
+        .filter((part) => part !== '')
+        .join('\n\n');
+    },
+
+    copySource(conv) {
+      const chat = chatOf(conv);
+      const parent = knownParent(chat);
+      if (parent === null) return null;
+      const source = getConversation(state.db, parent.conversationId);
+      // One already taken is never copied again, so what it would carry isn't worked out.
+      if (chat.parentSeq !== null) return { conversation: source, taken: true, fits: false };
+      const limits = limitsOf(deps.launch(conv.projectId, conv.model, conv.effort));
+      const carried = carriedBy(source, limits);
+      return {
+        conversation: source,
+        taken: false,
+        fits: carried.pictures <= limits.maxPictures && carried.bytes <= limits.inlineMaxBytes,
+      };
+    },
+
+    copied(ctx, conv, given) {
+      const chat = chatOf(conv);
+      // Claude Code says a session has started at each turn; where it split off is told once.
+      if (chat.parentSeq !== null) return;
+      setParentSeq(ctx, chat.id, given.seq);
+      const parent = knownParent(chat);
+      if (given.as !== CopiedAs.Digest || parent === null) return;
+      insertItem(ctx, conv.id, {
+        author: ConversationItemAuthor.System,
+        kind: ConversationItemKind.Notice,
+        body: {
+          text: `10db couldn’t copy “${titleOf(parent)}” whole, so this session starts from the text of what was said there.`,
+        },
+      });
     },
 
     keepsResume(conv) {
@@ -1190,20 +1324,10 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
 
     outgoing(conv, item, session) {
       const shapeId = planOf(conv);
-      // A plan's session counts its screens and Reads too: one budget for everything it carries.
-      const spent = session.fresh
-        ? 0
-        : shapeId !== null && deps.plan !== undefined
-          ? deps.plan.inlineSpent(shapeId, session.limits)
-          : heldInlineBytes(listFiles(state.db, conv.id), session.limits);
-      // And how many pictures that is, with those of the starters ahead of this one in the same message.
-      const held =
-        session.picturesAhead +
-        (session.fresh
-          ? 0
-          : shapeId !== null && deps.plan !== undefined
-            ? deps.plan.picturesHeld(shapeId)
-            : listFiles(state.db, conv.id).filter((file) => file.inlineSent).length);
+      const carried = session.fresh ? { bytes: 0, pictures: 0 } : carriedBy(conv, session.limits);
+      const spent = carried.bytes;
+      // How many pictures that is, with those of the starters ahead of this one in the same message.
+      const held = session.picturesAhead + carried.pictures;
       const message = deliverable(state, item);
       const out = outgoingMessage(
         message,

@@ -44,6 +44,7 @@ import { DaemonRequestError } from '../../daemon/client';
 import {
   fetchConversationFiles,
   useChatModels,
+  useNestedChats,
   usePatchChat,
   useShowPlan,
 } from '../../daemon/chat-queries';
@@ -73,11 +74,15 @@ import { secondOpinionEntry } from './second-opinion/second-opinion-entry';
 import { useOpenSecondOpinion } from '../../daemon/second-opinion-queries';
 import { FolderWait } from './folder-wait';
 import { keepingHolders } from './folder-holders';
-import { useOpenTask } from './open-session';
+import { canNest } from './nested';
+import { withNestedCards } from './nested-cards';
+import { useOpenSession, useOpenTask } from './open-session';
+import type { RowState } from './row-state';
 import { useTaskSession } from '../../daemon/task-session-queries';
 import { sessionAnnouncement, type SessionEvent } from './session-announcements';
 import { JudgeLine } from '../../conversation';
 import { SessionTitle } from './session-title';
+import { useSendNested } from './use-send-nested';
 import { settledWords, WorkBar } from './work-bar';
 import { ChangesDrawer, BESIDE_PX, DRAWER_WIDTH } from './changes-drawer';
 import { barHidden } from './bar-hidden';
@@ -132,6 +137,8 @@ export interface ChatTabProps {
     SessionActions,
     'onRename' | 'onOpenInTerminal' | 'onTogglePlan' | 'planOpen' | 'onSecondOpinion'
   >;
+  /** What the panel's row shows for an open session, which its card in the conversation it is nested in shows too. */
+  readonly stateOf: (chat: ChatDto) => RowState | undefined;
   readonly renaming?: boolean;
   readonly onRenamed?: () => void;
   /** The builder asked to open the chat in a terminal from the strip. */
@@ -185,6 +192,7 @@ export function ChatTab({
   onAnnounce,
   switcherFor,
   actions,
+  stateOf,
   renaming,
   onRenamed,
   openingTerminal,
@@ -206,6 +214,9 @@ export function ChatTab({
   const stop = useStopConversation();
   const redo = useRedoConversation();
   const sendNow = useSendNow();
+  const sendNested = useSendNested(chat);
+  const nested = useNestedChats(chat.id);
+  const openSession = useOpenSession();
   const patch = usePatchChat();
   // The chat's project's latest resolved cards, so a card answered in the transcript still shows its answer.
   const resolved = useInboxPage({
@@ -583,7 +594,30 @@ export function ChatTab({
     }),
     { chatId: chat.id, projectId: chat.projectId },
   );
-  const entries = cardsAfterTheirTurns(drawn, items);
+  const { parent } = chat;
+  // A start that was given something of the parent's says where that ends, once it has begun.
+  const known =
+    parent === null || parent.seq === null || parent.seq === 0
+      ? []
+      : [
+          {
+            kind: 'divider' as const,
+            id: 'known-parent',
+            text: `Knows “${parent.title}” up to here`,
+            action: {
+              label: 'Open',
+              onClick: () => {
+                openSession(parent.chatId).catch((error: unknown) => {
+                  setSendError(error instanceof Error ? error.message : String(error));
+                });
+              },
+            },
+          },
+        ];
+  const entries = [
+    ...known,
+    ...withNestedCards(cardsAfterTheirTurns(drawn, items), items, nested, stateOf),
+  ];
   const ended = conversation.state === 'ended_error';
   // A start that fails or a session that ends in error leaves the daemon's own notice as the last item; it
   // says why and is the warning. The "stopped" line after it is only the state, so it stays dim.
@@ -978,6 +1012,15 @@ export function ChatTab({
                           },
                         })}
                     onSend={(d) => withWaitingFiles((files) => post(d, files))}
+                    {...(canNest(chat)
+                      ? {
+                          onSendNested: async (d: Draft) => {
+                            const failure = await sendNested(d);
+                            if (failure === null) onAnnounce?.('Sent to a new nested session.');
+                            else setSendError(failure);
+                          },
+                        }
+                      : {})}
                     onStop={stopNow}
                     onRedo={(d) =>
                       withWaitingFiles((files) =>

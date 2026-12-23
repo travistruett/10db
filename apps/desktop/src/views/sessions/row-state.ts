@@ -93,3 +93,34 @@ export function rowState(input: RowStateInput, detail: TabDetail = {}): RowState
   if (tab === TabState.NewReply) return { ...base, mark: null, bold: true, spoken: words.spoken };
   return { ...base, mark: null, spoken: words.spoken };
 }
+
+/** The marks, the most urgent first: the order `rowState` looks for them in. */
+const URGENCY: readonly RowMark[] = [
+  RowMark.NeedsYou,
+  RowMark.Error,
+  RowMark.Paused,
+  RowMark.Working,
+  RowMark.PullRequest,
+  RowMark.Merged,
+  RowMark.PlanWaiting,
+];
+
+/** What a folded session's row shows: its own place, and the most urgent mark among it and those `inside` it. */
+export function foldedState(own: RowState, inside: readonly RowState[]): RowState {
+  if (inside.length === 0) return own;
+  const all = [own, ...inside];
+  const mark = URGENCY.find((urgent) => all.some((state) => state.mark === urgent)) ?? null;
+  const from = mark === null ? own : (all.find((state) => state.mark === mark) ?? own);
+  return {
+    ...own,
+    mark,
+    bold: all.some((state) => state.bold),
+    spoken: [
+      own.spoken,
+      `${String(inside.length)} nested`,
+      ...(from === own ? [] : [`one ${from.spoken}`]),
+    ]
+      .filter((part) => part !== '')
+      .join(', '),
+  };
+}

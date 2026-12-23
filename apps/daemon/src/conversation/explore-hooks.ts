@@ -34,6 +34,8 @@ export interface ExploreStart {
   readonly mcpToken: string;
   /** The agent session to resume; null for a fresh one. */
   readonly resume: string | null;
+  /** `resume` is another conversation's agent session (`copySource`), which this one starts as a copy of. */
+  readonly copy: boolean;
   /** The digest a fresh session that follows the agent's speech is told, stored as an item. */
   readonly digest: string | null;
   /** The turn starters the session's first message carries. */
@@ -102,6 +104,19 @@ export interface ExploreWords {
   startFailed(reason: string): string;
 }
 
+/** How a first start was given its source: its agent session copied, what was said as a digest, or nothing said yet. */
+export const CopiedAs = { Copy: 'copy', Digest: 'digest', Nothing: 'nothing' } as const;
+export type CopiedAs = (typeof CopiedAs)[keyof typeof CopiedAs];
+
+/** The conversation another begins from: what it knew up to then is behind the other's first message. */
+export interface CopySource {
+  readonly conversation: ConversationRow;
+  /** An earlier start was given it, so it is not taken again. */
+  readonly taken: boolean;
+  /** Whether a copy of its agent session carries no more pictures than the next session takes. */
+  readonly fits: boolean;
+}
+
 export interface ExploreOwnerHooks {
   spec(conv: ConversationRow, start: ExploreStart): Promise<ExploreLaunch>;
   digest(conv: ConversationRow): string;
@@ -148,6 +163,21 @@ export interface ExploreOwnerHooks {
    * digest. Asked only when there is one to resume; resumed where absent.
    */
   keepsResume?(conv: ConversationRow): boolean;
+  /**
+   * The conversation this one begins from; null, or absent, for one that begins on its own. Its first start
+   * copies that conversation's agent session where both run on one account and harness. Where it can't, and in
+   * every later start with nothing to resume, `digest` holds what was said there.
+   */
+  copySource?(conv: ConversationRow): CopySource | null;
+  /**
+   * Told what the first start was given, the source's items up to `seq` and how, in the write that records the
+   * agent session it began.
+   */
+  copied?(
+    ctx: WriteContext,
+    conv: ConversationRow,
+    given: { readonly seq: number; readonly as: CopiedAs },
+  ): void;
   readonly words?: Partial<ExploreWords>;
   /**
    * Asked just before the engine reduces a builder message from a state outside a turn, when a starter waits

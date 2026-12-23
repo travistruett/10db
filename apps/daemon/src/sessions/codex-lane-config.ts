@@ -110,6 +110,9 @@ export function codexThreadConfig(
   }
   const switched = builderCodexFeatures(spec);
   return {
+    // Named here as well as in the home: a thread resumed or copied from one that ran with Full access keeps that
+    // one's permissions over the home's.
+    default_permissions: LANE_PROFILE,
     ...skillsConfig(spec, skillsOff),
     // Only a lane whose project switched a feature carries the table, with 10db's own values over it.
     ...(Object.keys(switched).length > 0

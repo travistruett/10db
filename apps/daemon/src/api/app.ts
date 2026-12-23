@@ -661,8 +661,11 @@ async function builderMessage(c: Context): Promise<{
   };
 }
 
-/** `GET /chats?open=1`: the open tabs, the only list this route serves. */
-const OpenChatsQuery = z.strictObject({ open: z.literal('1') });
+/** `GET /chats?open=1`: the open tabs. `GET /chats?nestedIn=<id>`: the chats nested in one, open or not. */
+const OpenChatsQuery = z.union([
+  z.strictObject({ open: z.literal('1') }),
+  z.strictObject({ nestedIn: ChatId }),
+]);
 const RecentChatsQuery = z.strictObject({
   projectId: ProjectId,
   limit: z.coerce.number().int().min(1).max(50).default(6),
@@ -1469,6 +1472,9 @@ export function createApp(deps: ApiDeps) {
         );
       },
     )
+    .get('/chats/:chatId/files', (c) =>
+      c.json(deps.services.chatFiles(ChatId.parse(c.req.param('chatId')))),
+    )
     // The builder left an unsent file out: it goes, and its place under the cap is free again.
     .delete('/chats/:chatId/files/:fileId', (c) => {
       deps.services.removeChatFile(
@@ -1481,7 +1487,12 @@ export function createApp(deps: ApiDeps) {
     .get(
       '/chats',
       validator('query', (value): z.infer<typeof OpenChatsQuery> => OpenChatsQuery.parse(value)),
-      (c) => c.json(deps.services.openChats()),
+      (c) => {
+        const query = c.req.valid('query');
+        return c.json(
+          'open' in query ? deps.services.openChats() : deps.services.nestedChats(query.nestedIn),
+        );
+      },
     )
     .get(
       '/chats/recent',

@@ -822,6 +822,8 @@ export interface ApiServices extends PlanRecordServices {
     chatId: ChatId,
     file: { readonly name: string; readonly bytes: Uint8Array },
   ): Promise<ShapeFileDto>;
+  /** The files dropped into a chat, oldest first: those it was given and those copied from its parent. */
+  chatFiles(chatId: ChatId): ShapeFileDto[];
   /** Removes a chat's dropped file; throws ConflictError when a message carries it. */
   removeChatFile(chatId: ChatId, fileId: ConversationFileId): void;
   /** Keeps a dropped file; throws InvalidError naming the file and the reason when it is refused. */
@@ -1118,6 +1120,8 @@ export interface ApiServices extends PlanRecordServices {
   conversationFiles(id: ConversationId, q: string): Promise<ProjectFileMatchDto[]>;
   /** Sessions (spec §7.1, §10): the open tabs in strip order, across every project. */
   openChats(): ChatDto[];
+  /** The sessions nested in this one, oldest first, closed and archived ones included. */
+  nestedChats(id: ChatId): ChatDto[];
   /** A project's chats that have had a message and are not archived, newest first. */
   recentChats(projectId: ProjectId, limit: number): ChatDto[];
   /** One chat by id, open, closed or archived; NotFoundError when there is none. */
