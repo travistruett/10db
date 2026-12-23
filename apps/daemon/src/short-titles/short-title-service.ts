@@ -1,6 +1,6 @@
 import { EventType, type ProjectId, type TaskId } from '@10db/contracts';
 import { listUnnamedTasks, setShortTitles, type UnnamedTask } from '@10db/db';
-import type { Clock } from '../clock';
+import type { Clock, Timer } from '../clock';
 import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import { readShortTitles, shortTitlesQuestion } from './question';
@@ -16,7 +16,7 @@ const REST_MS = 30 * 60 * 1000;
 export interface ShortTitleDeps {
   readonly state: StateStore;
   readonly bus: EventBus;
-  readonly clock: Pick<Clock, 'now'>;
+  readonly clock: Pick<Clock, 'now' | 'setTimeout'>;
   readonly log: Logger;
   /**
    * One question on the project's own account, or null when that account can't be asked now (unready, paused or
@@ -46,6 +46,7 @@ export function createShortTitleService(deps: ShortTitleDeps): ShortTitleService
   const resting = new Map<ProjectId, number>();
   /** The titles asked about and answered with no usable name: asking again would only cost another question. */
   const tried = new Map<TaskId, string>();
+  const timers = new Set<Timer>();
   let running = false;
   let again = false;
 
@@ -75,6 +76,13 @@ export function createShortTitleService(deps: ShortTitleDeps): ShortTitleService
     if (controller.signal.aborted) return;
     if (reply === null) {
       rest();
+      // Being turned away costs nothing, and nothing else may happen on a quiet board, so the end of the rest
+      // tries again. A question that failed waits for the next task instead, so it is never asked in a loop.
+      const timer = deps.clock.setTimeout(() => {
+        timers.delete(timer);
+        wake();
+      }, REST_MS);
+      timers.add(timer);
       return;
     }
     const names = readShortTitles(reply, batch.length);
@@ -129,6 +137,7 @@ export function createShortTitleService(deps: ShortTitleDeps): ShortTitleService
     stop() {
       unsubscribe();
       controller.abort();
+      for (const timer of timers) timer.cancel();
     },
   };
 }

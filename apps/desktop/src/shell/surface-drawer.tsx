@@ -110,6 +110,8 @@ export function SurfaceDrawer({
       const target = event.target;
       if (!(target instanceof Element) || !content?.contains(target)) return;
       if (drawer.current?.contains(target) || target.closest('[data-keeps-drawer]')) return;
+      // A press in a drawer opened over this one is for that drawer.
+      if (target.closest('[data-surface-drawer]')) return;
       onClose();
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -142,6 +144,7 @@ export function SurfaceDrawer({
       <aside
         ref={drawer}
         className={classes['drawer']}
+        data-surface-drawer
         data-full={full ? '' : undefined}
         style={{ width: drawerWidth }}
         role="dialog"

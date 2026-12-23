@@ -423,8 +423,10 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await page.getByRole('button', { name: `Actions for ${OTHER}` }).click();
   const parked = page.waitForResponse(moveAnswer);
   await page.getByRole('menuitem', { name: 'Move to Icebox' }).click();
-  await expect(iceboxList.getByRole('listitem', { name: OTHER })).toBeVisible();
   expect((await parked).ok()).toBe(true);
+  // Parked work starts folded away; opened, the Icebox stays open over a reload.
+  await page.getByRole('button', { name: 'Expand Icebox' }).click();
+  await expect(iceboxList.getByRole('listitem', { name: OTHER })).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole('list', { name: 'Icebox tasks' }).getByRole('listitem', { name: OTHER }),

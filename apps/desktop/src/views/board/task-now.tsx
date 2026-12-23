@@ -180,15 +180,21 @@ export function TaskNow({
         ) : null}
         {links}
       </Group>
-      {answer === null ? null : (
-        <Text
-          size="sm"
-          c={answer.failed ? 'red' : 'dimmed'}
-          {...(answer.failed ? { role: 'alert' } : { role: 'status' })}
-        >
-          {answer.text}
-        </Text>
-      )}
+      <ActionAnswer answer={answer} />
     </Stack>
+  );
+}
+
+/** What the last action answered: why it was refused, or when a task put first will run. */
+export function ActionAnswer({ answer }: Pick<TaskActions, 'answer'>) {
+  if (answer === null) return null;
+  return (
+    <Text
+      size="sm"
+      c={answer.failed ? 'red' : 'dimmed'}
+      {...(answer.failed ? { role: 'alert' } : { role: 'status' })}
+    >
+      {answer.text}
+    </Text>
   );
 }

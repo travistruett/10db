@@ -1,5 +1,7 @@
 import {
+  CardType,
   isAssumedQuestion,
+  isCardType,
   isDismissable,
   isWaitingCard,
   type DecisionRecording,
@@ -17,7 +19,8 @@ import { useCardAnswer } from './use-card-answer';
 
 /**
  * The open card a task's run waits on, newest first when there are several: one that asks for an answer. A flag
- * that only tells, a card 10db is still handling and a question it went ahead on ask nothing here.
+ * that only tells, a card 10db is still handling and a question it went ahead on ask nothing here. Nor does a
+ * failed run's: the drawer shows its problems with the same ways on, whether or not the card has answers too.
  */
 export function cardOfRun(
   items: readonly InboxItemDto[],
@@ -30,6 +33,7 @@ export function cardOfRun(
         (item) =>
           item.targets.some((target) => target.workstreamId === run) &&
           !isDismissable(item) &&
+          !isCardType(item, CardType.TaskFailed) &&
           !isWaitingCard(item) &&
           !isAssumedQuestion(item),
       )

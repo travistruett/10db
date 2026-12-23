@@ -4,6 +4,7 @@ import {
   type TaskId,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
+import { useEvalMarkers } from '../../daemon/evals-queries';
 import {
   useBatches,
   useBoardColumns,
@@ -57,6 +58,7 @@ export function ProjectTaskDrawer({
   const batchList = useBatches(project.id, reach).data ?? [];
   // The list's task has no description or criteria; the drawer shows and edits the task read whole.
   const task = useTask(taskId).data;
+  const evals = useEvalMarkers(project.id).data?.tasks[taskId];
   if (task === undefined || !tasks.some((t) => t.id === taskId)) return null;
   const workstreamById = new Map(workstreams.map((ws) => [ws.id, ws]));
   const batchById = new Map(batchList.map((b) => [b.id, b]));
@@ -88,6 +90,7 @@ export function ProjectTaskDrawer({
       gateCommand={project.gateCommand}
       accountId={project.accountId}
       autoStart={project.autoStart}
+      {...(evals ? { evals } : {})}
       startNote={startNote}
       projectAreas={project.areas}
       {...(pullRequests ? { pullRequestBase: project.baseBranch } : {})}

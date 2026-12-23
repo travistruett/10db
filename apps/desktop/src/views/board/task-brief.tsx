@@ -311,6 +311,8 @@ export function TaskBrief({
         <TaskForYou workstreamId={run?.id} />
         {batch === undefined ? null : (
           <BriefRow
+            // A batch that fails to ship while the drawer is open opens its row then.
+            key={batch.state === BatchState.Failed ? 'branch-failed' : 'branch'}
             label="Branch"
             value={batch.branch ?? 'Not cut yet'}
             // A batch that did not ship is moved on from here, so its buttons are in sight.

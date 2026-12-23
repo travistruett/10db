@@ -25,7 +25,7 @@ import type { RunWithSteps } from '../../daemon/run-steps';
 import { clockTime } from '../../shell/relative';
 import { joinNames } from '../inbox/route-line';
 import { autoStartLine } from './auto-started';
-import { ciWords } from './ci-line';
+import { ciWords, passFailure } from './ci-line';
 import { ordinal } from './queue-place';
 import type { StartNote } from './start-note';
 import { taskNotices } from './task-state';
@@ -49,6 +49,8 @@ export interface CardLine {
   readonly color: MantineColor;
   /** When what it says began, for a line that counts up. */
   readonly since?: string;
+  /** 10db is already putting it right, so a warning about the same trouble does not take its place. */
+  readonly handled?: true;
 }
 
 export interface CardLineInput {
@@ -195,7 +197,8 @@ function pullRequestLine(batch: BatchDto, batches: readonly BatchDto[]): CardLin
   });
   if (!batch.prUrl || batch.pr?.state === PullRequestState.Merged) return null;
   const ci = ciWords(batch, batches);
-  if (ci !== null) return line(ci.text, ci.color);
+  if (ci !== null)
+    return { ...line(ci.text, ci.color), ...(ci.fixing === true ? { handled: true } : {}) };
   const { pr } = batch;
   if (pr === null) return line('Pull request open', 'gray');
   if (pr.state === PullRequestState.Closed) return line('Pull request closed', 'red');
@@ -301,13 +304,15 @@ export function cardLine(input: CardLineInput): CardLine | null {
   if (startNote !== null) return NOTE_LINE[startNote.kind](startNote.line.replace(/…$/, ''));
   if (task.status === TaskStatus.Cancelled) return waits('Cancelled');
   const line = run === undefined ? null : runLine(input, run);
-  if (line === null || CALM.has(line.color)) {
+  if (line === null || (CALM.has(line.color) && line.handled !== true)) {
     const warning = taskNotices(run, batch).find((notice) => notice.tone === 'warning');
     if (warning !== undefined) return problem(warning.line, 'orange');
     if (input.evals.some((e) => e.state === EvalCoverageState.Regressed))
       return problem('An eval got worse');
     if (input.evals.some((e) => e.state === EvalCoverageState.Failing))
       return problem('An eval fails');
+    const stopped = passFailure(batch, input.batches);
+    if (stopped !== null) return problem(stopped.text);
   }
   if (line !== null) return line;
   if (task.boardStatus === BoardStatus.Blocked && task.blocked) return waits(task.blocked.why);

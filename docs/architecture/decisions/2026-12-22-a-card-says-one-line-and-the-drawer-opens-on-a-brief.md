@@ -11,6 +11,9 @@
 - **Blocked reads "Needs you" and leads the state columns.** It holds only what waits on the builder. A run that
   goes on by itself (a usage limit, a red base branch, someone asked in Slack, a failure 10db is working on)
   shows in In progress and says what it waits for. The daemon's status is unchanged; the Board places the card.
+- **Columns of the builder's own start folded.** They hold parked work and are the longest. A folded column shows its
+  name and count, takes a dropped card, and opens for a search that finds something in it. What the builder opens
+  stays open, in that browser.
 - **The drawer opens on a brief.** Its head is pinned: the column, the title, the links out, one menu and two tabs.
   Brief says where the task stands, what that means for the builder and the one thing to do; then what the task
   promises; then one closed line for each thing there is to look into. Activity is what happened.

@@ -27,9 +27,11 @@ import {
   useDeleteBoardColumn,
   usePatchBoardColumn,
   useTasks,
+  useWorkstreams,
 } from '../../daemon/queries';
 import { SYSTEM_COLUMNS } from '../board/board-layout';
 import { SYSTEM_HINT } from '../board/column-hints';
+import { shownStatus } from '../board/column-of';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { SettingsPageHeader } from './settings-page';
 import { SettingsSectionKey } from './sections';
@@ -105,6 +107,7 @@ function DeleteColumn({
 export function BoardColumnsSection({ project }: { readonly project: ProjectDto }) {
   const columns = useBoardColumns(project.id);
   const tasks = useTasks(project.id);
+  const runs = useWorkstreams({ active: false });
   const create = useCreateBoardColumn(project.id);
   const patch = usePatchBoardColumn();
   const [name, setName] = useState('');
@@ -115,11 +118,17 @@ export function BoardColumnsSection({ project }: { readonly project: ProjectDto 
     readonly error: string | null;
   } | null>(null);
   const [deleting, setDeleting] = useState<BoardColumnDto | null>(null);
+  const runById = new Map((runs.data ?? []).map((run) => [run.id, run]));
   const list = [...(columns.data ?? [])].sort((a, b) => a.position - b.position);
   const parkedIn = (id: BoardColumnId) =>
     (tasks.data ?? []).filter((t) => t.boardColumnId === id).length;
   const inState = (status: BoardStatus) =>
-    (tasks.data ?? []).filter((t) => t.boardColumnId === null && t.boardStatus === status).length;
+    (tasks.data ?? []).filter(
+      (t) =>
+        t.boardColumnId === null &&
+        shownStatus(t, t.workstreamId === null ? undefined : runById.get(t.workstreamId)) ===
+          status,
+    ).length;
 
   function add() {
     const parsed = BoardColumnName.safeParse(name);

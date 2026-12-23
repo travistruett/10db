@@ -6,6 +6,7 @@ import {
   type AccountId,
   type AreaDef,
   type BatchDto,
+  type EvalMarkerDto,
   type TaskDto,
   type TaskId,
   type WorkstreamSummaryDto,
@@ -13,6 +14,7 @@ import {
 import {
   ActionIcon,
   Badge,
+  Box,
   Button,
   Group,
   Menu,
@@ -57,6 +59,7 @@ import {
 } from './task-draft';
 import { TaskEditForm } from './task-edit-form';
 import { taskHeadline, type TaskHeadline } from './task-headline';
+import { ActionAnswer } from './task-now';
 import { taskTimeline } from './task-timeline';
 import { useTaskActions, type TaskAction } from './use-task-actions';
 
@@ -93,6 +96,8 @@ export interface TaskDrawerProps {
   readonly accountId?: AccountId;
   /** The project's Auto-start setting. */
   readonly autoStart?: boolean;
+  /** The eval suites the task's change touched, as its card has them. */
+  readonly evals?: readonly EvalMarkerDto[];
   /** Starts the task afresh, where the view that holds the drawer can say how the start went. */
   readonly onStart?: () => void;
   /** What a Start asked for has come to, in place of the task's own line. */
@@ -137,6 +142,7 @@ export function TaskDrawer({
   gateCommand = null,
   accountId,
   autoStart = false,
+  evals = [],
   onStart,
   startNote = null,
   onCancelRun,
@@ -219,7 +225,7 @@ export function TaskDrawer({
     place,
     autoStart,
     names: new Map([...peers].map(([id, peer]) => [id, cardName(peer)])),
-    evals: [],
+    evals,
   });
   // A pass's page is answered and signed off in the Workbench, never here.
   const card = batch?.passId == null ? cardOfRun(inbox, run?.id) : null;
@@ -314,6 +320,12 @@ export function TaskDrawer({
           }
         : {})}
     >
+      {/* The menu works from everywhere, so what it answers shows where the headline and its buttons don't. */}
+      {(editing || tab !== DrawerTab.Brief || card !== null) && actions.answer !== null ? (
+        <Box pb="md">
+          <ActionAnswer answer={actions.answer} />
+        </Box>
+      ) : null}
       {draft !== null ? (
         <TaskEditForm
           task={task}

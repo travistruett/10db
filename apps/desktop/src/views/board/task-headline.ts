@@ -12,7 +12,9 @@ import {
 import type { MantineColor } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { clockTime } from '../../shell/relative';
+import { autoStartLine } from './auto-started';
 import { CardLineKind, cardLine, firstHold, type CardLineInput } from './card-line';
+import { ciLine, passFailure } from './ci-line';
 import { goesOnByItself } from './column-of';
 import { canRetryRun, failureLine, pullRequestState, taskNotices } from './task-state';
 
@@ -42,11 +44,19 @@ export function openProblems(run: RunWithSteps | undefined): readonly StepFindin
   return result ? blockingFindings(result) : [];
 }
 
-function blockedSentence(input: CardLineInput): string | null {
+/** Why a stopped task is stopped and what moves it; the why is left out where the headline just said it. */
+function blockedSentence(input: CardLineInput, said?: string): string | null {
   const { blocked } = input.task;
   if (!blocked) return null;
   const until = blocked.until === undefined ? '' : `, at ${clockTime(blocked.until)}`;
-  return `${sentence(blocked.why)} ${sentence(`${blocked.next}${until}`)}`;
+  const next = sentence(`${blocked.next}${until}`);
+  return blocked.why === said ? next : `${sentence(blocked.why)} ${next}`;
+}
+
+/** Why Auto-start passes over the task, without the words the headline has already said. */
+function skippedSentence({ autoStart, task }: CardLineInput): string | null {
+  const line = autoStartLine(autoStart, task);
+  return line === null ? null : sentence(line.replace(/^Auto-start skips it: /, ''));
 }
 
 /** What became of the task this one waits on, when waiting alone will not bring it. */
@@ -123,16 +133,19 @@ function restingHeadline(input: CardLineInput): TaskHeadline {
  * sentence the card has no room for.
  */
 export function taskHeadline(input: CardLineInput): TaskHeadline {
-  const { run } = input;
+  const { run, batch, batches } = input;
   const line = cardLine(input);
   if (line === null) return restingHeadline(input);
   // A warning that took the line explains itself: its own first paragraph, whole in Activity.
-  const warning = taskNotices(run, input.batch).find((notice) => notice.line === line.text);
+  const warning = taskNotices(run, batch).find((notice) => notice.line === line.text);
+  const passStopped = passFailure(batch, batches)?.text === line.text;
   const said =
     warning !== undefined
       ? (warning.body.split('\n\n')[0] ?? null)
-      : run === undefined
-        ? (blockedSentence(input) ?? holdSentence(input))
-        : runSentence(input, run);
+      : passStopped
+        ? sentence(ciLine(batch, batches)?.line ?? '')
+        : run === undefined
+          ? (blockedSentence(input, line.text) ?? holdSentence(input) ?? skippedSentence(input))
+          : runSentence(input, run);
   return { kind: line.kind, color: line.color, head: line.text, text: said === '' ? null : said };
 }

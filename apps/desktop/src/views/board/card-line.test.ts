@@ -35,6 +35,23 @@ const shipped = (checks: 'pending' | 'failing') =>
       unknownReason: null,
     },
   });
+/** A root whose required check failed, with a warning about it, and the batch 10db made to fix it. */
+const failedRoot = {
+  ...shipped('failing'),
+  prRequired: {
+    state: 'failing' as const,
+    failing: [{ name: 'unit', link: null, jobId: null, runId: null, description: null }],
+    pending: [],
+    cancelled: [],
+  },
+  notices: [{ key: 'checks', tone: 'warning' as const, line: 'Could not run it again', body: '' }],
+};
+const ciFix = batchDto({
+  id: mintId('Batch'),
+  projectId: failedRoot.projectId,
+  state: 'OPEN',
+  ciFixOf: failedRoot.id,
+});
 const baseRed: NextAction = {
   kind: 'base_red',
   inboxId: CARD,
@@ -101,6 +118,12 @@ it.each<[string, Partial<CardLineInput>, string | null, string?]>([
     { run: run({ state: 'DONE' }), batch: shipped('failing') },
     '1 check failed',
     'red',
+  ],
+  [
+    'a fix under way, over a warning about the same check',
+    { run: run({ state: 'DONE' }), batch: failedRoot, batches: [failedRoot, ciFix] },
+    'Fixing failed checks',
+    'blue',
   ],
   [
     'a refused start over everything',
