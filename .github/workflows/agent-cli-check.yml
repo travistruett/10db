@@ -91,6 +91,8 @@ jobs:
           TENDB_LIVE_CLAUDE: ${{ matrix.tool == 'claude' && '1' || '' }}
           TENDB_LIVE_API_KEY: ${{ matrix.tool == 'claude' && '1' || '' }}
           TENDB_LIVE_CODEX: ${{ matrix.tool == 'codex' && '1' || '' }}
+          # The MCP server whose sign-in the Codex row starts and cancels: Linear's public one, with no account.
+          TENDB_LIVE_OAUTH_SERVER: ${{ matrix.tool == 'codex' && 'linear' || '' }}
           TENDB_LIVE_RELEASE_CLAUDE: ${{ matrix.tool == 'claude' && steps.release.outputs.version || '' }}
           TENDB_LIVE_RELEASE_CODEX: ${{ matrix.tool == 'codex' && steps.release.outputs.version || '' }}
           ANTHROPIC_API_KEY: ${{ matrix.tool == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
