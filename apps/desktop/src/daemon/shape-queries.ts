@@ -451,6 +451,16 @@ export function useUploadChatFile() {
   });
 }
 
+/** Reads the files dropped into a chat now, those copied from its parent included. */
+export function useReadChatFiles(): (chatId: ChatId) => Promise<readonly ShapeFileDto[]> {
+  const { client } = useDaemon();
+  return async (chatId) =>
+    readJson(
+      await client.chats[':chatId'].files.$get({ param: { chatId } }),
+      z.array(ShapeFileDto),
+    );
+}
+
 /** Leave Out: removes a chat's file no message carries, which frees its place under the cap. */
 export function useRemoveChatFile() {
   const { client } = useDaemon();

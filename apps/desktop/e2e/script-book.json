@@ -985,6 +985,53 @@
       }
     ]
   ],
+  "Chat: Plan the settings page": [
+    [
+      {
+        "do": "consume"
+      },
+      {
+        "do": "say",
+        "text": "The page has three parts."
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
+  "Chat: Fix the notes heading": [
+    [
+      {
+        "do": "consume"
+      },
+      {
+        "do": "say",
+        "text": "Changing the heading."
+      },
+      {
+        "do": "edit",
+        "path": "notes.md",
+        "text": "# Release notes\n"
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
+  "Chat: Name three fonts": [
+    [
+      {
+        "do": "consume"
+      },
+      {
+        "do": "say",
+        "text": "Inter, Söhne and Geist."
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Chat: Move to the terminal": [
     [
       {

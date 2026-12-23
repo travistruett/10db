@@ -1,4 +1,4 @@
-import { Effort, ProjectId } from '@10db/contracts';
+import { ChatId, Effort, NestedKnows, ProjectId, type ChatDto } from '@10db/contracts';
 import { z } from 'zod';
 
 // A fresh tab lives in the client until its first `@` or its first send, and is
@@ -17,6 +17,11 @@ export const FreshTab = z.object({
   position: z.int().nonnegative(),
   /** The Planning switch is on: the session this tab becomes starts with its Plan. */
   plan: z.boolean().default(false),
+  /** The session it is to be nested in, and what it starts with of it; null for one that stands on its own. */
+  parent: z
+    .object({ chatId: ChatId, knows: z.enum(NestedKnows) })
+    .nullable()
+    .default(null),
 });
 export type FreshTab = z.infer<typeof FreshTab>;
 
@@ -48,7 +53,7 @@ export function openFreshTab(
 ): Opened | null {
   const project = projects.find((p) => p.id === selected) ?? projects[0];
   if (project === undefined) return null;
-  const existing = tabs.find((tab) => tab.projectId === project.id);
+  const existing = tabs.find((tab) => tab.projectId === project.id && tab.parent === null);
   if (existing !== undefined) {
     return { tabs: setFreshPlan(tabs, existing.id, plan), opened: { ...existing, plan } };
   }
@@ -59,8 +64,43 @@ export function openFreshTab(
     effort: null,
     position: afterPosition + 1,
     plan,
+    parent: null,
   };
   return { tabs: [...tabs, opened], opened };
+}
+
+/**
+ * A fresh tab to nest in `chat`, on its model and knowing its conversation. A session keeps one: opened again it
+ * is the same tab, with its draft and its choices.
+ */
+export function openNestedTab(
+  tabs: readonly FreshTab[],
+  chat: Pick<ChatDto, 'id' | 'projectId' | 'conversation'>,
+  id: string = newId(),
+): Opened {
+  const existing = tabs.find((tab) => tab.parent?.chatId === chat.id);
+  if (existing !== undefined) return { tabs, opened: existing };
+  const opened: FreshTab = {
+    id,
+    projectId: chat.projectId,
+    model: chat.conversation.model,
+    effort: chat.conversation.effort,
+    position: 0,
+    plan: false,
+    parent: { chatId: chat.id, knows: NestedKnows.Conversation },
+  };
+  return { tabs: [...tabs, opened], opened };
+}
+
+/** What a fresh tab to be nested starts with of its parent's conversation. */
+export function setFreshKnows(
+  tabs: readonly FreshTab[],
+  id: string,
+  knows: NestedKnows,
+): readonly FreshTab[] {
+  return tabs.map((tab) =>
+    tab.id === id && tab.parent !== null ? { ...tab, parent: { ...tab.parent, knows } } : tab,
+  );
 }
 
 /**
@@ -75,7 +115,7 @@ export function setFreshProject(
   return tabs.flatMap((tab) =>
     tab.id === id
       ? [{ ...tab, projectId, model: null, effort: null }]
-      : tab.projectId === projectId
+      : tab.projectId === projectId && tab.parent === null
         ? []
         : [tab],
   );
@@ -85,6 +125,7 @@ export function setFreshProject(
 function onePerProject(tabs: readonly FreshTab[]): readonly FreshTab[] {
   const held = new Set<ProjectId>();
   return tabs.filter((tab) => {
+    if (tab.parent !== null) return true;
     if (held.has(tab.projectId)) return false;
     held.add(tab.projectId);
     return true;

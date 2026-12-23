@@ -786,6 +786,8 @@ async function runSession(
     readonly hosts?: readonly string[];
     readonly reads?: readonly string[];
     readonly resume?: string | null;
+    /** Starts as a copy of `resume`, which is left as it was. */
+    readonly copy?: boolean;
     readonly sessionId?: SessionId;
     /** A builder message's client uuid and pictures, as a pass page's prompt carries them. */
     readonly promptUuid?: string;
@@ -812,6 +814,7 @@ async function runOnLane(
   steps: Parameters<FakeResponses['script']>[0],
   opts: {
     readonly resume?: string | null;
+    readonly copy?: boolean;
     readonly sessionId?: SessionId;
     readonly promptUuid?: string;
     readonly images?: readonly ShapeImage[];
@@ -836,6 +839,7 @@ async function runOnLane(
     model: launch.model,
     effort: 'low',
     resumeProviderSessionId: opts.resume ?? null,
+    ...(opts.copy === undefined ? {} : { resumeAsCopy: opts.copy }),
     env: launch.env,
     account: launch.expect,
     projectMcpServers: {},
@@ -906,6 +910,10 @@ async function runExplore(
     readonly onBash?: () => void;
     /** The chat may ask to run a command outside its sandbox, so its thread starts on the granular policy. */
     readonly escalates?: boolean;
+    /** The chat runs with Full access: no sandbox. */
+    readonly fullAccess?: boolean;
+    /** The thread this session goes on from, itself or as a copy of it. */
+    readonly from?: { readonly thread: string | null; readonly copy: boolean };
   } = {},
 ): Promise<SessionRun> {
   const launch = launcher.session(world.account, signInHarnessOf(world.account.kind), MODEL, []);
@@ -932,7 +940,18 @@ async function runExplore(
       prompt,
       model: launch.model,
       effort: 'low',
-      resumeProviderSessionId: null,
+      resumeProviderSessionId: opts.from?.thread ?? null,
+      resumeAsCopy: opts.from?.copy === true,
+      ...(opts.fullAccess === true
+        ? {
+            fullAccess: {
+              permissionMode: 'default',
+              apiKeyHelper: null,
+              scrub: false,
+              ownSetup: false,
+            },
+          }
+        : {}),
       env: launch.env,
       account: launch.expect,
       projectMcpServers: {},
@@ -1995,15 +2014,66 @@ describe.skipIf(!live)(
       expect(outputs[1]).toContain('exit=1');
     });
 
-    it('resumes a thread after the process restarts', async () => {
+    it('resumes a thread after the process restarts, and copies one mid-turn without touching it', async () => {
       const first = await runSession(world, [{ say: 'first' }]);
       expectTurn(first);
       const firstPrompt = first.spec.prompt;
-      const resumed = await runSession(world, [{ say: 'second' }], { resume: first.threadId });
-      expectTurn(resumed);
+      // The copy is taken while a turn of the original runs a command, which ends only once the copy has.
+      const go = join(world.checkout, 'go.txt');
+      const aside: { run?: Promise<SessionRun> } = {};
+      world.onCall = (call) => {
+        if (aside.run !== undefined || !call.input.includes('go.txt')) return;
+        aside.run = runSession(world, [{ say: 'aside' }], {
+          resume: first.threadId,
+          copy: true,
+        }).finally(() => {
+          writeFileSync(go, '');
+        });
+      };
+      const resumed = await runSession(
+        world,
+        [run('until [ -e go.txt ]; do sleep 0.2; done; echo went on'), { say: 'second' }],
+        { resume: first.threadId },
+      );
+      world.onCall = () => undefined;
+      expect(expectTurn(resumed).join()).toContain('went on');
       expect(resumed.threadId).toBe(first.threadId);
       // The second process's request carries the first session's conversation.
       expect(resumed.request?.userTexts.some((t) => t.includes(firstPrompt))).toBe(true);
+      // A copy carries the conversation under an id of its own, and what it says stays out of the original.
+      const copied = await aside.run;
+      if (copied === undefined) throw new Error('no copy was taken');
+      expectTurn(copied);
+      expect(copied.threadId).not.toBe(first.threadId);
+      expect(copied.request?.userTexts.some((t) => t.includes(firstPrompt))).toBe(true);
+      const after = await runSession(world, [{ say: 'third' }], { resume: first.threadId });
+      expect(after.request?.userTexts.some((t) => t.includes(resumed.spec.prompt))).toBe(true);
+      expect(after.request?.userTexts.some((t) => t.includes(copied.spec.prompt))).toBe(false);
+    });
+
+    it.each([
+      ['resumed once it is off', false],
+      ['copied', true],
+    ])('runs a Full access thread %s in the sandbox', async (_how, copy) => {
+      const made = (name: string): boolean => existsSync(join(world.checkout, name));
+      const open = await runExplore(
+        world,
+        [run('echo marmalade > open.txt'), { say: 'done' }],
+        { asked: [] },
+        { fullAccess: true },
+      );
+      expectTurn(open);
+      expect(made('open.txt')).toBe(true);
+      const next = await runExplore(
+        world,
+        [run('cat open.txt; echo b > next.txt'), { say: 'done' }],
+        { asked: [] },
+        { from: { thread: open.threadId, copy } },
+      );
+      // The command ran, and only its write was refused.
+      expect(expectTurn(next).join()).toContain('marmalade');
+      expect(next.request?.userTexts.some((t) => t.includes(open.spec.prompt))).toBe(true);
+      expect(made('next.txt')).toBe(false);
     });
 
     it.each([

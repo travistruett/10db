@@ -153,6 +153,11 @@ export interface AgentSessionCore {
   readonly model: string;
   readonly effort: Effort;
   readonly resumeProviderSessionId: string | null;
+  /**
+   * The session starts as a copy of the one it resumes: it goes on under an id of its own, which `started`
+   * reports, and the other is left as it was, a turn it has under way included.
+   */
+  readonly resumeAsCopy?: boolean;
   readonly env: Readonly<Record<string, string>>;
   /** The account the session must prove it is, before its prompt (accounts spec §5). */
   readonly account: AccountExpectation;

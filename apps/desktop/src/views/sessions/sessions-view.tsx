@@ -1,27 +1,30 @@
-import { ConversationState, type ChatDto, type ProjectId } from '@10db/contracts';
+import { ConversationState, type ChatDto, type ChatId, type ProjectId } from '@10db/contracts';
 import { useNavigate } from '@tanstack/react-router';
 import { Box, Button, Group, Modal, Paper, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArchiveConfirm } from './archive-confirm';
-import { useOpenChats, usePatchChat, useUnarchiveChat } from '../../daemon/chat-queries';
+import { useChat, useOpenChats, usePatchChat, useUnarchiveChat } from '../../daemon/chat-queries';
 import { useChatWork } from '../../daemon/chat-work-queries';
 import { useInbox } from '../../daemon/queries';
 import { Announcer } from '../../conversation/announcer';
+import { readCollapsed, SESSIONS_FOLDED_KEY, writeCollapsed } from '../../shell/collapsed-projects';
 import { TitleRow } from '../../shell/title-row';
 import { useSelectedProject } from '../../shell/selected-project';
 import { ChatTab } from './chat-tab';
 import { FreshTab } from './fresh-tab';
 import {
   openFreshTab,
+  openNestedTab,
   readFreshTabs,
   removeFreshTab,
+  setFreshKnows,
   setFreshPlan,
   setFreshModel,
   setFreshProject,
   writeFreshTabs,
   type FreshTab as FreshTabState,
 } from './fresh-tabs';
-import { draftKey, sessionDrafts, type SendRequest } from './session-drafts';
+import { draftKey, freshHolds, sessionDrafts, type SendRequest } from './session-drafts';
 import type { SessionsSearch } from './sessions-search';
 import { closedTabs, useClosedTabs } from './closed-tabs';
 import { usePlanOpen } from './plan/plan-choice';
@@ -32,8 +35,11 @@ import {
   panelOrder,
   panelRowProject,
   topPosition,
+  unfoldedRows,
   type PanelRow,
 } from './panel-order';
+import { canNest } from './nested';
+import { ParentLink } from './parent-link';
 import { rowState, type RowState } from './row-state';
 import { markSeen, readSeen } from './seen';
 import { sessionAnnouncement } from './session-announcements';
@@ -47,6 +53,12 @@ import { useSessionKeys } from './use-session-keys';
 export interface SessionsViewProps {
   readonly search: SessionsSearch;
   readonly onSearch: (search: SessionsSearch, replace: boolean) => void;
+}
+
+/** The way back up from a fresh tab that is to be nested; nothing until its parent is read. */
+function FreshParentLink({ chatId }: { readonly chatId: ChatId }) {
+  const parent = useChat(chatId).data;
+  return parent === undefined ? null : <ParentLink chatId={chatId} title={parent.title} />;
 }
 
 /**
@@ -88,14 +100,22 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const list = projects.data ?? [];
   // A fresh tab holds nothing yet, so one whose project is gone is dropped once the projects are known. It goes
   // through `dropped`, as a closed one does, so the URL's `?fresh=` cannot restore it from storage again.
-  const orphans = projects.isSuccess
-    ? fresh.filter((tab) => !list.some((p) => p.id === tab.projectId))
-    : [];
+  // One to be nested in a session that has closed goes too, unless it is on screen or holds words or files: only
+  // that session's menu leads back to it, and opening the session again must find them.
+  const chats = open.data ?? [];
+  const orphans = fresh.filter(
+    (tab) =>
+      (projects.isSuccess && !list.some((p) => p.id === tab.projectId)) ||
+      (open.isSuccess &&
+        tab.parent !== null &&
+        tab.id !== search.fresh &&
+        !freshHolds(tab.id) &&
+        !chats.some((chat) => chat.id === tab.parent?.chatId)),
+  );
   if (orphans.length > 0) {
     setDropped((held) => new Set([...held, ...orphans.map((tab) => tab.id)]));
     setFresh(fresh.filter((tab) => !orphans.includes(tab)));
   }
-  const chats = open.data ?? [];
   const groups = panelGroups(list, chats, fresh);
   const rows = panelOrder(groups);
   const loaded = open.isSuccess && projects.isSuccess;
@@ -116,8 +136,12 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   // the list, and a builder coming back to Sessions must find it.
   const hasPlan = (row: PanelRow): boolean =>
     row.kind === 'chat' ? row.chat.planId !== null : row.tab.plan;
+  const toNest = (row: PanelRow): boolean => row.kind === 'fresh' && row.tab.parent !== null;
   const selected =
-    rows.find((r) => r.key === wanted) ?? rows.find((r) => !hasPlan(r)) ?? rows[0] ?? null;
+    rows.find((r) => r.key === wanted) ??
+    rows.find((r) => !hasPlan(r) && !toNest(r)) ??
+    rows[0] ??
+    null;
   // The session the fallback chose goes into the address, so turning its Plan on cannot move the screen to another.
   const fallbackChat = wanted === null && selected?.kind === 'chat' ? selected.chat.id : null;
   const fallbackFresh = wanted === null && selected?.kind === 'fresh' ? selected.tab.id : null;
@@ -178,8 +202,16 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
     }),
   );
 
+  const [folded, setFolded] = useState(() => readCollapsed(SESSIONS_FOLDED_KEY));
+  useEffect(() => {
+    writeCollapsed(SESSIONS_FOLDED_KEY, folded);
+  }, [folded]);
+
   const select_ = (row: PanelRow): void => {
     if (row.kind === 'chat') {
+      // Going to a session inside a folded one unfolds the way to it.
+      if (row.key !== selected?.key && row.under.some((key) => folded.has(key)))
+        setFolded((now) => new Set([...now].filter((key) => !row.under.includes(key))));
       onSearch({ chat: row.chat.id }, false);
     } else {
       onSearch({ fresh: row.tab.id }, false);
@@ -211,6 +243,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
 
   const closing = useSessionClosing({
     rows,
+    folded,
     selected,
     chatCount: chats.length,
     onSelect: select_,
@@ -237,6 +270,13 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   const newTab = (plan = false): void => {
     const made = openFreshTab(fresh, list, readingProject(selected), -1, undefined, plan);
     if (made === null) return;
+    setFresh(made.tabs);
+    onSearch({ fresh: made.opened.id }, false);
+  };
+
+  /** A fresh tab that asks what the session to nest in `chat` should know. */
+  const nestIn = (chat: ChatDto): void => {
+    const made = openNestedTab(fresh, chat);
     setFresh(made.tabs);
     onSearch({ fresh: made.opened.id }, false);
   };
@@ -317,8 +357,9 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
   useSessionKeys((key) => {
     // The panel lists sessions only, so the keys walk those: a fresh tab is on none of them, and ⌘⇧[ from it
     // goes to the last.
-    const listed = rows.filter((r) => r.kind === 'chat');
-    const at = selected === null ? -1 : listed.findIndex((r) => r.key === selected.key);
+    const all = rows.filter((r) => r.kind === 'chat');
+    const listed = unfoldedRows(all, folded, selected?.key ?? null);
+    const at = listed.findIndex((r) => r.key === selected?.key);
     switch (key.kind) {
       case 'new':
         newTab();
@@ -333,11 +374,12 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
       case 'reopen':
         return closing.reopenLast();
       case 'next_needing': {
+        // One inside a folded session is found too.
         const next = nextNeeding(
-          listed.map((row) => needsYou(infos.get(row.key)?.state ?? 'idle')),
-          at,
+          all.map((row) => needsYou(infos.get(row.key)?.state ?? 'idle')),
+          all.findIndex((r) => r.key === selected?.key),
         );
-        const row = next === null ? undefined : listed[next];
+        const row = next === null ? undefined : all[next];
         if (row !== undefined) select_(row);
         return true;
       }
@@ -384,6 +426,18 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           projects={list}
           selectedKey={selected?.key ?? null}
           states={states}
+          folded={folded}
+          onFold={(row, fold) => {
+            setFolded((now) => {
+              const next = new Set(now);
+              if (fold) return next.add(row.key);
+              next.delete(row.key);
+              // The selected session is drawn inside a folded one too: showing what is in it opens the way to it.
+              if (row.kind === 'chat') for (const key of row.under) next.delete(key);
+              return next;
+            });
+          }}
+          onNest={nestIn}
           onSelect={select_}
           onClose={closing.close}
           onNew={() => {
@@ -451,7 +505,18 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           });
         }}
       />
-      {selected?.kind === 'fresh' ? <TitleRow title={switcherFor('New Session')} /> : null}
+      {selected?.kind !== 'fresh' ? null : selected.tab.parent === null ? (
+        <TitleRow title={switcherFor('New Session')} />
+      ) : (
+        <TitleRow
+          title={
+            <>
+              <FreshParentLink chatId={selected.tab.parent.chatId} />
+              {switcherFor('New Nested Session')}
+            </>
+          }
+        />
+      )}
       {closing.notice === null ? null : (
         <Paper role="status" withBorder px="sm" py={6} mx="md" mt="xs">
           <Group justify="space-between" wrap="nowrap">
@@ -486,6 +551,9 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
               onProject={(projectId) => {
                 changeProject(selected.tab, projectId);
               }}
+              onKnows={(knows) => {
+                setFresh((tabsNow) => setFreshKnows(tabsNow, selected.tab.id, knows));
+              }}
               onModel={(model, effort) => {
                 setFresh((tabsNow) => setFreshModel(tabsNow, selected.tab.id, model, effort));
               }}
@@ -500,7 +568,15 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
               project={list.find((p) => p.id === selected.chat.projectId)}
               onAnnounce={setAnnouncement}
               switcherFor={switcherFor}
+              stateOf={(chat) => states.get(draftKey.chat(chat.id))}
               actions={{
+                ...(canNest(selected.chat) && list.some((p) => p.id === selected.chat.projectId)
+                  ? {
+                      onNest: () => {
+                        nestIn(selected.chat);
+                      },
+                    }
+                  : {}),
                 onArchive: () => {
                   askArchive(selected);
                 },

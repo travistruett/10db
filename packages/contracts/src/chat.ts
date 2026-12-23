@@ -54,6 +54,25 @@ export const ChatOrigin = z.object({
 });
 export type ChatOrigin = z.infer<typeof ChatOrigin>;
 
+/** What a nested session starts with: a copy of its parent's conversation so far, or nothing of it. */
+export const NestedKnows = { Conversation: 'conversation', Nothing: 'nothing' } as const;
+export type NestedKnows = ValueOf<typeof NestedKnows>;
+
+/** Most levels a tree of sessions has: a session, one nested in it, and one nested in that. */
+export const NESTED_LEVELS_MAX = 3;
+
+/** The session another was nested in, as the nested one reads it. */
+export const ChatParent = z.object({
+  chatId: ChatId,
+  title: z.string(),
+  knows: z.enum(NestedKnows),
+  /** The last of the parent's items the nested session knows; null until its first start, and where it knows nothing. */
+  seq: z.int().nonnegative().nullable(),
+  /** The sessions the parent is itself nested in, nearest first. */
+  above: z.array(ChatId),
+});
+export type ChatParent = z.infer<typeof ChatParent>;
+
 export const ChatDto = z.object({
   id: ChatId,
   projectId: ProjectId,
@@ -90,6 +109,8 @@ export const ChatDto = z.object({
   fullAccessPending: z.boolean(),
   /** Where the chat came from when Radar made it; null for a chat the builder started. */
   from: ChatOrigin.nullable(),
+  /** The session it is nested in; null for one that stands on its own. */
+  parent: ChatParent.nullable(),
 });
 export type ChatDto = z.infer<typeof ChatDto>;
 
@@ -98,14 +119,23 @@ export const FullAccessPreviewDto = z.object({ notes: z.array(z.string()) });
 export type FullAccessPreviewDto = z.infer<typeof FullAccessPreviewDto>;
 
 /** A new chat; the daemon titles it from its first message. */
-export const ChatCreateInput = z.strictObject({
-  projectId: ProjectId,
-  model: z.string().min(1).nullable(),
-  effort: z.enum(Effort).nullable().optional(),
-  tabPosition: z.int().nonnegative(),
-  /** New Plan: the session starts with its Plan. */
-  plan: z.boolean().optional(),
-});
+export const ChatCreateInput = z
+  .strictObject({
+    projectId: ProjectId,
+    model: z.string().min(1).nullable(),
+    effort: z.enum(Effort).nullable().optional(),
+    tabPosition: z.int().nonnegative(),
+    /** New Plan: the session starts with its Plan. */
+    plan: z.boolean().optional(),
+    /**
+     * The session it is nested in. Its tab then goes below the parent's last nested one, whatever `tabPosition`
+     * says, and a model or effort left null is the parent's.
+     */
+    parent: z.strictObject({ chatId: ChatId, knows: z.enum(NestedKnows) }).optional(),
+  })
+  .refine((input) => input.plan !== true || input.parent === undefined, {
+    error: 'A nested session starts without a Plan',
+  });
 export type ChatCreateInput = z.infer<typeof ChatCreateInput>;
 
 export const ChatPatchInput = z

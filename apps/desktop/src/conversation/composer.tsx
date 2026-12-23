@@ -1,5 +1,5 @@
 import type { AgentCapabilitiesDto } from '@10db/contracts';
-import { ActionIcon, Box, Group, Stack, Text } from '@mantine/core';
+import { ActionIcon, Box, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { IconCornerDownLeft, IconPaperclip, IconPlayerStopFilled } from '@tabler/icons-react';
 import {
   useEffect,
@@ -21,7 +21,7 @@ import { ComposerInput, type ComposerMentions } from './composer-mentions';
 import { DictationButton } from './dictation-button';
 import type { ComposerPhase } from './composer-phase';
 import { afterFailedSend, afterSend, hasContent, type Draft, type DraftChange } from './drafts';
-import { isComposing, isSendKey } from './escape';
+import { isComposing, isNestedSendKey, isSendKey } from './escape';
 import { mentionText } from './mention-text';
 import { nameImage } from './dropped-files';
 import { pickerAccept, takesAsPicture, withPictures } from './pictures';
@@ -75,6 +75,11 @@ export interface ComposerProps {
    * draft comes back ahead of what was typed since.
    */
   readonly onSend: (draft: Draft) => Promise<void> | void;
+  /**
+   * ⌥↩, or ⌥ with a press of Send: sends the draft to a new session nested in this one, as `onSend` sends it here.
+   * Without it ⌥↩ is a new line.
+   */
+  readonly onSendNested?: (draft: Draft) => Promise<void> | void;
   /** A plain Stop: the turn ends and nothing is sent; a rejection's words show beside Send. */
   readonly onStop: () => Promise<void> | void;
   /** Stops the turn and sends the draft as the next one; needed only where the phase offers Stop and Redo. */
@@ -123,6 +128,7 @@ export function Composer({
   error = null,
   locked = false,
   onSend,
+  onSendNested,
   onStop,
   onRedo,
   inputRef,
@@ -240,12 +246,12 @@ export function Composer({
       done();
     }
   };
-  const send = (): void => {
+  const send = (to: (draft: Draft) => Promise<void> | void = onSend): void => {
     if (locked || disabledReason !== null || !filled) return;
     // A plain Stop on its way doesn't hold a message back: it goes, or queues, as the agent takes it.
     // Stop and Redo is already carrying this draft.
     if (sendingNow.current || stoppingNow.current === 'redo') return;
-    startSend(() => onSend(outgoing(draft)), draft);
+    startSend(() => to(outgoing(draft)), draft);
   };
   const startSend = (action: () => Promise<void> | void, sent: Draft | null): void => {
     sendingNow.current = true;
@@ -347,11 +353,12 @@ export function Composer({
                 return;
               }
             }
-            if (!isSendKey(event)) return;
+            const nests = onSendNested !== undefined && isNestedSendKey(event);
+            if (!nests && !isSendKey(event)) return;
             // With a suggestion list open Enter belongs to the list, which picks the highlighted one.
             if (suggestionsOpen(event.currentTarget)) return;
             event.preventDefault();
-            send();
+            send(nests ? onSendNested : onSend);
           }}
         />
         {draft.pictures.length === 0 ? null : (
@@ -415,16 +422,25 @@ export function Composer({
             {actions}
             {/* A send on its way keeps its button and spinner though the input emptied at once. */}
             {phase.send === 'hidden' && !sending ? null : (
-              <ActionIcon
-                variant={phase.send === 'filled' ? 'filled' : 'default'}
-                size="lg"
-                loading={sending}
-                disabled={locked || disabledReason !== null || !filled}
-                aria-label="Send"
-                onClick={send}
+              <Tooltip
+                label="Send ↩, or ⌥↩ in a nested session"
+                openDelay={500}
+                disabled={onSendNested === undefined}
+                withinPortal
               >
-                <IconCornerDownLeft size={18} stroke={1.5} />
-              </ActionIcon>
+                <ActionIcon
+                  variant={phase.send === 'filled' ? 'filled' : 'default'}
+                  size="lg"
+                  loading={sending}
+                  disabled={locked || disabledReason !== null || !filled}
+                  aria-label="Send"
+                  onClick={(event) => {
+                    send(event.altKey && onSendNested !== undefined ? onSendNested : onSend);
+                  }}
+                >
+                  <IconCornerDownLeft size={18} stroke={1.5} />
+                </ActionIcon>
+              </Tooltip>
             )}
           </Group>
         </Group>

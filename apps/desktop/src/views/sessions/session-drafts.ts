@@ -4,8 +4,10 @@ import {
   applyDraftChange,
   EMPTY_DRAFT,
   type Draft,
+  hasContent,
   type DraftChange,
 } from '../../conversation/drafts';
+import { heldFiles } from './attached-files';
 
 // What the builder has typed in each tab and not sent: kept for the window, so a tab switch, a closed tab
 // that comes back, and a visit to another screen all find the words where they were left. A fresh tab's
@@ -121,6 +123,11 @@ export function useSessionDraft(key: string): [Draft, (change: DraftChange) => v
       store.set(key, applyDraftChange(store.get(key), change));
     },
   ];
+}
+
+/** Whether the fresh tab `id` holds anything the builder typed, pasted or dropped. */
+export function freshHolds(id: string): boolean {
+  return hasContent(store.get(draftKey.fresh(id))) || heldFiles.get(id).length > 0;
 }
 
 export const sessionDrafts = {

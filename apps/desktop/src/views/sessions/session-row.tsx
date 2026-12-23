@@ -5,6 +5,7 @@ import {
   IconAlertCircle,
   IconAlertTriangle,
   IconCheck,
+  IconChevronRight,
   IconGitPullRequest,
   IconListCheck,
   IconRadar2,
@@ -17,6 +18,10 @@ import { originWords } from './origin';
 import { RowMark, type RowState } from './row-state';
 import classes from './session-row.module.css';
 
+/** Where a row's title starts, under its project's folder name, and how far each level sits in from the one above. */
+const ROW_INSET = 24;
+const LEVEL_INDENT = 16;
+
 /** The marks that say a session needs the builder or has stopped, which hovering the row does not hide. */
 const WARNING_MARKS: ReadonlySet<RowMark> = new Set([
   RowMark.NeedsYou,
@@ -25,7 +30,7 @@ const WARNING_MARKS: ReadonlySet<RowMark> = new Set([
 ]);
 
 /** The mark at a row's right: a spinner (a still dot under reduced motion) or a glyph, each its own shape. */
-function MarkIcon({ mark }: { readonly mark: RowMark }): ReactNode {
+export function MarkIcon({ mark }: { readonly mark: RowMark }): ReactNode {
   switch (mark) {
     case RowMark.Working:
       return (
@@ -63,6 +68,14 @@ export interface SessionRowProps {
   readonly selected: boolean;
   /** The one row of the list the Tab key reaches; the arrow keys move between the rows from there. */
   readonly tabbable: boolean;
+  /** How many sessions it hangs under. */
+  readonly level: number;
+  /** Its fold over the sessions nested in it, and how many of them it hides; left out where none is. */
+  readonly fold?: {
+    readonly open: boolean;
+    readonly hidden: number;
+    readonly onToggle: () => void;
+  };
   /** Whether a drag can move this row. */
   readonly draggable: boolean;
   readonly onSelect: () => void;
@@ -84,6 +97,8 @@ export function SessionRow({
   detail,
   selected,
   tabbable,
+  level,
+  fold,
   draggable,
   onSelect,
   onClose,
@@ -101,6 +116,15 @@ export function SessionRow({
     } else if (event.key === 'Delete') {
       event.preventDefault();
       onClose();
+    } else if (
+      fold !== undefined &&
+      event.key === (fold.open ? 'ArrowLeft' : 'ArrowRight') &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.ctrlKey
+    ) {
+      event.preventDefault();
+      fold.onToggle();
     } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       const rows = [
         ...(event.currentTarget.closest('[role="listbox"]')?.querySelectorAll('[role="option"]') ??
@@ -148,6 +172,8 @@ export function SessionRow({
         data-selected={selected ? '' : undefined}
         data-state={state?.mark ?? 'idle'}
         data-place={state?.icon}
+        data-level={level}
+        data-fold={fold === undefined ? undefined : fold.open ? 'open' : 'closed'}
         aria-describedby={sortable.attributes['aria-describedby']}
         {...sortable.listeners}
         onClick={onSelect}
@@ -155,6 +181,7 @@ export function SessionRow({
         onContextMenu={onContextMenu}
         onKeyDown={onKeyDown}
         style={{
+          ...(level === 0 ? {} : { paddingLeft: ROW_INSET + level * LEVEL_INDENT }),
           transform: CSS.Transform.toString(
             sortable.transform === null ? null : { ...sortable.transform, x: 0 },
           ),
@@ -178,7 +205,27 @@ export function SessionRow({
         >
           {title}
         </span>
+        {/* The arrow keys on the row are the keyboard's way to fold; this is the pointer's. */}
+        {fold === undefined ? null : (
+          <span
+            aria-hidden="true"
+            className={classes['fold']}
+            data-testid="fold"
+            onClick={(event) => {
+              event.stopPropagation();
+              fold.onToggle();
+            }}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+            }}
+          >
+            <IconChevronRight size={12} stroke={1.75} />
+          </span>
+        )}
         <span className={classes['end']}>
+          {fold === undefined || fold.hidden === 0 ? null : (
+            <span className={classes['count']}>{fold.hidden}</span>
+          )}
           {state?.mark === undefined || state.mark === null ? null : (
             <span
               className={classes['mark']}

@@ -43,6 +43,19 @@ export function isSendKey(event: {
   return event.key === 'Enter' && !event.shiftKey && event.altKey !== true;
 }
 
+/** ⌥↩ sends to a session nested in this one. */
+export function isNestedSendKey(event: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): boolean {
+  return (
+    event.key === 'Enter' && event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey
+  );
+}
+
 /**
  * True for a keydown that belongs to an IME composition: its Enter picks a candidate and is never a
  * send. Safari ends a composition with a keydown whose `isComposing` is already false and whose

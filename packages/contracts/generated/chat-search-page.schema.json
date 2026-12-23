@@ -615,6 +615,58 @@
                 "type": "null"
               }
             ]
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string",
+                    "pattern": "^cht_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "knows": {
+                    "type": "string",
+                    "enum": [
+                      "conversation",
+                      "nothing"
+                    ]
+                  },
+                  "seq": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "above": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^cht_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    }
+                  }
+                },
+                "required": [
+                  "chatId",
+                  "title",
+                  "knows",
+                  "seq",
+                  "above"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -639,7 +691,8 @@
           "planning",
           "fullAccess",
           "fullAccessPending",
-          "from"
+          "from",
+          "parent"
         ]
       }
     },
