@@ -613,7 +613,7 @@ test.describe.serial('New Plan', () => {
       page.getByRole('complementary', { name: 'Plan Tasks' }).getByText('Board polish'),
     ).toBeVisible();
 
-    // A draft linked to a Linear issue: Accept puts the issue's id on its card, and the same issue stated again
+    // A draft linked to a Linear issue: Accept links its task to the issue, and the same issue stated again
     // is skipped, its row pointing at the existing card, so the Board holds one AMP-1.
     const amp = async (): Promise<number> =>
       z
@@ -645,7 +645,10 @@ test.describe.serial('New Plan', () => {
       window.localStorage.setItem('tendb.project', JSON.stringify(id));
     }, projectId);
     await linkPage.goto('/board');
-    await expect(linkPage.getByRole('link', { name: 'AMP-1' })).toBeVisible();
+    await linkPage.getByText('Show the Linear id on a card', { exact: true }).first().click();
+    await expect(
+      linkPage.getByRole('dialog', { name: 'Task' }).getByRole('link', { name: 'AMP-1' }),
+    ).toBeVisible();
     await linkPage.close();
     await sendLine(page, 'import AMP-1 from linear again');
     await planPanel.getByRole('button', { name: 'Accept', exact: true }).click();
