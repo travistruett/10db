@@ -75,8 +75,8 @@ export function createCloudflareStandin(): CloudflareStandin {
     }
     if (route === `GET ${account}/cfd_tunnel`) return envelope(200, [...tunnels.values()]);
     if (route === `GET ${zone}/dns_records`) return envelope(200, [...records.values()]);
-    // The router's token is scoped to tunnels and DNS, so a Workers read is refused.
-    if (route === `GET ${account}/workers/scripts`) return envelope(403, null);
+    // Cloudflare lists no Workers to a token scoped to tunnels and DNS, rather than refusing it.
+    if (route === `GET ${account}/workers/scripts`) return envelope(200, []);
     if (route === `POST ${zone}/dns_records`) {
       const body = NewRecord.parse(await request.json());
       if (body.type !== 'CNAME' || !body.proxied) return envelope(400, null);
