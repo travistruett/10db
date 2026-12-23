@@ -410,7 +410,10 @@ esac
     const notNeeded = new Set(['rust', 'cargo-deny']);
     const pinned = [...readRepoFile('mise.toml').matchAll(/^([\w-]+) = /gm)]
       .map((match) => match[1] ?? '')
-      .filter((name) => !['min_version', 'lockfile'].includes(name) && !notNeeded.has(name));
+      .filter(
+        (name) =>
+          !['min_version', 'lockfile', 'lockfile_platforms'].includes(name) && !notNeeded.has(name),
+      );
     const miseStep = readWorkflow(CI).jobs['gate-test']?.steps?.find((step) =>
       step.uses?.startsWith('jdx/mise-action@'),
     );
