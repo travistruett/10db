@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Signs a built 10db.app from the inside out under the hardened runtime, then proves the daemon's
-# runtime still starts and loads its native modules.
+# Signs a built 10db.app from the inside out under the hardened runtime. It runs nothing from the app,
+# since a release signs beside its certificate; check-launch.sh then proves the daemon's runtime starts.
 #
 #   sign-app.sh <path/to/10db.app> <identity>
 #
@@ -8,7 +8,8 @@
 # (no timestamp, no notarization): enough to check locally that the bundle runs hardened.
 #
 # Order matters: every Mach-O in Contents/Resources first, then the Node runtime with its
-# entitlements, then the other executables, then the bundle itself, which seals what is inside.
+# entitlements, then the other executables, then the bundle itself with the desktop's entitlements,
+# which seals what is inside.
 set -euo pipefail
 
 fail() { echo "sign-app.sh: $*" >&2; exit 1; }
@@ -19,13 +20,22 @@ identity="$2"
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 node_entitlements="$root/apps/desktop/src-tauri/entitlements/node.plist"
-[ -f "$node_entitlements" ] || fail "missing $node_entitlements"
+desktop_entitlements="$root/apps/desktop/src-tauri/entitlements/desktop.plist"
+for file in "$node_entitlements" "$desktop_entitlements"; do [ -f "$file" ] || fail "missing $file"; done
 node_bin="$app/Contents/MacOS/tendb-node"
 [ -x "$node_bin" ] || fail "missing $node_bin"
 
 # A real identity gets a secure timestamp, which notarization requires; ad hoc can't have one.
 if [ "$identity" = "-" ]; then timestamp=(--timestamp=none); else timestamp=(--timestamp); fi
-sign() { codesign --force --options runtime "${timestamp[@]}" --sign "$identity" "$@"; }
+# Apple's timestamp service now and then does not answer, so a signature is tried three times.
+sign() {
+  local try
+  for try in 1 2 3; do
+    codesign --force --options runtime "${timestamp[@]}" --sign "$identity" "$@" && return 0
+    [ "$identity" != "-" ] && [ "$try" -lt 3 ] || return 1
+    sleep 10
+  done
+}
 
 is_macho() { file -b "$1" | grep -q 'Mach-O'; }
 
@@ -43,23 +53,15 @@ for binary in "$app"/Contents/MacOS/*; do
   is_macho "$binary" || continue
   sign "$binary"
 done
-sign "$app"
+# Signing the bundle signs its main executable, the desktop binary, so its entitlements go here.
+sign --entitlements "$desktop_entitlements" "$app"
 
 codesign --verify --deep --strict --verbose=2 "$app"
-codesign --display --entitlements - "$node_bin" 2>/dev/null | grep -q 'com.apple.security.cs.allow-jit' ||
-  fail "tendb-node lost its allow-jit entitlement"
-
-# The daemon's runtime has to start hardened and load every native module the bundle ships.
-daemon_dir="$app/Contents/Resources/daemon"
-[ -d "$daemon_dir" ] || fail "missing $daemon_dir"
-(
-  cd "$daemon_dir"
-  "$node_bin" -e '
-    const { readdirSync } = require("node:fs");
-    const addons = readdirSync(".").filter((name) => name.endsWith(".node"));
-    for (const addon of addons) require("./" + addon);
-    console.log(`sign-app.sh: Node ${process.version} runs hardened and loaded ${addons.length} native module(s)`);
-  '
-) || fail "the Node runtime did not start, or a native module did not load, under the hardened runtime"
+# Read whole before it is searched: a grep that stops at its match would end codesign with a broken pipe.
+node_signed="$(codesign --display --entitlements - "$node_bin" 2> /dev/null)"
+grep -q 'com.apple.security.cs.allow-jit' <<< "$node_signed" || fail "tendb-node lost its allow-jit entitlement"
+desktop_signed="$(codesign --display --entitlements - "$app" 2> /dev/null)"
+grep -q 'com.apple.security.automation.apple-events' <<< "$desktop_signed" ||
+  fail "the app lost its apple-events entitlement"
 
 echo "sign-app.sh: signed $app as ${identity/#-/ad hoc} ($nested nested Mach-O file(s))"

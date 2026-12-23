@@ -522,6 +522,32 @@ describe('a build that fails', () => {
     expect(world.calls).toEqual(['stage']);
   });
 
+  it('after macOS refuses the swap, waits for the builder instead of quitting for every newer build', async () => {
+    world.stage = () => Promise.resolve(STAGED_OK);
+    const update = make();
+    await update.tick();
+    // The install quit the app and started the old one again: a new daemon settles what it left.
+    world.status = {
+      ok: false,
+      step: 'replace-app',
+      message: 'macOS did not let the update replace 10db.',
+      commit: NEW,
+    };
+    const restarted = make();
+    restarted.settle();
+    expect(deciders()).toEqual(['builder']);
+    expect(cards()[0]?.title).toContain('blocked by macOS');
+
+    world.calls = [];
+    world.head = 'f'.repeat(40);
+    expect(await restarted.tick()).toBe('failed-before');
+    expect(world.calls).toEqual([]);
+
+    restarted.retry();
+    await restarted.tick();
+    expect(world.calls).toContain('apply');
+  });
+
   it('raises no second card for the same commit however often it checks', async () => {
     const update = make();
     await update.tick();

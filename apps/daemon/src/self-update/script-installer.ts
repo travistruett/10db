@@ -6,6 +6,7 @@ import { CommitSha } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock, type Timer } from '../clock';
 import type { Logger } from '../log';
+import { UpdateChannel } from './build-info';
 import type {
   ApplyResult,
   ScriptStatus,
@@ -15,7 +16,7 @@ import type {
   UpdateTarget,
 } from './self-update';
 
-/** The branch whose build the app follows. */
+/** The branch whose build an app built from main follows. */
 const BRANCH = 'main';
 /** The install script's own deadline for a build is 90 minutes; this leaves it room to say so. */
 export const DEFAULT_STAGE_TIMEOUT_MS = 100 * 60_000;
@@ -53,6 +54,8 @@ export interface ScriptInstallerOptions {
   readonly dataDir: string;
   /** The gh the daemon resolved from the fixed install prefixes; the script runs this one. */
   readonly gh: string;
+  /** What the app updates from: main's builds unless given. */
+  readonly channel?: UpdateChannel;
   /**
    * The builder's login environment, for gh's sign-in (`GH_TOKEN`, proxies, `HOME`). Its `PATH`
    * and the variables in `NOT_INHERITED` never reach the script.
@@ -219,7 +222,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
             running,
             ...(skip === null ? [] : ['--skip', skip]),
             ...(keep === null ? [] : ['--have', keep]),
-            BRANCH,
+            ...(options.channel === UpdateChannel.Release ? ['--release'] : [BRANCH]),
           ],
           {
             cwd: options.workDir,

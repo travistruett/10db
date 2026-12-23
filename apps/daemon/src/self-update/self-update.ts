@@ -88,6 +88,8 @@ export const SELF_UPDATE_CARD_DETAIL = 'selfUpdateCard';
 export const SELF_UPDATE_APPLYING_KEY = 'self_update.applying';
 /** The head of main whose update failed: 10db does not try it again until main moves on or the builder asks. */
 export const SELF_UPDATE_FAILED_KEY = 'self_update.failed_commit';
+/** The running commit macOS did not let an update replace: nothing installs over it until the builder asks. */
+export const SELF_UPDATE_REFUSED_KEY = 'self_update.refused_over';
 /**
  * The commit `make rollback-app` replaced: 10db does not install that build again by itself, nor
  * update while main's head is still that commit, until the builder touches the switch.
@@ -348,12 +350,19 @@ const NOT_INSTALLING: Readonly<Partial<Record<TickResult, SelfUpdateNotInstallin
   [TickResult.NoNewerBuild]: 'unbuilt',
 };
 
+/**
+ * The install script's step at which macOS can refuse to let one app replace another (App Management).
+ * No newer build gets past it, only the builder's switch in System Settings, and every try quits 10db.
+ */
+const REPLACE_APP_STEP = 'replace-app';
+
 const STEP_LABELS: Readonly<Record<string, string>> = {
-  'find-commit': 'asking GitHub for the head of main',
-  'find-build': 'finding the build of main',
-  'wait-for-build': 'waiting for the build of main',
+  'find-commit': 'asking GitHub for the newest commit',
+  'find-build': 'finding the newest build',
+  'wait-for-build': 'waiting for the newest build',
   download: 'downloading the build',
   'verify-checksum': 'checking the download',
+  'verify-signature': 'checking who signed the build',
   'staged-build': 'finding the downloaded build',
   stage: 'keeping the build',
   'start-install': 'starting the install',
@@ -361,6 +370,7 @@ const STEP_LABELS: Readonly<Record<string, string>> = {
   quit: 'quitting 10db',
   'backup-database': 'backing up the database',
   'zip-previous': 'keeping the previous app',
+  [REPLACE_APP_STEP]: 'replacing the app',
   install: 'installing the new app',
   relaunch: 'starting 10db again',
   unknown: 'installing the new build',
@@ -447,27 +457,31 @@ function failureCard(input: {
   readonly message: string;
   readonly asks: boolean;
   readonly escalates: boolean;
+  /** macOS refused the swap, so no newer build installs either. */
+  readonly refused: boolean;
 }): Omit<FlagInput, 'projectId' | 'workstreamId'> {
   const label = STEP_LABELS[input.step] ?? input.step;
   const options = [
     {
       label: TRY_AGAIN,
       description:
-        'Installs the newest finished build of main now, as the updater does. If it fails again, the card says where.',
+        'Installs the newest finished build now, as the updater does. If it fails again, the card says where.',
     },
   ];
   const card = {
     title: fitTitle(
-      input.asks
-        ? 'Updating 10db keeps failing. Try again?'
-        : `Updating 10db failed while ${label}`,
+      input.refused
+        ? 'Updating 10db is blocked by macOS. Try again?'
+        : input.asks
+          ? 'Updating 10db keeps failing. Try again?'
+          : `Updating 10db failed while ${label}`,
     ),
     body: [
-      `10db tried to install the newest finished build of main (${short(input.commit)}) and failed while ${label}. The app is still running ${short(input.running)}; if it was replaced, make rollback-app puts the previous one back.`,
+      `10db tried to install the newest finished build (${short(input.commit)}) and failed while ${label}. The app is still running ${short(input.running)}; if it was replaced, make rollback-app puts the previous one back.`,
       input.message,
       input.asks
-        ? `It will not try again by itself until main has a newer commit. Try Again installs the newest finished build now; or press Update at the top right of 10db, or run make install-app.`
-        : `It will not try again by itself until main has a newer commit, which usually installs. If installs keep failing, or none takes for a day, this card asks you to Try Again. To try now, press Update at the top right of 10db, or run make install-app.`,
+        ? `${input.refused ? 'It will not try again until you do.' : 'It will not try again by itself until there is a newer build.'} Try Again installs the newest finished build now; or press Update at the top right of 10db, or run make install-app.`
+        : `It will not try again by itself until there is a newer build, which usually installs. If installs keep failing, or none takes for a day, this card asks you to Try Again. To try now, press Update at the top right of 10db, or run make install-app.`,
     ].join('\n\n'),
     foldKey: `self-update:${input.commit}`,
     refresh: true,
@@ -482,14 +496,22 @@ function failureCard(input: {
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
       brief: {
         happened: fitSentence(
-          `Installing the newest build of main failed while ${label}, and earlier installs failed too.`,
+          input.refused
+            ? 'macOS did not let 10db replace its own app.'
+            : `Installing the newest build failed while ${label}, and earlier installs failed too.`,
         ),
-        yours: 'Whether to try again now is yours: 10db retries only when main has a newer commit.',
+        yours: input.refused
+          ? 'Only you can allow it: turn on 10db in System Settings › Privacy & Security › App Management, then Try Again.'
+          : 'Whether to try again now is yours: 10db retries only when there is a newer build.',
         did: [
           `Kept running ${short(input.running)}.`,
-          'Installs the next newer build of main by itself.',
+          input.refused
+            ? 'Left the installed app as it was.'
+            : 'Installs the next newer build by itself.',
         ],
-        ifLeft: 'The app stays on this build until main has a newer commit that installs.',
+        ifLeft: input.refused
+          ? 'The app stays on this build.'
+          : 'The app stays on this build until there is a newer one that installs.',
       },
       options,
     };
@@ -827,6 +849,9 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     const stored = getAppSetting(state.db, SELF_UPDATE_FAILED_KEY);
     return typeof stored === 'string' ? stored : null;
   };
+  const refusedByMacOS = (): boolean =>
+    deps.runningCommit !== null &&
+    getAppSetting(state.db, SELF_UPDATE_REFUSED_KEY) === deps.runningCommit;
   const rolledBackFrom = (): string | null => {
     const stored = getAppSetting(state.db, SELF_UPDATE_ROLLED_BACK_KEY);
     return typeof stored === 'string' ? stored : null;
@@ -852,19 +877,21 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   function fail(runningCommit: string, attempt: Attempt, step: string, message: string): void {
     // A failure of the look at GitHub says nothing about installing, so it is no install failing again.
     const askingGitHub = LOOKING_STEPS.has(step);
+    const refused = step === REPLACE_APP_STEP;
     const now = deps.clock.now().getTime();
     const asks = state.write((ctx) => {
       setAppSetting(ctx, SELF_UPDATE_FAILED_KEY, attempt.head);
+      if (refused) setAppSetting(ctx, SELF_UPDATE_REFUSED_KEY, runningCommit);
       if (askingGitHub) return false;
       const streak = extendStreak(getAppSetting(ctx.tx, SELF_UPDATE_FAILURES_KEY), now);
       setAppSetting(ctx, SELF_UPDATE_FAILURES_KEY, streak);
-      return streakAsks(streak, now);
+      return refused || streakAsks(streak, now);
     });
     logger.error({ ...attempt, step, message }, 'could not update the app');
     // Whatever the Inbox does, Settings says it: with no project there is no card to carry it.
     failure = {
       head: attempt.head,
-      message: `The update to ${short(attempt.commit)} failed while ${STEP_LABELS[step] ?? step}: ${message.trim().replace(/\.$/, '')}. It will not try again by itself until main has a newer commit; press Update to try now.`,
+      message: `The update to ${short(attempt.commit)} failed while ${STEP_LABELS[step] ?? step}: ${message.trim().replace(/\.$/, '')}. ${refused ? 'It will not try again until you press Update.' : 'It will not try again by itself until there is a newer build; press Update to try now.'}`,
     };
     clearWaiting();
     const projectId = deps.cardProject();
@@ -880,6 +907,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         message,
         asks,
         escalates: !askingGitHub,
+        refused,
       }),
     });
   }
@@ -941,13 +969,16 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     // Why an update is not installing is about one head of main, and a stage can take minutes.
     if (available !== head) notInstalling = null;
     available = head;
-    // A failure is about one head of main: a newer head is a fresh start.
-    if (failure !== null && failure.head !== head) failure = null;
-    if (failedHead() === head) {
+    // A failure is about one head of main: a newer head is a fresh start, unless macOS refused the swap.
+    const refused = refusedByMacOS();
+    if (failure !== null && failure.head !== head && !refused) failure = null;
+    if (failedHead() === head || refused) {
       // After a restart the reason is gone with the process; the failed head is not.
       failure ??= {
         head,
-        message: `An earlier update to ${short(head)} failed. It will not try again by itself until main has a newer commit; press Update to try now.`,
+        message: refused
+          ? 'macOS did not let an earlier update replace the app. Turn on 10db in System Settings › Privacy & Security › App Management, then press Update.'
+          : `An earlier update to ${short(head)} failed. It will not try again by itself until there is a newer build; press Update to try now.`,
       };
       clearWaiting();
       return TickResult.FailedBefore;
@@ -1338,6 +1369,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     if (staged !== null && staged.newerFailed !== true) waitingSince ??= deps.clock.now();
     state.write((ctx) => {
       deleteAppSetting(ctx, SELF_UPDATE_FAILED_KEY);
+      deleteAppSetting(ctx, SELF_UPDATE_REFUSED_KEY);
     });
   }
 
@@ -1489,7 +1521,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     },
     installNow() {
       if (available === null || deps.runningCommit === null) return;
-      if (failure !== null || failedHead() === available) retryFailed();
+      if (failure !== null || failedHead() === available || refusedByMacOS()) retryFailed();
       requested = true;
       if (drainingSince !== null) cutRequested = true;
       forced = true;
