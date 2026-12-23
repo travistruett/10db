@@ -30,6 +30,7 @@ import { useDaemon } from '../../daemon/provider';
 import { reviewRouterKeys, useReviewRouter } from '../../daemon/review-link-queries';
 import {
   useEndRouterSetup,
+  useIsStartingRouterSetup,
   useRouterSetup,
   useStartRouterSetup,
 } from '../../daemon/router-setup-queries';
@@ -137,7 +138,7 @@ function Needs({ setup }: { readonly setup: RouterSetupDto | null }) {
         title="A Cloudflare account"
         cost="Free"
         why="Cloudflare is the company that carries visitors from the internet to this Mac. Use an account just for this."
-        found={accounts.length === 0 ? null : `Signed in to ${listed(accounts)}.`}
+        found={accounts.length === 0 ? null : listed(accounts)}
         action="Create Account"
         url={SIGN_UP}
       />
@@ -308,7 +309,15 @@ function Line({ mark, children }: { readonly mark: Mark; readonly children: stri
   );
 }
 
-function Progress({ setup }: { readonly setup: RouterSetupDto }) {
+function Progress({
+  setup,
+  ending,
+  onCancel,
+}: {
+  readonly setup: RouterSetupDto;
+  readonly ending: boolean;
+  readonly onCancel: () => void;
+}) {
   const at = [
     RouterSetupStep.Finding,
     RouterSetupStep.Connecting,
@@ -328,6 +337,14 @@ function Progress({ setup }: { readonly setup: RouterSetupDto }) {
         <Line mark={mark(1)}>Connecting this Mac</Line>
         <Line mark={mark(2)}>Testing a link</Line>
       </Stack>
+      {/* Nothing is changed until this Mac is being connected; from there it finishes by itself. */}
+      {setup.step === RouterSetupStep.Finding ? (
+        <Group justify="flex-end">
+          <Button variant="default" loading={ending} onClick={onCancel}>
+            Cancel
+          </Button>
+        </Group>
+      ) : null}
     </Stack>
   );
 }
@@ -451,6 +468,9 @@ function SetupBody({ onClose }: { readonly onClose: () => void }) {
   const end = useEndRouterSetup();
   const [byHand, setByHand] = useState(false);
   const setup = query.data ?? null;
+  const cancel = (): void => {
+    end.mutate();
+  };
   const connect = (): void => {
     start.mutate(undefined, {
       onSuccess: (started) => {
@@ -476,19 +496,11 @@ function SetupBody({ onClose }: { readonly onClose: () => void }) {
     );
   switch (setup?.step) {
     case RouterSetupStep.Waiting:
-      return (
-        <Waiting
-          url={setup.authorizeUrl ?? ''}
-          ending={end.isPending}
-          onCancel={() => {
-            end.mutate();
-          }}
-        />
-      );
+      return <Waiting url={setup.authorizeUrl ?? ''} ending={end.isPending} onCancel={cancel} />;
     case RouterSetupStep.Finding:
     case RouterSetupStep.Connecting:
     case RouterSetupStep.Testing:
-      return <Progress setup={setup} />;
+      return <Progress setup={setup} ending={end.isPending} onCancel={cancel} />;
     case RouterSetupStep.Ready:
       return <Ready onClose={onClose} />;
     case RouterSetupStep.Missing:
@@ -524,9 +536,12 @@ export function ReviewLinksSetup({
   readonly onClose: () => void;
 }) {
   const step = useRouterSetup().data?.step ?? RouterSetupStep.Idle;
+  const tested = useReviewRouter().data?.lastTest?.failure === null;
+  const starting = useIsStartingRouterSetup();
   const end = useEndRouterSetup();
   const close = (): void => {
     if (
+      starting ||
       step === RouterSetupStep.Waiting ||
       step === RouterSetupStep.Ready ||
       step === RouterSetupStep.Missing ||
@@ -541,7 +556,13 @@ export function ReviewLinksSetup({
       stackId="review-links-setup"
       opened={opened}
       onClose={close}
-      title={step === RouterSetupStep.Ready ? 'Review Links Are Ready' : TITLE}
+      title={
+        step !== RouterSetupStep.Ready
+          ? TITLE
+          : tested
+            ? 'Review Links Are Ready'
+            : 'This Mac Is Connected'
+      }
       centered
       size={620}
     >

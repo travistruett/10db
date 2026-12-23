@@ -226,13 +226,16 @@ export function createRouterConnection(deps: {
             401,
             "The router refused the setup key. Copy it again from the deploy's output.",
           );
-        if (options.signal?.aborted === true || deps.clock.now().getTime() >= until)
+        // An abort ends the wait too, so nothing more is sent once the daemon is stopping.
+        if (
+          deps.clock.now().getTime() >= until ||
+          !(await pause(deps.clock, KEY_GAP_MS, options.signal))
+        )
           throw new RouterRefusedError(
             401,
             "Your link service hasn't picked up its new key yet. Wait a minute, then connect again.",
           );
       }
-      await pause(deps.clock, KEY_GAP_MS, options.signal);
     }
   }
 

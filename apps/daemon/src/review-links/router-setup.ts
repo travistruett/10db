@@ -229,6 +229,8 @@ export function createRouterSetup(deps: {
   }
 
   async function cancel(): Promise<RouterSetupDto> {
+    // A sign-in still opening is ended too.
+    await opening?.catch(() => undefined);
     const run = current;
     if (run === null) return status();
     if (run.view.step === RouterSetupStep.Connecting)

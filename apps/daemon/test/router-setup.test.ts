@@ -66,6 +66,8 @@ describe('Set Up Review Links', () => {
   /** Names a Cloudflare call to answer with a 500, or to hold until it is aborted. */
   let fails: string | null;
   let holds: string | null;
+  /** The router's own settings, over the ones that work. */
+  let settings: Record<string, string>;
 
   const json = (body: unknown, status = 200): Response => Response.json(body, { status });
 
@@ -104,9 +106,12 @@ describe('Set Up Review Links', () => {
               bindings: [
                 { name: 'INSTALL', type: 'durable_object_namespace' },
                 { name: 'SETUP_KEY', type: 'secret_text' },
-                { name: 'DOMAIN', type: 'plain_text', text: DOMAIN },
-                { name: 'PUBLIC_SCHEME', type: 'plain_text', text: 'http' },
-                { name: 'PUBLIC_PORT', type: 'plain_text', text: String(port) },
+                ...Object.entries({
+                  DOMAIN,
+                  PUBLIC_SCHEME: 'http',
+                  PUBLIC_PORT: String(port),
+                  ...settings,
+                }).map(([variable, text]) => ({ name: variable, type: 'plain_text', text })),
               ],
             },
           });
@@ -161,6 +166,7 @@ describe('Set Up Review Links', () => {
     challenge = '';
     fails = null;
     holds = null;
+    settings = {};
     let tries = 0;
     router = createServer((request, response) => {
       const name = `${request.method ?? ''} ${request.url ?? ''}`;
@@ -281,6 +287,20 @@ describe('Set Up Review Links', () => {
       expect(calls.at(-1)).toBe('revoke');
       expect(setup.status().message).not.toContain(ACCESS);
       expect(connection.status().state).toBe(ReviewRouterState.NotConnected);
+    },
+  );
+
+  it.each([{ CONTROL_HOST: 'evil.example' }, { DOMAIN: 'evil.example' }])(
+    'sends no key to an address outside the account: %o',
+    async (named) => {
+      // Plain http is refused to any address but this Mac's, which would hide the check under test.
+      settings = { PUBLIC_SCHEME: 'https', ...named };
+      await setup.start();
+      await comeBack();
+      await reaches(RouterSetupStep.Stopped);
+
+      expect(calls).not.toContain('secrets');
+      expect(calls.at(-1)).toBe('revoke');
     },
   );
 

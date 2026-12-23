@@ -64,8 +64,12 @@ function answer(response: ServerResponse, status: number, words: string): void {
   response.end(page(words));
 }
 
-/** What the browser brought back for this sign-in: a code, or Cloudflare's word for a refusal. */
-type Callback = { readonly code: string } | { readonly refused: string };
+/** What the browser brings back: Cloudflare's word for a refusal, or a code. */
+const Callback = z.union([
+  z.object({ state: z.string(), error: z.string().min(1) }),
+  z.object({ state: z.string(), code: z.string().min(1).max(4_096) }),
+]);
+type Callback = z.infer<typeof Callback>;
 
 /** Null for any request that isn't this sign-in's own callback. */
 function callbackOf(request: IncomingMessage, host: string, state: string): Callback | null {
@@ -73,11 +77,8 @@ function callbackOf(request: IncomingMessage, host: string, state: string): Call
   if (request.method !== 'GET' || request.headers.host !== host) return null;
   const url = new URL(request.url ?? '/', `http://${host}`);
   if (url.pathname !== CALLBACK_PATH) return null;
-  if (!sameText(url.searchParams.get('state') ?? '', state)) return null;
-  const refused = url.searchParams.get('error');
-  if (refused !== null) return { refused };
-  const code = url.searchParams.get('code');
-  return code === null || code === '' || code.length > 4_096 ? null : { code };
+  const found = Callback.safeParse(Object.fromEntries(url.searchParams));
+  return found.success && sameText(found.data.state, state) ? found.data : null;
 }
 
 /**
@@ -105,7 +106,7 @@ export async function openCloudflareSignIn(deps: {
       response,
       200,
       'code' in found
-        ? 'You are signed in. Go back to 10db, which carries on by itself. You can close this tab.'
+        ? 'Go back to 10db, which carries on by itself. You can close this tab.'
         : 'Nothing was set up. You can close this tab and go back to 10db.',
     );
     callback.resolve(found);
@@ -151,9 +152,9 @@ export async function openCloudflareSignIn(deps: {
       server.close();
       server.closeIdleConnections();
     }
-    if ('refused' in found)
+    if ('error' in found)
       throw new ConflictError(
-        found.refused === 'access_denied'
+        found.error === 'access_denied'
           ? "You pressed Cancel on Cloudflare's page, so nothing was set up."
           : "Cloudflare didn't allow the sign-in. Try again, and tick only the account you use for review links.",
       );

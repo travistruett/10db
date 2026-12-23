@@ -1,11 +1,12 @@
 import { RouterSetupDto, RouterSetupStep } from '@10db/contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { readJson } from './client';
 import { useDaemon } from './provider';
 import { reviewLinkKeys, reviewRouterKeys } from './review-link-queries';
 
 const routerSetupKey = ['review-router-setup'] as const;
+const startKey = ['review-router-setup', 'start'] as const;
 
 /** How often the setup is read while a step is running. */
 const STEP_POLL_MS = 1_000;
@@ -33,7 +34,13 @@ export function useRouterSetup() {
   const setup = useQuery({
     queryKey: routerSetupKey,
     retry: false,
-    queryFn: async () => readJson(await client['review-router'].setup.$get(), RouterSetupDto),
+    queryFn: async () => {
+      const read = await readJson(await client['review-router'].setup.$get(), RouterSetupDto);
+      // The test's result is on the connection, so it is read before the window says how it went.
+      if (read.step === RouterSetupStep.Ready)
+        await queryClient.invalidateQueries({ queryKey: reviewRouterKeys.all });
+      return read;
+    },
     refetchInterval: (query) =>
       query.state.data !== undefined && isRunning(query.state.data.step) ? STEP_POLL_MS : false,
   });
@@ -51,10 +58,16 @@ export function useStartRouterSetup() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: startKey,
     meta: { quiet: true },
     mutationFn: async () => readJson(await client['review-router'].setup.$post(), RouterSetupDto),
     onSuccess: (setup) => queryClient.setQueryData(routerSetupKey, setup),
   });
+}
+
+/** Whether a sign-in is being opened, whichever component asked for it. */
+export function useIsStartingRouterSetup(): boolean {
+  return useIsMutating({ mutationKey: startKey }) > 0;
 }
 
 /** Ends a sign-in that waits, or clears the last one's outcome. */
