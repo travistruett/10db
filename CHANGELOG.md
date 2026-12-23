@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.12.0](https://github.com/travistruett/10db/compare/v0.11.0...v0.12.0) (2026-12-23)
+
+
+### Features
+
+* a review link opens your real app in its own copy ([#1808](https://github.com/travistruett/10db/issues/1808)) ([f4428e7](https://github.com/travistruett/10db/commit/f4428e79cd1158d5e8d3150829d07d22d7c9a923))
+* a session can be nested in another and knows its conversation ([#1812](https://github.com/travistruett/10db/issues/1812)) ([b9e3bb2](https://github.com/travistruett/10db/commit/b9e3bb2e50235eee892ab7c819a77a5597d17346))
+* an app from a release updates itself without gh or an account ([#1822](https://github.com/travistruett/10db/issues/1822)) ([1aa860a](https://github.com/travistruett/10db/commit/1aa860abf5249c4d2cab40a2173524a8a39979af))
+* ask about a task at the foot of its drawer ([#1832](https://github.com/travistruett/10db/issues/1832)) ([ddaacc2](https://github.com/travistruett/10db/commit/ddaacc2d8b657741a08676ae0d15954fed8d59e5))
+* **daemon:** 10db finishes a run its review stopped by itself ([#1805](https://github.com/travistruett/10db/issues/1805)) ([75f254f](https://github.com/travistruett/10db/commit/75f254fc7aae8abe3cd46c8afc8b3351e1d0d683))
+* **daemon:** 10db finishes the other stops, and one card says GitHub refused to run checks ([#1809](https://github.com/travistruett/10db/issues/1809)) ([9a7bb7f](https://github.com/travistruett/10db/commit/9a7bb7f5b30ab21925ed322deb5b0bb1edabec82))
+* **desktop:** board cards say one line and the task drawer opens on a brief ([#1815](https://github.com/travistruett/10db/issues/1815)) ([5e71b23](https://github.com/travistruett/10db/commit/5e71b2377603e9b0e4fc96e0bdf7ef722e2331c8))
+* set up review links with one sign-in to Cloudflare ([#1814](https://github.com/travistruett/10db/issues/1814)) ([ffacb20](https://github.com/travistruett/10db/commit/ffacb20e39ea7b39d9ca569ca7375911757abad3))
+* sign and notarize 10db with an Apple Developer ID ([#1813](https://github.com/travistruett/10db/issues/1813)) ([27dbddc](https://github.com/travistruett/10db/commit/27dbddc72ada46bba22ee00f78526ff15db69278))
+* the Inbox has an Updates view for what the builder asked to be told ([#1810](https://github.com/travistruett/10db/issues/1810)) ([631fe8f](https://github.com/travistruett/10db/commit/631fe8fea7d03ef406d7df78c36bd14af95c1175))
+* the Inbox holds decisions only, and Factory shows the same ones ([#1807](https://github.com/travistruett/10db/issues/1807)) ([5165125](https://github.com/travistruett/10db/commit/5165125f377421706a179dab6993fb79d7f587d0))
+
+
+### Bug Fixes
+
+* **ci:** a build of main that got no Mac runner is tried again ([#1816](https://github.com/travistruett/10db/issues/1816)) ([7d6a4ab](https://github.com/travistruett/10db/commit/7d6a4ab4f1fe2528513b6d73ae5766a30610f48b))
+* **ci:** the Codex release check fails only for what a release breaks ([#1817](https://github.com/travistruett/10db/issues/1817)) ([f71fefa](https://github.com/travistruett/10db/commit/f71fefadcd46720d400023ba950d517fd0a47898))
+* **daemon:** a copy's app is never told a port Linux hands to connections ([#1830](https://github.com/travistruett/10db/issues/1830)) ([4af063a](https://github.com/travistruett/10db/commit/4af063a075cc48662d990ffa42e6c4d7879b83e5))
+* **daemon:** a stored rule covers a program whose file name starts with a dash ([#1801](https://github.com/travistruett/10db/issues/1801)) ([4790974](https://github.com/travistruett/10db/commit/479097472be254c2eea68d21dd3ccd23b84d7a98))
+* **daemon:** keep task pictures and replays through one failure and hold back shown keys ([#1806](https://github.com/travistruett/10db/issues/1806)) ([fc86c59](https://github.com/travistruett/10db/commit/fc86c59dc8880b81c1e64e2afd1e3b8223d1b55f))
+* **daemon:** keep verified task screenshots and replays through Slack delivery ([#1799](https://github.com/travistruett/10db/issues/1799)) ([3c1eafd](https://github.com/travistruett/10db/commit/3c1eafd4e343c055e524d780fc1c225c50cb7e99))
+* **daemon:** settings reach Claude Code over stdin, not its command line ([#1819](https://github.com/travistruett/10db/issues/1819)) ([6bd024f](https://github.com/travistruett/10db/commit/6bd024f85ae37fdb851429bf08b7de5413b76f48))
+* **desktop:** a session fades at its edges and keeps its header quiet ([#1803](https://github.com/travistruett/10db/issues/1803)) ([c274be5](https://github.com/travistruett/10db/commit/c274be515a8ab386e091d3ac31265ce81ad7554f))
+* **desktop:** change port says why it is off and matches its field ([#1811](https://github.com/travistruett/10db/issues/1811)) ([4a8ed7c](https://github.com/travistruett/10db/commit/4a8ed7c1b36b3ef424d01a52e66a87a074ee003d))
+* **desktop:** the FileVault row says one thing ([#1828](https://github.com/travistruett/10db/issues/1828)) ([7661f76](https://github.com/travistruett/10db/commit/7661f760c3b20efc18971397b912ac468768bf31))
+* **desktop:** the start bar shows only while pages are ticked ([#1804](https://github.com/travistruett/10db/issues/1804)) ([5bc90d5](https://github.com/travistruett/10db/commit/5bc90d56b219076dbff0df0991a7c1de7d5fa83b))
+* the workbench start bar is one calm row and a failed setup stops its clock ([#1802](https://github.com/travistruett/10db/issues/1802)) ([6fa3b3d](https://github.com/travistruett/10db/commit/6fa3b3d9e607abe218de8ec4cc18f35cfbf9a6e5))
+
+
+### Performance Improvements
+
+* **desktop:** the React Compiler runs in worker threads during a build ([#1824](https://github.com/travistruett/10db/issues/1824)) ([f0f1d2b](https://github.com/travistruett/10db/commit/f0f1d2b0617ee2a4652a67a5995fe53c40415a52))
+
 ## [0.11.0](https://github.com/travistruett/10db/compare/v0.10.3...v0.11.0) (2026-12-21)
 
 
