@@ -184,14 +184,20 @@ signal_windows() {
 # allowed, no GUI session), is a SIGTERM to the window alone: the daemon sees its stdin close and
 # stops, where a SIGTERM to the daemon would leave the window open. Only a process that runs the
 # window's executable is signalled (signal_windows), whatever other commands mention it.
-# Nothing is installed unless every one of those processes has exited within the bound.
+# Nothing is installed unless every one of those processes has exited within the bound. A process that is
+# exiting is still there while lsof can no longer read it, so one that can't be told counts as still
+# running and is looked at again, until that same bound.
 quit_app() {
   local limit="${TENDB_INSTALL_QUIT_SECONDS:-90}" waited=0 status=0 pids=""
   step=quit
   quit_attempted=1
-  pids="$(running_pids)" || fail "could not check whether 10db is running (exit $?)"
+  pids="$(running_pids)" || status=$?
+  case "$status" in
+    0 | "$unverifiable_status") ;;
+    *) fail "could not check whether 10db is running (exit $status)" ;;
+  esac
   # An Apple event to an app that is not running may start it; nothing to quit then.
-  if [ -n "$pids" ]; then
+  if [ -n "$pids" ] || [ "$status" -ne 0 ]; then
     if ! osascript -e "with timeout of 20 seconds" -e "tell application id \"$desktop_bundle_id\" to quit" \
       -e "end timeout" > /dev/null; then
       echo "$script_name: 10db did not take the quit request; signalling its window instead" >&2
@@ -202,8 +208,11 @@ quit_app() {
   while :; do
     status=0
     pids="$(running_pids)" || status=$?
-    [ "$status" -eq 0 ] || fail "could not check whether 10db has quit (exit $status)"
-    [ -n "$pids" ] || return 0
+    case "$status" in
+      0) [ -n "$pids" ] || return 0 ;;
+      "$unverifiable_status") [ "$waited" -lt "$limit" ] || fail "could not check whether 10db has quit within $limit seconds (exit $status)" ;;
+      *) fail "could not check whether 10db has quit (exit $status)" ;;
+    esac
     [ "$waited" -lt "$limit" ] || fail "10db could not be quit: it did not quit within $limit seconds (still running: process $pids), so nothing was installed and the app in Applications is unchanged"
     waited=$((waited + 1))
     sleep "${TENDB_INSTALL_QUIT_POLL_SECONDS:-1}"

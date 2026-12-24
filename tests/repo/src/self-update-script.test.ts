@@ -245,6 +245,31 @@ describe('install-app.sh --apply', () => {
     expect(box.marker(app())).toBe('new build');
   });
 
+  it('looks again at a process that is there but cannot be read, as one that is exiting is', () => {
+    const exiting = {
+      // A pid that is there, whose files the second look, the first after the quit, can't read.
+      STUB_RUNNING: String(process.pid),
+      STUB_LSOF_FAILS_CALL: '2',
+      TENDB_INSTALL_QUIT_SECONDS: '2',
+    };
+    const result = apply({ ...exiting, STUB_RUNNING_UNTIL_CALL: '2' });
+    expect(result.stderr).toBe('');
+    expect(status()).toMatchObject({ ok: true, mode: 'apply' });
+    expect(box.marker(app())).toBe('new build');
+  });
+
+  it('installs nothing over a process it can never read', () => {
+    const result = apply({
+      STUB_RUNNING: String(process.pid),
+      STUB_RUNNING_UNTIL_CALL: '999',
+      STUB_LSOF_FAILS: '1',
+      TENDB_INSTALL_QUIT_SECONDS: '2',
+    });
+    expect(result.status).toBe(1);
+    expect(status()).toMatchObject({ ok: false, mode: 'apply', step: 'quit' });
+    expect(box.marker(app())).toBe('old build');
+  });
+
   it('sees the app that started it, and installs nothing over it', () => {
     const result = apply({
       STUB_APP_IS_ANCESTOR: '1',
