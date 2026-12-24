@@ -111,8 +111,13 @@ favors legibility and calm over decoration.
   tabs. **Brief**, the default, reads in the order the builder needs it:
   1. where the task stands in the card's own words, one plain sentence on what that means for them, and at most
      one filled button; or, when the task asks something, the question itself with its answers, answered here;
-  2. what it promises, one line each, checked once a review accepted it;
-  3. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
+  2. **Try it yourself**, for a task whose app can run: a block on the panel tone, the one part of the Brief that is
+     a thing to use. It says what starting takes, then the step the start is on with a bar and the last line it
+     printed, then the address with Open App and Stop, or why it didn't start and the end of its output, there until
+     the next try. Open in Editor sits beside it while the task's own copy stands. Its button is the filled one only
+     when nothing above it is;
+  3. what it promises, one line each, checked once a review accepted it;
+  4. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
      its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn, and one
      whose value says it all has no chevron: a branch is its name and a button that copies it.
 

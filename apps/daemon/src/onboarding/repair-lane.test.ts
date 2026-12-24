@@ -104,7 +104,7 @@ function runtimeFor(folder: string): Pick<AppRuntime, 'hold' | 'retire' | 'resou
     },
     retire: () => Promise.resolve(null),
     resources: () => ({ apps: [], inUseBytes: 0, budgetBytes: 1, totalBytes: 1 }),
-    stop: () => Promise.resolve(),
+    stop: () => Promise.resolve(null),
   };
 }
 

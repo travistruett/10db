@@ -115,6 +115,12 @@ export const AppOpenDto = z.discriminatedUnion('ok', [
     signedOutBecause: z.string().nullable(),
     notesTo: z.object({ kind: z.enum(NotesTo), taskId: TaskId }).nullable(),
   }),
-  z.strictObject({ ok: z.literal(false), problem: z.string(), ask: AppBudgetAsk.nullable() }),
+  z.strictObject({
+    ok: z.literal(false),
+    problem: z.string(),
+    ask: AppBudgetAsk.nullable(),
+    /** The end of what the start printed, masked; empty when it printed nothing. */
+    output: z.string(),
+  }),
 ]);
 export type AppOpenDto = z.infer<typeof AppOpenDto>;

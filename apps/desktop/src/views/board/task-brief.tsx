@@ -52,11 +52,11 @@ import { openProblems, type TaskHeadline } from './task-headline';
 import { TaskNow } from './task-now';
 import { TaskPictures } from './task-pictures';
 import { TaskPlan } from './task-plan';
-import { TaskPreviewLink } from './task-preview-link';
 import { TaskRadarWhy } from './task-radar-why';
 import { TaskReport } from './task-report';
 import { TaskSkips } from './task-skips';
 import { TryItNotes } from './try-it-notes';
+import { TryItPanel } from './try-it-panel';
 import type { TaskActions } from './use-task-actions';
 
 /** Who has to check a promise, said beside it only when that is not a reviewer: the builder, or nobody can. */
@@ -321,6 +321,10 @@ export function TaskBrief({
   const held =
     (run === undefined || run.state === WorkstreamState.Queued) &&
     endedHold(task.unmetDependencies ?? []) !== undefined;
+  // One button is filled at a time: the answer to a question, or what moves the task on, before a look at its app.
+  const [likeliest] = actions.now;
+  const pressesAbove =
+    card !== null || held || (likeliest !== undefined && likeliest.quiet !== true);
   return (
     <Stack gap="xl">
       {card === null ? (
@@ -333,17 +337,15 @@ export function TaskBrief({
           steps={underWay ? { all: run.steps, at: run.stepIndex } : null}
           actions={actions}
           links={
-            <>
-              {pullRequest === null ? null : (
-                <ExternalLink url={pullRequest} label="View Pull Request" asButton />
-              )}
-              <TaskPreviewLink task={task} batch={batch} size="sm" />
-            </>
+            pullRequest === null ? null : (
+              <ExternalLink url={pullRequest} label="View Pull Request" asButton />
+            )
           }
         />
       ) : (
         <TaskCardAnswer key={card.id} item={card} />
       )}
+      <TryItPanel task={task} batch={batch} primary={!pressesAbove} />
       {batch?.passId == null ? <TryItNotes task={task} /> : null}
       <Promises task={task} run={run} />
       {linesRead ? (

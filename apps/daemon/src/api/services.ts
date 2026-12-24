@@ -964,6 +964,13 @@ export interface ApiServices extends PlanRecordServices {
     answer?: AppAnswer,
     how?: AppOpenHow,
   ): Promise<TaskPreviewOpenDto>;
+  /**
+   * Stops the task's app, or the start of it the builder no longer waits for; refused (409) in words while a run
+   * or a review link uses it.
+   */
+  stopTaskPreview(taskId: TaskId): Promise<void>;
+  /** Opens the task's own copy in the builder's editor; refused (409) while none stands, 502 when the app fails. */
+  openTaskInEditor(taskId: TaskId, signal: AbortSignal): Promise<void>;
   /** The running copy apps, what they use and the budget they share. */
   appRuntimeResources(): AppResourcesDto;
   /** Stops a running app the builder chose; a refusal (a pass's app, one in use) is a `ConflictError` in words. */

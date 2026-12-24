@@ -614,6 +614,7 @@ export function createServices(deps: {
     signal: AbortSignal,
     target?: PassOpenInEditorRequest,
   ) => Promise<void>;
+  readonly openTaskInEditor: (taskId: TaskId, signal: AbortSignal) => Promise<void>;
   /** Try Again on a pass's copy: queues it again from the step that failed, answers its ask or checks it again. */
   readonly retryPassCopy: (passId: PassId, answer?: AppAnswer) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
@@ -1948,6 +1949,16 @@ export function createServices(deps: {
       getTask(db, taskId);
       return deps.pictures.openTaskPreview(taskId, answer, how);
     },
+    stopTaskPreview: async (taskId) => {
+      getTask(db, taskId);
+      await deps.pictures.cancelTaskPreview(taskId);
+      const refusal = await deps.appRuntime.stop(
+        { kind: AppTargetKind.Task, taskId },
+        { unshown: true },
+      );
+      if (refusal !== null) throw new ConflictError(STOP_REFUSAL[refusal]);
+    },
+    openTaskInEditor: (taskId, signal) => deps.openTaskInEditor(taskId, signal),
     appRuntimeResources: () => deps.appRuntime.resources(),
     stopApp: async (target) => {
       const row = deps.appRuntime.resources().apps.find((app) => sameTarget(app.target, target));
