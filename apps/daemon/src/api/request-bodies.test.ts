@@ -108,6 +108,8 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'POST /tasks/:taskId/hold': 'the path names the task',
   'POST /tasks/:taskId/reopen': 'the path names the task',
   'POST /tasks/:taskId/run-next': 'the path names the task',
+  'DELETE /tasks/:taskId/preview': 'the path names the task',
+  'POST /tasks/:taskId/open-in-editor': 'the path names the task',
   'DELETE /tasks/:taskId/kept-work': 'the path names the task',
   'DELETE /tasks/:taskId/attachments/:attachmentId': 'the path names the file',
   'DELETE /tasks/:taskId/links/:linkId': 'the path names the link',
