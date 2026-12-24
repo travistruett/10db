@@ -42,6 +42,8 @@ export const CHAT_TOOL_POLICY: Readonly<Record<ChatToolName, ChatToolPolicy>> = 
   [ChatToolName.GetTask]: R,
   // It draws buttons under the answer; the builder's press is what acts.
   [ChatToolName.OfferTaskActions]: R,
+  // It draws a list under the answer; the builder adds what they keep.
+  [ChatToolName.SuggestCriteria]: R,
   [ChatToolName.GetRadarFinding]: R,
   [ChatToolName.GetRadarReport]: R,
   // New Topic's draft tools are served only to the draft's own chat; each call writes the brief the builder sees.

@@ -71,6 +71,11 @@ export const CHAT_TOOL_DESCRIPTIONS: Readonly<Record<ChatToolName, string>> = Ob
         name,
         "Put up to two buttons under your answer for what the builder can do about a task now. This does nothing by itself: the builder presses the button or not, so don't say it was done. Offer only what your answer recommends, and nothing when it recommends waiting. retry runs a failed task again, and note tells its next session what to do differently: write it to that agent, complete on its own. start starts a task that has not run or is held. start_over throws the attempt away and begins again from the base branch. run_next puts a queued task first in line. reopen puts a finished task whose pull request closed unmerged back in Ready. hold takes a queued task out of the line. cancel_run stops the running session. close ends the task as it stands. A button the task can't take now is not drawn.",
       ];
+    if (name === ChatToolName.SuggestCriteria)
+      return [
+        name,
+        "Put a list of acceptance criteria under your answer for one task: the builder keeps, changes or drops each and adds the rest, so this writes nothing and you never say they were added. Three to six lines, the ones that matter most first. Each is one thing the builder can see or check in the finished work, in plain words and with this project's own names for things: a number, a state or an exact result instead of 'fast', 'nice' or 'works'. Cover what a person would forget to say: what happens when it is empty, wrong, slow or already there, and what must stay as it is. Never how it is built, and never that tests or checks pass, which 10db runs itself. Each call replaces the list before it, so send it whole when the builder asks for a change or answers your question.",
+      ];
     if (name === ChatToolName.GetRadarFinding)
       return [
         name,

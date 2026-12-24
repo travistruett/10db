@@ -1144,7 +1144,8 @@ export const TaskInput = z.object({
   title: Title,
   why: Why.default(''),
   description: z.string().default(''),
-  acceptanceCriteria: z.array(z.string().min(1)).min(1),
+  /** None when the builder leaves them for later, which only the window's own New Task may (`WindowTaskInput`). */
+  acceptanceCriteria: z.array(z.string().min(1)),
   areas: z.array(Name).min(1),
   dependsOn: z.array(TaskId).default([]),
   /** The builder's rigor for the task; null leaves it to the project's default and the task's kinds. */
@@ -1171,10 +1172,18 @@ export type TaskConfig = z.output<typeof TaskInput>;
  * which the store also parses copies of older tasks with.
  */
 export const NewTaskInput = TaskInput.extend({
-  acceptanceCriteria: refuseProcessOnly(TaskInput.shape.acceptanceCriteria),
+  acceptanceCriteria: refuseProcessOnly(TaskInput.shape.acceptanceCriteria.min(1)),
   areas: z.array(Name).default(() => []),
 });
 export type NewTaskInput = z.input<typeof NewTaskInput>;
+
+/**
+ * What the window's New Task sends: the builder may leave the criteria for later, when 10db suggests some in the
+ * task's chat. An agent that files a task has just been told what it is for, so it never may.
+ */
+export const WindowTaskInput = NewTaskInput.extend({
+  acceptanceCriteria: refuseProcessOnly(TaskInput.shape.acceptanceCriteria),
+});
 
 /** Why Auto-start passes over a task linked to a Linear issue, by 10db's last read of that issue. */
 export const AutoStartHold = z.object({
@@ -1244,6 +1253,11 @@ export const TaskDto = z.object({
    * `acceptanceCriteria` is left out; absent on the task's own read, where it is `acceptanceCriteria.length`.
    */
   criteriaCount: z.number().optional(),
+  /**
+   * Set while the builder has yet to say what done means: the task has no acceptance criteria, and it was not
+   * accepted from a lane's proposal, which said what it is for when it was accepted. Auto-start leaves it alone.
+   */
+  criteriaOwed: z.literal(true).optional(),
   /**
    * Set on a live task read from the project's list when its project works from Linear and the task reports to
    * no issue, its own or its source's: the Board marks it. Absent otherwise, and on the task's own read.

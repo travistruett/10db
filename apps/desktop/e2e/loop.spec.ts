@@ -556,7 +556,7 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await expect(page).toHaveURL(/\/factory\?.*task=/);
   // With no judge set up every promise is the builder's to check, which is said once, over the list.
   await expect(
-    taskDrawer.getByRole('list', { name: 'What it promises' }).getByText(DEVICE_CRITERION),
+    taskDrawer.getByRole('list', { name: 'Acceptance criteria' }).getByText(DEVICE_CRITERION),
   ).toBeVisible();
   await expect(taskDrawer.getByText('Yours to check', { exact: true })).toHaveCount(1);
   // What the build wrote last is on the card under its own phase, apart from the review's verdict.

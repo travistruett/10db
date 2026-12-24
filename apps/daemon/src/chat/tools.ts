@@ -359,6 +359,15 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
         };
         return Promise.resolve(result);
       },
+      [ChatToolName.SuggestCriteria]: (args) => {
+        const { taskId, criteria } = ChatToolInputs[ChatToolName.SuggestCriteria].parse(args);
+        const result: ChatToolResult = {
+          kind: 'task_criteria',
+          taskId: ownTask(taskId).id,
+          criteria,
+        };
+        return Promise.resolve(result);
+      },
       [ChatToolName.GetRadarFinding]: (args) => {
         const { findingId } = ChatToolInputs[ChatToolName.GetRadarFinding].parse(args);
         const finding = requireResearchFinding(state.db, findingId);

@@ -1,6 +1,7 @@
 import {
   ConversationState,
   type ChatDto,
+  type ChatToolResult,
   type AccountId,
   type ChatId,
   type Effort,
@@ -9,7 +10,7 @@ import {
 } from '@10db/contracts';
 import { ActionIcon, Anchor, Box, Button, Group, Splitter, Text, Tooltip } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   DockedAsk,
   PermissionRequest,
@@ -125,8 +126,8 @@ export function DiscussionThread({
   const caps = conversation.capabilities;
   const shown: ConversationItemDto[] = [];
   for (const item of items) {
-    // What an answer offers is drawn as its buttons, never as the call that asked for them.
-    if (item.kind === 'tool_call' && chatToolResult(item.call)?.kind === 'task_offer') continue;
+    // What an answer offers is drawn under it, never as the call that asked for it.
+    if (item.kind === 'tool_call' && OFFERS.has(chatToolResult(item.call)?.kind)) continue;
     if (item.kind !== 'message') shown.push(item);
     else {
       const text = visibleText(item.text);
@@ -232,6 +233,12 @@ export function DiscussionThread({
   return body;
 }
 
+/** The results drawn under an answer: its buttons, and the acceptance criteria it suggests. */
+const OFFERS: ReadonlySet<ChatToolResult['kind'] | undefined> = new Set([
+  'task_offer',
+  'task_criteria',
+]);
+
 const WORKING: ReadonlySet<string> = new Set([
   ConversationState.Starting,
   ConversationState.Running,
@@ -252,6 +259,7 @@ export function DiscussionAsk({
   suggestions = [],
   disabledReason = null,
   onAsk,
+  askRef,
 }: {
   readonly about: DiscussionAbout;
   readonly chat: ChatDto | null;
@@ -267,6 +275,8 @@ export function DiscussionAsk({
   readonly disabledReason?: string | null;
   /** Told as a question is sent, before it has arrived. */
   readonly onAsk?: () => void;
+  /** Asks a question for a button elsewhere, as a press on a suggestion does. */
+  readonly askRef?: Ref<(question: string) => void>;
 }) {
   const readChat = useReadChat();
   const [hidden, setHidden] = useDiscussionHidden(chat?.id ?? null);
@@ -331,7 +341,7 @@ export function DiscussionAsk({
   const suggested = pressed !== null && pressed.after === newest;
   /** A suggestion goes as it is pressed; one that fails is left in the box, to send again. */
   const askSuggested = (question: string): void => {
-    if (suggested) return;
+    if (suggested || disabledReason !== null) return;
     setError(null);
     setPressed({ after: newest });
     onSend({ ...EMPTY_DRAFT, text: question }).catch(() => {
@@ -339,6 +349,7 @@ export function DiscussionAsk({
       setDraft((now) => (hasContent(now) ? now : { ...now, text: question }));
     });
   };
+  useImperativeHandle(askRef, () => askSuggested);
   return (
     <Box className={classes['ask']}>
       {idle &&

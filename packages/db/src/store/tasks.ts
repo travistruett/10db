@@ -1786,6 +1786,11 @@ function toTaskDto(
     why: row.why,
     description: row.description,
     acceptanceCriteria: row.acceptanceCriteria,
+    ...(row.acceptanceCriteria.length === 0 &&
+    row.proposalId === null &&
+    row.status === TaskStatus.Open
+      ? { criteriaOwed: true as const }
+      : {}),
     criterionMarks: [...criterionMarks],
     areas: row.areas,
     rigor: row.rigor,

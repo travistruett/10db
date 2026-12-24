@@ -1,5 +1,6 @@
 import type { AccountId, AreaDef, BatchDto, TaskDto, WorkstreamState } from '@10db/contracts';
 import { Badge, Group, MultiSelect, Stack, Text, Textarea } from '@mantine/core';
+import { useEffect, useRef } from 'react';
 import { usePatchTask } from '../../daemon/queries';
 import { ModelSettingSelect } from '../settings/model-setting-select';
 import { boardAreaLabel } from './area-label';
@@ -17,6 +18,7 @@ import { TitleField, WhyField } from './task-words-fields';
 export function TaskEditForm({
   task,
   draft,
+  startsAtCriteria,
   scope,
   onChange,
   landingError,
@@ -29,6 +31,8 @@ export function TaskEditForm({
 }: {
   readonly task: TaskDto;
   readonly draft: TaskDraft;
+  /** It was opened to write the acceptance criteria: the focus starts there. */
+  readonly startsAtCriteria: boolean;
   readonly scope: TaskEditScope;
   readonly onChange: (change: Partial<TaskDraft>) => void;
   readonly landingError: string | null;
@@ -42,6 +46,10 @@ export function TaskEditForm({
 }) {
   // The placement is saved on its own the moment it is chosen, so its refusal stays beside it.
   const placement = usePatchTask();
+  const criteria = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (startsAtCriteria) criteria.current?.focus();
+  }, [startsAtCriteria]);
   const placementIsOpen = placementOpen(task, latest);
   const kinds = [...(draft.kinds ?? task.kinds)];
   return (
@@ -98,6 +106,7 @@ export function TaskEditForm({
       <Textarea
         label="Acceptance Criteria"
         description="One per line. A reviewer checks each."
+        ref={criteria}
         autosize
         minRows={2}
         maxRows={16}

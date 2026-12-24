@@ -33,7 +33,7 @@ import {
   IconListCheck,
   IconPencil,
 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useActivityRows } from '../../daemon/activity-queries';
 import { useTaskDiscussion } from '../../daemon/chat-queries';
 import { useInbox, usePatchTask } from '../../daemon/queries';
@@ -44,6 +44,7 @@ import { cardOfRun } from '../inbox/task-card-answer';
 import { CARD_LINE_ICON } from './card-line-icon';
 import { ciLine } from './ci-line';
 import { shownStatus } from './column-of';
+import { criteriaToSuggest, SUGGEST_CRITERIA } from './criteria-to-suggest';
 import { parkedDependencyOf } from './parked-dependency';
 import { ExternalLink, PullRequestLink } from './pull-request-link';
 import type { StartNote } from './start-note';
@@ -64,6 +65,7 @@ import { openProblems, taskHeadline, type TaskHeadline } from './task-headline';
 import { ActionAnswer } from './task-now';
 import { taskQuestions } from './task-questions';
 import { taskTimeline } from './task-timeline';
+import { useSuggestedCriteria } from './use-suggested-criteria';
 import { useTaskActions, type TaskAction } from './use-task-actions';
 import { ModalActions } from '../../shell/modal-actions';
 
@@ -134,7 +136,7 @@ export interface TaskDrawerProps {
 
 /**
  * A task's drawer. Its head stays put: where the task stands, its title, and three tabs. Brief says what to do now
- * and what the task promises; Chat holds what the builder asked about it, from the box at the foot; Activity what
+ * and what must be true when the task is done; Chat holds what the builder asked about it, from the box at the foot; Activity what
  * happened to it. Editing takes the body and the foot over, from the menu.
  */
 export function TaskDrawer({
@@ -172,6 +174,8 @@ export function TaskDrawer({
   const [tab, setTab] = useState<DrawerTab>(DrawerTab.Brief);
   // The form's fields while the builder edits; null while they read.
   const [draft, setDraft] = useState<TaskDraft | null>(null);
+  // The form was opened to write the acceptance criteria, so it starts there.
+  const [writing, setWriting] = useState(false);
   const [refused, setRefused] = useState<{
     readonly error: string;
     readonly field: 'landing' | null;
@@ -241,6 +245,14 @@ export function TaskDrawer({
   const live = run !== undefined && !isTerminal(run.state);
   const editing = draft !== null;
   const chat = useTaskDiscussion(task.id);
+  const suggested = useSuggestedCriteria(task, chat, () => {
+    setTab(DrawerTab.Brief);
+  });
+  // The box at the foot asks, whichever button the question came from.
+  const ask = useRef<(question: string) => void>(null);
+  useEffect(() => {
+    if (criteriaToSuggest.take(task.id)) ask.current?.(SUGGEST_CRITERIA);
+  }, [task.id]);
   // The thread scrolls on its own, so the body gives it all of its room.
   const threadShown = !editing && tab === DrawerTab.Chat && chat !== null;
 
@@ -271,6 +283,7 @@ export function TaskDrawer({
             more={actions.more}
             editing={editing}
             onEdit={() => {
+              setWriting(false);
               setDraft(taskDraftOf(task));
             }}
           />
@@ -342,7 +355,9 @@ export function TaskDrawer({
               question: card !== null,
               problems: openProblems(run).length > 0,
               waitsOnTasks: (task.unmetDependencies ?? []).length > 0,
+              criteria: task.acceptanceCriteria.length > 0,
             })}
+            askRef={ask}
             chatShown={tab === DrawerTab.Chat}
             onAsk={() => {
               setTab(DrawerTab.Chat);
@@ -363,6 +378,7 @@ export function TaskDrawer({
         <TaskEditForm
           task={task}
           draft={draft}
+          startsAtCriteria={writing}
           scope={scope}
           onChange={(change) => {
             setDraft({ ...draft, ...change });
@@ -391,9 +407,17 @@ export function TaskDrawer({
           localCopy={pullRequestBase === undefined}
           offersPlanSession={offersPlanSession}
           onOpenWorkbench={onOpenWorkbench}
+          suggested={suggested}
+          onSuggest={() => {
+            ask.current?.(SUGGEST_CRITERIA);
+          }}
+          onWrite={() => {
+            setWriting(true);
+            setDraft(taskDraftOf(task));
+          }}
         />
       ) : tab === DrawerTab.Chat ? (
-        <TaskChat task={task} run={run} chat={chat} actions={actions} />
+        <TaskChat task={task} run={run} chat={chat} actions={actions} suggested={suggested} />
       ) : (
         <TaskActivity
           events={events}

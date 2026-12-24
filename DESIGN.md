@@ -116,7 +116,10 @@ favors legibility and calm over decoration.
      printed, then the address with Open App and Stop, or why it didn't start and the end of its output, there until
      the next try. Open in Editor sits beside it while the task's own copy stands. Its button is the filled one only
      when nothing above it is;
-  3. what it promises, one line each, checked once a review accepted it;
+  3. **Acceptance criteria**, one line each, checked once a review accepted it. A task with none says why they matter
+     in one sentence and offers **Suggest Some**, which asks in Chat, and **Write Them**. A suggested list is lines
+     with a checkbox, each line editable where it stands, over **Add N Criteria** and Dismiss; it stands here and
+     under the answer in Chat until one of them is pressed;
   4. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
      its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn, and one
      whose value says it all has no chevron: a branch is its name and a button that copies it.

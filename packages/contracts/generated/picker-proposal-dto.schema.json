@@ -98,6 +98,10 @@
               "criteriaCount": {
                 "type": "number"
               },
+              "criteriaOwed": {
+                "type": "boolean",
+                "const": true
+              },
               "linearUnlinked": {
                 "type": "boolean",
                 "const": true
