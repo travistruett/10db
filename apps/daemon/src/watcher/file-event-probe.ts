@@ -8,8 +8,13 @@ import type { WatchFn } from './watcher';
 const PROBE_INTERVAL_MS = 30_000;
 /** How long after a write its event may take before the probe counts it as missed. */
 const PROBE_GRACE_MS = 15_000;
-/** Consecutive missed probes before events count as stalled, so one slow event is not a notice. */
+/** Consecutive missed probes before events count as stalled, so one slow event is not a stall. */
 const MISSES_TO_STALL = 2;
+/**
+ * Consecutive missed probes before a stall is told: ten minutes of them, since nearly every stall ends by itself
+ * sooner. Counted in probes and not on the clock, so a Mac that slept through the time tells nothing.
+ */
+const MISSES_TO_TELL = (10 * 60_000) / PROBE_INTERVAL_MS;
 /** The file the probe writes, inside its own folder and never inside a lane's checkout. */
 const PROBE_FILE = 'probe';
 
@@ -28,7 +33,7 @@ export interface FileEventProbeDeps {
   readonly watch: WatchFn;
   readonly clock: Clock;
   readonly logger: Logger;
-  /** Told once when events stop arriving; `lastHeard` is the last time one did (or when probing began). */
+  /** Told once a stall has lasted `missesToTell` probes; `lastHeard` is the last time an event came (or when probing began). */
   readonly onStalled: (lastHeard: Date) => void;
   /**
    * Told when an event arrives after a stall (`stalledSince` is when events were last heard before it), and
@@ -38,18 +43,21 @@ export interface FileEventProbeDeps {
   readonly intervalMs?: number;
   readonly graceMs?: number;
   readonly missesToStall?: number;
+  readonly missesToTell?: number;
 }
 
 /**
  * Notices when the system stops delivering file events, which a recursive watch on macOS depends on
  * (FSEvents, served by one system daemon for every watcher). It writes a small file in a folder of its
  * own every `intervalMs` and listens for the event; `missesToStall` writes in a row with no event within
- * `graceMs` is a stall. Any event, even a late one, ends it. Nothing is written in a checkout.
+ * `graceMs` is a stall, and `missesToTell` in a row is one worth telling. Any event, even a late one, ends it.
+ * Nothing is written in a checkout.
  */
 export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
   const intervalMs = deps.intervalMs ?? PROBE_INTERVAL_MS;
   const graceMs = deps.graceMs ?? PROBE_GRACE_MS;
   const missesToStall = deps.missesToStall ?? MISSES_TO_STALL;
+  const missesToTell = deps.missesToTell ?? MISSES_TO_TELL;
   let handle: { close(): void } | null = null;
   let timer: Timer | null = null;
   let running = false;
@@ -105,8 +113,8 @@ export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
             { lastHeard: lastHeard.toISOString() },
             'file events stopped arriving for the probe file',
           );
-          deps.onStalled(lastHeard);
         }
+        if (misses === missesToTell) deps.onStalled(lastHeard);
       }
       schedule(write, Math.max(0, intervalMs - graceMs));
     }, graceMs);
