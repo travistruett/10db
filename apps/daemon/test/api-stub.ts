@@ -312,6 +312,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     addPassPages: track('addPassPages'),
     renamePass: track('renamePass'),
     discardKeptWork: track('discardKeptWork'),
+    openChecks: () => [],
     shipTogether: () => null,
     splitPullRequest: track('splitPullRequest'),
     workbenchSetup: track('workbenchSetup'),

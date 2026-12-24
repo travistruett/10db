@@ -1,3 +1,4 @@
+import { OpenCheckDto } from './acceptance';
 import { z } from 'zod';
 import {
   PicturesStatusDto,
@@ -570,6 +571,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'batch-dto': BatchDto,
   'batch-start-input': BatchStartInput,
   'batch-start-result': BatchStartResult,
+  'open-check-dto': OpenCheckDto,
   'ship-together-dto': ShipTogetherDto,
   'project-view-dto': ProjectViewDto,
   'auto-ceiling-today-dto': AutoCeilingTodayDto,

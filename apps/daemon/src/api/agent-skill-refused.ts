@@ -349,6 +349,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /tasks/:taskId/eval-coverage',
   'GET /tasks/:taskId/linear-posts',
   'GET /tasks/:taskId/links',
+  'GET /tasks/:taskId/open-checks',
   'GET /tasks/:taskId/plan-context',
   'GET /tasks/:taskId/question-routes',
   'GET /tasks/:taskId/radar-finding',

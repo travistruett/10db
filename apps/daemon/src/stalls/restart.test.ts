@@ -118,8 +118,6 @@ async function silentRun(
     abandon: () => undefined,
     shipWithout: () => undefined,
     retry: () => undefined,
-    fixUnproven: () => undefined,
-    dropUnproven: () => undefined,
     cancel: (target) => engine.runner.cancel(target),
     restartStalled: (target, opts) => engine.runner.restartStalled(target, opts),
     stopHung: (target) => {

@@ -57,7 +57,7 @@ export type ReadRequestContext = ReadRequestOwner & {
   readonly projectId: ProjectId;
   readonly sessionId: SessionId;
   readonly fileAccess: FileAccessContext;
-  /** Aborts when the session ends; the card outlives it. */
+  /** Aborts when the session ends; the card stays until the runs that asked are finished. */
   readonly signal: AbortSignal;
   readonly agent: Provider;
 };
@@ -89,7 +89,7 @@ function readBrief(agent: string, path: string, noun: 'file' | 'folder'): CardBr
       'Checked it is no protected path and that the sandbox can open it.',
       'Answered the session at once, so it carried on without waiting.',
     ],
-    ifLeft: `Stays here. The session does not wait, and later sessions cannot read the ${noun} until you allow it.`,
+    ifLeft: `Closes itself once the task that asked is finished. Nothing waits on it, and later sessions cannot read the ${noun} until you allow it.`,
   };
 }
 
@@ -183,7 +183,7 @@ export function createReadRequest(
       foldKey: readCardFoldKeyFor(deps.state.db, ctx.projectId, [real]) ?? readCardFoldKey(real),
       signal: ctx.signal,
     });
-    // Nothing waits on the answer: the card stays for the builder after the session ends.
+    // Nothing waits on the answer: the card stays after the session ends, until its task is finished.
     void answer.catch(() => undefined);
     return `10db asked the builder to let this project's sessions read ${real}. Don't wait: carry on without it, and say in your handoff what it held up. A later session reads it once they allow it.`;
   };

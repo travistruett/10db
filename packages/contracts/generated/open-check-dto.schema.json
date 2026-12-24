@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "criterion": {
+      "type": "string"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "not_met",
+        "unclear",
+        "unread"
+      ]
+    },
+    "found": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "criterion",
+    "verdict",
+    "found"
+  ]
+}

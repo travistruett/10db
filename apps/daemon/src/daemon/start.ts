@@ -1,7 +1,6 @@
 import { createEvalCandidateList } from './eval-candidate-list';
 import {
   applyAcceptanceAnswer,
-  createUnprovenMoves,
   markByJudge,
   markByRules,
   settleFixTaskSource,
@@ -335,7 +334,9 @@ import {
   closeSkippedCardsThatTell,
   closeStartRefusalsUnderTitleKeys,
   resolveCoveredFindingCards,
+  closeOpenCheckCards,
   resolveFinishedAssumptionCards,
+  resolveFinishedReadCards,
   resolveFinishedFailedCards,
   resolveRerunFailedCards,
   resolveOverBatchCards,
@@ -556,6 +557,7 @@ import {
   forgetEndedParks,
   forgetEndedYields,
   hasHolds,
+  isHeldOn,
   mintSessionToken,
   releaseAnsweredHolds,
   withdrawStaleClaimWaits,
@@ -2599,20 +2601,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     shipper,
   });
-  const unprovenMoves = createUnprovenMoves(state);
   answerOutOfMovesCard = createOutOfMovesAnswers({
     db,
-    ...unprovenMoves,
-    dropUnproven: (id) => {
-      unprovenMoves.dropUnproven(id);
-      // Dropping the open checks can make a loop issue's chain verified, so its status is checked now.
-      const holder = loopLinkHolderOf(db, getWorkstreamRow(db, id).taskId);
-      if (holder === null) return;
-      state.write((ctx) => {
-        queueIssueCheck(ctx, holder, `dropped:${id}:${ctx.now}`);
-      });
-      lateLinearReporter?.poke(holder);
-    },
     moreFixes: (id, more, forceInside) => {
       shipper.moreFixes(id, more, forceInside);
     },
@@ -3631,14 +3621,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         states: [WorkstreamState.Queued, WorkstreamState.Starting, WorkstreamState.Running],
         projectId,
       }).some((ws) => startWait(state.db, ws.id).waits > 0));
+  const closeFinishedReads = (): number =>
+    resolveFinishedReadCards(state.db, inbox, (id) => isHeldOn(state.db, id));
   const unsubscribeSettled = bus.subscribe((event) => {
     if (event.type === EventType.TaskChanged) {
       closeFinishedSkippedCards(state.db, inbox);
       resolveFinishedFailedCards(state.db, inbox);
       resolveFinishedAssumptionCards(state.db, inbox);
+      closeFinishedReads();
       resolveRerunFailedCards(state.db, inbox);
       resolveCoveredFindingCards(state.db, inbox);
-      // A fix task that was cancelled leaves its run's checks with no attempt: that run raises its card now.
+      // A fix task that ended with no change puts the checks it was filed for on the checklist now.
       const changed = TaskId.safeParse(event.entityId);
       if (changed.success) {
         try {
@@ -3671,6 +3664,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       });
       // A stopped or cancelled run no longer waits to start: its account's card has nothing left to say.
       accounts.closeIdleStartCards(waitsToStart);
+      closeFinishedReads();
       const ended = WorkstreamId.safeParse(event.entityId);
       if (ended.success) {
         shipWithoutStopped(getWorkstreamRow(state.db, ended.data).batchId);
@@ -3706,6 +3700,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     resolveOverBatchCards(state.db, inbox) +
     resolveFinishedFailedCards(state.db, inbox) +
     resolveFinishedAssumptionCards(state.db, inbox) +
+    closeFinishedReads() +
+    closeOpenCheckCards(state.db, inbox) +
     resolveRerunFailedCards(state.db, inbox) +
     resolveCoveredFindingCards(state.db, inbox) +
     accounts.closeIdleStartCards(waitsToStart) +

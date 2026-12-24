@@ -5,6 +5,7 @@ import { useTaskEvalCoverage } from '../../daemon/evals-queries';
 import { useGoals } from '../../daemon/goal-queries';
 import { useTaskLinearPosts } from '../../daemon/linear-queries';
 import { useQuestionRoutes } from '../../daemon/people';
+import { useOpenChecks } from '../../daemon/open-check-queries';
 import { useTaskPlanContext } from '../../daemon/plan-record-queries';
 import { useDaemon } from '../../daemon/provider';
 import { useWorkstream } from '../../daemon/queries';
@@ -48,6 +49,7 @@ export function useBriefRead(
     useTaskEvalCoverage(task.id),
     useTaskScreens(task.id),
     ...skips,
+    useOpenChecks(task.id, task.workstreamId !== null),
     useShipTogether(task.id, task.workstreamId !== null),
     useGoals(task.goalId == null ? null : task.projectId),
     useTaskRadarFinding(task.id),

@@ -133,7 +133,7 @@ export {
 } from './park-held-card';
 export { createPermissionBroker, type WaitObserver } from './permission-broker';
 export { createReadRequest, type ReadRequest } from './read-request';
-export { openReadCardNaming } from './read-card-fold';
+export { openReadCardNaming, READ_CARD_PREFIXES } from './read-card-fold';
 export { withdrawStaleConversationCards } from './conversation-cards';
 export { cardsResolvedByEvent, resolveStaleCards } from './resolve-cards';
 export {
@@ -218,10 +218,6 @@ export {
   OutOfMovesKind,
   outOfMovesEscalation,
   outOfMovesFields,
-  unprovenCardFields,
-  UnprovenRow,
-  UnprovenWhy,
-  type OutOfMovesMoves,
 } from './out-of-moves-card';
 export { raiseStartHoldCard, withdrawStartHoldCard } from './start-hold-card';
 export {

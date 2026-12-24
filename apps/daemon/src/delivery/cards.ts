@@ -2347,7 +2347,7 @@ export const prCards = {
       closesWhen: { by: 'withdrawn', when: 'a new head, a merge or a close (pr-watch)' },
       decision: decidedByBuilder(BuilderOwns.OutOfMoves),
       brief: askBrief(
-        `GitHub cancelled a required job for lack of a runner, and 10db's ${String(attempts)} reruns are used up.`,
+        `GitHub cancelled a required job for lack of a runner, and again each of the ${String(attempts)} times 10db reran it.`,
         'The cause is on GitHub, not in the code, so only you can rerun the job there or push a fresh commit.',
         'The task stays Blocked on the Board until the job runs, the pull request gets a new commit, or it ends.',
       ),

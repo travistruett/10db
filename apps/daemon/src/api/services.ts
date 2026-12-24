@@ -283,6 +283,7 @@ import type {
   ShapeUndoAcceptResult,
   ShapeStartCountsDto,
   ShapeId,
+  OpenCheckDto,
   ShipTogetherDto,
   ShapeMessageDto,
   ShapeOfDto,
@@ -654,6 +655,8 @@ export interface ApiServices extends PlanRecordServices {
   /** Discard Saved Work: forgets the task's saved Workbench work and deletes its kept ref; 409 in a pass. */
   discardKeptWork(taskId: TaskId): Promise<void>;
   /** The task the judge put in this one's pull request; null when it did not or one of them left. */
+  /** The checks the task's merged change left open; empty until it is out. */
+  openChecks(taskId: TaskId): OpenCheckDto[];
   shipTogether(taskId: TaskId): ShipTogetherDto | null;
   /**
    * Split: the task leaves the pull request the judge grouped it into and starts again in its own; 409

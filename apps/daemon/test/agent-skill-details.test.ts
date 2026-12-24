@@ -29,7 +29,6 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { raiseUnprovenOutOfMoves } from '../src/acceptance/unproven-card';
 import type { RunningDaemon } from '../src/daemon';
 import { OutOfMovesChoice, outOfMovesFields, OutOfMovesKind } from '../src/inbox';
 import { setDelegation } from '../src/inbox/delegation';
@@ -269,22 +268,17 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
     const alpha = await createProject('alpha');
     const task = await createTask(alpha, { title: 'Alpha importer' });
     const run = endedRun(task.id);
-    daemon.state.write((ctx) => {
-      raiseUnprovenOutOfMoves(ctx, {
-        workstreamId: run,
-        projectId: alpha.id,
-        taskTitle: task.title,
-        results: [{ criterion: 'Imports twice without a copy', verdict: 'unclear', note: '' }],
-        attempts: 1,
-        why: 'fix_cancelled',
-      });
+    // The card an earlier 10db raised for checks on merged work, as it stored it.
+    const proof = raise(alpha, {
+      kind: InboxKind.Flag,
+      title: "1 check on merged work isn't met. Fix it?",
+      options: Object.values(OutOfMovesChoice).map((label) => ({ label, description: label })),
+      detail: { outOfMoves: { kind: 'unproven', more: 1, batchId: null, workstreamId: run } },
     });
-    const [proof] = await api.get('/inbox?state=OPEN', z.array(InboxItemDto));
-    if (!proof) throw new Error('the producer raised no card');
-    expect(proof.title).toBe("1 check on merged work isn't met. Fix it?");
 
     // Each kind as the daemon's own producer stores it, with more beside and inside it than may be printed.
-    const produced = Object.values(OutOfMovesKind).map((kind) => {
+    const raised = Object.values(OutOfMovesKind).filter((kind) => kind !== OutOfMovesKind.Unproven);
+    const produced = raised.map((kind) => {
       const { options, detail } = outOfMovesFields({
         kind,
         more: 3,
@@ -332,17 +326,13 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
     const summaryOf = new Map(listed.cards.map((card) => [card.id, card.outOfMoves]));
     expect(summaryOf.get(proof.id)).toEqual(unproven);
     for (const { kind, id, nextAllowance } of produced)
-      expect(summaryOf.get(id)).toEqual(
-        kind === OutOfMovesKind.Unproven
-          ? { ...unproven, nextAllowance }
-          : {
-              stopped: kind,
-              changeLanded: null,
-              outstanding: null,
-              decider: 'unknown',
-              nextAllowance,
-            },
-      );
+      expect(summaryOf.get(id)).toEqual({
+        stopped: kind,
+        changeLanded: null,
+        outstanding: null,
+        decider: 'unknown',
+        nextAllowance,
+      });
     for (const id of silent) expect(summaryOf.get(id)).toBeNull();
     expect((await cli('inbox')).stdout.split('\n')).toContain(
       [

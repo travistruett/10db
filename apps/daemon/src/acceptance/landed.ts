@@ -9,7 +9,7 @@ import {
   CriterionClass,
   deferredProof,
   EvidenceKind,
-  InboxAnswerRefused,
+  foundNote,
   type AcceptanceCriterionResult,
   type LandingDetail,
   InboxKind,
@@ -20,14 +20,13 @@ import {
   TaskStatus,
   WorkstreamFailure,
   WorkstreamState,
+  type OpenCheckDto,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
 import {
   addQaChecklistSteps,
-  dropTaskCriteria,
   fixRoundOf,
-  followUpChainOf,
   getBatch,
   getTask,
   getWorkstreamRow,
@@ -48,14 +47,11 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { UnprovenWhy, type OutOfMovesMoves } from '../inbox';
 import { isStopDue } from '../team';
 import { acceptedCriteria } from './card';
 import { tryItStep } from './hands';
 import { placeCriterion } from './place';
-import { unprovenResults } from './read';
 import { ownedScopeOf } from './owned-scope';
-import { measuredCardKey, raiseUnprovenOutOfMoves, unprovenCardKey } from './unproven-card';
 
 /** A change gets its original attempt and at most two fix tasks, so three rounds in all. */
 export const MAX_FIX_ROUNDS = 3;
@@ -105,22 +101,12 @@ function handledByOldCards(db: DbReader, workstreamId: WorkstreamId): boolean {
 }
 
 /**
- * The results the run's last acceptance check left unproven that a session could still prove: the task still
- * names them and the builder has not accepted them. Empty for a run with no such check, or one stored before the
- * check recorded whether a Review followed, which the card it raised then acted on.
+ * The run's last read, less what the task no longer names and what the builder accepted. Empty for a run with no such
+ * read, or one stored before the read recorded whether a Review followed, which the card it raised then acted on.
  *
  * A newest row that sent the run back holds the results of the pass that sent it back. A run that landed with a
  * send-back as its last read had no later pass write one (the judge was off), so those results still stand.
  */
-function openUnprovenResults(
-  db: DbReader,
-  workstreamId: WorkstreamId,
-): AcceptanceCriterionResult[] {
-  const open = openResults(db, workstreamId);
-  return unprovenResults(open.results, open.reviewFollows);
-}
-
-/** The run's last read, less what the task no longer names and what the builder accepted; empty when it counts for nothing. */
 function openResults(
   db: DbReader,
   workstreamId: WorkstreamId,
@@ -206,7 +192,7 @@ function fixEndedWithNoChange(db: DbReader, fixTaskId: TaskId): boolean {
 
 /**
  * The criteria the run's landing row left unread because 10db could not time them (no check on the landing, no
- * phase summary, or no such phase): setup, never proof, which the builder is told once.
+ * phase summary, or no such phase): setup, never proof.
  */
 function untimedAtLanding(db: DbReader, workstreamId: WorkstreamId): AcceptanceCriterionResult[] {
   const newest = newestEvidenceOfKind(db, workstreamId, EvidenceKind.Acceptance);
@@ -267,10 +253,9 @@ function readAtLanding(
 interface Settled {
   readonly steps: number;
   readonly followUps: number;
-  readonly cards: number;
 }
 
-const NOTHING: Settled = { steps: 0, followUps: 0, cards: 0 };
+const NOTHING: Settled = { steps: 0, followUps: 0 };
 
 function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   if (!runLanded(ctx.tx, workstreamId) || handledByOldCards(ctx.tx, workstreamId)) return NOTHING;
@@ -292,7 +277,7 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
           steps: texts,
         });
   const placed = placedResults(ctx.tx, workstreamId);
-  // The builder's and the outside-the-checkout criteria are checklist steps, never a card or a task.
+  // The builder's and the outside-the-checkout criteria are checklist steps, never a task.
   const steps = addSteps([
     ...task.acceptanceCriteria.flatMap((c) => tryItStep(c) ?? []),
     ...placed.flatMap((p) => checklistStepOf(p) ?? []),
@@ -301,112 +286,55 @@ function settleRun(ctx: WriteContext, workstreamId: WorkstreamId): Settled {
   const scope = ownedScopeOf(ctx.tx, row.projectId);
   const owned = (criterion: string): boolean => ownedMeasureOf(criterion, scope) !== null;
   const code = placed.filter((p) => p.cls === CriterionClass.Code).map((p) => p.result);
-  // 10db's own numbers over the bound, and what it could not time, are a measurement only the landing can show.
-  const ownedResults = code.filter((r) => owned(r.criterion));
-  const untimed = untimedAtLanding(ctx.tx, workstreamId);
-  // Any other measurement the lane did not record is the builder's to take: a step, not a round.
+  // A measurement the lane did not record is the builder's to take: a step, not a round. One 10db times itself, over
+  // its bound or not timed, is on the task (`openChecksOf`): no session can prove what only the landing shows.
   const measuredByHand = code.filter((r) => !owned(r.criterion) && asksForMeasurement(r.criterion));
   const measuredSteps =
     measuredByHand.length === 0
       ? 0
       : addSteps(measuredByHand.map((r) => `Take the measurement yourself: ${r.criterion}`));
   const results = code.filter((r) => !owned(r.criterion) && !asksForMeasurement(r.criterion));
-  const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
   const withSteps = steps + measuredSteps;
-  if (results.length === 0 && ownedResults.length === 0 && untimed.length === 0)
-    return { ...NOTHING, steps: withSteps };
-
-  // A measurement still open at landing puts one row, listing only those checks, on the project's unproven card. Once
-  // a fix task exists the rows are the fix path's: a cancelled fix adds its own. A card an earlier sweep raised for
-  // this run and commit alone still counts as raised.
-  let cards = 0;
-  if (follow === null && (untimed.length > 0 || ownedResults.length > 0)) {
-    const key = measuredCardKey(workstreamId, landing?.landedSha ?? null);
-    if (!hasCardByFoldKey(ctx.tx, row.projectId, key)) {
-      const added = raiseUnprovenOutOfMoves(ctx, {
-        workstreamId,
-        projectId: row.projectId,
-        taskTitle: task.title,
-        results: [...ownedResults, ...untimed],
-        attempts: fixRoundOf(ctx.tx, task.id),
-        why: untimed.length === 0 ? UnprovenWhy.Measured : UnprovenWhy.OpenAtLanding,
-      });
-      cards = added ? 1 : 0;
-    }
-  }
-  // A cancelled fix leaves its run's owned measurements with no attempt too, so they keep that card's path.
-  if (results.length === 0 && (follow === null || ownedResults.length === 0))
-    return { ...NOTHING, steps: withSteps, cards };
+  if (results.length === 0) return { ...NOTHING, steps: withSteps };
 
   const checklistTheRest = (): number =>
     addSteps(results.map((r) => `Couldn't prove: ${r.criterion}`));
-  const cancelled =
-    follow !== null &&
-    (follow.taskId === null || getTask(ctx.tx, follow.taskId).status === TaskStatus.Cancelled);
+  const follow = unprovenFollowUpOf(ctx.tx, workstreamId);
   if (follow !== null) {
-    // A fix that made no change ends the chain: what it was filed for goes to the checklist.
-    if (follow.taskId !== null && !cancelled && fixEndedWithNoChange(ctx.tx, follow.taskId))
-      return { ...NOTHING, steps: withSteps + checklistTheRest(), cards };
-    if (
-      !cancelled ||
-      hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, follow.round))
-    )
-      return { ...NOTHING, steps: withSteps, cards };
-    const added = raiseUnprovenOutOfMoves(ctx, {
-      workstreamId,
-      projectId: row.projectId,
-      taskTitle: task.title,
-      results: [...results, ...ownedResults],
-      attempts: follow.round,
-      why: follow.taskId === null ? UnprovenWhy.FixMissing : UnprovenWhy.FixCancelled,
-    });
-    return { ...NOTHING, steps: withSteps, cards: cards + (added ? 1 : 0) };
+    // A fix that made no change ends the chain: what it was filed for goes to the checklist. One that was cancelled
+    // is settled by that, and one that is gone has no one to ask: the checks stay on the task.
+    const ended =
+      follow.taskId !== null &&
+      getTask(ctx.tx, follow.taskId).status !== TaskStatus.Cancelled &&
+      fixEndedWithNoChange(ctx.tx, follow.taskId);
+    return { ...NOTHING, steps: withSteps + (ended ? checklistTheRest() : 0) };
   }
 
   // A fix run that changed nothing ends its chain here, in the run's own sweep.
   if (sourceRunOfFixTask(ctx.tx, task.id) !== null && changedNothing(ctx.tx, workstreamId))
-    return { ...NOTHING, steps: withSteps + checklistTheRest(), cards };
+    return { ...NOTHING, steps: withSteps + checklistTheRest() };
 
   const round = fixRoundOf(ctx.tx, task.id);
-  if (round < MAX_FIX_ROUNDS) {
-    const fix = insertAcceptanceFollowUp(ctx, task.id, {
-      criteria: results.map((r) => r.criterion),
-      note: attemptNote(round + 1),
-    });
-    setUnprovenFollowUp(ctx, {
-      taskId: fix.id,
-      sourceWorkstreamId: workstreamId,
-      round: round + 1,
-    });
-    return { ...NOTHING, steps: withSteps, followUps: 1, cards };
-  }
-  if (hasCardByFoldKey(ctx.tx, row.projectId, unprovenCardKey(workstreamId, round)))
-    return { ...NOTHING, steps: withSteps, cards };
-  const added = raiseUnprovenOutOfMoves(ctx, {
-    workstreamId,
-    projectId: row.projectId,
-    taskTitle: task.title,
-    results,
-    attempts: landedAttemptsOf(ctx.tx, task.id),
-    why: UnprovenWhy.RoundsSpent,
+  // The rounds are spent: the checks stay on the task, and nothing is asked.
+  if (round >= MAX_FIX_ROUNDS) return { ...NOTHING, steps: withSteps };
+  const fix = insertAcceptanceFollowUp(ctx, task.id, {
+    criteria: results.map((r) => r.criterion),
+    note: attemptNote(round + 1),
   });
-  return { ...NOTHING, steps: withSteps, cards: cards + (added ? 1 : 0) };
-}
-
-/**
- * The runs that tried the chain's checks: the task that started it and each fix task still on record. A cancelled
- * fix's record is replaced by the one filed after it, so it never counts; the fix round, which keeps counting
- * cancelled fixes for the budget, can say more.
- */
-function landedAttemptsOf(db: DbReader, taskId: TaskId): number {
-  return 1 + followUpChainOf(db, taskId).filter((id) => sourceRunOfFixTask(db, id) !== null).length;
+  setUnprovenFollowUp(ctx, {
+    taskId: fix.id,
+    sourceWorkstreamId: workstreamId,
+    round: round + 1,
+  });
+  return { steps: withSteps, followUps: 1 };
 }
 
 /**
  * Looks at each run whose change has landed: puts the steps only the builder can try on the QA checklist, files one
- * fix task for the checks a session could still prove (two at most per chain), and when those are spent or the fix
- * was cancelled adds the run as a row of the project's one Out of moves card. Each run is one write that reads what the last sweep wrote, so a
- * repeat or a restart does nothing twice. A run it cannot read is logged and left; the rest go on.
+ * fix task for the checks a session could still prove (two at most per chain). It asks the builder nothing: once
+ * those are spent, or the fix was cancelled, the checks stay on the task (`openChecksOf`). Each run is one write that
+ * reads what the last sweep wrote, so a repeat or a restart does nothing twice. A run it cannot read is logged and
+ * left; the rest go on.
  */
 export function settleLandedRuns(
   deps: LandedDeps,
@@ -414,23 +342,21 @@ export function settleLandedRuns(
 ): Settled {
   let steps = 0;
   let followUps = 0;
-  let cards = 0;
   for (const id of workstreamIds) {
     try {
       const done = deps.state.write((ctx) => settleRun(ctx, id));
       steps += done.steps;
       followUps += done.followUps;
-      cards += done.cards;
     } catch (error) {
       deps.log.warn({ err: error, workstreamId: id }, 'could not settle a landed run');
     }
   }
-  return { steps, followUps, cards };
+  return { steps, followUps };
 }
 
 /**
- * Settles the run a fix task was filed for, when `taskId` is one: a cancelled fix leaves the run's checks with no
- * attempt, so it raises the card at once instead of waiting for a sweep that may never look at the run again.
+ * Settles the run a fix task was filed for, when `taskId` is one: a fix that ended with no change puts the run's
+ * checks on the checklist at once, instead of at a sweep that may never look at the run again.
  */
 export function settleFixTaskSource(deps: LandedDeps, taskId: TaskId): Settled {
   const source = sourceRunOfFixTask(deps.state.db, taskId);
@@ -449,35 +375,41 @@ export function recentlyLandedRuns(db: DbReader, nowMs: number): WorkstreamId[] 
   ];
 }
 
-/** The moves the Out of moves card's answers make for a landed run's unproven checks. */
-export function createUnprovenMoves(
-  state: LandedDeps['state'],
-): Pick<OutOfMovesMoves, 'fixUnproven' | 'dropUnproven'> {
-  return {
-    fixUnproven: (id, note) => {
-      state.write((ctx) => {
-        const open = openUnprovenResults(ctx.tx, id).map((r) => r.criterion);
-        // Thrown before the answer is written, so the card stays open.
-        if (open.length === 0)
-          throw new InboxAnswerRefused('Nothing is left to prove on this task');
-        const taskId = getWorkstreamRow(ctx.tx, id).taskId;
-        const round = unprovenFollowUpOf(ctx.tx, id)?.round ?? fixRoundOf(ctx.tx, taskId);
-        const fix = insertAcceptanceFollowUp(ctx, taskId, {
-          criteria: open,
-          note: note ?? attemptNote(round + 1),
-        });
-        setUnprovenFollowUp(ctx, { taskId: fix.id, sourceWorkstreamId: id, round: round + 1 });
-      });
-    },
-    dropUnproven: (id) => {
-      state.write((ctx) => {
-        // A measurement 10db could not time reads unread, not unproven: Drop takes it off too, or the run never verifies.
-        const open = [...openUnprovenResults(ctx.tx, id), ...untimedAtLanding(ctx.tx, id)].map(
-          (r) => r.criterion,
-        );
-        const chain: TaskId[] = followUpChainOf(ctx.tx, getWorkstreamRow(ctx.tx, id).taskId);
-        for (const taskId of chain) dropTaskCriteria(ctx, taskId, open);
-      });
-    },
-  };
+/** The criteria the run's fix task, or one filed after it, landed and proved. */
+function provedByFix(db: DbReader, workstreamId: WorkstreamId): ReadonlySet<string> {
+  const fixTaskId = unprovenFollowUpOf(db, workstreamId)?.taskId ?? null;
+  const run = fixTaskId === null ? undefined : latestWorkstreamOf(db, fixTaskId);
+  if (run === undefined || !runLanded(db, run.id)) return new Set();
+  const { results, reviewFollows } = openResults(db, run.id);
+  const proved = results
+    .filter(
+      (r) =>
+        r.verdict === AcceptanceVerdict.Met ||
+        (r.verdict === AcceptanceVerdict.Unclear && reviewFollows),
+    )
+    .map((r) => r.criterion);
+  return new Set([...proved, ...provedByFix(db, run.id)]);
+}
+
+/**
+ * The checks the task's merged change left open, each with what its last read found: not met, unclear with no Review to
+ * read it, or not timed at landing. A check a later fix task proved is left out, as is one the task no longer names.
+ * Empty until the change is out. The task's drawer shows these; no card does.
+ */
+export function openChecksOf(db: DbReader, taskId: TaskId): OpenCheckDto[] {
+  const run = latestWorkstreamOf(db, taskId);
+  if (run === undefined || !runLanded(db, run.id)) return [];
+  const open = [
+    ...placedResults(db, run.id)
+      .filter((p) => p.cls !== CriterionClass.Void)
+      .map((p) => p.result),
+    ...untimedAtLanding(db, run.id),
+  ];
+  if (open.length === 0) return [];
+  const proved = provedByFix(db, run.id);
+  return open.flatMap((r) =>
+    r.verdict === AcceptanceVerdict.Met || proved.has(r.criterion)
+      ? []
+      : [{ criterion: r.criterion, verdict: r.verdict, found: foundNote(r.note) }],
+  );
 }
