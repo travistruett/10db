@@ -1,5 +1,5 @@
 /** How agents open a text by naming it ("Plan", "Summary: …", "Done. …"), which its row's label has said. */
-const NAMES_ITSELF = /^(plan|summary|report|build report|result|done)\s*([:.–—-]+\s*|$)/i;
+const NAMES_ITSELF = /^(plan|summary|report|build report|result|done)(:\s*|\s*[.–—-]+\s+|\s*$)/i;
 
 /**
  * The first line of an agent's markdown that says something, as plain words for a closed row: headings, rules,
@@ -17,9 +17,10 @@ export function gist(markdown: string): string {
     const words = line
       .replace(/^([-*+]|\d+[.)]|>)\s+/, '')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-      .replace(/\*\*|__|`/g, '')
-      .replace(NAMES_ITSELF, '');
-    if (words !== '') return words.charAt(0).toUpperCase() + words.slice(1);
+      .replace(/\*\*|__|`/g, '');
+    const said = words.replace(NAMES_ITSELF, '');
+    // What followed the name began mid-sentence; a line of its own keeps its case ("iOS build fixed").
+    if (said !== '') return said === words ? words : said.charAt(0).toUpperCase() + said.slice(1);
   }
   return '';
 }

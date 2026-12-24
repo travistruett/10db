@@ -65,6 +65,11 @@ export function BoardScroll({
         scrollFade="x"
         scrollFadeSize={FADE}
         viewportRef={viewport}
+        onPointerDown={(event) => {
+          // A press beside the viewport is on the scrollbar: the builder moves the board by it.
+          if (!(event.target instanceof Node) || !viewport.current?.contains(event.target))
+            before.current = null;
+        }}
         viewportProps={{
           onWheel: () => {
             before.current = null;

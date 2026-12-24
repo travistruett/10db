@@ -125,16 +125,24 @@ export function TaskAttachments({
     }
     setPickFailure(null);
     addLink.reset();
-    try {
-      for (const picked of await pickFilesOrFolders()) {
-        const refusal = picked.folder ? null : tooBig(picked);
-        if (refusal !== null) setPickFailure(refusal);
-        else if (picked.folder) addLink.mutate(picked.path);
-        else attach.add([await readPickedFile(picked)]);
-      }
-    } catch (failure) {
-      setPickFailure(failure instanceof Error ? failure.message : String(failure));
+    const refusals: string[] = [];
+    const refuse = (failure: unknown): void => {
+      refusals.push(failure instanceof Error ? failure.message : String(failure));
+    };
+    for (const picked of await pickFilesOrFolders().catch((failure: unknown) => {
+      refuse(failure);
+      return [];
+    })) {
+      const refusal = picked.folder ? null : tooBig(picked);
+      if (refusal !== null) refuse(refusal);
+      else if (picked.folder) addLink.mutate(picked.path);
+      // One that can't be read is named, and the rest of what was picked still arrives.
+      else
+        await readPickedFile(picked).then((file) => {
+          attach.add([file]);
+        }, refuse);
     }
+    if (refusals.length > 0) setPickFailure(refusals.join('\n'));
   };
   const attached = files.data ?? [];
   const linked = links.data ?? [];
