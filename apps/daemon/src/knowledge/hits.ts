@@ -10,6 +10,7 @@ export function decisionHit(d: PackDecision): KnowledgeHit {
     rationale: d.rationale,
     scope: d.scope,
     area: d.area,
+    tags: d.tags,
   };
 }
 
@@ -22,5 +23,6 @@ export function principleHit(p: PackPrinciple): PrincipleHit {
     topicKey: p.topicKey,
     scope: p.scope,
     area: p.area,
+    tags: p.tags,
   };
 }

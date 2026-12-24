@@ -21,6 +21,7 @@ import {
 import { HyphenatedKey } from './keys';
 import { PageStory, StoryAnswer } from './page-story';
 import { PrincipleDraft } from './knowledge';
+import { KnowledgeTags, NO_TAGS } from './knowledge-tags';
 import {
   AnchorCheckDto,
   PlanAlternative,
@@ -110,6 +111,7 @@ export const KnowledgeHit = z.object({
   rationale: z.string(),
   scope: z.enum(KnowledgeScope),
   area: z.string().nullable(),
+  tags: KnowledgeTags.default(NO_TAGS),
 });
 export type KnowledgeHit = z.infer<typeof KnowledgeHit>;
 
@@ -121,6 +123,7 @@ export const PrincipleHit = z.object({
   topicKey: z.string(),
   scope: z.enum(KnowledgeScope),
   area: z.string().nullable(),
+  tags: KnowledgeTags.default(NO_TAGS),
 });
 export type PrincipleHit = z.infer<typeof PrincipleHit>;
 

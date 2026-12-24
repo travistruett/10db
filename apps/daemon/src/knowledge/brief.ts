@@ -1,5 +1,6 @@
 import { ShapeToolName, type ProjectId } from '@10db/contracts';
 import { listPrinciples, type DbReader } from '@10db/db';
+import { UNKNOWN_WORK } from './matching';
 import { CONTEXT_PACK_BUDGET_TOKENS, packKnowledge } from './pack';
 import { renderLeftOut, renderRules } from './render';
 
@@ -12,7 +13,8 @@ import { renderLeftOut, renderRules } from './render';
  */
 export function principlesBrief(db: DbReader, projectId: ProjectId, quotable = true): string {
   const pack = packKnowledge({
-    areas: [],
+    // A conversation has no task yet, and may plan, build or review.
+    work: UNKNOWN_WORK,
     principles: listPrinciples(db, { projectId }),
     rankedPrinciples: [],
     decisions: [],

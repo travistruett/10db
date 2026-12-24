@@ -27,3 +27,8 @@
   lets `callRuns` pass from make's `makefile` to a committed `Makefile`. A path in neither
   is `absent`; anything else, a git error included, is `differs`. It never throws.
   `dev-services.ts` (`readComposeServices`) reads the compose files at the same base for the judge's environment.
+- Parts (`part-tree.ts`, `partTree`, pure over the tracked files; `decisions/2026-12-24-a-record-says-where-and-for-what-work-it-applies.md`):
+  the tree Knowledge tags records with. It goes into an app or package, a list folder (`views`, `modules`, …) and a route
+  group, four levels at most; any other folder is a part whole. A folder whose name says nothing (`src`, `apps`), or that
+  only holds one other, is passed through and its folders stand in its place, except a list folder. Two parts beside each
+  other with one name say the folder they are in. `named` paths, the ones records already have, are always listed.

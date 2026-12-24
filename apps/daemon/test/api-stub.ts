@@ -425,6 +425,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     openFigmaFrame: none,
     dismissShapeFinding: track('dismissShapeFinding'),
     listKnowledge: track('listKnowledge'),
+    projectParts: track('projectParts'),
     recordDecision: track('recordDecision'),
     supersedeDecision: track('supersedeDecision'),
     withdrawDecision: track('withdrawDecision'),

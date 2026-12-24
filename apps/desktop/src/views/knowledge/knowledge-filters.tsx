@@ -1,16 +1,16 @@
 import { clampKnowledgeSearch, KNOWLEDGE_SEARCH_MAX_LENGTH } from '@10db/contracts';
-import { Group, Pill, SegmentedControl, Stack, TextInput, TreeSelect } from '@mantine/core';
-import { IconFolder, IconLeaf, IconSearch } from '@tabler/icons-react';
-import { isParentNode, scopeTree } from './knowledge-scope-tree';
+import { SegmentedControl, Stack, TextInput } from '@mantine/core';
+import { IconSearch } from '@tabler/icons-react';
+import { ALL_RECORDS } from './knowledge-places';
 import { isShelf, KnowledgeShelf, SHELF_LABELS } from './knowledge-shelf';
 
 export interface FilterState {
-  /** The ticked nodes of the scope tree (`scopeNarrowing` says what they mean); none is any scope. */
-  readonly picked: readonly string[];
+  /** The chosen node of the tree beside the lists (`knowledge-places.ts`). */
+  readonly place: string;
   readonly q: string;
 }
 
-export const NO_FILTERS: FilterState = { picked: [], q: '' };
+export const NO_FILTERS: FilterState = { place: ALL_RECORDS, q: '' };
 
 export interface ShelfChoice {
   readonly shelf: KnowledgeShelf;
@@ -20,16 +20,13 @@ export interface ShelfChoice {
 
 /**
  * What a list's filters are and how to change them. The first column's filter holds the shelf and the
- * search, the Scope column's filter the scope; both tabs share the search and the scope.
+ * search; both tabs share the search and the place chosen in the tree.
  */
 export interface ListControls {
   readonly shelves: readonly ShelfChoice[];
   readonly shelf: KnowledgeShelf;
   readonly onShelf: (next: KnowledgeShelf) => void;
   readonly filters: FilterState;
-  /** The project's name, the scope tree's middle node. */
-  readonly projectName: string;
-  readonly areas: readonly string[];
   readonly onFilters: (next: FilterState) => void;
 }
 
@@ -70,39 +67,5 @@ export function ShelfSearchFilter({ controls }: { readonly controls: ListControl
         }}
       />
     </Stack>
-  );
-}
-
-/** The Scope column's filter: a tree of All Projects, this project and its areas, any of them ticked. */
-export function ScopeFilter({ controls }: { readonly controls: ListControls }) {
-  const { filters, projectName, areas, onFilters } = controls;
-  return (
-    <TreeSelect
-      aria-label="Scope"
-      placeholder="Any Scope"
-      size="xs"
-      w={240}
-      mode="checkbox"
-      checkedStrategy="parent"
-      defaultExpandAll
-      expandOnClick={false}
-      clearable
-      clearButtonProps={{ 'aria-label': 'Clear scope' }}
-      data={scopeTree(projectName, areas)}
-      value={[...filters.picked]}
-      onChange={(picked) => {
-        onFilters({ ...filters, picked });
-      }}
-      renderPill={({ node, onRemove, disabled, readOnly }) => (
-        <Pill withRemoveButton={!readOnly} onRemove={onRemove} disabled={disabled ?? false}>
-          <Group gap={4} wrap="nowrap">
-            {isParentNode(node.value) ? <IconFolder size={12} /> : <IconLeaf size={12} />}
-            {node.label}
-          </Group>
-        </Pill>
-      )}
-      // Inside the filter's popover: a dropdown in a portal would count as a click outside and close it.
-      comboboxProps={{ withinPortal: false }}
-    />
   );
 }

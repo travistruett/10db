@@ -1331,6 +1331,13 @@
       "when": 1797997142515,
       "tag": "0189_stormy_swarm",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "6",
+      "when": 1798120128922,
+      "tag": "0190_loud_shocker",
+      "breakpoints": true
     }
   ]
 }

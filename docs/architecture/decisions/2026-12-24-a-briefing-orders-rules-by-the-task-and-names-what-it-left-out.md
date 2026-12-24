@@ -1,6 +1,7 @@
 # A briefing orders rules by the task and names what it left out
 
 - **Date:** 2026-12-24
+- **Amended by:** `decisions/2026-12-24-a-record-says-where-and-for-what-work-it-applies.md`, the order and holding tokens for decisions
 - **Amends:** `decisions/2026-11-03-the-context-pack-is-budgeted-in-tokens-by-shelf.md`, the order within a shelf and
   what the prompt says about what did not fit
 

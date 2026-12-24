@@ -1,5 +1,6 @@
 import {
   FindingVerdict,
+  NO_TAGS,
   PrincipleKind,
   topicKeyFrom,
   type ProjectViewDto,
@@ -19,7 +20,7 @@ import { usePrincipleReplacePreview } from '../../daemon/knowledge-queries';
 import { SplitButton } from '../../shell/split-button';
 import { DecisionDialog } from '../knowledge/decision-dialog';
 import { PrincipleDialog } from '../knowledge/principle-dialog';
-import { placeOf } from '../knowledge/target-select';
+import { placeOf } from '../knowledge/record-target';
 import { readProjects, suggestedProject, targetName } from './finding-projects';
 import { NotDoingDialog } from './not-doing-dialog';
 
@@ -201,6 +202,7 @@ export function FindingActions({
           submitLabel="Save Principle"
           initial={{
             target: run.target,
+            tags: NO_TAGS,
             statement: finding.proposedPrinciple ?? finding.title,
             kind: PrincipleKind.Belief,
             topicKey: topicKeyFrom(finding.proposedPrinciple ?? finding.title),
@@ -232,6 +234,7 @@ export function FindingActions({
           submitLabel="Record Decision"
           initial={{
             target: run.target,
+            tags: NO_TAGS,
             question: finding.proposedDecision.question,
             choice: finding.proposedDecision.choice,
             rationale: `From a Radar finding: ${finding.title}`,

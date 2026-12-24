@@ -4,6 +4,7 @@ import {
   isSearch,
   KnowledgeItemKind,
   KnowledgeScope,
+  partsOfArea,
   PRINCIPLE_KIND_ORDER,
   PrincipleKind,
   PrincipleStatus,
@@ -47,6 +48,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { decisionItem, principleItem } from './items';
+import { areasWithin, checkTags } from './tags';
 import { checkTarget } from './targets';
 
 /** The builder source a write names, or a bare one when it names none. */
@@ -148,6 +150,12 @@ export function knowledgeList(
     projectId,
     scopes: q.scope,
     areas: q.area,
+    within:
+      q.part.length === 0 ? null : { parts: q.part, areas: areasWithin(project.areas, q.part) },
+    everywhere:
+      q.everywhere === undefined
+        ? null
+        : { placed: project.areas.filter((a) => partsOfArea(a).length > 0).map((a) => a.name) },
     ...listedKinds(q.kind),
     shelf: q.shelf,
     search: searching ? { text, match: q.match ?? SearchMatch.AllPrefixes } : null,
@@ -180,8 +188,10 @@ export function recordDecision(
   getProject(ctx.tx, projectId);
   const target = resolveTarget(body, projectId, null);
   checkTarget(ctx.tx, target);
+  checkTags(target, body.tags);
   const id = insertDecision(ctx, {
     ...targetColumns(target),
+    tags: body.tags,
     question: body.question,
     choice: body.choice,
     rationale: body.rationale,
@@ -200,8 +210,10 @@ export function supersedeDecisionRecord(
   const old = getDecisionDto(ctx.tx, id);
   const target = resolveTarget(body, null, old);
   checkTarget(ctx.tx, target);
+  checkTags(target, body.tags);
   const next = supersedeDecision(ctx, id, {
     ...targetColumns(target),
+    tags: body.tags,
     question: body.question ?? old.question,
     choice: body.choice ?? old.choice,
     rationale: body.rationale ?? old.rationale,
@@ -235,9 +247,11 @@ export function createPrinciple(
   getProject(ctx.tx, projectId);
   const target = resolveTarget(body, projectId, null);
   checkTarget(ctx.tx, target);
+  checkTags(target, body.tags);
   return principleItem(
     insertPrinciple(ctx, {
       target,
+      tags: body.tags,
       statement: body.statement,
       kind: body.kind ?? PrincipleKind.Heuristic,
       topicKey: body.topicKey ?? topicKeyFrom(body.statement),
@@ -263,9 +277,11 @@ export function supersedePrincipleRecord(
   const old = getPrinciple(ctx.tx, id);
   const target = resolveTarget(body, null, old);
   checkTarget(ctx.tx, target);
+  checkTags(target, body.tags);
   return principleItem(
     supersedePrinciple(ctx, id, {
       target,
+      tags: body.tags,
       statement: body.statement,
       kind: body.kind,
       topicKey: body.topicKey,

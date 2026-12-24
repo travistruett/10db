@@ -15,6 +15,7 @@ import { z } from 'zod';
 import type { TendbDatabase } from '../database';
 import { composed } from './compose';
 import { currentDecisionSql } from './decisions';
+import { StoredTags } from './knowledge-tags';
 import { currentPrincipleSql, listPrinciples } from './principles';
 import type { DbReader } from './store';
 
@@ -97,6 +98,8 @@ export function searchDecisionIds(db: DbReader, q: SearchQuery): DecisionId[] {
   return DecisionIdRows.parse(rows).map((r) => r.id);
 }
 
+const KnowledgeHitRows = KnowledgeHit.extend({ tags: StoredTags }).array();
+
 export function searchDecisions(
   db: DbReader,
   projectId: ProjectId,
@@ -108,14 +111,14 @@ export function searchDecisions(
   // Rows are parsed against the contract so a schema drift fails here rather than downstream.
   const rows = db.all(sql`
     SELECT 'decision' AS kind, d.id AS id, d.question AS question, d.choice AS choice,
-      d.rationale AS rationale, d.scope AS scope, d.area AS area
+      d.rationale AS rationale, d.scope AS scope, d.area AS area, d.tags AS tags
     FROM decisions_fts f JOIN decisions d ON d.rowid = f.rowid
     WHERE decisions_fts MATCH ${match} AND (d.project_id = ${projectId} OR d.project_id IS NULL)
       AND ${currentDecisionSql}
     ORDER BY bm25(decisions_fts), d.id
     LIMIT ${limit}
   `);
-  return KnowledgeHit.array().parse(rows);
+  return KnowledgeHitRows.parse(rows);
 }
 
 /**

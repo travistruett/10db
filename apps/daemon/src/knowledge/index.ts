@@ -1,9 +1,9 @@
-export { workstreamAreas } from './areas';
 export { principlesBrief } from './brief';
 export { proposeStandingRules, recordAnswerDecision } from './capture';
 export { decisionHit, principleHit } from './hits';
 export { repairKnowledgeIndex } from './index-health';
 export { decisionItem, draftOf, principleItem } from './items';
+export { principlesFor, UNKNOWN_WORK, type Work } from './matching';
 export {
   CHARS_PER_TOKEN,
   CONTEXT_PACK_BUDGET_TOKENS,
@@ -31,5 +31,12 @@ export {
   withdrawDecisionRecord,
   withdrawPrincipleRecord,
 } from './records';
-export { renderDecisionIndex, renderDecisions, renderLeftOut, renderRules } from './render';
-export { mostSpecific } from './scope';
+export {
+  renderDecisionIndex,
+  renderDecisions,
+  renderLeftOut,
+  renderRules,
+  ruleWords,
+} from './render';
+export { taggedRecords } from './tags';
+export { workOf } from './work';

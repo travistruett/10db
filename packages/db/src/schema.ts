@@ -79,6 +79,7 @@ import type {
   JudgeCallId,
   KindId,
   KnowledgeScope,
+  KnowledgeTags,
   LandingGroupId,
   LinearEventKind,
   LinearPostId,
@@ -269,6 +270,12 @@ import type { Json } from './json';
 
 const createdAt = () => text('created_at').notNull();
 const updatedAt = () => text('updated_at').notNull();
+/** A record's `KnowledgeTags`; a record written before it had any applies everywhere in its scope. */
+const tags = () =>
+  text('tags', { mode: 'json' })
+    .$type<KnowledgeTags>()
+    .notNull()
+    .default({ parts: [], kinds: [], stages: [] });
 
 /**
  * A workstream's step plan, as JSON text. A step stored before a field was added reads back with
@@ -1292,6 +1299,8 @@ export const decisions = sqliteTable(
     decidedBy: text('decided_by').notNull(),
     scope: text('scope').$type<KnowledgeScope>().notNull(),
     area: text('area'),
+    /** What it applies to inside its scope: parts of the repository, kinds of work, stages. */
+    tags: tags(),
     supersedesId: text('supersedes_id').$type<DecisionId>(),
     sourceId: text('source_id')
       .$type<SourceId>()
@@ -1331,6 +1340,8 @@ export const principles = sqliteTable(
       .references(() => projects.id),
     scope: text('scope').$type<KnowledgeScope>().notNull(),
     area: text('area'),
+    /** What it applies to inside its scope: parts of the repository, kinds of work, stages. */
+    tags: tags(),
     statement: text('statement').notNull(),
     /** Why the rule holds; shown beside the statement, not searched. */
     rationale: text('rationale'),

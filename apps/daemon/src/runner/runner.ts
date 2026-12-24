@@ -293,7 +293,7 @@ import {
   reviserNotes,
   type TakenWhileQueued,
 } from '../briefing';
-import { mostSpecific } from '../knowledge';
+import { principlesFor, ruleWords, workOf } from '../knowledge';
 import {
   isLaneLinearRead,
   isLoopRun,
@@ -3035,12 +3035,15 @@ export function createRunner(opts: RunnerOptions): Runner {
                   r.basis === basisOf(r.key),
               )
             : [];
-        const rules = mostSpecific(
+        // The reviewer reads a finished change, so only the rules for the files it touched are held to it.
+        const rules = principlesFor(
           listPrinciples(db, { projectId: row.projectId }).filter(
             (p) => p.kind !== PrincipleKind.Belief,
           ),
-          getTask(db, row.taskId).areas,
-        ).slice(0, MAX_REVIEWER_PRINCIPLES);
+          workOf(db, row, StepRole.Review),
+        )
+          .slice(0, MAX_REVIEWER_PRINCIPLES)
+          .map(({ principle }) => ({ id: principle.id, statement: ruleWords(principle) }));
         // A stop of the run ends the sessions at once; a cancel never waits on a reviewer.
         const stopping = new AbortController();
         ctl.acceptAbort = stopping;
@@ -5603,7 +5606,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       watchpoints.some((w) => w.knowledge.length > 0)
         ? listPrinciples(db, { projectId: row.projectId })
         : [],
-      task.areas,
+      workOf(db, row),
     );
     const watchpointBuild =
       step.role === StepRole.Implement

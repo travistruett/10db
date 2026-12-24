@@ -10,6 +10,7 @@ import {
   DecisionInput,
 } from './knowledge';
 import { SearchMatch } from './knowledge-search';
+import { KnowledgeTags, PartPath } from './knowledge-tags';
 import { KnowledgeScope, KnowledgeState, PrincipleKind, ProposalStatus } from './states';
 
 // The builder-facing knowledge routes (docs/knowledge-api.md): one list of a project's decisions and
@@ -164,6 +165,10 @@ export const KnowledgeListQuery = z.strictObject({
   kind: repeatable(KnowledgeListKind),
   scope: repeatable(z.enum(KnowledgeScope)),
   area: repeatable(AreaName),
+  /** Records tagged at, under or above any of these parts, and the area records whose files relate to them. */
+  part: repeatable(PartPath),
+  /** Only the records of no part, by their tags or their area, which reach work anywhere in the project. */
+  everywhere: z.literal('true').optional(),
   shelf: z.enum(KnowledgeListShelf).default(KnowledgeListShelf.Current),
   sort: z.enum(KnowledgeSort).optional(),
   dir: z.enum(SortDirection).default(SortDirection.Asc),
@@ -178,12 +183,16 @@ export const KnowledgeListQuery = z.strictObject({
 export type KnowledgeListQuery = z.output<typeof KnowledgeListQuery>;
 
 const Scope = z.enum(KnowledgeScope);
+const Tags = KnowledgeTags.describe(
+  'What it applies to inside its scope. Left out: everything, or on an edit what it had. `parts` need scope project.',
+);
 const DryRun = z.boolean().optional().describe('Write nothing; answer what would be written.');
 
 /** `POST /projects/:projectId/decisions`: a decision the builder records. */
 export const DecisionWrite = z.strictObject({
   scope: Scope.optional().describe('you, project or area. Default: project.'),
   area: AreaName.optional().describe('The area, for scope "area".'),
+  tags: Tags.optional(),
   question: DecisionInput.shape.question,
   choice: DecisionInput.shape.choice,
   rationale: DecisionInput.shape.rationale,
@@ -195,7 +204,7 @@ export type DecisionWrite = z.infer<typeof DecisionWrite>;
 const changes = (o: Record<string, unknown>, keys: readonly string[]): boolean =>
   keys.some((k) => o[k] !== undefined);
 
-const DECISION_FIELDS = ['scope', 'area', 'question', 'choice', 'rationale'] as const;
+const DECISION_FIELDS = ['scope', 'area', 'tags', 'question', 'choice', 'rationale'] as const;
 
 /** `POST /decisions/:id/supersede`: the fields to change; the rest are kept from the decision replaced. */
 export const DecisionEdit = z
@@ -203,6 +212,7 @@ export const DecisionEdit = z
     projectId: ProjectId.optional().describe('Needed only to move a "you" record into a project.'),
     scope: Scope.optional(),
     area: AreaName.optional(),
+    tags: Tags.optional(),
     question: DecisionInput.shape.question.optional(),
     choice: DecisionInput.shape.choice.optional(),
     rationale: DecisionInput.shape.rationale.optional(),
@@ -218,6 +228,7 @@ export type DecisionEdit = z.infer<typeof DecisionEdit>;
 export const PrincipleWrite = z.strictObject({
   scope: Scope.optional().describe('you, project or area. Default: project.'),
   area: AreaName.optional(),
+  tags: Tags.optional(),
   statement: PrincipleStatement,
   kind: z.enum(PrincipleKind).optional().describe('Default: heuristic.'),
   topicKey: TopicKey.optional().describe('Default: made from the statement.'),
@@ -228,7 +239,15 @@ export const PrincipleWrite = z.strictObject({
 });
 export type PrincipleWrite = z.infer<typeof PrincipleWrite>;
 
-const PRINCIPLE_FIELDS = ['scope', 'area', 'statement', 'kind', 'topicKey', 'rationale'] as const;
+const PRINCIPLE_FIELDS = [
+  'scope',
+  'area',
+  'tags',
+  'statement',
+  'kind',
+  'topicKey',
+  'rationale',
+] as const;
 
 /** `POST /principles/:id/supersede`: the fields to change; the rest are kept from the principle replaced. */
 export const PrincipleEdit = z
@@ -236,6 +255,7 @@ export const PrincipleEdit = z
     projectId: ProjectId.optional().describe('Needed only to move a "you" record into a project.'),
     scope: Scope.optional(),
     area: AreaName.optional(),
+    tags: Tags.optional(),
     statement: PrincipleStatement.optional(),
     kind: z.enum(PrincipleKind).optional(),
     topicKey: TopicKey.optional(),
@@ -261,6 +281,7 @@ export type KnowledgeReason = z.infer<typeof KnowledgeReason>;
 export const ProposalVerdictAccept = z.strictObject({
   scope: Scope.optional().describe("Default: the proposal's own."),
   area: AreaName.optional(),
+  tags: Tags.optional(),
   statement: PrincipleStatement.optional(),
   kind: z.enum(PrincipleKind).optional(),
   topicKey: TopicKey.optional(),
