@@ -52,8 +52,11 @@ export interface ScriptInstallerOptions {
   readonly workDir: string;
   /** The data directory whose database the install backs up. */
   readonly dataDir: string;
-  /** The gh the daemon resolved from the fixed install prefixes; the script runs this one. */
-  readonly gh: string;
+  /**
+   * The gh the daemon resolved from the fixed install prefixes; the script runs this one. Null with none
+   * installed, which only a release can be updated without.
+   */
+  readonly gh: string | null;
   /** What the app updates from: main's builds unless given. */
   readonly channel?: UpdateChannel;
   /**
@@ -150,7 +153,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
     return {
       ...inherited,
       PATH: INSTALL_PATH,
-      TENDB_INSTALL_GH: options.gh,
+      ...(options.gh === null ? {} : { TENDB_INSTALL_GH: options.gh }),
       TENDB_INSTALL_DATA_DIR: options.dataDir,
       ...extra,
     };

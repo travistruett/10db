@@ -1305,6 +1305,40 @@
       }
     ]
   ],
+  "Chat: Is anything unclear in it?": [
+    [
+      {
+        "do": "consume"
+      },
+      {
+        "do": "mcp",
+        "tool": "list_tasks",
+        "args": {}
+      },
+      {
+        "do": "mcp",
+        "tool": "get_task",
+        "args": {
+          "taskId": "$task:Ship the widget notes"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "offer_task_actions",
+        "args": {
+          "taskId": "$task:Ship the widget notes",
+          "actions": [{ "action": "start" }, { "action": "retry" }]
+        }
+      },
+      {
+        "do": "say",
+        "text": "No. It asks for one file of notes, and it is ready to start."
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Ship the widget notes": [
     [
       {

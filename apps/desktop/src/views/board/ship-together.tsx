@@ -1,8 +1,9 @@
 import type { TaskDto } from '@10db/contracts';
-import { Button, Group, Text } from '@mantine/core';
+import { Button, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useShipTogether, useSplitPullRequest } from '../../daemon/ship-together-queries';
 import { FormModal } from '../../shell/form-modal';
+import { BriefRow } from './brief-row';
 
 /**
  * The task drawer's word on a pull request the judge put the task in with another, and Split to give it
@@ -19,24 +20,24 @@ export function ShipTogether({ task }: { readonly task: TaskDto }) {
   return (
     <>
       {grouping ? (
-        <Group gap="sm" wrap="wrap">
-          <Text size="sm" c="dimmed">
-            Ships in one pull request with {grouping.partnerTitle}.
-          </Text>
-          {grouping.canSplit ? (
-            <Button
-              size="compact-sm"
-              variant="default"
-              onClick={() => {
-                setConfirming(true);
-              }}
-            >
-              Split
-            </Button>
-          ) : null}
-        </Group>
+        <BriefRow label="Ships with" value={grouping.partnerTitle}>
+          <Stack gap="xs" align="flex-start">
+            <Text size="sm">{`One pull request with ${grouping.partnerTitle}.`}</Text>
+            {grouping.canSplit ? (
+              <Button
+                size="compact-sm"
+                variant="default"
+                onClick={() => {
+                  setConfirming(true);
+                }}
+              >
+                Split
+              </Button>
+            ) : null}
+          </Stack>
+        </BriefRow>
       ) : null}
-      {/* Outside the line: the split ends the grouping before it answers, and a refusal must still show. */}
+      {/* Outside the row: the split ends the grouping before it answers, and a refusal must still show. */}
       <FormModal
         opened={confirming}
         onClose={close}

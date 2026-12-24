@@ -9,7 +9,7 @@ import { pickerSource, reviewPickerAsset, tabPickerAsset } from './picker-source
 export default defineConfig({
   plugins: [
     react(),
-    babel({ presets: [reactCompilerPreset()], targets: { safari: '18' } }),
+    babel({ presets: [reactCompilerPreset()], targets: { safari: '18' }, parallel: true }),
     // The task drawer the phone shows reaches the Preview opener, whose picker loads only in the desktop app.
     pickerSource(),
     reviewPickerAsset(),

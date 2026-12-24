@@ -16,13 +16,13 @@ export interface LayoutColumn {
   readonly tasks: readonly TaskDto[];
 }
 
-/** Spec §10's derived columns, in order; they sit right of the human columns. */
+/** The derived columns, in order, right of the human columns: what waits on the builder leads the work. */
 export const SYSTEM_COLUMNS: readonly BoardStatus[] = [
+  BoardStatus.Blocked,
   BoardStatus.Backlog,
   BoardStatus.Ready,
   BoardStatus.InProgress,
   BoardStatus.InReview,
-  BoardStatus.Blocked,
   BoardStatus.Done,
 ];
 
@@ -50,11 +50,13 @@ const recentFirst = (a: TaskDto, b: TaskDto) => b.updatedAt.localeCompare(a.upda
 
 /**
  * The board's columns: the builder's human columns by position, then the system columns. A parked
- * task sits in its human column; every other task, and one whose column is gone, in its derived one.
+ * task sits in its human column; every other task, and one whose column is gone, in the derived one
+ * `statusOf` gives (`shownStatus`, or the daemon's own status where the runs are not at hand).
  */
 export function boardLayout(
   columns: readonly BoardColumnDto[],
   tasks: readonly TaskDto[],
+  statusOf: (task: TaskDto) => BoardStatus = (task) => task.boardStatus,
 ): LayoutColumn[] {
   const human = [...columns].sort((a, b) => a.position - b.position);
   const known = new Set(human.map((c) => c.id));
@@ -70,7 +72,7 @@ export function boardLayout(
       key: { kind: 'system', status },
       label: SYSTEM_COLUMN_LABEL[status],
       tasks: tasks
-        .filter((t) => parkedIn(t) === null && t.boardStatus === status)
+        .filter((t) => parkedIn(t) === null && statusOf(t) === status)
         .sort(status === BoardStatus.Done ? recentFirst : byOrder),
     })),
   ];

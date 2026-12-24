@@ -6,7 +6,8 @@ import {
   type ReviewRound,
   type WorkstreamStep,
 } from '@10db/contracts';
-import { Badge, Group, Paper, Stack, Text } from '@mantine/core';
+import { Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { useState } from 'react';
 import { RelativeTime } from '../factory/relative-time';
 import { ROLES } from '../settings/role-labels';
 import { FindingsList, FullReview } from './review-findings';
@@ -37,13 +38,15 @@ export function roundPhase(round: ReviewRound): string {
   return ROLES.find((r) => r.role === round.role)?.label ?? ROLE_LABEL[round.role];
 }
 
-/** Every verdict the task's review steps gave, newest first, each with its findings. */
+/** The last verdict the task's review steps gave with its findings, and the earlier ones once asked for. */
 export function ReviewRoundsList({ steps }: { readonly steps: readonly WorkstreamStep[] }) {
   const rounds = reviewRounds(steps);
+  const [all, setAll] = useState(false);
   if (rounds.length === 0) return null;
+  const earlier = rounds.length - 1;
   return (
     <Stack gap="xs">
-      {rounds.map((round) => {
+      {(all ? rounds : rounds.slice(0, 1)).map((round) => {
         const verdict = roundVerdict(steps, round);
         return (
           <Paper
@@ -74,6 +77,18 @@ export function ReviewRoundsList({ steps }: { readonly steps: readonly Workstrea
           </Paper>
         );
       })}
+      {all || earlier === 0 ? null : (
+        <Button
+          variant="subtle"
+          size="compact-sm"
+          style={{ alignSelf: 'flex-start' }}
+          onClick={() => {
+            setAll(true);
+          }}
+        >
+          {`Show ${String(earlier)} Earlier ${earlier === 1 ? 'Round' : 'Rounds'}`}
+        </Button>
+      )}
     </Stack>
   );
 }

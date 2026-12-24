@@ -642,6 +642,11 @@ export const tasks = sqliteTable(
       .notNull()
       .references(() => projects.id),
     title: text('title').notNull(),
+    /**
+     * The few words the Board's card shows for a long title, with the title they were made from: once the
+     * title changes they no longer count. Null while none were made.
+     */
+    shortTitle: text('short_title', { mode: 'json' }).$type<{ name: string; of: string }>(),
     /** One optional sentence on why the task matters; empty when none was given. */
     why: text('why').notNull().default(''),
     description: text('description').notNull(),
@@ -2319,10 +2324,15 @@ export const chats = sqliteTable(
     parentKnows: text('parent_knows').$type<NestedKnows>(),
     /** The last of the parent's items its first start was given; null until then, and where it knows nothing. */
     parentSeq: integer('parent_seq'),
+    /** The task it was started to ask about, from that task's drawer; null for any other chat. */
+    aboutTaskId: text('about_task_id')
+      .$type<TaskId>()
+      .references(() => tasks.id),
   },
   (t) => [
     index('chats_project_idx').on(t.projectId),
     index('chats_parent_idx').on(t.parentChatId),
+    index('chats_about_task_idx').on(t.aboutTaskId),
     uniqueIndex('chats_conversation_unique').on(t.conversationId),
     uniqueIndex('chats_worktree_path_unique')
       .on(t.worktreePath)

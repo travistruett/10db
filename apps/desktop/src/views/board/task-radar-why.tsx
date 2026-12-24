@@ -4,6 +4,7 @@ import { IconFileText, IconRadar2, IconTarget, IconUser, type Icon } from '@tabl
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { useTaskRadarFinding } from '../../daemon/radar-queries';
+import { BriefRow } from './brief-row';
 import { firstSentence, runName, shortDate, VERDICT_LABELS } from '../radar/run-words';
 
 function Line({
@@ -33,7 +34,7 @@ function Line({
 }
 
 /**
- * Why This Exists: the Radar finding a task was made from, up to four lines (the topic or the one-off, the
+ * Found by: the Radar finding a task was made from, up to four lines (the topic or the one-off, the
  * report, the finding with what doing it buys, and who made it). A task from anywhere else shows nothing.
  */
 export function TaskRadarWhy({ taskId }: { readonly taskId: TaskId }) {
@@ -42,53 +43,52 @@ export function TaskRadarWhy({ taskId }: { readonly taskId: TaskId }) {
   const { finding, run } = found;
   const name = run.name ?? runName(run.input);
   return (
-    <Stack gap="xs" data-testid="radar-why">
-      <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-        Why This Exists
-      </Text>
-      <Line icon={IconRadar2} kind="Check">
-        <Anchor
-          size="sm"
-          renderRoot={(props) => (
-            <Link {...props} to="/radar/runs/$runId" params={{ runId: run.id }} />
-          )}
-        >
-          {name}
-        </Anchor>
-      </Line>
-      <Line icon={IconFileText} kind="Report">
-        <Anchor
-          size="sm"
-          renderRoot={(props) => (
-            <Link {...props} to="/radar/runs/$runId" params={{ runId: run.id }} />
-          )}
-        >
-          {shortDate(run.startedAt)}
-        </Anchor>
-      </Line>
-      <Line icon={IconTarget} kind={`Finding · ${VERDICT_LABELS[finding.verdict]}`}>
-        <Anchor
-          size="sm"
-          renderRoot={(props) => (
-            <Link
-              {...props}
-              to="/radar/runs/$runId"
-              params={{ runId: run.id }}
-              hash={`finding-${finding.id}`}
-            />
-          )}
-        >
-          {finding.title}
-        </Anchor>
-        <Text size="xs" c="dimmed" lineClamp={2}>
-          {firstSentence(finding.ifYouDo)}
-        </Text>
-      </Line>
-      <Line icon={IconUser} kind="Made by you">
-        <Text size="sm" c="dimmed">
-          {finding.actedAt === null ? '' : shortDate(finding.actedAt)}
-        </Text>
-      </Line>
-    </Stack>
+    <BriefRow label="Found by" value={name} testId="radar-why">
+      <Stack gap="xs">
+        <Line icon={IconRadar2} kind="Check">
+          <Anchor
+            size="sm"
+            renderRoot={(props) => (
+              <Link {...props} to="/radar/runs/$runId" params={{ runId: run.id }} />
+            )}
+          >
+            {name}
+          </Anchor>
+        </Line>
+        <Line icon={IconFileText} kind="Report">
+          <Anchor
+            size="sm"
+            renderRoot={(props) => (
+              <Link {...props} to="/radar/runs/$runId" params={{ runId: run.id }} />
+            )}
+          >
+            {shortDate(run.startedAt)}
+          </Anchor>
+        </Line>
+        <Line icon={IconTarget} kind={`Finding · ${VERDICT_LABELS[finding.verdict]}`}>
+          <Anchor
+            size="sm"
+            renderRoot={(props) => (
+              <Link
+                {...props}
+                to="/radar/runs/$runId"
+                params={{ runId: run.id }}
+                hash={`finding-${finding.id}`}
+              />
+            )}
+          >
+            {finding.title}
+          </Anchor>
+          <Text size="xs" c="dimmed" lineClamp={2}>
+            {firstSentence(finding.ifYouDo)}
+          </Text>
+        </Line>
+        <Line icon={IconUser} kind="Made by you">
+          <Text size="sm" c="dimmed">
+            {finding.actedAt === null ? '' : shortDate(finding.actedAt)}
+          </Text>
+        </Line>
+      </Stack>
+    </BriefRow>
   );
 }

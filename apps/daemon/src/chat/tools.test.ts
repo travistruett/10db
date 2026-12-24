@@ -55,3 +55,37 @@ describe("a chat's edit_task", () => {
     expect(read(task.id).acceptanceCriteria).toEqual([stored]);
   });
 });
+
+describe("a chat's get_task", () => {
+  // Value: protects=a chat reads a task whole only in its own project; fails_when=get_task or offer_task_actions
+  // takes any task's id; why_new=permissions: get_task is the one tool that hands a chat a task's reports, reviews
+  // and plan; no_claim=what the answer holds
+  it("reads its own project's task and refuses another project's", async () => {
+    const world = createTestStore();
+    close = world.close;
+    const own = seedWorkstream(world.store);
+    const other = seedWorkstream(world.store, { title: 'Theirs' });
+    const tools = createChatTools({
+      state: createStateStore(world.store, createEventBus()),
+      builder: {},
+      getTask: (id: typeof own.task.id) => getTask(world.store.db, id),
+    } as unknown as ChatToolsDeps)({ projectId: own.project.id } as Parameters<
+      ReturnType<typeof createChatTools>
+    >[0]);
+
+    expect(await tools[ChatToolName.GetTask]({ taskId: own.task.id })).toMatchObject({
+      task: { id: own.task.id },
+    });
+    // A tool may refuse before it answers a promise, so each call is made inside one.
+    const refused = async (call: () => Promise<unknown>) => {
+      await expect((async () => call())()).rejects.toThrow('in another project');
+    };
+    await refused(() => tools[ChatToolName.GetTask]({ taskId: other.task.id }));
+    await refused(() =>
+      tools[ChatToolName.OfferTaskActions]({
+        taskId: other.task.id,
+        actions: [{ action: 'start' }],
+      }),
+    );
+  });
+});

@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CopyId, CopyName } from '@10db/contracts';
-import { noCopyName, prepareCommandEnv, withRunTarget, withoutTempDirPaths } from './command-env';
+import {
+  copyAppPort,
+  noCopyName,
+  prepareCommandEnv,
+  withRunTarget,
+  withoutTempDirPaths,
+} from './command-env';
 import { deniedEnvNames } from './env-allowlist';
 
 let root: string;
@@ -40,6 +46,15 @@ describe('prepareCommandEnv tool-cache variables', () => {
     mkdirSync(bareLane);
     const bare = prepareCommandEnv(bareLane, join(root, 'bare'), {});
     expect.soft(existsSync(bare['CARGO_HOME'] ?? ''), 'a home with no ~/.cargo/bin').toBe(false);
+  });
+});
+
+describe('copyAppPort', () => {
+  it('names no port the system hands out, from 32768 on Linux and 49152 on macOS', () => {
+    const ports = Array.from({ length: 40_000 }, (_, id) =>
+      copyAppPort(CopyId.parse(id.toString(16).padStart(12, '0'))),
+    );
+    expect(Math.max(...ports)).toBeLessThan(32_768);
   });
 });
 

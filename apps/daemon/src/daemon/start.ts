@@ -175,6 +175,7 @@ import { createBenchmarkServices } from './benchmark-services';
 import { checkoutState } from './checkout-state';
 import { createTaskAreaPicker } from './task-area-pick';
 import { keepSocketsAlive } from './socket-keepalive';
+import { createShortTitleService } from '../short-titles';
 import { createSizingService, readTaskPicturesNeed } from '../sizing';
 import { settleSecondOpinionModel } from './decision-offer';
 import { createJudgeLogRetention } from './judge-log-retention';
@@ -270,6 +271,7 @@ import {
   feedbackForMessage,
   createRouterConnection,
   createRouterSettings,
+  createRouterSetup,
   type ReviewLinks,
 } from '../review-links';
 import { createSharedApps } from '../review-preview';
@@ -746,7 +748,7 @@ import {
   createSelfUpdateCardAnswers,
   githubCommitSubjects,
   githubHeadOfMain,
-  githubHeadOfRelease,
+  createPublishedRelease,
   UpdateChannel,
   githubMainIsAhead,
   holdBoth,
@@ -1033,6 +1035,11 @@ export interface DaemonOptions {
    * `judgeOff` or `benchmarksOff`.
    */
   readonly openRouterSync?: boolean;
+  /**
+   * Ask each project's own account for short names of its long task titles. Off unless given, so a test never
+   * asks a model it did not mean to; the entry point turns it on unless `TENDB_JUDGE=off`.
+   */
+  readonly shortTitles?: boolean;
   /** What listens on this Mac, for the Workbench setup's app address; `lsof` unless given. */
   readonly listeners?: ListenerReader;
   /** Whether a loopback address answers, for the Workbench setup's app address; one GET unless given. */
@@ -3721,6 +3728,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     scratchRoot: tmpdir(),
     toolReady: (harness) => toolReadyOn(opts.agents, harness),
   };
+  const shortTitles =
+    opts.shortTitles === true
+      ? createShortTitleService({
+          state,
+          bus,
+          clock,
+          log: logger.child({ component: 'short-titles' }),
+          ask: async (projectId, question, asked) => {
+            const prepared = prepareProjectQuestion(projectQuestions, projectId);
+            return prepared.kind === 'declined' ? null : prepared.ask(question, asked);
+          },
+        })
+      : null;
   stoppedRuns = createStoppedRuns({
     state,
     git,
@@ -5413,7 +5433,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const updateLogger = logger.child({ component: 'self-update' });
     const installer =
       opts.selfUpdate?.installer ??
-      (ghBin === null
+      (ghBin === null && build.channel === UpdateChannel.Main
         ? null
         : createScriptInstaller({
             releaseDir: build.releaseDir,
@@ -5433,6 +5453,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         timeoutMs: delivery.limits.networkTimeoutMs,
       });
       const updateIntervalMs = opts.selfUpdate?.intervalMs ?? DEFAULTS.selfUpdateIntervalMs;
+      const fromRelease = build.channel === UpdateChannel.Release;
+      const github = fromRelease
+        ? createPublishedRelease({ fetch: outbound, clock })
+        : {
+            headOf: githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
+            isAhead: githubMainIsAhead(ghExec, ghCall),
+            commitSubjects: githubCommitSubjects(ghExec, ghCall),
+          };
       selfUpdate = createSelfUpdate({
         state,
         inbox,
@@ -5445,18 +5473,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         automatic: () => selfUpdateSetting(state.db).enabled,
         // A card only needs a project to sit under in the Inbox.
         cardProject: () => listActiveProjects(state.db)[0]?.id ?? null,
-        headOf:
-          opts.selfUpdate?.headOf ??
-          githubBudget.paced(
-            updateIntervalMs,
-            build.channel === UpdateChannel.Release
-              ? githubHeadOfRelease(ghExec, ghCall)
-              : githubHeadOfMain(ghExec, ghCall),
-          ),
-        isAhead: opts.selfUpdate?.isAhead ?? githubMainIsAhead(ghExec, ghCall),
-        commitSubjects: opts.selfUpdate?.commitSubjects ?? githubCommitSubjects(ghExec, ghCall),
+        headOf: opts.selfUpdate?.headOf ?? github.headOf,
+        isAhead: opts.selfUpdate?.isAhead ?? github.isAhead,
+        commitSubjects: opts.selfUpdate?.commitSubjects ?? github.commitSubjects,
         stage: (target, running, skip, keep) => installer.stage(target, running, skip, keep),
-        mayStage: (lastAt) => githubBudget.mayRead(updateIntervalMs, lastAt),
+        // A release is fetched without the builder's account, so its rate limit has no say.
+        mayStage: (lastAt) => fromRelease || githubBudget.mayRead(updateIntervalMs, lastAt),
         stopStage: () => installer.stop(),
         apply: async (staged) => {
           // The install quits the daemon, which stops each pass's app under the builder: each pass says so.
@@ -5736,7 +5758,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           ? null
           : "This daemon runs without the gate's sandbox, so it can't share an app.",
     });
-    return { tunnel, connection, mailbox, crops, links: links.current };
+    const setup = createRouterSetup({ connection, tunnel, clock, logger: roadLog });
+    return { tunnel, connection, setup, mailbox, crops, links: links.current };
   }
   const slowWorkLog = logger.child({ component: 'slow-work' });
   const workMeter = createWorkMeter({
@@ -5796,7 +5819,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     listenPort: () => listenPort,
     share: { allowlists: () => sharing.allowlists(), hostLogin: () => sharing.hostLogin() },
     remote: { sharing, devices },
-    ...(reviewRoad ? { reviewRouter: reviewRoad.connection, reviewLinks: reviewRoad.links } : {}),
+    ...(reviewRoad
+      ? {
+          reviewRouter: reviewRoad.connection,
+          routerSetup: reviewRoad.setup,
+          reviewLinks: reviewRoad.links,
+        }
+      : {}),
     radar: radar.routes,
     appDir: opts.appDir ?? null,
     push: pushService,
@@ -6155,6 +6184,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   timerWatch.start();
   // Tasks made while the daemon was down are sized now; the judge is asked about the last day's only.
   sizing.sweep();
+  shortTitles?.start();
   if (selfUpdate) {
     selfUpdate.start();
     selfUpdate.tick().catch((error: unknown) => {
@@ -6182,6 +6212,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // First, so a shutdown killed part-way has already unshared.
       await sharing.stop();
       await decisionReplay.stop();
+      // Before the road it connects: a sign-in to Cloudflare is given up while calls can still be made.
+      await reviewRoad?.setup.stop();
       reviewRoad?.mailbox.stop();
       await reviewRoad?.links.stop();
       await reviewRoad?.crops.stop();
@@ -6231,6 +6263,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       unsubscribeIssueMatches();
       unsubscribePassSettles();
       sizing.stop();
+      shortTitles?.stop();
       unsubscribeSignOffWaits();
       unsubscribePassPickups();
       unsubscribeMergedPasses();

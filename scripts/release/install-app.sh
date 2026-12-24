@@ -27,7 +27,8 @@
 #                                        staged in <dir>), a build of that one is not fetched again
 #                                        and <dir> is left as it is: the status says step "have".
 #                                        With --release it takes the DMG of the latest published release
-#                                        instead of a build of a ref.
+#                                        of GH_REPO instead of a build of a ref, with curl and no gh, and
+#                                        only for an installed app that is signed.
 #   <dir>/scripts/release/install-app.sh --apply <dir> [--quit-first [--quit-pid <pid>]...] [--relaunch]
 #                                        install that build. --quit-first asks the running 10db to
 #                                        quit (as ⌘Q does, through its bundle id; a signal to the window
@@ -44,7 +45,7 @@
 #   --status-file <file>                 either half writes {ok, mode, step, message, commit} there
 #                                        when it ends, so 10db can say which step failed.
 # 10db starts both halves with PATH=/usr/bin:/bin:/usr/sbin:/sbin and TENDB_INSTALL_GH set to the gh
-# it resolved from its fixed install prefixes, and GH_REPO set to the repository the app was built
+# it resolved from its fixed install prefixes (unset with none installed, as --release allows), and GH_REPO set to the repository the app was built
 # from (its build-info.json), so nothing here is looked up on the login PATH or in a checkout.
 # The builder's MCP bridge (tendb-node builder-mcp.mjs) is not waited for when quitting.
 set -euo pipefail
@@ -59,6 +60,14 @@ cd "$(dirname "$0")/../.."
 # no gh is looked up on a PATH a lane could write to. Run by hand, it uses the builder's own gh.
 gh() {
   if [ -n "${TENDB_INSTALL_GH:-}" ]; then "$TENDB_INSTALL_GH" "$@"; else command gh "$@"; fi
+}
+
+# Downloads a file of a published release of GH_REPO: $1 under its releases page, into $2. Anyone may read
+# it, so it needs no gh and no account. -q leaves the builder's .curlrc out; a stalled download gives up.
+release_file() {
+  curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
+    --output "$2" "https://github.com/$GH_REPO/releases/$1"
 }
 
 usage() {
@@ -301,13 +310,21 @@ while :; do
   if [ "$release" -eq 1 ]; then
     # Its owner approved and published it, so there is no build to choose and no CI to ask about.
     ref="the latest release"
+    # Nothing but the signature says who made a file anyone could have put there, so without one to
+    # match there is no update.
+    step=verify-signature
+    [ "$only_signed" -eq 1 ] || fail "the installed 10db is not signed, so it can't tell whose release this is; download 10db again"
+    step=find-release
+    [[ "${GH_REPO:-}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$ ]] || fail "--release needs GH_REPO, the repository the app was built from"
+    release_file latest/download/release.json "$work/release.json" 2> "$gh_err" \
+      || fail "could not ask GitHub for the latest release: $(cat "$gh_err")"
+    # GitHub answered, so what is wrong from here on is the release.
     step=find-commit
-    tag="$(gh api "repos/{owner}/{repo}/releases/latest" --jq .tag_name 2> "$gh_err")" \
-      || fail "gh could not ask GitHub for the latest release: $(cat "$gh_err")"
-    valid_ref "$tag" || fail "GitHub answered '$tag' for the tag of the latest release"
-    head="$(gh api "repos/{owner}/{repo}/commits/$tag" --jq .sha 2> "$gh_err")" \
-      || fail "gh could not ask GitHub about $tag: $(cat "$gh_err")"
-    [[ "$head" =~ ^[0-9a-f]{40}$ ]] || fail "GitHub answered '$head' for the commit of $tag, not a commit SHA"
+    release_field() { sed -nE "s/.*\"$1\": *\"([^\"]*)\".*/\1/p" "$work/release.json"; }
+    tag="$(release_field tag)"
+    valid_ref "$tag" || fail "the latest release names '$tag' as its tag"
+    head="$(release_field commit)"
+    [[ "$head" =~ ^[0-9a-f]{40}$ ]] || fail "the latest release names '$head' as its commit, not a commit SHA"
     sha="$head"
     run_id="$tag"
     break
@@ -524,17 +541,20 @@ if [ "$mode" != apply ]; then
 
   step=download
   # A download can fail on a passing network or GitHub error, and a failed update is not tried again
-  # until main moves, so it is tried once more; a second failure says what gh said.
+  # until main moves, so it is tried once more; a second failure says what gh or curl said.
   if [ "$release" -eq 1 ]; then
     artifact=release
-    fetch() { gh release download "$run_id" --pattern '*.dmg' --pattern SHA256SUMS --dir "$work/artifact"; }
+    fetch() {
+      mkdir -p "$work/artifact" && release_file "download/$tag/10db.dmg" "$work/artifact/10db.dmg" \
+        && release_file "download/$tag/SHA256SUMS" "$work/artifact/SHA256SUMS"
+    }
   else
     fetch() { gh run download "$run_id" --name "$artifact" --dir "$work/artifact"; }
   fi
   if ! fetch 2> "$gh_err"; then
     sleep "${TENDB_INSTALL_RETRY_SECONDS:-15}"
     rm -rf "$work/artifact"
-    fetch 2> "$gh_err" || fail "gh could not download $run_id's $artifact: $(cat "$gh_err")"
+    fetch 2> "$gh_err" || fail "could not download $run_id's $artifact from GitHub: $(cat "$gh_err")"
   fi
 
   shopt -s nullglob
@@ -545,8 +565,8 @@ if [ "$mode" != apply ]; then
   [ -f "$sums" ] || fail "run $run_id's $artifact has no SHA256SUMS"
 fi
 # SHA256SUMS comes from the same place as the DMG, so this catches a corrupt or truncated download, not
-# a forged one. Against a forged one stand gh, which fetches the builder's own run or release over
-# GitHub's authenticated API, and, once the installed app is signed, the signature below.
+# a forged one. Against a forged one stand gh, which fetches the builder's own run over GitHub's
+# authenticated API, and, once the installed app is signed and for every release, the signature below.
 step=verify-checksum
 expected="$(awk -v name="$(basename "$dmg")" '$2 == name || $2 == "*" name { print $1 }' "$sums")"
 actual="$(shasum -a 256 "$dmg" | awk '{ print $1 }')"
@@ -647,8 +667,8 @@ else
   echo "$script_name: could not detach the DMG at $mount, even with -force; the app is installed. Eject it in Finder later." >&2
 fi
 
-# Safe to clear: the app is the builder's own CI build of a named commit, fetched through gh, and
-# its DMG matched the run's SHA256SUMS above.
+# Safe to clear: the app is the builder's own CI build of a named commit, fetched through gh, or a
+# release its own Apple team signed, and its DMG matched the SHA256SUMS above.
 clear_quarantine || fail "com.apple.quarantine is still set inside $app_path"
 installed=1
 register_app

@@ -7,12 +7,13 @@ import {
   IconCheck,
   IconChevronRight,
   IconGitPullRequest,
+  IconLayoutKanban,
   IconListCheck,
   IconRadar2,
   IconPlayerPause,
   IconX,
 } from '@tabler/icons-react';
-import type { ChatOrigin } from '@10db/contracts';
+import { ChatOriginKind, type ChatOrigin } from '@10db/contracts';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { originWords } from './origin';
 import { RowMark, type RowState } from './row-state';
@@ -59,7 +60,7 @@ export interface SessionRowProps {
   readonly rowKey: string;
   readonly title: string;
   readonly state?: RowState;
-  /** Where Radar made the chat from; the row says so beside the title, apart from its state mark. */
+  /** What the chat was started to discuss; the row says so beside the title, apart from its state mark. */
   readonly from?: ChatOrigin | null;
   /** The accessible name: title, project and what the state says. */
   readonly name: string;
@@ -143,6 +144,7 @@ export function SessionRow({
       }
     }
   };
+  const OriginMark = from?.kind === ChatOriginKind.Task ? IconLayoutKanban : IconRadar2;
   return (
     <Tooltip
       openDelay={500}
@@ -192,7 +194,7 @@ export function SessionRow({
         {from === null ? null : (
           <Tooltip label={originWords(from)} openDelay={300} withinPortal>
             <span className={classes['origin']} data-origin={from.kind}>
-              <IconRadar2 size={14} stroke={1.5} color="var(--mantine-color-dimmed)" />
+              <OriginMark size={14} stroke={1.5} color="var(--mantine-color-dimmed)" />
             </span>
           </Tooltip>
         )}

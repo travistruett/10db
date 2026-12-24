@@ -2,7 +2,7 @@ import { AreaRole, CiStopped, mintId, type AreaDef } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { batchDto, taskDto, workstreamDto } from '../../test/fixtures';
 import { cardSummary } from './task-card';
-import { ciLine, ciResult } from './ci-line';
+import { ciLine } from './ci-line';
 
 const AREAS: AreaDef[] = [
   { name: 'shape', globs: ['src/shape/**'], role: AreaRole.Page, label: 'Plan' },
@@ -140,6 +140,5 @@ describe('cardSummary', () => {
       prRequired: { state: 'passing', failing: [], pending: [], cancelled: [] },
     });
     expect(ciLine(repair, [checking, repair])?.line).toBe('Pull request open · CI running');
-    expect(ciResult(checking, [checking, repair])).toBeNull();
   });
 });

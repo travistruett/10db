@@ -612,24 +612,29 @@ describe('a build that fails', () => {
 describe('a GitHub server error while looking for the build', () => {
   const OLDER = 'e'.repeat(40);
   const UNBUILT_RECHECK_MS = 5 * 60_000;
-  const lookFailed = (step: string, kept?: true): StageResult => ({
+  const HTTP_502 = 'gh could not ask GitHub about main: gh: Server Error (HTTP 502).';
+  const lookFailed = (step: string, kept?: true, message = HTTP_502): StageResult => ({
     ok: false,
     step,
-    message: 'gh could not ask GitHub about main: gh: Server Error (HTTP 502).',
+    message,
     ...(kept === true ? { kept } : {}),
   });
 
-  it.each(['find-commit', 'find-build'])(
+  it.each([
+    ['find-commit', HTTP_502, 'HTTP 502'],
+    ['find-build', HTTP_502, 'HTTP 502'],
+    ['find-release', 'curl: (6) Could not resolve host: github.com', 'Could not resolve host'],
+  ])(
     'is an unavailable check at %s with no kept build: no failure, no card, no drain, and the same head stages on the next check',
-    async (step) => {
+    async (step, message, shown) => {
       world.busy = 1;
-      world.stage = () => Promise.resolve(lookFailed(step));
+      world.stage = () => Promise.resolve(lookFailed(step, undefined, message));
       const update = make();
       expect(await update.tick()).toBe('unreachable');
       expect(world.calls).toEqual(['stage']);
       expect(cards()).toEqual([]);
       expect(update.status().problem?.kind).toBe('unreachable');
-      expect(update.status().problem?.message).toContain('HTTP 502');
+      expect(update.status().problem?.message).toContain(shown);
       expect(update.status().waitingSince).toBeNull();
 
       world.stage = () => Promise.resolve(STAGED_OK);

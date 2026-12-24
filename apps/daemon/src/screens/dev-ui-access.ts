@@ -201,6 +201,8 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/sharing/power': "Whether the Mac's disk is encrypted is kept to the 10db app.",
   '/review-router':
     "The review router's status names the router and the tunnel's hostname, kept to the 10db app.",
+  '/review-router/setup':
+    "The setup's status holds the address of a Cloudflare sign-in under way, kept to the 10db window on this Mac.",
   '/review-links':
     "A review link names a link's hostname and who it was shared with, kept to the builder's clients.",
   '/review-links/:id':
@@ -218,6 +220,8 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/chats': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/recent': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/search': "A chat is the builder's own words to an agent, kept to the 10db app.",
+  '/tasks/:taskId/discussion':
+    "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId/files': "A session's files are the builder's own, kept to the 10db app.",
   '/second-opinions/:id':

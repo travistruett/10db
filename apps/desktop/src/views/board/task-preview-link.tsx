@@ -23,7 +23,7 @@ import { tryItTasks } from './try-it-tasks';
  * The task whose app Try It may show: one in a batch and in no pass. A pass's page has its pass's app; the
  * daemon says when the task holds no page or has no work to run.
  */
-function previewTaskOf(
+export function previewTaskOf(
   task: Pick<TaskDto, 'id'>,
   batch: Pick<BatchDto, 'passId'> | undefined,
 ): TaskId | null {

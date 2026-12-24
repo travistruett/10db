@@ -152,7 +152,8 @@ describe('resolveDrop', () => {
       to: { key: system('blocked'), index: 0 },
       expected: {
         kind: 'refuse',
-        reason: 'Blocked, In review and Done follow the task’s state; cards can’t be dropped there',
+        reason:
+          'Needs you, In review and Done follow the task’s state; cards can’t be dropped there',
       },
     },
     {
@@ -161,7 +162,8 @@ describe('resolveDrop', () => {
       to: { key: system('in_review'), index: 0 },
       expected: {
         kind: 'refuse',
-        reason: 'Blocked, In review and Done follow the task’s state; cards can’t be dropped there',
+        reason:
+          'Needs you, In review and Done follow the task’s state; cards can’t be dropped there',
       },
     },
     {
@@ -170,7 +172,8 @@ describe('resolveDrop', () => {
       to: { key: system('done'), index: 0 },
       expected: {
         kind: 'refuse',
-        reason: 'Blocked, In review and Done follow the task’s state; cards can’t be dropped there',
+        reason:
+          'Needs you, In review and Done follow the task’s state; cards can’t be dropped there',
       },
     },
     {

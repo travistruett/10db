@@ -571,39 +571,64 @@
     "from": {
       "anyOf": [
         {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "string",
-              "enum": [
-                "radar_report",
-                "radar_finding"
-              ]
-            },
-            "runId": {
-              "type": "string",
-              "pattern": "^rrn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-            },
-            "findingId": {
-              "anyOf": [
-                {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
                   "type": "string",
-                  "pattern": "^rfn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  "enum": [
+                    "radar_report",
+                    "radar_finding"
+                  ]
                 },
-                {
-                  "type": "null"
+                "runId": {
+                  "type": "string",
+                  "pattern": "^rrn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "findingId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^rfn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": {
+                  "type": "string"
                 }
+              },
+              "required": [
+                "kind",
+                "runId",
+                "findingId",
+                "title"
               ]
             },
-            "title": {
-              "type": "string"
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "task"
+                },
+                "taskId": {
+                  "type": "string",
+                  "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "taskId",
+                "title"
+              ]
             }
-          },
-          "required": [
-            "kind",
-            "runId",
-            "findingId",
-            "title"
           ]
         },
         {

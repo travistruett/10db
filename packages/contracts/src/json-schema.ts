@@ -22,6 +22,7 @@ import {
   ProjectFileMatchDto,
   SessionsSettingsDto,
   SessionsSettingsPatch,
+  TaskDiscussionDto,
 } from './chat';
 import { TakeoverCommandDto, TakeoverDto, TakeoverPreviewDto } from './takeover';
 import { ChatToolResult } from './chat-tools';
@@ -258,6 +259,7 @@ import {
   ReviewRoadTestDto,
   ReviewRouterStatusDto,
   ReviewSend,
+  RouterSetupDto,
 } from './review';
 import { EventTicketDto } from './stream-ticket';
 import {
@@ -488,6 +490,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'stay-reachable-body': StayReachableBody,
   'power-facts-dto': PowerFactsDto,
   'review-router-status-dto': ReviewRouterStatusDto,
+  'router-setup-dto': RouterSetupDto,
   'review-road-test-dto': ReviewRoadTestDto,
   'connect-review-router-body': ConnectReviewRouterBody,
   'review-send': ReviewSend,
@@ -522,6 +525,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'chat-create-input': ChatCreateInput,
   'chat-dto': ChatDto,
   'task-session-dto': TaskSessionDto,
+  'task-discussion-dto': TaskDiscussionDto,
   'chat-models-dto': ChatModelsDto,
   'full-access-preview-dto': FullAccessPreviewDto,
   'chat-patch-input': ChatPatchInput,

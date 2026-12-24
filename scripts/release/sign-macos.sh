@@ -126,13 +126,11 @@ if [ "$mode" = notarize ]; then
   spctl --assess --type execute --verbose=4 "$app"
 fi
 
-name="$(basename "$app" .app)"
-version="$(json_field "$app/Contents/Info.plist" CFBundleShortVersionString)"
-# Both come from the build and name a file here.
-[[ "${name}_$version" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || fail "unusable app name or version: '$name', '$version'"
+# The same name for every version, so one link always downloads the latest release.
+name=10db
 rm -rf "$out"
 mkdir -p "$out"
-dmg="$out/${name}_${version}_aarch64.dmg"
+dmg="$out/$name.dmg"
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname "$name" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg" > /dev/null
 codesign --force --timestamp --sign "$identity" "$dmg"

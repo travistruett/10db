@@ -7,7 +7,7 @@ import { usePatchChat } from '../../daemon/chat-queries';
 import { TitleRow } from '../../shell/title-row';
 import { canOpenTerminal } from './can-open-terminal';
 import { AccessRefusal, ChatAccessControl } from './full-access';
-import { useOpenOrigin } from './origin';
+import { openOriginLabel, useOpenOrigin } from './origin';
 import { ParentLink } from './parent-link';
 import { SessionMenuItems, type SessionActions } from './session-menu';
 import { TerminalButton } from './terminal-button';
@@ -182,8 +182,11 @@ export function SessionTitle({
                   ...(from === null
                     ? {}
                     : {
-                        onOpenRadar: () => {
-                          openOrigin(from);
+                        origin: {
+                          label: openOriginLabel(from),
+                          onOpen: () => {
+                            openOrigin(from, chat.projectId);
+                          },
                         },
                       }),
                   // Open in Terminal is the terminal button beside this menu, so the menu leaves it out.

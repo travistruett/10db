@@ -5,11 +5,11 @@ import type { LayoutColumn } from './board-layout';
 export const SYSTEM_HINT: Readonly<Record<BoardStatus, string>> = {
   [BoardStatus.Backlog]: 'Waiting on another task to finish.',
   [BoardStatus.Ready]: 'Next up. Start Ready Tasks picks from here, and so does Auto-start.',
-  [BoardStatus.InProgress]: 'Being worked on now, or being shipped.',
+  [BoardStatus.InProgress]: 'Being worked on now, being shipped, or paused and going on by itself.',
   [BoardStatus.InReview]:
     'Pull request open: waiting on its checks and your review. Done once it merges.',
   [BoardStatus.Blocked]:
-    'Waiting on you, paused at a limit, held, failed, not shipped, or its pull request closed.',
+    'Stopped until you answer, approve or retry: a question, a failure, or work that didn’t ship.',
   [BoardStatus.Done]: 'Finished and merged, or cancelled.',
 };
 
