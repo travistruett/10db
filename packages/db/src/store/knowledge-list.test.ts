@@ -164,7 +164,15 @@ it('tags records in place, passes over a replaced one, and asks about each only 
   );
   expect(tagged.value).toBe(2);
   expect(tagged.events.map((e) => e.type)).toEqual(['knowledge.tagged']);
-  // Left everywhere on purpose is an answer too.
+  // Left everywhere on purpose is an answer too, which new words that name no tags keep.
+  store.write((ctx) =>
+    supersedePrinciple(ctx, always, {
+      ...rest,
+      target: { scope: KnowledgeScope.You },
+      topicKey: 'work.always',
+      statement: 'always, reworded',
+    }),
+  );
   expect(untagged()).toEqual([renewed]);
   expect(list(project.id, { within: { parts: ['apps/desktop'], areas: [] } })).toEqual([
     'ui.tables words',
@@ -173,13 +181,14 @@ it('tags records in place, passes over a replaced one, and asks about each only 
   expect(suggestionsKept(store.db, project.id, 5)).toEqual({ sure: 3, kept: 2 });
 
   // The builder's own record is of no one repository, so the whole write is refused.
+  const everyProject = state('work.every', { scope: KnowledgeScope.You });
   expect(() =>
     store.write((ctx) =>
       tagRecords(ctx, project.id, {
-        records: [tag(renewed, desktop), tag(always, desktop)],
+        records: [tag(renewed, desktop), tag(everyProject, desktop)],
         suggested: { sure: 0, kept: 0 },
       }),
     ),
   ).toThrow(/names no part/);
-  expect(untagged()).toEqual([renewed]);
+  expect(untagged()).toEqual([everyProject, renewed]);
 });

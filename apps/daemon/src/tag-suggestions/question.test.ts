@@ -12,7 +12,7 @@ const one = { text: 'words', ofProject: true };
 it.each([
   [
     'prose around the array, and parts by number',
-    'Here:\n[{"n":1,"parts":[2],"kinds":["ui"],"stages":["outside_tasks"],"sure":true}]\nDone',
+    'Here [1]:\n[{"n":1,"parts":[2],"kinds":["ui"],"stages":["outside_tasks"],"sure":true}]\nSee [1].',
     { parts: ['apps/desktop'], kinds: ['ui'], stages: [WorkStage.OutsideTasks] },
     true,
   ],

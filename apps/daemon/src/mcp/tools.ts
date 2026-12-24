@@ -1123,10 +1123,11 @@ export function createToolHandlers(
           'The area field is only for decisions with scope "area"; omit it for project scope.',
         );
       if (input.area !== undefined) requireArea(input.area);
-      if (input.area !== undefined && input.parts !== undefined)
+      const parts = input.parts ?? [];
+      if (input.area !== undefined && parts.length > 0)
         throw new InvalidError('Name an area or parts, not both: an area already says where.');
       const { project } = context();
-      requireParts(input.parts ?? []);
+      requireParts(parts);
       return Promise.resolve(
         deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
@@ -1138,7 +1139,7 @@ export function createToolHandlers(
             decidedBy: `agent:${sessionId}`,
             scope: input.scope,
             area: input.area ?? null,
-            ...(input.parts === undefined ? {} : { tags: { ...NO_TAGS, parts: input.parts } }),
+            ...(parts.length === 0 ? {} : { tags: { ...NO_TAGS, parts } }),
             sourceId,
           });
           return record('record_decision', input.opId, { decisionId }, ctx);

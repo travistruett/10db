@@ -79,7 +79,12 @@ function insertRow(
       id,
       ...input,
       tags: tagsFor(input, input.tags, replaced),
-      tagsCheckedAt: checkedAt(ctx, input.tags),
+      tagsCheckedAt: checkedAt(
+        ctx,
+        input,
+        input.tags,
+        replaced && getDecision(ctx.tx, replaced.id),
+      ),
       question,
       choice: composed(input.choice),
       rationale: composed(input.rationale),

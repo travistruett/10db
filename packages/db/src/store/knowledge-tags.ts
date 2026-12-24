@@ -29,6 +29,16 @@ export function tagsFor(
   return at.scope !== KnowledgeScope.Project || moved ? { ...tags, parts: [] } : tags;
 }
 
-/** When someone said what a record applies to: now when the write names tags, else nobody has. */
-export const checkedAt = (ctx: WriteContext, given: KnowledgeTags | undefined): string | null =>
-  given === undefined ? null : ctx.now;
+/**
+ * When someone said what a record applies to: now when the write names tags. A write that names none keeps the tags of
+ * the record it replaces, so it keeps their date too, unless the record moved to another project's parts.
+ */
+export function checkedAt(
+  ctx: WriteContext,
+  at: Placed,
+  given: KnowledgeTags | undefined,
+  replaced?: { readonly projectId: string | null; readonly tagsCheckedAt: string | null },
+): string | null {
+  if (given !== undefined) return ctx.now;
+  return replaced?.projectId === at.projectId ? replaced.tagsCheckedAt : null;
+}

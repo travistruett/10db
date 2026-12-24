@@ -187,6 +187,7 @@ function Answered({
   what,
   answer,
   untagged,
+  onAskAgain,
   onSaved,
   onClose,
 }: {
@@ -194,6 +195,7 @@ function Answered({
   readonly what: string;
   readonly answer: TagSuggestionsDto;
   readonly untagged: ReadonlySet<string>;
+  readonly onAskAgain: () => void;
   readonly onSaved: () => void;
   readonly onClose: () => void;
 }) {
@@ -247,12 +249,19 @@ function Answered({
         }}
       >
         <Stack gap="lg">
-          <Text size="sm" c="dimmed">
-            Save the ones you agree with. Agents then get each one only for the work it is about.
-            {untagged.size > TAG_PAGE
-              ? ` These are the newest ${String(TAG_PAGE)} of ${String(untagged.size)} ${what}; the rest come up next time.`
-              : ''}
-          </Text>
+          <Group justify="space-between" align="flex-start" wrap="nowrap">
+            <Text size="sm" c="dimmed">
+              {rows.length === 0
+                ? 'Everything it read has been dealt with since.'
+                : 'Save the ones you agree with. Agents then get each one only for the work it is about.'}
+              {untagged.size > TAG_PAGE
+                ? ` These are the newest ${String(TAG_PAGE)} of ${String(untagged.size)} ${what}; the rest come up next time.`
+                : ''}
+            </Text>
+            <Button size="compact-sm" variant="subtle" flex="none" onClick={onAskAgain}>
+              Ask Again
+            </Button>
+          </Group>
           <RowGroup
             {...group}
             label="For Some Work"
@@ -322,6 +331,9 @@ export function SuggestTagsButton({
           what={what}
           answer={answer}
           untagged={untagged}
+          onAskAgain={() => {
+            void suggested.refetch();
+          }}
           onSaved={() => {
             suggested.forget();
             close();

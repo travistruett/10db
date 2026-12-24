@@ -104,7 +104,8 @@ export function readTags(
   records: readonly AskedRecord[],
   { parts, kinds }: TagChoices,
 ): ReadonlyMap<number, SuggestedTags> | null {
-  const block = /\[[\s\S]*\]/.exec(reply)?.[0];
+  // From the first object to the last, so a bracket in the prose around the array is no part of it.
+  const block = /\[\s*\{[\s\S]*\}\s*\]/.exec(reply)?.[0];
   if (block === undefined) return null;
   let json: unknown;
   try {
