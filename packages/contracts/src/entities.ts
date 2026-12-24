@@ -1254,8 +1254,8 @@ export const TaskDto = z.object({
    */
   criteriaCount: z.number().optional(),
   /**
-   * Set while the builder has yet to say what done means: the task has no acceptance criteria, and it was not
-   * accepted from a lane's proposal, which said what it is for when it was accepted. Auto-start leaves it alone.
+   * Set while the builder has yet to say what done means: they wrote the task and it has no acceptance criteria. A
+   * proposal they accepted or a follow-up a step filed may have none and owes none. Auto-start leaves it alone.
    */
   criteriaOwed: z.literal(true).optional(),
   /**

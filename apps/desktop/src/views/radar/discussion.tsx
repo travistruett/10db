@@ -126,8 +126,9 @@ export function DiscussionThread({
   const caps = conversation.capabilities;
   const shown: ConversationItemDto[] = [];
   for (const item of items) {
-    // What an answer offers is drawn under it, never as the call that asked for it.
-    if (item.kind === 'tool_call' && OFFERS.has(chatToolResult(item.call)?.kind)) continue;
+    // What an answer offers is drawn under it, where there is a foot to draw it in, and not as the call too.
+    if (foot !== null && item.kind === 'tool_call' && OFFERS.has(chatToolResult(item.call)?.kind))
+      continue;
     if (item.kind !== 'message') shown.push(item);
     else {
       const text = visibleText(item.text);
@@ -339,14 +340,21 @@ export function DiscussionAsk({
   const newest = items.findLast((item) => item.kind === 'message')?.id ?? null;
   const [pressed, setPressed] = useState<{ readonly after: typeof newest } | null>(null);
   const suggested = pressed !== null && pressed.after === newest;
-  /** A suggestion goes as it is pressed; one that fails is left in the box, to send again. */
+  /** A suggestion goes as it is pressed; one that fails, or can't go now, is left in the box. */
   const askSuggested = (question: string): void => {
-    if (suggested || disabledReason !== null) return;
+    if (suggested) return;
+    const keep = (): void => {
+      setDraft((now) => (hasContent(now) ? now : { ...now, text: question }));
+    };
+    if (disabledReason !== null) {
+      keep();
+      return;
+    }
     setError(null);
     setPressed({ after: newest });
     onSend({ ...EMPTY_DRAFT, text: question }).catch(() => {
       setPressed(null);
-      setDraft((now) => (hasContent(now) ? now : { ...now, text: question }));
+      keep();
     });
   };
   useImperativeHandle(askRef, () => askSuggested);

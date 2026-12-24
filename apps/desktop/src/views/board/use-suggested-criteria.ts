@@ -1,5 +1,6 @@
 import {
   BoardStatus,
+  ConversationItemAuthor,
   ConversationState,
   TaskStatus,
   type ChatDto,
@@ -113,12 +114,18 @@ export function useSuggestedCriteria(
     changed !== null && changed.id === standing?.id
       ? changed.lines
       : (standing?.lines ?? []).map((line) => ({ ...line, kept: !dropped.has(line.text) }));
-  const asked = items.findLast((item) => item.kind === 'message');
+  const asked = items.findLast(
+    (item) => item.kind === 'message' && item.author === ConversationItemAuthor.Builder,
+  );
 
   const answer = (id: ConversationItemId): void => {
     const next = [id, ...readAnswered()].slice(0, ANSWERED_MAX);
-    localStorage.setItem(ANSWERED_KEY, JSON.stringify(next));
     setAnswered(next);
+    try {
+      localStorage.setItem(ANSWERED_KEY, JSON.stringify(next));
+    } catch {
+      // No storage: it is answered for as long as this drawer is open.
+    }
   };
   return {
     open,
