@@ -51,6 +51,18 @@ export function partName(path: string, parts: readonly ProjectPart[]): string {
   return parts.find((p) => p.path === path)?.name ?? path.slice(path.lastIndexOf('/') + 1);
 }
 
+/** What several parts are called side by side: two of one name also say what holds them, "Desktop › Evals". */
+export function partNames(paths: readonly string[], parts: readonly ProjectPart[]): string[] {
+  const names = paths.map((path) => partName(path, parts));
+  return paths.map((path, i) => {
+    const name = names[i] ?? path;
+    const holder = parts.find((p) => p.path === path)?.parent ?? null;
+    return holder === null || names.indexOf(name) === names.lastIndexOf(name)
+      ? name
+      : `${partName(holder, parts)} › ${name}`;
+  });
+}
+
 /** The parts that hold `path`, broadest first, ending with itself. */
 export function trailTo(path: string, parts: readonly ProjectPart[]): ProjectPart[] {
   return parts
@@ -113,5 +125,6 @@ export function placesOf(
 ): { readonly id: string; readonly name: string }[] {
   if (record.scope === KnowledgeScope.Area && record.area !== null)
     return [{ id: record.area, name: areaLabel(record.area, areas) }];
-  return record.tags.parts.map((path) => ({ id: path, name: partName(path, parts) }));
+  const names = partNames(record.tags.parts, parts);
+  return record.tags.parts.map((path, i) => ({ id: path, name: names[i] ?? path }));
 }

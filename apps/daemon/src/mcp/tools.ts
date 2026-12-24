@@ -11,6 +11,7 @@ import {
   decisionDetail,
   EventType,
   InvalidError,
+  NO_TAGS,
   isParkChoice,
   PARK_TASK_OPTION,
   blockingFindings,
@@ -128,7 +129,9 @@ import {
   type Json,
   type TaskScope,
 } from '@10db/db';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { z } from 'zod';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
@@ -523,7 +526,7 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
     'Search the current decisions and confirmed principles that apply to this project, each labelled with its scope and area. Set kind to decision or principle to search one shelf; limit applies to each shelf. Returns an explicit empty result when nothing matches.',
   ask_human: `Ask the builder a structured question. Use for decisions outside routine engineering. Set category to the one that fits: ${CATEGORY_LIST}. In a task nobody is watching (a lane), the call never waits: give assume (the option label you will go ahead with) and undo (how to undo the work if the answer is another option), and the call returns that option at once; 10db files a change if the answer differs. When the builder already answered this very question, the call can return their answer instead, with assumed false: follow it over your assume. Never ask a question to get a prerequisite your task needs either way: call propose with prerequisite: true. When one of your choices would create a prerequisite, name that task in the prerequisite field: choosing it files the task and yours waits on it. A choice that can't be undone, or that needs access you lack, is a one-way door: set oneWayDoor, and the call tells you to finish what doesn't depend on it, commit, and call report_blocked naming the question. Otherwise 10db adds a "Park the task" choice to your card, except when your task is a page of a Workbench pass; if the builder picks it, your run stops (you get no answer) and the task is parked, so never ask the same question again to get around it.`,
   record_decision:
-    'Record a routine engineering decision you made within your authority, with its rationale.',
+    'Record a routine engineering decision you made within your authority, with its rationale. Name the parts of the repository it is about, so later sessions working there are told of it.',
   propose:
     "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or a waiting proposal (yours or another lane's) raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once with no card, whatever its size, kinds, batch request or the step's count, or answers with the open task it repeats; either way call wait_on_prerequisite with that taskId, and never ask the builder to create it. Only needsFiles still raises a card. Set needsBuilder instead when what is missing is the builder's to make (a plan, a spec, a product decision): 10db files nothing and asks the builder on one card. A prerequisite asked by a task that is itself one 10db filed, or one naming what a task in its chain already needs, goes to that card too; either way the note says so, and you finish what doesn't depend on it, commit and end your turn. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
   report_deviation:
@@ -580,6 +583,16 @@ export function createToolHandlers(
     const names = context().project.areas.map((a) => a.name);
     if (!names.includes(area))
       throw new InvalidError(`No area named ${area} in this project. Areas: ${names.join(', ')}`);
+  };
+
+  /** Refuses a part the task's checkout lacks: a decision about a place that isn't there reaches no one. */
+  const requireParts = (parts: readonly string[]): void => {
+    const checkout = checkoutOf(db, context().workstream);
+    const missing = parts.filter((part) => !existsSync(join(checkout, part)));
+    if (missing.length > 0)
+      throw new InvalidError(
+        `parts: nothing is at ${missing.join(', ')}. Name folders or files by their path from the top of the repository.`,
+      );
   };
 
   /** Returns the recorded result for a repeated opId; throws if the opId belonged to another tool. */
@@ -1110,7 +1123,10 @@ export function createToolHandlers(
           'The area field is only for decisions with scope "area"; omit it for project scope.',
         );
       if (input.area !== undefined) requireArea(input.area);
+      if (input.area !== undefined && input.parts !== undefined)
+        throw new InvalidError('Name an area or parts, not both: an area already says where.');
       const { project } = context();
+      requireParts(input.parts ?? []);
       return Promise.resolve(
         deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
@@ -1122,6 +1138,7 @@ export function createToolHandlers(
             decidedBy: `agent:${sessionId}`,
             scope: input.scope,
             area: input.area ?? null,
+            ...(input.parts === undefined ? {} : { tags: { ...NO_TAGS, parts: input.parts } }),
             sourceId,
           });
           return record('record_decision', input.opId, { decisionId }, ctx);

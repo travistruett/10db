@@ -22,7 +22,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
 import { composed } from './compose';
-import { StoredTags, tagsFor } from './knowledge-tags';
+import { checkedAt, StoredTags, tagsFor } from './knowledge-tags';
 import type { DbReader, WriteContext } from './store';
 
 /** A confirmed successor of `p`: it names `p`, isn't withdrawn and was confirmed (spec §4). */
@@ -194,6 +194,7 @@ function insertRow(
       id,
       ...at,
       tags: tagsFor(at, input.tags, replaced),
+      tagsCheckedAt: checkedAt(ctx, input.tags),
       statement: composed(input.statement),
       rationale: input.rationale ?? null,
       kind: input.kind,
@@ -255,6 +256,7 @@ export function confirmPrinciple(
     .set({
       ...at,
       tags: tagsFor(at, input.tags, previous),
+      tagsCheckedAt: checkedAt(ctx, input.tags),
       statement: composed(input.statement ?? current.statement),
       kind: input.kind ?? current.kind,
       topicKey,

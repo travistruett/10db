@@ -8,7 +8,8 @@
 ## Decision
 
 - A decision or principle carries tags: `parts` (folders or files of the repository, each with everything under
-  it), `kinds` (the task kinds) and `stages` (planning, building, reviewing). Several answers to one question widen
+  it), `kinds` (the task kinds) and `stages` (planning, building, reviewing; outside tasks is
+  from `decisions/2026-12-24-tags-are-suggested-by-one-question-and-changed-in-place.md`). Several answers to one question widen
   it, several questions narrow it, and none is any. Only a project's record names parts; an area's says where
   already.
 - The parts offered are read from the repository's tracked files each time (`folders/part-tree.ts`), never stored:
@@ -29,7 +30,7 @@
 Areas are the only place a rule could name, and they are cut for scheduling: a project has a few dozen, a rule is
 about one module, one screen or one sort of work, and most rules ended up on the whole project. On 300 of 10db's own
 tasks, with hand-drafted tags on its 36 rules, the rules a task needed reached it 43% of the time without tags and
-96% with them. That is a simulation on past commits, not proof that agents do better work.
+94% with them. That is a simulation on past commits, not proof that agents do better work.
 
 Turned down:
 

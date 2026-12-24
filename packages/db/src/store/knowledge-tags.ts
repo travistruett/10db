@@ -1,5 +1,6 @@
 import { KnowledgeScope, KnowledgeTags, tidyTags } from '@10db/contracts';
 import { z } from 'zod';
+import type { WriteContext } from './store';
 
 /** The `tags` column as a raw query returns it: the JSON text, read as `KnowledgeTags`. */
 export const StoredTags = z
@@ -27,3 +28,7 @@ export function tagsFor(
   const moved = given === undefined && replaced?.projectId !== at.projectId;
   return at.scope !== KnowledgeScope.Project || moved ? { ...tags, parts: [] } : tags;
 }
+
+/** When someone said what a record applies to: now when the write names tags, else nobody has. */
+export const checkedAt = (ctx: WriteContext, given: KnowledgeTags | undefined): string | null =>
+  given === undefined ? null : ctx.now;

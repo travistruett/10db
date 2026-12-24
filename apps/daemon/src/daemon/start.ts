@@ -823,6 +823,7 @@ import { createPageDescriber } from './page-description-launch';
 import { createSessionJudge } from './judge-session';
 import { prepareProjectQuestion, type ProjectQuestionDeps } from './project-question';
 import { createAreaNamer } from './area-namer';
+import { createTagSuggester } from '../tag-suggestions';
 import { systemListeners, type ListenerReader } from './listening-ports';
 import { loopbackProbe, type AddressProbe } from './loopback-probe';
 import {
@@ -5169,6 +5170,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       state,
       searchAvailable: knowledgeIndex.failed.length === 0,
       git,
+      // The mid-size model: on real records the small one filed a rule where no task would see it.
+      suggestTags: createTagSuggester({
+        question: (projectId) =>
+          prepareProjectQuestion(projectQuestions, projectId, {
+            tier: ModelTier.Balanced,
+            effort: Effort.Low,
+          }),
+        log: logger.child({ component: 'tag-suggestions' }),
+      }),
     }),
     starter,
     sizing,

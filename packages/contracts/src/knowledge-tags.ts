@@ -3,11 +3,12 @@ import { z } from 'zod';
 // What a record applies to within its scope: three optional questions. Several answers to one question
 // widen it, and answering more than one narrows it. No answer to a question is any.
 
-/** Where in a run of work a session is. */
+/** Where in a run of work a session is. No step of a task is outside tasks: a record only for that is kept out of them. */
 export const WorkStage = {
   Planning: 'planning',
   Building: 'building',
   Reviewing: 'reviewing',
+  OutsideTasks: 'outside_tasks',
 } as const;
 export type WorkStage = (typeof WorkStage)[keyof typeof WorkStage];
 
@@ -42,19 +43,25 @@ export const KnowledgeTags = z.strictObject({
   stages: z
     .array(z.enum(WorkStage))
     .default([])
-    .describe('When it applies: planning, building or reviewing.'),
+    .describe(
+      'When it applies: planning, building or reviewing a task, or outside_tasks for sessions the builder runs.',
+    ),
 });
 export type KnowledgeTags = z.output<typeof KnowledgeTags>;
 
 export const NO_TAGS: KnowledgeTags = { parts: [], kinds: [], stages: [] };
 
-/** The tags as they are stored: nothing twice, and no part that another one already holds. */
+/** Whether tags narrow a record at all; one with none applies everywhere in its scope. */
+export const hasTags = (tags: KnowledgeTags): boolean =>
+  tags.parts.length + tags.kinds.length + tags.stages.length > 0;
+
+/** The tags as they are stored: nothing twice, in one order, and no part that another one already holds. */
 export function tidyTags(tags: KnowledgeTags): KnowledgeTags {
   const parts = unique(tags.parts);
   return {
     parts: parts.filter((p) => !parts.some((other) => other !== p && isWithin(p, other))).sort(),
     kinds: unique(tags.kinds).sort(),
-    stages: unique(tags.stages),
+    stages: Object.values(WorkStage).filter((stage) => tags.stages.includes(stage)),
   };
 }
 
@@ -101,6 +108,8 @@ export const TaggedRecord = z.object({
   id: z.string(),
   tags: KnowledgeTags,
   areaParts: z.array(z.string()),
+  /** Whether nobody has said yet what it applies to: no tags, no area, and no one who left it that way. */
+  untagged: z.boolean(),
 });
 export type TaggedRecord = z.infer<typeof TaggedRecord>;
 

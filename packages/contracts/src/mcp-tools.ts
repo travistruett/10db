@@ -21,7 +21,7 @@ import {
 import { HyphenatedKey } from './keys';
 import { PageStory, StoryAnswer } from './page-story';
 import { PrincipleDraft } from './knowledge';
-import { KnowledgeTags, NO_TAGS } from './knowledge-tags';
+import { KnowledgeTags, NO_TAGS, PartPath } from './knowledge-tags';
 import {
   AnchorCheckDto,
   PlanAlternative,
@@ -342,6 +342,13 @@ export const McpToolInputs = {
     rationale: z.string().min(1),
     scope: z.enum(['project', 'area']),
     area: z.string().optional(),
+    parts: z
+      .array(PartPath)
+      .max(10)
+      .optional()
+      .describe(
+        'The folders or files of the repository the decision is about, such as apps/desktop/src/shell, for a decision with scope project. Leave out one that holds for the whole project.',
+      ),
   }),
   propose: z.object({
     opId: OpId,

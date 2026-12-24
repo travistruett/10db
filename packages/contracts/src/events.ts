@@ -72,6 +72,8 @@ export const EventType = {
   DecisionRecorded: 'decision.recorded',
   DecisionWithdrawn: 'decision.withdrawn',
   PrincipleSaved: 'principle.saved',
+  /** Records were tagged in place; `entityType: 'knowledge'`, `entityId` the project, data `{ records, sure, kept }`. */
+  KnowledgeTagged: 'knowledge.tagged',
   /** A session's bootstrap or re-injected context pack: what it used and what it dropped (spec §9). */
   ContextPacked: 'context.packed',
   DeviationRecorded: 'deviation.recorded',

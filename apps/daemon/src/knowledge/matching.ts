@@ -1,4 +1,5 @@
 import {
+  hasTags,
   isWithin,
   KnowledgeScope,
   type KnowledgeTags,
@@ -110,6 +111,4 @@ export function principlesFor<T extends Tagged & { readonly topicKey: string }>(
 }
 
 /** Whether a record says where, or for what, it is meant: it goes in before one for everything. */
-export const isPlaced = (r: Tagged): boolean =>
-  r.scope === KnowledgeScope.Area ||
-  r.tags.parts.length + r.tags.kinds.length + r.tags.stages.length > 0;
+export const isPlaced = (r: Tagged): boolean => r.scope === KnowledgeScope.Area || hasTags(r.tags);
