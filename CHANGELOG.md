@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.14.0](https://github.com/travistruett/10db/compare/v0.13.0...v0.14.0) (2026-12-24)
+
+
+### Features
+
+* 10db says a file stopped naming a command only when it read the whole file ([#1865](https://github.com/travistruett/10db/issues/1865)) ([2d103bc](https://github.com/travistruett/10db/commit/2d103bc93dd19e9cd873e68ec0f35021f6252c37))
+* a chat's check for secret files stays quick when the projects hold over 100,000 folders ([#1863](https://github.com/travistruett/10db/issues/1863)) ([10d2920](https://github.com/travistruett/10db/commit/10d2920dec95b08c2c7fe2725dbaa5f4b9150a31))
+* an e2e flow runs a lane on a Codex account ([#1861](https://github.com/travistruett/10db/issues/1861)) ([69d6e5c](https://github.com/travistruett/10db/commit/69d6e5c210c181b366a5a07921f5d427134f5a02))
+* **daemon:** warn when the file-change service runs away ([#1848](https://github.com/travistruett/10db/issues/1848)) ([bb1bffa](https://github.com/travistruett/10db/commit/bb1bffa79d3889678572ae4c33c1ed8f94ecb3e9))
+* only harm files a task by itself, and an untouched one is retired ([#1852](https://github.com/travistruett/10db/issues/1852)) ([97d3d52](https://github.com/travistruett/10db/commit/97d3d5250d865a804eed3391070849588eeba068))
+* suggest tags for knowledge records ([#1858](https://github.com/travistruett/10db/issues/1858)) ([3e00088](https://github.com/travistruett/10db/commit/3e00088a22c55ffbdd3e4f7376f6f9ab7ec8b602))
+* tag a rule or decision with the part of the project it is about ([#1853](https://github.com/travistruett/10db/issues/1853)) ([454f9b0](https://github.com/travistruett/10db/commit/454f9b0ff2c083a6d9963d3bb197fd8fbaf05b2d))
+
+
+### Bug Fixes
+
+* a briefing picks rules by the task and names what it left out ([#1847](https://github.com/travistruett/10db/issues/1847)) ([e5c07ed](https://github.com/travistruett/10db/commit/e5c07edc066d69a02a97886cc48c63054aef4dea))
+* **daemon:** a sandboxed command can't read the builder's other programs ([#1846](https://github.com/travistruett/10db/issues/1846)) ([08f1af9](https://github.com/travistruett/10db/commit/08f1af925067ac5a5da57dbd0e2a347b67724398))
+* **daemon:** an account's key stays out of its agent's environment ([#1851](https://github.com/travistruett/10db/issues/1851)) ([08c605b](https://github.com/travistruett/10db/commit/08c605b153aad0ead2947b7b4bf6e2ce14975536))
+* **daemon:** stop ends an app's detached server, or says it still runs ([#1849](https://github.com/travistruett/10db/issues/1849)) ([2e355f4](https://github.com/travistruett/10db/commit/2e355f44bb86cb17eff371af8704075305d9bd16))
+* **desktop:** a saved Linear key is a quiet link under the field ([#1855](https://github.com/travistruett/10db/issues/1855)) ([fc6d2c2](https://github.com/travistruett/10db/commit/fc6d2c202fd460d4d0cd45f9bde6d1415743305b))
+* **desktop:** the Inbox switch fits the panel at its narrowest ([#1856](https://github.com/travistruett/10db/issues/1856)) ([61a268b](https://github.com/travistruett/10db/commit/61a268bdd1e08b6f465d433149fb52addd494ed4))
+
 ## [0.13.0](https://github.com/travistruett/10db/compare/v0.12.0...v0.13.0) (2026-12-24)
 
 
