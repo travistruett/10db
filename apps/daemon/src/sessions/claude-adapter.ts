@@ -5,6 +5,7 @@ import { refusedSession } from './refused-session';
 import { checkAccount, seenFrom, type SeenAccount } from './account-check';
 import { onProfile } from './agent-profile';
 import { claudeCapabilities } from './capabilities';
+import { keyOffProcessEnv } from './claude-key-delivery';
 import { claudeTakeoverCommand, claudeTakeoverNotes } from './claude-takeover';
 import { createChannel } from './channel';
 import { startClaudeLogin, type LoginSpawn } from './claude-connect';
@@ -206,7 +207,10 @@ async function complete(
 
 /** Runs managed sessions on the builder's installed Claude Code through the Agent SDK (spec §3). */
 export function createClaudeAdapter(opts: ClaudeAdapterOptions): AgentAdapter {
-  const runQuery: QueryFn = opts.query ?? ((params) => sdkQuery(params));
+  const startQuery: QueryFn = opts.query ?? ((params) => sdkQuery(params));
+  // Every Claude Code this adapter starts goes through here, so no agent process holds the account's key.
+  const runQuery: QueryFn = ({ prompt, options }) =>
+    startQuery({ prompt, options: keyOffProcessEnv(options) });
   const connectors: ConnectorDirectory | undefined =
     opts.connectors ??
     (opts.connectorProbeRoot === undefined
