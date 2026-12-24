@@ -3,7 +3,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import { systemClock, type Clock, type Timer } from '../clock';
 import type { Logger } from '../log';
-import { hideSecrets } from './codex-key-delivery';
+import { hideSecrets } from './hide-secrets';
 
 /** The part of a child process the client uses, so a test can stand in for the agent. */
 export interface StdioChild {

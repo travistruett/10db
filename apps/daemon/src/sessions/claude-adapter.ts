@@ -208,7 +208,7 @@ async function complete(
 /** Runs managed sessions on the builder's installed Claude Code through the Agent SDK (spec §3). */
 export function createClaudeAdapter(opts: ClaudeAdapterOptions): AgentAdapter {
   const startQuery: QueryFn = opts.query ?? ((params) => sdkQuery(params));
-  // Every Claude Code this adapter starts goes through here, so no agent process holds the account's key.
+  // Every Claude Code this adapter starts goes through here, so none starts with the account's key.
   const runQuery: QueryFn = ({ prompt, options }) =>
     startQuery({ prompt, options: keyOffProcessEnv(options) });
   const connectors: ConnectorDirectory | undefined =

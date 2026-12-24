@@ -92,7 +92,7 @@ export function codexThreadConfig(
   // account's key.
   if (isFullAccess(spec))
     return {
-      ...codexKeyConfig(spec.env),
+      ...codexKeyConfig(spec.account.kind, spec.env),
       ...skillsConfig(spec, skillsOff),
       web_search: spec.webSearch ?? 'disabled',
       allow_login_shell: CODEX_TUI_DEFAULTS.allowLoginShell,
@@ -110,7 +110,7 @@ export function codexThreadConfig(
   }
   const switched = builderCodexFeatures(spec);
   return {
-    ...codexKeyConfig(spec.env),
+    ...codexKeyConfig(spec.account.kind, spec.env),
     // Named here as well as in the home: a thread resumed or copied from one that ran with Full access keeps that
     // one's permissions over the home's.
     default_permissions: LANE_PROFILE,

@@ -123,7 +123,7 @@ export async function openCodexHome(
   if (signal?.aborted === true) throw new McpSignInError(GIVEN_UP);
   const rpc = createCodexRpc(
     (deps.spawn ?? spawnAppServer)(deps.codexPath, {
-      ...codexProcessEnv(env, { keepLogin: true }),
+      ...codexProcessEnv(kind, env, { keepLogin: true }),
       HOME: home,
     }),
     deps.logger,

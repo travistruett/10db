@@ -13,6 +13,7 @@ import { CODEX_HOOK_TIMEOUT_SECONDS, codexHomes } from './codex-home';
 import { startCodexSession, type CodexSessionDeps } from './codex-session';
 import { fakeAppServer, type FakeAppServer } from './codex-test-support';
 import type { SignInState } from './sign-in-check';
+import type { StdioChild } from './stdio-rpc';
 import {
   SessionEndReason,
   type AgentSessionSpec,
@@ -497,8 +498,8 @@ describe('a Codex session', () => {
     });
 
     /** Starts `spec` and reports the env Codex was spawned with and the config of its thread. */
-    const startOf = async (spec: AgentSessionSpec) => {
-      const server = fakeAppServer({ ...openRouter });
+    const startOf = async (spec: AgentSessionSpec, script: object = openRouter) => {
+      const server = fakeAppServer({ ...script });
       let env: Readonly<Record<string, string>> = {};
       const handle = startCodexSession(spec, {
         ...depsOf(server),
@@ -533,6 +534,16 @@ describe('a Codex session', () => {
       expect(JSON.stringify(full.env)).not.toMatch(/sk-or-made-up-key|tok-secret-1/);
     });
 
+    it("leaves the builder's own OpenRouter key alone on a ChatGPT account", async () => {
+      const chatGpt = { account: specOf().account };
+      const lane = await startOf({ ...keyedSpec(), ...chatGpt }, FINE);
+      const full = await startOf({ ...fullAccessSpec(), ...chatGpt }, FINE);
+      for (const { config } of [lane, full]) expect(config).not.toHaveProperty('model_providers');
+      expect(JSON.stringify([lane.env, lane.config, full.config])).not.toContain(KEY);
+      // The chat's shell is the builder's own, so what they exported stays.
+      expect(full.env['OPENROUTER_API_KEY']).toBe(KEY);
+    });
+
     it('stays out of the events and the log when Codex refuses the config and quotes it', async () => {
       const server = fakeAppServer({
         ...openRouter,
@@ -559,6 +570,26 @@ describe('a Codex session', () => {
       const said = JSON.stringify(events) + lines.join('');
       expect(said).toContain('Bearer [hidden]');
       expect(said).not.toMatch(/sk-or-made-up-key|tok-secret-1/);
+    });
+
+    it('stays out of the message when Codex prints the config and exits', async () => {
+      const server = fakeAppServer({
+        ...openRouter,
+        'thread/start': () => {
+          child?.stderr.push(`bad header "Bearer ${KEY.slice(0, 8)}`);
+          child?.stderr.push(`${KEY.slice(8)}" or "Bearer tok-secret-1"\n`);
+          setImmediate(() => child?.kill('SIGKILL'));
+          return new Promise(() => undefined);
+        },
+      });
+      let child: StdioChild | undefined;
+      const handle = startCodexSession(keyedSpec(), {
+        ...depsOf(server),
+        spawn: (path, env) => (child = server.spawn(path, env)),
+      });
+      const ended = JSON.stringify(await firstEvent(handle));
+      expect(ended).toContain('Bearer [hidden]');
+      expect(ended).not.toMatch(/sk-or-made|made-up-key|tok-secret-1/);
     });
   });
 

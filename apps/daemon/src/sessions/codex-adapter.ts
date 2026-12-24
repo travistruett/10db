@@ -51,7 +51,10 @@ async function probeAccount(
 ): Promise<SeenAccount> {
   const clock = opts.clock ?? systemClock;
   const rpc = createCodexRpc(
-    (opts.spawn ?? spawnAppServer)(opts.codexPath, codexProcessEnv(probe.env, { keepLogin: true })),
+    (opts.spawn ?? spawnAppServer)(
+      opts.codexPath,
+      codexProcessEnv(probe.kind, probe.env, { keepLogin: true }),
+    ),
     opts.logger,
   );
   let timer: { cancel(): void } = { cancel: () => undefined };

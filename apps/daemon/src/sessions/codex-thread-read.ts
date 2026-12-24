@@ -85,7 +85,7 @@ export async function readThreadClientUuids(
   const clock = deps.clock ?? systemClock;
   const rpc = createCodexRpc(
     (deps.spawn ?? spawnAppServer)(deps.codexPath, {
-      ...codexProcessEnv(spec.env, { keepLogin: true }),
+      ...codexProcessEnv(spec.account.kind, spec.env, { keepLogin: true }),
       HOME: home.emptyHome,
     }),
     deps.logger,

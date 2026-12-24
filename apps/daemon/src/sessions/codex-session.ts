@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { AccountKind, AccountProblem, type AccountRefusal } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock } from '../clock';
-import { CODEX_VERIFIED_ON, OPENROUTER_KEY_VAR } from '../environment';
+import { CODEX_VERIFIED_ON } from '../environment';
 import { checkAccount, missingAccountRefusal, modelMatches, noAccountWhy } from './account-check';
 import { secretFilesIn, YourMcpServer } from '../sandbox';
 import { createChannel } from './channel';
@@ -70,7 +70,8 @@ import {
 } from './codex-protocol';
 import { CLIENT_ERROR_CODE, StdioRpcError, type StdioRpc, type ServerRequest } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer } from './codex-app-server';
-import { codexProcessEnv, hideSecrets } from './codex-key-delivery';
+import { codexAccountKey, codexProcessEnv } from './codex-key-delivery';
+import { hideSecrets } from './hide-secrets';
 import type { ClaudeDenial } from './claude-tool-calls';
 import { codexLoginStatus } from './codex-sign-in-check';
 import { isFullAccess } from './full-access';
@@ -365,11 +366,11 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   // The key and the token reach Codex in the thread config, never in the env. A Full access chat's shell is
   // the builder's own, so it keeps the login's tokens.
   const childEnv = (): Record<string, string> => ({
-    ...codexProcessEnv(spec.env, { keepLogin: fullAccess }),
+    ...codexProcessEnv(spec.account.kind, spec.env, { keepLogin: fullAccess }),
     ...homeEnv,
   });
   /** What Codex may quote back from the thread config, so none of it is kept or logged. */
-  const secrets = [spec.env[OPENROUTER_KEY_VAR] ?? '', spec.mcp.token];
+  const secrets = [codexAccountKey(spec.account.kind, spec.env) ?? '', spec.mcp.token];
   let endSession: (error: Error) => void = () => undefined;
   const over = new Promise<never>((_, reject) => {
     endSession = reject;
