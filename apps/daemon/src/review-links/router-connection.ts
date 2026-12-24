@@ -34,7 +34,7 @@ import {
   RouterTokenMismatchError,
   type ControlClient,
 } from './control-client';
-import { createRoadWatch, RoadWait } from './road-wait';
+import { createRoadWatch, PRESSED_TEST_WAIT_MS, RoadWait } from './road-wait';
 import { createRouterSettings, type RouterSettingsValue } from './router-settings';
 
 export interface ConnectOptions {
@@ -51,7 +51,8 @@ export interface RouterConnection {
   connectRefusal(): ConflictError | null;
   // RouterRefusedError → 409
   connect(body: ConnectReviewRouterBody, options?: ConnectOptions): Promise<ReviewRouterStatusDto>;
-  test(): Promise<ReviewRoadTestDto>;
+  /** `freshWaitMs` is how long a new tunnel's name may answer 522: a minute unless the caller can wait longer. */
+  test(freshWaitMs?: number): Promise<ReviewRoadTestDto>;
   disconnect(): Promise<ReviewRouterStatusDto>;
   /** True from the start of a Disconnect to its end; a link's Create is refused meanwhile. */
   disconnecting(): boolean;
@@ -281,7 +282,7 @@ export function createRouterConnection(deps: {
             ...(skew !== null && Math.abs(skew) > SKEW_WARNING_SECONDS
               ? [ReviewRoadWarning.ClockSkew]
               : []),
-            ...(answer.token.wide ? [ReviewRoadWarning.WideToken] : []),
+            ...(answer.token.seesWorkers === true ? [ReviewRoadWarning.WideToken] : []),
             ...(missingPolicy === null ? [] : [ReviewRoadWarning.TokenPolicy]),
           ];
     return {
@@ -295,8 +296,12 @@ export function createRouterConnection(deps: {
   }
 
   /** Calls `POST /check` until it is ok or the road's wait is over; only the first hashes a password. */
-  async function probe(address: string, install: ReviewInstallId): Promise<ReviewRoadTestDto> {
-    const watch = createRoadWatch(deps.clock.now().getTime());
+  async function probe(
+    address: string,
+    install: ReviewInstallId,
+    freshWaitMs: number,
+  ): Promise<ReviewRoadTestDto> {
+    const watch = createRoadWatch(deps.clock.now().getTime(), freshWaitMs);
     let first = true;
     for (;;) {
       let last: RouterCheckAnswer;
@@ -330,17 +335,17 @@ export function createRouterConnection(deps: {
     }
   }
 
-  async function test(): Promise<ReviewRoadTestDto> {
+  async function test(freshWaitMs: number): Promise<ReviewRoadTestDto> {
     const current = settings.read();
     if (current === null) throw new ConflictError('Connect this Mac to a router first.');
     problem = null;
     const release = deps.tunnel.hold();
     let tested: ReviewRoadTestDto;
     try {
-      tested = await probe(current.address, current.install);
+      tested = await probe(current.address, current.install, freshWaitMs);
       if (tested.failure === ReviewRoadFailure.TunnelNotReached) {
         problem =
-          "Cloudflare hasn't reached the new tunnel yet: its name still answered 522 after a minute. This usually settles within a few minutes of Connect; Test again.";
+          "Cloudflare hasn't reached the new tunnel yet: its name still answers 522. This usually settles within five minutes of Connect; Test again.";
       } else if (tested.failure === ReviewRoadFailure.TunnelDown) {
         const road = deps.tunnel.status();
         problem =
@@ -436,7 +441,7 @@ export function createRouterConnection(deps: {
     status,
     connectRefusal: () => stateRefusal() ?? (busy ? busyRefusal() : null),
     connect: (body, options) => oneAtATime(() => connect(body, options)),
-    test: () => oneAtATime(test),
+    test: (freshWaitMs = PRESSED_TEST_WAIT_MS) => oneAtATime(() => test(freshWaitMs)),
     disconnect: () => oneAtATime(disconnect),
     disconnecting: () => disconnecting,
   };

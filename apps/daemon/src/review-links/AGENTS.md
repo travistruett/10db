@@ -28,8 +28,8 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   logged. Test holds the road and calls `POST /check` until it is ok or 20 s have passed on the injected
   clock, 1 s apart; only the first call hashes a password, so only it reports `cpu_limit`. The door's 401
   is `door_refused`, a 502, 530 or no answer at 20 s `tunnel_down`. While every answer is 522 (a new tunnel
-  name Cloudflare's edge hasn't reached yet, for up to about a minute after Connect) it waits 60 s instead,
-  then answers `tunnel_not_reached`. `road-wait.ts` (`createRoadWatch`) holds that rule for Test and the
+  name Cloudflare's edge hasn't reached yet, for up to five minutes after Connect) it waits longer, then answers
+  `tunnel_not_reached`: 60 s for the window's Test, which holds a request open, and 330 s for the setup's own. `road-wait.ts` (`createRoadWatch`) holds that rule for Test and the
   links' road check alike. Connect is refused while a link row is
   neither Ended nor Failed. Disconnect, with `disconnecting()` true throughout: one mail pull, `endLinks()`,
   the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
@@ -61,7 +61,7 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   - The job, one a link, rereads the row after each step: the review commit (`waits` tries again at the pass's
     next `pass.turn_ended`, a move of its state, its close or settling, or the page leaving it), `SharedApps.start`,
     one write makes the generation Live, a hold on the road, `refresh()`, `PUT` generation 1, the road check (1 s
-    apart for 20 s on the clock, 60 s while it sees only 522, a new tunnel name's answer), Ready. A failure before Ready is
+    apart for 20 s on the clock, 330 s while it sees only 522, a new tunnel name's answer), Ready. A failure before Ready is
     Failed, cleaned up at once in order: the write, `refresh()`, the hold, `SharedApps.end`, the router told.
   - **Start Over** (`startOver`, `POST /review-links/:id/start-over`) gives a Ready or Broken link a fresh copy of the same
     snapshot, at the same address: the review commit is made once, since the link outlives its pass. One write takes the generation out of Live first, so a daemon that stops part way makes a

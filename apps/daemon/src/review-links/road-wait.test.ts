@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { RoadWait, createRoadWatch } from './road-wait';
+import { PRESSED_TEST_WAIT_MS, RoadWait, createRoadWatch } from './road-wait';
 
 describe('the road wait', () => {
-  it('waits a minute while a new tunnel name answers only 522, and twenty seconds otherwise', () => {
+  it('waits out the five minutes a new tunnel name may answer only 522, and twenty seconds otherwise', () => {
     const fresh = createRoadWatch(0);
     expect(fresh.after(522, 20_000)).toBe(RoadWait.GoOn);
-    expect(fresh.after(522, 59_000)).toBe(RoadWait.GoOn);
-    expect(fresh.after(522, 60_000)).toBe(RoadWait.NotReached);
+    expect(fresh.after(522, 300_000)).toBe(RoadWait.GoOn);
+    expect(fresh.after(522, 330_000)).toBe(RoadWait.NotReached);
+
+    const pressed = createRoadWatch(0, PRESSED_TEST_WAIT_MS);
+    expect(pressed.after(522, 59_000)).toBe(RoadWait.GoOn);
+    expect(pressed.after(522, 60_000)).toBe(RoadWait.NotReached);
 
     const down = createRoadWatch(0);
     expect(down.after(522, 5_000)).toBe(RoadWait.GoOn);
