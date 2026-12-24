@@ -3904,6 +3904,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     memory: () => memoryHold.reading(),
     processes: systemProcessSnapshot(),
     containerMemory: containerMemory(),
+    listeners: opts.listeners ?? systemListeners,
     openLedger: () =>
       ledgerSweep && sandboxRoots
         ? openPreviewLedger(

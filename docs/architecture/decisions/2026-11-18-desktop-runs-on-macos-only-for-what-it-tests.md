@@ -42,7 +42,9 @@ The job still runs whenever the files cannot be known: a `merge_group` or `workf
   `src/guard/`, `src/keep-awake/` and `src/verify/` (the gate Seatbelt test runs the gate runner), and
   `src/git/lane-writable.ts`, `src/git/run-as-builder.ts`, `src/session-setup/builder-skills.ts`,
   `src/environment/pinned-install.ts`, `src/environment/agent-pins.ts`, `src/sessions/open-in-root.ts` and
-  `src/paths.ts`, with the tests beside them that the job names;
+  `src/paths.ts`, with the tests beside them that the job names, and what decides which detached server is
+  ended: `src/app-runtime/app-runtime.ts`, `src/app-runtime/left-server.ts`, `src/daemon/listening-ports.ts`
+  and `src/preview/preview-ledger.ts`;
 - every `apps/daemon/test/*.seatbelt.test.ts`, and the helpers they import, `apps/daemon/test/fixtures.ts`
   and `apps/daemon/test/pinned-tarball.ts`;
 - the self-update test: `tests/repo/src/self-update-real-processes.test.ts`, what it imports
