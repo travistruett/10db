@@ -45,6 +45,7 @@ export function PrincipleDialog({
   initial,
   part = null,
   fixedTarget,
+  suggestAtOnce = false,
   kinds = Object.values(PrincipleKind),
   pending,
   error,
@@ -60,6 +61,8 @@ export function PrincipleDialog({
   readonly part?: string | null;
   /** Where the principle goes, said as a line in place of the scope choice, for a caller that decides it. */
   readonly fixedTarget?: string;
+  /** Whether the words the form opens with are asked about, because nobody has tagged them. */
+  readonly suggestAtOnce?: boolean;
   /** The kinds offered; every kind when absent. */
   readonly kinds?: readonly PrincipleKind[];
   readonly pending: boolean;
@@ -75,6 +78,8 @@ export function PrincipleDialog({
   const [applies, setApplies] = useState<Applies>(
     initial ? { target: initial.target, tags: initial.tags } : newApplies(project, part),
   );
+  // A new record's words are asked about once they are written; a proposal's, which come with no tags, at once.
+  const [about, setAbout] = useState(suggestAtOnce ? statement : '');
   const [problem, setProblem] = useState<string | null>(null);
   const [replacing, setReplacing] = useState<Replacing | null>(null);
   const [checking, setChecking] = useState(false);
@@ -140,6 +145,9 @@ export function PrincipleDialog({
             onChange={(e) => {
               setStatement(e.currentTarget.value);
             }}
+            onBlur={() => {
+              if (statement.trim() !== (initial?.statement ?? '')) setAbout(statement.trim());
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
@@ -167,6 +175,7 @@ export function PrincipleDialog({
               project={project}
               value={applies}
               onChange={setApplies}
+              about={about}
               {...(kind === PrincipleKind.Belief ? { verb: 'find this when they search,' } : {})}
             />
           ) : (

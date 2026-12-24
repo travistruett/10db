@@ -966,8 +966,9 @@ click. Read first, write second, report after.
    `scope` is `project` by default; use `you` (All Projects) for a rule about how agents work in general. Say
    what it is about in `tags`, so it reaches the sessions it is for and no others: `parts` (folders or files of the
    repository, such as `apps/desktop`, each with everything under it; project scope only), `kinds` (task kinds, such
-   as `ui`) and `stages` (`planning`, `building`, `reviewing`). Leave out what it is not limited to. Only the fields the daemon's schema names are
-   accepted; it answers a mistake word for word.
+   as `ui`) and `stages` (`planning`, `building`, `reviewing`, or `outside_tasks` for a rule only about sessions a person runs
+   by hand, which no task is then told of). Leave out what it is not limited to. Only the fields the daemon's schema
+   names are accepted; it answers a mistake word for word.
 4. Run it without `--dry-run`, then report the id and what it replaced in a line. The record's source says
    it came from this skill.
 

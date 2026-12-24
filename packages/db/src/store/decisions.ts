@@ -20,7 +20,7 @@ import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { composed } from './compose';
-import { StoredTags, tagsFor } from './knowledge-tags';
+import { checkedAt, StoredTags, tagsFor } from './knowledge-tags';
 import type { DbReader, WriteContext } from './store';
 
 export interface NewDecision {
@@ -63,6 +63,14 @@ const SELECT_DECISION = sql`
 const DecisionRows = DecisionDto.extend({ tags: StoredTags }).array();
 
 export function insertDecision(ctx: WriteContext, input: NewDecision): DecisionId {
+  return insertRow(ctx, input, undefined);
+}
+
+function insertRow(
+  ctx: WriteContext,
+  input: NewDecision,
+  replaced: DecisionDto | undefined,
+): DecisionId {
   const id = mintId('Decision');
   const question = composed(input.question);
   ctx.tx
@@ -70,7 +78,13 @@ export function insertDecision(ctx: WriteContext, input: NewDecision): DecisionI
     .values({
       id,
       ...input,
-      tags: tagsFor(input, input.tags),
+      tags: tagsFor(input, input.tags, replaced),
+      tagsCheckedAt: checkedAt(
+        ctx,
+        input,
+        input.tags,
+        replaced && getDecision(ctx.tx, replaced.id),
+      ),
       question,
       choice: composed(input.choice),
       rationale: composed(input.rationale),
@@ -190,11 +204,7 @@ export function supersedeDecision(
     throw new ConflictError(
       `Decision ${id} is ${old.state}; only a current decision can be superseded${currentOne(ctx.tx, id)}`,
     );
-  return insertDecision(ctx, {
-    ...input,
-    tags: tagsFor(input, input.tags, old),
-    supersedesId: id,
-  });
+  return insertRow(ctx, { ...input, supersedesId: id }, old);
 }
 
 /**

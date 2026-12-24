@@ -10,3 +10,7 @@
   over a line that says who will get it. `checkStrictly` stays on, with `afterPick` keeping one tick to a branch: with
   Mantine's cascade, unticking one child of a ticked part leaves a tag for every other child. An area is offered only to a
   record that already has one, so opening and saving that record never moves it.
+- Suggest Tags (`suggest-tags-dialog.tsx`) shows while the tab has records nobody has said the place of. Its answer is
+  kept for half an hour under `tag-suggestions`, apart from `knowledge`, because each asking costs a question: closing
+  the dialog doesn't stop it, and only a save drops it. `suggested-tags.tsx` offers the same in a form, asked once the
+  words are left (a decision's once all three are written), and draws nothing when there is no answer.
