@@ -77,6 +77,7 @@ import {
   notExists,
   or,
   sql,
+  type SQL,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
@@ -1912,6 +1913,8 @@ const listedTask = and(
   isNull(schema.tasks.onboardingProjectId),
 );
 
+const isOpenTask = eq(schema.tasks.status, TaskStatus.Open);
+
 /** The visible tasks that hold their own complete Linear link, in Board order. */
 export function listOwnLinearTaskIds(db: DbReader, projectId: ProjectId): TaskId[] {
   return db
@@ -1939,11 +1942,23 @@ export function listTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
   return rows.map((row) => toTaskDto(row, inputs, facts.of(row)));
 }
 
-function listedTaskRows(db: DbReader, projectId: ProjectId) {
+/**
+ * The project's open tasks as `listTasks` builds them, in board order, without reading its finished ones: a
+ * project's done tasks only grow, and what picks work (`proposeCandidates`) reads none of them.
+ */
+export function listOpenTasks(db: DbReader, projectId: ProjectId): TaskDto[] {
+  const inputs = rigorInputs(db, projectId);
+  const rows = listedTaskRows(db, projectId, isOpenTask);
+  if (rows.length === 0) return [];
+  const facts = projectTaskFacts(db, projectId, isOpenTask);
+  return rows.map((row) => toTaskDto(row, inputs, facts.of(row)));
+}
+
+function listedTaskRows(db: DbReader, projectId: ProjectId, only?: SQL) {
   return db
     .select()
     .from(schema.tasks)
-    .where(and(eq(schema.tasks.projectId, projectId), listedTask))
+    .where(and(eq(schema.tasks.projectId, projectId), listedTask, only))
     .orderBy(asc(schema.tasks.boardOrder), asc(schema.tasks.id))
     .all();
 }
@@ -1952,9 +1967,9 @@ function listedTaskRows(db: DbReader, projectId: ProjectId) {
  * `taskFacts` for every task of a project at once. A dependency is read whatever its status, since a
  * removed task still holds up the one that waits on it.
  */
-function projectTaskFacts(db: DbReader, projectId: ProjectId) {
-  const dependsOnOf = projectDependencies(db, projectId);
-  const latestOf = projectLatestRuns(db, projectId);
+function projectTaskFacts(db: DbReader, projectId: ProjectId, only?: SQL) {
+  const dependsOnOf = projectDependencies(db, projectId, only);
+  const latestOf = projectLatestRuns(db, projectId, only);
 
   const passStates = new Map(
     db
@@ -1968,12 +1983,16 @@ function projectTaskFacts(db: DbReader, projectId: ProjectId) {
     db
       .select({ id: schema.tasks.id, status: schema.tasks.status, title: schema.tasks.title })
       .from(schema.tasks)
-      .where(eq(schema.tasks.projectId, projectId))
+      .where(
+        only === undefined
+          ? eq(schema.tasks.projectId, projectId)
+          : inArray(schema.tasks.id, withDependencies(db, projectId, only)),
+      )
       .all()
       .map((task) => [task.id, task]),
   );
   const heldWith = holdReasons(db, [...latestOf.values()]);
-  const marksOf = criterionMarksOfProject(db, projectId);
+  const marksOf = criterionMarksOfProject(db, projectId, only);
 
   /** `dependencyWaits` for one dependency, from the rows already read: empty once it is done. */
   const unmetBy = (dependencyId: TaskId, dependentBatch: BatchId | null): UnmetDependency[] => {
@@ -2013,22 +2032,38 @@ function projectTaskFacts(db: DbReader, projectId: ProjectId) {
 }
 
 /** The tasks of the project, the removed ones too, as a subquery. */
-function projectTaskIds(db: DbReader, projectId: ProjectId) {
+function projectTaskIds(db: DbReader, projectId: ProjectId, only?: SQL) {
   return db
     .select({ id: schema.tasks.id })
     .from(schema.tasks)
-    .where(eq(schema.tasks.projectId, projectId));
+    .where(and(eq(schema.tasks.projectId, projectId), only));
+}
+
+/** Those tasks and what they depend on, whatever its status: every task a fact of theirs is read from. */
+function withDependencies(db: DbReader, projectId: ProjectId, only?: SQL) {
+  const ids = projectTaskIds(db, projectId, only);
+  if (only === undefined) return ids;
+  return ids.union(
+    db
+      .select({ id: schema.taskDeps.dependsOnId })
+      .from(schema.taskDeps)
+      .where(inArray(schema.taskDeps.taskId, projectTaskIds(db, projectId, only))),
+  );
 }
 
 /** What each task of the project waits on, read in one query. */
-function projectDependencies(db: DbReader, projectId: ProjectId): Map<TaskId, TaskId[]> {
+function projectDependencies(
+  db: DbReader,
+  projectId: ProjectId,
+  only?: SQL,
+): Map<TaskId, TaskId[]> {
   const edges = db
     .select({
       taskId: schema.taskDeps.taskId,
       dependsOnId: schema.taskDeps.dependsOnId,
     })
     .from(schema.taskDeps)
-    .where(inArray(schema.taskDeps.taskId, projectTaskIds(db, projectId)))
+    .where(inArray(schema.taskDeps.taskId, projectTaskIds(db, projectId, only)))
     .orderBy(asc(schema.taskDeps.taskId), asc(schema.taskDeps.dependsOnId))
     .all();
   const dependsOnOf = new Map<TaskId, TaskId[]>();
@@ -2041,7 +2076,7 @@ function projectDependencies(db: DbReader, projectId: ProjectId): Map<TaskId, Ta
 }
 
 /** The latest run of every task of the project, the removed ones too, as the newest by creation and id. */
-function projectLatestRuns(db: DbReader, projectId: ProjectId) {
+function projectLatestRuns(db: DbReader, projectId: ProjectId, only?: SQL) {
   const newer = alias(schema.workstreams, 'newer_workstreams');
   const runs = db
     .select({
@@ -2057,7 +2092,7 @@ function projectLatestRuns(db: DbReader, projectId: ProjectId) {
     .leftJoin(schema.localCopies, eq(schema.localCopies.batchId, schema.workstreams.batchId))
     .where(
       and(
-        inArray(schema.workstreams.taskId, projectTaskIds(db, projectId)),
+        inArray(schema.workstreams.taskId, withDependencies(db, projectId, only)),
         notExists(
           db
             .select({ id: newer.id })
