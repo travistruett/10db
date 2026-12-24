@@ -1,6 +1,6 @@
 # Install and update 10db
 
-You need macOS on Apple Silicon. There are two ways to install 10db, and each updates from where it came:
+You need macOS 15 or later on Apple Silicon. There are two ways to install 10db, and each updates from where it came:
 
 - **[Download the latest release](https://10db.app/download)**, open it and drag 10db to Applications. It is signed
   and notarized, and needs nothing else.

@@ -7,7 +7,8 @@
 <p align="center">For product engineers who still love the work.</p>
 
 <p align="center">
-  <a href="#install"><strong>Install</strong></a> ·
+  <a href="https://10db.app/download"><strong>Download for Mac</strong></a> ·
+  <a href="#install">Install</a> ·
   <a href="#what-you-get">What you get</a> ·
   <a href="#documentation">Docs</a> ·
   <a href="docs/security.md">Security</a> ·
@@ -58,7 +59,7 @@ control of what ships.
 
 You need:
 
-- a Mac with Apple Silicon;
+- a Mac with Apple Silicon, on macOS 15 or later;
 - an account to run on: a Claude subscription you're signed in to with Claude Code (`claude /login`), or a
   ChatGPT plan, an Anthropic API key or Bedrock, added in Settings › Accounts. 10db downloads and pins its own
   copies of Claude Code and Codex, checked against recorded checksums.
