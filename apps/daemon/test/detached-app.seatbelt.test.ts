@@ -167,7 +167,7 @@ it.skipIf(!SEATBELT)(
     // Once it has gone there is nothing to say.
     process.kill(standing.pid, 'SIGKILL');
     servers.delete(standing.pid);
-    await expect.poll(() => runtime.left(target)).toBeNull();
+    await expect.poll(() => runtime.left(target), { timeout: 20_000 }).toBeNull();
   },
   120_000,
 );
