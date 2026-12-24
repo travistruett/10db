@@ -1285,6 +1285,14 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
+    .get('/projects/:projectId/parts', async (c) =>
+      c.json(
+        await deps.services.projectParts(
+          ProjectId.parse(c.req.param('projectId')),
+          c.req.raw.signal,
+        ),
+      ),
+    )
     .post(
       '/projects/:projectId/decisions',
       validator('json', (value): DecisionWrite => DecisionWrite.parse(value)),

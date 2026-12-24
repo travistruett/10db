@@ -75,6 +75,47 @@
                 "null"
               ]
             },
+            "tags": {
+              "type": "object",
+              "properties": {
+                "parts": {
+                  "default": [],
+                  "description": "Folders or files of the repository it applies to, each with everything under it.",
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                },
+                "kinds": {
+                  "default": [],
+                  "description": "The kinds of work it applies to, by key: ui, security, schema.",
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  }
+                },
+                "stages": {
+                  "default": [],
+                  "description": "When it applies: planning, building or reviewing.",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "planning",
+                      "building",
+                      "reviewing"
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
             "statement": {
               "type": "string"
             },
@@ -233,6 +274,7 @@
             "projectId",
             "scope",
             "area",
+            "tags",
             "statement",
             "rationale",
             "kind",

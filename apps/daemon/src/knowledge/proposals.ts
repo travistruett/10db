@@ -41,6 +41,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { fitSentence, fitTitle } from '../inbox';
+import { checkTags } from './tags';
 import { checkTarget } from './targets';
 
 const Verdict = z.enum(PrincipleVerdict);
@@ -233,8 +234,10 @@ export function acceptProposal(
   if (principle) {
     const target = accept.target ?? storedTarget(principle, proposal.projectId);
     checkTarget(ctx.tx, target);
+    checkTags(target, accept.tags);
     confirmPrinciple(ctx, principle.id, {
       target,
+      tags: accept.tags,
       statement: accept.statement,
       kind: accept.kind,
       topicKey: accept.topicKey,
@@ -242,10 +245,12 @@ export function acceptProposal(
       confirmedSourceId: sourceId,
     });
   } else if (
-    [accept.target, accept.statement, accept.kind, accept.topicKey].some((v) => v !== undefined)
+    [accept.target, accept.tags, accept.statement, accept.kind, accept.topicKey].some(
+      (v) => v !== undefined,
+    )
   ) {
     throw new InvalidError(
-      'Only a principle proposal takes a target, statement, kind or topic key.',
+      'Only a principle proposal takes a target, tags, statement, kind or topic key.',
     );
   }
   resolveProposal(ctx, id, { status: ProposalStatus.Accepted, rationale: accept.note ?? null });

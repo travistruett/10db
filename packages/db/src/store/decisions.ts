@@ -10,6 +10,7 @@ import {
   NotFoundError,
   type DecisionId,
   type KnowledgeHit,
+  type KnowledgeTags,
   type ProjectId,
   type QuestionCategory,
   type SourceId,
@@ -19,6 +20,7 @@ import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import * as schema from '../schema';
 import { composed } from './compose';
+import { StoredTags, tagsFor } from './knowledge-tags';
 import type { DbReader, WriteContext } from './store';
 
 export interface NewDecision {
@@ -29,6 +31,8 @@ export interface NewDecision {
   readonly decidedBy: string;
   readonly scope: KnowledgeScope;
   readonly area: string | null;
+  /** What it applies to inside its scope; absent is everything in it, or what a decision it replaces had. */
+  readonly tags?: KnowledgeTags | undefined;
   readonly sourceId: SourceId;
   /** The decision this one replaces; absent or null for a new chain. */
   readonly supersedesId?: DecisionId | null;
@@ -47,7 +51,7 @@ export const decisionStateSql = sql`CASE WHEN d.withdrawn_at IS NOT NULL THEN ${
 
 // Column aliases match DecisionDto, so each row parses as one; the state is derived here, never stored.
 const SELECT_DECISION = sql`
-  SELECT d.id AS id, d.project_id AS projectId, d.scope AS scope, d.area AS area,
+  SELECT d.id AS id, d.project_id AS projectId, d.scope AS scope, d.area AS area, d.tags AS tags,
     d.question AS question, d.choice AS choice, d.rationale AS rationale, d.decided_by AS decidedBy,
     d.supersedes_id AS supersedesId, ${SUCCESSOR} AS supersededById,
     ${decisionStateSql} AS state,
@@ -55,6 +59,8 @@ const SELECT_DECISION = sql`
     d.withdrawn_reason AS withdrawnReason,
     d.created_at AS createdAt, d.updated_at AS updatedAt
   FROM decisions d`;
+
+const DecisionRows = DecisionDto.extend({ tags: StoredTags }).array();
 
 export function insertDecision(ctx: WriteContext, input: NewDecision): DecisionId {
   const id = mintId('Decision');
@@ -64,6 +70,7 @@ export function insertDecision(ctx: WriteContext, input: NewDecision): DecisionI
     .values({
       id,
       ...input,
+      tags: tagsFor(input, input.tags),
       question,
       choice: composed(input.choice),
       rationale: composed(input.rationale),
@@ -95,7 +102,7 @@ export function getDecision(db: DbReader, id: DecisionId): DecisionRow {
 
 /** One decision with its derived state and the decision that replaced it. */
 export function getDecisionDto(db: DbReader, id: DecisionId): DecisionDto {
-  const row = DecisionDto.array().parse(db.all(sql`${SELECT_DECISION} WHERE d.id = ${id}`))[0];
+  const row = DecisionRows.parse(db.all(sql`${SELECT_DECISION} WHERE d.id = ${id}`))[0];
   if (!row) throw new NotFoundError('decision', id);
   return row;
 }
@@ -160,7 +167,7 @@ export function listDecisions(db: DbReader, filter: DecisionFilter): DecisionDto
         sql`, `,
       )})`,
     );
-  const rows = DecisionDto.array().parse(
+  const rows = DecisionRows.parse(
     db.all(sql`${SELECT_DECISION} WHERE ${sql.join(where, sql` AND `)} ORDER BY d.id DESC`),
   );
   const ids = filter.ids;
@@ -183,7 +190,11 @@ export function supersedeDecision(
     throw new ConflictError(
       `Decision ${id} is ${old.state}; only a current decision can be superseded${currentOne(ctx.tx, id)}`,
     );
-  return insertDecision(ctx, { ...input, supersedesId: id });
+  return insertDecision(ctx, {
+    ...input,
+    tags: tagsFor(input, input.tags, old),
+    supersedesId: id,
+  });
 }
 
 /**
@@ -307,6 +318,7 @@ export function listRecentDecisions(
       rationale: schema.decisions.rationale,
       scope: schema.decisions.scope,
       area: schema.decisions.area,
+      tags: schema.decisions.tags,
     })
     .from(schema.decisions)
     .where(

@@ -30,18 +30,3 @@ export function appliesTo(record: Scoped, areas: readonly string[]): boolean {
       return record.area !== null && areas.includes(record.area);
   }
 }
-
-/**
- * For each topic key, the applying records of the highest specificity. It ignores kind, so callers
- * drop the kinds they don't want first: the packer drops beliefs, so a belief never hides a rule.
- */
-export function mostSpecific<T extends Scoped & { readonly topicKey: string }>(
-  records: readonly T[],
-  areas: readonly string[],
-): T[] {
-  const applying = records.filter((r) => appliesTo(r, areas));
-  const best = new Map<string, number>();
-  for (const r of applying)
-    best.set(r.topicKey, Math.max(best.get(r.topicKey) ?? -1, specificity(r.scope)));
-  return applying.filter((r) => specificity(r.scope) === best.get(r.topicKey));
-}

@@ -5167,6 +5167,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     knowledge: createKnowledgeServices({
       state,
       searchAvailable: knowledgeIndex.failed.length === 0,
+      git,
     }),
     starter,
     sizing,

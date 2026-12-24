@@ -94,6 +94,7 @@ function useKnowledge(kind: KnowledgeItemKind, f: KnowledgeFilter, page: Knowled
             // An empty list sends nothing, which the route reads as any scope.
             scope: [...f.scopes],
             area: [...f.areas],
+            part: [],
             ...(q ? { q } : {}),
           },
         }),

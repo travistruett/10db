@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  NO_TAGS,
   KnowledgeScope,
   KnowledgeState,
   mintId,
@@ -8,6 +9,7 @@ import {
   type PrincipleDto,
   type Watchpoint,
 } from '@10db/contracts';
+import { UNKNOWN_WORK } from '../knowledge';
 import { coverageOf, coverageSignature } from './coverage';
 import { watchpointPrinciples } from './knowledge';
 import { verdictKey, type LineVerdict } from './line-verdicts';
@@ -62,6 +64,7 @@ const principle = (
   projectId: null,
   scope: KnowledgeScope.You,
   area: null,
+  tags: NO_TAGS,
   statement,
   rationale: null,
   kind: PrincipleKind.Policy,
@@ -105,7 +108,7 @@ describe('watchpointPrinciples', () => {
     const joined = watchpointPrinciples(
       [ui, { key: 'plain', knowledge: [] }],
       [exact, child, near, belief, yours, projects, area],
-      ['web'],
+      { ...UNKNOWN_WORK, areas: ['web'] },
     );
     expect(joined.get('design')?.map((p) => p.statement)).toEqual([
       'Use the shared button.',
@@ -117,6 +120,6 @@ describe('watchpointPrinciples', () => {
     const many = Array.from({ length: 8 }, (_, i) =>
       principle(`ui.k${String(i)}`, `Rule ${String(i)}`),
     );
-    expect(watchpointPrinciples([ui], many, []).get('design')).toHaveLength(5);
+    expect(watchpointPrinciples([ui], many, UNKNOWN_WORK).get('design')).toHaveLength(5);
   });
 });

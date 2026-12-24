@@ -1,9 +1,10 @@
-import { McpToolName, type KnowledgeScope } from '@10db/contracts';
+import { McpToolName, type KnowledgeScope, type KnowledgeTags } from '@10db/contracts';
 
 interface Cited {
   readonly id: string;
   readonly scope: KnowledgeScope;
   readonly area: string | null;
+  readonly tags: KnowledgeTags;
 }
 
 export interface RenderedPrinciple extends Cited {
@@ -23,7 +24,25 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 /** Where a record applies, as an agent cites it: `you`, `project` or `area:<name>`. */
 const scopeLabel = (r: Cited): string => (r.scope === 'area' ? `area:${r.area ?? ''}` : r.scope);
 
-const cite = (r: Cited): string => `{${r.id}, ${scopeLabel(r)}}`;
+/**
+ * What a tagged record is for, so a session can tell whether one it was given on a guess applies:
+ * `only in apps/desktop, for ui work, when reviewing`.
+ */
+function meantFor({ parts, kinds, stages }: KnowledgeTags): string[] {
+  return [
+    ...(parts.length > 0 ? [`only in ${parts.map(oneLine).join(' or ')}`] : []),
+    ...(kinds.length > 0 ? [`for ${kinds.map(oneLine).join(' or ')} work`] : []),
+    ...(stages.length > 0 ? [`when ${stages.join(' or ')}`] : []),
+  ];
+}
+
+/** A principle's words, with what it is meant for when it is tagged. */
+export function ruleWords(p: { readonly statement: string; readonly tags: KnowledgeTags }): string {
+  const meant = meantFor(p.tags).join(', ');
+  return meant === '' ? p.statement : `${p.statement} (${meant})`;
+}
+
+const cite = (r: Cited): string => `{${[r.id, scopeLabel(r), ...meantFor(r.tags)].join(', ')}}`;
 
 /** One policy or heuristic as a bullet an agent can cite by its key and id. */
 export const principleBullet = (p: RenderedPrinciple): string =>
@@ -41,7 +60,11 @@ export function renderRules(rules: {
   readonly policies: readonly RenderedPrinciple[];
   readonly heuristics: readonly RenderedPrinciple[];
 }): string[] {
+  const tagged = [...rules.policies, ...rules.heuristics].some((p) => meantFor(p.tags).length > 0);
   return [
+    ...(tagged
+      ? ['One that says "only in", "for" or "when" in its braces holds only for that work.']
+      : []),
     ...(rules.policies.length > 0
       ? ['Policies (you must follow these):', ...rules.policies.map(principleBullet)]
       : []),

@@ -23,6 +23,8 @@ import {
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import type { StateStore } from '../events';
+import { partTree } from '../folders';
+import type { Git } from '../git';
 import {
   acceptProposal,
   actionSourceFor,
@@ -40,14 +42,19 @@ import {
   retirePrincipleRecord,
   supersedeDecisionRecord,
   supersedePrincipleRecord,
+  taggedRecords,
   withdrawDecisionRecord,
   withdrawPrincipleRecord,
 } from '../knowledge';
+
+/** How many of the latest commits say how busy a part is. */
+const RECENT_CHANGES = 200;
 
 /** The builder-facing knowledge routes' side of the services (docs/knowledge-api.md). */
 export type KnowledgeApiServices = Pick<
   ApiServices,
   | 'listKnowledge'
+  | 'projectParts'
   | 'recordDecision'
   | 'supersedeDecision'
   | 'withdrawDecision'
@@ -74,6 +81,7 @@ export function createKnowledgeServices(deps: {
   readonly state: StateStore;
   /** False when a search index could not be rebuilt at start. */
   readonly searchAvailable: boolean;
+  readonly git: Pick<Git, 'survey'>;
 }): KnowledgeApiServices {
   const { state } = deps;
   const db = state.db;
@@ -134,6 +142,18 @@ export function createKnowledgeServices(deps: {
 
   return {
     listKnowledge: (projectId, query) => knowledgeList(db, projectId, query, search),
+
+    async projectParts(projectId, signal) {
+      const project = getProject(db, projectId);
+      const survey = await deps.git.survey(project.repoPath, RECENT_CHANGES, signal);
+      // A repository git won't read has no tree, and its records still count and still open.
+      const { files, commits } = 'refused' in survey ? { files: [], commits: [] } : survey;
+      return {
+        parts: partTree(files, commits, project.areas),
+        recentChanges: commits.length,
+        records: taggedRecords(db, projectId),
+      };
+    },
 
     recordDecision(projectId, { dryRun: dry, ...body }) {
       return dry === true

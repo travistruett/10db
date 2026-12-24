@@ -35,7 +35,7 @@ import {
   PACK_SEARCH_LIMIT,
   packKnowledge,
   principleHit,
-  workstreamAreas,
+  workOf,
 } from '../knowledge';
 import { approvedMockupsOf, buildPlanContext } from '../plan-record';
 import { renderPlanContext } from './plan-context-text';
@@ -108,7 +108,7 @@ export function buildContextPack(
   const { projectId } = workstream;
   const ranked = rankedForTask(db, projectId, `${task.title} ${task.description}`);
   const k = packKnowledge({
-    areas: workstreamAreas(db, workstream),
+    work: workOf(db, workstream),
     principles: listPrinciples(db, { projectId }),
     rankedPrinciples: ranked.principles,
     decisions: listDecisions(db, { projectId }),
