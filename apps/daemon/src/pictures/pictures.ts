@@ -540,8 +540,8 @@ export interface Pictures {
     answer?: AppAnswer,
     how?: AppOpenHow,
   ): Promise<TaskPreviewOpenDto>;
-  /** Ends an open under way, with the start it waits for; nothing when none is. */
-  cancelTaskPreview(taskId: TaskId): Promise<void>;
+  /** Ends an open under way, with a start nothing else waits for; whether there was one. */
+  cancelTaskPreview(taskId: TaskId): Promise<boolean>;
   /**
    * A QA lane's sign-in to the project's shared app: the kept state, cut to the app host's cookies and
    * the app's origin, or the dev login run first (the app brought up before it) when none is kept, one

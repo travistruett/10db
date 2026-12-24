@@ -32,6 +32,23 @@ function gh(args) {
   return result.stdout;
 }
 
+/**
+ * Whether the run failed only because GitHub had no machine for a job: each job that did not pass was
+ * cancelled before it began. Such a run says nothing about main.
+ */
+function gotNoMachine(run) {
+  const { jobs } = JSON.parse(
+    gh(['api', `repos/${repository}/actions/runs/${String(run.id)}/jobs?per_page=100`]),
+  );
+  const unfinished = jobs.filter(
+    (job) => job.conclusion !== PASSED && job.conclusion !== 'skipped',
+  );
+  return (
+    unfinished.length > 0 &&
+    unfinished.every((job) => job.conclusion === 'cancelled' && job.steps.length === 0)
+  );
+}
+
 /** What's wrong with a workflow on main, or undefined when nothing is. */
 function failureOf(workflow) {
   const query = `branch=main&status=completed&per_page=${String(RUNS_PER_WORKFLOW)}`;
@@ -44,7 +61,9 @@ function failureOf(workflow) {
   );
   const [newest] = ownRuns;
   if (newest === undefined) return undefined;
-  const latest = ownRuns.find((run) => run.conclusion === PASSED || FAILED.has(run.conclusion));
+  const latest = ownRuns.find(
+    (run) => run.conclusion === PASSED || (FAILED.has(run.conclusion) && !gotNoMachine(run)),
+  );
   if (latest === undefined) {
     const line = `- [${workflow.name}](${newest.html_url}): no recent run finished`;
     return { name: workflow.name, line };

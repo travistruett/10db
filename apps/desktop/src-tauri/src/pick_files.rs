@@ -6,7 +6,7 @@
 //! picked in the panel, each once, so a script in the webview can name no other path.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::{Mutex, PoisonError};
 
 use tauri::ipc::Response;
 
@@ -23,13 +23,10 @@ pub struct Picked {
     size: u64,
 }
 
-/// Opens the panel and answers what was picked: nothing when the builder cancels.
-#[tauri::command]
-pub async fn pick_files_or_folders(
-    app: tauri::AppHandle,
-    files: tauri::State<'_, PickedFiles>,
-) -> Result<Vec<Picked>, String> {
-    let (answer, answered) = mpsc::channel();
+/// Opens the panel and waits for what is chosen in it: nothing when the builder cancels.
+#[cfg(target_os = "macos")]
+async fn chosen_in_panel(app: &tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
+    let (answer, answered) = std::sync::mpsc::channel();
     // AppKit opens a panel on the main thread only; its answer is waited for off it.
     app.run_on_main_thread(move || {
         let panel = rfd::AsyncFileDialog::new()
@@ -43,9 +40,24 @@ pub async fn pick_files_or_folders(
         });
     })
     .map_err(|error| error.to_string())?;
-    let paths = tauri::async_runtime::spawn_blocking(move || answered.recv().unwrap_or_default())
+    tauri::async_runtime::spawn_blocking(move || answered.recv().unwrap_or_default())
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn chosen_in_panel(_app: &tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
+    Err("There is no Mac panel here.".to_owned())
+}
+
+/// Opens the panel and answers what was picked. What an earlier panel left unread can't be read from here on.
+#[tauri::command]
+pub async fn pick_files_or_folders(
+    app: tauri::AppHandle,
+    files: tauri::State<'_, PickedFiles>,
+) -> Result<Vec<Picked>, String> {
+    files.replace(Vec::new());
+    let paths = chosen_in_panel(&app).await?;
     let mut picked = Vec::with_capacity(paths.len());
     let mut readable = Vec::new();
     for path in paths {
@@ -66,7 +78,7 @@ pub async fn pick_files_or_folders(
             readable.push(path);
         }
     }
-    *files.0.lock().unwrap_or_else(PoisonError::into_inner) = readable;
+    files.replace(readable);
     Ok(picked)
 }
 
@@ -87,6 +99,10 @@ pub async fn read_picked_file(
 }
 
 impl PickedFiles {
+    fn replace(&self, files: Vec<PathBuf>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = files;
+    }
+
     /// Takes a picked file off the list, so it is read once; none when it is not on it.
     fn take(&self, path: &str) -> Option<PathBuf> {
         let mut files = self.0.lock().unwrap_or_else(PoisonError::into_inner);

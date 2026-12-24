@@ -1951,14 +1951,15 @@ export function createServices(deps: {
     },
     stopTaskPreview: async (taskId) => {
       getTask(db, taskId);
-      await deps.pictures.cancelTaskPreview(taskId);
+      const cancelled = await deps.pictures.cancelTaskPreview(taskId);
       const refusal = await deps.appRuntime.stop(
         { kind: AppTargetKind.Task, taskId },
         { unshown: true },
       );
-      if (refusal !== null) throw new ConflictError(STOP_REFUSAL[refusal]);
+      // A start the builder let go of may go on for a run that needs the app: the builder's part is over.
+      if (refusal !== null && !cancelled) throw new ConflictError(STOP_REFUSAL[refusal]);
     },
-    openTaskInEditor: (taskId, signal) => deps.openTaskInEditor(taskId, signal),
+    openTaskInEditor: (taskId, signal) => deps.openTaskInEditor(getTask(db, taskId).id, signal),
     appRuntimeResources: () => deps.appRuntime.resources(),
     stopApp: async (target) => {
       const row = deps.appRuntime.resources().apps.find((app) => sameTarget(app.target, target));

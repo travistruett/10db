@@ -63,14 +63,19 @@ export function FormModal({
           <Modal.CloseButton aria-label="Close" />
         </Modal.Header>
         <Box style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-          <Modal.Body ref={ref} onScroll={onScroll} style={{ flex: 1, overflowY: 'auto' }}>
+          <Modal.Body
+            ref={ref}
+            onScroll={onScroll}
+            // With the footer's own padding, the distance `ModalActions` keeps.
+            pb={24}
+            style={{ flex: 1, overflowY: 'auto' }}
+          >
             {children}
           </Modal.Body>
         </Box>
         <Group
           justify="space-between"
-          px="md"
-          py="sm"
+          p="md"
           style={{
             flex: 'none',
             // Positioned so its shadow paints over the scrolled content.

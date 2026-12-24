@@ -1,6 +1,7 @@
 import {
   AppOpenHow,
   AppPhase,
+  AppStartChoice,
   AreaRole,
   AppTargetKind,
   copyStartCommand,
@@ -63,8 +64,8 @@ export interface CopyPreview {
   ): Promise<TaskPreviewOpenDto>;
   /** The open of the task's app under way, if any. */
   openingOf(taskId: TaskId): Promise<TaskPreviewOpenDto> | undefined;
-  /** Ends the open under way, and with it a start nothing else waits for. */
-  cancel(taskId: TaskId): Promise<void>;
+  /** Ends the open under way, and with it a start nothing else waits for; whether there was one. */
+  cancel(taskId: TaskId): Promise<boolean>;
 }
 
 /** An open under way, and the way to end it. */
@@ -135,21 +136,27 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
     how: AppOpenHow,
     cancelled: AbortSignal,
   ): Promise<TaskPreviewOpenDto> {
-    const opened = await deps.runtime.open(
-      { kind: AppTargetKind.Task, taskId },
-      how,
-      AbortSignal.any([signal, cancelled]),
-      answer,
-      {
-        onPhase: (phase) => {
-          reached(taskId, phase);
+    // The runtime keeps what watches a copy's app, and starts the app again for others once this open is over.
+    let over = false;
+    const opened = await deps.runtime
+      .open(
+        { kind: AppTargetKind.Task, taskId },
+        how,
+        AbortSignal.any([signal, cancelled]),
+        answer,
+        {
+          onPhase: (phase) => {
+            if (!over) reached(taskId, phase);
+          },
+          onLog: (path) => {
+            if (!over) logs.set(taskId, path);
+          },
         },
-        onLog: (path) => {
-          logs.set(taskId, path);
-        },
-      },
-    );
-    if (cancelled.aborted)
+      )
+      .finally(() => {
+        over = true;
+      });
+    if (cancelled.aborted || (!opened.ok && answer?.choice === AppStartChoice.Cancel))
       return { ok: false, problem: 'Stopped before it was up', ask: null, cancelled: true };
     if (opened.ok)
       return {
@@ -230,9 +237,10 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
     },
     async cancel(taskId) {
       const under = opening.get(taskId);
-      if (under === undefined) return;
+      if (under === undefined) return false;
       under.abort.abort();
       await under.run.catch(() => undefined);
+      return true;
     },
     open(taskId, signal, answer, how = AppOpenHow.Browser) {
       const under = opening.get(taskId);

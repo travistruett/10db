@@ -201,7 +201,8 @@ describe('Set Up Review Links', () => {
         status: 200,
         routerTime: seconds,
         doorTime: seconds,
-        token: { tunnels: true, dns: true, wide: false },
+        // As a Worker that says `wide` of every token answers.
+        token: { tunnels: true, dns: true, wide: true },
       };
       send(200, check);
     });
@@ -261,7 +262,7 @@ describe('Set Up Review Links', () => {
     expect(connection.status()).toMatchObject({
       state: ReviewRouterState.Connected,
       domain: DOMAIN,
-      lastTest: { ok: true },
+      lastTest: { ok: true, warnings: [] },
     });
     // The first key is refused, as while it spreads, and tried again; the revoke comes before the router hears anything.
     expect(calls.slice(calls.indexOf('secrets'), calls.indexOf('secrets') + 5)).toEqual([

@@ -264,7 +264,14 @@ export const RouterCheckAnswer = z.strictObject({
   /** The door's `now`, unix seconds; null without an answer. */
   doorTime: z.int().nonnegative().nullable(),
   /** What the Worker's own Cloudflare token may do. */
-  token: z.strictObject({ tunnels: z.boolean(), dns: z.boolean(), wide: z.boolean() }),
+  token: z.strictObject({
+    tunnels: z.boolean(),
+    dns: z.boolean(),
+    /** The token can see a Worker, so it can do more than tunnels and DNS. */
+    seesWorkers: z.boolean().optional(),
+    /** What some deployed Workers send in place of `seesWorkers`: true for every token, so nothing reads it. */
+    wide: z.boolean().optional(),
+  }),
 });
 export type RouterCheckAnswer = z.infer<typeof RouterCheckAnswer>;
 
