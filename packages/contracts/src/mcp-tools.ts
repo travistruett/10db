@@ -233,6 +233,16 @@ const HarmEvidence = z
     'What goes wrong today, for whom, and how you know: what you saw, or the exact steps that make it happen.',
   );
 
+/** The builder's own words asking for a task: it is then theirs, so it needs no harm and is never retired. */
+const BuilderAsked = z
+  .string()
+  .trim()
+  .min(6)
+  .max(500)
+  .describe(
+    'Only when the builder asked you, in a message or an answer on this task, to file this: their words asking for it, quoted exactly. 10db checks them, then files it whatever the harm. Leave it out for anything you decided to file yourself.',
+  );
+
 /** A problem a lane found that is not its task's to fix: the rest comes from the task it is working on. */
 export const FileFollowUpInput = z.object({
   title: Title.describe('The outcome, as what is true once the problem is fixed.'),
@@ -241,6 +251,7 @@ export const FileFollowUpInput = z.object({
     .default(FollowUpHarm.None)
     .describe(`Always say which. ${FOLLOW_UP_HARM_RULE} 10db files nothing for \`none\`.`),
   evidence: HarmEvidence.optional(),
+  builderAsked: BuilderAsked.optional(),
   description: z
     .string()
     .min(1)
@@ -407,6 +418,7 @@ export const McpToolInputs = {
       .describe(
         `For a new task that is no prerequisite: the harm it ends. ${FOLLOW_UP_HARM_RULE} 10db files a small proposal by itself only for a harm; with \`none\`, or without this field, it files nothing and raises no card.`,
       ),
+    builderAsked: BuilderAsked.optional(),
     costs: z
       .string()
       .min(1)

@@ -25,6 +25,7 @@ import {
   insertTask,
   insertWorkstream,
   keepStoryRehearsal,
+  insertBuilderMessage,
   listEventsAfter,
   listInbox,
   listTaskPageReports,
@@ -68,6 +69,7 @@ import {
   SkipSource,
   StepRole,
   Urgency,
+  TaskFiledBy,
   TaskId,
   TaskStatus,
   ToolAccess,
@@ -1820,13 +1822,31 @@ describe('what a lane may file by itself', () => {
     const task = getTask(state.db, TaskId.parse(filed.json?.['taskId']));
     expect(task.description).toContain(evidence);
     expect(filedNow()).toBe(1);
+    const filedBy = (id: string) =>
+      listEventsAfter(state.db, 0, 10_000).find(
+        (e) => e.type === EventType.TaskCreated && e.entityId === id,
+      )?.data['filedBy'];
+    expect(filedBy(task.id)).toBe(TaskFiledBy.FollowUp);
+
+    // What the builder asked for needs no harm and is theirs, but only in words they really wrote.
+    const asked = { builderAsked: 'File the  rename as a follow-up' };
+    expect((await file('bar-claimed', asked)).isError).toBe(true);
+    state.write((ctx) =>
+      insertBuilderMessage(ctx, lane.task.id, {
+        body: 'Looks good. File the rename as a follow-up, please.',
+        files: [],
+      }),
+    );
+    const theirs = TaskId.parse((await file('bar-asked', asked)).json?.['taskId']);
+    expect(filedBy(theirs)).toBeUndefined();
+    expect(filedNow()).toBe(2);
 
     const proposal = { kind: 'new_task', title: 'Reword the import note', body: 'It is unclear.' };
     const dropped = await lane.call('propose', { ...proposal, opId: 'bar-propose' });
     expect(dropped.json).toMatchObject({ taskId: null });
     expect(dropped.json?.['note']).toContain('10db filed nothing');
     expect(listInbox(state.db, { projectId: lane.project.id })).toEqual([]);
-    expect(filedNow()).toBe(1);
+    expect(filedNow()).toBe(2);
   });
 });
 

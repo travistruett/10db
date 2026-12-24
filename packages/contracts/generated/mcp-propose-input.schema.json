@@ -71,6 +71,12 @@
         "none"
       ]
     },
+    "builderAsked": {
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 500,
+      "description": "Only when the builder asked you, in a message or an answer on this task, to file this: their words asking for it, quoted exactly. 10db checks them, then files it whatever the harm. Leave it out for anything you decided to file yourself."
+    },
     "costs": {
       "description": "What the work costs: its size, the time it adds and any risk. The builder reads it when the proposal reaches them.",
       "type": "string",

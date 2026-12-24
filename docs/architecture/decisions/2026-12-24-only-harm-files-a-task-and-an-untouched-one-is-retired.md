@@ -18,8 +18,12 @@ anything are not tasks.
 - A small `propose` of a new task takes `harm` too, and one that would have filed itself files only with a harm.
   Without one the proposal is stored as rejected with the reason. One that names a risk or is over the size limit
   still asks the builder.
+- What the builder asked for is theirs. `builderAsked` quotes their words, 10db finds the quote in their messages or
+  answers on the task, and then files with no harm needed and no mark, so it is never retired. A quote found nowhere
+  is refused.
 - A call that files nothing does not count towards the step's cap.
-- A review blocker the judge says can wait files no task. The work goes on and the finding stays on the run.
+- A review blocker the judge says can wait files no task. The work goes on and the finding stays on the run, where
+  the Review page and the Linear comment show it.
 - A test the judge flags files no task. The Review's brief still lists it; a run with no Review asks nothing.
 - Unchanged, since what they file is broken or somebody waits on it: flaky tests, base-red, 10db's own defects,
   prerequisites, the retry-limit and acceptance fix tasks.

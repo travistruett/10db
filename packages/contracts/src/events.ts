@@ -163,7 +163,6 @@ export const TaskFiledBy = {
   FollowUp: 'file_follow_up',
   Proposal: 'propose',
   FlakyTest: 'flaky_test',
-  Defect: 'defect',
 } as const;
 export type TaskFiledBy = (typeof TaskFiledBy)[keyof typeof TaskFiledBy];
 
@@ -177,6 +176,7 @@ export const TaskAutoChange = {
   ShortTitle: 'short_title',
   CriterionMarks: 'criterion_marks',
   AreaSplit: 'area_split',
+  Renumber: 'renumber',
 } as const;
 export type TaskAutoChange = (typeof TaskAutoChange)[keyof typeof TaskAutoChange];
 

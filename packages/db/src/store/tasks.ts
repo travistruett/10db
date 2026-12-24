@@ -1,4 +1,5 @@
 import {
+  TaskAutoChange,
   ACTIVE_STATES,
   BatchState,
   BoardStatus,
@@ -3146,7 +3147,8 @@ function renumberBoard(ctx: WriteContext, projectId: ProjectId): void {
       type: EventType.TaskChanged,
       entityType: 'task',
       entityId: row.id,
-      data: { boardOrder },
+      // The task a person moved announces its own move after this.
+      data: { boardOrder, auto: TaskAutoChange.Renumber },
     });
   });
 }

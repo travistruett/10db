@@ -1,4 +1,5 @@
 import {
+  ConflictError,
   EventType,
   TaskAutoChange,
   TaskFiledBy,
@@ -118,7 +119,8 @@ export function retireUntouchedTasks(
 
 /**
  * Puts retired tasks back in the project's Icebox, open. A task that is no longer removed is left as it is. The
- * event is a person's, so none of them is retired again.
+ * event is a person's, so none of them is retired again. Refused on a Board with no column to park them in: a task
+ * in none is planned work, which 10db may start.
  */
 export function restoreRetiredTasks(
   ctx: WriteContext,
@@ -126,6 +128,8 @@ export function restoreRetiredTasks(
   ids: readonly TaskId[],
 ): TaskId[] {
   const icebox = iceboxColumnId(ctx.tx, projectId);
+  if (icebox === null)
+    throw new ConflictError('The Board has no column to put these tasks back in; add one first');
   const back = ids.filter((id) => {
     const task = getTask(ctx.tx, id);
     return task.projectId === projectId && task.status === TaskStatus.Cancelled;

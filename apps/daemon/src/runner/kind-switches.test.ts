@@ -90,6 +90,7 @@ describe('the seeded kinds carry the behaviour the risk tags had', () => {
     expect(proposalFiling({ ...small, harm: 'none', stepCapReached: true })).toEqual(dropped);
     for (const harm of ['broken', 'lost_work', 'security', 'overspend'] as const)
       expect.soft(proposalFiling({ ...small, harm }), harm).toEqual({ file: true });
+    expect(proposalFiling({ ...small, builderAsked: true })).toEqual({ file: true });
     // What a person has to decide is asked, harm or not.
     for (const asks of [
       { kinds: ['migration'] },

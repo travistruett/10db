@@ -6,6 +6,7 @@ import {
   Urgency,
   type InboxAnswer,
   type InboxItemDto,
+  type ProjectDto,
   type ProjectId,
 } from '@10db/contracts';
 import {
@@ -124,22 +125,32 @@ function retireIn(ctx: WriteContext, projectId: ProjectId): number {
 /**
  * Removes, in every active project, the tasks 10db filed by itself that sat in the Icebox untouched for
  * `UNTOUCHED_DAYS`, with one Activity row a project. One write per project, so a refusal (a batch being cut)
- * leaves that project as it was until the next night and stops no other.
+ * leaves that project as it was until the next night and stops no other. Never throws, so the rest of the nightly
+ * job runs.
  */
 export function retireUntouchedFiled(deps: {
   readonly state: StateStore;
   readonly logger: Logger;
 }): void {
-  for (const project of listActiveProjects(deps.state.db)) {
+  const failed = (error: unknown, projectId: ProjectId | null): void => {
+    deps.logger.warn(
+      { projectId, err: error },
+      'could not retire untouched Icebox tasks; the next night tries again',
+    );
+  };
+  let projects: ProjectDto[] = [];
+  try {
+    projects = listActiveProjects(deps.state.db);
+  } catch (error) {
+    failed(error, null);
+  }
+  for (const { id } of projects) {
     try {
-      const retired = deps.state.write((ctx) => retireIn(ctx, project.id));
+      const retired = deps.state.write((ctx) => retireIn(ctx, id));
       if (retired > 0)
-        deps.logger.info({ projectId: project.id, retired }, 'retired untouched Icebox tasks');
+        deps.logger.info({ projectId: id, retired }, 'retired untouched Icebox tasks');
     } catch (error) {
-      deps.logger.warn(
-        { projectId: project.id, err: error },
-        'could not retire untouched Icebox tasks; the next night tries again',
-      );
+      failed(error, id);
     }
   }
 }

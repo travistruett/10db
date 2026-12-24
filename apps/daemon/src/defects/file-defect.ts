@@ -1,10 +1,11 @@
-import { TaskFiledBy, type ProjectDto, type TaskId } from '@10db/contracts';
+import type { ProjectDto, TaskId } from '@10db/contracts';
 import {
   findOpenTaskByFirstLine,
   getAppSetting,
   iceboxColumnId,
   insertTask,
   listActiveProjects,
+  moveTask,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
@@ -57,18 +58,13 @@ export function fileDefect(
   if (project === null || area === undefined) return null;
   const line = defectSignatureLine(input.signature);
   if (findOpenTaskByFirstLine(w.tx, project.id, line) !== null) return null;
-  return insertTask(
-    w,
-    project.id,
-    {
-      title: input.title,
-      description: `${line}\n\n${input.description}`,
-      acceptanceCriteria: ['This defect no longer recurs.'],
-      areas: [area],
-    },
-    undefined,
-    undefined,
-    iceboxColumnId(w.tx, project.id),
-    TaskFiledBy.Defect,
-  ).id;
+  const task = insertTask(w, project.id, {
+    title: input.title,
+    description: `${line}\n\n${input.description}`,
+    acceptanceCriteria: ['This defect no longer recurs.'],
+    areas: [area],
+  });
+  const icebox = iceboxColumnId(w.tx, project.id);
+  if (icebox !== null) moveTask(w, task.id, { to: icebox, after: null, before: null });
+  return task.id;
 }
