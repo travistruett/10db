@@ -1,5 +1,4 @@
-import type { AreaDef, ProjectPart } from '@10db/contracts';
-import { areaLabel, AreaRole } from '@10db/contracts';
+import { areaLabel, AreaRole, isWithin, type AreaDef, type ProjectPart } from '@10db/contracts';
 import { MANIFESTS } from './manifests';
 
 // The parts of a project a record can be tagged with, read from its tracked files alone: its apps and packages,
@@ -140,12 +139,14 @@ function isPassed(folder: Folder, beside: readonly Folder[]): boolean {
 /**
  * The parts of a project, each with its parent, in the order a tree lists them. `areas` name the pages the
  * builder has labelled; `commits` are the files of the latest commits, newest first, and each part carries
- * the indexes of those that touched it.
+ * the indexes of those that touched it. `named` are paths a record already names: one the tree would leave
+ * out is added under the nearest part that holds it, so no tag is out of sight.
  */
 export function partTree(
   files: readonly string[],
   commits: readonly (readonly string[])[],
   areas: readonly AreaDef[],
+  named: readonly string[] = [],
 ): ProjectPart[] {
   const labels = new Map(
     areas.flatMap((a): [string, string][] => {
@@ -179,6 +180,8 @@ export function partTree(
       const [x, y] = [a, b].map((c) => (typeof c === 'string' ? c : c.path));
       return plain(x ?? '').localeCompare(plain(y ?? '')) || (x ?? '').localeCompare(y ?? '');
     });
+    // One part alone in another says no more than the one that holds it.
+    if (byName.length === 1 && depth > 0) return;
     for (const child of byName.slice(0, MAX_CHILDREN)) {
       const path = typeof child === 'string' ? child : child.path;
       parts.push({ path, parent });
@@ -189,6 +192,13 @@ export function partTree(
     }
   };
   visit(folderTree(files), null, 0);
+  // Broadest first, so one named path can hold another.
+  for (const path of [...new Set(named)].toSorted((a, b) => a.length - b.length)) {
+    if (parts.some((p) => p.path === path) || !files.some((f) => isWithin(f, path))) continue;
+    const holders = parts.filter((p) => isWithin(path, p.path));
+    const nearest = holders.toSorted((a, b) => b.path.length - a.path.length)[0];
+    parts.push({ path, parent: nearest?.path ?? null });
+  }
 
   // Two parts beside each other can have one name (a page's folder and the module behind it): both then
   // say the folder they are in.

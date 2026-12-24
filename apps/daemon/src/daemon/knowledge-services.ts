@@ -147,11 +147,17 @@ export function createKnowledgeServices(deps: {
       const project = getProject(db, projectId);
       const survey = await deps.git.survey(project.repoPath, RECENT_CHANGES, signal);
       // A repository git won't read has no tree, and its records still count and still open.
-      const { files, commits } = 'refused' in survey ? { files: [], commits: [] } : survey;
+      const read = 'refused' in survey ? null : survey;
+      const { files, commits } = read ?? { files: [], commits: [] };
+      const records = taggedRecords(db, projectId);
+      const named = [...new Set(records.flatMap((r) => r.tags.parts))];
+      const parts = partTree(files, commits, project.areas, named);
+      const known = new Set(parts.map((p) => p.path));
       return {
-        parts: partTree(files, commits, project.areas),
+        parts,
         recentChanges: commits.length,
-        records: taggedRecords(db, projectId),
+        records,
+        gone: read === null ? [] : named.filter((path) => !known.has(path)).sort(),
       };
     },
 

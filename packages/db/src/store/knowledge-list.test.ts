@@ -115,5 +115,5 @@ it('keeps a record’s tags through an edit and a restated key, and lists the re
   expect(within('apps/desktop')).toEqual(['menus', 'whole app']);
   expect(within('apps/desktop/src/shell')).toEqual(['menus', 'whole app']);
   expect(within('apps/desktop/e2e')).toEqual(['whole app']);
-  expect(list(project.id, { everywhere: true })).toEqual(['tables']);
+  expect(list(project.id, { everywhere: { placed: [] } })).toEqual(['tables']);
 });

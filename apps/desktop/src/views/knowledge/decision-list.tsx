@@ -1,9 +1,9 @@
-import { isNarrowing, scopeNarrowing } from './knowledge-scope-tree';
 import {
   KNOWLEDGE_PAGE_SIZE,
   KnowledgeItemKind,
   KnowledgeSort,
   type DecisionItem,
+  type ProjectViewDto,
 } from '@10db/contracts';
 import { Stack, Text } from '@mantine/core';
 import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
@@ -13,15 +13,12 @@ import {
   type KnowledgeFilter,
   type TracedRecord,
 } from '../../daemon/knowledge-queries';
-import {
-  firstColumnFiltering,
-  ScopeFilter,
-  ShelfSearchFilter,
-  type ListControls,
-} from './knowledge-filters';
-import { dateText, scopeText, shortDateText } from './knowledge-labels';
+import { AppliesTo } from './applies-to';
+import { firstColumnFiltering, ShelfSearchFilter, type ListControls } from './knowledge-filters';
+import { dateText, shortDateText } from './knowledge-labels';
 import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
+import { ALL_RECORDS } from './knowledge-places';
 import { KnowledgeShelf } from './knowledge-shelf';
 import { ACTIONS_COLUMN, ActionsCell, KnowledgeTable, OpenRecordText } from './knowledge-table';
 import { emptyText, ListStates, StateBadge } from './record-cells';
@@ -43,12 +40,14 @@ const SORTS: SortColumns = {
  * match first with a search. The daemon narrows, sorts and pages them.
  */
 export function DecisionList({
+  project,
   filter,
   controls,
   onTrace,
   actions,
   openId,
 }: {
+  readonly project: ProjectViewDto;
   readonly filter: KnowledgeFilter;
   readonly controls: ListControls;
   readonly onTrace: (record: TracedRecord) => void;
@@ -101,14 +100,12 @@ export function DecisionList({
     },
     {
       accessor: 'scope',
-      title: 'Scope',
-      width: 140,
+      title: 'Applies To',
+      width: 190,
       sortable: true,
       resizable: true,
       toggleable: true,
-      filtering: isNarrowing(scopeNarrowing(controls.filters.picked, controls.areas)),
-      filter: <ScopeFilter controls={controls} />,
-      render: (d) => scopeText(d),
+      render: (d) => <AppliesTo record={d} projectId={project.id} areas={project.areas} />,
     },
     {
       accessor: 'createdAt',
@@ -156,9 +153,11 @@ export function DecisionList({
         empty={emptyText(
           decisions.data,
           'decisions',
-          past
-            ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
-            : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.',
+          controls.filters.place !== ALL_RECORDS
+            ? 'No decisions here yet.'
+            : past
+              ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
+              : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.',
           false,
         )}
       />

@@ -1,21 +1,18 @@
 import {
   KnowledgeItemKind,
-  KnowledgeScope,
   PrincipleKind,
   topicKeyFrom,
   type KnowledgeItemDto,
-  type KnowledgeTarget,
   type TopicKey,
   type ProjectViewDto,
 } from '@10db/contracts';
-import { Alert, Button, Group, Radio, Stack, Text, Textarea } from '@mantine/core';
+import { Alert, Button, Input, SegmentedControl, Stack, Text, Textarea } from '@mantine/core';
 import { useId, useState, type SyntheticEvent } from 'react';
 import { FormModal } from '../../shell/form-modal';
 import { PRINCIPLE_KIND_DESCRIPTIONS, PRINCIPLE_KIND_LABELS } from './knowledge-labels';
-import { TargetSelect } from './target-select';
+import { AppliesToField, newApplies, type Applies } from './applies-to-field';
 
-export interface PrincipleFields {
-  readonly target: KnowledgeTarget;
+export interface PrincipleFields extends Applies {
   readonly statement: string;
   readonly kind: PrincipleKind;
   readonly topicKey: TopicKey;
@@ -46,6 +43,7 @@ export function PrincipleDialog({
   title,
   submitLabel,
   initial,
+  part = null,
   fixedTarget,
   kinds = Object.values(PrincipleKind),
   pending,
@@ -58,6 +56,8 @@ export function PrincipleDialog({
   readonly title: string;
   readonly submitLabel: string;
   readonly initial?: PrincipleFields;
+  /** The part a new record starts at; none is the whole project. */
+  readonly part?: string | null;
   /** Where the principle goes, said as a line in place of the scope choice, for a caller that decides it. */
   readonly fixedTarget?: string;
   /** The kinds offered; every kind when absent. */
@@ -72,14 +72,14 @@ export function PrincipleDialog({
   const formId = useId();
   const [statement, setStatement] = useState(initial?.statement ?? '');
   const [kind, setKind] = useState<PrincipleKind>(initial?.kind ?? PrincipleKind.Heuristic);
-  const [target, setTarget] = useState<KnowledgeTarget>(
-    initial?.target ?? { scope: KnowledgeScope.Project, projectId: project.id },
+  const [applies, setApplies] = useState<Applies>(
+    initial ? { target: initial.target, tags: initial.tags } : newApplies(project, part),
   );
   const [problem, setProblem] = useState<string | null>(null);
   const [replacing, setReplacing] = useState<Replacing | null>(null);
   const [checking, setChecking] = useState(false);
   const fields: PrincipleFields = {
-    target,
+    ...applies,
     statement: statement.trim(),
     kind,
     topicKey: initial?.topicKey ?? topicKeyFrom(statement),
@@ -147,33 +147,28 @@ export function PrincipleDialog({
               }
             }}
           />
-          <Radio.Group
-            label="How Agents Use It"
-            value={kind}
-            onChange={(next) => {
-              if (isKind(next)) setKind(next);
-            }}
-          >
-            <Stack gap="xs" mt={4}>
-              {kinds.map((k) => (
-                <Radio.Card key={k} value={k} radius="md" p="sm">
-                  <Group wrap="nowrap" align="flex-start" gap="sm">
-                    <Radio.Indicator mt={2} />
-                    <div>
-                      <Text size="sm" fw={500}>
-                        {PRINCIPLE_KIND_LABELS[k]}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        {PRINCIPLE_KIND_DESCRIPTIONS[k]}
-                      </Text>
-                    </div>
-                  </Group>
-                </Radio.Card>
-              ))}
-            </Stack>
-          </Radio.Group>
+          <Input.Wrapper label="How Agents Use It" labelElement="div">
+            <SegmentedControl
+              aria-label="How Agents Use It"
+              fullWidth
+              mt={4}
+              value={kind}
+              onChange={(next) => {
+                if (isKind(next)) setKind(next);
+              }}
+              data={kinds.map((k) => ({ value: k, label: PRINCIPLE_KIND_LABELS[k] }))}
+            />
+            <Text size="xs" c="dimmed" mt={6}>
+              {PRINCIPLE_KIND_DESCRIPTIONS[kind]}
+            </Text>
+          </Input.Wrapper>
           {fixedTarget === undefined ? (
-            <TargetSelect project={project} value={target} onChange={setTarget} />
+            <AppliesToField
+              project={project}
+              value={applies}
+              onChange={setApplies}
+              {...(kind === PrincipleKind.Belief ? { verb: 'find this when they search,' } : {})}
+            />
           ) : (
             <Text size="xs" c="dimmed">
               {fixedTarget}

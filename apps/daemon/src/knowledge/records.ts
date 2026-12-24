@@ -4,6 +4,7 @@ import {
   isSearch,
   KnowledgeItemKind,
   KnowledgeScope,
+  partsOfArea,
   PRINCIPLE_KIND_ORDER,
   PrincipleKind,
   PrincipleStatus,
@@ -151,7 +152,10 @@ export function knowledgeList(
     areas: q.area,
     within:
       q.part.length === 0 ? null : { parts: q.part, areas: areasWithin(project.areas, q.part) },
-    everywhere: q.everywhere === 'true',
+    everywhere:
+      q.everywhere === undefined
+        ? null
+        : { placed: project.areas.filter((a) => partsOfArea(a).length > 0).map((a) => a.name) },
     ...listedKinds(q.kind),
     shelf: q.shelf,
     search: searching ? { text, match: q.match ?? SearchMatch.AllPrefixes } : null,

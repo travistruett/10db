@@ -110,6 +110,8 @@ export const ProjectPartsDto = z.object({
   /** How many recent changes the parts' `changes` index. */
   recentChanges: z.int(),
   records: z.array(TaggedRecord),
+  /** Parts records name that the repository no longer has: moved, renamed or deleted since. */
+  gone: z.array(z.string()),
 });
 export type ProjectPartsDto = z.infer<typeof ProjectPartsDto>;
 

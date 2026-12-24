@@ -111,11 +111,18 @@
           "areaParts"
         ]
       }
+    },
+    "gone": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [
     "parts",
     "recentChanges",
-    "records"
+    "records",
+    "gone"
   ]
 }

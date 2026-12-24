@@ -6,6 +6,7 @@ import {
   KnowledgeState,
   isSearch,
   PrincipleItem,
+  ProjectPartsDto,
   ProposalDto,
   ProvenanceDto,
   SortDirection,
@@ -14,7 +15,6 @@ import {
   type DecisionWrite,
   type KnowledgeItemDto,
   type KnowledgeListShelf,
-  type KnowledgeScope,
   type KnowledgeSort,
   type PrincipleEdit,
   type PrincipleId,
@@ -34,9 +34,10 @@ import { queryKeys } from './queries';
 /** What the Knowledge view asks the list route for; `kind` is the tab. */
 export interface KnowledgeFilter {
   readonly projectId: ProjectId;
-  /** Records at any of these scopes (`you`, `project`) or in any of these areas; none is any scope. */
-  readonly scopes: readonly KnowledgeScope[];
-  readonly areas: readonly string[];
+  /** Only the records that name this part, hold it or are in it; null is any. */
+  readonly part: string | null;
+  /** Only the records of no part. */
+  readonly everywhere: boolean;
   readonly q: string;
   readonly shelf: KnowledgeListShelf;
 }
@@ -55,6 +56,7 @@ export const knowledgeKeys = {
   all: ['knowledge'],
   list: (kind: KnowledgeItemKind, f: KnowledgeFilter, page: KnowledgePageRequest) =>
     ['knowledge', kind, f, page] as const,
+  parts: (projectId: ProjectId) => ['knowledge', 'parts', projectId] as const,
   proposals: (projectId: ProjectId) => ['proposals', projectId] as const,
   provenance: (id: DecisionId | PrincipleId) => ['provenance', id] as const,
 } as const;
@@ -91,10 +93,10 @@ function useKnowledge(kind: KnowledgeItemKind, f: KnowledgeFilter, page: Knowled
             // The route's type asks for a direction always; it applies only beside a sort.
             dir: page.sort?.dir ?? SortDirection.Asc,
             ...(page.sort ? { sort: page.sort.by } : {}),
-            // An empty list sends nothing, which the route reads as any scope.
-            scope: [...f.scopes],
-            area: [...f.areas],
-            part: [],
+            scope: [],
+            area: [],
+            part: f.part === null ? [] : [f.part],
+            ...(f.everywhere ? { everywhere: 'true' } : {}),
             ...(q ? { q } : {}),
           },
         }),
@@ -109,6 +111,19 @@ export const useKnowledgePrinciples = (f: KnowledgeFilter, page: KnowledgePageRe
   useKnowledge(KnowledgeItemKind.Principle, f, page);
 export const useKnowledgeDecisions = (f: KnowledgeFilter, page: KnowledgePageRequest) =>
   useKnowledge(KnowledgeItemKind.Decision, f, page);
+
+/** The parts of the project's repository, and the parts each current record names. */
+export function useProjectParts(projectId: ProjectId) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: knowledgeKeys.parts(projectId),
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].parts.$get({ param: { projectId } }),
+        ProjectPartsDto,
+      ),
+  });
+}
 
 const Proposals = z.array(ProposalDto);
 

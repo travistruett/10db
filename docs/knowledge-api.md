@@ -46,14 +46,15 @@ no fields, because an empty body is a 400. Times are ISO 8601 strings. Ids are `
 
 ## Vocabulary
 
-| Word       | Values                                                                                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scope`    | `you` (the builder's own: applies in every project), `project`, or `area` (one of the project's areas; `area` names it).                                   |
-| `kind`     | An item is a `decision` or a `principle`. A principle's own kind, `principleKind`, is `policy` (must), `heuristic` (prefer) or `belief` (context).         |
-| `state`    | Worked out on read: `current`, `superseded`, `retired` (principles), `withdrawn`, or `proposed` (a principle waiting in the Inbox).                        |
-| `topicKey` | A principle's key, such as `testing.no-sleeps`: lowercase words joined by `.` or `-`, at most 80 characters. One current principle holds a key per place.  |
-| `source`   | Optional on every write: `{ "via": "claude_code", "sessionId": "…", "cwd": "…", "quote": "…" }`. Only `via` is required. See [Sources](#sources).          |
-| `dryRun`   | Optional `true` on every create, supersede, retire, withdraw and accept: nothing is written, and the answer says what would be. See [Dry runs](#dry-runs). |
+| Word       | Values                                                                                                                                                                                                                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `scope`    | `you` (the builder's own: applies in every project), `project`, or `area` (one of the project's areas; `area` names it).                                                                                                                                                                                                                   |
+| `kind`     | An item is a `decision` or a `principle`. A principle's own kind, `principleKind`, is `policy` (must), `heuristic` (prefer) or `belief` (context).                                                                                                                                                                                         |
+| `state`    | Worked out on read: `current`, `superseded`, `retired` (principles), `withdrawn`, or `proposed` (a principle waiting in the Inbox).                                                                                                                                                                                                        |
+| `tags`     | What narrows a record in its scope: `{ "parts": ["apps/desktop"], "kinds": ["ui"], "stages": ["building"] }`. `parts` are folders or files of the repository, each with everything under it, for scope `project` only; `kinds` are task kinds by key; `stages` are `planning`, `building` or `reviewing`. A list left out or empty is any. |
+| `topicKey` | A principle's key, such as `testing.no-sleeps`: lowercase words joined by `.` or `-`, at most 80 characters. One current principle holds a key per place.                                                                                                                                                                                  |
+| `source`   | Optional on every write: `{ "via": "claude_code", "sessionId": "…", "cwd": "…", "quote": "…" }`. Only `via` is required. See [Sources](#sources).                                                                                                                                                                                          |
+| `dryRun`   | Optional `true` on every create, supersede, retire, withdraw and accept: nothing is written, and the answer says what would be. See [Dry runs](#dry-runs).                                                                                                                                                                                 |
 
 A record's target is its `scope` plus `projectId` (null for `you`) and `area` (null unless scope is `area`). A write
 names the place with `scope` and `area`; the project comes from the URL (a create) or from the record replaced.
@@ -90,18 +91,20 @@ accepted` (or `rejected`).
 
 One call answers a project's decisions and principles together, **builder-wide (`you`) records included**.
 
-| Query      | Default        | Meaning                                                                                                                                                        |
-| ---------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `q`        | none           | Search text, read against a decision's question, choice and rationale, or a principle's statement and topic key. Best match first.                             |
-| `match`    | `all_prefixes` | `all_prefixes`: every word of `q` starts a word of the record, so `que lib` finds "queue library". `any_word`: the record shares any whole word of `q`.        |
-| `kind`     | both           | `decision`, `principle`, or one principle kind (`policy`, `heuristic`, `belief`; this leaves decisions out). Repeat it for several: `kind=policy&kind=belief`. |
-| `scope`    | all            | `you`, `project` or `area`.                                                                                                                                    |
-| `area`     | all            | One area's records. An area the project lacks is a 400 naming it.                                                                                              |
-| `shelf`    | `current`      | `current`; `past`: superseded, retired and withdrawn records, never proposed ones; `all`: every state, proposed included.                                      |
-| `sort`     | none           | `createdAt`; `kind`: policies, heuristics, beliefs, then decisions; `scope`: `you`, `project`, then `area` by name; `state`: by the state's name.              |
-| `dir`      | `asc`          | `asc` or `desc`, for `sort`.                                                                                                                                   |
-| `page`     | `1`            | Which page, from 1. A page past the end answers the last page.                                                                                                 |
-| `pageSize` | `25`           | 1 to 100.                                                                                                                                                      |
+| Query        | Default        | Meaning                                                                                                                                                        |
+| ------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `q`          | none           | Search text, read against a decision's question, choice and rationale, or a principle's statement and topic key. Best match first.                             |
+| `match`      | `all_prefixes` | `all_prefixes`: every word of `q` starts a word of the record, so `que lib` finds "queue library". `any_word`: the record shares any whole word of `q`.        |
+| `kind`       | both           | `decision`, `principle`, or one principle kind (`policy`, `heuristic`, `belief`; this leaves decisions out). Repeat it for several: `kind=policy&kind=belief`. |
+| `scope`      | all            | `you`, `project` or `area`.                                                                                                                                    |
+| `area`       | all            | One area's records. An area the project lacks is a 400 naming it.                                                                                              |
+| `part`       | all            | Records that name this part of the repository, hold it or are in it: `part=apps/desktop`. Repeat it for several.                                               |
+| `everywhere` | none           | `true`: only records of no part, which reach work anywhere in the project.                                                                                     |
+| `shelf`      | `current`      | `current`; `past`: superseded, retired and withdrawn records, never proposed ones; `all`: every state, proposed included.                                      |
+| `sort`       | none           | `createdAt`; `kind`: policies, heuristics, beliefs, then decisions; `scope`: `you`, `project`, then `area` by name; `state`: by the state's name.              |
+| `dir`        | `asc`          | `asc` or `desc`, for `sort`.                                                                                                                                   |
+| `page`       | `1`            | Which page, from 1. A page past the end answers the last page.                                                                                                 |
+| `pageSize`   | `25`           | 1 to 100.                                                                                                                                                      |
 
 Without `sort` or `q` the newest come first; with `q` the best matches of each kind alternate, so neither buries
 the other. A `sort` applies with `q` too; ties go to the newest. A `q` with no letter or digit, such as `-`, is no
@@ -166,12 +169,17 @@ search. The daemon narrows, sorts, pages and counts in one query, so no page cos
 }
 ```
 
-Every item has `kind` (`decision` or `principle`), `id`, `scope`, `area`, `state`, `createdAt` and its text: a
+Every item has `kind` (`decision` or `principle`), `id`, `scope`, `area`, `tags`, `state`, `createdAt` and its text: a
 decision's `question`, `choice` and `rationale`; a principle's `statement`, `principleKind`, `topicKey` and
 `rationale` (null when none was given). `projectId` is null for a `you` record. `total` is how many records match
 on every page together, and `page` the page answered; ask for the next while `page × pageSize` is under `total`.
 `me` in `decidedBy`, `speaker` and `confirmedBy` is the builder; an agent shows as
 `agent:<session>`, and a decision that came from a Shape conversation has `decidedBy: "builder"`.
+
+`GET /projects/:projectId/parts` (**Refused to agent-skill-token (403)**) answers the project's tree of parts, as the
+Knowledge page draws it: `parts` (`path`, `name`, `parent`, and `changes`, the indexes of the recent changes that touched
+it), `recentChanges`, `records` (each current record's `tags` and the parts its area covers) and `gone`, the parts a
+record names that the repository no longer has.
 
 **Search can be unavailable.** If a search index was damaged and the daemon could not rebuild it at start,
 `search` is `{ "available": false, "message": "Search is unavailable: …" }` and a request with `q` answers an
@@ -190,6 +198,7 @@ empty `items`. A list without `q` still works. Say so to the person rather than 
 | `rationale` | yes                  | Why, 1 to 4000.                                                 |
 | `scope`     | no                   | `you`, `project` or `area`. Default `project`.                  |
 | `area`      | with `scope: "area"` | The area's name. Refused (400, `area: …`) with any other scope. |
+| `tags`      | no                   | Where, for what work and when it applies. Default: any.         |
 | `source`    | no                   | See [Sources](#sources).                                        |
 | `dryRun`    | no                   | See [Dry runs](#dry-runs).                                      |
 
@@ -200,8 +209,8 @@ A decision never replaces another on its own; to change one, supersede it.
 `POST /decisions/:id/supersede` → **201** with the new decision, whose `supersedesId` is `:id`. The old one
 becomes `superseded` and leaves the default list.
 
-Name the fields to change; the rest are kept: `question`, `choice`, `rationale`, `scope`, `area`, `source`,
-`dryRun`. At least one of the first five is required (400 otherwise). Changing `scope` moves the decision: `scope:
+Name the fields to change; the rest are kept: `question`, `choice`, `rationale`, `scope`, `area`, `tags`,
+`source`, `dryRun`. At least one of the first six is required (400 otherwise). `tags` replaces all three lists. Changing `scope` moves the decision: `scope:
 "area"` needs `area`; moving a `you` decision into a project needs `projectId` (a `prj_…`) too.
 
 409 if `:id` is not current, naming the current decision: `Decision dec_a is superseded; only a current decision can
@@ -240,14 +249,14 @@ supersedes it (`A later decision (dec_b) supersedes this one; withdraw that one 
 `POST /projects/:projectId/principles` → **201** with the principle item (`kind: "principle"`). It is confirmed at
 once, by the builder.
 
-| Field                               | Required | Meaning                                                            |
-| ----------------------------------- | -------- | ------------------------------------------------------------------ |
-| `statement`                         | yes      | One rule, phrased as an instruction, 1 to 500 characters.          |
-| `kind`                              | no       | `policy`, `heuristic` or `belief`. Default `heuristic`.            |
-| `topicKey`                          | no       | Default: made from the statement.                                  |
-| `rationale`                         | no       | Why the rule holds, 1 to 2000.                                     |
-| `quote`                             | no       | The builder's own words, up to 2000. Falls back to `source.quote`. |
-| `scope`, `area`, `source`, `dryRun` | no       | As for a decision.                                                 |
+| Field                                       | Required | Meaning                                                            |
+| ------------------------------------------- | -------- | ------------------------------------------------------------------ |
+| `statement`                                 | yes      | One rule, phrased as an instruction, 1 to 500 characters.          |
+| `kind`                                      | no       | `policy`, `heuristic` or `belief`. Default `heuristic`.            |
+| `topicKey`                                  | no       | Default: made from the statement.                                  |
+| `rationale`                                 | no       | Why the rule holds, 1 to 2000.                                     |
+| `quote`                                     | no       | The builder's own words, up to 2000. Falls back to `source.quote`. |
+| `scope`, `area`, `tags`, `source`, `dryRun` | no       | As for a decision.                                                 |
 
 **A current principle with the same `topicKey` at the same target is replaced** by the new one, not refused: the
 old becomes `superseded` and the new one's `supersedesId` names it. (A target is the scope, the project and, for
@@ -257,8 +266,8 @@ old becomes `superseded` and the new one's `supersedesId` names it. (A target is
 
 `POST /principles/:id/supersede` → **201** with the new principle; its `supersedesId` is `:id`.
 
-The successor may change `statement`, `kind` (the principle's kind), `topicKey`, `rationale`, `scope` and `area`;
-what the body leaves out is kept from the principle replaced. Name at least one of those. Moving a `you` principle
+The successor may change `statement`, `kind` (the principle's kind), `topicKey`, `rationale`, `scope`, `area`
+and `tags`; what the body leaves out is kept from the principle replaced. Name at least one of those. Moving a `you` principle
 into a project needs `projectId`. Also `quote`, `source` and `dryRun`.
 
 `quote` is not kept: it is the builder's words for this edit, so a successor with no `quote` and no `source.quote`
@@ -319,7 +328,7 @@ A managed session or 10db's answer detector can **propose** a principle. It wait
   `heuristic` or `belief`). Other proposal kinds are answered in the Inbox and are left out.
 - `POST /proposals/:id/accept` → **200** with the proposal, now `accepted`, and its principle `confirmed`. Every
   field is optional, so send `{}` to accept as proposed. A field given replaces the proposal's before it is
-  confirmed: `scope`, `area`, `statement`, `kind`, `topicKey`. Also `note` (≤ 4000), `source` and `dryRun`. As on
+  confirmed: `scope`, `area`, `tags`, `statement`, `kind`, `topicKey`. Also `note` (≤ 4000), `source` and `dryRun`. As on
   create, a current principle with the same key and target is replaced.
 - `POST /proposals/:id/reject` → **200** with the proposal, `rejected`; its principle is withdrawn, with `note` as the
   reason. Every field is optional, so send `{}` to reject without a word: `note` (≤ 4000) and `source`. A reject has no

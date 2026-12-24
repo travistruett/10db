@@ -1,4 +1,3 @@
-import { isNarrowing, scopeNarrowing } from './knowledge-scope-tree';
 import {
   isSearch,
   KNOWLEDGE_PAGE_SIZE,
@@ -7,21 +6,19 @@ import {
   PrincipleKind,
   SortDirection,
   type PrincipleItem,
+  type ProjectViewDto,
 } from '@10db/contracts';
 import { MultiSelect, Text } from '@mantine/core';
 import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
 import { useKnowledgePrinciples, type KnowledgeFilter } from '../../daemon/knowledge-queries';
 import type { TracedRecord } from '../../daemon/knowledge-queries';
-import {
-  firstColumnFiltering,
-  ScopeFilter,
-  ShelfSearchFilter,
-  type ListControls,
-} from './knowledge-filters';
-import { dateText, PRINCIPLE_KIND_LABELS, scopeText, shortDateText } from './knowledge-labels';
+import { AppliesTo } from './applies-to';
+import { firstColumnFiltering, ShelfSearchFilter, type ListControls } from './knowledge-filters';
+import { dateText, PRINCIPLE_KIND_LABELS, shortDateText } from './knowledge-labels';
 import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
+import { ALL_RECORDS } from './knowledge-places';
 import { KnowledgeShelf } from './knowledge-shelf';
 import {
   ACTIONS_COLUMN,
@@ -59,12 +56,14 @@ const isKind = (v: string): v is PrincipleKind => KINDS.includes(v);
  * pages them.
  */
 export function PrincipleList({
+  project,
   filter,
   controls,
   onTrace,
   actions,
   openId,
 }: {
+  readonly project: ProjectViewDto;
   readonly filter: KnowledgeFilter;
   readonly controls: ListControls;
   readonly onTrace: (record: TracedRecord) => void;
@@ -117,7 +116,7 @@ export function PrincipleList({
     {
       accessor: 'principleKind',
       title: 'Type',
-      width: 120,
+      width: 140,
       sortable: true,
       resizable: true,
       toggleable: true,
@@ -139,14 +138,12 @@ export function PrincipleList({
     },
     {
       accessor: 'scope',
-      title: 'Scope',
-      width: 140,
+      title: 'Applies To',
+      width: 190,
       sortable: true,
       resizable: true,
       toggleable: true,
-      filtering: isNarrowing(scopeNarrowing(controls.filters.picked, controls.areas)),
-      filter: <ScopeFilter controls={controls} />,
-      render: (p) => scopeText(p),
+      render: (p) => <AppliesTo record={p} projectId={project.id} areas={project.areas} />,
     },
     {
       accessor: 'createdAt',
@@ -194,9 +191,11 @@ export function PrincipleList({
         empty={emptyText(
           principles.data,
           'principles',
-          past
-            ? 'Nothing here yet. A principle moves here once it is replaced, retired or withdrawn.'
-            : 'No principles yet. Agents propose them and you confirm them under Pending or in the Inbox.',
+          controls.filters.place !== ALL_RECORDS
+            ? 'No principles here yet.'
+            : past
+              ? 'Nothing here yet. A principle moves here once it is replaced, retired or withdrawn.'
+              : 'No principles yet. Agents propose them and you confirm them under Pending or in the Inbox.',
           kinds.length > 0,
         )}
       />

@@ -1,6 +1,7 @@
 # Knowledge is two tabs with shelves, its lists are mantine-datatable tables, and the principle form asks for no topic key
 
 - **Date:** 2026-11-08
+- **Amended by:** `decisions/2026-12-24-a-record-says-where-and-for-what-work-it-applies.md`, the Scope column and its filter
 - **Amends:** `decisions/2026-11-03-knowledge-is-a-top-level-view-with-three-tabs.md`
 
 ## Decision

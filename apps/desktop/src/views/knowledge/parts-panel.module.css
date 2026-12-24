@@ -1,0 +1,27 @@
+.panel {
+  position: sticky;
+  top: 0;
+  width: 240px;
+  flex: none;
+}
+
+.row {
+  border-radius: var(--mantine-radius-sm);
+  /* The start is the tree's own: it indents each level. */
+  padding-block: 3px;
+  padding-inline-end: 16px;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.row[data-chosen] {
+  background: var(--mantine-color-default);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+}

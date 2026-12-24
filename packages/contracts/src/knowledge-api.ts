@@ -167,7 +167,7 @@ export const KnowledgeListQuery = z.strictObject({
   area: repeatable(AreaName),
   /** Records tagged at, under or above any of these parts, and the area records whose files relate to them. */
   part: repeatable(PartPath),
-  /** Only the records of no part and no area, which reach work anywhere in the project. */
+  /** Only the records of no part, by their tags or their area, which reach work anywhere in the project. */
   everywhere: z.literal('true').optional(),
   shelf: z.enum(KnowledgeListShelf).default(KnowledgeListShelf.Current),
   sort: z.enum(KnowledgeSort).optional(),
