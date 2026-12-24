@@ -6,6 +6,7 @@ import { codexHomeProviderOf, type CodexHome, type CodexHomeProvider } from './c
 import { InitializeResponse, MODEL_ITEMS, ThreadTurnsPage } from './codex-protocol';
 import { StdioRpcError } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer } from './codex-app-server';
+import { codexProcessEnv } from './codex-key-delivery';
 import { ConversationUnreadError, type ConversationReadSpec } from './types';
 
 // Workbench spec §12. A builder message pushed to a Codex thread and never seen taken is looked for
@@ -83,7 +84,10 @@ export async function readThreadClientUuids(
   }
   const clock = deps.clock ?? systemClock;
   const rpc = createCodexRpc(
-    (deps.spawn ?? spawnAppServer)(deps.codexPath, { ...spec.env, HOME: home.emptyHome }),
+    (deps.spawn ?? spawnAppServer)(deps.codexPath, {
+      ...codexProcessEnv(spec.account.kind, spec.env, { keepLogin: true }),
+      HOME: home.emptyHome,
+    }),
     deps.logger,
   );
   const wanted = new Set(spec.wanted);

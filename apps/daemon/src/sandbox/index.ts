@@ -1,4 +1,4 @@
-export { deniedEnvNames } from './env-allowlist';
+export { deniedEnvNames, looksSecret } from './env-allowlist';
 export {
   copyAppPort,
   noCopyName,

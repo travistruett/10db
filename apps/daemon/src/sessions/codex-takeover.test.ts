@@ -79,5 +79,18 @@ describe('codexTakeoverCommand', () => {
       tool_timeout_sec: 30,
     });
     expect(JSON.stringify(command.argv)).not.toMatch(/Bearer|sk-/);
+    // The account home names no variable, so a terminal whose keychain fills one is told to read it.
+    expect(overrides).not.toHaveProperty(['model_providers.openrouter.env_key']);
+    const keyed = codexTakeoverCommand(
+      spec({
+        launch: {
+          ...LAUNCH,
+          keychain: [{ variable: 'OPENROUTER_API_KEY', account: 'account:o' }],
+        },
+      }),
+    );
+    expect(overridesOf(keyed.argv)['model_providers.openrouter.env_key']).toBe(
+      'OPENROUTER_API_KEY',
+    );
   });
 });

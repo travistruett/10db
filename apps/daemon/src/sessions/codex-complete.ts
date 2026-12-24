@@ -27,6 +27,7 @@ import {
 } from './codex-protocol';
 import type { StdioRpc } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer } from './codex-app-server';
+import { codexAccountKey, codexKeyConfig, codexProcessEnv } from './codex-key-delivery';
 import { guardSocketPath } from './codex-session';
 import { stopLoginProcess } from './login-stop';
 import { CompletionError, type CompletionSpec } from './types';
@@ -142,12 +143,12 @@ export async function completeWithCodex(
     }
 
     const child = (opts.spawn ?? spawnAppServer)(opts.codexPath, {
-      ...spec.env,
+      ...codexProcessEnv(spec.account.kind, spec.env, { keepLogin: false }),
       HOME: emptyHome,
       TENDB_GUARD_SOCKET: guard.path,
       TENDB_GUARD_MAX_SECONDS: '30',
     });
-    const proc = createCodexRpc(child, log);
+    const proc = createCodexRpc(child, log, [codexAccountKey(spec.account.kind, spec.env) ?? '']);
     rpc = proc;
     void proc.exited.then(({ code }) => {
       fail(`Codex exited (${String(code)}) before it answered.`);
@@ -242,6 +243,7 @@ export async function completeWithCodex(
         approvalPolicy: 'never',
         developerInstructions: INSTRUCTIONS,
         config: {
+          ...codexKeyConfig(spec.account.kind, spec.env),
           permissions: noToolPermissions(spec.cwd),
           web_search: 'disabled',
           mcp_servers: {},
