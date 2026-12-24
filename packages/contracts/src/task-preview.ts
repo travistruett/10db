@@ -56,8 +56,7 @@ export const TaskPreviewFailure = z.strictObject({ problem: z.string(), output: 
 export type TaskPreviewFailure = z.infer<typeof TaskPreviewFailure>;
 
 /**
- * What still answers at the address of an app that was stopped. 10db ends only what it can prove the app started, and
- * this it could not. `by` names the process, as "node (pid 812)"; null when it could not be read.
+ * What answers where a stopped app last ran. 10db ends only what it can prove the app started, and this it could not. `by` names the process, as "node (pid 812)"; null when it could not be read.
  */
 export const TaskPreviewLeft = z.strictObject({ url: z.string(), by: z.string().nullable() });
 export type TaskPreviewLeft = z.infer<typeof TaskPreviewLeft>;
@@ -73,7 +72,7 @@ export const TaskPreviewDto = z.strictObject({
   start: TaskPreviewStart.nullable(),
   /** Where the app answers while it runs: the plain address, never a sign-in's. */
   url: z.string().nullable(),
-  /** Set only while it is stopped: what the stop left answering there; null when nothing does. */
+  /** Set only while it is stopped: what answers where it last ran; null when nothing does. */
   left: TaskPreviewLeft.nullable(),
   /** Whether the builder may stop it now: a run, a review link or a picture may be using it. */
   mayStop: z.boolean(),

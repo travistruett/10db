@@ -68,7 +68,7 @@ export const LaneProcessFailure = {
   Ledger: 'ledger',
   /** Read the process table: nothing new is seen until a reading succeeds. */
   Table: 'table',
-  /** Read launchd's children's open paths: a job a command handed off at once may go unnamed. */
+  /** Read what processes have open or listen on: a job a command handed off at once may go unnamed. */
   OpenPaths: 'open_paths',
 } as const;
 export type LaneProcessFailure = (typeof LaneProcessFailure)[keyof typeof LaneProcessFailure];
@@ -639,7 +639,7 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
         return;
       }
       if (!isWatching()) return;
-      const had = new Set(adopted.map(rowKeyOf));
+      const had = new Set([...known, ...adopted].map(rowKeyOf));
       const found = rows
         .filter((row) => proven.has(row.pid) && !had.has(rowKeyOf(row)))
         .map((row) => ({ pid: row.pid, startedAt: row.startedAt, pgid: row.pgid }));

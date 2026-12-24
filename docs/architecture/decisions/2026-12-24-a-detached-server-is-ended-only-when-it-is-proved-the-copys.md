@@ -14,6 +14,12 @@ when all of this holds, read from the process table and `lsof` at that moment (`
 
 In a task's standing copy nothing is asked and nothing more is signalled. When something still answers at the address
 after a stop, the Try It panel says so and names the process, instead of going back to rest as if the app had gone.
+It is asked afresh at each read, so a server that comes up late or restarts itself is named at the next one, within a
+minute. A container's app is left out: a standing copy's containers are its batch's and keep running.
+
+Only the server, what it started and its process group are ended. A process manager above it, in a group of its own, is
+not: it may run the builder's other programs by then. One that starts the server again is named as above. 10db holds
+the address in memory, so a restart forgets it.
 
 ## Why
 

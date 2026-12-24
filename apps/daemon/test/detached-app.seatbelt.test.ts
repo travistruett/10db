@@ -145,6 +145,7 @@ it.skipIf(!SEATBELT)(
     expect(await runs(made.pid)).toBe(true);
     expect(await runtime.stop(scratch)).toBeNull();
     expect(await runs(made.pid)).toBe(false);
+    servers.delete(made.pid);
     expect(await runtime.left(scratch)).toBeNull();
     await runtime.retire(scratch);
 
@@ -165,6 +166,7 @@ it.skipIf(!SEATBELT)(
     });
     // Once it has gone there is nothing to say.
     process.kill(standing.pid, 'SIGKILL');
+    servers.delete(standing.pid);
     await expect.poll(() => runtime.left(target)).toBeNull();
   },
   120_000,

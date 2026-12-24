@@ -16,7 +16,7 @@ import {
   type AppResourcesDto,
   type AppTarget,
   type TaskPreviewLeft,
-  type AppUrl,
+  AppUrl,
   type AppVerdict,
   type CopyId,
   type CopyName,
@@ -222,8 +222,9 @@ export interface AppRuntime {
   /** Where the target's app answers while it runs, in whichever copy the runtime has for it; null otherwise. */
   runningAt(target: AppTarget): AppUrl | null;
   /**
-   * What still answers where the target's app was stopped, looked at now; null when nothing does. 10db could not
-   * prove it the app's, so it signalled nothing. A container's app is not named: a standing copy's keep running.
+   * What answers where the target's app last ran, now that it is stopped; null when nothing does. It is asked afresh
+   * each time, since a server can come up or restart itself after the stop. 10db could not prove it the app's, so it
+   * signalled nothing. A container's app is not named: a standing copy's containers keep running.
    */
   left(target: AppTarget): Promise<TaskPreviewLeft | null>;
   /** Whether the builder may stop the target's app now, their own Preview of it aside: `stop` with `unshown`. */
@@ -298,8 +299,8 @@ interface Entry {
   readonly port: number;
   state: EntryState;
   appUrl: AppUrl | null;
-  /** Where something still answered once the app was stopped; null when nothing did. */
-  leftAt: AppUrl | null;
+  /** Where the app last ran, or was told to, from the end of a run to the next that comes up; null before one. */
+  lastUrl: AppUrl | null;
   starting: Promise<AppStart> | null;
   abort: AbortController;
   waiting: number;
@@ -528,7 +529,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       port: parts.port,
       state: parts.external === null ? EntryState.Idle : EntryState.Running,
       appUrl: parts.external,
-      leftAt: null,
+      lastUrl: null,
       starting: null,
       abort: new AbortController(),
       waiting: 0,
@@ -617,7 +618,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
 
   /** Ends what the start left running and drops the record of its address. */
   async function endApp(entry: Entry): Promise<void> {
-    const { ledger, release, appUrl, publisher, publisherRefused } = entry;
+    const { ledger, release, appUrl } = entry;
     entry.ledger = null;
     entry.publisher = null;
     entry.publisherRefused = false;
@@ -629,21 +630,19 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     entry.reserved = 0;
     entry.peak = null;
     if (entry.external !== null) return;
-    const leaving = stopping.signal.aborted;
+    // A start that was ended part way may have left a server at the address it was told.
+    if (entry.everStarted)
+      entry.lastUrl =
+        appUrl ?? entry.lastUrl ?? AppUrl.parse(`http://127.0.0.1:${String(entry.port)}`);
     try {
       // A server can start to listen after the start last looked. A daemon on its way out has no time to ask.
-      if (!leaving) await adoptServer(entry, ledger, appUrl);
+      if (!stopping.signal.aborted) await adoptServer(entry, ledger, appUrl);
       await ledger?.end();
       // The run's temp dir goes only once nothing it started is left running.
       if (ledger?.pending() !== true) await release?.();
     } catch (error) {
       delivery.logger.warn({ copyId: entry.copyId, err: words(error) }, 'a copy app was not ended');
     }
-    // An app that was not up has no address of its own to look at: what was found before stands.
-    if (leaving || appUrl === null) return;
-    const contained =
-      publisher !== null || (publisherRefused && (await inContainer(portOf(appUrl))));
-    entry.leftAt = !contained && (await stillAnswers(appUrl)) ? appUrl : null;
   }
 
   /** Stops the copy's app and, when asked, its containers; the copy itself stays. */
@@ -864,7 +863,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.publisherRefused = capture.kind === 'refused';
         entry.state = EntryState.Running;
         entry.appUrl = result.appUrl;
-        entry.leftAt = null;
+        entry.lastUrl = null;
         keepShare(entry.journal, true);
         entry.peak = openWindow(now(), warm, now() - began);
         ensureMeter();
@@ -2195,15 +2194,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     },
     async left(target) {
       const entry = entryOf(target);
-      if (entry === undefined || entry.leftAt === null || entry.state === EntryState.Running)
-        return null;
-      const url = entry.leftAt;
-      if (!(await stillAnswers(url))) {
-        // Whatever takes the address from here on is no leftover of this app's.
-        if (entry.leftAt === url) entry.leftAt = null;
-        return null;
-      }
+      if (entry === undefined || entry.state === EntryState.Running) return null;
+      const url = entry.lastUrl;
+      if (url === null || !(await stillAnswers(url))) return null;
       const port = portOf(url);
+      if (await inContainer(port)) return null;
       const by = (await deps.listeners().catch(() => [])).find((one) => one.port === port);
       return { url, by: by === undefined ? null : `${by.command} (pid ${String(by.pid)})` };
     },

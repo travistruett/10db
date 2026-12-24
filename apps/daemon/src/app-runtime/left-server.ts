@@ -13,7 +13,8 @@ const LAUNCHD = 1;
  * The listeners on the app's port that only the copy's start command can have left. Each works in the copy's folder;
  * it and every process above it, up to launchd, started no earlier than the command (`since`, in ms), so a terminal, an
  * editor or an older process manager above it is a no; and nothing in its process group is older, since a stop
- * signals the group. What the reading does not show is a no.
+ * signals the group. Start times are whole seconds, so one from the command's own second counts as no earlier: only
+ * the copy's own setup runs in its folder then. What the reading does not show is a no.
  */
 export function leftServers({
   rows,

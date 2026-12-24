@@ -44,8 +44,8 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
 - `left-server.ts` says when a listener on the app's port is one the start command left in a session of its own, which
   no sample ties to it. The runtime asks once the app is up and again as it ends, and only for a copy it cut: what it
   names joins the ledger, so a stop ends it and `holdsPort` and a lane's browser count it as the app. In a standing
-  copy it is never asked and nothing is signalled. `left(target)` then says what still answers where the app was
-  stopped, and the Try It panel shows it
+  copy it is never asked and nothing is signalled. `left(target)` then says what answers where the app last ran,
+  asked afresh each time, and the Try It panel shows it
   (`decisions/2026-12-24-a-detached-server-is-ended-only-when-it-is-proved-the-copys.md`). It stays silent about an
   app a container serves: a standing copy's containers are its batch's and keep running.
 - `copy-cut.ts` makes and removes a made copy; `batch-busy.ts` says whether a lane, gate or ship check of a batch
