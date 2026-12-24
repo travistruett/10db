@@ -6,11 +6,12 @@ import {
   type ReviewRound,
   type WorkstreamStep,
 } from '@10db/contracts';
-import { Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { Anchor, Group, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { RelativeTime } from '../factory/relative-time';
 import { ROLES } from '../settings/role-labels';
 import { FindingsList, FullReview } from './review-findings';
+import classes from './review-findings.module.css';
 
 /** How a review round came out, in the words and color the list and the drawer's latest-review line share. */
 export function roundVerdict(
@@ -19,13 +20,13 @@ export function roundVerdict(
 ): { readonly label: string; readonly color: 'green' | 'orange' | 'red' } {
   if (round.result.verdict !== Verdict.Reject) return { label: 'Approved', color: 'green' };
   if (round.result.followUps !== undefined)
-    return { label: 'Filed as Follow-Ups', color: 'orange' };
+    return { label: 'Filed as follow-ups', color: 'orange' };
   // The step's latest result is the rejection that used up the limit; its work shipped with it open.
   const step = steps[round.stepIndex];
   const shippedAtLimit = step?.shippedAtLimit !== undefined && step.result === round.result;
   return shippedAtLimit
-    ? { label: 'Open at the Limit', color: 'orange' }
-    : { label: 'Sent Back', color: 'red' };
+    ? { label: 'Open at the limit', color: 'orange' }
+    : { label: 'Sent back', color: 'red' };
 }
 
 /** Who gave a round's verdict: the reviewer's name, else its role. */
@@ -45,49 +46,50 @@ export function ReviewRoundsList({ steps }: { readonly steps: readonly Workstrea
   if (rounds.length === 0) return null;
   const earlier = rounds.length - 1;
   return (
-    <Stack gap="xs">
+    <Stack gap="md">
       {(all ? rounds : rounds.slice(0, 1)).map((round) => {
         const verdict = roundVerdict(steps, round);
         return (
-          <Paper
+          <Stack
             key={`${String(round.stepIndex)}:${round.result.at}:${round.result.sessionId}`}
-            withBorder
-            p="sm"
+            gap="sm"
+            className={classes['round']}
             data-testid="review-round"
           >
-            <Stack gap="xs">
-              <Group justify="space-between" wrap="nowrap">
-                <Group gap="xs" wrap="nowrap">
-                  <Badge size="sm" variant="light" color={verdict.color}>
-                    {verdict.label}
-                  </Badge>
-                  <Text size="sm">{roundReviewer(round)}</Text>
-                  <Text size="xs" c="dimmed" data-testid="review-phase">
-                    {roundPhase(round)}
-                  </Text>
-                </Group>
-                <RelativeTime at={round.result.at} />
+            <Group justify="space-between" wrap="nowrap">
+              <Group gap="xs" wrap="nowrap" align="baseline" miw={0}>
+                <Text size="sm" fw={500} c={verdict.color} style={{ flex: 'none' }}>
+                  {verdict.label}
+                </Text>
+                <Text size="sm" truncate>
+                  {roundReviewer(round)}
+                </Text>
+                <Text size="xs" c="dimmed" data-testid="review-phase" style={{ flex: 'none' }}>
+                  {roundPhase(round)}
+                </Text>
               </Group>
-              <FindingsList
-                findings={parseFindings(round.result.summary)}
-                structured={round.result.findings}
-              />
-              <FullReview summary={round.result.summary} />
-            </Stack>
-          </Paper>
+              <RelativeTime at={round.result.at} />
+            </Group>
+            <FindingsList
+              findings={parseFindings(round.result.summary)}
+              structured={round.result.findings}
+            />
+            <FullReview summary={round.result.summary} />
+          </Stack>
         );
       })}
       {all || earlier === 0 ? null : (
-        <Button
-          variant="subtle"
-          size="compact-sm"
+        <Anchor
+          component="button"
+          type="button"
+          size="sm"
           style={{ alignSelf: 'flex-start' }}
           onClick={() => {
             setAll(true);
           }}
         >
           {`Show ${String(earlier)} Earlier ${earlier === 1 ? 'Round' : 'Rounds'}`}
-        </Button>
+        </Anchor>
       )}
     </Stack>
   );

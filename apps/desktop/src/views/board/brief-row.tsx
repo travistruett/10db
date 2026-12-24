@@ -11,6 +11,8 @@ import classes from './task-drawer.module.css';
 export function BriefRow({
   label,
   value = null,
+  opening = false,
+  aside = null,
   startsOpen = false,
   testId,
   children,
@@ -18,6 +20,10 @@ export function BriefRow({
   readonly label: string;
   /** The short of it, cut to one line. */
   readonly value?: ReactNode;
+  /** The short of it is how the body starts, so it goes while the body is open and is not read twice. */
+  readonly opening?: boolean;
+  /** A control for the line itself, such as copying what it names, at its right. */
+  readonly aside?: ReactNode;
   /** Open from the start, for a row that holds what the builder has to act on. */
   readonly startsOpen?: boolean;
   readonly testId?: string;
@@ -31,9 +37,13 @@ export function BriefRow({
         {label}
       </Text>
       <Text component="div" size="sm" truncate style={{ flex: 1, minWidth: 0 }}>
-        {value}
+        {opening && opened ? null : value}
       </Text>
-      {children === undefined ? null : (
+      {/* The room its control takes, which is laid over the line: a button can't hold another. */}
+      {aside === null || children === undefined ? null : <Box w={ASIDE_ROOM} flex="none" />}
+      {children === undefined ? (
+        aside
+      ) : (
         <IconChevronRight
           size={16}
           stroke={1.5}
@@ -51,7 +61,12 @@ export function BriefRow({
       </Box>
     );
   return (
-    <Box data-testid={testId}>
+    <Box data-testid={testId} pos="relative">
+      {aside === null ? null : (
+        <Box className={classes['aside']} style={{ width: ASIDE_ROOM }}>
+          {aside}
+        </Box>
+      )}
       <UnstyledButton
         className={classes['row']}
         data-opens
@@ -76,3 +91,5 @@ export function BriefRow({
 
 /** Wide enough for the longest label, so every row's short of it starts on one line down the drawer. */
 const LABEL_WIDTH = 104;
+/** What a line that opens leaves for its own control, before the chevron. */
+const ASIDE_ROOM = 24;

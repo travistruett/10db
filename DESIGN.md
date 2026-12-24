@@ -33,14 +33,16 @@ favors legibility and calm over decoration.
   up. A card that can't move (In progress, Needs you, Done) says why in a tooltip. The card's actions menu
   sits in its corner and keeps its own clicks and keys. Human columns sit left of the system columns,
   and Needs you is the first of those: what waits on the builder is read before what is on its way.
-  Open columns flex (`flex: 1 1 0`) between 260 and 380 px, so they fill the window and a card gets
-  about 300 px; the board scrolls sideways only when the open columns can't fit at 260 px. An empty
+  Open columns flex (`flex: 1 1 0`) between 216 and 380 px, so they fill the window; the board scrolls
+  sideways only when the open columns can't fit at 216 px. It runs to the content's edges and fades there, so a
+  column past an edge is seen to go on, and an open card is kept clear of its drawer. An empty
   column folds to a 44 px rail: its label turned on its side and its count. The rail is the column's
   drop target, so it still takes a card. Ready stays open while empty, because its foot holds Add
   Task. The builder can collapse the human columns (Icebox among them) and Done with the chevron in
   the column's header, and open a rail again with the chevron on it; the choice is remembered per
   project in this browser (`localStorage`, `tendb.board-collapsed.<project id>`), not on the daemon.
-  A card's face is the task's short name (weight 500, at most two lines; the whole title is its tooltip) and at
+  A card's face is the task's short name (regular weight, so the column names lead, and 500 only on a card that
+  asks something; at most two lines; the whole title is its tooltip) and at
   most **one short line**, the thing the builder would act on or wait for ("Asks you a question", "3 review
   problems", "After Export invoices", "2nd in line"). A card its column already explains has no line. A run under
   way adds a thin track of its steps. Cards of one goal that sit together share the goal's title once, above the
@@ -99,7 +101,7 @@ favors legibility and calm over decoration.
   worded from the failure kind the daemon records, and its Retry half from the rule the daemon's retry
   follows, so after a review's rejection at the retry limit it names the earlier step that runs again. A run
   with no kind, or one this build doesn't know, gets a generic line. The card says it in three or four words
-  ("Checks keep failing"), and the raw reason is the drawer's Error row. Factory turns it round: a stopped line in a project says
+  ("Checks keep failing"), and the drawer has the raw reason under its headline. Factory turns it round: a stopped line in a project says
   why it stopped, with Retry and Close Task at its end, and its dot opens a hover card with the plain line and the
   whole reason. A run 10db tried again and gave up on is stopped, not failed: its marks are gray, and red is for a
   failure of a kind 10db doesn't take on.
@@ -111,7 +113,8 @@ favors legibility and calm over decoration.
      one filled button; or, when the task asks something, the question itself with its answers, answered here;
   2. what it promises, one line each, checked once a review accepted it;
   3. one line for each thing there is to look into (The ask, Waits on, Branch, Reviews, Build report, Files…):
-     its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn.
+     its name, the short of it, and a chevron. It opens in place. A line with nothing behind it is not drawn, and one
+     whose value says it all has no chevron: a branch is its name and a button that copies it.
 
   **Chat** is what the builder asked about the task and the answers, with a button for each action an answer offers.
   The box to ask in is the drawer's foot on every tab: one line at rest, and while it is used it grows upward with two

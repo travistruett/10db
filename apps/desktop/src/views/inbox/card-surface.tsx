@@ -1,6 +1,12 @@
 import { Box, Paper } from '@mantine/core';
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { SELECTED_CARD_ATTRIBUTE } from './use-inbox-keys';
+
+/**
+ * Whether a card is drawn as part of the task it is about: the drawer is its frame, so it has none of its own, its
+ * title is the drawer's headline, and its buttons start where the text does.
+ */
+export const CardInTask = createContext(false);
 
 /**
  * What a card draws on: its own bordered paper where a card stands alone, or the plain content area where
@@ -15,7 +21,9 @@ export function CardSurface({
   readonly selected?: boolean;
   readonly children: ReactNode;
 }) {
+  const inTask = useContext(CardInTask);
   const marker = selected ? { [SELECTED_CARD_ATTRIBUTE]: true } : {};
+  if (framed && inTask) return <Box {...marker}>{children}</Box>;
   if (framed)
     return (
       <Paper withBorder p="md" shadow="lift" {...marker}>

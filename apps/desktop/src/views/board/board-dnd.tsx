@@ -99,7 +99,8 @@ function SortableCard({
       >
         {children}
       </div>
-      <Box pos="absolute" top={row ? 4 : 7} right={row ? 4 : 7} className={styles['menu']}>
+      {/* Level with the middle of the title's first line. */}
+      <Box pos="absolute" top={row ? 5 : 11} right={row ? 4 : 7} className={styles['menu']}>
         {menu}
       </Box>
       <Box pos="absolute" bottom={8} left={12} right={12}>

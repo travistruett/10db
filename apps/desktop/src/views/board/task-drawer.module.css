@@ -1,3 +1,17 @@
+/* The tabs start and end with their words, so the first one stands under the title. */
+.tabs {
+  gap: 24px;
+}
+
+.tab {
+  padding-inline: 0;
+}
+
+.tab:hover {
+  background: transparent;
+  color: var(--mantine-color-bright);
+}
+
 /* The rows reach a little past the text above them, so a hovered row's edge does not cut its own words. */
 .row {
   display: block;
@@ -21,10 +35,49 @@
   transform: rotate(90deg);
 }
 
+/* A line's own control, level with its words: over the line where the line is a button. */
+.aside {
+  position: absolute;
+  top: 7px;
+  right: calc(16px + var(--mantine-spacing-sm));
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Where the task stands: a step under the title in weight, so one thing on the drawer is bold. */
+.headline {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--mantine-color-bright);
+}
+
 .promise {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+
+/* A mark is as tall as a line of its text, so it stands level with the first one however many there are. */
+.mark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(var(--mantine-font-size-sm) * var(--mantine-line-height-sm));
+}
+
+.promises[data-checked] .mark {
+  width: 16px;
+}
+
+.dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mantine-color-dimmed);
 }
 
 /* A review's own words, set off from 10db's by the edge its headline's color names. */

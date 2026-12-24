@@ -364,7 +364,7 @@ function BoardColumns({
           void attachWithNotice(task, files);
         }}
       >
-        <BoardScroll>
+        <BoardScroll open={openTask?.id ?? null}>
           <BoardDnd
             layout={layout}
             shown={(column) => column.tasks.slice(0, drawnOf(column))}

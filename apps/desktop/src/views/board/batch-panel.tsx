@@ -10,24 +10,13 @@ import {
   type BatchDto,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
-import {
-  ActionIcon,
-  Alert,
-  Anchor,
-  Button,
-  Code,
-  CopyButton,
-  Group,
-  Stack,
-  Text,
-  Tooltip,
-} from '@mantine/core';
+import { Alert, Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconCheck, IconCopy } from '@tabler/icons-react';
 import { useAbandonBatch, useShipBatch } from '../../daemon/queries';
 import { FAILURE_LABELS } from './batch-labels';
 import { abandonNote } from './batch/abandon-note';
 import { AddFixTask } from './batch/add-fix-task';
+import { CopyName } from './copy-name';
 
 const B = BatchState;
 
@@ -50,9 +39,20 @@ export interface BatchPanelProps {
   readonly onOpenWorkbench?: (() => void) | undefined;
 }
 
+/** Whether there is anything about a batch besides its branch's name: a folder, a failed ship, or what to do with it. */
+export function batchHasMore(batch: BatchDto): boolean {
+  return (
+    batch.passId != null ||
+    batch.worktreePath !== null ||
+    batch.failure !== null ||
+    batch.state === B.Open ||
+    batch.state === B.Failed
+  );
+}
+
 /**
- * Where a task's work ships: its branch, why a ship failed and what the builder can do about it. The
- * pull request link is on the drawer's status line, beside the CI link, and is not repeated here.
+ * Where a task's work ships, under its branch's name: its folder, why a ship failed and what the builder can do
+ * about it. The pull request opens from the top of the drawer and is not repeated here.
  */
 export function BatchPanel({
   batch,
@@ -104,7 +104,6 @@ export function BatchPanel({
   if (batch.passId != null)
     return (
       <Stack gap="xs" aria-label="Delivery" role="group" align="flex-start">
-        {batch.branch ? <Code>{batch.branch}</Code> : null}
         <Text size="xs" c="dimmed">
           It ships when the UI Workbench pass closes, and is abandoned with it.
         </Text>
@@ -118,43 +117,14 @@ export function BatchPanel({
 
   return (
     <Stack gap="xs" aria-label="Delivery" role="group">
-      <Group gap="xs" wrap="nowrap">
-        {batch.branch ? (
-          // The branch is a slug of the title; a long one is cut with an ellipsis, whole in its tooltip.
-          <Code
-            title={batch.branch}
-            style={{
-              minWidth: 0,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {batch.branch}
-          </Code>
-        ) : null}
-        {path ? (
-          <CopyButton value={path}>
-            {({ copied, copy }) => (
-              <Tooltip label={copied ? 'Copied' : `Copy worktree path: ${path}`} withArrow>
-                <ActionIcon
-                  size="sm"
-                  variant="subtle"
-                  color={copied ? 'green' : 'gray'}
-                  aria-label="Copy worktree path"
-                  onClick={copy}
-                >
-                  {copied ? (
-                    <IconCheck size={16} stroke={1.5} />
-                  ) : (
-                    <IconCopy size={16} stroke={1.5} />
-                  )}
-                </ActionIcon>
-              </Tooltip>
-            )}
-          </CopyButton>
-        ) : null}
-      </Group>
+      {path === null ? null : (
+        <Group gap={4} wrap="nowrap">
+          <Text size="xs" ff="monospace" c="dimmed" truncate title={path}>
+            {path}
+          </Text>
+          <CopyName name={path} what="Worktree Path" />
+        </Group>
+      )}
       {batch.failure ? (
         <Stack gap={2}>
           <Text size="sm" c="red">

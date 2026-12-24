@@ -9,14 +9,18 @@ import { useSendTaskAttachment } from '../../daemon/task-attachment-queries';
 
 const MAX_MB = ATTACHMENT_MAX_BYTES / (1024 * 1024);
 
+/** Why a file is too big to attach, or null; it is known before the file is read. */
+export function tooBig(file: { readonly name: string; readonly size: number }): string | null {
+  return file.size > ATTACHMENT_MAX_BYTES
+    ? `${file.name} is over the limit of ${String(MAX_MB)} MB`
+    : null;
+}
+
 /** The attach kit's adapter for one task: the size check the daemon would make, then the send. */
 export function useTaskAttachAdapter(): (taskId: TaskId) => AttachAdapter<TaskAttachmentDto> {
   const { send, landed } = useSendTaskAttachment();
   return (taskId) => ({
-    check: (file) =>
-      file.size > ATTACHMENT_MAX_BYTES
-        ? `${file.name} is over the limit of ${String(MAX_MB)} MB`
-        : null,
+    check: tooBig,
     send: async (file, report, signal) => {
       const attached = await send(taskId, file, report, signal);
       await landed(taskId);
