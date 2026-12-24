@@ -265,7 +265,8 @@ jobs:
     # evaluate after a failed need, which a plain `if` would not. A release-please pull request skips it
     # too: its version bump in the Rust crate is checked by cargo-deny's `cargo metadata --locked`.
     if: ${{ !cancelled() && needs.desktop-scope.outputs.desktop != 'false' && needs.release-scope.outputs.release_only != 'true' }}
-    runs-on: macos-15
+    # GitHub's Intel Macs are easier to get than its arm64 ones, and nothing here depends on the chip.
+    runs-on: macos-15-intel
     # A cold Rust cache rebuilds the Tauri crate and its dependencies.
     timeout-minutes: 30
     permissions:

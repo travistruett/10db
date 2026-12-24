@@ -15,6 +15,7 @@ lefthook = "2.3.3"
 
 [settings]
 lockfile = true
-# The only platforms 10db builds and tests on. A tool that drops another one (cargo-deny ships no Intel Mac
-# build) would otherwise stop every `mise lock`.
+# The platforms every tool is locked for. A tool that drops another one (cargo-deny ships no Intel Mac build)
+# would otherwise stop every `mise lock`. CI's Intel Macs use only Node, pnpm and Rust: after a bump of the first
+# two, `mise lock node pnpm --platform macos-x64` locks their Intel downloads too.
 lockfile_platforms = ["macos-arm64", "linux-x64"]
