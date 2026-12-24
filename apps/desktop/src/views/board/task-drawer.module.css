@@ -144,6 +144,7 @@
 
 /* The thread brings 16px of its own; the rest of the drawer's 24px comes from here. */
 .chat {
+  container-type: size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -160,6 +161,11 @@
 .offerWords {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The list an answer suggests stands under it, and never takes the answer's room: `SUGGESTED_ROOM`. */
+.suggested {
+  flex: none;
 }
 
 /* A long note shown whole scrolls here, so the answer above it keeps its room. */

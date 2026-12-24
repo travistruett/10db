@@ -11,6 +11,9 @@ import {
 /** What a Ready card says when Auto-start leaves its task for the builder's Start. */
 export const AUTO_START_SKIPS_LINE = "Auto-start won't start it in Your folder";
 
+/** What Auto-start says of a task that never says what done means, which it leaves for the builder's Start. */
+const NO_CRITERIA_LINE = 'Auto-start skips it: it has no acceptance criteria yet';
+
 /** What Auto-start says of each hold; a hold that has ended can't clear by itself. */
 const HOLD_LINES: Record<DependencyHold, { ended: boolean; line: (title: string) => string }> = {
   [DependencyHold.Unfinished]: {
@@ -56,8 +59,8 @@ function linearLine(hold: AutoStartHold): string | null {
 
 /**
  * Why Auto-start, switched on, passes over a task that has never run and sits in no column or pass: a
- * Ready one set to Your folder, one waiting on a prerequisite, or one its Linear issue holds back. Null
- * when it has nothing to say.
+ * Ready one set to Your folder, one waiting on a prerequisite, one that still owes its acceptance criteria, or one
+ * its Linear issue holds back. Null when it has nothing to say.
  */
 export function autoStartLine(autoStart: boolean, task: TaskDto): string | null {
   const untouched =
@@ -71,6 +74,7 @@ export function autoStartLine(autoStart: boolean, task: TaskDto): string | null 
   const dependency =
     task.boardStatus === BoardStatus.Backlog ? dependencyLine(task.unmetDependencies ?? []) : null;
   if (dependency !== null) return dependency;
+  if (task.criteriaOwed === true) return NO_CRITERIA_LINE;
   return task.autoStartHold === undefined ? null : linearLine(task.autoStartHold);
 }
 

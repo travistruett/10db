@@ -16,6 +16,7 @@ const RESULT_OF_TOOL: Readonly<Partial<Record<string, ChatToolResult['kind']>>> 
   [ChatToolName.StartTask]: 'start',
   [ChatToolName.SetTitle]: 'title',
   [ChatToolName.OfferTaskActions]: 'task_offer',
+  [ChatToolName.SuggestCriteria]: 'task_criteria',
 };
 
 /** The result a chat tool call carries, or null when it is not one, or its result does not parse. */

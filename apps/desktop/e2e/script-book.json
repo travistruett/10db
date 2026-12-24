@@ -1305,7 +1305,7 @@
       }
     ]
   ],
-  "Chat: Is anything unclear in it?": [
+  "Chat: Suggest acceptance criteria": [
     [
       {
         "do": "consume"
@@ -1314,6 +1314,32 @@
         "do": "mcp",
         "tool": "list_tasks",
         "args": {}
+      },
+      {
+        "do": "mcp",
+        "tool": "suggest_criteria",
+        "args": {
+          "taskId": "$task:Ship the widget notes",
+          "criteria": [
+            "notes/widget.txt holds the notes",
+            "The notes say who to ask",
+            "Every widget is listed once"
+          ]
+        }
+      },
+      {
+        "do": "say",
+        "text": "Should the notes name a person or a team?"
+      },
+      {
+        "do": "turn_complete"
+      },
+      {
+        "do": "await_message",
+        "contains": "Is anything unclear in it?"
+      },
+      {
+        "do": "consume"
       },
       {
         "do": "mcp",

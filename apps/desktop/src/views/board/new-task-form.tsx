@@ -1,6 +1,5 @@
 import {
   Delivery,
-  newTaskRefusal,
   TaskStatus,
   type Effort,
   type ModelSetting,
@@ -27,6 +26,7 @@ import { TasksMade, WhereWorkRuns } from '../../shell/where-work-runs';
 import { useAttachWithNotice } from './task-attach';
 import { boardAreaLabel } from './area-label';
 import { criteriaLines } from './areas-text';
+import { criteriaToSuggest } from './criteria-to-suggest';
 import { LabelWithHelp } from './field-help';
 import { draftFor, landingFromDraft, type LandingDraft } from './landing-draft';
 import { LandingField } from './landing-field';
@@ -98,11 +98,6 @@ export function NewTaskForm({
       setFormError('Give the task a title');
       return;
     }
-    const refusal = newTaskRefusal({ acceptanceCriteria });
-    if (refusal !== null) {
-      setFormError(refusal);
-      return;
-    }
     const where = landingFromDraft(landing);
     if (pullRequests && !where.ok) {
       setFormError(null);
@@ -129,6 +124,7 @@ export function NewTaskForm({
         onSuccess: (task) => {
           // The files go once the task exists; the form closes at once and a notification says how far they are.
           void attachWithNotice(task, files);
+          if (acceptanceCriteria.length === 0) criteriaToSuggest.add(task.id);
           onCreated(task);
         },
       },
@@ -201,6 +197,9 @@ export function NewTaskForm({
               setCriteriaText(e.currentTarget.value);
             }}
           />
+          <Text size="xs" c="dimmed" mt={6}>
+            Not sure yet? Leave it empty, and 10db reads your code and suggests some.
+          </Text>
         </Box>
         <AttachTarget
           window="Drop Files to Attach"

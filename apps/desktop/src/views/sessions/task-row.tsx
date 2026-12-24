@@ -171,6 +171,15 @@ export function TaskRow({
           undo: null,
           undone: '',
         };
+      case 'task_criteria':
+        return {
+          dot: false,
+          title: `Suggested ${String(result.criteria.length)} acceptance ${result.criteria.length === 1 ? 'criterion' : 'criteria'}`,
+          meta: result.criteria.join(' · '),
+          board: result.taskId,
+          undo: null,
+          undone: '',
+        };
       case 'title':
         return {
           dot: false,

@@ -1,3 +1,4 @@
+import type { NewTaskInput } from '@10db/contracts';
 import {
   GithubSigninDto,
   GithubStatusDto,
@@ -200,7 +201,7 @@ import {
   DesignCheckId,
   TaskId,
   ChangesScope,
-  NewTaskInput,
+  WindowTaskInput,
   PlacementMoveRequest,
   OnboardingRunDto,
   OnboardingAllowHostsBody,
@@ -1089,7 +1090,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post(
       '/projects/:projectId/tasks',
-      validator('json', (value): NewTaskInput => NewTaskInput.parse(value)),
+      validator('json', (value): NewTaskInput => WindowTaskInput.parse(value)),
       async (c) =>
         c.json(
           await deps.services.createTask(
