@@ -13,8 +13,17 @@ export const listDirectory: ListDirectory = (dir) => readdir(dir, { withFileType
  */
 const SETTLED_AFTER_MS = 2_000;
 
-/** Lane copies come and go, so the directories walked longest ago are forgotten past this many. */
-const MAX_DIRECTORIES = 100_000;
+/**
+ * How many directories are remembered at most. Past it the rest are listed on every walk, and none is
+ * forgotten to make room: a walk of more than this many would forget each just before the next walk needs it.
+ */
+const MAX_DIRECTORIES = 250_000;
+
+/** Lane copies come and go, so a full memory may forget a directory no walk has reached for this long. */
+const FORGOTTEN_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** A full memory is searched for forgettable directories at most this often, not once for each directory. */
+const SEARCHED_EVERY_MS = 60 * 60 * 1000;
 
 /** Starts every name a walk looks for: `EnvNames`' secrets and templates, in a lane's walk and a chat's. */
 const KEPT_PREFIXES = ['.env', '.dev.vars'].map(foldPathCase);
@@ -27,6 +36,8 @@ interface Listing {
   readonly mtimeNs: bigint;
   readonly ctimeNs: bigint;
   readonly entries: readonly Dirent[];
+  /** When a walk last reached it, in ms. */
+  walkedAt: number;
 }
 
 function isKept(entry: Dirent): boolean {
@@ -40,37 +51,56 @@ function isKept(entry: Dirent): boolean {
  * its timestamps moved. Adding, removing or renaming an entry moves its directory's, so a new `.env` is always
  * seen. It answers the subdirectories and the `.env*` and `.dev.vars*` entries only, and never remembers a
  * failure: an error keeps its `code`. Walks may share one at the same time, as each checks the timestamps itself.
+ * Once it holds `limit` directories, one it doesn't know is only listed, with no timestamps read, so a walk
+ * past the limit costs no more than one that remembers nothing.
  */
 export function createDirectoryListings(
-  deps: { readonly list?: ListDirectory; readonly now?: () => number } = {},
+  deps: {
+    readonly list?: ListDirectory;
+    readonly now?: () => number;
+    readonly limit?: number;
+  } = {},
 ): ListDirectory {
   const list = deps.list ?? listDirectory;
   const now = deps.now ?? Date.now;
-  // In the order they were last walked, which a Map keeps.
+  const limit = deps.limit ?? MAX_DIRECTORIES;
   const listings = new Map<string, Listing>();
+  let searchedAt = -Infinity;
+  const hasRoom = (at: number): boolean => {
+    if (listings.size >= limit && at - searchedAt >= SEARCHED_EVERY_MS) {
+      searchedAt = at;
+      for (const [dir, { walkedAt }] of listings)
+        if (at - walkedAt >= FORGOTTEN_AFTER_MS) listings.delete(dir);
+    }
+    return listings.size < limit;
+  };
+  const listKept = async (dir: string): Promise<readonly Dirent[]> => {
+    const kept = (await list(dir)).filter(isKept);
+    return kept.length === 0 ? NO_ENTRIES : kept;
+  };
   return async (dir) => {
-    // Both before the listing: a change made after them moves the timestamps the next walk compares.
+    // The clock and the timestamps are read before the listing: a change made after them moves the
+    // timestamps the next walk compares.
     const at = now();
-    const { dev, ino, mtimeNs, ctimeNs, mtimeMs, ctimeMs } = await stat(dir, { bigint: true });
     const known = listings.get(dir);
-    listings.delete(dir);
+    // Before any await, so a search that runs meanwhile doesn't forget it.
+    if (known !== undefined) known.walkedAt = at;
+    else if (!hasRoom(at)) return listKept(dir);
+    const { dev, ino, mtimeNs, ctimeNs, mtimeMs, ctimeMs } = await stat(dir, { bigint: true });
     if (
       known !== undefined &&
       known.dev === dev &&
       known.ino === ino &&
       known.mtimeNs === mtimeNs &&
       known.ctimeNs === ctimeNs
-    ) {
-      listings.set(dir, known);
+    )
       return known.entries;
-    }
-    const kept = (await list(dir)).filter(isKept);
-    const entries = kept.length === 0 ? NO_ENTRIES : kept;
-    if (at - Number(mtimeMs > ctimeMs ? mtimeMs : ctimeMs) >= SETTLED_AFTER_MS) {
-      listings.set(dir, { dev, ino, mtimeNs, ctimeNs, entries });
-      const oldest = listings.size > MAX_DIRECTORIES ? listings.keys().next() : null;
-      if (oldest?.done === false) listings.delete(oldest.value);
-    }
+    listings.delete(dir);
+    const entries = await listKept(dir);
+    const settled = at - Number(mtimeMs > ctimeMs ? mtimeMs : ctimeMs) >= SETTLED_AFTER_MS;
+    // Checked again: directories are walked together, so others may have taken the last places meanwhile.
+    if (settled && listings.size < limit)
+      listings.set(dir, { dev, ino, mtimeNs, ctimeNs, entries, walkedAt: at });
     return entries;
   };
 }
