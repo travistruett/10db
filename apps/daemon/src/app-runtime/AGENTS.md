@@ -41,6 +41,13 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
 - `port-held.ts` says whether all that listens at a lease's address is the app the runtime started. A share asks it
   before its door opens and while it is open; every doubt is a no. The ledger samples once a second, so a start
   ends with one `look()`: a server its command left running is in the ledger before anyone asks.
+- `left-server.ts` says when a listener on the app's port is one the start command left in a session of its own, which
+  no sample ties to it. The runtime asks once the app is up and again as it ends, and only for a copy it cut: what it
+  names joins the ledger, so a stop ends it and `holdsPort` and a lane's browser count it as the app. In a standing
+  copy it is never asked and nothing is signalled. `left(target)` then says what still answers where the app was
+  stopped, and the Try It panel shows it
+  (`decisions/2026-12-24-a-detached-server-is-ended-only-when-it-is-proved-the-copys.md`). It stays silent about an
+  app a container serves: a standing copy's containers are its batch's and keep running.
 - `copy-cut.ts` makes and removes a made copy; `batch-busy.ts` says whether a lane, gate or ship check of a batch
   runs, which keeps its app from being stopped.
 - `budget-rule.ts` is the pure admission rule (`decisions/2026-12-08-copy-apps-share-a-memory-budget-from-the-mac.md`):

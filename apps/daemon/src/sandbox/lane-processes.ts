@@ -132,6 +132,15 @@ export interface LaneProcessWatch {
   /** Reads the processes now rather than at the next sample, for a caller about to ask who the session's are. */
   look(): Promise<void>;
   /**
+   * Remembers the pids `prove` names of a fresh reading: processes the caller can show are the session's though
+   * nothing here ties them to it, such as a server that left its tree and groups before any sample. `since` is when
+   * the session's own process started, in ms; nothing is asked while that is unknown. They are then followed and
+   * stopped as the rest are, by pid and start time. A reading or a proof that fails adds nothing. Never rejects.
+   */
+  adopt(
+    prove: (rows: readonly ProcessRow[], since: number) => Promise<ReadonlySet<number>>,
+  ): Promise<void>;
+  /**
    * Stops sampling and stops every process the session started that still runs. Rejects when the
    * machine's processes cannot be read, or no reading ever listed the session's own process, having
    * stopped nothing it could not identify.
@@ -424,6 +433,8 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
       })
       .map((r) => ({ pid: r.pid, startedAt: r.startedAt, pgid: r.pgid }));
   }
+  /** What `adopt` was shown to be the session's, kept apart so that a reading begun before it forgets none. */
+  let adopted: ProcessMember[] = [];
   /** Children of launchd whose open paths were read and found not to be the session's. */
   let judged = new Set<string>();
   const rowKeyOf = (row: { readonly pid: number; readonly startedAt: string }): string =>
@@ -501,7 +512,12 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
   /** Who the session's processes are in `rows`: the known ones and theirs, and launchd's orphans. */
   async function membersIn(rows: readonly ProcessRow[]): Promise<ProcessMember[]> {
     // The daemon's own group is protected by its row; no other is spared while the session runs.
-    const members = findMembers(rows, [...known, ...rootGroupMembers(rows)], ownPid, []);
+    const members = findMembers(
+      rows,
+      [...known, ...adopted, ...rootGroupMembers(rows)],
+      ownPid,
+      [],
+    );
     const orphans = await orphansOrNone(rows, members);
     return orphans.length === 0 ? members : findMembers(rows, [...members, ...orphans], ownPid, []);
   }
@@ -606,6 +622,32 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
       return unread === null;
     },
     look: () => sample(deps.table),
+    async adopt(prove) {
+      if (!isWatching() || Number.isNaN(since)) return;
+      let rows: readonly ProcessRow[];
+      try {
+        rows = await deps.table();
+      } catch (error) {
+        report(LaneProcessFailure.Table, error);
+        return;
+      }
+      let proven: ReadonlySet<number>;
+      try {
+        proven = await prove(rows, since);
+      } catch (error) {
+        report(LaneProcessFailure.OpenPaths, error);
+        return;
+      }
+      if (!isWatching()) return;
+      const had = new Set(adopted.map(rowKeyOf));
+      const found = rows
+        .filter((row) => proven.has(row.pid) && !had.has(rowKeyOf(row)))
+        .map((row) => ({ pid: row.pid, startedAt: row.startedAt, pgid: row.pgid }));
+      if (found.length === 0) return;
+      adopted = [...adopted, ...found];
+      known = [...known, ...found];
+      persist();
+    },
     async end() {
       watching.on = false;
       timer?.cancel();
@@ -616,7 +658,7 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
           'the session’s own process was never read, so what its commands left running could not be found',
         );
       }
-      if (known.length === 0) return;
+      if (known.length === 0 && adopted.length === 0) return;
       // What a command left since the last sample. A table that can't be read rejects below.
       let rows: readonly ProcessRow[] | null = null;
       try {
@@ -626,7 +668,12 @@ export function createLaneProcessWatch(deps: LaneProcessWatchDeps): LaneProcessW
       }
       if (rows !== null) {
         noteDaemonGroup(rows);
-        const mine = findMembers(rows, [...known, ...rootGroupMembers(rows)], ownPid, []);
+        const mine = findMembers(
+          rows,
+          [...known, ...adopted, ...rootGroupMembers(rows)],
+          ownPid,
+          [],
+        );
         const orphans = await orphansOrNone(rows, mine);
         const found = [...mine, ...orphans].filter((m) => !known.some((k) => k.pid === m.pid));
         if (found.length > 0) {

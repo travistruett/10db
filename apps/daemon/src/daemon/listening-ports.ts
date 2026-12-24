@@ -34,6 +34,7 @@ function withCwds(
   const dirs = new Map(lsofRecords(cwds, CwdProcess).map((r) => [r.p, r.n[0] ?? null]));
   return listening.flatMap((process) =>
     process.n.map((address) => ({
+      pid: process.p,
       port: address.port,
       host: address.host,
       cwd: dirs.get(process.p) ?? null,

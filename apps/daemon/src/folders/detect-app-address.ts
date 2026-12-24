@@ -8,6 +8,7 @@ import { equalOrUnder } from '../git';
 
 /** A TCP port a process on this Mac listens on, as `lsof` lists it. */
 export interface Listener {
+  readonly pid: number;
   readonly port: number;
   /** The address it is bound to as `lsof -n` prints it: `127.0.0.1`, `*`, `[::1]`, `[::]`. */
   readonly host: string;

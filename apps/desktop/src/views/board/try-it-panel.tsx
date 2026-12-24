@@ -159,6 +159,21 @@ function faceOf(preview: TaskPreviewDto, tryIt: TryIt): Face {
       state: 'failed',
       body: <Failure problem={lost} output={failure?.problem === lost ? failure.output : ''} />,
     };
+  if (preview.left !== null)
+    return {
+      title: 'Something is still running',
+      state: 'rest',
+      body: (
+        <Text size="sm" c="dimmed">
+          10db ended what it started, but {preview.left.by ?? 'something'} still answers at{' '}
+          <Text span inherit ff="monospace" c="var(--mantine-color-text)">
+            {new URL(preview.left.url).host}
+          </Text>
+          . 10db can't prove it belongs to this task, so it left it alone. End it yourself to free
+          the address.
+        </Text>
+      ),
+    };
   const cost = costWords(preview);
   return {
     title: 'Try it yourself',
