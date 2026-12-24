@@ -1,7 +1,17 @@
 import type { LinearReadsDto, LinearSignInRowDto, ProjectDto } from '@10db/contracts';
-import { ActionIcon, Button, Group, Menu, Stack, Switch, Text, Tooltip } from '@mantine/core';
+import {
+  ActionIcon,
+  Anchor,
+  Button,
+  Group,
+  Menu,
+  Stack,
+  Switch,
+  Text,
+  Tooltip,
+} from '@mantine/core';
 import { IconDots, IconKey } from '@tabler/icons-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useLinearReadActions } from '../../daemon/linear-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
 import { ConnectionStatus } from './connection-status';
@@ -110,19 +120,25 @@ export function LinearConnectionRow({
   const editing = panel === Panel.Key || (reads.unavailable && on);
   const saved =
     others.length === 0 ? null : (
-      <Group gap="xs">
-        {others.map((other) => (
-          <Button
-            key={other.id}
-            size="compact-sm"
-            variant="default"
-            disabled={saving}
-            onClick={() => void save({ action: 'select', connectionId: other.id })}
-          >
-            {`Use the Saved ${other.workspaceName} Key`}
-          </Button>
+      <Text size="xs" c="dimmed">
+        Or use a saved key:{' '}
+        {others.map((other, i) => (
+          <Fragment key={other.id}>
+            {i > 0 ? ', ' : null}
+            <Anchor
+              component="button"
+              type="button"
+              inherit
+              underline="always"
+              aria-label={`Use the Saved ${other.workspaceName} Key`}
+              disabled={saving}
+              onClick={() => void save({ action: 'select', connectionId: other.id })}
+            >
+              {other.workspaceName}
+            </Anchor>
+          </Fragment>
         ))}
-      </Group>
+      </Text>
     );
   return (
     <>
