@@ -62,6 +62,7 @@ export {
   createEditorLookup,
   createFolderOpener,
   openPassInEditor,
+  openTaskFolderInEditor,
   type FolderOpener,
   type OpenInEditorDeps,
 } from './open-in-editor';

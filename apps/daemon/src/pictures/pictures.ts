@@ -342,7 +342,16 @@ export interface PicturesDeps {
    */
   readonly appRuntime: Pick<
     AppRuntime,
-    'hold' | 'untilRoom' | 'open' | 'expect' | 'appUrlOf' | 'quiesce' | 'resume' | 'waiting'
+    | 'hold'
+    | 'untilRoom'
+    | 'open'
+    | 'expect'
+    | 'appUrlOf'
+    | 'runningAt'
+    | 'mayStop'
+    | 'quiesce'
+    | 'resume'
+    | 'waiting'
   >;
   readonly state: StateStore;
   readonly bus: EventBus;
@@ -436,6 +445,8 @@ export interface PicturesDeps {
    * from one to start; absent, no copy app is known to run.
    */
   readonly appAnswers?: (appUrl: string) => Promise<boolean>;
+  /** The end of a start's log, masked, for Try It to say what the start is doing; absent, it says only the step. */
+  readonly logTail?: (path: string) => Promise<string>;
 }
 
 /** What a QA lane's browser is seeded with. */
@@ -529,6 +540,8 @@ export interface Pictures {
     answer?: AppAnswer,
     how?: AppOpenHow,
   ): Promise<TaskPreviewOpenDto>;
+  /** Ends an open under way, with a start nothing else waits for; whether there was one. */
+  cancelTaskPreview(taskId: TaskId): Promise<boolean>;
   /**
    * A QA lane's sign-in to the project's shared app: the kept state, cut to the app host's cookies and
    * the app's origin, or the dev login run first (the app brought up before it) when none is kept, one
@@ -1618,7 +1631,9 @@ export function startPictures(deps: PicturesDeps): Pictures {
   });
   const copyPreview = createCopyPreview({
     db,
+    now: () => deps.clock.now().getTime(),
     runtime: deps.appRuntime,
+    ...(deps.logTail === undefined ? {} : { logTail: deps.logTail }),
     held: heldForTeardown,
     ...(deps.appAnswers === undefined ? {} : { answers: deps.appAnswers }),
   });
@@ -4166,6 +4181,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     browserSignIn,
     previewOfTask: (taskId) => copyPreview.stateOf(taskId),
     openTaskPreview,
+    cancelTaskPreview: (taskId) => copyPreview.cancel(taskId),
     laneSignIn,
     laneCopySignIn,
     bytesOf(sha256) {

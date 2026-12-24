@@ -16,8 +16,8 @@ import { z } from 'zod';
 import { passCheckout } from '../delivery';
 import type { RunOpen } from '../takeover';
 
-// Spec §8: Open in Editor opens a pass's copy in the builder's editor, with `open -a` as Open in
-// Terminal does. The webview has no capability for it.
+// Open in Editor opens a pass's copy, or the one a task's work stands in, in the builder's editor, with `open -a`
+// as Open in Terminal does. The webview has no capability for it.
 
 /** How long `open` may take to hand the folder to the app. */
 const OPEN_TIMEOUT_MS = 30_000;
@@ -119,7 +119,7 @@ export function createFolderOpener(run: RunOpen = runWithExecFile): FolderOpener
       // An aborted open is 10db stopping, not the app failing.
       if (signal.aborted) throw error;
       if (!existsSync(folder)) {
-        throw new UpstreamError("The pass's copy folder isn't there to open.");
+        throw new UpstreamError("The copy's folder isn't there to open.");
       }
       throw new UpstreamError(
         `${app} isn't installed or didn't open. Choose another in Settings › Sessions.`,
@@ -273,6 +273,16 @@ export async function openPassInEditor(
       path: file,
       ...(target.line === undefined ? {} : { line: target.line }),
     });
+}
+
+/** Opens the folder a task's work stands in, in the builder's editor; refused (409) while none does. */
+export async function openTaskFolderInEditor(
+  deps: Omit<OpenInEditorDeps, 'db'>,
+  folder: string | null,
+  signal: AbortSignal,
+): Promise<void> {
+  if (folder === null) throw new ConflictError('The task has no copy of its own to open.');
+  await deps.opener(await chooseEditor(deps.setting(), deps.lookup), folder, signal);
 }
 
 /**

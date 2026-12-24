@@ -995,16 +995,32 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   await copySheet.getByRole('button', { name: 'Start 1 task' }).click();
   await expect(copySheet).toBeHidden();
 
-  // A task holding a page offers Try It in its drawer, with what starting its app costs under it; the button runs the
-  // project's start command and opens the address it prints in a new tab (the browser has no Preview window).
+  // The drawer offers to try the task's own app, with what starting it costs; the button runs the project's start command
+  // and opens the address it prints in a new tab (the browser has no Preview window). The drawer then says where it runs.
   await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
-  const tryIt = taskDrawer.getByRole('button', { name: 'Try It', exact: true });
+  const panel = taskDrawer.getByTestId('try-it');
+  const tryIt = panel.getByRole('button', { name: 'Try It', exact: true });
   await expect(tryIt).toBeVisible({ timeout: 60_000 });
-  await expect(taskDrawer.getByText(/^About \d+\.\d GB/)).toBeVisible();
+  await expect(panel).toContainText(/about \d+\.\d GB of memory/);
+  // The copy its work stands in opens in the builder's editor (the opener here records, and launches nothing).
+  await panel.getByRole('button', { name: 'Open in Editor' }).click();
+  const editorLog = resolve(E2E_DATA, 'open-in-editor.log');
+  await expect
+    .poll(() => {
+      const [, folder = ''] = existsSync(editorLog)
+        ? readFileSync(editorLog, 'utf8').trim().split('\t')
+        : [];
+      return existsSync(resolve(folder, '.git')) && folder !== '' && folder !== E2E_REPO;
+    })
+    .toBe(true);
   const startedTab = page.waitForEvent('popup');
   await tryIt.click();
   await expect.poll(async () => (await startedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
-  await expect(tryIt).toBeEnabled({ timeout: 30_000 });
+  await expect(panel).toHaveAttribute('data-state', 'running', { timeout: 30_000 });
+  await expect(panel).toContainText(new URL(copyAppUrl).host);
+  await expect(panel.getByRole('button', { name: 'Open App' })).toBeVisible();
+  // Its run still uses the copy, so nothing offers to stop the app under it.
+  await expect(panel.getByRole('button', { name: 'Stop' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();
   // The card face has no Try It; its ⋯ menu has, and opens the same app.

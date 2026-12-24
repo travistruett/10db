@@ -3757,6 +3757,15 @@ export function createApp(deps: ApiDeps) {
         ),
       );
     })
+    .delete('/tasks/:taskId/preview', async (c) => {
+      const taskId = TaskId.parse(c.req.param('taskId'));
+      await deps.services.stopTaskPreview(taskId);
+      return c.json(TaskPreviewDto.parse(await deps.services.taskPreview(taskId)));
+    })
+    .post('/tasks/:taskId/open-in-editor', async (c) => {
+      await deps.services.openTaskInEditor(TaskId.parse(c.req.param('taskId')), c.req.raw.signal);
+      return c.body(null, 204);
+    })
     .get('/projects/:projectId/app', (c) =>
       c.json(
         ProjectAppDto.parse(deps.services.projectApp(ProjectId.parse(c.req.param('projectId')))),

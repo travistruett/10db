@@ -183,7 +183,10 @@
   `appUrl` (a worktree's own preview, from `check_design`), it shoots there with the project's shared sign-in and
   holds, starts and copies nothing; it refuses the daemon's own port.
 - Try It (`copy-preview.ts`, `/tasks/:taskId/preview`; `POST` takes `{answer?, how?}`): the sign-in address it returns
-  carries a token, is never logged, and both routes stay refused to the dev UI and the agent skill.
+  carries a token, is never logged, and its routes stay refused to the dev UI and the agent skill. `GET`'s `url` is the
+  app's plain address. How far a start is and why the last one failed are kept in memory here, so a restart forgets
+  them; the line a start printed last and a failure's output are masked before they leave. `DELETE` ends a start under
+  way through its own signal (one another holder also waits for goes on), then stops the app.
 - `PicturesDeps.ensureApp` (`app-start/`, `decisions/2026-11-26-10db-brings-the-dev-stack-up-before-a-picture-or-a-sign-in.md`)
   runs before a capture's shots, before each dev login (a failed one sets the status line's sign-in problem) and
   before `shootNow`'s `holdApp`; a stack that will not start skips the capture or sign-in, logs why, and leaves the
