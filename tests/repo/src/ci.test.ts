@@ -118,10 +118,20 @@ describe('CI workflow', () => {
   });
 
   it.each([
-    ['The job was not acquired by Runner of type hosted even after multiple attempts', true],
-    ['The run was canceled by @builder.', false],
-  ])('reruns a build of main when GitHub says "%s": %s', (note, reruns) => {
-    const job = readWorkflow('.github/workflows/release-dry-run.yml').jobs['rerun'];
+    [
+      'release-dry-run',
+      'The job was not acquired by Runner of type hosted even after multiple attempts',
+      true,
+    ],
+    ['release-dry-run', 'The run was canceled by @builder.', false],
+    [
+      'release',
+      'The job was not acquired by Runner of type hosted even after multiple attempts',
+      true,
+    ],
+    ['release', 'The run was canceled by @builder.', false],
+  ])('reruns %s when GitHub says "%s": %s', (workflow, note, reruns) => {
+    const job = readWorkflow(`.github/workflows/${workflow}.yml`).jobs['rerun'];
     // Such a job fails its run, so a condition on needs' "cancelled" or on cancelled() may never hold.
     expect(job?.if).toContain('always()');
     expect(job?.if).not.toContain('cancelled');
