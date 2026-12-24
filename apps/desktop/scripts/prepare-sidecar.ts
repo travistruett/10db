@@ -24,8 +24,18 @@ if (process.version !== `v${pinned}`) {
   );
 }
 
-const triple = /^host: (\S+)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))?.[1];
+// Tauri names the platform it builds for. A run by hand builds for this one.
+const triple =
+  process.env['TAURI_ENV_TARGET_TRIPLE'] ??
+  /^host: (\S+)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))?.[1];
 if (!triple) throw new Error('rustc -vV did not report a host triple');
+const arch = triple.startsWith('aarch64-') ? 'arm64' : 'x64';
+// Another architecture's Node can't run this script, so scripts/release/build-macos.sh names its binary.
+const sidecarNode =
+  process.env['TENDB_SIDECAR_NODE'] ?? (arch === process.arch ? process.execPath : undefined);
+if (!sidecarNode) {
+  throw new Error(`Building for ${triple} on ${process.arch} needs TENDB_SIDECAR_NODE, its Node.`);
+}
 
 // The phone's served app (dist-app/) goes into the daemon bundle, so it is built first.
 execFileSync('pnpm', ['--filter', '@10db/desktop', 'build:app'], { cwd: repo, stdio: 'inherit' });
@@ -34,17 +44,18 @@ const resources = resolve(tauri, 'resources', 'daemon');
 execFileSync('pnpm', ['--filter', '@10db/daemon', 'exec', 'tsx', 'scripts/build.ts', resources], {
   cwd: repo,
   stdio: 'inherit',
+  env: { ...process.env, TENDB_BUNDLE_ARCH: arch },
 });
 
 const binaries = resolve(tauri, 'binaries');
 mkdirSync(binaries, { recursive: true });
 const target = resolve(binaries, `tendb-node-${triple}`);
-const source = statSync(process.execPath);
+const source = statSync(sidecarNode);
 // Signing changes the copy's size, so a stamp of the source decides whether to copy again.
 const stamp = `${process.version} ${String(source.size)} ${String(source.mtimeMs)}\n`;
 const stampPath = resolve(binaries, '.tendb-node.stamp');
 if (!existsSync(target) || !existsSync(stampPath) || readFileSync(stampPath, 'utf8') !== stamp) {
-  copyFileSync(process.execPath, target);
+  copyFileSync(sidecarNode, target);
   chmodSync(target, 0o755);
   if (process.platform === 'darwin') {
     execFileSync('codesign', ['--force', '--sign', '-', target], { stdio: 'inherit' });

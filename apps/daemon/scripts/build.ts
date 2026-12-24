@@ -211,9 +211,8 @@ function sqliteAddonPath(): string {
   const header = (process.report.getReport() as { header?: { glibcVersionRuntime?: string } })
     .header;
   const musl = process.platform === 'linux' && !header?.glibcVersionRuntime;
-  return resolve(
-    packageDir,
-    'prebuilds',
-    `${musl ? 'linuxmusl' : process.platform}-${process.arch}.node`,
-  );
+  // The app's bundle is for the Mac it will run on, which the desktop's prepare-sidecar.ts names.
+  const arch =
+    z.enum(['arm64', 'x64']).optional().parse(process.env['TENDB_BUNDLE_ARCH']) ?? process.arch;
+  return resolve(packageDir, 'prebuilds', `${musl ? 'linuxmusl' : process.platform}-${arch}.node`);
 }

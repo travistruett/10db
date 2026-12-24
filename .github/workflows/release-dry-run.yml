@@ -23,7 +23,8 @@ jobs:
   # workflow and for the artifact names unsigned-dmg and signed-dmg, and an installed app runs the
   # script it shipped with: renaming any of the three leaves installed apps with no update.
   build:
-    runs-on: macos-15
+    # GitHub's Intel Macs are easier to get than its arm64 ones, and build the same app.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     permissions:
       contents: read
@@ -46,6 +47,23 @@ jobs:
           path: dist/release/
           retention-days: 7
           if-no-files-found: error
+
+  # Only an arm64 Mac can start the app.
+  check:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-dmg
+          path: unsigned
+      - run: bash scripts/release/check-unsigned.sh unsigned/*.dmg
 
   # Signs main's build, so macOS takes every update for the same app and keeps the permissions it was
   # given. It is not notarized: only a download with quarantine needs that. The certificate is not the
