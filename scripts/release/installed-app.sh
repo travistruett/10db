@@ -144,9 +144,25 @@ running_pids() {
   echo $pids $alive
 }
 
+# running_pids, asked again for a few seconds while it cannot tell. A process that has ended is still
+# there until its parent reaps it, with no executable to tell it by, so for a moment it looks like one
+# that cannot be told. One that stays so is still answered with unverifiable_status.
+settled_pids() {
+  local looks=5 pids status
+  while :; do
+    status=0
+    pids="$(running_pids)" || status=$?
+    looks=$((looks - 1))
+    if [ "$status" -ne "$unverifiable_status" ] || [ "$looks" -eq 0 ]; then break; fi
+    sleep "${TENDB_INSTALL_QUIT_POLL_SECONDS:-1}"
+  done
+  echo "$pids"
+  return "$status"
+}
+
 refuse_while_running() {
   local pids status=0
-  pids="$(running_pids)" || status=$?
+  pids="$(settled_pids)" || status=$?
   [ "$status" -eq 0 ] || fail "could not check whether 10db is running (exit $status)"
   [ -z "$pids" ] || fail "10db is running (process $pids). Quit it with ⌘Q, then run this again. This script never quits 10db for you."
 }
@@ -189,7 +205,7 @@ quit_app() {
   local limit="${TENDB_INSTALL_QUIT_SECONDS:-90}" waited=0 status=0 pids=""
   step=quit
   quit_attempted=1
-  pids="$(running_pids)" || fail "could not check whether 10db is running (exit $?)"
+  pids="$(settled_pids)" || fail "could not check whether 10db is running (exit $?)"
   # An Apple event to an app that is not running may start it; nothing to quit then.
   if [ -n "$pids" ]; then
     if ! osascript -e "with timeout of 20 seconds" -e "tell application id \"$desktop_bundle_id\" to quit" \
@@ -202,8 +218,12 @@ quit_app() {
   while :; do
     status=0
     pids="$(running_pids)" || status=$?
-    [ "$status" -eq 0 ] || fail "could not check whether 10db has quit (exit $status)"
-    [ -n "$pids" ] || return 0
+    # A process that cannot be told is most likely one of the app's on its way out: waited for as one
+    # that still runs, and never installed over.
+    if [ "$status" -ne 0 ] && { [ "$status" -ne "$unverifiable_status" ] || [ "$waited" -ge "$limit" ]; }; then
+      fail "could not check whether 10db has quit (exit $status)"
+    fi
+    if [ "$status" -eq 0 ] && [ -z "$pids" ]; then return 0; fi
     [ "$waited" -lt "$limit" ] || fail "10db could not be quit: it did not quit within $limit seconds (still running: process $pids), so nothing was installed and the app in Applications is unchanged"
     waited=$((waited + 1))
     sleep "${TENDB_INSTALL_QUIT_POLL_SECONDS:-1}"
