@@ -51,8 +51,8 @@ To follow the newest build of `main` instead, see [Install and update](docs/inst
 3. **Start.** Each task gets the steps its risk calls for: a plan, the build, reviews, a check in a real browser.
 4. **Answer the Inbox.** Plans to approve, questions, and changes you asked to see. Everything else keeps moving.
 
-A new project commits to the branch you have checked out. To get pull requests instead, choose **One pull
-request per batch** in its settings ([how delivery works](docs/delivery.md)).
+A new project opens pull requests when `gh` is signed in and the repository is on GitHub. Otherwise it commits to
+your branch. **Delivery** in its settings changes that ([how delivery works](docs/delivery.md)).
 
 ## What you get
 
@@ -65,8 +65,8 @@ request per batch** in its settings ([how delivery works](docs/delivery.md)).
   Only the task that asked waits.
 - **UI Workbench.** Click what's wrong in your running app, and the agent gets the component, its file and line.
   Or send a review link to someone who doesn't have 10db.
-- **Knowledge.** Decisions and principles are kept and briefed into every session, so nothing settled is asked
-  twice.
+- **Knowledge.** Decisions and principles are kept and briefed into every session, so agents start with what's
+  settled.
 - **Radar.** Scheduled research on your stack and on agentic coding, checked against your repository.
 - **Evals.** 10db runs the evals in your repository against their bars, and finds the AI features that have none.
 - **Backup accounts.** Near a usage limit, work can move to another account, and back when the limit resets.
@@ -79,7 +79,7 @@ allow. A task's agent can't push or merge. Some things run outside that sandbox 
 test browser and tool servers of your own. [The security model](docs/security.md) says which, how it is tested and
 what it doesn't cover.
 
-10db has no server of its own. Your code goes only to the model providers and services you connect.
+10db has no server of its own, and sends your code only to the model providers and services you connect.
 
 To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
