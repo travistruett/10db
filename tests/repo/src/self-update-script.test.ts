@@ -267,6 +267,7 @@ describe('install-app.sh --apply', () => {
     });
     expect(result.status).toBe(1);
     expect(status()).toMatchObject({ ok: false, mode: 'apply', step: 'quit' });
+    expect(String(status()['message'])).toContain('there for 2 seconds and could not be read');
     expect(box.marker(app())).toBe('old build');
   });
 

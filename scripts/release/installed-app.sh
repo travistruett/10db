@@ -210,7 +210,7 @@ quit_app() {
     pids="$(running_pids)" || status=$?
     case "$status" in
       0) [ -n "$pids" ] || return 0 ;;
-      "$unverifiable_status") [ "$waited" -lt "$limit" ] || fail "could not check whether 10db has quit within $limit seconds (exit $status)" ;;
+      "$unverifiable_status") [ "$waited" -lt "$limit" ] || fail "10db could not be quit: a process of it was there for $limit seconds and could not be read (exit $status), so nothing was installed and the app in Applications is unchanged" ;;
       *) fail "could not check whether 10db has quit (exit $status)" ;;
     esac
     [ "$waited" -lt "$limit" ] || fail "10db could not be quit: it did not quit within $limit seconds (still running: process $pids), so nothing was installed and the app in Applications is unchanged"
