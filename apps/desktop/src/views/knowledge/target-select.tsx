@@ -73,10 +73,12 @@ export function TargetSelect({
       data={[
         { value: KnowledgeScope.Project, label: `${SCOPE_THIS_PROJECT} (${project.name})` },
         { value: KnowledgeScope.You, label: SCOPE_ALL_PROJECTS },
-        ...scopeAreas(project.areas).map((name) => ({
-          value: `${AREA_PREFIX}${name}`,
-          label: areaScopeLabel(name),
-        })),
+        ...scopeAreas(project.areas, value.scope === KnowledgeScope.Area ? value.area : null).map(
+          (name) => ({
+            value: `${AREA_PREFIX}${name}`,
+            label: areaScopeLabel(name, project.areas),
+          }),
+        ),
       ]}
       value={targetValue(value)}
       onChange={(next) => {
