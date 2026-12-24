@@ -42,7 +42,7 @@
   filed for, found by `sourceRunOfFixTask`, so a cancelled fix raises its card at once), and at daemon start
   over `recentlyLandedRuns`: the runs of batches shipped and the runs delivered in place that finished within
   `LANDED_WINDOW_MS`, so a sweep missed or failed when a run landed is made up. Hourly it looks only at
-  `landedRunsDueHourly`: runs landed in the last day, and runs a fix task was filed for. A new way for an older
+  `landedRunsDueHourly`: runs landed in the last day or whose evidence or task changed in it, and runs a fix task was filed for. A new way for an older
   landed run to change on its own must settle it or join that list. Each run is one `state.write` so a
   repeat finds what the last one wrote. It never reads Linear. Per run, in order:
   - It skips a run that has any Acceptance card that is not a product-call card (`builderOwnsOf`), in any state
