@@ -13,6 +13,7 @@ import { createLaneSandbox, type LaneSession } from '../src/sandbox';
 // The settings srt reads for a profile, as the gate and the repo servers hand it over.
 import { srtSettings } from '../src/sandbox/srt-settings';
 import { createTempRepo, type TempDir } from './fixtures';
+import { buildProcessReader } from './your-mcp-probe';
 
 /**
  * A builder's MCP server runs outside the sandbox, beside a lane whose commands run under srt and
@@ -47,6 +48,7 @@ describe.skipIf(!SEATBELT)("a builder's MCP server beside a lane (Seatbelt)", ()
   let server: ChildProcess;
   let pid: number;
   let read: string;
+  let reader: string;
 
   beforeAll(async () => {
     writeFileSync(canary, `canary-${token}\n`);
@@ -56,6 +58,8 @@ describe.skipIf(!SEATBELT)("a builder's MCP server beside a lane (Seatbelt)", ()
     mkdirSync(join(root, 't'));
     mkdirSync(join(root, 'r'));
     repo = createTempRepo();
+    // In the checkout, where a lane can read and run it.
+    reader = buildProcessReader(realpathSync(repo.path));
     const git = createGit();
     session = await createLaneSandbox({
       home,
@@ -85,7 +89,7 @@ describe.skipIf(!SEATBELT)("a builder's MCP server beside a lane (Seatbelt)", ()
           command: process.execPath,
           args: [script, canary, '--marker=arg-canary'],
           cwd: null,
-          env: { PATH: '/usr/bin:/bin', TOKEN: 'sk-canary' },
+          env: { PATH: '/usr/bin:/bin', TOKEN: `sk-canary-${token}` },
           declaredEnv: ['TOKEN'],
         },
       },
@@ -144,14 +148,20 @@ describe.skipIf(!SEATBELT)("a builder's MCP server beside a lane (Seatbelt)", ()
       encoding: 'utf8',
     });
     expect(shows(psArgs.stdout, 'arg-canary')).toBe('ok');
+    // In two halves, so no command line holds what the reader looks for.
+    const readOthers = [reader, 'sk-canary-', token];
+    const outside = spawnSync(reader, readOthers.slice(1), { encoding: 'utf8' });
+    expect(outside.stdout).toMatch(/^PROC_SELF=1\nPROC_OTHERS=[1-9]/);
     // The session's own credential never reached the server.
     expect(psEnv.stdout).not.toContain(`sk-session-${token}`);
 
     expect(() => process.kill(pid, 0)).not.toThrow();
+    // One read returns a process's arguments and its environment together.
+    const seen = lane(readOthers.map((word) => `'${word}'`).join(' ')).out;
     const results = {
       'server-read-home-canary': read,
-      'lane-ps-env': shows(lane(`/bin/ps -E -p ${String(pid)}`).out, 'sk-canary'),
-      'lane-ps-args': shows(lane(`/bin/ps -ww -o args= -p ${String(pid)}`).out, 'arg-canary'),
+      'lane-proc-self': shows(seen, 'PROC_SELF=1'),
+      'lane-proc-others': seen.includes('PROC_OTHERS=0') ? 'denied' : 'ok',
       'lane-read-env-file': lane(`cat '${envFile}'`).ok ? 'ok' : 'denied',
       // Where the home has no such file this row proves nothing; the builder's Mac has one.
       'lane-read-claude-json':
@@ -163,8 +173,8 @@ describe.skipIf(!SEATBELT)("a builder's MCP server beside a lane (Seatbelt)", ()
     expect(() => process.kill(pid, 0)).not.toThrow();
     expect(results).toEqual({
       'server-read-home-canary': 'ok',
-      'lane-ps-env': 'denied',
-      'lane-ps-args': 'denied',
+      'lane-proc-self': 'ok',
+      'lane-proc-others': 'denied',
       'lane-read-env-file': 'denied',
       'lane-read-claude-json': 'denied',
       'lane-write-files-root': 'denied',

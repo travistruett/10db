@@ -1,5 +1,5 @@
 diff --git a/dist/sandbox/macos-sandbox-utils.js b/dist/sandbox/macos-sandbox-utils.js
-index 81c8d78..c0dd937 100644
+index 81c8d7818998f62cdccc832db6ce264eb11eda45..f5beb9167c1dafef3fc638aac0b879ef79605bed 100644
 --- a/dist/sandbox/macos-sandbox-utils.js
 +++ b/dist/sandbox/macos-sandbox-utils.js
 @@ -260,6 +260,9 @@ libraryDenies) {
@@ -38,7 +38,19 @@ index 81c8d78..c0dd937 100644
      return rules;
  }
  /**
-@@ -1069,6 +1084,14 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+@@ -803,6 +818,11 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+                 '(allow signal (signal-number 0))',
+             ]
+             : []),
++        // `(deny default)` leaves process-info open, and with it every other program's arguments and
++        // environment. Listing process ids stays, so lsof still works on the command's own processes.
++        // srt pull request 919 carries the same rule: a release that has it drops these lines.
++        `(deny process-info* (with message "${logTag}"))`,
++        '(allow process-info-listpids)',
+         '(allow process-info* (target same-sandbox))',
+         '(allow signal (target same-sandbox))',
+         '(allow mach-priv-task-port (target same-sandbox))',
+@@ -1069,6 +1089,14 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
              profile.push(...unlinkRules);
          }
      }
@@ -54,7 +66,7 @@ index 81c8d78..c0dd937 100644
      if (allowPty) {
          profile.push('');
 diff --git a/dist/sandbox/sandbox-config.js b/dist/sandbox/sandbox-config.js
-index 71bb62f..10e5efe 100644
+index 71bb62fec87c9e12c867e959820413c9092fb828..10e5efefed428d7c741abfed1df406130633ffbc 100644
 --- a/dist/sandbox/sandbox-config.js
 +++ b/dist/sandbox/sandbox-config.js
 @@ -893,6 +893,13 @@ export const FilesystemConfigSchema = z.object({
@@ -85,7 +97,7 @@ index 71bb62f..10e5efe 100644
          .boolean()
          .optional()
 diff --git a/dist/sandbox/sandbox-manager.js b/dist/sandbox/sandbox-manager.js
-index f282441..6842071 100644
+index f282441b144dbd924c3153136733c19ec8439834..68420718e53c19a34ad80bfae91270e01b46a2b2 100644
 --- a/dist/sandbox/sandbox-manager.js
 +++ b/dist/sandbox/sandbox-manager.js
 @@ -1796,6 +1796,7 @@ function getFsWriteConfig() {

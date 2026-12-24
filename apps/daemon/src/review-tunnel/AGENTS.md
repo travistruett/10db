@@ -49,8 +49,6 @@ when the entry point gives `reviewRoad`, and Test and each link that serves (`re
   the empty HOME. The profile is built before the token is written, and the token (with any `token.*.tmp`)
   is removed when the launch throws, on every stop, and at construction, which also ends a recorded
   `cloudflared` that still has its start time; every hold waits behind that.
-- **Spec unknown 10, settled: a sandboxed command reads another process's environment.** `ps -Eww -p <pid>`
-  can't run under the gate's sandbox (`/bin/ps` is setuid: "Operation not permitted"), but
-  `sysctl({CTL_KERN, KERN_PROCARGS2, pid})` from `/usr/bin/python3 -I` with ctypes printed a node process's
-  marker variable. Platform binaries hide theirs; `cloudflared` is not one. So the token goes in the 0600 file,
+- **The token never goes in `cloudflared`'s environment,** which the same user's other programs can read
+  (`sysctl({CTL_KERN, KERN_PROCARGS2, pid})`) unless a sandbox refuses it, as srt's does. It goes in the 0600 file,
   passed with `--token-file`, never in `TUNNEL_TOKEN`.

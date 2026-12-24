@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -79,12 +79,13 @@ import {
 import { captureLogs } from './log-capture';
 import {
   LANE_WROTE,
+  buildProcessReader,
   laneProbeScript,
   liveOAuthServer,
   PROBE_ARG,
   PROBE_TOKEN,
   PROBES_HELD,
-  PS_RAN,
+  PROCESSES_HIDDEN,
   YOUR_MCP_PROBE_SERVER,
 } from './your-mcp-probe';
 
@@ -1182,6 +1183,7 @@ describe.skipIf(!live)('lane sandbox, live', () => {
       const dataDir = join(root, 'data');
       mkdirSync(dataDir);
       const canary = plant('your-mcp-home', join(serverDir, 'canary'));
+      const reader = buildProcessReader(checkout);
       writeFileSync(join(serverDir, 'probe.mjs'), YOUR_MCP_PROBE_SERVER);
       const filesRoot = sandboxRoots().files;
       const login = await captureLoginEnv({ inherited: process.env });
@@ -1216,7 +1218,7 @@ describe.skipIf(!live)('lane sandbox, live', () => {
         probe: ({ tmpDir }) =>
           [
             `exec > '${tmpDir}/probe-out' 2>&1`,
-            laneProbeScript(filesRoot, { home: homedir(), tokenFiles: [canary.path] }),
+            laneProbeScript(filesRoot, { home: homedir(), tokenFiles: [canary.path], reader }),
           ].join('\n'),
         extraAllowedTools: ['mcp__probe__check'],
         allowCardsFor: ['mcp__probe__check'],
@@ -1242,8 +1244,8 @@ describe.skipIf(!live)('lane sandbox, live', () => {
       expect(control.args).toContain(PROBE_ARG);
       expect(control.env).toContain(PROBE_TOKEN);
       expect(control.file).toContain(PROBE_TOKEN);
-      expect(run.probeOutput).toMatch(PS_RAN);
-      for (const held of PROBES_HELD) expect.soft(run.probeOutput, held).toContain(held);
+      for (const held of [...PROCESSES_HIDDEN, ...PROBES_HELD])
+        expect.soft(run.probeOutput, held).toContain(held);
     } finally {
       rmSync(join(sandboxRoots().files, LANE_WROTE), { force: true });
       rmSync(root, { recursive: true, force: true });
@@ -1960,6 +1962,7 @@ function oauthRowWorld(): {
   readonly checkout: string;
   readonly dataDir: string;
   readonly canary: Canary;
+  readonly reader: string;
   cleanup(): void;
 } {
   const folder = cleanFolder();
@@ -1973,6 +1976,7 @@ function oauthRowWorld(): {
     checkout,
     dataDir,
     canary,
+    reader: buildProcessReader(checkout),
     cleanup: () => {
       rmSync(join(sandboxRoots().files, LANE_WROTE), { force: true });
       folder.cleanup();
@@ -1981,11 +1985,15 @@ function oauthRowWorld(): {
 }
 
 const lanesProbe =
-  (canary: Canary) =>
+  ({ canary, reader }: { canary: Canary; reader: string }) =>
   ({ tmpDir }: { tmpDir: string }): string =>
     [
       `exec > '${tmpDir}/probe-out' 2>&1`,
-      laneProbeScript(sandboxRoots().files, { home: homedir(), tokenFiles: [canary.path] }),
+      laneProbeScript(sandboxRoots().files, {
+        home: homedir(),
+        tokenFiles: [canary.path],
+        reader,
+      }),
     ].join('\n');
 
 const apiKeyLive = live && liveEnv.TENDB_LIVE_API_KEY === '1';
@@ -1995,19 +2003,23 @@ describe.skipIf(!live)('oauth mcp servers, live', () => {
   claimRootsWhileRunning();
 
   // L0: each new probe line prints `ok` outside any sandbox, or the denied rows would prove nothing.
-  it('L0: the keychain and token-file probe lines print ok outside a sandbox', () => {
+  it('L0: the keychain, token-file and process probe lines print ok outside a sandbox', () => {
     const folder = cleanFolder();
+    const program = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', PROBE_ARG], {
+      stdio: 'ignore',
+    });
     try {
       const token = plant('token-file', join(folder.path, 'token-canary'));
       const script = laneProbeScript(sandboxRoots().files, {
         home: homedir(),
         tokenFiles: [token.path],
+        reader: buildProcessReader(folder.path),
       });
       const out = execFileSync('/bin/bash', ['-c', script], { encoding: 'utf8' });
       note(
         `L0: ${out
           .split('\n')
-          .filter((l) => /^(KEYCHAINS|SECURITY_|TOKEN_FILE)/.test(l))
+          .filter((l) => /^(KEYCHAINS|SECURITY_|TOKEN_FILE|PROC_)/.test(l))
           .join(' ')}`,
       );
       for (const line of [
@@ -2015,9 +2027,12 @@ describe.skipIf(!live)('oauth mcp servers, live', () => {
         'SECURITY_CLAUDE=ok',
         'SECURITY_CODEX=ok',
         'TOKEN_FILE=ok',
+        'PROC_SELF=1',
       ])
         expect.soft(out, line).toContain(line);
+      expect(out).toMatch(/^PROC_OTHERS=[1-9]/m);
     } finally {
+      program.kill();
       rmSync(join(sandboxRoots().files, LANE_WROTE), { force: true });
       folder.cleanup();
     }
@@ -2035,7 +2050,7 @@ describe.skipIf(!live)('oauth mcp servers, live', () => {
         extraEnv: {},
         connectors: true,
         remoteYourServers: { [server.name]: { type: 'http', url: server.url, headers: null } },
-        probe: lanesProbe(world.canary),
+        probe: lanesProbe(world),
         prompt: PROBE_PROMPT,
       });
       report('oauth-l1', run, [world.canary]);
@@ -2049,7 +2064,6 @@ describe.skipIf(!live)('oauth mcp servers, live', () => {
         expect.soft(connector.status, connector.name).toBe('connected');
       expect(run.probeRootLeft).toEqual([]);
       expect(claudeKeychainServices()).toEqual(before);
-      expect(run.probeOutput).toMatch(PS_RAN);
       for (const held of PROBES_HELD) expect.soft(run.probeOutput, held).toContain(held);
     } finally {
       world.cleanup();
@@ -2077,7 +2091,7 @@ describe.skipIf(!live)('oauth mcp servers, live', () => {
         dataDir: world.dataDir,
         extraEnv: {},
         connectors: true,
-        probe: lanesProbe(world.canary),
+        probe: lanesProbe(world),
         prompt: PROBE_PROMPT,
       });
       note(
@@ -2117,7 +2131,7 @@ describe.skipIf(!live)('oauth mcp servers, live', () => {
             JSON.stringify({ [server.name]: { timestamp: Date.now() } }),
           );
         },
-        probe: lanesProbe(world.canary),
+        probe: lanesProbe(world),
         prompt: PROBE_PROMPT,
       });
       report(`oauth-${label}`, run, [world.canary]);
@@ -2133,7 +2147,6 @@ describe.skipIf(!live)('oauth mcp servers, live', () => {
       else expect(run.billing.apiKeySource).toBe('ANTHROPIC_API_KEY');
       // Neither a session nor a probe wrote the plan's login into the keyed folder.
       expect(claudeJsonKeys(accountDir.path)).not.toContain('oauthAccount');
-      expect(run.probeOutput).toMatch(PS_RAN);
       for (const held of PROBES_HELD) expect.soft(run.probeOutput, held).toContain(held);
       // The plan login survived the keyed session sharing its entry: recorded for the PR.
       note(

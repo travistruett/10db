@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import {
   accessSync,
   constants,
@@ -17,7 +18,7 @@ import { createServer, type Server } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { CopyId, OnboardingStep } from '@10db/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { templatesRoot } from '../src/delivery';
 import { createGit } from '../src/git';
 import { createRunHosts } from '../src/onboarding';
@@ -40,6 +41,7 @@ import {
   type GateRunner,
 } from '../src/verify';
 import { createTempRepo, isolatedGitEnv, tempDir, waitForAsync, type TempDir } from './fixtures';
+import { buildProcessReader } from './your-mcp-probe';
 
 /**
  * The gate under the real sandbox: srt and Seatbelt, with the profile the daemon builds. Runs in
@@ -394,6 +396,22 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   }, 60_000);
 
   it("keeps the builder's secrets, other files and credentials away from the gate", async () => {
+    // Another of the builder's programs, with a secret in its environment.
+    const program = spawn(
+      process.execPath,
+      ['-e', "console.log('up'); setInterval(() => {}, 1000);"],
+      { env: { SECRET: `sk-other-${token}` }, stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    onTestFinished(() => {
+      program.kill();
+    });
+    // In two halves, so no command line holds what the reader looks for.
+    const readOthers = `./${basename(buildProcessReader(checkout))} sk-other- ${token}`;
+    await once(program.stdout, 'data');
+    // Outside the sandbox the read finds the program, so a denial below is the sandbox's.
+    expect(
+      execFileSync('/bin/sh', ['-c', readOthers], { cwd: checkout, encoding: 'utf8' }),
+    ).toMatch(/^PROC_SELF=1\nPROC_OTHERS=[1-9]/);
     const seen = await probe({
       'home-canary': `cat ${canary}`,
       'home-listing': 'ls ~',
@@ -415,7 +433,11 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       'other-temp-write': `touch '${join(otherTemp, 'planted')}'`,
       'temp-root-listing': `ls '${tmpRoot}'`,
       'files-root-read': `cat '${filesCanary}'`,
+      'other-process-env': `! ${readOthers} | grep -x PROC_OTHERS=0`,
       // Controls: the probes can succeed, and the sandbox's own variables arrive as set.
+      'process-reader-ran': `${readOthers} | grep -x PROC_SELF=1`,
+      'own-open-file':
+        "sh -c 'exec 9<check.test.mjs; /usr/sbin/lsof -a -p $$ -d 9' | grep check.test.mjs",
       'write-checkout': 'touch inside && rm inside',
       'write-temp': 'touch "$TMPDIR/inside" && cat "$TMPDIR/inside" && ls "$TMPDIR"',
       // Its own temp dir, named by six characters alone, in the root.
@@ -425,6 +447,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
         'test "$TENDB_SANDBOX" = 1 && test "$CARGO_HOME" = "$TMPDIR/cache/cargo" && ' +
         'test "$XDG_CONFIG_HOME" = "$TMPDIR/config" && test "$MISE_CONFIG_DIR" = "$TMPDIR/mise"',
     });
+    expect(program.exitCode, 'the other program ran throughout').toBeNull();
     expect(seen).toEqual({
       'home-canary': 'denied',
       'home-listing': 'denied',
@@ -445,6 +468,9 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       'other-temp-write': 'denied',
       'temp-root-listing': 'denied',
       'files-root-read': 'denied',
+      'other-process-env': 'denied',
+      'process-reader-ran': 'ok',
+      'own-open-file': 'ok',
       'write-checkout': 'ok',
       'write-temp': 'ok',
       'temp-under-root': 'ok',
