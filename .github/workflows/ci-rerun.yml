@@ -1,6 +1,6 @@
 name: ci-rerun
 
-# Runs the failed jobs of one run on main again: once for a ci run whose e2e jobs alone failed (ci.yml's
+# Runs the failed jobs of one run on main or of a release again: once for a ci run whose e2e jobs alone failed (ci.yml's
 # rerun-e2e job starts it), up to three times for a build of main or a release that no macOS runner took
 # (the rerun job of release-dry-run.yml and release.yml). A run can't be rerun while it is in progress, and
 # the job that asks is part of it.
