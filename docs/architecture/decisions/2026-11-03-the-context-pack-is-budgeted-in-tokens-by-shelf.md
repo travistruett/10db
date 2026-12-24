@@ -1,6 +1,8 @@
 # The context pack fills a token budget shelf by shelf, and every injection is an event
 
 - **Date:** 2026-11-03
+- **Amended by:** `decisions/2026-12-24-a-briefing-orders-rules-by-the-task-and-names-what-it-left-out.md`, the order within a shelf and
+  what the prompt says about what did not fit
 - **Amends:** decision 17 (what the context pack holds and how a session is briefed with it)
 
 ## Decision

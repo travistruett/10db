@@ -5,6 +5,7 @@ import {
   type ContextPack,
   type TaskId,
   type DecisionId,
+  type PrincipleId,
   type ProjectId,
   type SessionId,
   type WorkstreamDto,
@@ -23,6 +24,7 @@ import {
   listPrinciples,
   markTaskContextPacked,
   searchDecisionIds,
+  searchPrincipleIds,
   type DbReader,
   type EmitInput,
   type WriteContext,
@@ -45,16 +47,28 @@ function answerer(db: DbReader, handle: string | undefined): string | null {
 }
 
 /**
- * The task's search hits among the decisions, best first. A decision index the startup check could
- * not rebuild throws here; with no hits the pack falls back to the area and newest decisions instead
- * of failing the session's briefing, so no caller needs to know the index is broken.
+ * The task's search hits among the principles and among the decisions, best first. An index the startup
+ * check could not rebuild throws here; with no hits the pack falls back to its order without them (the
+ * area's records, then the newest) instead of failing the session's briefing, so no caller needs to know
+ * the index is broken.
  */
-function rankedForTask(db: DbReader, projectId: ProjectId, query: string): DecisionId[] {
-  try {
-    return searchDecisionIds(db, { projectId, query, limit: PACK_SEARCH_LIMIT });
-  } catch {
-    return [];
-  }
+function rankedForTask(
+  db: DbReader,
+  projectId: ProjectId,
+  query: string,
+): { readonly principles: PrincipleId[]; readonly decisions: DecisionId[] } {
+  const orNone = <T>(search: () => T[]): T[] => {
+    try {
+      return search();
+    } catch {
+      return [];
+    }
+  };
+  const q = { projectId, query, limit: PACK_SEARCH_LIMIT };
+  return {
+    principles: orNone(() => searchPrincipleIds(db, q)),
+    decisions: orNone(() => searchDecisionIds(db, q)),
+  };
 }
 
 /** The most prerequisites a pack lists, and the most of each title, to keep a brief's cost flat. */
@@ -92,11 +106,13 @@ export function buildContextPack(
       : latestHandoffForStep(db, workstream);
   const answered = action.kind === 'answer' ? getInboxItem(db, action.inboxId) : null;
   const { projectId } = workstream;
+  const ranked = rankedForTask(db, projectId, `${task.title} ${task.description}`);
   const k = packKnowledge({
     areas: workstreamAreas(db, workstream),
     principles: listPrinciples(db, { projectId }),
+    rankedPrinciples: ranked.principles,
     decisions: listDecisions(db, { projectId }),
-    ranked: rankedForTask(db, projectId, `${task.title} ${task.description}`),
+    ranked: ranked.decisions,
     budgetTokens,
   });
   const shown = k.policies.length + k.heuristics.length + k.decisions.length;
@@ -130,6 +146,10 @@ export function buildContextPack(
       budgetUsed: k.usedTokens,
       dropped: { ...k.dropped },
       droppedCount: k.dropped.policies + k.dropped.heuristics + k.dropped.decisions,
+      leftOut: {
+        policies: k.leftOut.policies.map((p) => ({ id: p.id, topicKey: p.topicKey })),
+        decisions: k.leftOut.decisions.map((d) => ({ id: d.id, question: d.question })),
+      },
       empty: shown === 0,
     },
     plan: buildPlanContext(db, workstream, opts.base === undefined ? {} : { base: opts.base }),
@@ -178,6 +198,7 @@ export function contextPackedEvent(
       budget: k.budget,
       budgetUsed: k.budgetUsed,
       dropped: { ...k.dropped },
+      policiesLeftOut: k.leftOut.policies.map((p) => p.id),
       principles: [...k.policies, ...k.heuristics].map((p) => p.id),
       decisions: k.decisions.map((d) => d.id),
       plan:

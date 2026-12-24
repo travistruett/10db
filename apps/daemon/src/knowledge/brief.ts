@@ -1,7 +1,7 @@
-import type { ProjectId } from '@10db/contracts';
+import { ShapeToolName, type ProjectId } from '@10db/contracts';
 import { listPrinciples, type DbReader } from '@10db/db';
 import { CONTEXT_PACK_BUDGET_TOKENS, packKnowledge } from './pack';
-import { renderRules } from './render';
+import { renderLeftOut, renderRules } from './render';
 
 /**
  * The standing rules a Plan conversation starts with (spec §9): the builder-wide and the project's
@@ -14,20 +14,18 @@ export function principlesBrief(db: DbReader, projectId: ProjectId, quotable = t
   const pack = packKnowledge({
     areas: [],
     principles: listPrinciples(db, { projectId }),
+    rankedPrinciples: [],
     decisions: [],
     ranked: [],
     budgetTokens: CONTEXT_PACK_BUDGET_TOKENS,
   });
   const rules = renderRules(pack);
   if (rules.length === 0) return '';
-  const omitted = pack.dropped.policies + pack.dropped.heuristics;
   return [
     quotable
       ? "The builder's standing rules for this project. Follow the policies and prefer the heuristics; cite one by its id."
       : "The builder's standing rules for this project. Follow the policies and prefer the heuristics. The bracketed keys and the braces after each rule are 10db's references: never quote or name them to the builder, say what the rule asks instead.",
     ...rules,
-    ...(omitted > 0
-      ? [`${String(omitted)} more exceeded the budget; call find_records for them.`]
-      : []),
+    ...renderLeftOut(pack.leftOut, pack.dropped, ShapeToolName.FindRecords),
   ].join('\n');
 }

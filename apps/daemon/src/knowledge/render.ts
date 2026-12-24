@@ -57,6 +57,41 @@ export function renderDecisions(decisions: readonly RenderedDecision[]): string[
 }
 
 /**
+ * What did not fit, so nothing is dropped in silence: each policy by its topic, since a session must
+ * follow it and can't look up a rule it doesn't know exists, the closest decisions by their questions,
+ * and how many more there are. `tool` is the search the session has.
+ */
+export function renderLeftOut(
+  leftOut: {
+    readonly policies: readonly { readonly topicKey: string }[];
+    readonly decisions: readonly { readonly question: string }[];
+  },
+  dropped: { readonly heuristics: number; readonly decisions: number },
+  tool: string,
+): string[] {
+  const more = [
+    ...(dropped.heuristics > 0 ? [`${String(dropped.heuristics)} heuristics`] : []),
+    ...(dropped.decisions > leftOut.decisions.length
+      ? [`${String(dropped.decisions - leftOut.decisions.length)} more decisions`]
+      : []),
+  ];
+  return [
+    ...(leftOut.policies.length > 0
+      ? [
+          `Policies that did not fit here, by topic: ${leftOut.policies.map((p) => oneLine(p.topicKey)).join(', ')}. You must follow these too: before work one could cover, call ${tool} with its topic.`,
+        ]
+      : []),
+    ...(leftOut.decisions.length > 0
+      ? [
+          `Decisions close to this task that did not fit; call ${tool} with a question's words for its choice:`,
+          ...leftOut.decisions.map((d) => `- ${oneLine(d.question)}`),
+        ]
+      : []),
+    ...(more.length > 0 ? [`Also left out: ${more.join(' and ')}; call ${tool} for them.`] : []),
+  ];
+}
+
+/**
  * The decisions that apply to the task by their questions only, with where to read each one's choice
  * and rationale: an indexed brief names a decision and the lane looks it up when it needs it.
  */

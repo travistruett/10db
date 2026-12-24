@@ -173,6 +173,13 @@ export const ContextPack = z.object({
     /** What each shelf left out for want of room (spec §9 `dropped_count`, per shelf). */
     dropped: z.object({ policies: z.int(), heuristics: z.int(), decisions: z.int() }),
     droppedCount: z.int(),
+    /** What did not fit, by name: every policy, and the decisions closest to the task. */
+    leftOut: z
+      .object({
+        policies: z.array(z.object({ id: PrincipleId, topicKey: z.string() })),
+        decisions: z.array(z.object({ id: DecisionId, question: z.string() })),
+      })
+      .default({ policies: [], decisions: [] }),
     empty: z.boolean(),
   }),
   /** The task's Plan section and what it cites, for a task made from a Plan; null for the others. */

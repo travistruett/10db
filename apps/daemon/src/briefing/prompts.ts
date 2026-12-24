@@ -1,6 +1,7 @@
 import {
   AcceptanceVerdict,
   asksForMeasurement,
+  McpToolName,
   ownedMeasureOf,
   type OwnedScope,
   blockingFindings,
@@ -32,7 +33,13 @@ import {
   Verdict,
 } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
-import { quotedWords, renderDecisionIndex, renderDecisions, renderRules } from '../knowledge';
+import {
+  quotedWords,
+  renderDecisionIndex,
+  renderDecisions,
+  renderLeftOut,
+  renderRules,
+} from '../knowledge';
 import type { BandLines } from '../runner';
 import { coreBudgetRule, isOutsideCopy } from '../sandbox';
 import { attachmentsSection, type AttachmentsBrief } from './attachments-text';
@@ -944,18 +951,12 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
  */
 function renderKnowledge(pack: ContextPack, brief: LaneBrief): string {
   const k = pack.knowledge;
-  const omitted =
-    k.droppedCount > 0
-      ? `${String(k.droppedCount)} records exceeded the budget (policies: ${String(k.dropped.policies)}, heuristics: ${String(k.dropped.heuristics)}, decisions: ${String(k.dropped.decisions)}); call find_knowledge for them.`
-      : null;
-  if (k.empty)
-    return (
-      omitted ??
-      'No recorded decisions or principles apply to this task yet. Call find_knowledge if you need one.'
-    );
+  const leftOut = renderLeftOut(k.leftOut, k.dropped, McpToolName.FindKnowledge);
+  if (k.empty && leftOut.length === 0)
+    return 'No recorded decisions or principles apply to this task yet. Call find_knowledge if you need one.';
   const decisions =
     brief === LaneBrief.Index ? renderDecisionIndex(k.decisions) : renderDecisions(k.decisions);
-  return [...renderRules(k), ...decisions, ...(omitted ? [omitted] : [])].join('\n');
+  return [...renderRules(k), ...decisions, ...leftOut].join('\n');
 }
 
 /** The Plan block as the brief carries it: the sections and entries whole, or named with the tools that read them. */

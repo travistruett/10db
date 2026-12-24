@@ -31,5 +31,5 @@ export {
   withdrawDecisionRecord,
   withdrawPrincipleRecord,
 } from './records';
-export { renderDecisionIndex, renderDecisions, renderRules } from './render';
+export { renderDecisionIndex, renderDecisions, renderLeftOut, renderRules } from './render';
 export { mostSpecific } from './scope';

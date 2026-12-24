@@ -62,7 +62,7 @@ export function RecordDecision({
             { value: KnowledgeScope.You, label: SCOPE_ALL_PROJECTS },
             ...scopeAreas(areas).map((name) => ({
               value: `${AREA_PREFIX}${name}`,
-              label: areaScopeLabel(name),
+              label: areaScopeLabel(name, areas),
             })),
           ]}
           value={valueOf(value)}
