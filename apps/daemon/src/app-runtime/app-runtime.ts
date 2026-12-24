@@ -2194,7 +2194,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     },
     async left(target) {
       const entry = entryOf(target);
+      // While a start is under way, what answers there may be the app itself.
       if (entry === undefined || entry.state === EntryState.Running) return null;
+      if (entry.state === EntryState.Starting) return null;
       const url = entry.lastUrl;
       if (url === null || !(await stillAnswers(url))) return null;
       const port = portOf(url);
