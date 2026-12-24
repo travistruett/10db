@@ -5,6 +5,7 @@ import {
   implementationReportFor,
   LinearPostState,
   MAX_STEP_SUMMARY,
+  blockingFindings,
   nonBlockingFindings,
   parseFindings,
   PhaseStatus,
@@ -92,7 +93,7 @@ interface WorkstreamFacts {
   })[];
   /** For each step whose latest verdict is a rejection, its findings. */
   readonly openFindings: readonly StageText[];
-  /** What a step let through: findings that did not block, and those moved to a follow-up task. */
+  /** What a step let through: findings that did not block, those that could wait, and those moved to a follow-up task. */
   readonly leftOpen: readonly StageText[];
   /** Oldest first, each with when it was recorded and, for a command, how it exited. */
   readonly evidence: readonly string[];
@@ -290,6 +291,11 @@ export function readReporterFacts(
               (f) => `- not blocking: ${f.location === null ? '' : `${f.location}: `}${f.text}`,
             ),
             ...(r.result.followUps ?? []).map((f) => `- moved to a follow-up task: ${f.title}`),
+            // An empty list is a rejection the judge let through, whose blockers no task carries.
+            ...(r.result.followUps?.length === 0 ? blockingFindings(r.result) : []).map(
+              (f) =>
+                `- left as it is, though the review called it blocking: ${f.location === null ? '' : `${f.location}: `}${f.text}`,
+            ),
           ]),
       );
       if (s.shippedAtLimit !== undefined)
@@ -405,7 +411,7 @@ const RULES = [
   'A `pr_merged` update says what landed: the pull request link in its detail and that it is merged. It names no target branch or commit, so say neither.',
   'A `landed` update says the work landed on the base branch at the commit its detail names, as `Landed on <baseBranch> at <first 12 characters of commit>`. It was committed directly, with no pull request: say nothing was opened or merged on GitHub, and name no pull request.',
   "A `reconcile` update is 10db's daily check that the issue still matches its task: write no comment for it, and say nothing on the issue. Read the issue (`get_issue`) and its team's statuses (`list_issue_statuses`), then call `report_linear_post` with its post id, `nothingToReport` true and `status`, which for this update also carries `labels`: the names of the labels the issue has, an empty list when it has none. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; when it lists none, the issue is where it belongs.",
-  "An `ended`, `pr_merged` or `landed` update keeps every gap of its run, in plain words with the reason given: anything failed, skipped, deferred or untested, a criterion not read as met, and a finding left open, not blocking or moved to a follow-up. Look in every implementation report, the earlier ones too, the verdicts, the findings, the acceptance reading, the evidence and the recorded gaps. A gap stays when a later report says nothing of it, the gate passed, the work was approved or an earlier comment already named it. Only a later check that the facts show passing, of that same thing, clears it, and it clears nothing else. An earlier run's gap, and one an earlier comment on the issue names, stays the same way.",
+  "An `ended`, `pr_merged` or `landed` update keeps every gap of its run, in plain words with the reason given: anything failed, skipped, deferred or untested, a criterion not read as met, and a finding left open, not blocking, left as it is or moved to a follow-up. Look in every implementation report, the earlier ones too, the verdicts, the findings, the acceptance reading, the evidence and the recorded gaps. A gap stays when a later report says nothing of it, the gate passed, the work was approved or an earlier comment already named it. Only a later check that the facts show passing, of that same thing, clears it, and it clears nothing else. An earlier run's gap, and one an earlier comment on the issue names, stays the same way.",
   'Never write that everything was tested, verified or complete, or that nothing is skipped, open or left. With no gap to name, say concretely what passed and stop. A report, acceptance reading or browser result that is missing, cut or from before the build ran again says nothing either way: never present it as passed, and do not invent a check for it.',
   "One comment per update, with real line breaks, never a typed `\\n`, and no footer (10db adds it). The status is set apart from the comment, and links and pictures are 10db's to set: do not write about doing them.",
   "10db picks the status, not you. For each owed update that names a status move, read the issue's status (`get_issue`) and every status of its own team (`list_issue_statuses` for the team `get_issue` shows), and give them to `report_linear_post` as `status`: `current`, the issue's status name, and `statuses`, each with its name and type, and its position only when Linear shows one. 10db refuses that update's `report_linear_post` without them. When 10db's answer lists a `save_issue` in `next`, make it with exactly those arguments; the guard refuses any other status. 10db records the status it set on the update's row.",

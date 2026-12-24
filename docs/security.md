@@ -51,7 +51,7 @@ flowchart LR
 Every command an agent runs, and everything that command starts, runs inside macOS's kernel sandbox
 (Seatbelt). For a task's agent the sandbox is always on; there is no switch to forget. A Claude Code lane runs
 under Anthropic's [`sandbox-runtime`](https://github.com/anthropics/sandbox-runtime); a Codex lane runs under
-Codex's own Seatbelt sandbox, which 10db builds from the same rules, with the gaps listed below.
+Codex's own Seatbelt sandbox, which 10db gives the same paths and hosts, with the gaps listed below.
 
 Inside it, an agent:
 
@@ -62,7 +62,8 @@ Inside it, an agent:
 - **writes**, from its commands, only its checkout and its own temporary folder. Package caches are per agent and deleted
   afterwards, so one agent can't plant code that another later runs.
 - **sees no credentials.** Its environment is rebuilt from an allowlist: no GitHub token, no SSH agent,
-  no cloud keys.
+  no cloud keys. Under Claude Code, and in every check, it can't read the environment of your other running programs
+  either (see what it doesn't cover).
 - **reaches, from its commands, only the project's allowed hosts.** Every other connection goes to a proxy
   that refuses it.
 - **can't touch git's internals.** `.git` is read-only to every agent, for every project, so it can't move
@@ -233,7 +234,9 @@ Being honest about the edges is part of the design:
   agents and checks can reach outside the sandbox.
 - **The web tools are judged, not walled.** With the Web switch on (the default), an agent's web fetch and
   search run from the agent itself, outside the proxy, and its judge decides each one. A search Codex runs
-  itself is not judged. Whether DNS lookups can carry data out is not yet measured.
+  itself is not judged.
+- **DNS lookups are refused** in the checks and in Codex's default sandbox. In Claude Code lanes that is not yet
+  measured.
 - **Local servers can listen beyond your Mac.** With a project's local-servers switch on, a server an agent
   starts can listen on every network interface, not only `localhost`, so other machines on your network can
   reach it unless the macOS firewall stops them.
@@ -241,6 +244,9 @@ Being honest about the edges is part of the design:
   every Codex command can read and write `/private/tmp`, and a file installed in a toolchain folder after a
   session starts is readable to it. Its hooks see less: no separate read check, and no
   input an agent types into a running command.
+- **Your other programs' environments.** macOS shows a program the starting arguments and environment of every
+  other program you run, unless a sandbox refuses it. The checks, a repository's MCP servers and Claude Code lanes
+  refuse it. A Codex lane's sandbox is Codex's own, so 10db doesn't promise it there.
 - **Testing touches your dev data.** A check in your own project folder signs in as a test user and can write
   test data into your local dev database. A cookie on `localhost` is sent to every local port, so a server the
   agent starts can receive that test user's session.

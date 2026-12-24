@@ -1,4 +1,10 @@
-import { TaskStatus, type ProjectDto, type TaskDto, type TaskId } from '@10db/contracts';
+import {
+  TaskStatus,
+  TaskFiledBy,
+  type ProjectDto,
+  type TaskDto,
+  type TaskId,
+} from '@10db/contracts';
 import { CardTier } from '../inbox';
 import {
   flakeRecordedAmong,
@@ -11,6 +17,7 @@ import {
   patchTask,
   startFlakeCount,
   addFlake,
+  FollowUpOrigin,
   type WriteContext,
 } from '@10db/db';
 import type { GateResult } from '../verify';
@@ -168,11 +175,18 @@ export function fileFlakyTests(
   for (const [file, flakes] of byFile) {
     const existing = open.find((t) => t.title === flakyTitle(file) && recorded.has(t.id));
     if (!existing) {
-      const filed = insertFollowUpTask(ctx, sourceId, {
+      const fields = {
         title: flakyTitle(file),
         description: `A test in ${file} failed in a check and passed when 10db ran the file again, so the check went on. Flaked once so far. First failure:\n${flakeEntries(flakes, source)}\n\n10db files one task per test file: a later flake of this file is added here while this task is open, and one that finds the task still in the Icebox moves it out and starts it.`,
         acceptanceCriteria: [`${file} passes on its first run, under load too, with no rerun`],
-      });
+      };
+      const filed = insertFollowUpTask(
+        ctx,
+        sourceId,
+        fields,
+        FollowUpOrigin.Found,
+        TaskFiledBy.FlakyTest,
+      );
       // The count a flake policy reads is kept here, never in the task's words, which a lane can write.
       startFlakeCount(ctx, {
         taskId: filed.id,

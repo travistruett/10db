@@ -38,8 +38,8 @@ allow with no classifier and no card.
 
 - **`ps`.** The merged record's safety argument was about writes and file paths, and `ps` uses neither, but `-E`
   can print a process's environment. Claude Code's own process runs outside the sandbox, so the lane's env denial
-  does not cover it. srt's policy looks like it returns no other process's environment, but that was
-  read, not run, so the guard does not rely on it. The word check is broad because a call it catches by mistake
+  does not cover it. Whether the sandbox itself hides another process's environment depends on the harness, so
+  the guard does not rely on it. The word check is broad because a call it catches by mistake
   only keeps today's judgement.
 - **Endless devices.** The record gives up the classifier's `hard_deny` for CPU load on the ground that a read-only
   line is as light as the commands it names. `cat /dev/zero | wc -c` is not, and the endless-loop ask looks only at

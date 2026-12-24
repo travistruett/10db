@@ -324,6 +324,20 @@ describe('the reporter brief says which stage gave each verdict, and claims no m
       expect(brief).toContain(`landed, attempt 1, ${JSON.stringify(landing)}`);
       expect(brief).toContain('neither a merge nor a landing');
     }
+
+    // A rejection the judge let through is no task's, so the brief is where its blocker is told.
+    const waits = { ...noisy, blocking: true, text: 'The retry is slow.' };
+    setSteps(
+      built('Built both reminders.'),
+      reviewed(StepRole.Review, {
+        ...reading(Verdict.Reject, 2, 'One thing can be better.', [waits]),
+        followUps: [],
+      }),
+    );
+    for (const brief of briefs())
+      expect(brief).toContain(
+        '- left as it is, though the review called it blocking: The retry is slow.',
+      );
   });
 });
 

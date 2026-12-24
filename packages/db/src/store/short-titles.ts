@@ -2,6 +2,7 @@ import {
   EventType,
   LONG_TITLE_OVER,
   TaskStatus,
+  TaskAutoChange,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -95,7 +96,12 @@ export function setShortTitles(
       .set({ shortTitle: { name, of: title } })
       .where(eq(schema.tasks.id, id))
       .run();
-    ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
+    ctx.emit({
+      type: EventType.TaskChanged,
+      entityType: 'task',
+      entityId: id,
+      data: { auto: TaskAutoChange.ShortTitle },
+    });
     done.push(id);
   }
   return done;

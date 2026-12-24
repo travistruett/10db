@@ -186,7 +186,7 @@ overrides:
   '@axe-core/playwright>playwright-core': 1.66.1
 
 patchedDependencies:
-  '@anthropic-ai/sandbox-runtime@0.0.84': 3be011c87e554d72207c62ad0139c0d19eab5d460b85baa7eb67e493446cefec
+  '@anthropic-ai/sandbox-runtime@0.0.84': 11d1d75fd591b04e18a7d65778a113f8cfaa9b8a8905ae43da0d5cb90e67894a
 
 importers:
 
@@ -239,7 +239,7 @@ importers:
         version: 0.3.353(@anthropic-ai/sdk@1.24.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(supports-color@10.2.2)(zod@4.6.7))(zod@4.6.7)
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.84
-        version: 0.0.84(patch_hash=3be011c87e554d72207c62ad0139c0d19eab5d460b85baa7eb67e493446cefec)
+        version: 0.0.84(patch_hash=11d1d75fd591b04e18a7d65778a113f8cfaa9b8a8905ae43da0d5cb90e67894a)
       '@aws-sdk/client-bedrock-runtime':
         specifier: 3.1193.0
         version: 3.1193.0
@@ -6129,7 +6129,7 @@ snapshots:
       '@modelcontextprotocol/sdk': 1.32.3(supports-color@10.2.2)(zod@4.6.7)
       zod: 4.6.7
 
-  '@anthropic-ai/sandbox-runtime@0.0.84(patch_hash=3be011c87e554d72207c62ad0139c0d19eab5d460b85baa7eb67e493446cefec)':
+  '@anthropic-ai/sandbox-runtime@0.0.84(patch_hash=11d1d75fd591b04e18a7d65778a113f8cfaa9b8a8905ae43da0d5cb90e67894a)':
     dependencies:
       '@pondwader/socks5-server': 1.0.10
       commander: 12.1.0

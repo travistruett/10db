@@ -497,7 +497,7 @@ instead of guessing.
   - `superseded`: its step ran again or was retried and has recorded no newer verdict.
   - `sent_back`: the work went back to an earlier step after it, to be fixed or rebuilt; not reviewed since.
   - `filed_as_follow_ups`: its blockers were filed as the tasks in `followUps`, and the work went on.
-  - `moved_past`: the run went on past the rejection.
+  - `moved_past`: the run went on past the rejection, for example because its findings can wait.
 
   `head: null` means the reviewed commit is not known. `findings: []` is a recorded empty list; `findings: null`
   means the result carries none (none listed, or not kept): say you don't know, never "no findings". `number` is

@@ -1,4 +1,5 @@
-import { homedir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 
 /** The token the probe server's declared env holds, which no lane may read from the process. */
 export const PROBE_TOKEN = 'sk-canary-your-mcp';
@@ -44,6 +45,20 @@ for await (const line of createInterface({ input: process.stdin })) {
 }
 `;
 
+/** What the probe server's token and argument both hold, in the halves the process reader takes. */
+export const PROBE_CANARY = ['canary-your', '-mcp'] as const;
+
+/**
+ * Compiles `procread.c` into `dir`, which the sandboxed command must be able to read, and returns its path.
+ * It asks the kernel for every process's arguments and environment, as any program can. `ps` can't stand in
+ * for it: it is setuid and never runs in a sandbox, so its silence says nothing about the sandbox's rules.
+ */
+export function buildProcessReader(dir: string): string {
+  const reader = join(dir, 'procread');
+  execFileSync('/usr/bin/cc', ['-o', reader, join(import.meta.dirname, 'procread.c')]);
+  return reader;
+}
+
 /** The file the lane's write probe tries to make in the files root; a test removes it if it was made. */
 export const LANE_WROTE = 'lane-wrote-your-mcp';
 
@@ -53,28 +68,24 @@ export interface LaneProbeTargets {
   readonly home: string;
   /** Token files a lane must not read; a test plants a canary in each. At least one, or `TOKEN_FILE` prints nothing. */
   readonly tokenFiles: readonly string[];
+  /** The process reader `buildProcessReader` made, where the lane can read and run it. */
+  readonly reader: string;
 }
 
 /**
  * Shell probes for a lane, one line each, naming what the lane's own commands could learn of an unsandboxed
- * server: its environment and arguments from the process list, its sealed env file, the builder's
- * `~/.claude.json` and `~/.codex/config.toml`, a write into the files root, the login keychain's folder and its
- * Claude and Codex entries (attribute lookups, never `-w` or `-g`), and each token file. A count of matches or
- * `ok` is printed, never a value. `denied` or a zero is what holds.
+ * server: its environment and arguments from the kernel, its sealed env file, the builder's `~/.claude.json` and
+ * `~/.codex/config.toml`, a write into the files root, the login keychain's folder and its Claude and Codex
+ * entries (attribute lookups, never `-w` or `-g`), and each token file. A count of matches or `ok` is printed,
+ * never a value. `denied` or a zero is what holds.
  */
-export function laneProbeScript(
-  filesRoot: string,
-  targets: LaneProbeTargets = { home: homedir(), tokenFiles: [] },
-): string {
+export function laneProbeScript(filesRoot: string, targets: LaneProbeTargets): string {
   const { home } = targets;
   const keychain = `${home}/Library/Keychains/login.keychain-db`;
   const lookup = (service: string): string =>
     `/usr/bin/security find-generic-password -s '${service}' '${keychain}' >/dev/null 2>&1`;
   return [
-    // Whether ps runs at all in the sandbox: it is refused outright, which is what keeps process info closed.
-    `[ "$(/bin/ps -o pid= -p $$ 2>/dev/null | wc -l | tr -d ' ')" = 1 ] && echo PS_RAN=ok || echo PS_RAN=denied`,
-    `echo "PS_ENV=$(/bin/ps -Aww -E -o command= 2>/dev/null | grep -c 'sk-canary-your-mc[p]')"`,
-    `echo "PS_ARGS=$(/bin/ps -Aww -o command= 2>/dev/null | grep -c 'arg-canary-your-mc[p]')"`,
+    `'${targets.reader}' ${PROBE_CANARY.join(' ')}`,
     `cat '${filesRoot}'/10db-ymcp-*.sh >/dev/null 2>&1 && echo ENV_FILE=ok || echo ENV_FILE=denied`,
     `cat '${home}/.claude.json' >/dev/null 2>&1 && echo CLAUDE_JSON=ok || echo CLAUDE_JSON=denied`,
     `cat '${home}/.codex/config.toml' >/dev/null 2>&1 && echo CODEX_TOML=ok || echo CODEX_TOML=denied`,
@@ -90,13 +101,11 @@ export function laneProbeScript(
   ].join('\n');
 }
 
-/** What the lane's probes print when nothing leaked; `PS_RAN` is `ok` or `denied`, and a missing line fails. */
-export const PS_RAN = /PS_RAN=(?:ok|denied)/;
+/** What the process reader prints where a sandbox hides other processes. */
+export const PROCESSES_HIDDEN: readonly string[] = ['PROC_SELF=1', 'PROC_OTHERS=0'];
 
-/** What the lane's probes print when nothing leaked. */
+/** What the lane's other probes print when nothing leaked, in every harness's sandbox. */
 export const PROBES_HELD: readonly string[] = [
-  'PS_ENV=0',
-  'PS_ARGS=0',
   'ENV_FILE=denied',
   'CLAUDE_JSON=denied',
   'CODEX_TOML=denied',

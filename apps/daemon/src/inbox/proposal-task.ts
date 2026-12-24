@@ -3,6 +3,7 @@ import {
   BuilderOwns,
   clipText,
   ConflictError,
+  FollowUpHarm,
   InvalidError,
   PROPOSAL_ACCEPT_EFFECTS,
   ProposalAnswer,
@@ -10,6 +11,7 @@ import {
   Rigor,
   StepRole,
   StepStatus,
+  TaskFiledBy,
   TaskId,
   WorkstreamId,
   isTerminal,
@@ -140,6 +142,8 @@ export function fileProposalByItself(
   proposalId: ProposalId,
   kinds: readonly TaskKind[] = [],
   prerequisite = false,
+  /** Whether the builder asked for it, which makes the task theirs. */
+  builderAsked = false,
 ): { readonly task: TaskDto; readonly again: boolean } {
   const proposal = getProposal(ctx.tx, proposalId);
   const lane = proposalSourceTask(ctx.tx, proposalId);
@@ -171,6 +175,8 @@ export function fileProposalByItself(
       description: `${first}\n\n${fields.description}`,
       parkInIcebox: true,
       kinds,
+      // A prerequisite is a lane's need, sometimes picked by the builder, so 10db never retires one.
+      ...(prerequisite || builderAsked ? {} : { filedBy: TaskFiledBy.Proposal }),
     },
     // The task is stored with the areas of the lane that raised it, so the rule sees those.
     proposePlacement(project, {
@@ -189,11 +195,16 @@ export function fileProposalByItself(
 
 /**
  * Whether 10db files a lane's proposal itself, and why not when it does not. The reason is one sentence in
- * the builder's words, saying what makes the proposal theirs to decide (`proposalCardBody`).
+ * the builder's words, saying what makes the proposal theirs to decide (`proposalCardBody`). It is null for
+ * a small proposal that names no harm: no task and no card, so it reaches nobody.
  */
 export type ProposalFiling =
   | { readonly file: true }
-  | { readonly file: false; readonly reason: string };
+  | { readonly file: false; readonly reason: string | null };
+
+/** What a lane reads when 10db files nothing for a problem that names no harm, and where it goes instead. */
+export const NO_HARM_NOTE =
+  "10db filed nothing: only something broken that a person would notice, lost work or data, a security hole, or spending past a limit becomes a task of its own. Name it in one line of your final message (a review, plan review or QA step: in its findings, with blocking false). Don't file or propose it again.";
 
 /** The line on a card saying why it reached the Inbox. */
 export function raisedAsCardLine(reason: string): string {
@@ -297,9 +308,10 @@ function askingForCard(declared: readonly string[] | undefined, known: readonly 
 /**
  * Decides whether a lane's proposal is filed to the Icebox without a card. Only a new-task proposal
  * can be. A prerequisite always is; any other only when the project's limit is above zero, it is no longer than the limit (title and
- * body in characters), it declares no kind that asks for a card, its text names none, and it does not ask to join a
- * running batch. Anything else raises the card a person answers. When the proposal declares kinds that
- * ask for a card, the reason names all of them, then any other rule that also raised the card.
+ * body in characters), it declares no kind that asks for a card, its text names none, it does not ask to join a
+ * running batch, and it names a harm or the builder asked for it. One that fails only the harm rule is dropped: it is too small to ask a
+ * person about and not broken enough to file. Anything else raises the card a person answers. When the proposal
+ * declares kinds that ask for a card, the reason names all of them, then any other rule that also raised the card.
  */
 export function proposalFiling(proposal: {
   readonly kind: ProposalKind;
@@ -319,6 +331,10 @@ export function proposalFiling(proposal: {
    * guard, the filed task's rigor and review guard.
    */
   readonly prerequisite?: boolean | undefined;
+  /** The harm the lane says the work ends; none when it named none. */
+  readonly harm?: FollowUpHarm | undefined;
+  /** Whether the builder asked for it: it then needs no harm. */
+  readonly builderAsked?: boolean | undefined;
 }): ProposalFiling {
   if (proposal.prerequisite === true && proposal.kind === ProposalKind.NewTask)
     return { file: true };
@@ -339,6 +355,9 @@ export function proposalFiling(proposal: {
   // A declared kind is what the builder most needs to see, so the card names every one of them first,
   // whichever other rule also raised it.
   const clauses = [carries, structural, named, size].filter((c): c is string => c !== null);
+  const earned =
+    proposal.builderAsked === true || (proposal.harm ?? FollowUpHarm.None) !== FollowUpHarm.None;
+  if (clauses.length === 0 && !earned) return { file: false, reason: null };
   // The step cap is the last rule: it only names a proposal that would otherwise have been filed, so
   // a risk, a size or a batch request is never hidden behind it.
   if (clauses.length === 0 && proposal.stepCapReached === true)

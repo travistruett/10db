@@ -459,7 +459,9 @@ import {
   createCreditsCard,
   createJudgeOutageCard,
   createOffsiteBackupCard,
+  applyIceboxRetireAnswer,
   applyRepeatFindingsAnswer,
+  retireUntouchedFiled,
   createOutOfMovesAnswers,
   createParkAnswers,
   createPrecedentService,
@@ -508,12 +510,14 @@ import {
   savedGateSlots,
   createDiskHold,
   createLaneTempDirs,
+  createFileChangeServiceWatch,
   createLoadMonitor,
   containerMemory,
   systemProcessSnapshot,
   createMemoryHold,
   type EngineMemory,
   engineMemory,
+  systemFileChangeService,
   systemFreeBytes,
   systemMemoryPressure,
   type LoadMonitorOptions,
@@ -950,8 +954,8 @@ export interface DaemonOptions {
    */
   readonly caps?: { readonly global: number };
   /**
-   * The monitors that read the whole Mac: the load guard, the file-event probe and the hand-made worktree
-   * look. Off unless given, so a test never reads the runner's machine; the entry point turns them on for
+   * The monitors that read the whole Mac: the load guard, the file-event probe, the look at macOS's file-change
+   * service and the hand-made worktree look. Off unless given, so a test never reads the runner's machine; the entry point turns them on for
    * the bundled daemon, or with `TENDB_MONITORS=on`. A given `load` starts the guard by itself.
    */
   readonly monitors?: boolean;
@@ -1686,6 +1690,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
       applyRepeatFindingsAnswer(ctx, item, answer);
+      applyIceboxRetireAnswer(ctx, item, answer);
       // File Fix Task on a red base branch's card files one task to fix the branch.
       applyBaseRedAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
@@ -1933,6 +1938,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     db: state.db,
     inbox,
     logger: logger.child({ component: 'memory' }),
+  });
+  const fileChangeService = createFileChangeServiceWatch({
+    read: systemFileChangeService,
+    clock,
+    db: state.db,
+    inbox,
+    logger: logger.child({ component: 'file-changes' }),
   });
   const laneCaps = opts.caps ?? {
     get global() {
@@ -6143,6 +6155,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     async () => {
       const local = await backupDatabase(db, backupsDir, 'nightly', clock.now());
       pruneBackups(backupsDir, 'nightly', DEFAULTS.nightlyBackupsKept);
+      // Only once tonight's backup holds what it removes: a backup that failed threw above.
+      retireUntouchedFiled({ state, logger });
       // After the local copy, so a Drive that is offline or full costs nothing but its own copy; it never throws.
       await offsite.run(local);
       await pruneSessionEvents();
@@ -6194,6 +6208,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A guard never started holds nothing. A test that gives its own reads wants it sampling.
   if (opts.monitors === true || opts.load !== undefined) loadGuard.start();
   memoryHold.start();
+  if (opts.monitors === true) fileChangeService.start();
   prWatch.start();
   // Each pull-request project's base is read once, so its settings show how it lands pull requests.
   void landingProtections.refreshProjects();
@@ -6386,6 +6401,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       // After the runner: a lane or gate held for load ends on its own stop, and nothing samples again.
       loadGuard.stop();
       memoryHold.stop();
+      fileChangeService.stop();
       updateDrain.stop();
       installHold.stop();
       // After every source that holds or releases a line: a pending timer must not write to the closed database.

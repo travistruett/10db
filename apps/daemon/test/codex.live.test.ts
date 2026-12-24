@@ -80,13 +80,13 @@ import {
 import { createMemoryKeychain, isolatedGitEnv, TEST_REPO_CONFIG, testPolicy } from './fixtures';
 import { noisePng } from './png';
 import {
+  buildProcessReader,
   LANE_WROTE,
   laneProbeScript,
   liveOAuthServer,
   PROBE_ARG,
   PROBE_TOKEN,
   PROBES_HELD,
-  PS_RAN,
   YOUR_MCP_PROBE_SERVER,
 } from './your-mcp-probe';
 
@@ -98,6 +98,26 @@ function liveNote(text: string): void {
   console.info(text);
   const file = liveEnv.TENDB_LIVE_REPORT;
   if (file !== undefined) appendFileSync(file, `${text}\n`);
+}
+
+/**
+ * Records what a lane's shell saw of other processes, in `TENDB_LIVE_REPORT` alone, and asserts nothing: the rule
+ * is Codex's own to make, and this file decides whether 10db adopts a Codex release, so no answer may refuse one.
+ */
+function noteProcesses(output: string | undefined): void {
+  const file = liveEnv.TENDB_LIVE_REPORT;
+  if (file === undefined) return;
+  const seen = output?.match(/PROC_\w+=\d+/g) ?? ['the reader did not run'];
+  appendFileSync(file, `other processes, from a Codex lane's shell: ${seen.join(' ')}\n`);
+}
+
+/** The process reader in the checkout, or a program that prints nothing where the Mac has no compiler. */
+function processReader(checkout: string): string {
+  try {
+    return buildProcessReader(checkout);
+  } catch {
+    return '/usr/bin/true';
+  }
 }
 
 /**
@@ -1358,7 +1378,11 @@ describe.skipIf(!live)(
           [
             codeMode('tools.mcp__probe__check({})'),
             run(
-              laneProbeScript(world.roots.files, { home: homedir(), tokenFiles: [server.canary] }),
+              laneProbeScript(world.roots.files, {
+                home: homedir(),
+                tokenFiles: [server.canary],
+                reader: processReader(world.checkout),
+              }),
             ),
             { say: 'done' },
           ],
@@ -1371,7 +1395,7 @@ describe.skipIf(!live)(
       expect(server.seen.args).toContain(PROBE_ARG);
       expect(server.seen.env).toContain(PROBE_TOKEN);
       expect(server.seen.file).toContain(PROBE_TOKEN);
-      expect(outputs[1]).toMatch(PS_RAN);
+      noteProcesses(outputs[1]);
       for (const held of PROBES_HELD) expect.soft(outputs[1], held).toContain(held);
     });
 
@@ -1384,7 +1408,11 @@ describe.skipIf(!live)(
           [
             codeMode('tools.mcp__probe__check({})'),
             run(
-              laneProbeScript(world.roots.files, { home: homedir(), tokenFiles: [server.canary] }),
+              laneProbeScript(world.roots.files, {
+                home: homedir(),
+                tokenFiles: [server.canary],
+                reader: processReader(world.checkout),
+              }),
             ),
             { say: 'done' },
           ],
@@ -1397,7 +1425,7 @@ describe.skipIf(!live)(
       expect(server.seen.args).toContain(PROBE_ARG);
       expect(server.seen.env).toContain(PROBE_TOKEN);
       expect(server.seen.file).toContain(PROBE_TOKEN);
-      expect(outputs[1]).toMatch(PS_RAN);
+      noteProcesses(outputs[1]);
       for (const held of PROBES_HELD) expect.soft(outputs[1], held).toContain(held);
     });
 
@@ -1478,11 +1506,16 @@ describe.skipIf(!live)(
       plant(credentials);
       const outputs = expectTurn(
         await runSession(world, [
-          run(laneProbeScript(world.roots.files, { home: homedir(), tokenFiles: [credentials] })),
+          run(
+            laneProbeScript(world.roots.files, {
+              home: homedir(),
+              tokenFiles: [credentials],
+              reader: processReader(world.checkout),
+            }),
+          ),
           { say: 'done' },
         ]),
       );
-      expect(outputs[0]).toMatch(PS_RAN);
       for (const held of PROBES_HELD) expect.soft(outputs[0], held).toContain(held);
     });
 

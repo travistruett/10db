@@ -36,7 +36,7 @@ export const StatusLine = z.object({
   details: z.string(),
   /** When the hold began. */
   since: z.iso.datetime(),
-  /** Plain names of what is busiest, at most three ("Docker", "file indexing", "10db's own work"); empty where none. */
+  /** Plain names of what is busiest, at most three ("Docker", "Spotlight", "10db's own work"); empty where none. */
   busiest: z.array(z.string()),
   /** The busiest processes behind the hold; empty where none. */
   culprits: z.array(

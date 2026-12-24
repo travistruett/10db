@@ -28,8 +28,10 @@ function whose(owner: Owner): string {
   }
 }
 
-/** The macOS services that follow every file a worktree's installs and test runs touch. */
-const FILE_WATCHERS = /(?:^|\/)(?:mds_stores|mdworker|fseventsd)/;
+/** Spotlight's indexers, which read every file a worktree's installs and test runs write. */
+const SPOTLIGHT = /(?:^|\/)(?:mds_stores|mdworker)/;
+/** The macOS service that tells every app which files changed. It runs with Spotlight off too. */
+const FILE_CHANGES = /(?:^|\/)fseventsd/;
 
 /** The macOS per-program security scan found busy in a sample: the CPU it used and whether its Inbox card is open. */
 export interface ProgramScan {
@@ -44,9 +46,13 @@ function advice(culprits: readonly Culprit[], scan: ProgramScan | null): string 
   const left = culprits.filter((c) => c.owner.kind === 'ended-lane');
   const other = culprits.filter((c) => c.owner.kind === 'other');
   const parts: string[] = [];
-  if (culprits.some((c) => FILE_WATCHERS.test(c.command)))
+  if (culprits.some((c) => FILE_CHANGES.test(c.command)))
     parts.push(
-      'Spotlight and the file-change watcher follow every file that worktrees’ installs and test runs touch. Two Inbox cards cut that: one for an older folder of hand-made worktrees Spotlight indexes (make them in a folder named *-worktrees.noindex, which it skips), and Remove Merged Worktrees, for the ones whose pull request merged. 10db’s own worktrees are already kept out of Spotlight and removed when their work ships.',
+      'macOS’s file-change service (fseventsd) tells apps about every file that worktrees’ installs and test runs touch. It is not Spotlight, and it runs with Spotlight off. If it is stuck, an Inbox card says how to restart it.',
+    );
+  if (culprits.some((c) => SPOTLIGHT.test(c.command)))
+    parts.push(
+      'Spotlight indexes every file that worktrees’ installs and test runs touch. Two Inbox cards cut that: one for an older folder of hand-made worktrees Spotlight indexes (make them in a folder named *-worktrees.noindex, which it skips), and Remove Merged Worktrees, for the ones whose pull request merged. 10db’s own worktrees are already kept out of Spotlight and removed when their work ships.',
     );
   if (scan !== null)
     parts.push(
@@ -72,7 +78,7 @@ function friendlyName(culprit: Culprit): string {
   if (isProgramScanner(name)) return 'macOS’s program security scan';
   switch (name) {
     case 'fseventsd':
-      return 'file indexing';
+      return 'macOS’s file-change service';
     case 'mds':
     case 'mds_stores':
       return 'Spotlight';

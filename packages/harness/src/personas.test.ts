@@ -42,14 +42,14 @@ describe('design and docs sizing', () => {
     for (const phrase of [
       'about 300 lines',
       'mcp__10db__file_follow_up',
-      'Icebox',
+      'never a task',
       'Edit or Write',
       'python3 -c',
       'shell redirection',
     ])
       expect.soft(implementer, `implementer: ${phrase}`).toContain(phrase);
     const planner = persona('planner');
-    for (const phrase of ['about 300 changed lines', 'follow-up'])
+    for (const phrase of ['about 300 changed lines', 'none is filed as a task'])
       expect.soft(planner, `planner: ${phrase}`).toContain(phrase);
   });
 });
