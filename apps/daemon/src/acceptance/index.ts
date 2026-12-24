@@ -9,6 +9,7 @@ export {
 } from './card';
 export {
   createUnprovenMoves,
+  landedRunsDueHourly,
   recentlyLandedRuns,
   runLanded,
   settleFixTaskSource,

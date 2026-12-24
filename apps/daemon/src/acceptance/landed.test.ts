@@ -51,6 +51,7 @@ import {
 } from '../inbox';
 import {
   createUnprovenMoves,
+  landedRunsDueHourly,
   recentlyLandedRuns,
   settleFixTaskSource,
   settleLandedRuns,
@@ -315,8 +316,13 @@ describe('the sweep of changes that landed', () => {
       followUps: 0,
       cards: 1,
     });
-    expect(recentlyLandedRuns(state.db, Date.now())).toEqual(
-      expect.arrayContaining([first, second, third]),
+    const landed = recentlyLandedRuns(state.db, Date.now());
+    expect(landed).toEqual(expect.arrayContaining([first, second, third, oldRun]));
+    // Two days on, only the runs a fix was filed for can still change; one with nothing open waits for the next start.
+    const inTwoDays = Date.now() + 2 * 24 * 60 * 60_000;
+    expect(landedRunsDueHourly(state.db, landed, Date.now())).toEqual(landed);
+    expect(new Set(landedRunsDueHourly(state.db, landed, inTwoDays))).toEqual(
+      new Set([first, second, third]),
     );
     expect(sweep(third)).toEqual({ steps: 0, followUps: 0, cards: 0 });
     const [again, ...rest] = unprovenCards();
