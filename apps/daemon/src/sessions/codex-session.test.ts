@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { testPolicy } from '../../test/fixtures';
 import { BRANCH_RUNS_INSIDE, CHAT_TURN_ENDED, judgeChatCall, type ChatPlace } from '../chat';
 import { ManualClock } from '../clock';
-import { silentLogger } from '../log';
+import { createLogger, silentLogger } from '../log';
 import type { LaneSandboxSpec } from '../sandbox';
 import type { ShapeAccess } from '../shape';
 import { CODEX_HOOK_TIMEOUT_SECONDS, codexHomes } from './codex-home';
@@ -15,6 +15,7 @@ import { fakeAppServer, type FakeAppServer } from './codex-test-support';
 import type { SignInState } from './sign-in-check';
 import {
   SessionEndReason,
+  type AgentSessionSpec,
   type LaneSessionSpec,
   type SessionEvent,
   type SessionHandle,
@@ -453,18 +454,112 @@ describe('a Codex session', () => {
     });
   });
 
-  it('sends the token nowhere but the child environment', async () => {
-    const server = fakeAppServer({ ...FINE });
-    const handle = startCodexSession(specOf(), depsOf(server));
-    await firstEvent(handle);
-    await vi.waitFor(
-      () => {
-        expect(methods(server)).toContain('turn/start');
+  describe("an OpenRouter account's key", () => {
+    const KEY = 'sk-or-made-up-key';
+    const openRouter = {
+      ...FINE,
+      'account/read': { account: null, requiresOpenaiAuth: false },
+    };
+    const keyedSpec = (): LaneSessionSpec =>
+      specOf({
+        env: {
+          PATH: '/usr/bin',
+          CODEX_HOME: codexHome,
+          OPENROUTER_API_KEY: KEY,
+          GH_TOKEN: 'made-up-login-token',
+        },
+        account: {
+          accountId: mintId('Account'),
+          label: 'OpenRouter',
+          kind: AccountKind.OpenRouter,
+          harness: Provider.Codex,
+          identity: null,
+        },
+      });
+    const fullAccessSpec = (): AgentSessionSpec => ({
+      ...keyedSpec(),
+      sandbox: null,
+      profile: {
+        kind: 'explore',
+        judge: JudgeKind.Tendb,
+        systemPrompt: 'You are a chat.',
+        tools: [],
+        allowedTools: [],
+        disallowedTools: [],
+        agents: {},
       },
-      { timeout: 20_000 },
-    );
-    expect(JSON.stringify(server.sent())).not.toContain('tok-secret-1');
-    await handle.stop();
+      fullAccess: {
+        permissionMode: 'default',
+        apiKeyHelper: null,
+        scrub: false,
+        ownSetup: true,
+      },
+    });
+
+    /** Starts `spec` and reports the env Codex was spawned with and the config of its thread. */
+    const startOf = async (spec: AgentSessionSpec) => {
+      const server = fakeAppServer({ ...openRouter });
+      let env: Readonly<Record<string, string>> = {};
+      const handle = startCodexSession(spec, {
+        ...depsOf(server),
+        spawn: (path, spawned) => {
+          env = spawned;
+          return server.spawn(path, spawned);
+        },
+      });
+      expect(await firstEvent(handle)).toMatchObject({ type: 'started' });
+      const started = server.sent().find((r) => r.method === 'thread/start')?.params;
+      await handle.stop();
+      // The fake's record of what the client sent: the shape is the client's own.
+      return { env, config: (started as { config: Record<string, unknown> }).config };
+    };
+
+    const headers = {
+      model_providers: { openrouter: { http_headers: { Authorization: `Bearer ${KEY}` } } },
+      mcp_servers: { '10db': { http_headers: { Authorization: 'Bearer tok-secret-1' } } },
+    };
+
+    it('reaches Codex with the token in the thread config, and in no environment', async () => {
+      const lane = await startOf(keyedSpec());
+      expect(lane.config).toMatchObject(headers);
+      expect(JSON.stringify(lane.env)).not.toMatch(/sk-or-made-up-key|tok-secret-1/);
+      expect(lane.env).not.toHaveProperty('GH_TOKEN');
+      expect(lane.env['CODEX_HOME']).toBe(codexHome);
+
+      // A Full access chat's shell is the builder's own, login tokens included; the account's key is not.
+      const full = await startOf(fullAccessSpec());
+      expect(full.config).toMatchObject(headers);
+      expect(full.env['GH_TOKEN']).toBe('made-up-login-token');
+      expect(JSON.stringify(full.env)).not.toMatch(/sk-or-made-up-key|tok-secret-1/);
+    });
+
+    it('stays out of the events and the log when Codex refuses the config and quotes it', async () => {
+      const server = fakeAppServer({
+        ...openRouter,
+        'thread/start': {
+          error: {
+            code: -32600,
+            message: `invalid type: string "Bearer ${KEY}", or string "Bearer tok-secret-1"`,
+          },
+        },
+      });
+      const lines: string[] = [];
+      const logger = createLogger({
+        level: 'debug',
+        destination: {
+          write: (line: string) => {
+            lines.push(line);
+          },
+        },
+      });
+      const events: SessionEvent[] = [];
+      for await (const event of startCodexSession(keyedSpec(), { ...depsOf(server), logger })
+        .events)
+        events.push(event);
+      const said = JSON.stringify(events) + lines.join('');
+      expect(said).toContain('Bearer [hidden]');
+      expect(said).not.toMatch(/sk-or-made-up-key|tok-secret-1/);
+    });
   });
 
   it("a lane's thread takes the builder's feature switches under 10db's own", async () => {

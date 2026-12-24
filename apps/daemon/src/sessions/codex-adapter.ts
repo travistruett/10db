@@ -12,6 +12,7 @@ import { InitializeResponse } from './codex-protocol';
 import { whenAborted } from './login-stop';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
+import { codexProcessEnv } from './codex-key-delivery';
 import { startCodexSession } from './codex-session';
 import { readThreadClientUuids } from './codex-thread-read';
 import type { SignInCheck } from './sign-in-check';
@@ -50,7 +51,7 @@ async function probeAccount(
 ): Promise<SeenAccount> {
   const clock = opts.clock ?? systemClock;
   const rpc = createCodexRpc(
-    (opts.spawn ?? spawnAppServer)(opts.codexPath, probe.env),
+    (opts.spawn ?? spawnAppServer)(opts.codexPath, codexProcessEnv(probe.env, { keepLogin: true })),
     opts.logger,
   );
   let timer: { cancel(): void } = { cancel: () => undefined };

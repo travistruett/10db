@@ -3,6 +3,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { z } from 'zod';
 import { systemClock, type Clock, type Timer } from '../clock';
 import type { Logger } from '../log';
+import { hideSecrets } from './codex-key-delivery';
 
 /** The part of a child process the client uses, so a test can stand in for the agent. */
 export interface StdioChild {
@@ -70,13 +71,14 @@ interface Pending {
 
 /**
  * A JSON-RPC client over a child's stdin and stdout, one message per line. `peer` names the child in logs and
- * errors.
+ * errors. None of `secrets` appears in anything read from the child: its messages, and the stderr a failure quotes.
  */
 export function createStdioRpc(
   child: StdioChild,
   log: Pick<Logger, 'warn'>,
   peer: string,
   clock: Clock = systemClock,
+  secrets: readonly string[] = [],
 ): StdioRpc {
   const pending = new Map<number, Pending>();
   const handlers: ((n: { method: string; params: unknown }) => void)[] = [];
@@ -100,10 +102,12 @@ export function createStdioRpc(
 
   child.stderr.on('data', (chunk: Buffer | string) => {
     if (finalized) return;
-    stderr = (stderr + chunk.toString()).slice(-STDERR_TAIL_CHARS);
+    // Before the slice, which could cut a secret in two.
+    stderr = hideSecrets(stderr + chunk.toString(), secrets).slice(-STDERR_TAIL_CHARS);
   });
 
-  const handleLine = (line: string): void => {
+  const handleLine = (raw: string): void => {
+    const line = hideSecrets(raw, secrets);
     let json: unknown;
     try {
       json = JSON.parse(line);

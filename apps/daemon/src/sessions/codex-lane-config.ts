@@ -1,6 +1,7 @@
 import { CodexHarnessSettings } from '@10db/contracts';
 import { SandboxedMcpServer } from '../sandbox';
 import { laneCodexFeatures } from './codex-features';
+import { codexKeyConfig } from './codex-key-delivery';
 import type { RepeatedSkills } from './codex-skill-names';
 import { CODEX_TUI_DEFAULTS, MCP_TOKEN_PREFIX } from './codex-takeover';
 import { isFullAccess } from './full-access';
@@ -15,9 +16,6 @@ export const LANE_PROFILE = 'lane';
 export class CodexLaneConfigError extends Error {
   override readonly name = 'CodexLaneConfigError';
 }
-
-/** The environment variable the child holds the 10db server's bearer token in. */
-export const MCP_TOKEN_VARIABLE = 'TENDB_MCP_TOKEN';
 
 /** The calls of every server go to the guard's hook, so the server's own approval prompt is skipped. */
 const APPROVAL_MODE = 'approve';
@@ -47,7 +45,7 @@ function mcpServers(spec: AgentSessionSpec): Record<string, unknown> {
     ...codexYourServers(spec),
     '10db': {
       url: spec.mcp.url,
-      bearer_token_env_var: MCP_TOKEN_VARIABLE,
+      http_headers: { Authorization: `Bearer ${spec.mcp.token}` },
       required: true,
       default_tools_approval_mode: APPROVAL_MODE,
       tool_timeout_sec: spec.mcp.toolTimeoutMs / 1000,
@@ -79,8 +77,8 @@ function skillsConfig(spec: AgentSessionSpec, off: RepeatedSkills['off']): Recor
  * The per-session `config` for `thread/start` and `thread/resume`: a lane's, or an explore
  * conversation's on its read-only sandbox, whose checkout the profile makes `read`; with no lane sandbox it is
  * read-only too, `secretFiles` of the checkout denied. The project's servers come
- * first, then the builder's, then 10db's. It travels over stdin, never on a
- * command line, and holds the name of the token variable, never the token.
+ * first, then the builder's, then 10db's. It holds 10db's server token and an account's key, so it travels
+ * over stdin only, never on a command line or in the process's env.
  */
 export function codexThreadConfig(
   spec: AgentSessionSpec,
@@ -90,16 +88,18 @@ export function codexThreadConfig(
 ): Record<string, unknown> {
   const mcp = mcpServers(spec);
   // A Full access chat runs Codex's full-access mode (the thread's `sandbox` param): no permission profile, the
-  // shell as a terminal's, and the managed network proxy off. Its commands never hold 10db's server token or a key.
+  // shell as a terminal's, and the managed network proxy off. Its commands never hold a server's token or the
+  // account's key.
   if (isFullAccess(spec))
     return {
+      ...codexKeyConfig(spec.env),
       ...skillsConfig(spec, skillsOff),
       web_search: spec.webSearch ?? 'disabled',
       allow_login_shell: CODEX_TUI_DEFAULTS.allowLoginShell,
       features: { network_proxy: CODEX_TUI_DEFAULTS.features.network_proxy },
       shell_environment_policy: {
         inherit: CODEX_TUI_DEFAULTS.shellInherit,
-        exclude: [MCP_TOKEN_VARIABLE, `${MCP_TOKEN_PREFIX}*`, 'OPENROUTER_API_KEY'],
+        exclude: [`${MCP_TOKEN_PREFIX}*`, 'OPENROUTER_API_KEY'],
       },
       mcp_servers: mcp,
     };
@@ -110,6 +110,7 @@ export function codexThreadConfig(
   }
   const switched = builderCodexFeatures(spec);
   return {
+    ...codexKeyConfig(spec.env),
     // Named here as well as in the home: a thread resumed or copied from one that ran with Full access keeps that
     // one's permissions over the home's.
     default_permissions: LANE_PROFILE,
