@@ -12,6 +12,7 @@ import { Text } from '@mantine/core';
 import { useRef, useState } from 'react';
 import type { NoteHandle } from './card-actions';
 import { cardAnswer, recommended } from './card-answer';
+import { CardInTask } from './card-surface';
 import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from './hook-approval';
 import { InboxCard } from './inbox-card';
 import { defaultRecording } from './record-decision';
@@ -95,34 +96,36 @@ export function TaskCardAnswer({ item }: { readonly item: InboxItemDto }) {
     answer.respond(cardAnswer(item, choice, note, recording));
   };
   return (
-    <InboxCard
-      item={item}
-      count={1}
-      selected={false}
-      choice={choice}
-      note={note}
-      recording={recording}
-      error={refusal ?? answer.failure}
-      pending={answer.pending}
-      noteRef={noteRef}
-      onChoose={(picked) => {
-        setChoice(picked);
-        setRefusal(null);
-      }}
-      onNote={setNote}
-      onRecord={setRecording}
-      sendBackNote={sendBackNote}
-      onSendBackNote={setSendBackNote}
-      onAnsweredElsewhere={() => {
-        setStale(true);
-      }}
-      onNoteFocus={() => undefined}
-      onSubmit={submit}
-      onDismiss={() => undefined}
-      shortcuts={false}
-      inTask
-      answeringMyself={myself}
-      onAnswerMyself={setMyself}
-    />
+    <CardInTask value>
+      <InboxCard
+        item={item}
+        count={1}
+        selected={false}
+        choice={choice}
+        note={note}
+        recording={recording}
+        error={refusal ?? answer.failure}
+        pending={answer.pending}
+        noteRef={noteRef}
+        onChoose={(picked) => {
+          setChoice(picked);
+          setRefusal(null);
+        }}
+        onNote={setNote}
+        onRecord={setRecording}
+        sendBackNote={sendBackNote}
+        onSendBackNote={setSendBackNote}
+        onAnsweredElsewhere={() => {
+          setStale(true);
+        }}
+        onNoteFocus={() => undefined}
+        onSubmit={submit}
+        onDismiss={() => undefined}
+        shortcuts={false}
+        inTask
+        answeringMyself={myself}
+        onAnswerMyself={setMyself}
+      />
+    </CardInTask>
   );
 }

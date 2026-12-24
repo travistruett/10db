@@ -1,0 +1,54 @@
+/* The board runs to the content's edges, so columns past an edge are seen to go on under it. The box is the
+   container its parts measure (`cqw`): it is as wide as the surface a drawer opens over. */
+.board {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-inline: calc(-1 * var(--shell-content-padding-inline, 0px));
+  container-type: inline-size;
+}
+
+.content {
+  display: flex;
+  height: 100%;
+}
+
+/* As wide as the board, or as its columns at their narrowest when they don't fit: never narrower for the room
+   `.clear` takes, so an opening drawer moves the columns and resizes none. */
+.columns {
+  flex: none;
+  box-sizing: border-box;
+  width: 100cqw;
+  min-width: min-content;
+  height: 100%;
+  padding-inline: var(--shell-content-padding-inline, 0px);
+}
+
+/* Room past the last column while a drawer covers the board's right side, so every column can be scrolled clear
+   of it. It is there at once when the drawer opens and goes gradually when it closes: the columns slide back
+   with it instead of jumping. */
+.clear {
+  flex: none;
+  width: 0;
+  transition: width 200ms ease;
+}
+
+.clear[data-open] {
+  width: var(--board-covered);
+  transition: none;
+}
+
+/* The open card is scrolled to clear of the drawer, with its column's edge and the gap after it. */
+.viewport {
+  scroll-padding-inline: 36px;
+}
+
+.viewport[data-covered] {
+  scroll-padding-inline-end: calc(var(--board-covered) + 36px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clear {
+    transition: none;
+  }
+}

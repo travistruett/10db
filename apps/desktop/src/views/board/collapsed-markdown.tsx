@@ -14,7 +14,7 @@ export function CollapsedMarkdown({ text }: { readonly text: string }) {
   return (
     <Box
       px="md"
-      py="xs"
+      py="sm"
       fz="sm"
       bg="var(--tendb-color-panel)"
       style={{ borderRadius: 'var(--mantine-radius-md)', overflowWrap: 'anywhere' }}

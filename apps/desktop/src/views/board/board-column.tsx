@@ -111,7 +111,12 @@ export function BoardColumn({
         <Text size="sm" c="dimmed">
           {tasks}
         </Text>
-        <Text fw={600} size="sm" style={{ writingMode: 'vertical-rl', whiteSpace: 'nowrap' }}>
+        {/* An empty column's name steps back, so the ones with work in them stand out. */}
+        <Text
+          size="sm"
+          {...(count === 0 ? { c: 'dimmed' } : { fw: 600 })}
+          style={{ writingMode: 'vertical-rl', whiteSpace: 'nowrap' }}
+        >
           {label}
         </Text>
       </Paper>
@@ -122,6 +127,8 @@ export function BoardColumn({
       radius="md"
       style={{
         flex: '1 1 0',
+        // Its width where the board is as narrow as its columns go: the longest word in a card never widens it.
+        width: COLUMN_MIN_WIDTH,
         minWidth: COLUMN_MIN_WIDTH,
         maxWidth: COLUMN_MAX_WIDTH,
         border,

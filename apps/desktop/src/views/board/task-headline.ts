@@ -4,16 +4,18 @@ import {
   blockingFindings,
   DependencyHold,
   PullRequestState,
+  RequiredChecksState,
   TaskStatus,
   WorkstreamFailure,
   WorkstreamState,
+  type BatchDto,
   type StepFinding,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
-import { clockTime } from '../../shell/relative';
+import { clockTime, dayWords, withinADay } from '../../shell/relative';
 import { autoStartLine } from './auto-started';
-import { CardLineKind, cardLine, firstHold, type CardLineInput } from './card-line';
+import { CardLineKind, cardLine, firstHold, WAITING_FOR, type CardLineInput } from './card-line';
 import { ciLine, passFailure } from './ci-line';
 import { goesOnByItself } from './column-of';
 import { canRetryRun, failureLine, pullRequestState, taskNotices } from './task-state';
@@ -85,13 +87,23 @@ function runSentence(input: CardLineInput, run: RunWithSteps): string | null {
   switch (run.state) {
     case WorkstreamState.Queued:
       if (batch?.passId != null) return 'It runs when you write to it there.';
-      return holdSentence(input) ?? 'It starts by itself when its turn comes.';
+      return (
+        holdSentence(input) ??
+        (run.wait !== null && run.wait.kind in WAITING_FOR
+          ? sentence(`It waits ${run.wait.line}`)
+          : run.wait?.endless === true
+            ? null
+            : 'It starts by itself when its turn comes.')
+      );
     case WorkstreamState.Starting:
     case WorkstreamState.Running:
     case WorkstreamState.Verifying:
       return NOTHING_TO_DO;
     case WorkstreamState.PausedLimit:
-      return `It goes on by itself. ${NOTHING_TO_DO}`;
+      // The headline has the time of day; a pause longer than a day has only its date there.
+      return run.pausedUntil === null || withinADay(run.pausedUntil)
+        ? `It goes on by itself. ${NOTHING_TO_DO}`
+        : `It goes on by itself at ${clockTime(run.pausedUntil)}. ${NOTHING_TO_DO}`;
     case WorkstreamState.Held:
     case WorkstreamState.WaitingHuman:
       return goesOnByItself(run)
@@ -108,9 +120,22 @@ function runSentence(input: CardLineInput, run: RunWithSteps): string | null {
   }
 }
 
+/**
+ * When a merged pull request landed and whether its checks had passed. 10db goes on reading one for a little while
+ * after its merge, so the last read names the day and never the minute.
+ */
+function landedSentence(batch: BatchDto, batches: readonly BatchDto[]): string | null {
+  if (batch.pr === null) return null;
+  const day = dayWords(batch.pr.checkedAt);
+  const root = batches.find((candidate) => candidate.id === batch.ciFixOf) ?? batch;
+  return root.prRequired?.state === RequiredChecksState.Passing
+    ? `Its checks passed and it landed ${day}.`
+    : `It landed ${day}.`;
+}
+
 /** What an unstarted or finished task says when its card has no line: its column already did. */
 function restingHeadline(input: CardLineInput): TaskHeadline {
-  const { task, batch } = input;
+  const { task, batch, batches } = input;
   const calm = (head: string): TaskHeadline => ({
     kind: CardLineKind.Waits,
     color: 'gray',
@@ -118,12 +143,14 @@ function restingHeadline(input: CardLineInput): TaskHeadline {
     text: null,
   });
   if (task.status === TaskStatus.Done || task.boardStatus === BoardStatus.Done)
-    return {
-      kind: CardLineKind.Passed,
-      color: 'green',
-      head: batch?.pr?.state === PullRequestState.Merged ? 'Merged' : 'Finished',
-      text: null,
-    };
+    return batch?.pr?.state === PullRequestState.Merged
+      ? {
+          kind: CardLineKind.Passed,
+          color: 'green',
+          head: `Merged into ${batch.baseBranch}`,
+          text: landedSentence(batch, batches),
+        }
+      : { kind: CardLineKind.Passed, color: 'green', head: 'Finished', text: null };
   if (task.boardColumnId !== null) return calm('Parked');
   if (task.boardStatus === BoardStatus.Ready) return calm('Ready to start');
   return calm('Not started');

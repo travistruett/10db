@@ -22,7 +22,7 @@ import {
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
-import { clockTime } from '../../shell/relative';
+import { comingTime } from '../../shell/relative';
 import { joinNames } from '../inbox/route-line';
 import { autoStartLine } from './auto-started';
 import { ciWords, passFailure } from './ci-line';
@@ -153,12 +153,16 @@ function failureWords(run: RunWithSteps): string {
   }
 }
 
-/** The dependency that holds a task up the most: one that ended, which waiting will not fix, before one on its way. */
-export function firstHold(unmet: readonly UnmetDependency[]): UnmetDependency | undefined {
-  const ended = unmet.find(
+/** A dependency that ended without bringing what the task waits for, so waiting will not fix it. */
+export function endedHold(unmet: readonly UnmetDependency[]): UnmetDependency | undefined {
+  return unmet.find(
     ({ hold }) => hold !== DependencyHold.Unfinished && hold !== DependencyHold.Unlanded,
   );
-  return ended ?? unmet[0];
+}
+
+/** The dependency that holds a task up the most: one that ended before one on its way. */
+export function firstHold(unmet: readonly UnmetDependency[]): UnmetDependency | undefined {
+  return endedHold(unmet) ?? unmet[0];
 }
 
 function dependencyLine(
@@ -218,6 +222,15 @@ function pullRequestLine(batch: BatchDto, batches: readonly BatchDto[]): CardLin
   }
 }
 
+/** What a queued run waits for where the daemon's own words run past a card's width; the drawer says them whole. */
+export const WAITING_FOR: Partial<Readonly<Record<QueueWaitKind, string>>> = {
+  [QueueWaitKind.Account]: 'Waiting for its account',
+  [QueueWaitKind.Machine]: 'Held while the Mac is busy',
+  [QueueWaitKind.Update]: 'Held for an update to install',
+  [QueueWaitKind.Folder]: 'Waiting for Your folder',
+  [QueueWaitKind.Ceiling]: 'Daily limit reached',
+};
+
 function runningLine(run: RunWithSteps): CardLine {
   const held = run.wait?.kind;
   if (held === QueueWaitKind.Machine) return paused('Held while the Mac is busy');
@@ -237,7 +250,10 @@ function queuedLine(input: CardLineInput, run: RunWithSteps): CardLine {
   if (run.notice !== null)
     return waits(run.notice.line, run.notice.tone === 'warning' ? 'orange' : 'gray');
   if (run.wait !== null && (run.wait.endless || run.wait.kind !== QueueWaitKind.Lane))
-    return waits(`Waiting ${run.wait.line}`, run.wait.endless ? 'orange' : 'gray');
+    return waits(
+      WAITING_FOR[run.wait.kind] ?? `Waiting ${run.wait.line}`,
+      run.wait.endless ? 'orange' : 'gray',
+    );
   if (place === undefined) return waits('In line');
   return waits(place === 1 ? 'Next in line' : `${ordinal(place)} in line`);
 }
@@ -272,7 +288,7 @@ function runLine(input: CardLineInput, run: RunWithSteps): CardLine | null {
       return paused(
         run.pausedUntil === null
           ? 'Paused at a usage limit'
-          : `Paused until ${clockTime(run.pausedUntil)}`,
+          : `Paused until ${comingTime(run.pausedUntil)}`,
       );
     case WorkstreamState.Failed:
       // A failed run the builder shipped anyway is judged by its pull request.

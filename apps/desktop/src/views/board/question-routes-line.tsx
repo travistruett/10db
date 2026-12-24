@@ -41,7 +41,7 @@ export function QuestionRoutesLine({ task }: { readonly task: TaskDto }) {
     .map((g) => `${g.people} (${g.kinds.join(', ')}), from ${FROM_WORDS[g.from]}`)
     .join('; ');
   return (
-    <BriefRow label="Questions to" value={words}>
+    <BriefRow label="Questions to" value={words} opening>
       <Group gap="xs">
         <Text size="sm">{words}</Text>
         <Anchor

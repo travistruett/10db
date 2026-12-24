@@ -7,8 +7,19 @@ import {
   type ProjectDto,
   type TaskDto,
 } from '@10db/contracts';
-import { Box, Button, Code, Group, List, MultiSelect, Stack, Text, Textarea } from '@mantine/core';
-import { IconPaperclip } from '@tabler/icons-react';
+import {
+  Box,
+  Button,
+  Code,
+  Collapse,
+  Group,
+  List,
+  MultiSelect,
+  Stack,
+  Text,
+  Textarea,
+} from '@mantine/core';
+import { IconChevronDown } from '@tabler/icons-react';
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { AttachTarget, FileChip } from '../../attach';
 import { useCreateTask } from '../../daemon/queries';
@@ -49,13 +60,15 @@ export function NewTaskForm({
   const create = useCreateTask(project.id);
   const criteriaId = useId();
   const areasId = useId();
+  const moreId = useId();
+  // What most tasks leave to 10db: folded until asked for, or until something in it is refused.
+  const [more, setMore] = useState(false);
   const [title, setTitle] = useState(initial?.title ?? '');
   const [why, setWhy] = useState('');
   const [description, setDescription] = useState('');
   const [criteriaText, setCriteriaText] = useState('');
   // Left empty, 10db's judge picks the areas from what the task says.
   const [areas, setAreas] = useState<string[]>([]);
-  const [choosingAreas, setChoosingAreas] = useState(false);
   const [dependsOn, setDependsOn] = useState<string[]>([]);
   const [modelSetting, setModelSetting] = useState<ModelSetting | null>(null);
   const [effortPin, setEffortPin] = useState<Effort | null>(null);
@@ -94,6 +107,7 @@ export function NewTaskForm({
     if (pullRequests && !where.ok) {
       setFormError(null);
       setLandingError(where.error);
+      setMore(true);
       return;
     }
     setFormError(null);
@@ -130,13 +144,11 @@ export function NewTaskForm({
   return (
     <form id={formId} onSubmit={submit} noValidate>
       <Stack>
-        <WhereWorkRuns project={project} tasks={TasksMade.One} />
         <TitleField value={title} onChange={setTitle} focusOnOpen />
-        <WhyField value={why} onChange={setWhy} />
         <Textarea
           label="Description"
           autosize
-          minRows={1}
+          minRows={2}
           maxRows={10}
           value={description}
           onChange={(e) => {
@@ -190,74 +202,6 @@ export function NewTaskForm({
             }}
           />
         </Box>
-        {areaOptions.length > 1 ? (
-          choosingAreas ? (
-            <Box>
-              <LabelWithHelp label="Areas" htmlFor={areasId}>
-                <Text size="sm">
-                  The parts of the project this task may change. 10db keeps the agent's edits inside
-                  them, and runs tasks in different areas at the same time. Left empty, 10db picks
-                  the area from what you write.
-                </Text>
-              </LabelWithHelp>
-              <MultiSelect
-                id={areasId}
-                data={areaOptions}
-                value={areas}
-                onChange={setAreas}
-                searchable
-              />
-            </Box>
-          ) : (
-            <Group gap="xs">
-              <Text size="xs" c="dimmed">
-                10db picks the area from what you write.
-              </Text>
-              <Button
-                variant="subtle"
-                size="compact-xs"
-                onClick={() => {
-                  setChoosingAreas(true);
-                }}
-              >
-                Choose Areas Yourself
-              </Button>
-            </Group>
-          )
-        ) : null}
-        <MultiSelect
-          label="Depends On"
-          data={dependencyOptions}
-          value={dependsOn}
-          onChange={setDependsOn}
-          searchable
-          clearable
-        />
-        <ModelSettingSelect
-          label="Model"
-          description="Applies to every step of the task. A model the account does not offer stops the task from starting; it is never swapped for another."
-          accountIds={[project.accountId]}
-          value={modelSetting}
-          noneLabel="Let 10db choose"
-          onChange={setModelSetting}
-        />
-        <EffortPinSelect
-          label="Effort"
-          description="For every step. Automatic follows the playbook."
-          value={effortPin}
-          onChange={setEffortPin}
-        />
-        {pullRequests ? (
-          <LandingField
-            baseBranch={project.baseBranch}
-            value={landing}
-            error={landingError}
-            onChange={(draft) => {
-              setLanding(draft);
-              setLandingError(null);
-            }}
-          />
-        ) : null}
         <AttachTarget
           window="Drop Files to Attach"
           inputLabel="Choose files to attach"
@@ -267,13 +211,8 @@ export function NewTaskForm({
           }}
         >
           <Box>
-            <Text size="sm" fw={500}>
-              Attachments
-            </Text>
-            <Text size="xs" c="dimmed" mb="xs">
-              Reference files for the task: a spec, an export, screenshots. Drop them anywhere,
-              paste a screenshot, or choose them. Every session reads them read-only; they are never
-              committed.
+            <Text size="sm" fw={500} mb={4}>
+              Files
             </Text>
             <Stack gap="xs" align="flex-start">
               {files.length > 0 ? (
@@ -291,19 +230,103 @@ export function NewTaskForm({
                   ))}
                 </Group>
               ) : null}
-              <Button
-                variant="default"
-                size="compact-sm"
-                leftSection={<IconPaperclip size={14} stroke={1.5} />}
-                onClick={() => {
-                  openPicker.current?.();
-                }}
-              >
-                Attach Files
-              </Button>
+              <Group gap="sm">
+                <Button
+                  variant="default"
+                  size="compact-sm"
+                  onClick={() => {
+                    openPicker.current?.();
+                  }}
+                >
+                  Add Files
+                </Button>
+                <Text size="xs" c="dimmed">
+                  or drop or paste them anywhere
+                </Text>
+              </Group>
             </Stack>
           </Box>
         </AttachTarget>
+        <Box>
+          <Button
+            variant="subtle"
+            color="gray"
+            size="compact-sm"
+            ml={-8}
+            aria-expanded={more}
+            aria-controls={moreId}
+            rightSection={
+              <IconChevronDown
+                size={14}
+                stroke={1.5}
+                aria-hidden
+                style={{ rotate: more ? '180deg' : '0deg' }}
+              />
+            }
+            onClick={() => {
+              setMore((was) => !was);
+            }}
+          >
+            {more ? 'Fewer Options' : 'More Options'}
+          </Button>
+          <Collapse expanded={more} id={moreId}>
+            <Stack pt="sm">
+              <WhyField value={why} onChange={setWhy} />
+              {areaOptions.length > 1 ? (
+                <Box>
+                  <LabelWithHelp label="Areas" htmlFor={areasId}>
+                    <Text size="sm">
+                      The parts of the project this task may change. 10db keeps the agent's edits
+                      inside them, and runs tasks in different areas at the same time. Left empty,
+                      10db picks the area from what you write.
+                    </Text>
+                  </LabelWithHelp>
+                  <MultiSelect
+                    id={areasId}
+                    data={areaOptions}
+                    value={areas}
+                    onChange={setAreas}
+                    searchable
+                  />
+                </Box>
+              ) : null}
+              <MultiSelect
+                label="Depends On"
+                data={dependencyOptions}
+                value={dependsOn}
+                onChange={setDependsOn}
+                searchable
+                clearable
+              />
+              <ModelSettingSelect
+                label="Model"
+                description="Applies to every step of the task. A model the account does not offer stops the task from starting; it is never swapped for another."
+                accountIds={[project.accountId]}
+                value={modelSetting}
+                noneLabel="Let 10db choose"
+                onChange={setModelSetting}
+              />
+              <EffortPinSelect
+                label="Effort"
+                description="For every step. Automatic follows the playbook."
+                value={effortPin}
+                onChange={setEffortPin}
+              />
+              {pullRequests ? (
+                <LandingField
+                  baseBranch={project.baseBranch}
+                  value={landing}
+                  error={landingError}
+                  onChange={(draft) => {
+                    setLanding(draft);
+                    setLandingError(null);
+                  }}
+                />
+              ) : null}
+            </Stack>
+          </Collapse>
+        </Box>
+        <WhereWorkRuns project={project} tasks={TasksMade.One} />
       </Stack>
     </form>
   );

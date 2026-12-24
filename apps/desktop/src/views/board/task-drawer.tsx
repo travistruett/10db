@@ -13,7 +13,6 @@ import {
 } from '@10db/contracts';
 import {
   ActionIcon,
-  Badge,
   Box,
   Button,
   Group,
@@ -60,6 +59,7 @@ import {
   type TaskEditScope,
 } from './task-draft';
 import { TaskEditForm } from './task-edit-form';
+import classes from './task-drawer.module.css';
 import { openProblems, taskHeadline, type TaskHeadline } from './task-headline';
 import { ActionAnswer } from './task-now';
 import { taskQuestions } from './task-questions';
@@ -276,12 +276,13 @@ export function TaskDrawer({
         </>
       }
       pinned={
-        <Stack gap="sm">
+        <Stack gap="md">
           <Title order={3} size={17} fw={600} lh={1.35} style={{ overflowWrap: 'anywhere' }}>
             {editing ? 'Edit Task' : task.title}
           </Title>
           {editing ? null : (
             <Tabs
+              classNames={{ list: classes['tabs'] ?? '', tab: classes['tab'] ?? '' }}
               value={tab}
               onChange={(value) => {
                 if (isTab(value)) setTab(value);
@@ -294,9 +295,9 @@ export function TaskDrawer({
                   value={DrawerTab.Activity}
                   rightSection={
                     events.length === 0 ? null : (
-                      <Badge size="xs" circle variant="light" color="gray">
+                      <Text span size="xs" c="dimmed">
                         {events.length}
-                      </Badge>
+                      </Text>
                     )
                   }
                 >

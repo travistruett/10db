@@ -20,7 +20,6 @@ export function TitleField({ value, onChange, focusOnOpen = false }: TitleFieldP
     <TextInput
       {...(focusOnOpen ? { 'data-autofocus': true } : {})}
       label="Title"
-      description="What it does, in a few plain words."
       placeholder="Such as “Odd files can't freeze 10db”"
       maxLength={TITLE_MAX}
       value={value}
