@@ -13,6 +13,7 @@ import {
   useTasks,
   useWorkstreams,
 } from '../../daemon/queries';
+import { answered } from './brief-reads';
 import { withFixTaskTitles } from './ci-line';
 import { boardRun } from './pass-page';
 import { queuePlaces } from './queue-place';
@@ -37,7 +38,7 @@ export interface ProjectTaskDrawerProps {
 /**
  * A task's drawer from its project's reads alone, so the Board and Factory open the same drawer: the task,
  * its latest run and batch, its column's name, its place in line and the project's settings. Shows nothing
- * until the task is in the project's list and read whole.
+ * until the task is in the project's list and read whole, with its runs and batches.
  */
 export function ProjectTaskDrawer({
   project,
@@ -54,12 +55,15 @@ export function ProjectTaskDrawer({
   const tasks = useTasks(project.id, reach).data ?? [];
   const columns = useBoardColumns(project.id).data ?? [];
   // The drawer lists the task's earlier runs too, which the run list keeps only for the latest run.
-  const workstreams = useWorkstreams({ active: false }, { taskIds: [taskId] }).data ?? [];
-  const batchList = useBatches(project.id, reach).data ?? [];
+  const runs = useWorkstreams({ active: false }, { taskIds: [taskId] });
+  const workstreams = runs.data ?? [];
+  const batchRead = useBatches(project.id, reach);
+  const batchList = batchRead.data ?? [];
   // The list's task has no description or criteria; the drawer shows and edits the task read whole.
   const task = useTask(taskId).data;
   const evals = useEvalMarkers(project.id).data?.tasks[taskId];
   if (task === undefined || !tasks.some((t) => t.id === taskId)) return null;
+  if (!answered(runs) || !answered(batchRead)) return null;
   const workstreamById = new Map(workstreams.map((ws) => [ws.id, ws]));
   const batchById = new Map(batchList.map((b) => [b.id, b]));
   const ws = task.workstreamId ? workstreamById.get(task.workstreamId) : undefined;

@@ -26,6 +26,7 @@ import { OpenTaskLink } from '../sessions/open-task-link';
 import { OpenPlanSession } from '../sessions/plan/open-plan-session';
 import { TaskSizeLine } from '../sessions/plan/task-size-line';
 import { BatchPanel } from './batch-panel';
+import { useBriefRead } from './brief-reads';
 import { BriefRow } from './brief-row';
 import { CollapsedMarkdown } from './collapsed-markdown';
 import { criterionMarkLabel } from './criterion-mark-label';
@@ -231,7 +232,8 @@ export interface TaskBriefProps {
 /**
  * What the builder needs to know about a task, in the order they need it: where it stands and what to do, or the
  * question it asks with its answers; what it promises; then one line for each thing there is to look into, which
- * opens in place. A line with nothing behind it is not drawn.
+ * opens in place. A line with nothing behind it is not drawn, and the lines wait for each other, so none moves
+ * under the pointer as the drawer opens.
  */
 export function TaskBrief({
   task,
@@ -255,6 +257,7 @@ export function TaskBrief({
   const earlier = workstreams
     .filter((w) => w.taskId === task.id && w.id !== run?.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const linesRead = useBriefRead(task, batch, run, earlier);
   const underWay = run !== undefined && UNDER_WAY.has(run.state);
   const problems = openProblems(run);
   // The problems a review left are on top already, in its own words.
@@ -288,71 +291,79 @@ export function TaskBrief({
       )}
       {batch?.passId == null ? <TryItNotes task={task} /> : null}
       <Promises task={task} run={run} />
-      <div>
-        <Ask task={task} />
-        {onlyOne === undefined ? null : waitsOn.length === 1 ? (
-          <BriefRow label="Waits on" value={<TaskLink task={onlyOne} />} testId="waits-on" />
-        ) : (
-          <BriefRow label="Waits on" value={`${String(waitsOn.length)} tasks`} testId="waits-on">
-            <Stack gap={4} align="flex-start">
-              {waitsOn.map((waited) => (
-                <TaskLink key={waited.id} task={waited} />
-              ))}
-            </Stack>
-          </BriefRow>
-        )}
-        {reason === null ? null : (
-          <BriefRow label="Error" value={reason.split('\n')[0]}>
-            <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-              {reason}
-            </Text>
-          </BriefRow>
-        )}
-        <TaskForYou workstreamId={run?.id} />
-        {batch === undefined ? null : (
-          <BriefRow
-            // A batch that fails to ship while the drawer is open opens its row then.
-            key={batch.state === BatchState.Failed ? 'branch-failed' : 'branch'}
-            label="Branch"
-            value={batch.branch ?? 'Not cut yet'}
-            // A batch that did not ship is moved on from here, so its buttons are in sight.
-            startsOpen={batch.state === BatchState.Failed}
-            testId="task-branch"
-          >
-            <BatchPanel
-              batch={batch}
-              workstreams={workstreams}
-              gateCommand={gateCommand}
-              localCopy={localCopy}
-              onOpenWorkbench={onOpenWorkbench}
-            />
-          </BriefRow>
-        )}
-        <Reviews run={run} />
-        <TaskEvalCoverage taskId={task.id} projectId={task.projectId} />
-        <TaskPictures taskId={task.id} />
-        <TaskSkips workstream={run} />
-        {/* An earlier run's skips stay here, each with its own Run These Now, once its card is gone. */}
-        {earlier.map((w) => (
-          <TaskSkips key={w.id} workstream={w} earlier />
-        ))}
-        <TaskPlan steps={run?.steps ?? []} />
-        <TaskReport steps={run?.steps ?? []} />
-        <TaskAttachments taskId={task.id} />
-        {task.keptWork === true ? <KeptWork taskId={task.id} /> : null}
-        <ShipTogether task={task} />
-        <TaskGoalLink task={task} />
-        <TaskRadarWhy taskId={task.id} />
-        <Linear task={task} />
-        <QuestionRoutesLine task={task} />
-        <TaskSizeLine taskId={task.id} />
-        <PlanContextDisclosure taskId={task.id} />
-      </div>
-      <Group gap="sm">
-        {offersPlanSession ? <OpenPlanSession target={{ taskId: task.id }} /> : null}
-        <OpenTaskLink taskId={task.id} projectId={task.projectId} />
-        {run !== undefined && !isTerminal(run.state) ? <RunningApps /> : null}
-      </Group>
+      {linesRead ? (
+        <>
+          <div>
+            <Ask task={task} />
+            {onlyOne === undefined ? null : waitsOn.length === 1 ? (
+              <BriefRow label="Waits on" value={<TaskLink task={onlyOne} />} testId="waits-on" />
+            ) : (
+              <BriefRow
+                label="Waits on"
+                value={`${String(waitsOn.length)} tasks`}
+                testId="waits-on"
+              >
+                <Stack gap={4} align="flex-start">
+                  {waitsOn.map((waited) => (
+                    <TaskLink key={waited.id} task={waited} />
+                  ))}
+                </Stack>
+              </BriefRow>
+            )}
+            {reason === null ? null : (
+              <BriefRow label="Error" value={reason.split('\n')[0]}>
+                <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  {reason}
+                </Text>
+              </BriefRow>
+            )}
+            <TaskForYou workstreamId={run?.id} />
+            {batch === undefined ? null : (
+              <BriefRow
+                // A batch that fails to ship while the drawer is open opens its row then.
+                key={batch.state === BatchState.Failed ? 'branch-failed' : 'branch'}
+                label="Branch"
+                value={batch.branch ?? 'Not cut yet'}
+                // A batch that did not ship is moved on from here, so its buttons are in sight.
+                startsOpen={batch.state === BatchState.Failed}
+                testId="task-branch"
+              >
+                <BatchPanel
+                  batch={batch}
+                  workstreams={workstreams}
+                  gateCommand={gateCommand}
+                  localCopy={localCopy}
+                  onOpenWorkbench={onOpenWorkbench}
+                />
+              </BriefRow>
+            )}
+            <Reviews run={run} />
+            <TaskEvalCoverage taskId={task.id} projectId={task.projectId} />
+            <TaskPictures taskId={task.id} />
+            <TaskSkips workstream={run} />
+            {/* An earlier run's skips stay here, each with its own Run These Now, once its card is gone. */}
+            {earlier.map((w) => (
+              <TaskSkips key={w.id} workstream={w} earlier />
+            ))}
+            <TaskPlan steps={run?.steps ?? []} />
+            <TaskReport steps={run?.steps ?? []} />
+            <TaskAttachments taskId={task.id} />
+            {task.keptWork === true ? <KeptWork taskId={task.id} /> : null}
+            <ShipTogether task={task} />
+            <TaskGoalLink task={task} />
+            <TaskRadarWhy taskId={task.id} />
+            <Linear task={task} />
+            <QuestionRoutesLine task={task} />
+            <TaskSizeLine taskId={task.id} />
+            <PlanContextDisclosure taskId={task.id} />
+          </div>
+          <Group gap="sm">
+            {offersPlanSession ? <OpenPlanSession target={{ taskId: task.id }} /> : null}
+            <OpenTaskLink taskId={task.id} projectId={task.projectId} />
+            {run !== undefined && !isTerminal(run.state) ? <RunningApps /> : null}
+          </Group>
+        </>
+      ) : null}
     </Stack>
   );
 }
