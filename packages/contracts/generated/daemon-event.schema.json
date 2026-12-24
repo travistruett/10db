@@ -55,6 +55,7 @@
         "decision.recorded",
         "decision.withdrawn",
         "principle.saved",
+        "knowledge.tagged",
         "context.packed",
         "deviation.recorded",
         "proposal.created",

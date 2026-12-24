@@ -5,9 +5,13 @@ import { createStdioRpc, type StdioChild, type StdioRpc } from './stdio-rpc';
 
 export type CodexSpawn = (codexPath: string, env: Readonly<Record<string, string>>) => StdioChild;
 
-/** The JSON-RPC client of a `codex app-server` child. */
-export function createCodexRpc(child: StdioChild, log: Pick<Logger, 'warn'>): StdioRpc {
-  return createStdioRpc(child, log, 'codex app-server');
+/** The JSON-RPC client of a `codex app-server` child. `secrets` never appear in an error it raises. */
+export function createCodexRpc(
+  child: StdioChild,
+  log: Pick<Logger, 'warn'>,
+  secrets?: readonly string[],
+): StdioRpc {
+  return createStdioRpc(child, log, 'codex app-server', undefined, secrets);
 }
 
 /**

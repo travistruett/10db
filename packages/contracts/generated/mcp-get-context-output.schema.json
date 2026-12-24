@@ -460,14 +460,15 @@
                   },
                   "stages": {
                     "default": [],
-                    "description": "When it applies: planning, building or reviewing.",
+                    "description": "When it applies: planning, building or reviewing a task, or outside_tasks for sessions the builder runs.",
                     "type": "array",
                     "items": {
                       "type": "string",
                       "enum": [
                         "planning",
                         "building",
-                        "reviewing"
+                        "reviewing",
+                        "outside_tasks"
                       ]
                     }
                   }
@@ -559,14 +560,15 @@
                   },
                   "stages": {
                     "default": [],
-                    "description": "When it applies: planning, building or reviewing.",
+                    "description": "When it applies: planning, building or reviewing a task, or outside_tasks for sessions the builder runs.",
                     "type": "array",
                     "items": {
                       "type": "string",
                       "enum": [
                         "planning",
                         "building",
-                        "reviewing"
+                        "reviewing",
+                        "outside_tasks"
                       ]
                     }
                   }
@@ -653,14 +655,15 @@
                   },
                   "stages": {
                     "default": [],
-                    "description": "When it applies: planning, building or reviewing.",
+                    "description": "When it applies: planning, building or reviewing a task, or outside_tasks for sessions the builder runs.",
                     "type": "array",
                     "items": {
                       "type": "string",
                       "enum": [
                         "planning",
                         "building",
-                        "reviewing"
+                        "reviewing",
+                        "outside_tasks"
                       ]
                     }
                   }
