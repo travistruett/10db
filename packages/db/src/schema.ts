@@ -276,6 +276,8 @@ const tags = () =>
     .$type<KnowledgeTags>()
     .notNull()
     .default({ parts: [], kinds: [], stages: [] });
+/** When someone last said what a record applies to, everywhere included; null while nobody has. */
+const tagsCheckedAt = () => text('tags_checked_at');
 
 /**
  * A workstream's step plan, as JSON text. A step stored before a field was added reads back with
@@ -1301,6 +1303,7 @@ export const decisions = sqliteTable(
     area: text('area'),
     /** What it applies to inside its scope: parts of the repository, kinds of work, stages. */
     tags: tags(),
+    tagsCheckedAt: tagsCheckedAt(),
     supersedesId: text('supersedes_id').$type<DecisionId>(),
     sourceId: text('source_id')
       .$type<SourceId>()
@@ -1342,6 +1345,7 @@ export const principles = sqliteTable(
     area: text('area'),
     /** What it applies to inside its scope: parts of the repository, kinds of work, stages. */
     tags: tags(),
+    tagsCheckedAt: tagsCheckedAt(),
     statement: text('statement').notNull(),
     /** Why the rule holds; shown beside the statement, not searched. */
     rationale: text('rationale'),

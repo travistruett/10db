@@ -1,4 +1,4 @@
-import { McpToolName, type KnowledgeScope, type KnowledgeTags } from '@10db/contracts';
+import { McpToolName, WorkStage, type KnowledgeScope, type KnowledgeTags } from '@10db/contracts';
 
 interface Cited {
   readonly id: string;
@@ -24,6 +24,13 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 /** Where a record applies, as an agent cites it: `you`, `project` or `area:<name>`. */
 const scopeLabel = (r: Cited): string => (r.scope === 'area' ? `area:${r.area ?? ''}` : r.scope);
 
+const STAGE_WORDS: Readonly<Record<WorkStage, string>> = {
+  [WorkStage.Planning]: 'when planning',
+  [WorkStage.Building]: 'when building',
+  [WorkStage.Reviewing]: 'when reviewing',
+  [WorkStage.OutsideTasks]: 'outside tasks',
+};
+
 /**
  * What a tagged record is for, so a session can tell whether one it was given on a guess applies:
  * `only in apps/desktop, for ui work, when reviewing`.
@@ -32,7 +39,7 @@ function meantFor({ parts, kinds, stages }: KnowledgeTags): string[] {
   return [
     ...(parts.length > 0 ? [`only in ${parts.map(oneLine).join(' or ')}`] : []),
     ...(kinds.length > 0 ? [`for ${kinds.map(oneLine).join(' or ')} work`] : []),
-    ...(stages.length > 0 ? [`when ${stages.join(' or ')}`] : []),
+    ...(stages.length > 0 ? [stages.map((stage) => STAGE_WORDS[stage]).join(' or ')] : []),
   ];
 }
 

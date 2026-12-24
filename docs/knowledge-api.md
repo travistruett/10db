@@ -46,15 +46,15 @@ no fields, because an empty body is a 400. Times are ISO 8601 strings. Ids are `
 
 ## Vocabulary
 
-| Word       | Values                                                                                                                                                                                                                                                                                                                                     |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `scope`    | `you` (the builder's own: applies in every project), `project`, or `area` (one of the project's areas; `area` names it).                                                                                                                                                                                                                   |
-| `kind`     | An item is a `decision` or a `principle`. A principle's own kind, `principleKind`, is `policy` (must), `heuristic` (prefer) or `belief` (context).                                                                                                                                                                                         |
-| `state`    | Worked out on read: `current`, `superseded`, `retired` (principles), `withdrawn`, or `proposed` (a principle waiting in the Inbox).                                                                                                                                                                                                        |
-| `tags`     | What narrows a record in its scope: `{ "parts": ["apps/desktop"], "kinds": ["ui"], "stages": ["building"] }`. `parts` are folders or files of the repository, each with everything under it, for scope `project` only; `kinds` are task kinds by key; `stages` are `planning`, `building` or `reviewing`. A list left out or empty is any. |
-| `topicKey` | A principle's key, such as `testing.no-sleeps`: lowercase words joined by `.` or `-`, at most 80 characters. One current principle holds a key per place.                                                                                                                                                                                  |
-| `source`   | Optional on every write: `{ "via": "claude_code", "sessionId": "…", "cwd": "…", "quote": "…" }`. Only `via` is required. See [Sources](#sources).                                                                                                                                                                                          |
-| `dryRun`   | Optional `true` on every create, supersede, retire, withdraw and accept: nothing is written, and the answer says what would be. See [Dry runs](#dry-runs).                                                                                                                                                                                 |
+| Word       | Values                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scope`    | `you` (the builder's own: applies in every project), `project`, or `area` (one of the project's areas; `area` names it).                                                                                                                                                                                                                                                                     |
+| `kind`     | An item is a `decision` or a `principle`. A principle's own kind, `principleKind`, is `policy` (must), `heuristic` (prefer) or `belief` (context).                                                                                                                                                                                                                                           |
+| `state`    | Worked out on read: `current`, `superseded`, `retired` (principles), `withdrawn`, or `proposed` (a principle waiting in the Inbox).                                                                                                                                                                                                                                                          |
+| `tags`     | What narrows a record in its scope: `{ "parts": ["apps/desktop"], "kinds": ["ui"], "stages": ["building"] }`. `parts` are folders or files of the repository, each with everything under it, for scope `project` only; `kinds` are task kinds by key; `stages` are `planning`, `building`, `reviewing` or `outside_tasks` (sessions a person runs by hand). A list left out or empty is any. |
+| `topicKey` | A principle's key, such as `testing.no-sleeps`: lowercase words joined by `.` or `-`, at most 80 characters. One current principle holds a key per place.                                                                                                                                                                                                                                    |
+| `source`   | Optional on every write: `{ "via": "claude_code", "sessionId": "…", "cwd": "…", "quote": "…" }`. Only `via` is required. See [Sources](#sources).                                                                                                                                                                                                                                            |
+| `dryRun`   | Optional `true` on every create, supersede, retire, withdraw and accept: nothing is written, and the answer says what would be. See [Dry runs](#dry-runs).                                                                                                                                                                                                                                   |
 
 A record's target is its `scope` plus `projectId` (null for `you`) and `area` (null unless scope is `area`). A write
 names the place with `scope` and `area`; the project comes from the URL (a create) or from the record replaced.
@@ -179,7 +179,18 @@ on every page together, and `page` the page answered; ask for the next while `pa
 `GET /projects/:projectId/parts` (**Refused to agent-skill-token (403)**) answers the project's tree of parts, as the
 Knowledge page draws it: `parts` (`path`, `name`, `parent`, and `changes`, the indexes of the recent changes that touched
 it), `recentChanges`, `records` (each current record's `tags` and the parts its area covers) and `gone`, the parts a
-record names that the repository no longer has.
+record names that the repository no longer has. A record's `untagged` is true while nobody has said what it applies to.
+
+`POST /projects/:projectId/tag-suggestions` (**Refused to agent-skill-token (403)**) asks a model on the project's account
+what records are about, and writes nothing. The body is `{ "text": "…", "ofProject": true }` for one being written, or
+`{ "untagged": "principle" }` (or `"decision"`) for the newest 40 that nobody has said the place of. Each of
+`suggestions` has its `record` (null for a text), `tags`, and `sure`, false for a guess. When the account can't answer,
+`unavailable` says why and the list is empty.
+
+`PATCH /projects/:projectId/tags` (**Refused to agent-skill-token (403)**) sets the tags of up to 40 current records in
+place, with no new version: `records` (each a `kind`, `id` and `tags`) and `suggested`, how many `sure` suggestions were
+shown and how many were `kept` as they were. It answers `{ "tagged": 36 }`; a record replaced or withdrawn meanwhile is
+passed over.
 
 **Search can be unavailable.** If a search index was damaged and the daemon could not rebuild it at start,
 `search` is `{ "available": false, "message": "Search is unavailable: …" }` and a request with `q` answers an

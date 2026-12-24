@@ -46,6 +46,14 @@ export function DecisionDialog({
   const [applies, setApplies] = useState<Applies>(
     initial ? { target: initial.target, tags: initial.tags } : newApplies(project, part),
   );
+  const [about, setAbout] = useState('');
+  const written = [question, choice, rationale].map((text) => text.trim());
+  const settle = (): void => {
+    const before = [initial?.question, initial?.choice, initial?.rationale].join(' ');
+    // Asked about once it is whole: a question alone rarely says where its answer applies.
+    if (written.every((text) => text !== '') && written.join(' ') !== before)
+      setAbout(written.join(' '));
+  };
   const [missing, setMissing] = useState(false);
   const submit = (event: SyntheticEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -88,6 +96,7 @@ export function DecisionDialog({
             onChange={(e) => {
               setQuestion(e.currentTarget.value);
             }}
+            onBlur={settle}
           />
           <TextInput
             label="Choice"
@@ -95,6 +104,7 @@ export function DecisionDialog({
             onChange={(e) => {
               setChoice(e.currentTarget.value);
             }}
+            onBlur={settle}
           />
           <Textarea
             label="Rationale"
@@ -104,9 +114,10 @@ export function DecisionDialog({
             onChange={(e) => {
               setRationale(e.currentTarget.value);
             }}
+            onBlur={settle}
           />
           {fixedTarget === undefined ? (
-            <AppliesToField project={project} value={applies} onChange={setApplies} />
+            <AppliesToField project={project} value={applies} onChange={setApplies} about={about} />
           ) : (
             <Text size="xs" c="dimmed">
               {fixedTarget}

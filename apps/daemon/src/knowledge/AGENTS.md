@@ -10,3 +10,6 @@
 - `GET /projects/:id/knowledge` with `part` (repeatable) lists the records that name that part, hold it or are in it,
   an area's by where its globs start; `everywhere=true` lists the records of no part. The Knowledge page's tree counts
   by the same rule (`partsRelate`, `partsOfRecord` in `@10db/contracts`), so a count and its list agree.
+- `../tag-suggestions/` asks what records are about (`decisions/2026-12-24-tags-are-suggested-by-one-question-and-changed-in-place.md`).
+  A part, kind or stage it answers that was not on the list makes that record unsure rather than wrong. No step's
+  role maps to `outside_tasks` in `work.ts`, on purpose: that is what keeps such a record out of a task's briefing.

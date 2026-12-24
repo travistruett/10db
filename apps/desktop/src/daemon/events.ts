@@ -142,6 +142,8 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   decision: [...KNOWLEDGE, goalKeys.all, shapeKeys.all],
   principle: [...KNOWLEDGE, shapeKeys.all],
   proposal: KNOWLEDGE,
+  // Records were tagged in place.
+  knowledge: KNOWLEDGE,
   // A conversation's transcript, proposals, round and turn all change under this one event, and a
   // round changes how many rows wait in the sidebar.
   shape: [shapeKeys.all, chatKeys.all],

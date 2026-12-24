@@ -10,7 +10,7 @@ import { Badge, Group, Stack, Text } from '@mantine/core';
 import { useKinds } from '../../daemon/kind-queries';
 import { useProjectParts } from '../../daemon/knowledge-queries';
 import { SCOPE_ALL_PROJECTS, SCOPE_THIS_PROJECT } from './knowledge-labels';
-import { placesOf } from './knowledge-places';
+import { partNames, placesOf } from './knowledge-places';
 
 interface Applying {
   readonly scope: KnowledgeScope;
@@ -22,6 +22,7 @@ export const STAGE_LABELS: Readonly<Record<WorkStage, string>> = {
   [WorkStage.Planning]: 'Planning',
   [WorkStage.Building]: 'Building',
   [WorkStage.Reviewing]: 'Reviewing',
+  [WorkStage.OutsideTasks]: 'Outside Tasks',
 };
 
 /** A kind's label; one that was deleted since reads as its key. */
@@ -34,16 +35,52 @@ export function orList(words: readonly string[]): string {
   return words.length < 2 ? last : `${words.slice(0, -1).join(', ')} or ${last}`;
 }
 
+/** "when planning or reviewing", "outside tasks", "when planning or outside tasks"; the last stage is outside them. */
+export function stagesText(stages: readonly WorkStage[]): string {
+  const words = orList(stages.map((s) => STAGE_LABELS[s].toLowerCase()));
+  return stages[0] === WorkStage.OutsideTasks ? words : `when ${words}`;
+}
+
 /** The work a record is for: "UI work, when reviewing"; empty for any. */
 function workText(tags: KnowledgeTags, kinds: readonly KindDto[]): string {
   return [
     ...(tags.kinds.length > 0
       ? [`${orList(tags.kinds.map((k) => kindLabel(k, kinds)))} work`]
       : []),
-    ...(tags.stages.length > 0
-      ? [`when ${orList(tags.stages.map((s) => STAGE_LABELS[s].toLowerCase()))}`]
-      : []),
+    ...(tags.stages.length > 0 ? [stagesText(tags.stages)] : []),
   ].join(', ');
+}
+
+/** Every tag as a badge on one line, or that there are none. */
+export function TagBadges({
+  tags,
+  projectId,
+}: {
+  readonly tags: KnowledgeTags;
+  readonly projectId: ProjectId;
+}) {
+  const parts = useProjectParts(projectId).data?.parts ?? [];
+  const kinds = useKinds().data ?? [];
+  const names = [
+    ...partNames(tags.parts, parts),
+    ...tags.kinds.map((key) => `${kindLabel(key, kinds)} Work`),
+    ...tags.stages.map((stage) => STAGE_LABELS[stage]),
+  ];
+  if (names.length === 0)
+    return (
+      <Text size="xs" c="dimmed">
+        Everywhere
+      </Text>
+    );
+  return (
+    <Group gap={4} title={tags.parts.join('\n') || undefined}>
+      {names.map((name) => (
+        <Badge key={name} variant="light" tt="none" fw={500}>
+          {name}
+        </Badge>
+      ))}
+    </Group>
+  );
 }
 
 /** The most parts a row names before it counts the rest. */

@@ -23,9 +23,10 @@ import {
 import { useState } from 'react';
 import { useKinds } from '../../daemon/kind-queries';
 import { useProjectParts } from '../../daemon/knowledge-queries';
-import { kindLabel, orList, STAGE_LABELS } from './applies-to';
+import { kindLabel, orList, STAGE_LABELS, stagesText } from './applies-to';
 import { SCOPE_ALL_PROJECTS } from './knowledge-labels';
-import { changesIn, partMatches, partName, partNodes } from './knowledge-places';
+import { changesIn, partMatches, partNames, partNodes } from './knowledge-places';
+import { SuggestedTags } from './suggested-tags';
 
 /** Where a record applies and what narrows it there. */
 export interface Applies {
@@ -122,17 +123,23 @@ function AnyOf<T extends string>({
 /**
  * Where a record applies, as a tree of the project the builder ticks. Below it the kinds of work and the
  * stage narrow it further, and a line says in words who will get it. `verb` is what agents do with it.
+ * `about` is what the record says, to suggest tags from. A record in place (`scopeFixed`) keeps its scope, so one of
+ * every project has no tree to tick.
  */
 export function AppliesToField({
   project,
   value,
   onChange,
   verb = 'get this',
+  about = '',
+  scopeFixed = false,
 }: {
   readonly project: ProjectViewDto;
   readonly value: Applies;
   readonly onChange: (next: Applies) => void;
   readonly verb?: string;
+  readonly about?: string;
+  readonly scopeFixed?: boolean;
 }) {
   const tree = useProjectParts(project.id);
   const kinds = useKinds().data ?? [];
@@ -154,7 +161,7 @@ export function AppliesToField({
 
   const known = new Set(parts.map((p) => p.path));
   const data: TreeNodeData[] = [
-    { value: EVERY_PROJECT, label: SCOPE_ALL_PROJECTS },
+    ...(scopeFixed ? [] : [{ value: EVERY_PROJECT, label: SCOPE_ALL_PROJECTS }]),
     // An area is offered only to the record that has it, so that opening the record never moves it.
     ...picked
       .filter((v) => v.startsWith(AREA_PREFIX))
@@ -175,25 +182,27 @@ export function AppliesToField({
   const heldKinds = tags.kinds.filter((key) => !kinds.some((k) => k.key === key));
   return (
     <Stack gap="sm">
-      <TreeSelect
-        label="Where It Applies"
-        description="A part takes in everything under it."
-        mode="checkbox"
-        checkStrictly
-        searchable
-        filter={partMatches}
-        nothingFoundMessage="No part by that name"
-        clearable={!picked.includes(WHOLE_PROJECT)}
-        clearButtonProps={{ 'aria-label': 'Clear where it applies' }}
-        defaultExpandedValues={[WHOLE_PROJECT]}
-        expandOnClick={false}
-        maxDropdownHeight={320}
-        loading={tree.isPending}
-        data={data}
-        value={picked}
-        onChange={pick}
-        error={tree.isError ? `Couldn’t read the parts of ${project.name}` : undefined}
-      />
+      {scopeFixed && target.scope === KnowledgeScope.You ? null : (
+        <TreeSelect
+          label="Where It Applies"
+          description="A part takes in everything under it."
+          mode="checkbox"
+          checkStrictly
+          searchable
+          filter={partMatches}
+          nothingFoundMessage="No part by that name"
+          clearable={!picked.includes(WHOLE_PROJECT)}
+          clearButtonProps={{ 'aria-label': 'Clear where it applies' }}
+          defaultExpandedValues={[WHOLE_PROJECT]}
+          expandOnClick={false}
+          maxDropdownHeight={320}
+          loading={tree.isPending}
+          data={data}
+          value={picked}
+          onChange={pick}
+          error={tree.isError ? `Couldn’t read the parts of ${project.name}` : undefined}
+        />
+      )}
       <AnyOf
         label="For What Kind of Work"
         choices={[
@@ -226,6 +235,22 @@ export function AppliesToField({
           Only at One Stage…
         </Button>
       )}
+      <SuggestedTags
+        projectId={project.id}
+        about={about}
+        held={tags}
+        parts={target.scope === KnowledgeScope.Project ? parts : null}
+        onPart={(path) => {
+          pick([...picked, path]);
+        }}
+        onKind={(key) => {
+          change({ kinds: [...tags.kinds, key] });
+        }}
+        onStage={(stage) => {
+          setStaged(true);
+          change({ stages: [...tags.stages, stage] });
+        }}
+      />
       <Paper bg="var(--mantine-color-default)" px="sm" py="xs">
         <Text size="sm">
           Agents {verb} for{' '}
@@ -240,11 +265,9 @@ export function AppliesToField({
                 ? areaLabel(target.area, project.areas)
                 : tags.parts.length === 0
                   ? `all of ${project.name}`
-                  : orList(tags.parts.map((path) => partName(path, parts)))}
+                  : orList(partNames(tags.parts, parts))}
           </b>
-          {tags.stages.length === 0
-            ? '.'
-            : `, when ${orList(tags.stages.map((s) => STAGE_LABELS[s].toLowerCase()))}.`}
+          {tags.stages.length === 0 ? '.' : `, ${stagesText(tags.stages)}.`}
         </Text>
         {tree.data !== undefined && tree.data.recentChanges > 0 && tags.parts.length > 0 ? (
           <Text size="xs" c="dimmed">
