@@ -29,6 +29,7 @@ import {
   SCREENS_MATRIX_DEFAULT,
   TaskStatus,
   WorkspaceMode,
+  TaskAutoChange,
   type AccountId,
   type AreaSplit,
   type HazardDef,
@@ -488,7 +489,12 @@ function retagSplitTasks(ctx: WriteContext, id: ProjectId, splits: readonly Area
       .set({ areas, updatedAt: ctx.now })
       .where(eq(schema.tasks.id, task.id))
       .run();
-    ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: task.id });
+    ctx.emit({
+      type: EventType.TaskChanged,
+      entityType: 'task',
+      entityId: task.id,
+      data: { auto: TaskAutoChange.AreaSplit },
+    });
   }
 }
 

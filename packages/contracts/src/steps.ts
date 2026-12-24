@@ -73,8 +73,9 @@ export const StepResult = z.object({
   /** The run's newest own commit the review judged; absent when it had none or git failed. */
   head: z.string().optional(),
   /**
-   * The tasks filed for a rejection's blockers when the judge sorted every one as a follow-up: the verdict stays
-   * `reject`, and the work went on without a send-back. Absent on any other result.
+   * Set when the judge said every blocker of a rejection can wait: the verdict stays `reject`, and the work went on
+   * without a send-back. Empty, since no task is filed for them; a result recorded when tasks were filed names
+   * them. Absent on any other result.
    */
   followUps: z.array(FindingFollowUp).max(MAX_STEP_FINDINGS).optional(),
 });

@@ -109,6 +109,7 @@ export {
   proposalOwns,
   ProposalChoice,
   proposalBrief,
+  NO_HARM_NOTE,
   proposalFiling,
   proposalOptions,
   raisedAsCardLine,
@@ -122,6 +123,7 @@ export {
   lanePrerequisiteOf,
   type LanePrerequisite,
 } from './lane-prerequisite';
+export { applyIceboxRetireAnswer, retireUntouchedFiled } from './icebox-retire';
 export { createParkAnswers } from './park-answer';
 export {
   holdOffBaseCard,

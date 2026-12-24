@@ -459,7 +459,9 @@ import {
   createCreditsCard,
   createJudgeOutageCard,
   createOffsiteBackupCard,
+  applyIceboxRetireAnswer,
   applyRepeatFindingsAnswer,
+  retireUntouchedFiled,
   createOutOfMovesAnswers,
   createParkAnswers,
   createPrecedentService,
@@ -1685,6 +1687,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const retried = answerReporterCard(ctx, item, answer);
       applyPrecedentConflictAnswer(ctx, item, answer);
       applyRepeatFindingsAnswer(ctx, item, answer);
+      applyIceboxRetireAnswer(ctx, item, answer);
       // File Fix Task on a red base branch's card files one task to fix the branch.
       applyBaseRedAnswer(ctx, item, answer);
       const madeRoutine: { programKey: string; scope: PrecedentScope }[] = [];
@@ -6133,6 +6136,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     async () => {
       const local = await backupDatabase(db, backupsDir, 'nightly', clock.now());
       pruneBackups(backupsDir, 'nightly', DEFAULTS.nightlyBackupsKept);
+      // Only once tonight's backup holds what it removes: a backup that failed threw above.
+      retireUntouchedFiled({ state, logger });
       // After the local copy, so a Drive that is offline or full costs nothing but its own copy; it never throws.
       await offsite.run(local);
       await pruneSessionEvents();

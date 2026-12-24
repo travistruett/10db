@@ -216,20 +216,61 @@ export const FollowUpInput = z.object({
 });
 export type FollowUpInput = z.infer<typeof FollowUpInput>;
 
-/** A section an implementer left out of its task: the rest comes from the task it is working on. */
-export const RemainingWorkInput = z.object({
-  title: Title.describe('The outcome, as what is true when this remaining section is done.'),
+/**
+ * The harm that earns a problem a task filed with no person asked. Anything a lane can name none of these for
+ * stays a line in its report.
+ */
+export const FollowUpHarm = {
+  Broken: 'broken',
+  LostWork: 'lost_work',
+  Security: 'security',
+  Overspend: 'overspend',
+  None: 'none',
+} as const;
+export type FollowUpHarm = (typeof FollowUpHarm)[keyof typeof FollowUpHarm];
+
+/** What each harm means, as a lane reads it when it chooses one. */
+export const FOLLOW_UP_HARM_RULE =
+  "`broken`: something a person using the product would notice is broken today: it fails, shows something wrong, or doesn't do what it says. `lost_work`: work or data is lost, overwritten or corrupted. `security`: someone or something can read, run or reach what it should not. `overspend`: money or usage goes past a limit that was set. `none`: anything else, including doc or comment wording, a missing test, proving or measuring something, a refactor or cleanup, a feature or setting that doesn't exist yet, a remaining section of a plan or design, and a race or edge case nobody has seen happen.";
+
+/** What a lane says shows the harm: the least that lets the builder judge the task without asking. */
+const HarmEvidence = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1000)
+  .describe(
+    'What goes wrong today, for whom, and how you know: what you saw, or the exact steps that make it happen.',
+  );
+
+/** The builder's own words asking for a task: it is then theirs, so it needs no harm and is never retired. */
+const BuilderAsked = z
+  .string()
+  .trim()
+  .min(6)
+  .max(500)
+  .describe(
+    'Only when the builder asked you, in a message or an answer on this task, to file this: their words asking for it, quoted exactly. 10db checks them, then files it whatever the harm. Leave it out for anything you decided to file yourself.',
+  );
+
+/** A problem a lane found that is not its task's to fix: the rest comes from the task it is working on. */
+export const FileFollowUpInput = z.object({
+  title: Title.describe('The outcome, as what is true once the problem is fixed.'),
+  harm: z
+    .enum(FollowUpHarm)
+    .default(FollowUpHarm.None)
+    .describe(`Always say which. ${FOLLOW_UP_HARM_RULE} 10db files nothing for \`none\`.`),
+  evidence: HarmEvidence.optional(),
+  builderAsked: BuilderAsked.optional(),
   description: z
     .string()
     .min(1)
-    .describe(
-      'What is left to do, what this task already covers, and where the next session should start.',
-    ),
+    .describe('What has to change, and where the next session should start.'),
   acceptanceCriteria: refuseProcessOnly(z.array(z.string().min(1)))
     .default([])
-    .describe('What must be true for this remaining section to count as done.'),
+    .describe('What must be true for the problem to count as fixed.'),
 });
-export type RemainingWorkInput = z.infer<typeof RemainingWorkInput>;
+export type FileFollowUpInput = z.infer<typeof FileFollowUpInput>;
 
 /** What `find_plan_entries` may search. */
 export const PlanSearchKind = {
@@ -351,7 +392,7 @@ export const McpToolInputs = {
     /**
      * The keys of the kinds the proposed work has (security, auth, migration, dependency, ui, docs, or one
      * the builder made). A small new-task proposal whose kinds need no card is filed to the Icebox without
-     * one; a kind that asks for a card raises it, except on a prerequisite, whose kinds set the filed
+     * one when it names a `harm`; a kind that asks for a card raises it, except on a prerequisite, whose kinds set the filed
      * task's rigor and review instead. A key no kind has is ignored.
      */
     kinds: z.array(HyphenatedKey).optional(),
@@ -381,6 +422,13 @@ export const McpToolInputs = {
       .describe(
         "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once with no card, whatever its size or kinds, or answers with the open task it repeats. Then call wait_on_prerequisite with the taskId of the answer, so your run waits for it instead of handing off in a loop.",
       ),
+    harm: z
+      .enum(FollowUpHarm)
+      .optional()
+      .describe(
+        `For a new task that is no prerequisite: the harm it ends. ${FOLLOW_UP_HARM_RULE} 10db files a small proposal by itself only for a harm; with \`none\`, or without this field, it files nothing and raises no card.`,
+      ),
+    builderAsked: BuilderAsked.optional(),
     costs: z
       .string()
       .min(1)
@@ -409,7 +457,7 @@ export const McpToolInputs = {
         "Uncommitted paths 10db asked you to commit that are not this task's work, such as another writer's edits in a shared checkout. 10db leaves them uncommitted and stops sending your step back for them. Never name a file this task changed.",
       ),
   }),
-  file_follow_up: RemainingWorkInput.extend({ opId: OpId }),
+  file_follow_up: FileFollowUpInput.extend({ opId: OpId }),
   request_claim: z.object({
     opId: OpId,
     kind: z.enum(ClaimKind),
@@ -642,7 +690,7 @@ export const McpToolOutputs = {
      */
     taskId: TaskId.nullable().default(null),
     principleId: PrincipleId.nullable().default(null),
-    /** What 10db did with a proposal that repeats open work; null when it raised a card or filed it. */
+    /** What 10db did with a proposal that repeats open work or names no harm; null when it raised a card or filed it. */
     note: z.string().nullable().default(null),
   }),
   report_deviation: z.object({
@@ -652,7 +700,12 @@ export const McpToolOutputs = {
     /** Why none of the named paths was left, when some were named; null otherwise. */
     instruction: z.string().nullable().default(null),
   }),
-  file_follow_up: z.object({ taskId: TaskId, title: z.string() }),
+  file_follow_up: z.object({
+    /** Null when the harm it named earns no task: nothing was filed, and `note` says where it goes instead. */
+    taskId: TaskId.nullable(),
+    title: z.string(),
+    note: z.string().nullable().default(null),
+  }),
   request_claim: z.discriminatedUnion('granted', [
     z.object({
       granted: z.literal(true),
@@ -719,7 +772,7 @@ export const McpToolOutputs = {
   report_blocked: z.object({ ok: z.boolean(), message: z.string() }),
   complete_step: z.object({
     instruction: z.string(),
-    /** The tasks filed from `followUps`; absent in a result recorded before there were any. */
+    /** Always empty: no task is filed for a finding. Results recorded when tasks were filed name them. */
     followUps: z.array(z.object({ taskId: TaskId, title: z.string() })).default([]),
   }),
   resize_task: z.object({

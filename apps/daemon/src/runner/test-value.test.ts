@@ -78,36 +78,13 @@ const followUps = (): string[] =>
     .map((t) => t.title);
 
 describe('the test-value judge at the end of an implement step', () => {
-  it('files one follow-up task for a test it would move, on a task with no review step', async () => {
+  it('asks nothing and files nothing on a task with no review step', async () => {
     const world = openRouterAnswering('move_cheaper');
     engine = await createTestEngine(
       { Alpha: [implement('op-tv-0001')] },
       {},
       {},
       { openRouter: world.openRouter },
-    );
-    const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
-    await until(workstream.id);
-    expect(ws(workstream.id).steps.map((s) => s.role)).toEqual(['implement']);
-    expect(followUps()).toEqual(['Move "does a thing" to a cheaper level']);
-    const [filed] = listTasks(engine.store.db, engine.project.id).filter((t) =>
-      t.title.includes('does a thing'),
-    );
-    expect(filed?.description).toContain('src/api/a.test.ts:2');
-    expect(filed?.description).toContain(task.title);
-    expect(world.asked).toHaveLength(1);
-  });
-
-  it('asks nothing and changes nothing with the decision turned off', async () => {
-    const world = openRouterAnswering('move_cheaper');
-    engine = await createTestEngine(
-      { Alpha: [implement('op-tv-0005')] },
-      {},
-      {},
-      { openRouter: world.openRouter },
-    );
-    engine.state.write((ctx) =>
-      patchJudgeConfig(ctx, { decisions: { test_value: { enabled: false } } }),
     );
     const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
     await until(workstream.id);

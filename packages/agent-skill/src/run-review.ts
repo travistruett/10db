@@ -32,8 +32,8 @@ export const REVIEW_LIMITS =
 interface JudgedResult {
   readonly verdict: Verdict | null;
   readonly at: string;
-  /** Present when a rejection's blockers were filed as tasks. */
-  readonly followUps?: object | undefined;
+  /** The tasks a rejection's blockers were filed as; empty when the judge said they can wait and filed none. */
+  readonly followUps?: readonly object[] | undefined;
 }
 
 interface JudgedStep<R extends JudgedResult> {
@@ -83,7 +83,8 @@ function standingOf<R extends JudgedResult>(
 ): Standing {
   // A step that sent the work back to itself keeps its old result, but started after it.
   if (filed || after(step.startedAt, result.at)) return Standing.Superseded;
-  if (result.followUps !== undefined) return Standing.FiledAsFollowUps;
+  if (result.followUps !== undefined && result.followUps.length > 0)
+    return Standing.FiledAsFollowUps;
   if (
     step.status === StepStatus.Pending ||
     run.steps.slice(0, index).some((earlier) => after(earlier.startedAt, result.at))

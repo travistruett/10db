@@ -84,16 +84,15 @@ async function rejectedOnce(yes: number, review: ReturnType<typeof reject>) {
 }
 
 describe("the judge sorting a review's blocking findings", () => {
-  it('ships with each blocker filed as a follow-up when every one can wait, without a send-back', async () => {
+  it('ships with every blocker left on its review when each can wait, filing no task and sending nothing back', async () => {
     const { task, calls, filed, ws } = await rejectedOnce(0.95, reject('op-fs-review-1'));
     expect(ws.state).toBe('DONE');
     expect(ws.steps[1]?.sentBack).toBe(0);
-    expect(filed.map((t) => t.title)).toEqual([NAMING]);
-    expect(filed[0]?.description).toContain('src/api/a.ts:3');
-    expect(filed[0]?.description).toContain(task.title);
+    expect(filed).toEqual([]);
     expect(ws.steps[1]?.result).toMatchObject({
       verdict: 'reject',
-      followUps: [{ taskId: filed[0]?.id, title: NAMING }],
+      findings: [{ blocking: true, text: NAMING }],
+      followUps: [],
     });
     expect(calls).toMatchObject([{ answer: 'follow_up', outcome: 'acted', taskId: task.id }]);
   });

@@ -16,6 +16,7 @@ import {
   isRuleAsking,
   markRowUndone,
   recordRuleMark,
+  restoreRetiredTasks,
   RULE_UNDOS_TO_ASK,
   RuleMark,
   setRuleAsking,
@@ -110,6 +111,12 @@ export function createActivityActions(deps: {
         return;
       case 'restore_worktree':
         await deps.moves.restoreWorktree(action);
+        return;
+      case 'restore_tasks':
+        deps.state.write((ctx) => {
+          if (restoreRetiredTasks(ctx, action.projectId, action.taskIds).length === 0)
+            throw new ConflictError('None of these tasks is removed any more');
+        });
         return;
     }
   }

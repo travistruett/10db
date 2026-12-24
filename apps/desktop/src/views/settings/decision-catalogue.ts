@@ -146,7 +146,7 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     label: 'Tests a Step Added',
     asks: 'For each test a step’s commits added: does it earn its place, or does it duplicate a test that exists, fold into one, or belong at a cheaper level?',
     onAnswer:
-      'Keep: nothing happens. Anything else: a task with no review gets one follow-up task for each; with a review, the reviewer is told. It never blocks or fails a step.',
+      'Keep: nothing happens. Anything else: the reviewer is told. A task with no review is not asked about, no task is filed, and it never blocks or fails a step.',
     whenUnsure: 'Counted as Keep.',
     fellBack: 'nothing was flagged',
     mode: DecisionMode.Acting,
@@ -154,10 +154,10 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
   },
   [JudgeDecision.FindingSort]: {
     group: DecisionGroup.Delivery,
-    label: 'Fix Now or Follow Up',
-    asks: 'When a Review or QA step rejects work: can each blocking finding wait for a follow-up task, or should it be fixed now? One yes/no question for each finding.',
+    label: 'Fix Now or Let It Wait',
+    asks: 'When a Review or QA step rejects work: can each blocking finding wait, or should it be fixed now? One yes/no question for each finding.',
     onAnswer:
-      'Every finding can wait: each is filed as a task and the work goes on without being sent back. Any other answer sends the work back. A new security or data-loss problem is never asked about.',
+      'Every finding can wait: they stay on the review, no task is filed, and the work goes on without being sent back. Any other answer sends the work back. A new security or data-loss problem is never asked about.',
     whenUnsure: 'The work is sent back.',
     fellBack: 'the work was sent back',
     mode: DecisionMode.Acting,

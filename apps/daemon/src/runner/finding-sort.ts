@@ -1,25 +1,24 @@
 import {
-  fixedCriterion,
   JudgeBudget,
   JudgeDecision,
   JudgeOutcome,
   StepRole,
-  TITLE_MAX,
   Verdict,
-  type FindingFollowUp,
   type ProjectId,
   type StepFinding,
   type StepResult,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import { findOpenTaskByCriterion, getTask, insertFollowUpTask, type WriteContext } from '@10db/db';
-import { oneLine } from '../folders';
 import type { Judge, NoulQuestion } from '../judge';
 
 type AssessRequest = Parameters<Judge['assess']>[0];
 
-/** What a call's row records: every blocker can wait, or the work is sent back to be fixed now. */
+/**
+ * What a call's row records: every blocker can wait, or the work is sent back to be fixed now. Blockers that can
+ * wait stay on the step's result as its findings: by the judge's own question they are neither broken nor
+ * harmful, so they earn no task.
+ */
 export const FindingSortAnswer = { FollowUp: 'follow_up', FixNow: 'fix_now' } as const;
 export type FindingSortAnswer = (typeof FindingSortAnswer)[keyof typeof FindingSortAnswer];
 
@@ -49,9 +48,9 @@ export interface FindingSortSubject {
 }
 
 const questionFor = (number: number): NoulQuestion => ({
-  instructions: `A reviewer blocked the task's change on finding ${String(number)} in \`findings\`. Can it wait for a follow-up task while the change ships as it is? A finding can't wait when it means an acceptance criterion is not met, the change is broken, or data or security would be harmed once it shipped.`,
+  instructions: `A reviewer blocked the task's change on finding ${String(number)} in \`findings\`. Can it be left as a note on the review while the change ships as it is, with no task filed for it? A finding can't be left when it means an acceptance criterion is not met, the change is broken, or data or security would be harmed once it shipped.`,
   criteria: {
-    true: 'It can wait for a follow-up.',
+    true: 'It can be left as a note on the review.',
     false: 'It has to be fixed before the change ships.',
   },
 });
@@ -98,41 +97,4 @@ export function findingSortRequest(
     projectId: subject.projectId,
     signal,
   };
-}
-
-/** A rejection every blocker of which the judge sorted as a follow-up. */
-export interface FindingSort {
-  readonly role: StepRole;
-  readonly blockers: readonly StepFinding[];
-  readonly confidence: number;
-}
-
-/**
- * Files one Icebox follow-up for each blocker. A finding an open task of the project already carries is not
- * filed again, so a step that ran twice names the same tasks.
- */
-export function fileFindingFollowUps(
-  ctx: WriteContext,
-  sourceId: TaskId,
-  sort: FindingSort,
-): FindingFollowUp[] {
-  const { projectId } = getTask(ctx.tx, sourceId);
-  const filed = new Map<TaskId, FindingFollowUp>();
-  for (const finding of sort.blockers) {
-    const criterion = fixedCriterion(finding.text);
-    const task =
-      findOpenTaskByCriterion(ctx.tx, projectId, sourceId, criterion) ??
-      insertFollowUpTask(ctx, sourceId, {
-        title: oneLine(finding.text, TITLE_MAX) || 'A finding of a review',
-        description: [
-          `The ${sort.role === StepRole.Qa ? 'QA' : 'review'} step blocked on this. The judge sorted it as a follow-up (confidence ${sort.confidence.toFixed(2)}), so the work was not sent back.`,
-          ...(finding.location === null ? [] : ['', `Where: ${finding.location}`]),
-          '',
-          finding.text,
-        ].join('\n'),
-        acceptanceCriteria: [criterion],
-      });
-    filed.set(task.id, { taskId: task.id, title: task.title });
-  }
-  return [...filed.values()];
 }

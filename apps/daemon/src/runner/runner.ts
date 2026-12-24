@@ -609,12 +609,7 @@ import { unownedFixBlocked } from './gate-fix-blocked';
 import { GATE_FILES_POLL_MS, waitForForeignFiles } from './gate-foreign-hold';
 import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 import { gateReadGitState } from './gate-git-state';
-import {
-  fileTestValueFollowUps,
-  judgeNewTests,
-  testValueBrief,
-  type TestValueFlag,
-} from '../test-value';
+import { judgeNewTests, testValueBrief, type TestValueFlag } from '../test-value';
 import {
   BlockedRun,
   gateLogDir,
@@ -637,13 +632,7 @@ import { checkCoverage, coverageNote, type CheckCoverage } from './check-coverag
 import { planGate, planOf, raisePlanApproval, waitsForPlanApproval } from './plan-approval';
 import { outstandingFixEvidence } from './fix-evidence';
 import { builtNothing } from './built-nothing';
-import {
-  fileFindingFollowUps,
-  FindingSortAnswer,
-  findingSortRequest,
-  sortableBlockers,
-  type FindingSort,
-} from './finding-sort';
+import { FindingSortAnswer, findingSortRequest, sortableBlockers } from './finding-sort';
 import { nothingBuiltCard, nothingBuiltReason } from './nothing-built';
 import { StepFailureAnswer, stepFailureRequest, type StepFailureSubject } from './step-failure';
 import {
@@ -2864,29 +2853,6 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
-   * The judge's flags to file as follow-up tasks after the implement step that just passed: only on a task
-   * whose plan has no Review after this step and none forced, since a Review gets them in its brief instead.
-   * Read before the write that moves the workstream on, like the safety net.
-   */
-  async function testValueFollowUpsAfter(
-    id: WorkstreamId,
-    ctl: Control,
-    row: WorkstreamRow,
-    checkout: string,
-    forced: string | null,
-  ): Promise<TestValueFlag[]> {
-    if (forced !== null) return [];
-    const now = withCurrentPlan(db, id, ctl.accountId);
-    if (
-      now.steps[now.stepIndex]?.role !== StepRole.Implement ||
-      now.steps.some((s) => s.fixedPlan === true) ||
-      reviewFollows(now.steps, now.stepIndex)
-    )
-      return [];
-    return testValueFlags(row, checkout);
-  }
-
-  /**
    * What the acceptance check reads of the run after its final gate passed: each criterion of the task against the
    * change. Null unless the step is the last Implement step of a plan with no fixed plan, the task has criteria and
    * the first decision can be asked. Read before the write that moves the workstream on; a stop ends the calls.
@@ -3654,10 +3620,10 @@ export function createRunner(opts: RunnerOptions): Runner {
     ctl: Control,
     row: WorkstreamRow,
     step: WorkstreamStep,
-  ): Promise<FindingSort | null | 'stop'> {
+  ): Promise<'can_wait' | 'stop' | null> {
     const blockers = sortableBlockers(step.role, step.result);
     if (opts.judge.off || blockers.length === 0) return null;
-    // A loop issue is done only once its work reads verified, which a follow-up nobody starts never would.
+    // A loop issue is done only once its work reads verified, which a finding nobody fixes never would.
     if (isLoopRun(db, row) || loopLinkHolderOf(db, row.taskId) !== null) return null;
     // A warning on a watched file is fixed in the lane, as an approval's is, so the builder is not asked about it.
     const warned = warningsOnHits(
@@ -3700,9 +3666,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       if (answer.kind !== 'answered') return null;
       const reading = request.read(answer.probabilities, answer.floor);
-      return reading.answer === FindingSortAnswer.FollowUp
-        ? { role: step.role, blockers, confidence: reading.confidence }
-        : null;
+      return reading.answer === FindingSortAnswer.FollowUp ? 'can_wait' : null;
     } finally {
       ctl.acceptAbort = null;
     }
@@ -3907,21 +3871,21 @@ export function createRunner(opts: RunnerOptions): Runner {
           );
           return 'stop';
         }
-        // Blockers that can all wait are filed as tasks, and the work goes on as an approval's would.
+        // Blockers that can all wait stay on the result, and the work goes on as an approval's would.
         const sort = await sortRejection(id, ctl, row, step);
         if (sort === 'stop') return 'stop';
-        if (sort !== null)
+        if (sort === 'can_wait')
           return finishApproved(id, ctl, row, step, {
             reason: (qaSkipped) =>
-              `${step.role} rejected; its blocking findings were filed as follow-ups${qaSkipped ? '; QA skipped: only docs changed' : ''}`,
+              `${step.role} rejected; the judge said its findings can wait${qaSkipped ? '; QA skipped: only docs changed' : ''}`,
             skipQa: docsOnly,
             record: (ctx) => {
-              const followUps = fileFindingFollowUps(ctx, row.taskId, sort);
               const current = getWorkstreamRow(ctx.tx, id);
               patchWorkstream(ctx, id, ctl.fence, {
                 steps: current.steps.map((s, i) =>
                   i === current.stepIndex && s.result
-                    ? { ...s, result: { ...s.result, followUps } }
+                    ? // An empty list is what says the judge let the work go on (`sendsBack`).
+                      { ...s, result: { ...s.result, followUps: [] } }
                     : s,
                 ),
               });
@@ -8025,7 +7989,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const forced =
       (await reviewForcedAfter(id, ctl, row, checkout)) ?? watchpointForcedReason(row, watchpoints);
     const qa = await qaRoutingAfter(id, ctl, row, checkout);
-    const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
     // A loop run has no builder to read the work, so its acceptance criteria are read as a gated run's are.
     const acceptance = loop
       ? await acceptanceAfter(id, ctl, row, checkout, {
@@ -8058,8 +8021,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         return null;
       recordWatchpointReading(ctx, row, watchpoints);
       countFinished(ctx, step);
-      if (!reviewFollows(net.steps, current.stepIndex))
-        fileTestValueFollowUps(ctx, row.taskId, testValue);
       const move = moveAfter(net.steps, current.stepIndex);
       const next = move.kind === 'advance' ? net.steps[move.to] : undefined;
       if (move.kind === 'advance' && next) {
@@ -8938,9 +8899,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const forced =
         (await reviewForcedAfter(id, ctl, row, checkout)) ??
         watchpointForcedReason(row, watchpoints);
-      // With no Review after this step, the judge's flags on the new tests become follow-up tasks.
       const qa = await qaRoutingAfter(id, ctl, row, checkout);
-      const testValue = await testValueFollowUpsAfter(id, ctl, row, checkout, forced);
       const acceptance = await acceptanceAfter(id, ctl, row, checkout, {
         command: gateCommand,
         summary: evidence.summary,
@@ -8990,8 +8949,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         recordWatchpointReading(ctx, row, watchpoints);
         const after = moveAfter(steps, current.stepIndex);
         countFinished(ctx, step);
-        if (!reviewFollows(net.steps, current.stepIndex))
-          fileTestValueFollowUps(ctx, row.taskId, testValue);
         const next = after.kind === 'advance' ? steps[after.to] : undefined;
         if (after.kind === 'advance' && next) {
           if (unanswered && stopUnanswered(ctx, id, ctl.fence, current, steps, unanswered))

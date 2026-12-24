@@ -1,6 +1,7 @@
 # A judge flags new tests that duplicate or fold into existing ones, and never blocks
 
 - **Date:** 2026-11-18
+- **Amended by:** `decisions/2026-12-24-only-harm-files-a-task-and-an-untouched-one-is-retired.md`, for a flagged test, which files no task
 
 ## Decision
 
