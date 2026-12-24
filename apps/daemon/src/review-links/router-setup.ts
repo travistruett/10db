@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import {
   ConflictError,
   DomainError,
-  ReviewRoadFailure,
   ReviewRouterState,
   RouterSetupStep,
   UpstreamError,
@@ -19,6 +18,7 @@ import {
   type CloudflareSignIn,
   type CloudflareToken,
 } from './cloudflare-sign-in';
+import { FRESH_TUNNEL_WAIT_MS } from './road-wait';
 import type { RouterConnection } from './router-connection';
 
 /** What Set Up Review Links does for the 10db window (`/review-router/setup`). */
@@ -166,9 +166,7 @@ export function createRouterSetup(deps: {
   async function test(run: Run): Promise<void> {
     move(run, { step: RouterSetupStep.Testing });
     try {
-      const first = await deps.connection.test();
-      // Cloudflare can take a few minutes to reach a new tunnel.
-      if (first.failure === ReviewRoadFailure.TunnelNotReached) await deps.connection.test();
+      await deps.connection.test(FRESH_TUNNEL_WAIT_MS);
     } catch (error) {
       log.warn({ err: error }, 'the setup could not test a link');
     }

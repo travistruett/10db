@@ -44,6 +44,8 @@ export interface TaskAction {
   readonly refusal?: string | null;
   /** It throws work away or stops it. */
   readonly danger?: boolean;
+  /** The task moves on without it, so it is never the filled button. */
+  readonly quiet?: boolean;
 }
 
 export interface TaskActions {
@@ -165,6 +167,7 @@ export function useTaskActions({
     now.push({
       key: 'run-next',
       label: 'Run Next',
+      quiet: true,
       pending: runNext.isPending,
       run: doing(() => {
         runNext.mutate(taskId);

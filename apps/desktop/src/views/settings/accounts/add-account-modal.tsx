@@ -5,7 +5,7 @@ import {
   type AccountId,
   type SupportedAccountKind,
 } from '@10db/contracts';
-import { Alert, Button, Checkbox, Group, Modal, Select, Stack, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Modal, Select, Stack, TextInput } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type SubmitEvent } from 'react';
 import { accountKeys, useCreateAccount } from '../../../daemon/account-queries';
@@ -22,6 +22,7 @@ import {
   type AccountFormValues,
 } from './account-form-values';
 import { useLoginKeychain } from './login-keychain';
+import { ModalActions } from '../../../shell/modal-actions';
 
 const KIND_OPTIONS = SUPPORTED_ACCOUNT_KINDS.map((kind) => ({
   value: kind,
@@ -186,14 +187,14 @@ function AddAccountForm({
             {create.error.message}
           </Alert>
         ) : null}
-        <Group justify="flex-end">
+        <ModalActions>
           <Button size="md" variant="default" onClick={onClose}>
             Cancel
           </Button>
           <Button size="md" type="submit" loading={create.isPending}>
             {made === null ? 'Create' : 'Open Account'}
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </form>
   );

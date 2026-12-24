@@ -299,7 +299,7 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await expect(page.getByText('Mark Ellis asked', { exact: true })).toBeVisible();
   await expect(page.getByText('what is this for?', { exact: false })).toBeVisible();
   await expect(page.getByLabel('Reply To Mark')).toBeDisabled();
-  await expect(page.getByText('Slack is off on this daemon', { exact: false })).toBeVisible();
+  await expect(page.getByText('Slack is turned off', { exact: false })).toBeVisible();
 
   // The same card is in the task's drawer, where the question is answered beside its work; it leaves both.
   await page.goto('/board');

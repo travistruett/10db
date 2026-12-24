@@ -31,6 +31,7 @@ import { useSelectedProject } from '../../shell/selected-project';
 import { SettingsSectionKey } from '../settings/sections';
 import { AssessAction, useEvalAssessment } from './assess-action';
 import { costText, dayTimeText } from './eval-figures';
+import { ModalActions } from '../../shell/modal-actions';
 
 const RefusalBody = z.object({ refusal: z.string() });
 
@@ -379,12 +380,15 @@ export function ConfirmBody({
       )}
       {brief ? <Details preview={preview} notes={refusal === null} /> : null}
       {refusal !== null && onBack === undefined ? null : (
-        <Group justify={onBack === undefined ? 'flex-end' : 'space-between'}>
-          {onBack === undefined ? null : (
-            <Button variant="subtle" onClick={onBack}>
-              Back
-            </Button>
-          )}
+        <ModalActions
+          start={
+            onBack === undefined ? undefined : (
+              <Button variant="subtle" onClick={onBack}>
+                Back
+              </Button>
+            )
+          }
+        >
           {refusal !== null ? null : changed ? (
             <Button variant="default" onClick={onAccept}>
               Show what runs now
@@ -394,7 +398,7 @@ export function ConfirmBody({
               {action}
             </Button>
           )}
-        </Group>
+        </ModalActions>
       )}
     </Stack>
   );

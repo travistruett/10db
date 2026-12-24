@@ -29,7 +29,7 @@ function useDisconnect() {
 }
 
 const TUNNEL_WORDS = {
-  [ReviewTunnelState.Stopped]: 'Stopped until a link or a Test needs it',
+  [ReviewTunnelState.Stopped]: 'Off until you share a link',
   [ReviewTunnelState.Fetching]: 'Fetching cloudflared',
   [ReviewTunnelState.Starting]: 'Starting',
   [ReviewTunnelState.Running]: 'Running',
@@ -143,7 +143,7 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
           <SettingRow
             label="Tunnel"
             description={
-              status.refusal ?? 'How links reach this Mac. It runs only while something needs it.'
+              status.refusal ?? 'The private connection that links use to reach this Mac.'
             }
           >
             <ConnectionStatus
@@ -159,7 +159,8 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
             below={
               test.isPending ? (
                 <Text size="xs" c="dimmed">
-                  Waiting for an answer. Right after setup, Cloudflare can take up to a minute.
+                  Waiting for an answer. Right after setup, Cloudflare can take up to 5 minutes, and
+                  each test waits one.
                 </Text>
               ) : test.isError ? (
                 <Text size="xs" c="red">
@@ -211,8 +212,8 @@ function Connected({ status }: { readonly status: ReviewRouterStatusDto }) {
           });
         }}
       >
-        The router deletes this Mac's tunnel, and 10db removes its secrets from the Keychain. Review
-        links stop working until you connect again.
+        Your link service deletes this Mac's tunnel, and 10db removes its secrets from the Keychain.
+        Review links stop working until you connect again.
       </ConfirmModal>
     </>
   );

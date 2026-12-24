@@ -1,3 +1,4 @@
+import type { NewTaskInput } from '@10db/contracts';
 import {
   GithubSigninDto,
   GithubStatusDto,
@@ -200,7 +201,7 @@ import {
   DesignCheckId,
   TaskId,
   ChangesScope,
-  NewTaskInput,
+  WindowTaskInput,
   PlacementMoveRequest,
   OnboardingRunDto,
   OnboardingAllowHostsBody,
@@ -1089,7 +1090,7 @@ export function createApp(deps: ApiDeps) {
     )
     .post(
       '/projects/:projectId/tasks',
-      validator('json', (value): NewTaskInput => NewTaskInput.parse(value)),
+      validator('json', (value): NewTaskInput => WindowTaskInput.parse(value)),
       async (c) =>
         c.json(
           await deps.services.createTask(
@@ -3756,6 +3757,15 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
       );
+    })
+    .delete('/tasks/:taskId/preview', async (c) => {
+      const taskId = TaskId.parse(c.req.param('taskId'));
+      await deps.services.stopTaskPreview(taskId);
+      return c.json(TaskPreviewDto.parse(await deps.services.taskPreview(taskId)));
+    })
+    .post('/tasks/:taskId/open-in-editor', async (c) => {
+      await deps.services.openTaskInEditor(TaskId.parse(c.req.param('taskId')), c.req.raw.signal);
+      return c.body(null, 204);
     })
     .get('/projects/:projectId/app', (c) =>
       c.json(

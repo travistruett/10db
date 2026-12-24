@@ -791,6 +791,24 @@ function originLine(origin: FollowUpOrigin, source: TaskDto): string {
   }
 }
 
+/** The first line `originLine` writes. */
+const ORIGIN_LINE = /^(?:Found while checking|Work left from) the task ".*" \([^()\s]+\)\.$/;
+
+/**
+ * Whether the builder has yet to say what done means: an open task with no criteria that they wrote themselves. One
+ * accepted from a lane's proposal or with a goal, or filed as a follow-up by a step, was written by an agent that knew
+ * what it is for.
+ */
+function owesCriteria(row: typeof schema.tasks.$inferSelect): boolean {
+  return (
+    row.status === TaskStatus.Open &&
+    row.acceptanceCriteria.length === 0 &&
+    row.proposalId === null &&
+    row.goalId === null &&
+    !ORIGIN_LINE.test(row.description.split('\n', 1)[0] ?? '')
+  );
+}
+
 /**
  * Files a follow-up for `sourceId`: an open task in the same project, parked in the Icebox column
  * (the project's first column when the builder renamed it, the derived board when it has none),
@@ -1786,6 +1804,7 @@ function toTaskDto(
     why: row.why,
     description: row.description,
     acceptanceCriteria: row.acceptanceCriteria,
+    ...(owesCriteria(row) ? { criteriaOwed: true as const } : {}),
     criterionMarks: [...criterionMarks],
     areas: row.areas,
     rigor: row.rigor,

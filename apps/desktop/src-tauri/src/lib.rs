@@ -5,6 +5,7 @@ mod connection;
 mod dictation;
 mod host_tokens;
 mod hosts;
+mod pick_files;
 mod pick_rules;
 mod preview;
 mod sign_in_state;
@@ -321,6 +322,8 @@ pub fn run() {
             open_app_page,
             dictation::start_dictation,
             web_link::open_web_link,
+            pick_files::pick_files_or_folders,
+            pick_files::read_picked_file,
             preview::open_preview,
             preview::drop_preview_picks,
             preview::flash_preview_pick,
@@ -335,6 +338,7 @@ pub fn run() {
         .setup(|app| {
             let items = tray::build(app.handle())?;
             app.manage(items);
+            app.manage(pick_files::PickedFiles::default());
             let resource_dir = app.path().resource_dir()?;
             let data_dir = connection::data_dir();
             let external = external_daemon();

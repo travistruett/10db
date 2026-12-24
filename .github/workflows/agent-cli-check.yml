@@ -7,7 +7,7 @@ name: agent-cli-check
 # each release and every test it failed.
 #
 # Claude Code runs on an API key from the agent-checks environment's ANTHROPIC_API_KEY (a repository
-# secret of that name serves too); without it the Claude row says so and publishes nothing. Codex runs
+# secret of that name serves too); without it the run says so and tries only Codex. Codex runs
 # against a stand-in model and needs no key. OPENAI_API_KEY is kept for a later real-model Codex row.
 on:
   schedule:
@@ -30,15 +30,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Which tools to try. Asked on Linux, so a tool with no key takes none of GitHub's scarce Macs.
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: agent-checks
+    permissions: {}
+    outputs:
+      include: ${{ steps.pick.outputs.include }}
+    steps:
+      - id: pick
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          claude='{"tool":"claude","files":"src/sessions/claude-adapter.live.test.ts"}'
+          codex='{"tool":"codex","files":"test/codex.live.test.ts"}'
+          if [ "$HAS_KEY" = true ]; then
+            echo "include=[$claude,$codex]" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The agent-checks environment has no ANTHROPIC_API_KEY, so Claude Code is not tried and no verdict is published."
+            echo "include=[$codex]" >> "$GITHUB_OUTPUT"
+          fi
+
   try:
+    needs: tools
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - tool: claude
-            files: src/sessions/claude-adapter.live.test.ts
-          - tool: codex
-            files: test/codex.live.test.ts
+        include: ${{ fromJSON(needs.tools.outputs.include) }}
     runs-on: macos-15
     # The live tests fetch the release, then drive real sessions; a cold pnpm install adds minutes.
     timeout-minutes: 30
@@ -54,21 +73,8 @@ jobs:
           version: 2026.12.12
           install_args: node pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Decide whether to run
-        id: decide
-        env:
-          TOOL: ${{ matrix.tool }}
-          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
-        run: |
-          if [ "$TOOL" = claude ] && [ "$HAS_KEY" != true ]; then
-            echo "::notice::The agent-checks environment has no ANTHROPIC_API_KEY, so Claude Code is not tried and no verdict is published."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Pick the release
         id: release
-        if: steps.decide.outputs.run == 'true'
         working-directory: apps/daemon
         env:
           TOOL: ${{ matrix.tool }}
@@ -83,7 +89,6 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Run the live tests
-        if: steps.decide.outputs.run == 'true'
         continue-on-error: true
         working-directory: apps/daemon
         env:
@@ -98,7 +103,6 @@ jobs:
           ANTHROPIC_API_KEY: ${{ matrix.tool == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
         run: pnpm exec vitest run "$FILES" --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/live-report.json"
       - name: Report the verdict
-        if: steps.decide.outputs.run == 'true'
         working-directory: apps/daemon
         env:
           TOOL: ${{ matrix.tool }}
@@ -106,7 +110,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/verdict"
           pnpm exec tsx scripts/agent-cli-check.ts report "$TOOL" "$VERSION" "$RUNNER_TEMP/live-report.json" "$RUNNER_TEMP/verdict/$TOOL.json"
-      - if: ${{ !cancelled() && steps.decide.outputs.run == 'true' }}
+      - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-verdict-${{ matrix.tool }}

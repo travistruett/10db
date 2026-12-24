@@ -13,7 +13,7 @@ export function TaskPlan({ steps }: { readonly steps: readonly WorkstreamStep[] 
   const plan = planOf(steps);
   if (plan === null) return null;
   return (
-    <BriefRow label="Plan" value={gist(plan.summary)} testId="task-plan">
+    <BriefRow label="Plan" value={gist(plan.summary)} opening testId="task-plan">
       <Stack gap="xs">
         <Author name={plan.personaName} at={plan.at} />
         <CollapsedMarkdown text={plan.summary} />

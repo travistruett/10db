@@ -38,6 +38,7 @@ const SettledRow = Core.extend({
 const LiveRow = Core.extend({
   settled: z.literal(false).optional(),
   criteriaCount: z.number(),
+  criteriaOwed: TaskDto.shape.criteriaOwed,
   linearUnlinked: TaskDto.shape.linearUnlinked,
   attachmentCount: TaskDto.shape.attachmentCount,
   prerequisiteDepth: TaskDto.shape.prerequisiteDepth,
@@ -95,6 +96,7 @@ export function toTaskRow(task: TaskDto): TaskRowDto {
     placementReason: task.placementReason,
     boardColumnId: task.boardColumnId,
     ...(task.keptWork === undefined ? {} : { keptWork: task.keptWork }),
+    ...(task.criteriaOwed === true ? { criteriaOwed: true as const } : {}),
     ...(task.linearUnlinked === true ? { linearUnlinked: true as const } : {}),
     ...(task.attachmentCount === undefined ? {} : { attachmentCount: task.attachmentCount }),
     ...(task.prerequisiteDepth === undefined ? {} : { prerequisiteDepth: task.prerequisiteDepth }),
@@ -165,6 +167,7 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     placementReason: row.placementReason,
     boardColumnId: row.boardColumnId,
     ...(row.keptWork === undefined ? {} : { keptWork: row.keptWork }),
+    ...(row.criteriaOwed === true ? { criteriaOwed: true as const } : {}),
     ...(row.linearUnlinked === true ? { linearUnlinked: true as const } : {}),
     ...(row.attachmentCount === undefined ? {} : { attachmentCount: row.attachmentCount }),
     ...(row.prerequisiteDepth === undefined ? {} : { prerequisiteDepth: row.prerequisiteDepth }),

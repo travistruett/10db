@@ -56,7 +56,11 @@ describe('install-app.sh refusals', () => {
 
     // A live process that lsof says nothing about is not read as "not the app".
     const alive = box.startObserver('while :; do sleep 0.05; done');
-    const cannotTell = install([], { STUB_RUNNING: String(alive.pid), STUB_LSOF_FAILS: '1' });
+    const cannotTell = install([], {
+      STUB_RUNNING: String(alive.pid),
+      STUB_LSOF_FAILS: '1',
+      TENDB_INSTALL_QUIT_POLL_SECONDS: '0',
+    });
     expect(cannotTell.status).toBe(1);
     expect(cannotTell.stderr).toContain('could not check whether 10db is running (exit 70)');
     expect(cannotTell.stderr).not.toContain(String(alive.pid));

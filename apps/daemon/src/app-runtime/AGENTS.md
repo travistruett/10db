@@ -76,11 +76,12 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
   one for the desktop only after checking the publisher and cancellation again.
 - `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`), the measured time
   (`coldMs`/`warmMs`), whether the figure was measured, and whether `admitStart` would let it in now. Try It and Open the
-  App say it under their buttons.
+  App say it beside their buttons.
 - `open(..., how)`: for `preview` the runtime runs `signIn` with the copy as the site (the Preview window reads that
   copy's cookie file) and answers the plain address; for `browser` it answers the dev login's address.
 - A task with no standing copy is cut at its branch's tip, else `refs/remotes/origin/<branch>`, else the commit it
-  landed as, else its base. A scratch copy (`project-app.ts`, Open the App; `GET`/`POST /projects/:projectId/app`) is
+  landed as, else its base, unless a pull request still waits to merge: the base has none of its work then, so the
+  start is refused. A scratch copy (`project-app.ts`, Open the App; `GET`/`POST /projects/:projectId/app`) is
   cut at the base branch's tip, falling back to HEAD; the pass that its first note opens does not take it over, so it
   stops by idleness or Stop.
 - `resources()` lists a pass's app too (`refusesStop: pass`, its reserved bytes). `POST /app-runtime/stop` stops one

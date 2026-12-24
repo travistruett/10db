@@ -49,6 +49,7 @@ import {
   tickable,
   type IssueFilters,
 } from './issue-list-model';
+import { ModalActions } from '../../../shell/modal-actions';
 
 const READY = 'Ready';
 /** The select's value for the holding column, so the choice never depends on that column's name. */
@@ -861,7 +862,7 @@ export function ImportLinearModal({
           size="sm"
           centered
         >
-          <Group justify="flex-end" mt="md">
+          <ModalActions>
             <Button
               variant="default"
               onClick={() => {
@@ -879,7 +880,7 @@ export function ImportLinearModal({
             >
               Discard
             </Button>
-          </Group>
+          </ModalActions>
         </Modal>
       ) : null}
     </>

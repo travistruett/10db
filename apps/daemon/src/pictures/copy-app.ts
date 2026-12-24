@@ -34,6 +34,8 @@ const LAST_LINE_CHARS = 200;
 /** How long a copy's app has to answer at the address it was told, when its command printed none. */
 const COPY_APP_ANSWER_MS = 180_000;
 const COPY_APP_PROBE_EVERY_MS = 1_000;
+/** How long an address the command printed has to answer: it said the app is there, so past this it is believed. */
+const COPY_APP_NAMED_ANSWER_MS = 30_000;
 
 /** How the builder's failure words name the command, by where it comes from. */
 const FROM_SETTINGS = 'The App Start Command, run in a copy,';
@@ -94,9 +96,14 @@ export function copyAppAddress(output: string, daemonPort: number): AppUrl | nul
   return printed === null || isDaemonAddress(printed, daemonPort) ? null : printed;
 }
 
-/** Whether `url` answers before the wait is over or the run is stopped. */
-async function answersInTime(deps: SignInDeps, url: AppUrl, signal: AbortSignal): Promise<boolean> {
-  const deadline = deps.now() + COPY_APP_ANSWER_MS;
+/** Whether `url` answers within `waitMs`, or before the run is stopped. */
+async function answersInTime(
+  deps: SignInDeps,
+  url: AppUrl,
+  signal: AbortSignal,
+  waitMs: number,
+): Promise<boolean> {
+  const deadline = deps.now() + waitMs;
   while (!signal.aborted) {
     if (await deps.answers(url)) return true;
     if (deps.now() >= deadline) return false;
@@ -127,7 +134,7 @@ export interface CopyAppServing {
  * `PORT` and the app address set to that port: `app`'s for a pass's copy, with its env files open for
  * reading, and the copy's own (`copyAppPort`) for a local or pull-request copy. A command that picks
  * its own port says where it answers on its last line; one that prints no address is taken to serve on
- * the one it was told, once something answers there.
+ * the one it was told. Either way it is up once something answers there.
  */
 export async function runCopyApp(
   deps: SignInDeps,
@@ -282,7 +289,12 @@ async function startCopyApp(
       signal,
     );
     if (problem !== null) return refused(problem, loginOutputTail(printed));
-  } else if (named === null && !(await answersInTime(deps, appUrl, signal)))
+  } else if (named !== null) {
+    // A command can print its address before the server it left running listens there: a caller that was told
+    // the app is up would find nothing. A page slower than the wait is no failure.
+    await answersInTime(deps, appUrl, signal, COPY_APP_NAMED_ANSWER_MS);
+    if (signal.aborted) return refused(`${inCopy} was stopped`, loginOutputTail(printed));
+  } else if (!(await answersInTime(deps, appUrl, signal, COPY_APP_ANSWER_MS)))
     return refused(
       signal.aborted
         ? `${inCopy} was stopped`

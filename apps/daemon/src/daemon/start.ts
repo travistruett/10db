@@ -569,6 +569,7 @@ import {
   createFolderOpener,
   joinPass,
   openPassInEditor,
+  openTaskFolderInEditor,
   putBackKeptWork,
   resumePassWork,
   startAbandon,
@@ -585,6 +586,7 @@ import {
   type TakeOutDeps,
 } from '../pass';
 import {
+  copyOfTask,
   BROWSER_PIN,
   createBrowserHost,
   createBrowserLaunches,
@@ -617,6 +619,7 @@ import {
   launchPlaywrightDriver,
 } from '../lane-browser';
 import {
+  maskedLogTail,
   appAnswers,
   appStatusAt,
   createPassApps,
@@ -4176,6 +4179,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     picturesNeed: (taskId) => readTaskPicturesNeed(state.db, taskId),
     ensureApp: (projectId, signal) => appStartNow.ensureUp(projectId, signal),
     appAnswers,
+    logTail: maskedLogTail,
     onNoAnswer: (projectId) => {
       void previewNow.lost(projectId);
     },
@@ -5181,6 +5185,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           ? undefined
           : { path: target.path, ...(target.line === undefined ? {} : { line: target.line }) },
       ),
+    openTaskInEditor: (taskId, signal) =>
+      openTaskFolderInEditor(passEditorOpens, copyOfTask(state.db, taskId)?.folder ?? null, signal),
     retryPassCopy: (passId, answer) => {
       retryPassCopy(delivery, passCopies, passId, answer);
     },

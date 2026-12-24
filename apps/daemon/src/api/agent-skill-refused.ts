@@ -173,6 +173,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   // Open Preview runs the copy's app and dev login commands and answers the sign-in address, which holds a token.
   'GET /tasks/:taskId/preview',
   'POST /tasks/:taskId/preview',
+  'DELETE /tasks/:taskId/preview',
   'POST /projects/:projectId/pictures/sign-in-check',
   'POST /projects/:projectId/commands/test',
   // Works out a project's app: reads its repository and proves a draft in a copy.
@@ -405,6 +406,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /passes/:passId/close/continue',
   'POST /passes/:passId/copy/retry',
   'POST /passes/:passId/open-in-editor',
+  'POST /tasks/:taskId/open-in-editor',
   'POST /passes/:passId/pages',
   'POST /passes/:passId/pull-request',
   'POST /passes/:passId/tasks/:taskId/sign-off',

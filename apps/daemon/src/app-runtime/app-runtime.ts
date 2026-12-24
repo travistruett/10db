@@ -7,6 +7,7 @@ import {
   HoldFor,
   copyStartCommand,
   hasCopySignIn,
+  PullRequestState,
   ScreenTheme,
   VerifyThrough,
   AppOpenHow,
@@ -194,6 +195,7 @@ export interface AppRuntime {
     how: AppOpenHow,
     signal: AbortSignal,
     answer?: AppAnswer,
+    watch?: Pick<HoldOptions, 'onPhase' | 'onLog'>,
   ): Promise<AppOpenDto>;
   /** A Preview window or the builder shows the copy's app now. */
   seen(copyId: CopyId): void;
@@ -214,10 +216,18 @@ export interface AppRuntime {
   expect(target: AppTarget): AppExpect;
   /** Where the copy's app answers while it runs; null otherwise. */
   appUrlOf(copyId: CopyId): AppUrl | null;
+  /** Where the target's app answers while it runs, in whichever copy the runtime has for it; null otherwise. */
+  runningAt(target: AppTarget): AppUrl | null;
+  /** Whether the builder may stop the target's app now, their own Preview of it aside: `stop` with `unshown`. */
+  mayStop(target: AppTarget): boolean;
   /** Stops the copy's app, waits out its holds, refuses new ones until `resume`. */
   quiesce(copyId: CopyId): Promise<void>;
   resume(copyId: CopyId): void;
-  stop(target: AppTarget): Promise<void>;
+  /**
+   * Stops the target's app and answers why not when it may not be; null when it stopped or none runs. `unshown`
+   * says the builder put its Preview away with the same press, so a window's last beat does not hold it.
+   */
+  stop(target: AppTarget, options?: { readonly unshown: boolean }): Promise<StopRefusal | null>;
   /** Tears a made copy down and removes it; null when none was registered or its removal was cut short. */
   retire(target: AppTarget, options?: { readonly teardown: boolean }): Promise<RetiredCopy | null>;
   /** Retires every copy a daemon that stopped part way left journalled. */
@@ -328,6 +338,13 @@ interface Unplaced {
   readonly copyProblem: boolean;
 }
 
+/** A copy being made, and how many holders wait for it. */
+interface Placing {
+  readonly run: Promise<Placed | Unplaced>;
+  readonly abort: AbortController;
+  waiting: number;
+}
+
 const unplaced = (problem: string, output = '', copyProblem = false): Unplaced => ({
   problem,
   output,
@@ -338,6 +355,7 @@ const words = (error: unknown): string => (error instanceof Error ? error.messag
 
 const NO_APP = "The project's copies serve no app";
 const REMOVING = 'The copy is being removed, so it has no app to run';
+const LEFT_BEFORE_UP = 'Stopped before the app was up';
 const STOPPED_RUNTIME = '10db stopped before the app was ready';
 
 /** Which of two checks reaches further. */
@@ -362,7 +380,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     else quiet.delete(copyId);
   };
   /** Placements under way, so two holds of one target cut one copy. */
-  const placing = new Map<string, Promise<Placed | Unplaced>>();
+  const placing = new Map<string, Placing>();
   const cutDeps: CutDeps = {
     state: delivery.state,
     git: delivery.git,
@@ -611,6 +629,39 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     return false;
   }
 
+  /**
+   * Waits for work several holders share. It is ended once the last of them has gone; one that goes earlier is
+   * answered at once with `gone`, since the others keep the work going.
+   */
+  async function waitShared<T>(
+    shared: { waiting: number },
+    work: Promise<T>,
+    signal: AbortSignal,
+    { end, gone }: { readonly end: () => void; readonly gone: T },
+  ): Promise<T> {
+    shared.waiting += 1;
+    let left = false;
+    const leave = (): void => {
+      if (left) return;
+      left = true;
+      shared.waiting -= 1;
+      if (shared.waiting === 0) end();
+    };
+    const { promise: early, resolve } = Promise.withResolvers<T>();
+    const onAbort = (): void => {
+      leave();
+      if (shared.waiting > 0) resolve(gone);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    try {
+      return await Promise.race([work, early]);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      leave();
+    }
+  }
+
   /** Starts the entry's app once, or answers with the address it already has. */
   async function ensureStarted(
     entry: Entry,
@@ -629,23 +680,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       // A start that every holder left was aborted: the next one gets a signal of its own.
       if (entry.abort.signal.aborted) entry.abort = new AbortController();
     });
-    const starting = entry.starting;
-    // The start is aborted only once every hold waiting for it has gone.
-    entry.waiting += 1;
-    let left = false;
-    const leave = (): void => {
-      if (left) return;
-      left = true;
-      entry.waiting -= 1;
-      if (entry.waiting === 0 && entry.starting === starting) entry.abort.abort();
-    };
-    signal.addEventListener('abort', leave, { once: true });
-    try {
-      return await starting;
-    } finally {
-      signal.removeEventListener('abort', leave);
-      leave();
-    }
+    const { starting } = entry;
+    return await waitShared(entry, starting, signal, {
+      end: () => {
+        if (entry.starting === starting) entry.abort.abort();
+      },
+      gone: { up: false, why: AppStartWhy.Error, problem: LEFT_BEFORE_UP, tail: '' },
+    });
   }
 
   /**
@@ -903,7 +944,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       else if (tip === null || tip === existing.journal.sha || !(await replaceIfFree(existing)))
         return { entry: existing };
     }
-    if (tip === null) return unplaced('The task has no work of its own to run yet');
+    if (tip === null) return unplaced('The task has no branch of its own to run now');
     return cut(
       target,
       key,
@@ -943,7 +984,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     if (pushed !== null) return pushed;
     // A landed task's branch goes with its copy: it is cut at the commit it landed as, else at its base's tip.
     const landed = getLocalCopy(db, batchId)?.candidate ?? null;
-    return landed ?? delivery.git.branchTip(project.repoPath, batch.baseBranch);
+    if (landed !== null) return landed;
+    // Before its pull request merges the base has none of its work: running that would pass for the task's own.
+    const waits = batch.pr !== null && batch.pr.state !== PullRequestState.Merged;
+    return waits ? null : delivery.git.branchTip(project.repoPath, batch.baseBranch);
   }
 
   async function placeMade(
@@ -1029,8 +1073,19 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     onPhase: HoldOptions['onPhase'],
   ): Promise<Placed | Unplaced> {
     const key = keyOf(target);
-    const under = placing.get(key);
-    if (under !== undefined) return under;
+    const cutting = placing.get(key) ?? placeOnce(target, key, onPhase);
+    return waitShared(cutting, cutting.run, signal, {
+      end: () => {
+        if (placing.get(key) === cutting) cutting.abort.abort();
+      },
+      gone: unplaced(LEFT_BEFORE_UP),
+    });
+  }
+
+  /** Makes the target's copy for every holder that asks while it is being made. */
+  function placeOnce(target: AppTarget, key: string, onPhase: HoldOptions['onPhase']): Placing {
+    const abort = new AbortController();
+    const signal = AbortSignal.any([abort.signal, stopping.signal]);
     const run = (async (): Promise<Placed | Unplaced> => {
       switch (target.kind) {
         case AppTargetKind.Pass:
@@ -1046,8 +1101,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     })().finally(() => {
       placing.delete(key);
     });
-    placing.set(key, run);
-    return run;
+    const cutting: Placing = { run, abort, waiting: 0 };
+    placing.set(key, cutting);
+    return cutting;
   }
 
   // ---- memory: what the apps use, the budget, and stopping the idle ----
@@ -1101,10 +1157,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       ? (entry.bytes ?? entry.reserved)
       : Math.max(entry.bytes ?? 0, entry.reserved));
 
-  function refusalOf(entry: Entry): StopRefusal | null {
+  function refusalOf(entry: Entry, unshown = false): StopRefusal | null {
     if (entry.leases > 0)
       return entry.target.kind === AppTargetKind.Share ? StopRefusal.Share : StopRefusal.Leased;
-    if (entry.shownAt !== null && now() - entry.shownAt < BEAT_GRACE_MS) return StopRefusal.Preview;
+    if (!unshown && entry.shownAt !== null && now() - entry.shownAt < BEAT_GRACE_MS)
+      return StopRefusal.Preview;
     if (entry.owner.kind === 'batch' && batchBusy(db, entry.owner.batchId))
       return StopRefusal.LiveRun;
     return null;
@@ -1512,8 +1569,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     const { entry } = placed;
     if (quiet.has(entry.copyId)) return fail(REMOVING);
     entry.leases += 1;
-    entry.onPhase = options.onPhase;
-    entry.onLog = options.onLog;
+    // A holder that watches nothing leaves whoever watches the start under way to it.
+    if (options.onPhase !== undefined || entry.starting === null) {
+      entry.onPhase = options.onPhase;
+      entry.onLog = options.onLog;
+    }
     if (entry.journal !== null)
       options.onPlaced?.({
         folder: entry.copy.folder,
@@ -1874,6 +1934,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     how: AppOpenHow,
     signal: AbortSignal,
     answer?: AppAnswer,
+    watch?: Pick<HoldOptions, 'onPhase' | 'onLog'>,
   ): Promise<AppOpenDto> {
     const acquired = await acquire(
       target,
@@ -1882,11 +1943,18 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         holdFor: HoldFor.Builder,
         forRun: null,
         ...(answer === undefined ? {} : { answer }),
+        ...watch,
       },
       signal,
       false,
     );
-    if (!acquired.ok) return { ok: false, problem: acquired.problem, ask: acquired.ask };
+    if (!acquired.ok)
+      return {
+        ok: false,
+        problem: acquired.problem,
+        ask: acquired.ask,
+        output: acquired.output,
+      };
     const { entry, appUrl } = acquired;
     try {
       entry.openedIn = how;
@@ -1910,6 +1978,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           signedOutBecause: APP_NOT_HELD_PROBLEM,
           ...base,
         };
+      watch?.onPhase?.(AppPhase.SignIn);
       const guardedSite = {
         appUrl,
         copy: entry.copy,
@@ -2064,6 +2133,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const entry = entries.get(copyId);
       return entry?.state === EntryState.Running ? entry.appUrl : null;
     },
+    runningAt(target) {
+      const entry = entryOf(target);
+      return entry?.state === EntryState.Running ? entry.appUrl : null;
+    },
+    mayStop(target) {
+      const entry = entryOf(target);
+      return entry !== undefined && refusalOf(entry, true) === null;
+    },
     async quiesce(copyId) {
       hush(copyId);
       const entry = entries.get(copyId);
@@ -2077,10 +2154,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     resume(copyId) {
       unhush(copyId);
     },
-    async stop(target) {
+    async stop(target, options) {
       const entry = entryOf(target);
-      if (entry === undefined || refusalOf(entry) !== null) return;
+      if (entry === undefined) return null;
+      const refusal = refusalOf(entry, options?.unshown);
+      if (refusal !== null) return refusal;
+      if (options?.unshown === true) entry.shownAt = null;
       await stopApp(entry, true);
+      return null;
     },
     async retire(target, options) {
       const entry = entryOf(target);

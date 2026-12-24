@@ -1,7 +1,8 @@
-import { Button, Group, Modal } from '@mantine/core';
+import { Button, Modal } from '@mantine/core';
 import { useBlocker } from '@tanstack/react-router';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { DirtyReporters } from './dirty-reporters';
+import { ModalActions } from './modal-actions';
 
 /** What a view with edits in progress tells the frame, and how anything that would discard them asks first. */
 export interface UnsavedGuard {
@@ -91,14 +92,14 @@ export function UnsavedGuardProvider({ children }: { readonly children: ReactNod
     <UnsavedGuardContext value={guard}>
       {children}
       <Modal opened={asking} onClose={keep} title="Discard Your Changes?" centered size="sm">
-        <Group justify="flex-end" gap="sm">
+        <ModalActions>
           <Button variant="default" onClick={discard}>
             Discard
           </Button>
           <Button data-autofocus onClick={keep}>
             Keep Editing
           </Button>
-        </Group>
+        </ModalActions>
       </Modal>
     </UnsavedGuardContext>
   );

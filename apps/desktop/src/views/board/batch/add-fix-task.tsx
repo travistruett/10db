@@ -5,10 +5,11 @@ import {
   type TaskId,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
-import { Alert, Button, Group, Modal, Select, Stack, Text } from '@mantine/core';
+import { Alert, Button, Modal, Select, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTasks } from '../../../daemon/queries';
 import { useAddFixTask } from './use-start-work';
+import { ModalActions } from '../../../shell/modal-actions';
 
 export interface AddFixTaskProps {
   readonly batch: BatchDto;
@@ -68,7 +69,7 @@ export function AddFixTask({
             {add.error.message}
           </Alert>
         ) : null}
-        <Group justify="flex-end">
+        <ModalActions>
           <Button
             disabled={picked === null}
             loading={add.isPending}
@@ -82,7 +83,7 @@ export function AddFixTask({
           >
             Add Fix Task
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

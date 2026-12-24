@@ -1,6 +1,7 @@
 import { Button, Group, Kbd, Stack, Text, Textarea, Tooltip } from '@mantine/core';
 import {
   Fragment,
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -10,6 +11,7 @@ import {
   type Ref,
 } from 'react';
 import classes from './card-actions.module.css';
+import { CardInTask } from './card-surface';
 
 /** The key a primary button names: Enter where the Inbox keys answer the card, ⌘↵ where a field sends it. */
 export const KeyHint = { Enter: '↵', CommandEnter: '⌘↵' } as const;
@@ -134,6 +136,7 @@ export function CardActions({
   /** One short line over the buttons saying what each answer does for this card. */
   readonly decision?: string | null;
 }) {
+  const inTask = useContext(CardInTask);
   const [composing, setComposing] = useState(sendBack !== null && sendBack.note !== '');
   // Once the note's field has been shown for the builder's words it stays, however the note or the answer changes:
   // a field that went while they typed would leave the next key to the Inbox's shortcuts.
@@ -342,14 +345,21 @@ export function CardActions({
           })}
         </Stack>
       )}
-      <Group justify="space-between" align="flex-end" gap="sm">
-        <Group gap="sm">
-          {ways.map((node, place) => (
-            // Each card lists its ways in a fixed order, so a place names one.
-            <Fragment key={place}>{node}</Fragment>
-          ))}
-        </Group>
-        <Group justify="flex-end" align="flex-end" gap="sm" style={{ flex: '1 1 auto' }}>
+      <Group justify={inTask ? 'flex-start' : 'space-between'} align="flex-end" gap="sm">
+        {ways.length === 0 ? null : (
+          <Group gap="sm">
+            {ways.map((node, place) => (
+              // Each card lists its ways in a fixed order, so a place names one.
+              <Fragment key={place}>{node}</Fragment>
+            ))}
+          </Group>
+        )}
+        <Group
+          justify={inTask ? 'flex-start' : 'flex-end'}
+          align="flex-end"
+          gap="sm"
+          style={{ flex: '1 1 auto' }}
+        >
           {answers}
         </Group>
       </Group>

@@ -16,7 +16,7 @@ import { workstreamSkipsQuery } from '../../daemon/skip-queries';
 import { useTaskPreview } from '../../daemon/task-preview-queries';
 import { useTaskSession } from '../../daemon/task-session-queries';
 import { useWatchpointHits } from '../../daemon/watchpoint-queries';
-import { previewTaskOf } from './task-preview-link';
+import { previewTaskOf } from './use-try-it';
 
 /** Whether a read has answered for the first time. One that failed counts: nothing waits for its retries. */
 export function answered(read: Pick<UseQueryResult, 'isLoading' | 'failureCount'>): boolean {

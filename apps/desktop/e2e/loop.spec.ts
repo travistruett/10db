@@ -280,7 +280,8 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
     .getByLabel('Acceptance Criteria', { exact: true })
     .fill('src/greeting/hello.txt exists');
   // The form sets a model and an effort for the task, Fable offered by the project's Claude plan account, and
-  // the drawer shows the saved choices.
+  // the drawer shows the saved choices. Most tasks leave both to 10db, so they are folded.
+  await taskDialog.getByRole('button', { name: 'More Options' }).click();
   await taskDialog.getByLabel('Model', { exact: true }).click();
   await page.getByRole('option', { name: 'Claude Fable 5.1', exact: true }).click();
   await taskDialog.getByLabel('Effort', { exact: true }).click();
@@ -332,14 +333,15 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   const otherDrawer = page.getByRole('dialog', { name: 'Task' });
   await expect(otherDrawer.getByRole('button', { name: /^Linear/ })).toContainText('Not linked');
   // A file handed to the task from its drawer is kept: its chip names it. A file holding a key is refused in
-  // the daemon's words and leaves no chip.
-  await openBriefRow(otherDrawer, 'Files');
+  // the daemon's words and leaves no chip. With no file yet its line has nothing to open, only the way to add one.
+  await expect(otherDrawer.getByRole('button', { name: 'Add Files' })).toBeVisible();
   const attached = otherDrawer.getByRole('list', { name: 'Attached files' });
   await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
     name: 'greeting-spec.md',
     mimeType: 'text/markdown',
     buffer: Buffer.from('# Greeting spec\nSay hello first.\n'),
   });
+  await openBriefRow(otherDrawer, 'Files');
   await expect(attached.getByRole('button', { name: 'Remove greeting-spec.md' })).toBeVisible();
   await page.getByLabel('Choose files to attach', { exact: true }).setInputFiles({
     name: 'keys.env',
@@ -502,6 +504,21 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await expect(
     page.getByRole('list', { name: 'Done tasks' }).getByRole('listitem', { name: TASK }),
   ).toBeVisible();
+  // Its column is the last, under where the drawer opens, so opening it slides the board until its card is clear.
+  const doneCard = page
+    .getByRole('list', { name: 'Done tasks' })
+    .getByRole('button', { name: TASK, exact: true });
+  await doneCard.click();
+  const besideBoard = page.getByRole('dialog', { name: 'Task' });
+  await expect(besideBoard).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [card, drawer] = [await doneCard.boundingBox(), await besideBoard.boundingBox()];
+      return card !== null && drawer !== null && card.x + card.width <= drawer.x;
+    })
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(besideBoard).toBeHidden();
   // The Board carries no acceptance counts; Factory's Metrics holds them. The finished task raised no
   // card, and the e2e daemon runs with the judge off, so nothing is checking and the panel says why.
   await expect(page.getByText(/last 7 days/)).toHaveCount(0);
@@ -539,7 +556,7 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   await expect(page).toHaveURL(/\/factory\?.*task=/);
   // With no judge set up every promise is the builder's to check, which is said once, over the list.
   await expect(
-    taskDrawer.getByRole('list', { name: 'What it promises' }).getByText(DEVICE_CRITERION),
+    taskDrawer.getByRole('list', { name: 'Acceptance criteria' }).getByText(DEVICE_CRITERION),
   ).toBeVisible();
   await expect(taskDrawer.getByText('Yours to check', { exact: true })).toHaveCount(1);
   // What the build wrote last is on the card under its own phase, apart from the review's verdict.
@@ -586,14 +603,11 @@ test('keeps the order on a fresh page, parks a task, and runs a batch to Done wi
   // events, on the daemon's real clock; the Linear row lists them and settles with none left waiting.
   await openBriefRow(taskDrawer, 'Linear');
   const updates = taskDrawer.getByRole('list', { name: 'Linear updates' });
-  await expect(updates.getByRole('listitem', { name: 'Run Ended' })).toBeVisible({
-    timeout: 90_000,
-  });
-  await expect(updates.getByText('Waiting', { exact: true })).toHaveCount(0, { timeout: 90_000 });
-  await expect(updates.getByText('Failed', { exact: true })).toHaveCount(0);
-  await expect(
-    updates.getByRole('listitem', { name: 'Run Ended' }).getByText('Recorded'),
-  ).toBeVisible();
+  const ended = updates.getByRole('listitem', { name: 'Run ended' });
+  await expect(ended).toBeVisible({ timeout: 90_000 });
+  await expect(updates.locator('[data-state="pending"]')).toHaveCount(0, { timeout: 90_000 });
+  await expect(updates.locator('[data-state="failed"]')).toHaveCount(0);
+  await expect(ended).toHaveAttribute('data-state', 'recorded');
   await page.keyboard.press('Escape');
 
   // The criterion only the builder can try (a device) is a step on the project's QA checklist, added when the
@@ -981,16 +995,32 @@ test('lands a separate copy on the base after its gate, and runs two copies at o
   await copySheet.getByRole('button', { name: 'Start 1 task' }).click();
   await expect(copySheet).toBeHidden();
 
-  // A task holding a page offers Try It in its drawer, with what starting its app costs under it; the button runs the
-  // project's start command and opens the address it prints in a new tab (the browser has no Preview window).
+  // The drawer offers to try the task's own app, with what starting it costs; the button runs the project's start command
+  // and opens the address it prints in a new tab (the browser has no Preview window). The drawer then says where it runs.
   await page.getByRole('button', { name: COPY_TASK, exact: true }).click();
-  const tryIt = taskDrawer.getByRole('button', { name: 'Try It', exact: true });
+  const panel = taskDrawer.getByTestId('try-it');
+  const tryIt = panel.getByRole('button', { name: 'Try It', exact: true });
   await expect(tryIt).toBeVisible({ timeout: 60_000 });
-  await expect(taskDrawer.getByText(/^About \d+\.\d GB/)).toBeVisible();
+  await expect(panel).toContainText(/about \d+\.\d GB of memory/);
+  // The copy its work stands in opens in the builder's editor (the opener here records, and launches nothing).
+  await panel.getByRole('button', { name: 'Open in Editor' }).click();
+  const editorLog = resolve(E2E_DATA, 'open-in-editor.log');
+  await expect
+    .poll(() => {
+      const [, folder = ''] = existsSync(editorLog)
+        ? readFileSync(editorLog, 'utf8').trim().split('\t')
+        : [];
+      return existsSync(resolve(folder, '.git')) && folder !== '' && folder !== E2E_REPO;
+    })
+    .toBe(true);
   const startedTab = page.waitForEvent('popup');
   await tryIt.click();
   await expect.poll(async () => (await startedTab).url(), { timeout: 30_000 }).toBe(copyAppUrl);
-  await expect(tryIt).toBeEnabled({ timeout: 30_000 });
+  await expect(panel).toHaveAttribute('data-state', 'running', { timeout: 30_000 });
+  await expect(panel).toContainText(new URL(copyAppUrl).host);
+  await expect(panel.getByRole('button', { name: 'Open App' })).toBeVisible();
+  // Its run still uses the copy, so nothing offers to stop the app under it.
+  await expect(panel.getByRole('button', { name: 'Stop' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(taskDrawer).toBeHidden();
   // The card face has no Try It; its ⋯ menu has, and opens the same app.

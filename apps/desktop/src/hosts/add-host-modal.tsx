@@ -1,10 +1,11 @@
-import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useState, type SyntheticEvent } from 'react';
 import { useSharing } from '../daemon/sharing-queries';
 import { selectHost } from './host-store';
 import { hostPairingFailureText, pairWithHost, parseHostAddress } from './pair-host';
 import { useRemoteHost } from './remote-host';
 import { useHostState } from './use-host-state';
+import { ModalActions } from '../shell/modal-actions';
 
 /** The name a failure names: the host's tailnet name once it parses, else what was typed. */
 function displayName(typed: string): string {
@@ -119,7 +120,7 @@ export function AddHostModal({
                 : `Show ${listed.name}, and the window asks for a code there if it needs one.`}
           </Alert>
         )}
-        <Group justify="flex-end">
+        <ModalActions>
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
@@ -136,7 +137,7 @@ export function AddHostModal({
               {`Show ${listed.name}`}
             </Button>
           )}
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

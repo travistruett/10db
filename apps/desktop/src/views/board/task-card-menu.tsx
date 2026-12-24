@@ -12,7 +12,7 @@ import { IconDots } from '@tabler/icons-react';
 import type { DropTarget, MenuMove } from './drop-rules';
 import type { HoldOption } from './task-hold';
 import { AppBudgetAskView } from '../../shell/app-budget-ask';
-import { useTryIt } from './task-preview-link';
+import { useTryIt } from './use-try-it';
 
 const STARTABLE: readonly BoardStatus[] = [BoardStatus.Ready, BoardStatus.Backlog];
 /**

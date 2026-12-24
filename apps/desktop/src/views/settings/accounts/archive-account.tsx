@@ -1,8 +1,9 @@
 import type { AccountDto } from '@10db/contracts';
-import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Alert, Button, Modal, Stack, Text } from '@mantine/core';
 import { useEffect } from 'react';
 import { useArchiveAccount } from '../../../daemon/account-queries';
 import { useLoginKeychain } from './login-keychain';
+import { ModalActions } from '../../../shell/modal-actions';
 
 /**
  * Archiving an account after a confirmation. The default account offers none: the daemon refuses it.
@@ -75,7 +76,7 @@ export function ArchiveAccount({
               {archive.error.message}
             </Alert>
           ) : null}
-          <Group justify="flex-end">
+          <ModalActions>
             <Button size="md" variant="default" onClick={close}>
               Cancel
             </Button>
@@ -87,7 +88,7 @@ export function ArchiveAccount({
             >
               Archive Account
             </Button>
-          </Group>
+          </ModalActions>
         </Stack>
       </Modal>
     </>

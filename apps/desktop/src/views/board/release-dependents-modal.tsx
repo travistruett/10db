@@ -1,7 +1,8 @@
 import { TaskStatus, type TaskDto, type TaskId } from '@10db/contracts';
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Button, Modal, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTasks } from '../../daemon/queries';
+import { ModalActions } from '../../shell/modal-actions';
 
 export type WaitingTask = Pick<TaskDto, 'id' | 'title'>;
 
@@ -84,7 +85,7 @@ export function ReleaseDependentsModal({
             </Text>
           </>
         ) : null}
-        <Group justify="flex-end" wrap="nowrap">
+        <ModalActions>
           <Button variant="default" onClick={onClose}>
             Keep Task
           </Button>
@@ -93,7 +94,7 @@ export function ReleaseDependentsModal({
               ? 'Discard Work and Remove'
               : `${shown.verb} and Release ${String(count)} ${count === 1 ? 'Task' : 'Tasks'}`}
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

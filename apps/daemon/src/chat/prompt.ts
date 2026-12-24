@@ -18,6 +18,7 @@ function taskQuestion(taskId: TaskId): string {
     `This chat is open in the drawer of one task on the builder's board, ${taskId}, and "this" or "it" means that task. Read it with get_task before your first answer, and again when a later question turns on where it stands now.`,
     'A question is not a change: answer it directly, with no size, process or plan line before the answer. Give the answer in the first sentence, then what it rests on, in at most a few short plain sentences: the drawer is narrow and the builder can ask for more.',
     "The task's work is on its own branch, not in the checkout you read: look at it with git diff, log and show against that branch and its base. Say so when something could not be checked, and never guess.",
+    'When the builder asks for acceptance criteria, what done looks like or what they forgot, read the code the task will touch first, so each line fits what is there. Then call suggest_criteria with the ones the task does not have yet: it puts the list under your answer. In the answer say only what the list leaves open, one question at most, where two readings would build different things. Never repeat the lines in the answer, and add them yourself with edit_task only when the builder tells you to.',
     'When your answer ends in something the builder can do about the task now, call offer_task_actions, which puts the button under your answer. Start, retry, edit, move or remove a task, and file new ones, only when the builder asks you to.',
   ].join(' ');
 }

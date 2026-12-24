@@ -2,6 +2,7 @@ import { StepRole, type StepFinding, type WorkstreamStep } from '@10db/contracts
 import { Button, Group, Stack, Text, Textarea, Tooltip } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useNow } from '../../shell/relative';
+import { ShowAllFold } from '../../shell/show-all-fold';
 import classes from './task-drawer.module.css';
 import type { TaskHeadline } from './task-headline';
 import type { TaskAction, TaskActions } from './use-task-actions';
@@ -48,6 +49,9 @@ function StepTrack({
     </div>
   );
 }
+
+/** About four lines: enough of a session's error to know what broke. */
+const REASON_PX = 88;
 
 /** How many problems the top names before the rest are left to the Reviews row. */
 const PROBLEMS_SHOWN = 2;
@@ -117,16 +121,25 @@ function ActionButton({
  */
 export function TaskNow({
   headline,
+  outcome = '',
   problems,
+  reason = null,
   steps,
   actions,
+  lead = null,
   links = null,
 }: {
   readonly headline: TaskHeadline;
+  /** What a finished task's build session said it did; empty for any other. */
+  readonly outcome?: string;
   readonly problems: readonly StepFinding[];
+  /** What a run that failed said went wrong, in its own words; null when a review's problems say it. */
+  readonly reason?: string | null;
   /** The steps of a run under way, with the one it is on; absent when none is. */
   readonly steps: { readonly all: readonly WorkstreamStep[]; readonly at: number } | null;
   readonly actions: TaskActions;
+  /** The way to what has to be done first, somewhere else: the filled button, before the task's own. */
+  readonly lead?: ReactNode;
   /** What else opens from here, such as Try It, after the buttons. */
   readonly links?: ReactNode;
 }) {
@@ -135,16 +148,28 @@ export function TaskNow({
   return (
     <Stack gap="md" data-testid="task-now" data-color={headline.color}>
       <Stack gap={4}>
-        <Text fz={18} fw={600} lh={1.3}>
-          {headline.head}
-        </Text>
+        <Text className={classes['headline']}>{headline.head}</Text>
         {headline.text === null ? null : (
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {headline.text}
           </Text>
         )}
       </Stack>
+      {outcome === '' ? null : (
+        <Text size="sm" lineClamp={4} style={{ overflowWrap: 'anywhere' }} data-testid="outcome">
+          {outcome}
+        </Text>
+      )}
       {problems.length === 0 ? null : <Problems problems={problems} />}
+      {reason === null ? null : (
+        <div className={classes['problem']} data-testid="failure-reason">
+          <ShowAllFold maxHeight={REASON_PX}>
+            <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {reason}
+            </Text>
+          </ShowAllFold>
+        </div>
+      )}
       {steps === null || steps.all.length < 2 ? null : (
         <StepTrack steps={steps.all} at={steps.at} />
       )}
@@ -164,8 +189,13 @@ export function TaskNow({
         />
       ) : null}
       <Group gap="xs" className={classes['actions']}>
+        {lead}
         {now.map((action, index) => (
-          <ActionButton key={action.key} action={action} primary={index === 0} />
+          <ActionButton
+            key={action.key}
+            action={action}
+            primary={index === 0 && lead === null && action.quiet !== true}
+          />
         ))}
         {retryNote !== null && !noting ? (
           <Button

@@ -21,6 +21,7 @@ import type { Store } from './store';
 import {
   getTask,
   getTasks,
+  insertFollowUpTask,
   insertTask,
   listOwnLinearTaskIds,
   listTasks,
@@ -42,6 +43,33 @@ afterEach(() => {
 const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 describe('listTasks', () => {
+  it('owes criteria only for a task the builder wrote with none', () => {
+    // Value: protects=Auto-start keeps running the follow-ups agents file without criteria;
+    //   fails_when=every task with no criteria is marked as owing them, or a builder's own is not;
+    //   why_new=core: which tasks start by themselves; no_claim=a proposal's task, exempt by its proposal id
+    const project = seedProject(store);
+    const { unsaid, said, followUp } = store.write((ctx) => {
+      const own = { title: 'Export invoices', areas: ['api'] };
+      return {
+        unsaid: insertTask(ctx, project.id, { ...own, acceptanceCriteria: [] }),
+        said: insertTask(ctx, project.id, { ...own, acceptanceCriteria: ['It works'] }),
+        followUp: insertFollowUpTask(
+          ctx,
+          insertTask(ctx, project.id, { ...own, acceptanceCriteria: ['x'] }).id,
+          {
+            title: 'The export names its columns',
+            description: 'The header row is missing.',
+          },
+        ),
+      };
+    }).value;
+    expect([unsaid, said, followUp].map((task) => task.criteriaOwed)).toEqual([
+      true,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('reuses graph and latest-run facts while hydrating only selected Board tasks', () => {
     // Value: protects=Board reads do not repeat whole-project graph and run queries;
     //   fails_when=window ranking and task hydration rebuild the same facts;

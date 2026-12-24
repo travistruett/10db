@@ -209,18 +209,38 @@ export function TaskCard({
   row = false,
 }: TaskCardProps) {
   const name = cardName(task);
+  const line = row
+    ? null
+    : cardLine({
+        task,
+        run: workstream,
+        batch,
+        batches,
+        startNote,
+        place,
+        autoStart,
+        names,
+        evals: evalMarkers,
+      });
+  const asks = line?.kind === CardLineKind.Asks;
   const title = (
     // The whole title is a hover away wherever the card shows a shorter one.
     <Tooltip
       label={task.title}
-      disabled={name === task.title && !row}
+      // The open drawer has the whole title, and a tip would cover the card's own line.
+      disabled={selected || (name === task.title && !row)}
       withArrow
       multiline
       maw={360}
       openDelay={500}
       position="bottom-start"
     >
-      <Text size="sm" {...(row ? { truncate: true } : { fw: 500, lineClamp: 2 })} pr={row ? 24 : 0}>
+      {/* Regular weight, so the column names lead; only a card that asks something is heavier than its neighbours. */}
+      <Text
+        size="sm"
+        fw={asks ? 500 : 400}
+        {...(row ? { truncate: true, pr: 24 } : { lineClamp: 2 })}
+      >
         {name}
       </Text>
     </Tooltip>
@@ -236,22 +256,10 @@ export function TaskCard({
         {title}
       </div>
     );
-  const line = cardLine({
-    task,
-    run: workstream,
-    batch,
-    batches,
-    startNote,
-    place,
-    autoStart,
-    names,
-    evals: evalMarkers,
-  });
   const whole = startNote
     ? startNote.line
     : (taskState(workstream, batch, gateCommand, place, batches, task)?.line ??
       autoStartLine(autoStart, task));
-  const asks = line?.kind === CardLineKind.Asks;
   const running = workstream !== undefined && UNDER_WAY.has(workstream.state);
   return (
     <Paper

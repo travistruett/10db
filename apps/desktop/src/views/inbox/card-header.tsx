@@ -6,11 +6,12 @@ import {
 } from '@10db/contracts';
 import { Group, Text } from '@mantine/core';
 import type { Icon } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { ProjectLabel } from '../../shell/project-label';
 import { absoluteTime } from '../../shell/relative';
 import { shortAgo } from '../factory/short-ago';
 import classes from './card-header.module.css';
+import { CardInTask } from './card-surface';
 
 /**
  * A card's head: its title on a line of its own, at most one sentence under it, why it is the builder's in a few
@@ -52,6 +53,7 @@ export function CardHeader({
   /** Marks that follow on the meta line, such as a principle's kind or the session that asked. */
   readonly extra?: ReactNode;
 }) {
+  const inTask = useContext(CardInTask);
   // Every builder card names which of the seven things only the builder owns.
   const owns =
     kind === undefined
@@ -64,8 +66,8 @@ export function CardHeader({
     <div className={classes['head']}>
       <Text
         className={classes['title']}
-        fz={framed ? 14 : 16}
-        fw={600}
+        fz={framed && !inTask ? 14 : 16}
+        fw={inTask ? 500 : 600}
         c="var(--mantine-color-bright)"
       >
         {item.title}

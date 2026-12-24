@@ -288,7 +288,7 @@ export function Composer({
   };
 
   const frame = (
-    <Stack gap={4} px="md" pb="md" pt="xs">
+    <Stack gap={4} px="md" pb={quiet ? 'xs' : 'md'} pt="xs">
       <AttachRefusals
         reasons={refused}
         onDismiss={() => {
@@ -299,7 +299,8 @@ export function Composer({
       <Box
         data-composer-frame
         bg="var(--tendb-color-panel)"
-        p="xs"
+        px="xs"
+        py={quiet ? 0 : 'xs'}
         pos="relative"
         style={{ borderRadius: 'var(--mantine-radius-md)' }}
       >

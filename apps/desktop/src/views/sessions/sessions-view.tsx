@@ -49,6 +49,7 @@ import { nextNeeding, targetIndex } from './session-keys';
 import { chatInfo } from './tab-info';
 import { needsYou } from './tab-state';
 import { useSessionKeys } from './use-session-keys';
+import { ModalActions } from '../../shell/modal-actions';
 
 export interface SessionsViewProps {
   readonly search: SessionsSearch;
@@ -473,7 +474,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           This chat is in your terminal. Archiving ends the takeover and closes the chat. What you
           did in the terminal stays in the agent&apos;s own session.
         </Text>
-        <Group justify="flex-end" gap="xs" mt="md">
+        <ModalActions>
           <Button
             variant="subtle"
             onClick={() => {
@@ -491,7 +492,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
           >
             End Takeover and Archive
           </Button>
-        </Group>
+        </ModalActions>
       </Modal>
       <ArchiveConfirm
         preview={closing.confirming?.preview ?? null}
