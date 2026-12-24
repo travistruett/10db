@@ -20,7 +20,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/travistruett/10db" alt="Apache-2.0 license" /></a>
 </p>
 
-<!-- hero -->
+<p align="center">
+  <img src="docs/inbox.png" width="900" alt="10db's Inbox: an agent asks how long refund keys should be kept, with two answers and the recommended one marked" />
+</p>
 
 10db is a Mac app that runs Claude Code and Codex on your own repositories. You describe a goal. 10db plans it
 into tasks, builds each one in its own sandboxed copy, reviews and tests the work, and delivers commits or a
