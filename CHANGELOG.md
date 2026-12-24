@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.13.0](https://github.com/travistruett/10db/compare/v0.12.0...v0.13.0) (2026-12-24)
+
+
+### Features
+
+* a clearer review links setup, and the same button room in every modal ([#1837](https://github.com/travistruett/10db/issues/1837)) ([b375494](https://github.com/travistruett/10db/commit/b375494ce442bbbeed63c136cfebebb967b62f68))
+* a task's chat suggests its acceptance criteria ([#1845](https://github.com/travistruett/10db/issues/1845)) ([aa2bd3f](https://github.com/travistruett/10db/commit/aa2bd3fbbb4f449679d088130ca1e9a02a252232))
+* **desktop:** the board and the task drawer read lighter ([#1840](https://github.com/travistruett/10db/issues/1840)) ([f818b58](https://github.com/travistruett/10db/commit/f818b58e469ef347b0f2d0f207283deacfceabff))
+* the website offers 10db as a download ([#1823](https://github.com/travistruett/10db/issues/1823)) ([1568f08](https://github.com/travistruett/10db/commit/1568f08128a80886ad9ac2bda7e4d684b534e588))
+* try a task from a panel that says how far its app is ([#1843](https://github.com/travistruett/10db/issues/1843)) ([0084004](https://github.com/travistruett/10db/commit/0084004e3bb050a78e194d5ee28604e51b836ff9))
+
+
+### Bug Fixes
+
+* an update waits for a 10db that is on its way out ([#1836](https://github.com/travistruett/10db/issues/1836)) ([6de78ca](https://github.com/travistruett/10db/commit/6de78ca18bfdc43cf444f29158d6f5a993fe0380))
+* **ci:** a run that got no github mac is no failure on main ([#1839](https://github.com/travistruett/10db/issues/1839)) ([2ea0ad3](https://github.com/travistruett/10db/commit/2ea0ad30699fd8875fb87b7fdbf6e2e930911b42))
+* **daemon:** a copy's app is up once the address it printed answers ([#1844](https://github.com/travistruett/10db/issues/1844)) ([c50f7bc](https://github.com/travistruett/10db/commit/c50f7bcf742c032654407a739ad0962d6791b051))
+* **desktop:** 10db asks for macos 15 before it opens ([#1835](https://github.com/travistruett/10db/issues/1835)) ([8c0d238](https://github.com/travistruett/10db/commit/8c0d23836361b88335b66342cf16363958f5c728))
+* **desktop:** a task's Brief lines hold still as its drawer opens ([#1833](https://github.com/travistruett/10db/issues/1833)) ([5c04ab4](https://github.com/travistruett/10db/commit/5c04ab4bfda6db9e0fd52753f643a8698fcfe507))
+
 ## [0.12.0](https://github.com/travistruett/10db/compare/v0.11.0...v0.12.0) (2026-12-23)
 
 
