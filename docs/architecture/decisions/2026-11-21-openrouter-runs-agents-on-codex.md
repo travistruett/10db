@@ -1,6 +1,7 @@
 # An OpenRouter account runs a project's sessions on Codex, and is billed by its listed prices
 
 - **Date:** 2026-11-21
+- **Amended by:** `decisions/2026-12-23-an-accounts-key-reaches-its-agent-over-stdin.md`, where the key travels
 - **Supersedes:** the refusal to run agents on an OpenRouter account that `decisions/2026-10-31-openrouter-makes-routine-decisions.md`
   left in place (OpenRouter powered decisions only).
 

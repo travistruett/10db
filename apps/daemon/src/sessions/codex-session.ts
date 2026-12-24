@@ -70,6 +70,8 @@ import {
 } from './codex-protocol';
 import { CLIENT_ERROR_CODE, StdioRpcError, type StdioRpc, type ServerRequest } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer } from './codex-app-server';
+import { codexAccountKey, codexProcessEnv } from './codex-key-delivery';
+import { hideSecrets } from './hide-secrets';
 import type { ClaudeDenial } from './claude-tool-calls';
 import { codexLoginStatus } from './codex-sign-in-check';
 import { isFullAccess } from './full-access';
@@ -361,7 +363,14 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   let stderrTail = '';
   /** What the process runs with beyond the spec's env; set once the home is known. */
   let homeEnv: Record<string, string> = {};
-  const childEnv = (): Record<string, string> => ({ ...spec.env, ...homeEnv });
+  // The key and the token reach Codex in the thread config, never in the env. A Full access chat's shell is
+  // the builder's own, so it keeps the login's tokens.
+  const childEnv = (): Record<string, string> => ({
+    ...codexProcessEnv(spec.account.kind, spec.env, { keepLogin: fullAccess }),
+    ...homeEnv,
+  });
+  /** What Codex may quote back from the thread config, so none of it is kept or logged. */
+  const secrets = [codexAccountKey(spec.account.kind, spec.env) ?? '', spec.mcp.token];
   let endSession: (error: Error) => void = () => undefined;
   const over = new Promise<never>((_, reject) => {
     endSession = reject;
@@ -1300,7 +1309,6 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     const socketPath = await openGuard();
     homeEnv = {
       HOME: codexChildHome(spec.env).home,
-      TENDB_MCP_TOKEN: spec.mcp.token,
       TENDB_GUARD_SOCKET: socketPath,
       // A card the hook raises waits on the builder, so the hook's own wait bounds it, not a tool's.
       TENDB_GUARD_MAX_SECONDS: String(
@@ -1309,9 +1317,9 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     };
     const child = (deps.spawn ?? spawnAppServer)(deps.codexPath, childEnv());
     child.stderr.on('data', (chunk: Buffer | string) => {
-      stderrTail = (stderrTail + chunk.toString()).slice(-STDERR_KEPT_CHARS);
+      stderrTail = hideSecrets(stderrTail + chunk.toString(), secrets).slice(-STDERR_KEPT_CHARS);
     });
-    rpc = createCodexRpc(child, log);
+    rpc = createCodexRpc(child, log, secrets);
     rpc.onNotification(onNotification);
     // Any other session leaves the request unanswered (-32601), which Codex reads as declined.
     if (escalates) rpc.onRequest(COMMAND_APPROVAL_METHOD, answerEscalation);
