@@ -52,7 +52,7 @@ jobs:
   sign:
     needs: build
     # Signing runs only macOS's own tools, and GitHub's Intel Macs are easier to get than its arm64 ones. A job
-    # that gets none has to be approved again.
+    # that gets none is asked for again (the rerun job) and has to be approved again.
     runs-on: macos-15-intel
     # Apple's notary service usually answers in minutes and may hold a new account's first app for days.
     # A run that ends here is run again, with a new submission, once the log's submission was accepted.
@@ -140,3 +140,27 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" dist/release/10db.dmg dist/release/SHA256SUMS dist/release/release.json --clobber
       - name: Publish the release
         run: gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  # As in release-dry-run.yml: a job no macOS runner took within 15 minutes gets up to three more tries.
+  rerun:
+    needs: [build, sign, check]
+    if: ${{ always() && github.event_name == 'push' && github.run_attempt <= 3 && (needs.build.result != 'success' || needs.sign.result != 'success' || needs.check.result != 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "cancelled") | .id')"
+          for job in $jobs; do
+            notes="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
+            if grep -q 'not acquired by Runner' <<< "$notes"; then
+              gh workflow run ci-rerun.yml --ref main -f run_id="$GITHUB_RUN_ID"
+              exit 0
+            fi
+          done
+          echo "No job of this run lacked a runner; nothing to rerun"
