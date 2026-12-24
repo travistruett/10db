@@ -260,6 +260,8 @@ function ProjectKnowledge({
   const what = tab === KnowledgeTab.Principles ? 'principles' : 'decisions';
   const records = (tree.data?.records ?? []).filter((r) => r.kind === listed);
   const part = partAt(filters.place);
+  // A part that is gone is no place for a new record.
+  const newAt = tree.data?.parts.some((p) => p.path === part) === true ? part : null;
   const setPlace = (place: string): void => {
     setFilters((held) => ({ ...held, place }));
   };
@@ -312,9 +314,9 @@ function ProjectKnowledge({
         }
         actions={
           tab === KnowledgeTab.Principles ? (
-            <NewPrincipleButton project={project} part={part} />
+            <NewPrincipleButton project={project} part={newAt} />
           ) : (
-            <NewDecisionButton project={project} part={part} />
+            <NewDecisionButton project={project} part={newAt} />
           )
         }
       />

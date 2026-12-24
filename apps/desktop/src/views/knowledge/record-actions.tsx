@@ -2,7 +2,9 @@ import {
   KnowledgeItemKind,
   KnowledgeScope,
   KnowledgeState,
+  NO_TAGS,
   type DecisionItem,
+  type KnowledgeTags,
   type PrincipleItem,
   type ProjectViewDto,
   type ProposalDto,
@@ -325,6 +327,10 @@ export function ProposalActions({
   const accept = useAcceptProposal();
   const previews = usePrincipleReplacePreview();
   const reject = useRejectProposal();
+  // An agent proposes words, not tags: the form opens with those of the principle it would replace, or
+  // accepting new words for a tagged rule would untag it.
+  const [tags, setTags] = useState<KnowledgeTags>(NO_TAGS);
+  const [opening, setOpening] = useState(false);
   const principle = proposal.principle;
   if (principle === null) return null;
   const close = () => {
@@ -332,14 +338,16 @@ export function ProposalActions({
     reject.reset();
     setOpen(Open.None);
   };
+  const openAccept = async (): Promise<void> => {
+    setOpening(true);
+    const replaces = await previews.accept(proposal.id, {}).catch(() => null);
+    setOpening(false);
+    setTags(replaces?.tags ?? principle.tags);
+    setOpen(Open.Accept);
+  };
   return (
     <Group gap="xs" wrap="nowrap">
-      <Button
-        size="xs"
-        onClick={() => {
-          setOpen(Open.Accept);
-        }}
-      >
+      <Button size="xs" loading={opening} onClick={() => void openAccept()}>
         Accept
       </Button>
       <Button
@@ -358,7 +366,7 @@ export function ProposalActions({
           submitLabel="Accept"
           initial={{
             target: recordTarget(principle, project.id),
-            tags: principle.tags,
+            tags,
             statement: principle.statement,
             kind: principle.kind,
             topicKey: principle.topicKey,

@@ -1648,7 +1648,8 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await page.getByRole('button', { name: 'New Principle' }).click();
   const newPrinciple = page.getByRole('dialog', { name: 'New Principle' });
   await newPrinciple.getByLabel('Statement').fill('Never sleep in tests');
-  await newPrinciple.getByRole('radio', { name: /^Rule/ }).click();
+  // The radio is hidden under its label, which is what a click lands on.
+  await newPrinciple.locator('label', { hasText: /^Rule$/ }).click();
   await newPrinciple.getByRole('button', { name: 'Save' }).click();
   await expect(newPrinciple).toBeHidden();
   const principles = page.getByRole('table', { name: 'Principles' });
@@ -1661,15 +1662,19 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   );
   const editPrinciple = page.getByRole('dialog', { name: 'Edit Principle' });
   await editPrinciple.getByLabel('Statement').fill('Tests never sleep');
+  await editPrinciple.getByRole('textbox', { name: 'Where It Applies' }).click();
+  await page.getByRole('option', { name: 'Greeting' }).click();
+  await page.keyboard.press('Escape');
+  await expect(editPrinciple.getByText('Agents get this for any work in Greeting.')).toBeVisible();
   await editPrinciple.getByRole('button', { name: 'Save' }).click();
   await expect(editPrinciple).toBeHidden();
-  await expect(principles.getByText('Tests never sleep')).toBeVisible();
+  await expect(principles.getByRole('row', { name: /Tests never sleep.*Greeting/ })).toBeVisible();
   await expect(principles.getByText('Never sleep in tests')).toBeHidden();
 
   // A new principle on a current one's topic names what it replaces before anything is written.
   await page.getByRole('button', { name: 'New Principle' }).click();
   await newPrinciple.getByLabel('Statement').fill('Never sleep in tests');
-  await newPrinciple.getByRole('radio', { name: /^Rule/ }).click();
+  await newPrinciple.locator('label', { hasText: /^Rule$/ }).click();
   await newPrinciple.getByRole('button', { name: 'Save' }).click();
   await expectFullyShown(newPrinciple.getByText(/“Tests never sleep” has the same topic/));
   await newPrinciple.getByRole('button', { name: 'Cancel' }).click();
@@ -1760,17 +1765,13 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(decisions.getByText('Howdy')).toBeVisible();
   await expect(decisions.getByText('Hello', { exact: true })).toBeHidden();
 
-  // The Scope filter is a tree with a leaf for each level: Every Project leaves out the project's own
-  // decision, Project-Wide brings it back, and unticking both lists every scope again.
-  await page.getByRole('button', { name: 'Filter Scope' }).click();
-  await page.getByRole('textbox', { name: 'Scope' }).click();
-  await page.getByRole('option', { name: 'Every Project' }).click();
+  // The tree narrows the lists to a part: a decision about the whole project is not in it, only counted.
+  const tree = page.getByRole('tree', { name: /^Parts of / });
+  await tree.getByText('Greeting', { exact: true }).click();
   await expect(decisions.getByText('Howdy')).toBeHidden();
-  await page.getByRole('option', { name: 'Every Project' }).click();
-  await page.getByRole('option', { name: 'Project-Wide' }).click();
+  await page.getByRole('button', { name: /appl(y|ies) everywhere$/ }).click();
   await expect(decisions.getByText('Howdy')).toBeVisible();
-  await page.getByRole('option', { name: 'Project-Wide' }).click();
-  await page.keyboard.press('Escape');
+  await tree.getByText('Everything', { exact: true }).click();
 
   // Reopening the window loses nothing: every record, its state and its history.
   await page.reload();

@@ -86,7 +86,8 @@ export function fitOf(record: Tagged, work: Work): Fit {
 }
 
 /**
- * The principles for this work, each with how sure that is, in the order given. For one topic key the
+ * The principles for this work, each with how sure that is: the sure ones first, so a caller that keeps only
+ * some keeps those, and otherwise in the order given. For one topic key the
  * most specific scope wins, but only a principle that surely applies hides a broader one: one meant for
  * other work, or that only might apply, leaves the broader rule standing. It ignores kind, so callers
  * drop the kinds they don't want first, or a belief could hide a rule.
@@ -102,7 +103,10 @@ export function principlesFor<T extends Tagged & { readonly topicKey: string }>(
   for (const { principle: p, fit } of fitting)
     if (fit === Fit.Sure)
       best.set(p.topicKey, Math.max(best.get(p.topicKey) ?? 0, specificity(p.scope)));
-  return fitting.filter(({ principle: p }) => specificity(p.scope) >= (best.get(p.topicKey) ?? 0));
+  const kept = fitting.filter(
+    ({ principle: p }) => specificity(p.scope) >= (best.get(p.topicKey) ?? 0),
+  );
+  return [...kept.filter((k) => k.fit === Fit.Sure), ...kept.filter((k) => k.fit !== Fit.Sure)];
 }
 
 /** Whether a record says where, or for what, it is meant: it goes in before one for everything. */

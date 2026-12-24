@@ -3,7 +3,7 @@ export { proposeStandingRules, recordAnswerDecision } from './capture';
 export { decisionHit, principleHit } from './hits';
 export { repairKnowledgeIndex } from './index-health';
 export { decisionItem, draftOf, principleItem } from './items';
-export { Fit, principlesFor, UNKNOWN_WORK, type Work } from './matching';
+export { principlesFor, UNKNOWN_WORK, type Work } from './matching';
 export {
   CHARS_PER_TOKEN,
   CONTEXT_PACK_BUDGET_TOKENS,

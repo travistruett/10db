@@ -40,10 +40,10 @@ it('knows a build by its areas and its commits, and a review by the commits alon
         type: EventType.CommitRecorded,
         entityType: 'workstream',
         entityId: id,
-        data: { sha: 'a1', paths: ['apps/web/list.tsx', 'apps/api/list.ts'] },
+        data: { sha: 'a1', paths: ['./apps/web/list.tsx', 'apps//api/lists/'] },
       });
     });
-    const committed = ['apps/web/list.tsx', 'apps/api/list.ts'];
+    const committed = ['apps/web/list.tsx', 'apps/api/lists'];
     expect(work(StepRole.Implement)).toMatchObject({
       areas: ['api', 'rest'],
       places: [...areas, ...committed],

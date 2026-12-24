@@ -6,6 +6,7 @@ import {
   listWorkstreamCommitPaths,
   type DbReader,
 } from '@10db/db';
+import { normalize } from 'node:path/posix';
 import { z } from 'zod';
 import type { Work } from './matching';
 
@@ -23,12 +24,15 @@ const READS_COMMITS: ReadonlySet<StepRole> = new Set([StepRole.Review, StepRole.
 
 const CommitPaths = z.array(z.string());
 
-/** Every file or folder the workstream's commits were asked to take. */
+/**
+ * Every file or folder the workstream's commits were asked to take. A commit keeps each path as the session
+ * wrote it, such as `./apps/web` or `apps/web/`, so they are put in the one form parts have.
+ */
 function committedPlaces(db: DbReader, id: WorkstreamDto['id']): string[] {
   const paths = listWorkstreamCommitPaths(db, id, 0).flatMap(
     (commit) => CommitPaths.safeParse(commit.paths).data ?? [],
   );
-  return [...new Set(paths)];
+  return [...new Set(paths.map((path) => normalize(path).replace(/\/$/, '')))];
 }
 
 /**

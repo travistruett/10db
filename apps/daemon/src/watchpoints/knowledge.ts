@@ -23,7 +23,7 @@ const underTopic = (topicKey: string, topic: string): boolean =>
 
 /**
  * The current principles each watchpoint links: those whose topic key is one of its `knowledge` keys or starts with
- * `key.`, newest first, at most `MAX_WATCHPOINT_PRINCIPLES`. `principles` is the project's and the builder's current
+ * `key.`, those that surely apply first and then newest first, at most `MAX_WATCHPOINT_PRINCIPLES`. `principles` is the project's and the builder's current
  * set, newest first. As the context pack does, a belief is no rule and is left out, and so is a principle for other
  * work; for each topic key the most specific scope that applies wins, so a project's rule hides the builder's own.
  */
