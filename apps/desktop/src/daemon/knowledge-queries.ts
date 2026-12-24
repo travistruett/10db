@@ -10,6 +10,8 @@ import {
   ProposalDto,
   ProvenanceDto,
   SortDirection,
+  TagRecordsDto,
+  TagSuggestionsDto,
   type DecisionEdit,
   type DecisionId,
   type DecisionWrite,
@@ -24,6 +26,8 @@ import {
   type ProposalId,
   type ProposalVerdictAccept,
   type ProposalVerdictReject,
+  type TagRecords,
+  type TagSuggestionAsk,
 } from '@10db/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -59,6 +63,9 @@ export const knowledgeKeys = {
   parts: (projectId: ProjectId) => ['knowledge', 'parts', projectId] as const,
   proposals: (projectId: ProjectId) => ['proposals', projectId] as const,
   provenance: (id: DecisionId | PrincipleId) => ['provenance', id] as const,
+  /** Apart from `knowledge`: an answer costs a question, so a changed record never asks it again. */
+  tagSuggestions: (projectId: ProjectId, ask: TagSuggestionAsk | null) =>
+    ['tag-suggestions', projectId, ask] as const,
 } as const;
 
 /**
@@ -123,6 +130,54 @@ export function useProjectParts(projectId: ProjectId) {
         ProjectPartsDto,
       ),
   });
+}
+
+/** How long an answer waits for the builder to come back to it. */
+const SUGGESTIONS_KEPT_MS = 30 * 60_000;
+
+function useTagSuggestions(projectId: ProjectId, ask: TagSuggestionAsk | null, stops: boolean) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: knowledgeKeys.tagSuggestions(projectId, ask),
+    enabled: ask !== null,
+    staleTime: Infinity,
+    gcTime: SUGGESTIONS_KEPT_MS,
+    retry: false,
+    queryFn: async (context) => {
+      if (ask === null) return null;
+      return readJson(
+        await client.projects[':projectId']['tag-suggestions'].$post(
+          { param: { projectId }, json: ask },
+          // Reading the signal is what stops the question once nothing shows it.
+          stops ? { init: { signal: context.signal } } : {},
+        ),
+        TagSuggestionsDto,
+      );
+    },
+  });
+}
+
+/** Tags for a record still being written, from what it says; empty words ask nothing. */
+export const useDraftTags = (projectId: ProjectId, text: string) =>
+  useTagSuggestions(projectId, text.trim() === '' ? null : { text, ofProject: true }, true);
+
+/**
+ * Tags for a kind's records that nobody has said the place of; null asks nothing. A question goes on when the dialog
+ * that asked closes, and its answer waits there. `forget` drops it, so that the next one asks about the records left.
+ */
+export function useUntaggedTags(projectId: ProjectId, kind: KnowledgeItemKind | null) {
+  const queryClient = useQueryClient();
+  const ask = kind === null ? null : { untagged: kind };
+  const { data, error, isFetching, refetch } = useTagSuggestions(projectId, ask, false);
+  return {
+    data: data ?? undefined,
+    error,
+    isFetching,
+    refetch,
+    forget: () => {
+      queryClient.removeQueries({ queryKey: knowledgeKeys.tagSuggestions(projectId, ask) });
+    },
+  };
 }
 
 const Proposals = z.array(ProposalDto);
@@ -267,6 +322,17 @@ export function useRecordDecision(projectId: ProjectId) {
     readJson(
       await client.projects[':projectId'].decisions.$post({ param: { projectId }, json: input }),
       DecisionItem,
+    ),
+  );
+}
+
+/** Says what several records apply to, in place: no version is replaced. */
+export function useTagRecords(projectId: ProjectId) {
+  const { client } = useDaemon();
+  return useKnowledgeWrite(async (input: TagRecords) =>
+    readJson(
+      await client.projects[':projectId'].tags.$patch({ param: { projectId }, json: input }),
+      TagRecordsDto,
     ),
   );
 }

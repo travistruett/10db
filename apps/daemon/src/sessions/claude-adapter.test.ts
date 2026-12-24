@@ -71,13 +71,17 @@ function fakeQuery(
   query: QueryFn;
   inputs: SDKUserMessage[];
   registered: string[];
+  /** The options of each query, as Claude Code got them. */
+  options: Parameters<QueryFn>[0]['options'][];
   /** How many prompts had gone in when each read of the plan's meter came. */
   planReadsAt: number[];
 } {
   const inputs: SDKUserMessage[] = [];
   const registered: string[] = [];
   const planReadsAt: number[] = [];
+  const asked: Parameters<QueryFn>[0]['options'][] = [];
   const query: QueryFn = ({ prompt, options }) => {
+    asked.push(options);
     let inputDone: () => void = () => undefined;
     const inputEnded = new Promise<void>((resolve) => {
       inputDone = resolve;
@@ -126,7 +130,7 @@ function fakeQuery(
       },
     }) as unknown as Query;
   };
-  return { query, inputs, registered, planReadsAt };
+  return { query, inputs, registered, options: asked, planReadsAt };
 }
 
 describe('the account check', () => {
@@ -147,12 +151,17 @@ describe('the account check', () => {
       signInCheck: () => Promise.resolve('signed_in'),
     });
     const events: SessionEvent[] = [];
-    for await (const event of adapter.open(keyedSpec()).events) events.push(event);
+    const spec = keyedSpec();
+    const keyed = { ...spec, env: { ...spec.env, ANTHROPIC_API_KEY: 'made-up-key' } };
+    for await (const event of adapter.open(keyed).events) events.push(event);
     expect(events.at(-1)).toMatchObject({
       reason: 'account_refused',
       refusal: { problem: 'wrong_credentials' },
     });
     expect(fake.inputs).toEqual([]);
+    // The key reaches Claude Code over stdin, never in the process's environment.
+    expect(fake.options[0]?.env).not.toHaveProperty('ANTHROPIC_API_KEY');
+    expect(fake.options[0]?.settings).toMatchObject({ env: { ANTHROPIC_API_KEY: 'made-up-key' } });
   });
 });
 

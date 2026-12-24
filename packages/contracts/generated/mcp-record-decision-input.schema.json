@@ -28,6 +28,16 @@
     },
     "area": {
       "type": "string"
+    },
+    "parts": {
+      "description": "The folders or files of the repository the decision is about, such as apps/desktop/src/shell, for a decision with scope project. Leave out one that holds for the whole project.",
+      "maxItems": 10,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      }
     }
   },
   "required": [

@@ -15,6 +15,7 @@ import { readCodexMcpAuth, type McpAuthState } from './codex-mcp-auth';
 import { InitializeResponse } from './codex-protocol';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
 import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
+import { codexProcessEnv } from './codex-key-delivery';
 import { codexYourServers } from './codex-your-servers';
 import { stopLoginProcess, whenAborted } from './login-stop';
 import {
@@ -121,7 +122,10 @@ export async function openCodexHome(
   }
   if (signal?.aborted === true) throw new McpSignInError(GIVEN_UP);
   const rpc = createCodexRpc(
-    (deps.spawn ?? spawnAppServer)(deps.codexPath, { ...env, HOME: home }),
+    (deps.spawn ?? spawnAppServer)(deps.codexPath, {
+      ...codexProcessEnv(kind, env, { keepLogin: true }),
+      HOME: home,
+    }),
     deps.logger,
   );
   const close = async (): Promise<void> => {

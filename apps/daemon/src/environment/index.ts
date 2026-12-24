@@ -100,6 +100,7 @@ export {
   type RunningAgentTools,
 } from './pinned-tools';
 export { SECRET_VARIABLES } from './secret-variables';
+export { OPENROUTER_KEY_VAR } from './launch-vars';
 export {
   AwsCredentialsError,
   exportAwsCredentials,

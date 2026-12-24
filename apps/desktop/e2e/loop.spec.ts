@@ -1773,6 +1773,37 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(decisions.getByText('Howdy')).toBeVisible();
   await tree.getByText('Everything', { exact: true }).click();
 
+  // The decision written through the API names no place, so tags are suggested for it. An account that can't answer
+  // says so; an answer is ticked when it is sure, and saving it tags the record in place.
+  await page.getByRole('button', { name: 'Suggest Tags' }).click();
+  const suggested = page.getByRole('dialog', { name: 'Suggested Tags' });
+  await expect(suggested.getByText(/^No suggestions came back/)).toBeVisible();
+  await page.route(`${daemonUrl}/projects/*/tag-suggestions`, async (route) => {
+    const listed = await page.request.get(
+      `${daemonUrl}/projects/${loopProjectId}/knowledge?kind=decision`,
+      { headers: { authorization: `Bearer ${E2E_TOKEN}` } },
+    );
+    const { items } = z.object({ items: z.array(z.unknown()) }).parse(await listed.json());
+    await route.fulfill({
+      json: {
+        suggestions: items.map((record) => ({
+          record,
+          tags: { parts: ['src/greeting'], kinds: [], stages: [] },
+          sure: true,
+        })),
+        tickSure: true,
+        unavailable: null,
+      },
+    });
+  });
+  await suggested.getByRole('button', { name: 'Try Again' }).click();
+  await suggested.getByRole('button', { name: 'Save 1 of 1' }).click();
+  await expect(suggested).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Suggest Tags' })).toBeHidden();
+  await tree.getByText('Greeting', { exact: true }).click();
+  await expect(decisions.getByRole('row', { name: /Greeting/ })).toHaveCount(1);
+  await tree.getByText('Everything', { exact: true }).click();
+
   // Reopening the window loses nothing: every record, its state and its history.
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Knowledge', level: 1 })).toBeVisible();

@@ -83,14 +83,15 @@
               },
               "stages": {
                 "default": [],
-                "description": "When it applies: planning, building or reviewing.",
+                "description": "When it applies: planning, building or reviewing a task, or outside_tasks for sessions the builder runs.",
                 "type": "array",
                 "items": {
                   "type": "string",
                   "enum": [
                     "planning",
                     "building",
-                    "reviewing"
+                    "reviewing",
+                    "outside_tasks"
                   ]
                 }
               }
@@ -102,13 +103,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "untagged": {
+            "type": "boolean"
           }
         },
         "required": [
           "kind",
           "id",
           "tags",
-          "areaParts"
+          "areaParts",
+          "untagged"
         ]
       }
     },

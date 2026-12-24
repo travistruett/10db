@@ -49,6 +49,7 @@ import {
 import { itemOf, ProvenanceDrawer } from './provenance-drawer';
 import { ALL_RECORDS, countAt, EVERYWHERE, partAt, partName, trailTo } from './knowledge-places';
 import { PartsPanel } from './parts-panel';
+import { SuggestTagsButton } from './suggest-tags-dialog';
 import { ContentWidth } from '../../shell/content-width';
 
 /** Long enough to skip a request per keystroke, short enough to feel live. */
@@ -313,11 +314,20 @@ function ProjectKnowledge({
           />
         }
         actions={
-          tab === KnowledgeTab.Principles ? (
-            <NewPrincipleButton project={project} part={newAt} />
-          ) : (
-            <NewDecisionButton project={project} part={newAt} />
-          )
+          <>
+            <SuggestTagsButton
+              key={listed}
+              project={project}
+              kind={listed}
+              what={what}
+              records={records}
+            />
+            {tab === KnowledgeTab.Principles ? (
+              <NewPrincipleButton project={project} part={newAt} />
+            ) : (
+              <NewDecisionButton project={project} part={newAt} />
+            )}
+          </>
         }
       />
       <Group align="flex-start" wrap="nowrap" gap="lg">

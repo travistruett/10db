@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AreaName } from './entities';
-import { ProjectId } from './ids';
+import { DecisionId, PrincipleId, ProjectId } from './ids';
 import {
   DecisionDto,
   PrincipleDto,
@@ -302,3 +302,67 @@ export const ProposalListQuery = z.strictObject({
   status: z.enum(ProposalStatus).default(ProposalStatus.Pending),
 });
 export type ProposalListQuery = z.output<typeof ProposalListQuery>;
+
+/** The most records one question about tags asks of, and the most one save tags. */
+export const TAG_PAGE = 40;
+
+/**
+ * `POST /projects/:projectId/tag-suggestions`: what to suggest tags for. Either the words of one record still being
+ * written, or the newest current records of a kind that nobody has said the place of.
+ */
+export const TagSuggestionAsk = z.union([
+  z.strictObject({
+    text: z.string().trim().min(1).max(8000),
+    /** Whether it is the project's own, so that it can name the project's parts. */
+    ofProject: z.boolean(),
+  }),
+  z.strictObject({ untagged: z.enum(KnowledgeItemKind) }),
+]);
+export type TagSuggestionAsk = z.infer<typeof TagSuggestionAsk>;
+
+export const TagSuggestion = z.object({
+  /** The record it is for; null for one still being written. */
+  record: KnowledgeItemDto.nullable(),
+  /** No tags at all says it applies everywhere. */
+  tags: KnowledgeTags,
+  /** Whether the record's own words say it; false when the model was guessing. */
+  sure: z.boolean(),
+});
+export type TagSuggestion = z.infer<typeof TagSuggestion>;
+
+export const TagSuggestionsDto = z.object({
+  suggestions: z.array(TagSuggestion),
+  /** Whether the sure ones may arrive ticked: false while the builder changes too many of them. */
+  tickSure: z.boolean(),
+  /** Why there are none, in words; null when the question was answered. */
+  unavailable: z.string().nullable(),
+});
+export type TagSuggestionsDto = z.infer<typeof TagSuggestionsDto>;
+
+/** `PATCH /projects/:projectId/tags`: what several records apply to, changed in place. */
+export const TagRecords = z.strictObject({
+  records: z
+    .array(
+      z.discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal(KnowledgeItemKind.Decision),
+          id: DecisionId,
+          tags: KnowledgeTags,
+        }),
+        z.strictObject({
+          kind: z.literal(KnowledgeItemKind.Principle),
+          id: PrincipleId,
+          tags: KnowledgeTags,
+        }),
+      ]),
+    )
+    .min(1)
+    .max(TAG_PAGE),
+  /** How many sure suggestions the builder was shown, and how many of those they saved as they were. */
+  suggested: z.strictObject({ sure: z.int().nonnegative(), kept: z.int().nonnegative() }),
+});
+export type TagRecords = z.infer<typeof TagRecords>;
+
+/** How many of them were tagged: one that was replaced or withdrawn meanwhile is passed over. */
+export const TagRecordsDto = z.object({ tagged: z.int().nonnegative() });
+export type TagRecordsDto = z.infer<typeof TagRecordsDto>;
