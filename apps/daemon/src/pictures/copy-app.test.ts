@@ -52,7 +52,7 @@ describe('runCopyApp', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  const run = (printed: string, ownApp = 'http://localhost:3000') => {
+  const run = (printed: string, ownApp = 'http://localhost:3000', silent = 0) => {
     const dataDir = mkdtempSync(join(tmpdir(), '10db-copy-app-'));
     dirs.push(dataDir);
     const asked: string[] = [];
@@ -81,7 +81,7 @@ describe('runCopyApp', () => {
         checkouts: () => [],
         answers: (url) => {
           asked.push(url);
-          return Promise.resolve(true);
+          return Promise.resolve(asked.length > silent);
         },
         stacks: {
           containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
@@ -111,6 +111,13 @@ describe('runCopyApp', () => {
     const { result, asked } = run('Container web  Started\n');
     expect(await result).toMatchObject({ ok: true, appUrl: told });
     expect(asked).toEqual([told]);
+  });
+
+  it('is up once the address the command printed answers, not when it was printed', async () => {
+    const own = 'http://127.0.0.1:9100';
+    const { result, asked } = run(`starting\n${own}\n`, undefined, 1);
+    expect(await result).toMatchObject({ ok: true, appUrl: own });
+    expect(asked).toEqual([own, own]);
   });
 
   it.each([
