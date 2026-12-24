@@ -16,8 +16,8 @@
 - **It may ask one question, about what the code can't settle.** An answer brings the whole list again, and a line the
   builder unticked stays unticked.
 - **Auto-start leaves a task that still owes its criteria** (`criteriaOwed`), and its card says so. Start runs it all the
-  same. A task accepted from a lane's proposal, and a follow-up a step files, may have none either and are still
-  started: an agent that knew what the task is for wrote them.
+  same. A task accepted from a lane's proposal, a goal's task and a follow-up a step files may have none either and
+  are still started: an agent that knew what the task is for wrote them.
 
 ## Per provider
 

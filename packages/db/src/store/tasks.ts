@@ -796,13 +796,15 @@ const ORIGIN_LINE = /^(?:Found while checking|Work left from) the task ".*" \([^
 
 /**
  * Whether the builder has yet to say what done means: an open task with no criteria that they wrote themselves. One
- * accepted from a lane's proposal, or filed as a follow-up by a step, was written by an agent that knew what it is for.
+ * accepted from a lane's proposal or with a goal, or filed as a follow-up by a step, was written by an agent that knew
+ * what it is for.
  */
 function owesCriteria(row: typeof schema.tasks.$inferSelect): boolean {
   return (
     row.status === TaskStatus.Open &&
     row.acceptanceCriteria.length === 0 &&
     row.proposalId === null &&
+    row.goalId === null &&
     !ORIGIN_LINE.test(row.description.split('\n', 1)[0] ?? '')
   );
 }

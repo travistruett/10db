@@ -1255,7 +1255,8 @@ export const TaskDto = z.object({
   criteriaCount: z.number().optional(),
   /**
    * Set while the builder has yet to say what done means: they wrote the task and it has no acceptance criteria. A
-   * proposal they accepted or a follow-up a step filed may have none and owes none. Auto-start leaves it alone.
+   * proposal they accepted, a goal's task or a follow-up a step filed may have none and owes none. Auto-start leaves
+   * it alone.
    */
   criteriaOwed: z.literal(true).optional(),
   /**
