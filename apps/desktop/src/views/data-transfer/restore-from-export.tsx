@@ -1,10 +1,11 @@
 import { RestoreOutcome } from '@10db/contracts';
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Button, Modal, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useRestoreData } from '../../daemon/data-transfer-queries';
 import { useDaemonStatus } from '../../daemon/provider';
 import { PickPathButton } from './pick-path-button';
 import { noteRestoreRestart } from './reload-after-restore';
+import { ModalActions } from '../../shell/modal-actions';
 
 const OUTCOME_LINE: Record<Exclude<RestoreOutcome, 'needs_confirmation'>, string> = {
   [RestoreOutcome.Restarting]: '10db is restarting into the restored data.',
@@ -74,7 +75,7 @@ export function RestoreReport({ flow }: { readonly flow: RestoreFlow }) {
         <Text size="sm">
           A copy of what is here now is kept in 10db's backups folder. Running work stops.
         </Text>
-        <Group justify="flex-end" gap="sm">
+        <ModalActions>
           <Button variant="default" onClick={restore.reset}>
             Cancel
           </Button>
@@ -86,7 +87,7 @@ export function RestoreReport({ flow }: { readonly flow: RestoreFlow }) {
           >
             Replace
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

@@ -1,9 +1,10 @@
 import { SendMode, contactIn, type PersonDto, type SlackMemberDto } from '@10db/contracts';
-import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Button, Modal, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useSavePerson } from '../../../daemon/people';
 import { MemberSelect } from '../people/member-select';
 import { DEFAULT_DAILY_LIMIT } from '../people/person-modal';
+import { ModalActions } from '../../../shell/modal-actions';
 
 /** The name a builder has until a Slack member's real name replaces it. */
 const UNNAMED_BUILDER = 'You';
@@ -48,12 +49,7 @@ export function WhichIsYouModal({
           onPick={setPicked}
           teamId={teamId}
         />
-        <Group justify="flex-end" gap="sm">
-          {save.isError ? (
-            <Text size="xs" c="red" style={{ flex: 1 }}>
-              {save.error.message}
-            </Text>
-          ) : null}
+        <ModalActions error={save.isError ? save.error.message : null}>
           <Button variant="default" onClick={close}>
             Cancel
           </Button>
@@ -87,7 +83,7 @@ export function WhichIsYouModal({
           >
             That's Me
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

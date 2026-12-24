@@ -27,6 +27,7 @@ import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { categoryWord, reachLabel } from '../inbox/route-line';
 import { PersonModal } from './people/person-modal';
 import { RouteScope, ruleInputs, type RouteRow } from './route-rows';
+import { ModalActions } from '../../shell/modal-actions';
 
 const Scope = {
   Project: 'The Whole Project',
@@ -268,14 +269,14 @@ function RouteForm({
           {save.error.message}
         </Alert>
       ) : null}
-      <Group justify="flex-end">
+      <ModalActions>
         <Button variant="default" onClick={onClose}>
           Cancel
         </Button>
         <Button disabled={!valid} loading={save.isPending} onClick={submit}>
           Save Route
         </Button>
-      </Group>
+      </ModalActions>
     </Stack>
   );
 }

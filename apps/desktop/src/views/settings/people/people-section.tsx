@@ -30,6 +30,7 @@ import { PersonModal } from './person-modal';
 import { StakeholderTimers } from './stakeholder-timers';
 import { RaisedPanel } from '../../../shell/raised-panel';
 import { SettingsPageHeader } from '../settings-page';
+import { ModalActions } from '../../../shell/modal-actions';
 
 /** The table's column titles, which its placeholder draws too while the people load. */
 const PEOPLE_COLUMNS = {
@@ -314,7 +315,7 @@ export function PeopleSection() {
               Their Slack contact is deleted. Questions already sent to them stay in the Waiting
               tab.
             </Text>
-            <Group justify="flex-end">
+            <ModalActions>
               <Button
                 variant="default"
                 onClick={() => {
@@ -332,7 +333,7 @@ export function PeopleSection() {
               >
                 Remove Person
               </Button>
-            </Group>
+            </ModalActions>
           </Stack>
         </Modal>
         <StakeholderTimers />

@@ -17,6 +17,7 @@ import { useReviewLinkUrl, useRevokeLink } from '../../daemon/review-link-querie
 import { useNow } from '../../shell/relative';
 import { ShareStepState, shareSteps } from './share-steps';
 import { snapshotLabel } from './review-snapshot';
+import { ModalActions } from '../../shell/modal-actions';
 
 function StepIcon({ state }: { readonly state: ShareStepState }) {
   switch (state) {
@@ -132,7 +133,7 @@ export function ShareBuilding({
           {stop.error.message}
         </Text>
       ) : null}
-      <Group justify="flex-end" gap="xs">
+      <ModalActions>
         {failed ? (
           <>
             <Button variant="default" onClick={onStopped}>
@@ -151,7 +152,7 @@ export function ShareBuilding({
             Stop
           </Button>
         )}
-      </Group>
+      </ModalActions>
     </>
   );
 }
@@ -176,7 +177,7 @@ export function ShareGone({
           ? `This link stopped working: ${link.failure ?? 'its app went down.'} Start Over brings it back at the same address.`
           : 'This link was ended.'}
       </Text>
-      <Group justify="flex-end" gap="xs">
+      <ModalActions>
         {onBack === null ? null : (
           <Button variant="subtle" onClick={onBack}>
             Back to snapshots
@@ -188,7 +189,7 @@ export function ShareGone({
           </Button>
         ) : null}
         <Button onClick={onDone}>Done</Button>
-      </Group>
+      </ModalActions>
     </>
   );
 }
@@ -285,7 +286,7 @@ export function ShareReady({
           </Text>
         </>
       )}
-      <Group justify="flex-end" gap="xs">
+      <ModalActions>
         {onBack === null ? null : (
           <Button variant="subtle" onClick={onBack}>
             Back to snapshots
@@ -297,7 +298,7 @@ export function ShareReady({
           </Button>
         )}
         <Button onClick={onDone}>Done</Button>
-      </Group>
+      </ModalActions>
     </>
   );
 }

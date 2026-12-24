@@ -36,6 +36,7 @@ import {
 } from '../../daemon/router-setup-queries';
 import { openSignInPage } from '../../desktop/tauri';
 import { refusalWords, STEPS_GUIDE, TestResult, useRoadTest } from './review-road-test';
+import { ModalActions } from '../../shell/modal-actions';
 
 const TITLE = 'Set Up Review Links';
 const SIGN_UP = 'https://dash.cloudflare.com/sign-up';
@@ -188,10 +189,13 @@ function WhatYouNeed({
         three are there, it sets up this Mac and tests a link. People can reach this Mac only while
         a link is live.
       </Text>
-      <Group justify="space-between">
-        <Anchor size="xs" c="dimmed" component="button" type="button" onClick={onByHand}>
-          I have an address and a setup key
-        </Anchor>
+      <ModalActions
+        start={
+          <Anchor size="xs" c="dimmed" component="button" type="button" onClick={onByHand}>
+            I have an address and a setup key
+          </Anchor>
+        }
+      >
         <Button
           loading={starting}
           rightSection={<IconArrowUpRight size={14} aria-hidden />}
@@ -199,7 +203,7 @@ function WhatYouNeed({
         >
           Connect Cloudflare
         </Button>
-      </Group>
+      </ModalActions>
     </Stack>
   );
 }
@@ -224,7 +228,7 @@ function Missing({
           : 'One thing is missing: this account has no link service yet. If it is in another account, connect again and tick that one.'}
       </Text>
       <Needs setup={setup} />
-      <Group justify="flex-end">
+      <ModalActions>
         <Button
           loading={starting}
           rightSection={<IconArrowUpRight size={14} aria-hidden />}
@@ -232,7 +236,7 @@ function Missing({
         >
           Connect Again
         </Button>
-      </Group>
+      </ModalActions>
     </Stack>
   );
 }
@@ -284,14 +288,14 @@ function Waiting({
           Cloudflare also notes that 10db has not verified a domain. That is expected.
         </Text>
       </Stack>
-      <Group justify="flex-end" gap="sm">
+      <ModalActions>
         <Button variant="default" loading={ending} onClick={onCancel}>
           Cancel
         </Button>
         <Button variant="default" onClick={() => void openSignInPage(url)}>
           Open the Page Again
         </Button>
-      </Group>
+      </ModalActions>
     </Stack>
   );
 }
@@ -299,10 +303,19 @@ function Waiting({
 const Mark = { Done: 'done', Now: 'now', Next: 'next' } as const;
 type Mark = (typeof Mark)[keyof typeof Mark];
 
-function Line({ mark, children }: { readonly mark: Mark; readonly children: string }) {
+function Line({
+  mark,
+  hint,
+  children,
+}: {
+  readonly mark: Mark;
+  /** Said under the step while it runs. */
+  readonly hint?: string;
+  readonly children: string;
+}) {
   return (
-    <Group gap="sm" wrap="nowrap">
-      <Box w={16} h={16} style={{ display: 'grid', placeItems: 'center' }}>
+    <Group gap="sm" wrap="nowrap" align="flex-start">
+      <Box w={16} h={20} style={{ flex: 'none', display: 'grid', placeItems: 'center' }}>
         {mark === Mark.Done ? (
           <IconCheck size={16} color="var(--mantine-color-teal-filled)" aria-label="Done" />
         ) : mark === Mark.Now ? (
@@ -311,9 +324,16 @@ function Line({ mark, children }: { readonly mark: Mark; readonly children: stri
           <IconCircle size={14} color="var(--mantine-color-dimmed)" aria-hidden />
         )}
       </Box>
-      <Text size="sm" {...(mark === Mark.Next ? { c: 'dimmed' } : {})}>
-        {children}
-      </Text>
+      <Stack gap={2}>
+        <Text size="sm" {...(mark === Mark.Next ? { c: 'dimmed' } : {})}>
+          {children}
+        </Text>
+        {hint !== undefined && mark === Mark.Now ? (
+          <Text size="xs" c="dimmed">
+            {hint}
+          </Text>
+        ) : null}
+      </Stack>
     </Group>
   );
 }
@@ -335,7 +355,7 @@ function Progress({
   const mark = (i: number): Mark => (i < at ? Mark.Done : i === at ? Mark.Now : Mark.Next);
   return (
     <Stack gap="md">
-      <Text size="sm">Nothing more for you to do. This usually takes about a minute.</Text>
+      <Text size="sm">Nothing more for you to do.</Text>
       <Stack gap="sm">
         <Line mark={Mark.Done}>Signed in to Cloudflare</Line>
         <Line mark={mark(0)}>
@@ -343,16 +363,23 @@ function Progress({
             ? 'Finding your link service'
             : `Found your link service at ${setup.domain}`}
         </Line>
-        <Line mark={mark(1)}>Connecting this Mac</Line>
-        <Line mark={mark(2)}>Testing a link</Line>
+        <Line mark={mark(1)}>
+          {mark(1) === Mark.Done ? 'Connected this Mac' : 'Connecting this Mac'}
+        </Line>
+        <Line
+          mark={mark(2)}
+          hint="This can take up to 5 minutes the first time, while Cloudflare learns the way to this Mac. You can close this window: the test carries on."
+        >
+          Testing a link
+        </Line>
       </Stack>
       {/* Nothing is changed until this Mac is being connected; from there it finishes by itself. */}
       {setup.step === RouterSetupStep.Finding ? (
-        <Group justify="flex-end">
+        <ModalActions>
           <Button variant="default" loading={ending} onClick={onCancel}>
             Cancel
           </Button>
-        </Group>
+        </ModalActions>
       ) : null}
     </Stack>
   );
@@ -381,7 +408,7 @@ function Ready({ onClose }: { readonly onClose: () => void }) {
               : "Connected, but a test link didn't get through"}
           </Text>
           {works ? (
-            <Text size="sm" c="dimmed">
+            <Text size="sm" c="dimmed" style={{ textWrap: 'pretty' }}>
               To share, open a page in the UI Workbench and choose Share for Review.
             </Text>
           ) : result === null ? null : (
@@ -394,7 +421,7 @@ function Ready({ onClose }: { readonly onClose: () => void }) {
           ) : null}
         </Stack>
       </Group>
-      <Group justify="flex-end" gap="sm">
+      <ModalActions>
         <Button variant="default" onClick={onClose}>
           Done
         </Button>
@@ -417,7 +444,7 @@ function Ready({ onClose }: { readonly onClose: () => void }) {
             Test Again
           </Button>
         )}
-      </Group>
+      </ModalActions>
     </Stack>
   );
 }
@@ -453,7 +480,7 @@ function ByHand({ onBack, onDone }: { readonly onBack: () => void; readonly onDo
           {refusalWords(connect.error)}
         </Text>
       ) : null}
-      <Group justify="flex-end" gap="sm">
+      <ModalActions>
         <Button variant="default" onClick={onBack}>
           Back
         </Button>
@@ -466,7 +493,7 @@ function ByHand({ onBack, onDone }: { readonly onBack: () => void; readonly onDo
         >
           Connect This Mac
         </Button>
-      </Group>
+      </ModalActions>
     </Stack>
   );
 }
@@ -573,7 +600,7 @@ export function ReviewLinksSetup({
             : 'This Mac Is Connected'
       }
       centered
-      size={620}
+      size={520}
     >
       {/* Mounted per opening, so each starts from what a link needs. */}
       <SetupBody onClose={close} />

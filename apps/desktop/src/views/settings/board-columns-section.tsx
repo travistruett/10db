@@ -35,6 +35,7 @@ import { shownStatus } from '../board/column-of';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { SettingsPageHeader } from './settings-page';
 import { SettingsSectionKey } from './sections';
+import { ModalActions } from '../../shell/modal-actions';
 
 const PLANNED = 'planned';
 
@@ -82,7 +83,7 @@ function DeleteColumn({
             {remove.error.message}
           </Alert>
         ) : null}
-        <Group justify="flex-end">
+        <ModalActions>
           <Button variant="default" onClick={onClose}>
             Keep It
           </Button>
@@ -97,7 +98,7 @@ function DeleteColumn({
           >
             Delete Column
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

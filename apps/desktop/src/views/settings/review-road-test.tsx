@@ -51,7 +51,7 @@ function warningWords(warning: ReviewRoadWarning, result: ReviewRoadTestDto): st
     case ReviewRoadWarning.ClockSkew:
       return `Your link service's clock and this Mac's are ${String(Math.abs(result.clockSkewSeconds ?? 0))} seconds apart; a signature is good for 60.`;
     case ReviewRoadWarning.WideToken:
-      return 'Links work, but your link service holds a Cloudflare token that can also change the programs in that account. Links only need one for tunnels and DNS.';
+      return 'One thing to tighten: the Cloudflare token your link service uses can do more than links need. It could also change the other programs in that account.';
     case ReviewRoadWarning.TokenPolicy:
       return `Your link service's Cloudflare token lacks ${result.missingPolicy ?? 'a policy'}.`;
   }

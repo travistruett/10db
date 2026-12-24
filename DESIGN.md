@@ -344,8 +344,10 @@ favors legibility and calm over decoration.
 - **Forms:** textareas autosize and start small (one or two rows). The actions sit `xl` below the last
   field. A field's error goes on the field; a submit's error goes beside its submit button, never
   above the form where it can be scrolled away.
-- **Modals:** a form modal is centered, with a header and a footer of actions that stay put while its
-  body scrolls.
+- **Modals:** the buttons sit at the right, 40 px below the content, in every modal: `ModalActions`
+  (`apps/desktop/src/shell/modal-actions.tsx`) sets the distance, so a modal never spaces its own buttons. A long
+  form uses `FormModal`, whose header and footer of actions stay put while its body scrolls, at the same distance.
+  A modal is as wide as its content reads well: 440 px for a question, about 520 for steps or a short form.
 - **Navigation:** the sidebar's rail holds the sections, global ones above the project's, with Settings at the
   foot. It is labelled (200 px) and ⇧⌘S switches it to icons only (76 px, each name in a tooltip), remembered. The
   active row fills with `bg2`; hover is half of it. The project is a row of its tile and name (a tile alone when

@@ -1,6 +1,7 @@
 import type { WorkstreamId } from '@10db/contracts';
-import { Alert, Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { Alert, Button, Modal, Stack, Text } from '@mantine/core';
 import { useCancelWorkstream } from '../../daemon/queries';
+import { ModalActions } from '../../shell/modal-actions';
 
 export interface CancelRunModalProps {
   /** The run to cancel; null while the confirm is closed. */
@@ -26,7 +27,7 @@ export function CancelRunModal({ run, onClose }: CancelRunModalProps) {
             {cancel.error.message}
           </Alert>
         ) : null}
-        <Group justify="flex-end">
+        <ModalActions>
           <Button variant="default" onClick={close}>
             Keep Running
           </Button>
@@ -40,7 +41,7 @@ export function CancelRunModal({ run, onClose }: CancelRunModalProps) {
           >
             Cancel Workstream
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

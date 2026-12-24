@@ -1,5 +1,6 @@
-import { Alert, Button, Checkbox, Group, Modal, ScrollArea, Stack, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Modal, ScrollArea, Stack, TextInput } from '@mantine/core';
 import { useState } from 'react';
+import { ModalActions } from '../../shell/modal-actions';
 
 export interface CommitModalProps {
   readonly opened: boolean;
@@ -80,7 +81,7 @@ export function CommitModal({
               {error}
             </Alert>
           )}
-          <Group justify="flex-end" gap="xs">
+          <ModalActions>
             <Button variant="subtle" onClick={onClose}>
               Cancel
             </Button>
@@ -91,7 +92,7 @@ export function CommitModal({
             >
               {waitsForTurn ? 'Waits for the Turn to End' : 'Commit'}
             </Button>
-          </Group>
+          </ModalActions>
         </Stack>
       </form>
     </Modal>
