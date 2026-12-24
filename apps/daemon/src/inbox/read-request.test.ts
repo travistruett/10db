@@ -1,10 +1,18 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mintId, PermissionChoice, Provider, type ProjectDto } from '@10db/contracts';
-import { createTestStore, listInbox, listPermissionRules } from '@10db/db';
+import {
+  mintId,
+  PermissionChoice,
+  Provider,
+  WorkstreamState,
+  type ProjectDto,
+  type WorkstreamId,
+} from '@10db/contracts';
+import { createTestStore, listInbox, listPermissionRules, transitionWorkstream } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
+import { resolveFinishedReadCards } from '../delivery';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { protectedReads, SYSTEM_DOC_ROOTS, type FileAccessContext } from '../sandbox';
 import { createInboxService, createReadRequest, type InboxService } from './index';
@@ -77,6 +85,40 @@ function requestFor(project?: ProjectDto, access: FileAccessContext = fileAccess
 const openCards = () => listInbox(state.db, { states: ['OPEN'] });
 
 describe('a session asks to read a folder outside its copy', () => {
+  // Value: protects=a Read card closes once every run that asked is finished, and stays for one that can be retried
+  // with the answer or a task held until it is answered; fails_when=a finished task's request stays in the Inbox, or
+  // it closes under a run or a held task that still needs it; why_new=escaped: requests outlived their tasks by days,
+  // and a held prerequisite would start without its folder (permissions); no_claim=when the daemon asks
+  it('closes its card once the runs that asked are finished, never while one could use the answer', () => {
+    const first = requestFor();
+    const second = requestFor(first.ws.project);
+    for (const { request } of [first, second])
+      request({ path: '~/notes/amp-140', why: 'the spec' });
+    const end = (id: WorkstreamId, to: WorkstreamState): void => {
+      state.write((ctx) => {
+        for (const step of [WorkstreamState.Starting, WorkstreamState.Verifying, to] as const)
+          transitionWorkstream(ctx, id, { to: step, fence: null });
+      });
+    };
+    const close = (held = false) => resolveFinishedReadCards(state.db, inbox, () => held);
+
+    end(first.ws.workstream.id, WorkstreamState.Done);
+    expect(close()).toBe(0);
+    end(second.ws.workstream.id, WorkstreamState.Failed);
+    expect(close()).toBe(0);
+    state.write((ctx) =>
+      transitionWorkstream(ctx, second.ws.workstream.id, {
+        to: WorkstreamState.Queued,
+        fence: null,
+      }),
+    );
+    end(second.ws.workstream.id, WorkstreamState.Done);
+    expect(close(true)).toBe(0);
+    expect(openCards()).toHaveLength(1);
+    expect(close()).toBe(1);
+    expect(openCards()).toEqual([]);
+  });
+
   it('raises one Read card whose Allow for project stores the project Read rule a later session reads', () => {
     const folder = join(home, 'notes', 'amp-140');
     const first = requestFor();
