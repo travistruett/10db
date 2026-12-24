@@ -60,8 +60,10 @@ describe('AddAccountModal', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add Account' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add Account' });
     fireEvent.click(within(dialog).getByRole('combobox', { name: 'Kind' }));
+    // By its text: Mantine keeps a dropdown invisible until it has a position, which jsdom never gives
+    // it, and an invisible option has no accessible name.
     fireEvent.click(
-      await screen.findByRole('option', { name: 'Claude Subscription', hidden: true }),
+      await screen.findByText('Claude Subscription', { selector: '[role="option"] *' }),
     );
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Label' }), {
       target: { value: 'Company A' },

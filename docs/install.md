@@ -36,8 +36,8 @@ git clone https://github.com/travistruett/10db && cd 10db && make install-app
   the same stamp. Nothing else is left in `/Applications`, so the Dock, Launchpad and Spotlight open the new
   app; the install warns about any other `10db.app.*` copy there, which the Dock icon may still open. Each
   install keeps only its newest zip; a zip you named yourself stays.
-- An app installed from a release's DMG updates from the latest release, in the same way as below. It needs neither
-  `gh` nor a GitHub account.
+- An app installed from a release's DMG updates from the latest release, in the same way as below. It looks once an
+  hour and needs neither `gh` nor a GitHub account.
 - An app installed with `make install-app` follows main
   ([decision](architecture/decisions/2026-11-03-app-follows-main-by-itself.md),
   [the Update button](architecture/decisions/2026-12-08-an-update-waits-behind-a-button.md)). Each minute 10db

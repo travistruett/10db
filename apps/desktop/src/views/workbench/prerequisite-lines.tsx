@@ -1,9 +1,11 @@
 import { copyStartCommand, ReviewRouterState, type ProjectDto } from '@10db/contracts';
 import { Anchor, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import { useAppStatuses } from '../../daemon/onboarding-queries';
 import { useReviewRouter } from '../../daemon/review-link-queries';
 import { GridLine } from '../../shell/line-grid';
+import { ReviewLinksSetup } from '../settings/review-links-setup';
 import { SettingsSectionKey } from '../settings/sections';
 
 function SettingsLink({
@@ -37,6 +39,7 @@ function LoopbackLine({ project }: { readonly project: ProjectDto }) {
 /** Local preview and reviewer-sharing prerequisites, neither of which blocks editing the project. */
 export function PrerequisiteLines({ project }: { readonly project: ProjectDto }) {
   const router = useReviewRouter();
+  const [settingUp, setSettingUp] = useState(false);
   const status = useAppStatuses().data?.find((row) => row.projectId === project.id);
   const runnable = status?.copyStartAvailable ?? copyStartCommand(project) !== null;
   const connected = router.data?.state === ReviewRouterState.Connected;
@@ -66,21 +69,35 @@ export function PrerequisiteLines({ project }: { readonly project: ProjectDto })
           text={
             <Text size="sm" c="dimmed">
               {router.isPending
-                ? 'Checking Remote Access…'
+                ? 'Checking review links…'
                 : router.isError
-                  ? 'Couldn’t check Remote Access for sharing.'
-                  : 'Connect Remote Access to share a snapshot.'}
+                  ? 'Couldn’t check whether review links are set up.'
+                  : 'Sharing with someone needs a one-time setup.'}
             </Text>
           }
           link={
             router.isPending ? undefined : (
-              <SettingsLink section={SettingsSectionKey.RemoteAccess}>
-                Open Remote Access
-              </SettingsLink>
+              <Anchor
+                size="sm"
+                component="button"
+                type="button"
+                onClick={() => {
+                  setSettingUp(true);
+                }}
+              >
+                Set Up Review Links
+              </Anchor>
             )
           }
         />
       )}
+      {/* Outlives the line above, which goes once this Mac is connected and the setup still tests a link. */}
+      <ReviewLinksSetup
+        opened={settingUp}
+        onClose={() => {
+          setSettingUp(false);
+        }}
+      />
     </>
   );
 }

@@ -1,14 +1,13 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PictureFormat, ScreenKind, ScreenTheme } from '@10db/contracts';
+import { mintId, PictureFormat, ScreenKind, ScreenTheme, TaskId } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrateDatabase, openDatabase, type TendbDatabase } from './index';
 import { migrationsBefore } from './migrations-test-support';
+import { taskScreens } from './schema';
 import { listPictureComposites, replacePictureComposites } from './store/picture-verdicts';
 import { createStore } from './store/store';
-import { insertTaskScreen } from './store/task-screens';
-import { insertTask } from './store/tasks';
 import { seedProject } from './store/test-support';
 
 const MIGRATION = '0184_small_master_mold';
@@ -29,14 +28,23 @@ describe('a route keeps its comparison and its GIF', () => {
     migrateDatabase(db, migrationsBefore(dir, MIGRATION));
     const store = createStore(db);
     const project = seedProject(store);
-    const task = store.write((ctx) =>
-      insertTask(ctx, project.id, { title: 'People', acceptanceCriteria: ['kept'], areas: ['ui'] }),
-    ).value;
+    // The task and its picture are written to their tables: the repository reads and writes every column a task
+    // has now, and this database has fewer.
+    const task = { id: TaskId.parse('tsk_01890000-0000-7000-8000-000000000001') };
+    const at = new Date().toISOString();
+    db.$client
+      .prepare(
+        `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status,
+           board_order, workspace_mode, created_at, updated_at)
+         VALUES (?, ?, 'People', '', '["kept"]', '["ui"]', 'open', 1, 'shared', ?, ?)`,
+      )
+      .run(task.id, project.id, at, at);
     const viewport = { width: 1440, height: 900 };
-    const after = store.write((ctx) =>
-      insertTaskScreen(ctx, {
+    const after = { id: mintId('TaskScreen') };
+    db.insert(taskScreens)
+      .values({
+        id: after.id,
         taskId: task.id,
-        turnId: null,
         kind: ScreenKind.After,
         route: '/people',
         viewport,
@@ -46,10 +54,9 @@ describe('a route keeps its comparison and its GIF', () => {
         width: 1440,
         height: 900,
         storedPath: 'screens/after',
-        keptSha: null,
-      }),
-    ).value;
-    if (after === null) throw new Error('no screen');
+        createdAt: at,
+      })
+      .run();
     const row = (format: PictureFormat) => ({
       afterId: after.id,
       beforeId: null,

@@ -64,7 +64,7 @@ export default defineConfig({
     react(),
     // Babel targets what the build targets. Named here, it also never looks for a browserslist
     // config above the checkout, where a sandbox refuses even a stat.
-    babel({ presets: [reactCompilerPreset()], targets: { safari: '18' } }),
+    babel({ presets: [reactCompilerPreset()], targets: { safari: '18' }, parallel: true }),
     servedAppInDev,
     factoryConnectionInDev(factoryDataDir),
     e2ePreviewConnection,
@@ -73,5 +73,7 @@ export default defineConfig({
   server: { port: uiPort, strictPort: true, headers: pageHeaders },
   preview: { headers: pageHeaders },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
+  // The window's web view is macOS's own: Safari 18 on macOS 15, the oldest that `minimumSystemVersion` in
+  // src-tauri/tauri.conf.json lets the app open on. Move them together.
   build: { target: 'safari18', sourcemap: true },
 });

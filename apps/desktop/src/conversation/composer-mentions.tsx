@@ -117,6 +117,8 @@ export interface ComposerInputProps {
   readonly slashCommands: boolean;
   readonly label: string;
   readonly describedBy: string | undefined;
+  /** The rows an empty input stands on; it grows with its text from there. */
+  readonly minRows: number;
   readonly placeholder: string;
   readonly disabled: boolean;
   readonly inputRef: RefObject<HTMLTextAreaElement | HTMLInputElement | null> | undefined;
@@ -130,6 +132,7 @@ export function ComposerInput({
   slashCommands,
   label,
   describedBy,
+  minRows,
   placeholder,
   disabled,
   inputRef,
@@ -152,7 +155,7 @@ export function ComposerInput({
         aria-label={label}
         {...(describedBy === undefined ? {} : { 'aria-describedby': describedBy })}
         variant="unstyled"
-        minRows={2}
+        minRows={minRows}
         maxRows={10}
         placeholder={placeholder}
         value={value}

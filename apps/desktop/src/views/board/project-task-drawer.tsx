@@ -4,6 +4,7 @@ import {
   type TaskId,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
+import { useEvalMarkers } from '../../daemon/evals-queries';
 import {
   useBatches,
   useBoardColumns,
@@ -12,9 +13,11 @@ import {
   useTasks,
   useWorkstreams,
 } from '../../daemon/queries';
+import { answered } from './brief-reads';
 import { withFixTaskTitles } from './ci-line';
 import { boardRun } from './pass-page';
 import { queuePlaces } from './queue-place';
+import type { StartNote } from './start-note';
 import { columnNameOf, TaskDrawer } from './task-drawer';
 
 export interface ProjectTaskDrawerProps {
@@ -22,6 +25,8 @@ export interface ProjectTaskDrawerProps {
   readonly taskId: TaskId;
   /** Starts the task afresh, where the view that holds the drawer can say how the start went. */
   readonly onStart?: () => void;
+  /** What a Start asked for from here has come to. */
+  readonly startNote?: StartNote | null;
   /** Asks the holder's confirm before the run is cancelled. */
   readonly onCancelRun?: (workstream: WorkstreamSummaryDto) => void;
   readonly onOpenWorkbench?: () => void;
@@ -33,12 +38,13 @@ export interface ProjectTaskDrawerProps {
 /**
  * A task's drawer from its project's reads alone, so the Board and Factory open the same drawer: the task,
  * its latest run and batch, its column's name, its place in line and the project's settings. Shows nothing
- * until the task is in the project's list and read whole.
+ * until the task is in the project's list and read whole, with its runs and batches.
  */
 export function ProjectTaskDrawer({
   project,
   taskId,
   onStart,
+  startNote = null,
   onCancelRun,
   onOpenWorkbench,
   onOpenBoard,
@@ -49,11 +55,15 @@ export function ProjectTaskDrawer({
   const tasks = useTasks(project.id, reach).data ?? [];
   const columns = useBoardColumns(project.id).data ?? [];
   // The drawer lists the task's earlier runs too, which the run list keeps only for the latest run.
-  const workstreams = useWorkstreams({ active: false }, { taskIds: [taskId] }).data ?? [];
-  const batchList = useBatches(project.id, reach).data ?? [];
+  const runs = useWorkstreams({ active: false }, { taskIds: [taskId] });
+  const workstreams = runs.data ?? [];
+  const batchRead = useBatches(project.id, reach);
+  const batchList = batchRead.data ?? [];
   // The list's task has no description or criteria; the drawer shows and edits the task read whole.
   const task = useTask(taskId).data;
+  const evals = useEvalMarkers(project.id).data?.tasks[taskId];
   if (task === undefined || !tasks.some((t) => t.id === taskId)) return null;
+  if (!answered(runs) || !answered(batchRead)) return null;
   const workstreamById = new Map(workstreams.map((ws) => [ws.id, ws]));
   const batchById = new Map(batchList.map((b) => [b.id, b]));
   const ws = task.workstreamId ? workstreamById.get(task.workstreamId) : undefined;
@@ -72,7 +82,7 @@ export function ProjectTaskDrawer({
     <TaskDrawer
       key={task.id}
       task={task}
-      columnName={columnNameOf(task, humanColumns)}
+      columnName={columnNameOf(task, humanColumns, workstream)}
       peers={new Map(tasks.map((t) => [t.id, t]))}
       {...(workstream ? { workstream } : {})}
       {...(batch ? { batch } : {})}
@@ -83,6 +93,9 @@ export function ProjectTaskDrawer({
       placementEditable={pullRequests || project.localCopies}
       gateCommand={project.gateCommand}
       accountId={project.accountId}
+      autoStart={project.autoStart}
+      {...(evals ? { evals } : {})}
+      startNote={startNote}
       projectAreas={project.areas}
       {...(pullRequests ? { pullRequestBase: project.baseBranch } : {})}
       {...(onStart ? { onStart } : {})}

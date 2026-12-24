@@ -113,8 +113,12 @@ export function withRunTarget(
   return withCopyId(app === null ? env : withAppEnv(env, app), target.copyId ?? null, nameOf);
 }
 
-/** The ports a lane's copy is given, below the range the system hands out, where a pass's port comes from. */
-const COPY_APP_PORTS = { first: 20_000, count: 20_000 } as const;
+/**
+ * The ports a copy that is not a pass's is given, below the range the system hands out, where a pass's port comes
+ * from: 49152 and up on macOS, 32768 and up on Linux, where CI runs. Linux refuses to listen on a port an outgoing
+ * connection holds, or held in the last minute, so a port in its range fails an app's start now and then.
+ */
+const COPY_APP_PORTS = { first: 20_000, count: 12_000 } as const;
 
 /**
  * The port a local or pull-request copy's app is asked to serve on. It is read from the copy's id,

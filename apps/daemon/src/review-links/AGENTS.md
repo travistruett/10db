@@ -34,6 +34,12 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   neither Ended nor Failed. Disconnect, with `disconnecting()` true throughout: one mail pull, `endLinks()`,
   the road's `idle()` (10 s at most), `DELETE /install`, the Mac cleared whatever the router said (it says
   what was left in Cloudflare when it couldn't be told), then `endLinks()` again for a racing Create.
+- `router-setup.ts` (`createRouterSetup`; routes `/review-router/setup`, `this_mac` alone, the read included: it answers
+  the sign-in's address) is Set Up Review Links: `cloudflare-sign-in.ts` (OAuth with PKCE, back to
+  `127.0.0.1:41976`), `cloudflare-account.ts` (finds the router, sets its key), then `connect` with `keyJustSet`, which tries a refused
+  key again for a minute while it spreads, and a Test. The access token is in memory only: every way out revokes it, before
+  the router hears anything. A failure carries Cloudflare's status and code, never its body
+  (`docs/architecture/decisions/2026-12-22-one-sign-in-to-cloudflare-connects-this-mac-to-its-router.md`).
 - `links.ts` (`createReviewLinks`, made in `daemon/start.ts`'s review road; the routes `/review-links` pass only
   `this_mac` and `device`). Create's refusals are 409s, in order (`shareCheck` runs the same function, which
   answers a code and a sentence for the dialog; a stakeholder check is Create's alone): Disconnect running ("Busy"), no router, no gate

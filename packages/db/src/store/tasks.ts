@@ -1782,6 +1782,7 @@ function toTaskDto(
     id: row.id,
     projectId: row.projectId,
     title: row.title,
+    ...(row.shortTitle?.of === row.title ? { shortTitle: row.shortTitle.name } : {}),
     why: row.why,
     description: row.description,
     acceptanceCriteria: row.acceptanceCriteria,

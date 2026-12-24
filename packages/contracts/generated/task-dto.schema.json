@@ -13,6 +13,9 @@
     "title": {
       "type": "string"
     },
+    "shortTitle": {
+      "type": "string"
+    },
     "why": {
       "type": "string"
     },

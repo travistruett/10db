@@ -729,3 +729,34 @@ export const ReviewRouterStatusDto = z.strictObject({
   lastTest: ReviewRoadTestDto.nullable(),
 });
 export type ReviewRouterStatusDto = z.infer<typeof ReviewRouterStatusDto>;
+
+/** Where Set Up Review Links is: its sign-in to Cloudflare, then what 10db does by itself. */
+export const RouterSetupStep = {
+  Idle: 'idle',
+  /** Cloudflare's page is open, waiting for Authorize. */
+  Waiting: 'waiting',
+  Finding: 'finding',
+  Connecting: 'connecting',
+  Testing: 'testing',
+  /** This Mac is connected; `ReviewRouterStatusDto.lastTest` says whether the test got through. */
+  Ready: 'ready',
+  /** The chosen accounts hold no router. */
+  Missing: 'missing',
+  Stopped: 'stopped',
+} as const;
+export type RouterSetupStep = (typeof RouterSetupStep)[keyof typeof RouterSetupStep];
+
+export const RouterSetupDto = z.strictObject({
+  step: z.enum(RouterSetupStep),
+  /** Cloudflare's page to open, only while Waiting. */
+  authorizeUrl: z.url().nullable(),
+  /** The names of the accounts the builder chose. */
+  accounts: z.array(z.string()),
+  /** The active domains in those accounts. */
+  domains: z.array(z.string()),
+  /** The router's own domain, once found. */
+  domain: z.string().nullable(),
+  /** Why it Stopped and what to do, in one or two plain sentences. */
+  message: z.string().nullable(),
+});
+export type RouterSetupDto = z.infer<typeof RouterSetupDto>;

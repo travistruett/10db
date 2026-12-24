@@ -333,7 +333,11 @@ export async function roadFlow(
   const connected = await connection.connect({ address: world.address, setupKey: world.setupKey });
   expect(connected.state).toBe(ReviewRouterState.Connected);
   expect(keychain.accounts()).toEqual(THREE_SECRETS);
-  expect(await world.test(connection.test())).toMatchObject({ ok: true, failure: null });
+  expect(await world.test(connection.test())).toMatchObject({
+    ok: true,
+    failure: null,
+    warnings: [],
+  });
 
   await whileConnected();
   await doorGone(world.door.socketPath);

@@ -1,8 +1,8 @@
 diff --git a/dist/sandbox/macos-sandbox-utils.js b/dist/sandbox/macos-sandbox-utils.js
-index 0e598b612..89b335efc 100644
+index 81c8d78..c0dd937 100644
 --- a/dist/sandbox/macos-sandbox-utils.js
 +++ b/dist/sandbox/macos-sandbox-utils.js
-@@ -245,6 +245,9 @@ libraryDenies) {
+@@ -260,6 +260,9 @@ libraryDenies) {
          // preserved trailing slash would defeat ('<dir>//').
          allows: callerEntries('allow', config.allowWithinDeny, config.literalAllowWithinDeny).flatMap(entry => inBothSpellings('allow', entry)),
          writeRoots: [...writeRoots],
@@ -12,7 +12,7 @@ index 0e598b612..89b335efc 100644
      };
  }
  /**
-@@ -666,6 +669,9 @@ function generateReadRules(resolved, logTag) {
+@@ -681,6 +684,9 @@ function generateReadRules(resolved, logTag) {
      if (resolved.denies.length > 0) {
          rules.push(`(allow file-read-metadata`, `  (vnode-type DIRECTORY))`);
      }
@@ -22,7 +22,7 @@ index 0e598b612..89b335efc 100644
      // Block file movement to prevent bypass via mv/rename
      rules.push(...generateMoveBlockingRules(resolved.denies, logTag));
      // Re-allow file-write-unlink / file-write-create for paths that are explicitly
-@@ -745,6 +751,15 @@ function generateWriteRules(config, logTag, allowGitConfig, writeRoots) {
+@@ -769,6 +775,15 @@ function generateWriteRules(config, logTag, allowGitConfig, writeRoots) {
          }
      }
      rules.push(...renderRule('deny', ['file-write-unlink', 'file-write-create'], moveFilters, logTag));
@@ -38,7 +38,7 @@ index 0e598b612..89b335efc 100644
      return rules;
  }
  /**
-@@ -1018,6 +1033,14 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+@@ -1069,6 +1084,14 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
              profile.push(...unlinkRules);
          }
      }
@@ -54,10 +54,10 @@ index 0e598b612..89b335efc 100644
      if (allowPty) {
          profile.push('');
 diff --git a/dist/sandbox/sandbox-config.js b/dist/sandbox/sandbox-config.js
-index 76b00b1dc..bdd1e6f36 100644
+index 71bb62f..10e5efe 100644
 --- a/dist/sandbox/sandbox-config.js
 +++ b/dist/sandbox/sandbox-config.js
-@@ -817,6 +817,13 @@ export const FilesystemConfigSchema = z.object({
+@@ -893,6 +893,13 @@ export const FilesystemConfigSchema = z.object({
      denyRead: z
          .array(filesystemPathEntrySchema)
          .describe('Paths denied for reading'),
@@ -71,7 +71,7 @@ index 76b00b1dc..bdd1e6f36 100644
      allowRead: z
          .array(filesystemPathEntrySchema)
          .optional()
-@@ -828,6 +835,12 @@ export const FilesystemConfigSchema = z.object({
+@@ -904,6 +911,12 @@ export const FilesystemConfigSchema = z.object({
      denyWrite: z
          .array(filesystemPathEntrySchema)
          .describe('Paths denied for writing (takes precedence over allowWrite)'),
@@ -85,21 +85,21 @@ index 76b00b1dc..bdd1e6f36 100644
          .boolean()
          .optional()
 diff --git a/dist/sandbox/sandbox-manager.js b/dist/sandbox/sandbox-manager.js
-index d475e5597..a6cc0d3c6 100644
+index f282441..6842071 100644
 --- a/dist/sandbox/sandbox-manager.js
 +++ b/dist/sandbox/sandbox-manager.js
-@@ -1516,6 +1516,7 @@ function getFsWriteConfig() {
-         allowOnly,
+@@ -1796,6 +1796,7 @@ function getFsWriteConfig() {
          denyWithinAllow: denyPaths,
          ...literalWriteLists(config.filesystem.allowWrite, config.filesystem.denyWrite),
+         ...(opensWrites() && OPEN_WRITES),
 +        allowWriteWithinDeny: [...(config.filesystem.allowWriteWithinDeny ?? [])],
      };
  }
  /**
-@@ -1866,7 +1867,15 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
-                 config?.filesystem.denyWrite ??
+@@ -2147,7 +2148,15 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
                  []),
              ...literalWriteLists(customConfig?.filesystem?.allowWrite ?? config?.filesystem.allowWrite, customConfig?.filesystem?.denyWrite ?? config?.filesystem.denyWrite),
+             ...(opensWrites(customConfig?.filesystem) && OPEN_WRITES),
 +            allowWriteWithinDeny: [
 +                ...(customConfig?.filesystem?.allowWriteWithinDeny ??
 +                    config?.filesystem.allowWriteWithinDeny ??
@@ -110,9 +110,9 @@ index d475e5597..a6cc0d3c6 100644
 +            throw new Error('filesystem.allowWriteWithinDeny is enforced on macOS only; refusing to run without it');
 +        }
          // For a caller that never reads checkDependencies(), the CLI among them.
-         if (!ownInstallLogged) {
+         if (!ownInstallLogged && !writeConfig.allowByDefault) {
              ownInstallLogged = true;
-@@ -1911,11 +1920,18 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
+@@ -2192,11 +2201,18 @@ async function wrapWithSandboxOnce(walkEnded, restarts, command, binShell, custo
          listings.clear();
          if (expandedDenyRead === REPLACED)
              return startOver();

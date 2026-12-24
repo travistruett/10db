@@ -43,14 +43,14 @@ describe('BoardColumnsSection', () => {
     expect(names).toEqual([
       'Icebox',
       'Exploring',
+      `Needs you${SYSTEM_HINT.blocked}`,
       `Backlog${SYSTEM_HINT.backlog}`,
       `Ready${SYSTEM_HINT.ready}`,
       `In progress${SYSTEM_HINT.in_progress}`,
       `In review${SYSTEM_HINT.in_review}`,
-      `Blocked${SYSTEM_HINT.blocked}`,
       `Done${SYSTEM_HINT.done}`,
     ]);
-    const ready = rows[3];
+    const ready = rows[4];
     if (!ready) throw new Error('no Ready row');
     expect(within(ready).getAllByRole('cell')[2]?.textContent).toBe('1');
     expect(within(ready).queryAllByRole('button')).toEqual([]);

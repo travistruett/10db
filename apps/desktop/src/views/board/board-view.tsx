@@ -47,12 +47,13 @@ import { abandonNote } from './batch/abandon-note';
 import { BatchSheet } from './batch/batch-sheet';
 import { closeNote, finishNote } from './batch/close-note';
 import { batchTaskCount } from './batch/batch-task-count';
-import { TaskExternalLink } from './task-external-link';
 import { BoardColumn } from './board-column';
 import { BoardScroll, COLUMNS_MIN_HEIGHT } from './board-scroll';
 import { BoardSkeleton } from './board-skeleton';
 import { columnHint } from './column-hints';
-import { isCollapsible, isRail, useCollapsedColumns } from './column-rail';
+import { isCollapsible, isRail, useColumnFolds } from './column-rail';
+import { shownStatus } from './column-of';
+import { goalRuns } from './goal-runs';
 import { BoardSearchField } from './board-search-field';
 import { taskMatchesSearch } from './board-search';
 import { GoalLine, readyCountOf } from './goal-line';
@@ -69,10 +70,11 @@ import { ImportFromLinearItem } from './linear-import/import-linear-entry';
 import { ImportLinearModal } from './linear-import/import-linear-modal';
 import { InboxLink } from './inbox-link';
 import { withFixTaskTitles } from './ci-line';
+import { parkedDependencyOf } from './parked-dependency';
 import { placementLabel, placementOpen } from './placement';
 import { queuePlaces } from './queue-place';
 import { canRunNext } from './run-next';
-import { cardSummary, TaskCard } from './task-card';
+import { cardName, cardSummary, TaskCard } from './task-card';
 import {
   canCloseRun,
   canRetryRun,
@@ -96,7 +98,7 @@ const NEW_TASK_FORM_ID = 'new-task-form';
 
 /** The goal filter's option for no filter; a goal's ID never has this form. */
 const ALL_GOALS = 'all';
-/** Cards show no goal badge while the Goal filter selects a goal: every card would repeat it. */
+/** No goal is named above its cards while the Goal filter selects one: every run would repeat it. */
 const NO_GOAL_TITLES: ReadonlyMap<GoalId, string> = new Map();
 
 /** A finished workstream isn't repeated on its card; the task's column already says so. */
@@ -138,23 +140,10 @@ function closedPullRequestAwaits(
   return task.status === TaskStatus.Done || ws?.state === WorkstreamState.Failed;
 }
 
-/** The first unfinished dependency that sits in a human column, if any. */
-function parkedDependencyOf(
-  task: TaskDto,
-  peers: ReadonlyMap<
-    TaskId,
-    Pick<TaskDto, 'id' | 'title' | 'status' | 'boardStatus' | 'boardColumnId' | 'dependsOn'>
-  >,
-): string | null {
-  for (const id of task.dependsOn) {
-    const peer = peers.get(id);
-    if (peer?.status === TaskStatus.Open && peer.boardColumnId !== null) return peer.title;
-  }
-  return null;
-}
-
 const isDone = (column: LayoutColumn) =>
   column.key.kind === 'system' && column.key.status === BoardStatus.Done;
+
+const isHuman = (column: LayoutColumn) => column.key.kind === 'human';
 
 const isReady = (column: LayoutColumn) =>
   column.key.kind === 'system' && column.key.status === BoardStatus.Ready;
@@ -179,8 +168,10 @@ interface BoardColumnsProps {
   readonly linkedId: TaskId | null;
   /** Every task of the project the drawer can open, whatever the search or Goal filter hides from the columns. */
   readonly openable: readonly TaskDto[];
-  /** Each goal's title, for the label on its tasks' cards. */
+  /** Each goal's title, for the label above its neighbouring cards. */
   readonly goalTitles: ReadonlyMap<GoalId, string>;
+  /** A search narrows the cards, so a folded column that holds a match opens. */
+  readonly searching: boolean;
   /** Whether the Done column shows every finished task rather than its newest. */
   readonly showAllDone: boolean;
   /** Asks for the project's whole history, which the Done column then shows. */
@@ -201,6 +192,7 @@ function BoardColumns({
   linkedId,
   openable,
   goalTitles,
+  searching,
   showAllDone,
   onShowAllDone,
 }: BoardColumnsProps) {
@@ -223,7 +215,8 @@ function BoardColumns({
   // What checks a step, as the daemon picks it: the changed-packages check where the project has one.
   const stepCheck =
     project.gateCommand === null ? null : (project.changedCheckCommand ?? project.gateCommand);
-  const { collapsed, toggle: toggleCollapsed } = useCollapsedColumns(projectId);
+  const { turned, toggle: toggleFold } = useColumnFolds(projectId);
+  const names = new Map(openable.map((t) => [t.id, cardName(t)] as const));
   // The task whose details are open, by ID, so the drawer follows the task as the board refetches.
   // The link opens its task's drawer without a state change, so it works once the board has moved to
   // the task's project; `choice` takes over as soon as the builder opens or closes a drawer.
@@ -390,11 +383,12 @@ function BoardColumns({
                 label={column.label}
                 count={column.tasks.length}
                 hint={columnHint(column)}
-                rail={isRail(column, collapsed)}
-                {...(isCollapsible(column.key)
+                rail={isRail(column, turned, searching)}
+                rows={isHuman(column)}
+                {...(isCollapsible(column.key) && !searching
                   ? {
                       onToggle: () => {
-                        toggleCollapsed(column.key);
+                        toggleFold(column.key);
                       },
                     }
                   : {})}
@@ -429,7 +423,9 @@ function BoardColumns({
                 ) : null}
               </BoardColumn>
             )}
-            renderCard={(task) => {
+            rows={isHuman}
+            runs={(cards) => goalRuns(cards, goalTitles)}
+            renderCard={(task, row) => {
               const { workstream: ws, batch } = runOf(task);
               return (
                 <TaskCard
@@ -440,18 +436,15 @@ function BoardColumns({
                   gateCommand={stepCheck}
                   startNote={noteOf(task)}
                   place={ws ? places.get(ws.id) : undefined}
-                  goalTitle={task.goalId ? goalTitles.get(task.goalId) : undefined}
+                  names={names}
                   evalMarkers={evalMarkers.data?.tasks[task.id]}
                   autoStart={project.autoStart}
+                  selected={task.id === openId}
+                  row={row}
                 />
               );
             }}
-            renderLink={(task) => (
-              <Group gap="sm">
-                <TaskExternalLink task={task} />
-                {noteOf(task)?.inbox ? <InboxLink /> : null}
-              </Group>
-            )}
+            renderLink={(task) => (noteOf(task)?.inbox ? <InboxLink /> : null)}
             summary={(task) => {
               const { workstream: ws, batch } = runOf(task);
               return cardSummary(
@@ -581,6 +574,7 @@ function BoardColumns({
           onStart={() => {
             actions.apply({ kind: 'start', taskId: openTask.id }, openTask);
           }}
+          startNote={noteOf(openTask)}
           onCancelRun={setCancelling}
           onOpenWorkbench={() => {
             void navigate({ to: '/workbench' });
@@ -693,13 +687,15 @@ export function BoardView() {
     ? shownTasks.filter((t) => t.goalId === filterGoal.goal.id)
     : shownTasks;
   const visibleTasks = goalTasks.filter((t) => taskMatchesSearch(t, search));
-  const layout = boardLayout(columns.data ?? [], visibleTasks);
   // Mounting every card is the slow part of opening the Board, and a navigation commits synchronously, so the
   // cards would hold the first paint. Deferred, the shell (title, header, skeleton) paints first and the cards
   // fill in on the next render, which React can yield out of.
   const columnsReady = tasks.isSuccess && (columns.data !== undefined || columns.isError);
   const columnsShown = useDeferredValue(columnsReady, false);
   const workstreamById = new Map((workstreams.data ?? []).map((ws) => [ws.id, ws]));
+  const layout = boardLayout(columns.data ?? [], visibleTasks, (t) =>
+    shownStatus(t, t.workstreamId === null ? undefined : workstreamById.get(t.workstreamId)),
+  );
   const batchList = batches.data ?? [];
   const batchById = new Map(batchList.map((b) => [b.id, b]));
   const peers = new Map(taskList.map((t) => [t.id, t]));
@@ -791,7 +787,7 @@ export function BoardView() {
         />
       ) : null}
 
-      {project ? <MissingRepoNotice key={project.id} projectId={project.id} /> : null}
+      {project ? <MissingRepoNotice key={`repo:${project.id}`} projectId={project.id} /> : null}
       {projects.isError ? (
         <Alert color="red" title="Couldn't load the projects">
           {projects.error.message}
@@ -857,6 +853,7 @@ export function BoardView() {
           linkedId={task ?? null}
           openable={shownTasks}
           goalTitles={filterGoal ? NO_GOAL_TITLES : goalTitles}
+          searching={search.trim() !== ''}
           showAllDone={showAllDone}
           onShowAllDone={() => {
             setHistoryOf(project.id);

@@ -214,14 +214,21 @@ async function main(): Promise<void> {
     if (rotate === key) process.stdout.write(`${ROTATE_WARNING[key]}\n`);
     if (rotate === key || !present.has(key)) secrets[key] = randomBytes(32).toString('base64url');
   }
-  if (routerToken === null) {
+  // With no narrow token here, the one the Worker holds stays: the deploy token would widen it.
+  const keepsToken = routerToken === null && present.has('CF_API_TOKEN');
+  if (keepsToken) {
     process.stdout.write(
-      'Warning: no narrow router token (cloudflare-review/router-token), so the Worker gets the deploy token.\n' +
-        'Test will say "wide token" until the narrow one is stored and this script runs again.\n',
+      'No narrow token is stored here (cloudflare-review/router-token), so the link service keeps the one it has.\n',
+    );
+  } else if (routerToken === null) {
+    process.stdout.write(
+      'Warning: no narrow token is stored (cloudflare-review/router-token), so the link service gets the deploy token,\n' +
+        'which can also change the Workers in this account. Follow step 4 of docs/review-router-setup.md, then run this again.\n',
     );
   }
-  secrets['CF_API_TOKEN'] = routerToken ?? token;
-  await wrangler(token, account, ['secret', 'bulk'], { stdin: JSON.stringify(secrets) });
+  if (!keepsToken) secrets['CF_API_TOKEN'] = routerToken ?? token;
+  if (Object.keys(secrets).length > 0)
+    await wrangler(token, account, ['secret', 'bulk'], { stdin: JSON.stringify(secrets) });
 
   const setupKey = secrets['SETUP_KEY'];
   if (setupKey !== undefined) {

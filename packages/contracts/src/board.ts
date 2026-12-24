@@ -11,7 +11,7 @@ export const SYSTEM_COLUMN_LABEL: Readonly<Record<BoardStatus, string>> = {
   [BoardStatus.Ready]: 'Ready',
   [BoardStatus.InProgress]: 'In progress',
   [BoardStatus.InReview]: 'In review',
-  [BoardStatus.Blocked]: 'Blocked',
+  [BoardStatus.Blocked]: 'Needs you',
   [BoardStatus.Done]: 'Done',
 };
 

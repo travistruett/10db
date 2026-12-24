@@ -18,7 +18,7 @@ import { fixtureExecutable } from './app-fixture-executable';
 import { repoRoot } from './workspace';
 
 export const HEAD_SHA = '0123456789abcdef0123456789abcdef01234567';
-export const DMG_NAME = '10db_0.1.0_aarch64.dmg';
+export const DMG_NAME = '10db.dmg';
 
 /** Counts calls to a stub in `$STUB_STATE/<name>` and leaves the count in `$n`. */
 const count = (name: string): string =>
@@ -49,7 +49,6 @@ const STUBS: Record<string, readonly string[]> = {
     // The commits whose ci.yml push run finished green: STUB_CI_GREEN, else every commit the stub lists.
     "  'api repos/{owner}/{repo}/actions/workflows/ci.yml/runs'*)",
     '    for sha in ${STUB_CI_GREEN-${STUB_COMMITS:-$STUB_HEAD_SHA}}; do echo "$sha"; done ;;',
-    '  \'api repos/{owner}/{repo}/commits/v9.9.9 \'*) echo "$STUB_RELEASE_SHA" ;;',
     "  'api repos/{owner}/{repo}/commits/'*)",
     '    [ -n "$STUB_HEAD_SHA" ] || { echo "gh: No commit found for SHA: x (HTTP 422)" >&2; exit 1; }',
     '    echo "$STUB_HEAD_SHA" ;;',
@@ -60,8 +59,6 @@ const STUBS: Record<string, readonly string[]> = {
     '    case " ${STUB_EXPIRED_RUNS:-} " in *" $id "*) ;; *)',
     // The names of the run's live DMGs: STUB_ARTIFACTS, or main's unsigned one.
     '      [ "${STUB_ARTIFACT_LIVE:-1}" = 0 ] || for name in ${STUB_ARTIFACTS:-unsigned-dmg}; do echo "$name"; done ;; esac ;;',
-    // The latest release and its commit, STUB_RELEASE_SHA.
-    "  'api repos/{owner}/{repo}/releases/latest '*) echo v9.9.9 ;;",
     // Successful runs, newest first, as "<run id> <commit>": STUB_SUCCESS_RUN built the head, then STUB_RUNS.
     "  'run list '*'--status success'*)",
     '    [ -z "$STUB_SUCCESS_RUN" ] || echo "$STUB_SUCCESS_RUN $STUB_HEAD_SHA"',
@@ -91,12 +88,22 @@ const STUBS: Record<string, readonly string[]> = {
     '      printf \'completed\\ncancelled\\n%s\\n\' "$STUB_HEAD_SHA"; exit 0 ;;',
     '    esac',
     '    printf \'%s\\n%s\\n%s\\n\' "${STUB_RUN_STATUS:-completed}" "${STUB_RUN_CONCLUSION-success}" "$STUB_HEAD_SHA" ;;',
-    "  'run download '* | 'release download v9.9.9 '*)",
+    "  'run download '*)",
     `    ${count('download')}`,
     '    if [ "$n" -le "${STUB_DOWNLOAD_FAILS:-0}" ]; then echo "error downloading unsigned-dmg: HTTP 502: Bad Gateway" >&2; exit 1; fi',
     '    while [ "$#" -gt 0 ]; do [ "$1" = --dir ] && dir="$2"; shift; done',
     '    mkdir -p "$dir" && cp -R "$STUB_ARTIFACT/." "$dir" ;;',
     '  *) echo "gh stub: unexpected $*" >&2; exit 3 ;;',
+    'esac',
+  ],
+  // The public downloads of o/r, whose latest release v9.9.9 is of the commit STUB_RELEASE_SHA.
+  curl: [
+    'url="${!#}"; while [ "$#" -gt 1 ]; do [ "$1" = --output ] && out="$2"; shift; done',
+    'case "$url" in',
+    '  https://github.com/o/r/releases/latest/download/release.json)',
+    '    printf \'{\\n  "tag": "v9.9.9",\\n  "commit": "%s"\\n}\\n\' "$STUB_RELEASE_SHA" > "$out" ;;',
+    '  https://github.com/o/r/releases/download/v9.9.9/*) cp "$STUB_ARTIFACT/${url##*/}" "$out" ;;',
+    '  *) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;',
     'esac',
   ],
   // With STUB_REAL_APP_ROOT the real pgrep answers with the product's own arguments, and only

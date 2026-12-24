@@ -132,7 +132,11 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/release/SHA256SUMS
-      - name: Upload the DMG and SHA256SUMS to the draft release
-        run: gh release upload "$GITHUB_REF_NAME" dist/release/*.dmg dist/release/SHA256SUMS --clobber
+      # An app installed from a release reads release.json to learn of the next one, and the website's
+      # download button asks for 10db.dmg: both through releases/latest/download, so the names never change.
+      - name: Upload the DMG, SHA256SUMS and release.json to the draft release
+        run: |
+          jq -n --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" '{tag: $tag, commit: $commit}' > dist/release/release.json
+          gh release upload "$GITHUB_REF_NAME" dist/release/10db.dmg dist/release/SHA256SUMS dist/release/release.json --clobber
       - name: Publish the release
         run: gh release edit "$GITHUB_REF_NAME" --draft=false

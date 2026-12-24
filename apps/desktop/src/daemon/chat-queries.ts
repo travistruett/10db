@@ -6,11 +6,13 @@ import {
   ChatSearchPage,
   FullAccessPreviewDto,
   ProjectFileMatchDto,
+  TaskDiscussionDto,
   type AccountId,
   type ChatId,
   type ChatPatchInput,
   type ConversationId,
   type ProjectId,
+  type TaskId,
 } from '@10db/contracts';
 import {
   keepPreviousData,
@@ -33,6 +35,7 @@ export const chatKeys = {
   open: ['chats', 'open'],
   one: (id: ChatId) => ['chats', 'one', id] as const,
   nested: (id: ChatId) => ['chats', 'nested', id] as const,
+  aboutTask: (id: TaskId) => ['chats', 'about-task', id] as const,
   recent: (projectId: ProjectId) => ['chats', 'recent', projectId] as const,
   models: (projectId: ProjectId, accountId: AccountId | null = null) =>
     ['chat-models', projectId, accountId] as const,
@@ -79,6 +82,34 @@ export function useChat(id: ChatId | null) {
         ? Promise.reject(new Error('No chat'))
         : readJson(await client.chats[':chatId'].$get({ param: { chatId: id } }), ChatDto),
     enabled: id !== null,
+  });
+}
+
+/** The chat the builder asks about the task in; null before the first question, and while it is read. */
+export function useTaskDiscussion(taskId: TaskId): ChatDto | null {
+  const { client } = useDaemon();
+  const query = useQuery({
+    queryKey: chatKeys.aboutTask(taskId),
+    queryFn: async () =>
+      readJson(
+        await client.tasks[':taskId'].discussion.$get({ param: { taskId } }),
+        TaskDiscussionDto,
+      ),
+  });
+  return query.data?.chat ?? null;
+}
+
+/** Makes the task's chat, or answers the one it has. It asks nothing yet. */
+export function useDiscussTask(taskId: TaskId) {
+  const { client } = useDaemon();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () =>
+      readJson(await client.tasks[':taskId'].discuss.$post({ param: { taskId } }), ChatDto),
+    onSuccess: (chat) => {
+      queryClient.setQueryData<TaskDiscussionDto>(chatKeys.aboutTask(taskId), { chat });
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: chatKeys.all }),
   });
 }
 
