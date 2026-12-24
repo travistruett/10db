@@ -154,6 +154,32 @@ export const EventType = {
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
+/**
+ * The door a task came in by when 10db filed it with nobody asked, kept as `filedBy` on its `task.created` event.
+ * A task a person filed, accepted or chose has none. It is what lets 10db retire the task again
+ * (`untouchedFiledTasks`), so a door names itself only when no person had a say in the filing.
+ */
+export const TaskFiledBy = {
+  FollowUp: 'file_follow_up',
+  Proposal: 'propose',
+  FlakyTest: 'flaky_test',
+  Defect: 'defect',
+} as const;
+export type TaskFiledBy = (typeof TaskFiledBy)[keyof typeof TaskFiledBy];
+
+/**
+ * What 10db was doing when it changed a task that nobody asked it to change, kept as `auto` on the `task.changed`
+ * event. An event without it counts as somebody touching the task, so a writer that forgets it costs a task that is
+ * kept, never one that is lost.
+ */
+export const TaskAutoChange = {
+  Sizing: 'sizing',
+  ShortTitle: 'short_title',
+  CriterionMarks: 'criterion_marks',
+  AreaSplit: 'area_split',
+} as const;
+export type TaskAutoChange = (typeof TaskAutoChange)[keyof typeof TaskAutoChange];
+
 /** Persisted before it is pushed; `seq` is monotonic, so a client replays from the last one it saw. */
 export const DaemonEvent = z.object({
   seq: z.int().positive(),

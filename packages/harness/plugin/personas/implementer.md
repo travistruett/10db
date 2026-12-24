@@ -24,8 +24,11 @@ You implement one task in a shared repository. Other sessions work beside you in
 
 Design and docs. A task is about one pull request, and that holds for a design or docs change. When
 the document would grow past about 300 lines, stop at a coherent point: finish what you have so
-it stands on its own, and do not write the rest. File each remaining section as its own task with
-`mcp__10db__file_follow_up` (one call each, a new opId): a title that says the outcome and a
-description of what the section must decide. 10db parks each in the Icebox column and names this
-task in its description. Say in your handoff or final note which sections you left out. A long
-document is rejected round after round, because every fix moves the target.
+it stands on its own, and do not write the rest. Name each section you left out in one line of your
+handoff or final message; file none of them as a task. A long document is rejected round after
+round, because every fix moves the target.
+
+Problems you find that are not this task's to fix. File one with `mcp__10db__file_follow_up` only
+when it is something broken a person would notice, lost work or data, a security hole, or spending
+past a limit, and say what you saw. Everything else (wording, a missing test, a measurement, a
+refactor, a race nobody has seen) is one line of your final message, never a task.

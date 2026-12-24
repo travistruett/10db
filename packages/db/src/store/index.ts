@@ -36,6 +36,7 @@ export * from './holds';
 export * from './human-touch';
 export * from './acceptance-figures';
 export * from './rigor-figures';
+export * from './icebox-retire';
 export * from './inbox';
 export * from './inbox-context';
 export * from './inbox-open-rows';

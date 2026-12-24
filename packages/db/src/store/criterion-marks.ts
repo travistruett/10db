@@ -2,6 +2,7 @@ import {
   CriterionMark,
   TaskStatus,
   EventType,
+  TaskAutoChange,
   type CriterionMark as CriterionMarkType,
   type ProjectId,
   type TaskId,
@@ -51,7 +52,7 @@ export function setCriterionMarks(
     type: EventType.TaskChanged,
     entityType: 'task',
     entityId: taskId,
-    data: { criterionMarks: marks.length },
+    data: { criterionMarks: marks.length, auto: TaskAutoChange.CriterionMarks },
   });
 }
 

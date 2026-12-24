@@ -34,6 +34,7 @@ export const DecisionRule = {
   PlanGoesAhead: 'plan-goes-ahead',
   MigrateAfterLanding: 'migrate-after-landing',
   SignInRepair: 'sign-in-repair',
+  IceboxRetired: 'icebox-retired',
 } as const;
 export type DecisionRule = (typeof DecisionRule)[keyof typeof DecisionRule];
 
@@ -50,6 +51,7 @@ export const DECISION_RULE_NAMES: Record<DecisionRule, string> = {
   [DecisionRule.PlanGoesAhead]: 'A plan that needs nothing from you, built after its review',
   [DecisionRule.MigrateAfterLanding]: 'A landing’s migrations, applied to your dev database',
   [DecisionRule.SignInRepair]: 'A sign-in that failed the same way twice, repaired by a task',
+  [DecisionRule.IceboxRetired]: 'Tasks 10db filed that nobody touched, removed from the Icebox',
 };
 
 /** A move 10db can take back, with what the daemon needs to do it. */
@@ -80,6 +82,12 @@ export const UndoAction = z.discriminatedUnion('kind', [
     branch: z.string().min(1),
     /** Where its ignored files were saved; null when it held none. */
     keptDir: z.string().min(1).nullable(),
+  }),
+  /** Puts the untouched tasks 10db retired back in the project's Icebox. */
+  z.strictObject({
+    kind: z.literal('restore_tasks'),
+    projectId: ProjectId,
+    taskIds: z.array(TaskId).min(1),
   }),
 ]);
 export type UndoAction = z.infer<typeof UndoAction>;

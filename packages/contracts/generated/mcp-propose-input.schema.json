@@ -60,6 +60,17 @@
       "description": "For a new task: true when your task can't meet its acceptance criteria without this work and it adds nothing your task's goal didn't ask for. 10db files it once with no card, whatever its size or kinds, or answers with the open task it repeats. Then call wait_on_prerequisite with the taskId of the answer, so your run waits for it instead of handing off in a loop.",
       "type": "boolean"
     },
+    "harm": {
+      "description": "For a new task that is no prerequisite: the harm it ends. `broken`: something a person using the product would notice is broken today: it fails, shows something wrong, or doesn't do what it says. `lost_work`: work or data is lost, overwritten or corrupted. `security`: someone or something can read, run or reach what it should not. `overspend`: money or usage goes past a limit that was set. `none`: anything else, including doc or comment wording, a missing test, proving or measuring something, a refactor or cleanup, a feature or setting that doesn't exist yet, a remaining section of a plan or design, and a race or edge case nobody has seen happen. 10db files a small proposal by itself only for a harm; with `none`, or without this field, it files nothing and raises no card.",
+      "type": "string",
+      "enum": [
+        "broken",
+        "lost_work",
+        "security",
+        "overspend",
+        "none"
+      ]
+    },
     "costs": {
       "description": "What the work costs: its size, the time it adds and any risk. The builder reads it when the proposal reaches them.",
       "type": "string",

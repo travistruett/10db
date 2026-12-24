@@ -1,6 +1,7 @@
 # The judge sorts a review's blockers into follow-ups
 
 - **Date:** 2026-12-11
+- **Amended by:** `decisions/2026-12-24-only-harm-files-a-task-and-an-untouched-one-is-retired.md`, for a blocker that can wait, which files no task
 - **Amends:** `decisions/2026-12-05-a-review-finding-is-blocking-or-not-and-later-blockers-name-their-cause.md`
   ("No task is filed for any finding") and `decisions/2026-12-05-a-blocker-at-the-review-limit-stops-the-run.md`
   (which still holds at the limit)

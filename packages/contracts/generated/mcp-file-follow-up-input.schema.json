@@ -6,16 +6,34 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "description": "The outcome, as what is true when this remaining section is done."
+      "description": "The outcome, as what is true once the problem is fixed."
+    },
+    "harm": {
+      "default": "none",
+      "description": "Always say which. `broken`: something a person using the product would notice is broken today: it fails, shows something wrong, or doesn't do what it says. `lost_work`: work or data is lost, overwritten or corrupted. `security`: someone or something can read, run or reach what it should not. `overspend`: money or usage goes past a limit that was set. `none`: anything else, including doc or comment wording, a missing test, proving or measuring something, a refactor or cleanup, a feature or setting that doesn't exist yet, a remaining section of a plan or design, and a race or edge case nobody has seen happen. 10db files nothing for `none`.",
+      "type": "string",
+      "enum": [
+        "broken",
+        "lost_work",
+        "security",
+        "overspend",
+        "none"
+      ]
+    },
+    "evidence": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "What goes wrong today, for whom, and how you know: what you saw, or the exact steps that make it happen."
     },
     "description": {
       "type": "string",
       "minLength": 1,
-      "description": "What is left to do, what this task already covers, and where the next session should start."
+      "description": "What has to change, and where the next session should start."
     },
     "acceptanceCriteria": {
       "default": [],
-      "description": "What must be true for this remaining section to count as done.",
+      "description": "What must be true for the problem to count as fixed.",
       "type": "array",
       "items": {
         "type": "string",

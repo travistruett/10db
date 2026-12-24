@@ -57,6 +57,7 @@ import {
   EventType,
   HandoffCause,
   InboxState,
+  MAX_FOLLOW_UPS,
   JudgeKind,
   mintId,
   PermissionChoice,
@@ -1787,6 +1788,45 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     expect(answer.json).toMatchObject({ taskId: owner.task.id });
     expect(answer.json?.['note']).toContain('was cancelled');
     expect(listTasks(state.db, owner.project.id)).toHaveLength(tasksAtStart);
+  });
+});
+
+describe('what a lane may file by itself', () => {
+  it('files a problem only for a harm it can show, and counts only what it filed', async () => {
+    const lane = await seedSession(['api']);
+    const atStart = listTasks(state.db, lane.project.id).length;
+    const filedNow = () => listTasks(state.db, lane.project.id).length - atStart;
+    const file = (opId: string, more: Readonly<Record<string, string>>) =>
+      lane.call('file_follow_up', {
+        opId,
+        title: `The import keeps every row ${opId}`,
+        description: 'Start in src/api/import.ts.',
+        ...more,
+      });
+
+    // More calls than a step may file: one that files nothing is not counted.
+    for (let i = 0; i <= MAX_FOLLOW_UPS; i += 1) {
+      const answer = await file(`bar-none-${String(i)}`, i % 2 === 0 ? {} : { harm: 'none' });
+      expect(answer.json).toMatchObject({ taskId: null });
+      expect(answer.json?.['note']).toContain('10db filed nothing');
+    }
+    const unshown = await file('bar-unshown', { harm: 'lost_work' });
+    expect(unshown.isError).toBe(true);
+    expect(unshown.text).toContain('evidence');
+    expect(filedNow()).toBe(0);
+
+    const evidence = 'Importing a file of 3 rows stores 2; seen in the gate output.';
+    const filed = await file('bar-shown', { harm: 'lost_work', evidence });
+    const task = getTask(state.db, TaskId.parse(filed.json?.['taskId']));
+    expect(task.description).toContain(evidence);
+    expect(filedNow()).toBe(1);
+
+    const proposal = { kind: 'new_task', title: 'Reword the import note', body: 'It is unclear.' };
+    const dropped = await lane.call('propose', { ...proposal, opId: 'bar-propose' });
+    expect(dropped.json).toMatchObject({ taskId: null });
+    expect(dropped.json?.['note']).toContain('10db filed nothing');
+    expect(listInbox(state.db, { projectId: lane.project.id })).toEqual([]);
+    expect(filedNow()).toBe(1);
   });
 });
 
