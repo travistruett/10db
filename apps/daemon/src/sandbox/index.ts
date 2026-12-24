@@ -68,6 +68,7 @@ export {
   reapLaneProcessLedgers,
   removeProcessLedger,
   type LaneProcessSetup,
+  type LaneProcessWatch,
   type ProcessMember,
   type LedgerSweep,
 } from './lane-processes';

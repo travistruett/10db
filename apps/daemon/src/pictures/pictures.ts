@@ -348,6 +348,7 @@ export interface PicturesDeps {
     | 'expect'
     | 'appUrlOf'
     | 'runningAt'
+    | 'left'
     | 'mayStop'
     | 'quiesce'
     | 'resume'

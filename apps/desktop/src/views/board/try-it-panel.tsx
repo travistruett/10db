@@ -159,6 +159,21 @@ function faceOf(preview: TaskPreviewDto, tryIt: TryIt): Face {
       state: 'failed',
       body: <Failure problem={lost} output={failure?.problem === lost ? failure.output : ''} />,
     };
+  if (preview.left !== null)
+    return {
+      title: 'Something is still running',
+      state: 'rest',
+      body: (
+        <Text size="sm" c="dimmed">
+          {preview.left.by ?? 'Something'} still answers at{' '}
+          <Text span inherit ff="monospace" c="var(--mantine-color-text)">
+            {new URL(preview.left.url).host}
+          </Text>
+          , where this app ran. 10db can't prove the app started it, so it left it running. If you
+          don't need it, end it yourself to free the address.
+        </Text>
+      ),
+    };
   const cost = costWords(preview);
   return {
     title: 'Try it yourself',

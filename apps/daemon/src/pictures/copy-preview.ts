@@ -42,7 +42,7 @@ export interface CopyPreviewDeps {
   readonly now: () => number;
   readonly runtime: Pick<
     AppRuntime,
-    'open' | 'appUrlOf' | 'runningAt' | 'mayStop' | 'waiting' | 'expect'
+    'open' | 'appUrlOf' | 'runningAt' | 'left' | 'mayStop' | 'waiting' | 'expect'
   >;
   /** Whether the task's copy is being torn down, so its app is not asked or started again. */
   readonly held: (taskId: TaskId) => boolean;
@@ -180,6 +180,11 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
     state: TaskPreviewState.Running,
   });
 
+  const stopped = async (target: AppTarget) => ({
+    left: await deps.runtime.left(target),
+    state: TaskPreviewState.Stopped,
+  });
+
   /** What the start printed last: "Restoring the database". */
   async function doing(taskId: TaskId): Promise<string | null> {
     const path = logs.get(taskId);
@@ -197,6 +202,7 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
         committedOnly: false,
         start: null,
         url: null,
+        left: null,
         mayStop: false,
         failure: failures.get(taskId) ?? null,
         codeStands: copy !== null,
@@ -222,7 +228,7 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
         const url = deps.runtime.runningAt(target);
         return url !== null && (await answers(url))
           ? { ...base, ...running(target, url), committedOnly }
-          : { ...base, committedOnly, state: TaskPreviewState.Stopped };
+          : { ...base, ...(await stopped(target)), committedOnly };
       }
       // A pass copy's app is its pass's, kept up by the Workbench.
       if (copy.appUrl !== null)
@@ -230,7 +236,7 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
       if (copyStartCommand(project) === null) return none;
       const at = deps.runtime.appUrlOf(copy.copyId);
       if (at !== null && (await answers(at))) return { ...base, ...running(target, at) };
-      return { ...base, state: TaskPreviewState.Stopped };
+      return { ...base, ...(await stopped(target)) };
     },
     openingOf(taskId) {
       return opening.get(taskId)?.run;

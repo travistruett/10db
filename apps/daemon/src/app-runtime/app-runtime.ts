@@ -15,7 +15,8 @@ import {
   type AppOpenDto,
   type AppResourcesDto,
   type AppTarget,
-  type AppUrl,
+  type TaskPreviewLeft,
+  AppUrl,
   type AppVerdict,
   type CopyId,
   type CopyName,
@@ -31,6 +32,7 @@ import {
   type RunningApp,
 } from '@10db/contracts';
 import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
+import type { Listener } from '../folders';
 import type { Timer } from '../clock';
 import type { MemoryReading, ProcessSnapshot } from '../load';
 import { postNotice } from '../inbox';
@@ -87,6 +89,7 @@ import {
   type TaskCopy,
 } from '../pictures';
 import { idleDue, idleStopNotice, BEAT_GRACE_MS } from './app-idle';
+import { leftServers } from './left-server';
 import {
   measureApps,
   observePeak,
@@ -218,6 +221,12 @@ export interface AppRuntime {
   appUrlOf(copyId: CopyId): AppUrl | null;
   /** Where the target's app answers while it runs, in whichever copy the runtime has for it; null otherwise. */
   runningAt(target: AppTarget): AppUrl | null;
+  /**
+   * What answers where the target's app last ran, now that it is stopped; null when nothing does. It is asked afresh
+   * each time, since a server can come up or restart itself after the stop. 10db could not prove it the app's, so it
+   * signalled nothing. A container's app is not named: a standing copy's containers keep running.
+   */
+  left(target: AppTarget): Promise<TaskPreviewLeft | null>;
   /** Whether the builder may stop the target's app now, their own Preview of it aside: `stop` with `unshown`. */
   mayStop(target: AppTarget): boolean;
   /** Stops the copy's app, waits out its holds, refuses new ones until `resume`. */
@@ -247,6 +256,8 @@ export interface AppRuntimeDeps {
   readonly passLedger: (passId: PassId) => string | null;
   /** The Mac's and the container engine's memory as last read; absent, nothing is known and starts are admitted. */
   readonly memory: () => MemoryReading | null;
+  /** Every TCP listener of this Mac with its working directory; rejects when that can't be read. */
+  readonly listeners: () => Promise<readonly Listener[]>;
   /** The machine's processes, for measuring what each app uses. */
   readonly processes: ProcessSnapshot;
   /** What the given containers use together; absent, containers are not measured. */
@@ -288,6 +299,8 @@ interface Entry {
   readonly port: number;
   state: EntryState;
   appUrl: AppUrl | null;
+  /** Where the app last ran, or was told to, from the end of a run to the next that comes up; null before one. */
+  lastUrl: AppUrl | null;
   starting: Promise<AppStart> | null;
   abort: AbortController;
   waiting: number;
@@ -350,6 +363,11 @@ const unplaced = (problem: string, output = '', copyProblem = false): Unplaced =
   output,
   copyProblem,
 });
+
+const portOf = (appUrl: AppUrl): number => {
+  const { port, protocol } = new URL(appUrl);
+  return port === '' ? (protocol === 'https:' ? 443 : 80) : Number(port);
+};
 
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -511,6 +529,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       port: parts.port,
       state: parts.external === null ? EntryState.Idle : EntryState.Running,
       appUrl: parts.external,
+      lastUrl: null,
       starting: null,
       abort: new AbortController(),
       waiting: 0,
@@ -569,9 +588,37 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     entries.delete(entry.copyId);
   }
 
+  /** Puts the server the start command left in a session of its own in the app's ledger, when it is provably the copy's. */
+  async function adoptServer(
+    entry: Entry,
+    ledger: PreviewLedger | null,
+    appUrl: AppUrl | null,
+  ): Promise<void> {
+    // Lanes and the builder work in a standing copy too, so nothing proves whose a server there is.
+    if (entry.journal === null) return;
+    await ledger?.adopt(async (rows, since) =>
+      leftServers({
+        rows,
+        since,
+        listeners: await deps.listeners(),
+        port: appUrl === null ? entry.port : portOf(appUrl),
+        folder: realOrSelf(entry.copy.folder),
+      }),
+    );
+  }
+
+  /** Whether a container serves the port, which a stop leaves to its copy's own stack. */
+  async function inContainer(port: number): Promise<boolean> {
+    try {
+      return (await deps.signIn.stacks.stackOnPort(port)).length > 0;
+    } catch {
+      return false;
+    }
+  }
+
   /** Ends what the start left running and drops the record of its address. */
   async function endApp(entry: Entry): Promise<void> {
-    const { ledger, release } = entry;
+    const { ledger, release, appUrl } = entry;
     entry.ledger = null;
     entry.publisher = null;
     entry.publisherRefused = false;
@@ -583,7 +630,13 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     entry.reserved = 0;
     entry.peak = null;
     if (entry.external !== null) return;
+    // A start that was ended part way may have left a server at the address it was told.
+    if (entry.everStarted)
+      entry.lastUrl =
+        appUrl ?? entry.lastUrl ?? AppUrl.parse(`http://127.0.0.1:${String(entry.port)}`);
     try {
+      // A server can start to listen after the start last looked. A daemon on its way out has no time to ask.
+      if (!stopping.signal.aborted) await adoptServer(entry, ledger, appUrl);
       await ledger?.end();
       // The run's temp dir goes only once nothing it started is left running.
       if (ledger?.pending() !== true) await release?.();
@@ -787,6 +840,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (result.ok) {
         // What the command left running is asked for at once, by `holdsPort` and a lane's browser.
         await ledger?.look();
+        await adoptServer(entry, ledger, result.appUrl);
         const capture: Awaited<ReturnType<typeof capturePublisher>> =
           (entry.target.kind === AppTargetKind.Task || entry.target.kind === AppTargetKind.Share) &&
           project.sandboxDocker
@@ -809,6 +863,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.publisherRefused = capture.kind === 'refused';
         entry.state = EntryState.Running;
         entry.appUrl = result.appUrl;
+        entry.lastUrl = null;
         keepShare(entry.journal, true);
         entry.peak = openWindow(now(), warm, now() - began);
         ensureMeter();
@@ -2136,6 +2191,18 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     runningAt(target) {
       const entry = entryOf(target);
       return entry?.state === EntryState.Running ? entry.appUrl : null;
+    },
+    async left(target) {
+      const entry = entryOf(target);
+      // While a start is under way, what answers there may be the app itself.
+      if (entry === undefined || entry.state === EntryState.Running) return null;
+      if (entry.state === EntryState.Starting) return null;
+      const url = entry.lastUrl;
+      if (url === null || !(await stillAnswers(url))) return null;
+      const port = portOf(url);
+      if (await inContainer(port)) return null;
+      const by = (await deps.listeners().catch(() => [])).find((one) => one.port === port);
+      return { url, by: by === undefined ? null : `${by.command} (pid ${String(by.pid)})` };
     },
     mayStop(target) {
       const entry = entryOf(target);
