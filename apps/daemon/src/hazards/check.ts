@@ -296,26 +296,28 @@ export function checkAssessment(text: string, input: CheckInput): CheckedAssessm
 
 /**
  * The additions 10db made earlier whose evidence is gone from the commit now read: a command whose
- * line no longer names it, or a glob that holds no tracked file. These are proposed for removal, not
- * removed, and come from the repository itself with no model in between.
+ * file no longer names it, or a glob that holds no tracked file. These are proposed for removal, not
+ * removed, and come from the repository itself with no model in between. `whole` holds evidence files
+ * in full: the cut text a model is given can't show that a file stopped naming something.
  */
 export function staleAdditions(
   additions: readonly HazardAdditionDto[],
-  input: CheckInput,
+  tracked: readonly string[],
+  whole: ReadonlyMap<string, string>,
 ): HazardRemoval[] {
   const stale: HazardRemoval[] = [];
   for (const addition of additions) {
     const { file } = addition.evidence;
     let reason: string | null = null;
     if (addition.kind === HazardEntryKind.Glob) {
-      if (matches(addition.value, input.tracked).length === 0)
+      if (matches(addition.value, tracked).length === 0)
         reason = `No tracked file matches ${addition.value} any more.`;
-    } else if (!input.tracked.includes(file)) {
+    } else if (!tracked.includes(file)) {
       reason = `${file} is no longer in the repository.`;
     } else {
-      // A file that was not read says nothing; one that was read names the command anywhere, since lines move.
-      const text = input.lines.get(file);
-      if (text !== undefined && !text.some((l) => l.includes(lastWord(addition.value))))
+      // A file that was not read says nothing; a command named anywhere in it still counts, since lines move.
+      const text = whole.get(file);
+      if (text !== undefined && !text.includes(lastWord(addition.value)))
         reason = `${file} no longer names ${lastWord(addition.value)}.`;
     }
     if (reason !== null)
