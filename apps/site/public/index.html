@@ -1193,6 +1193,16 @@
         margin-top: 16px;
         font-size: 14px;
       }
+      .closing .alt {
+        margin: 56px auto 14px;
+        font-size: 15px;
+      }
+      .closing .alt a {
+        color: var(--fg1);
+        text-decoration: underline;
+        text-decoration-color: var(--bg2);
+        text-underline-offset: 3px;
+      }
       footer .wrap {
         display: flex;
         flex-wrap: wrap;
@@ -2090,7 +2100,13 @@
               and finish the product.
             </p>
             <div class="cta">
-              <a class="btn pri" href="#install">Install on Your Mac</a>
+              <a class="btn pri" href="/download"
+                ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2M7 11l5 5l5 -5M12 4l0 12"
+                  /></svg
+                >Download for Mac</a
+              >
               <a class="btn sec" href="https://github.com/travistruett/10db"
                 ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
                   <path
@@ -2099,7 +2115,9 @@
                 >Read the Code</a
               >
             </div>
-            <p class="fine">Free. Runs on the coding agents and plans you already use.</p>
+            <p class="fine">
+              Free, for Apple silicon Macs on macOS 15 or later. Runs on the plans you already use.
+            </p>
           </div>
 
           <div class="hero-shot">
@@ -2965,17 +2983,29 @@
         <div class="wrap">
           <h2>Run it on your Mac today.</h2>
           <p>Free, open source, and on the plan you already pay for.</p>
+          <div class="cta">
+            <a class="btn pri" href="/download"
+              ><svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2M7 11l5 5l5 -5M12 4l0 12" /></svg
+              >Download for Mac</a
+            >
+          </div>
+          <p class="fine">
+            Needs macOS 15 or later on Apple silicon, and a Claude plan, a ChatGPT plan or an API
+            key. Read
+            <a href="https://github.com/travistruett/10db/blob/main/docs/security.md"
+              >our security model</a
+            >.
+          </p>
+          <p class="alt">
+            Or follow the newest build from main, with
+            <a href="https://cli.github.com">gh</a> signed in:
+          </p>
           <div class="cmd">
             <!-- prettier-ignore -->
             <code id="cmd">git clone https://github.com/travistruett/10db &amp;&amp; cd 10db &amp;&amp; make install-app</code>
             <button type="button" id="copy">Copy</button>
           </div>
-          <p class="fine">
-            Requires Apple silicon. Read
-            <a href="https://github.com/travistruett/10db/blob/main/docs/security.md"
-              >our security model</a
-            >.
-          </p>
         </div>
       </section>
     </main>
