@@ -23,7 +23,7 @@ Follow these steps in order on a new computer. Each one says how to check it wor
    git config --global user.email "you@example.com"
    ```
    Use the email address on your GitHub account.
-5. **GitHub access.** The repository is private until it goes public, so sign in before you clone:
+5. **GitHub access.** You need it to open pull requests, and `make install-app` uses it:
    ```bash
    brew install gh
    gh auth login
