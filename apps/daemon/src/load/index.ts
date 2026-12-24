@@ -5,6 +5,7 @@ export type { DiskHold } from './disk';
 export { createMemoryHold, memoryClearBytes } from './memory';
 export type { EngineMemory, MemoryHold, MemoryReading } from './memory';
 export { containerMemory, engineMemory, systemMemoryPressure } from './memory-sources';
+export { createFileChangeServiceWatch, systemFileChangeService } from './file-change-service';
 export type { LoadGuard, OverloadEpisode } from './guard';
 export { createLaneTempDirs, createLoadMonitor } from './monitor';
 export type { LoadMonitorOptions } from './monitor';
