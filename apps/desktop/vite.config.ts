@@ -73,5 +73,7 @@ export default defineConfig({
   server: { port: uiPort, strictPort: true, headers: pageHeaders },
   preview: { headers: pageHeaders },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
+  // The window's web view is macOS's own: Safari 18 on macOS 15, the oldest that `minimumSystemVersion` in
+  // src-tauri/tauri.conf.json lets the app open on. Move them together.
   build: { target: 'safari18', sourcemap: true },
 });
