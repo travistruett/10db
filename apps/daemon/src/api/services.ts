@@ -262,6 +262,7 @@ import type {
   ProjectDto,
   ProjectId,
   ProjectInput,
+  ProjectPartsDto,
   ProjectPatch,
   ProjectViewDto,
   RoutingRuleDto,
@@ -1685,6 +1686,8 @@ export interface ApiServices extends PlanRecordServices {
    * project and InvalidError for an area it lacks.
    */
   listKnowledge(projectId: ProjectId, query: KnowledgeListQuery): KnowledgeListDto;
+  /** The parts of the project's repository, and the current records each could hold. */
+  projectParts(projectId: ProjectId, signal?: AbortSignal): Promise<ProjectPartsDto>;
   /** Records a decision; with `dryRun` writes nothing and says what would be written. */
   recordDecision(projectId: ProjectId, body: DecisionWrite): DecisionItem | KnowledgeDryRunDto;
   /** Replaces a current decision; a decision that isn't current is a ConflictError naming the one that is. */

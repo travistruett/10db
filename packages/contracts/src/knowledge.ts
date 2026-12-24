@@ -12,6 +12,7 @@ import {
   SourceId,
   WorkstreamId,
 } from './ids';
+import { KnowledgeTags } from './knowledge-tags';
 import {
   KnowledgeScope,
   KnowledgeState,
@@ -116,6 +117,7 @@ export const DecisionDto = z.object({
   projectId: ProjectId.nullable(),
   scope: z.enum(KnowledgeScope),
   area: z.string().nullable(),
+  tags: KnowledgeTags,
   question: z.string(),
   choice: z.string(),
   rationale: z.string(),
@@ -176,6 +178,7 @@ export const PrincipleDto = z.object({
   projectId: ProjectId.nullable(),
   scope: z.enum(KnowledgeScope),
   area: z.string().nullable(),
+  tags: KnowledgeTags,
   statement: z.string(),
   /** Why the rule holds; the Knowledge view shows it beside the statement. */
   rationale: z.string().nullable(),
@@ -229,6 +232,7 @@ export const ProposalAccept = z.object({
   statement: PrincipleStatement.optional(),
   kind: z.enum(PrincipleKind).optional(),
   topicKey: TopicKey.optional(),
+  tags: KnowledgeTags.optional(),
   note: z.string().max(4000).optional(),
 });
 export type ProposalAccept = z.infer<typeof ProposalAccept>;

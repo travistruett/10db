@@ -2,7 +2,9 @@ import {
   KnowledgeItemKind,
   KnowledgeScope,
   KnowledgeState,
+  NO_TAGS,
   type DecisionItem,
+  type KnowledgeTags,
   type PrincipleItem,
   type ProjectViewDto,
   type ProposalDto,
@@ -22,7 +24,7 @@ import {
 import { DecisionDialog } from './decision-dialog';
 import { PrincipleDialog } from './principle-dialog';
 import { ReasonDialog } from './reason-dialog';
-import { placeOf, recordTarget } from './target-select';
+import { placeOf, recordTarget } from './record-target';
 import { RemoveDialog } from './remove-dialog';
 import { ControlSize } from '../../shell/control-size';
 
@@ -61,7 +63,14 @@ const inProject = (
 ): { readonly projectId?: ProjectViewDto['id'] } =>
   target.scope === KnowledgeScope.You ? {} : { projectId: project.id };
 
-export function NewDecisionButton({ project }: { readonly project: ProjectViewDto }) {
+export function NewDecisionButton({
+  project,
+  part,
+}: {
+  readonly project: ProjectViewDto;
+  /** The part the builder is looking at, which the new record starts at. */
+  readonly part: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const record = useRecordDecision(project.id);
   const close = () => {
@@ -82,6 +91,7 @@ export function NewDecisionButton({ project }: { readonly project: ProjectViewDt
         <DecisionDialog
           project={project}
           title="New Decision"
+          part={part}
           submitLabel="Record"
           pending={record.isPending}
           error={record.error?.message ?? null}
@@ -95,7 +105,14 @@ export function NewDecisionButton({ project }: { readonly project: ProjectViewDt
   );
 }
 
-export function NewPrincipleButton({ project }: { readonly project: ProjectViewDto }) {
+export function NewPrincipleButton({
+  project,
+  part,
+}: {
+  readonly project: ProjectViewDto;
+  /** The part the builder is looking at, which the new record starts at. */
+  readonly part: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const create = useCreatePrinciple(project.id);
   const previews = usePrincipleReplacePreview();
@@ -117,6 +134,7 @@ export function NewPrincipleButton({ project }: { readonly project: ProjectViewD
         <PrincipleDialog
           project={project}
           title="New Principle"
+          part={part}
           submitLabel="Save"
           pending={create.isPending}
           error={create.error?.message ?? null}
@@ -180,6 +198,7 @@ export function DecisionActions({
           submitLabel="Save"
           initial={{
             target: recordTarget(decision, project.id),
+            tags: decision.tags,
             question: decision.question,
             choice: decision.choice,
             rationale: decision.rationale,
@@ -259,6 +278,7 @@ export function PrincipleActions({
           submitLabel="Save"
           initial={{
             target: recordTarget(principle, project.id),
+            tags: principle.tags,
             statement: principle.statement,
             kind: principle.principleKind,
             topicKey: principle.topicKey,
@@ -307,6 +327,10 @@ export function ProposalActions({
   const accept = useAcceptProposal();
   const previews = usePrincipleReplacePreview();
   const reject = useRejectProposal();
+  // An agent proposes words, not tags: the form opens with those of the principle it would replace, or
+  // accepting new words for a tagged rule would untag it.
+  const [tags, setTags] = useState<KnowledgeTags>(NO_TAGS);
+  const [opening, setOpening] = useState(false);
   const principle = proposal.principle;
   if (principle === null) return null;
   const close = () => {
@@ -314,14 +338,16 @@ export function ProposalActions({
     reject.reset();
     setOpen(Open.None);
   };
+  const openAccept = async (): Promise<void> => {
+    setOpening(true);
+    const replaces = await previews.accept(proposal.id, {}).catch(() => null);
+    setOpening(false);
+    setTags(replaces?.tags ?? principle.tags);
+    setOpen(Open.Accept);
+  };
   return (
     <Group gap="xs" wrap="nowrap">
-      <Button
-        size="xs"
-        onClick={() => {
-          setOpen(Open.Accept);
-        }}
-      >
+      <Button size="xs" loading={opening} onClick={() => void openAccept()}>
         Accept
       </Button>
       <Button
@@ -340,6 +366,7 @@ export function ProposalActions({
           submitLabel="Accept"
           initial={{
             target: recordTarget(principle, project.id),
+            tags,
             statement: principle.statement,
             kind: principle.kind,
             topicKey: principle.topicKey,

@@ -58,8 +58,8 @@ export const JudgeDecision = {
   /** Delivery: does a test a step added earn its place, or duplicate or fold into one that exists? */
   TestValue: 'test_value',
   /**
-   * Delivery: is each blocking finding of a Review or QA rejection a fix the session makes now, or a follow-up
-   * task? One yes/no question per finding.
+   * Delivery: is each blocking finding of a Review or QA rejection a fix the session makes now, or can it wait as a
+   * note on the review? One yes/no question per finding.
    */
   FindingSort: 'finding_sort',
   /** Delivery: after a step's check fails with tries left, retry, step up a model, or ask the builder? */

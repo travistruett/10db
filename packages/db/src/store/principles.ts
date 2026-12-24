@@ -10,6 +10,7 @@ import {
   PrincipleStatus,
   ProposalStatus,
   targetColumns,
+  type KnowledgeTags,
   type KnowledgeTarget,
   type PrincipleId,
   type PrincipleKind,
@@ -21,6 +22,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { Json } from '../json';
 import * as schema from '../schema';
 import { composed } from './compose';
+import { StoredTags, tagsFor } from './knowledge-tags';
 import type { DbReader, WriteContext } from './store';
 
 /** A confirmed successor of `p`: it names `p`, isn't withdrawn and was confirmed (spec §4). */
@@ -38,7 +40,7 @@ export const principleStateSql = sql`CASE WHEN p.withdrawn_at IS NOT NULL THEN $
 
 // Column aliases match PrincipleDto, so each row parses as one; the state is derived here, never stored.
 const SELECT_PRINCIPLE = sql`
-  SELECT p.id AS id, p.project_id AS projectId, p.scope AS scope, p.area AS area,
+  SELECT p.id AS id, p.project_id AS projectId, p.scope AS scope, p.area AS area, p.tags AS tags,
     p.statement AS statement, p.rationale AS rationale, p.kind AS kind, p.topic_key AS topicKey,
     p.status AS status,
     ${principleStateSql} AS state,
@@ -50,10 +52,10 @@ const SELECT_PRINCIPLE = sql`
     p.created_at AS createdAt, p.updated_at AS updatedAt
   FROM principles p`;
 
+const PrincipleRows = PrincipleDto.extend({ tags: StoredTags }).array();
+
 function select(db: DbReader, where: SQL): PrincipleDto[] {
-  return PrincipleDto.array().parse(
-    db.all(sql`${SELECT_PRINCIPLE} WHERE ${where} ORDER BY p.id DESC`),
-  );
+  return PrincipleRows.parse(db.all(sql`${SELECT_PRINCIPLE} WHERE ${where} ORDER BY p.id DESC`));
 }
 
 function saved(ctx: WriteContext, id: PrincipleId, data: Record<string, Json>): void {
@@ -162,6 +164,8 @@ export function currentPrincipleFor(
 
 export interface NewPrinciple {
   readonly target: KnowledgeTarget;
+  /** What it applies to inside its scope; absent keeps the tags of the principle it replaces. */
+  readonly tags?: KnowledgeTags | undefined;
   readonly statement: string;
   readonly kind: PrincipleKind;
   readonly topicKey: string;
@@ -178,22 +182,24 @@ export interface NewPrinciple {
 function insertRow(
   ctx: WriteContext,
   input: NewPrinciple,
-  supersedesId: PrincipleId | null,
+  replaced: PrincipleDto | undefined,
 ): PrincipleId {
   const id = mintId('Principle');
   const confirmed = input.status === PrincipleStatus.Confirmed;
   const topicKey = composed(input.topicKey);
+  const at = targetColumns(input.target);
   ctx.tx
     .insert(schema.principles)
     .values({
       id,
-      ...targetColumns(input.target),
+      ...at,
+      tags: tagsFor(at, input.tags, replaced),
       statement: composed(input.statement),
       rationale: input.rationale ?? null,
       kind: input.kind,
       topicKey,
       status: input.status,
-      supersedesId,
+      supersedesId: replaced?.id ?? null,
       sourceId: input.sourceId,
       sourceQuote: composed(input.sourceQuote),
       speaker: input.speaker,
@@ -213,13 +219,15 @@ export function insertPrinciple(ctx: WriteContext, input: NewPrinciple): Princip
     input.status === PrincipleStatus.Confirmed
       ? currentPrincipleFor(ctx.tx, composed(input.topicKey), input.target)
       : undefined;
-  const id = insertRow(ctx, input, previous?.id ?? null);
+  const id = insertRow(ctx, input, previous);
   if (previous) saved(ctx, previous.id, { supersededBy: id });
   return getPrinciple(ctx.tx, id);
 }
 
 export interface ConfirmPrinciple {
   readonly target: KnowledgeTarget;
+  /** What it applies to inside its scope; absent keeps the tags of the principle it replaces. */
+  readonly tags?: KnowledgeTags | undefined;
   readonly statement?: string | undefined;
   readonly kind?: PrincipleKind | undefined;
   readonly topicKey?: string | undefined;
@@ -241,10 +249,12 @@ export function confirmPrinciple(
     );
   const topicKey = composed(input.topicKey ?? current.topicKey);
   const previous = currentPrincipleFor(ctx.tx, topicKey, input.target);
+  const at = targetColumns(input.target);
   ctx.tx
     .update(schema.principles)
     .set({
-      ...targetColumns(input.target),
+      ...at,
+      tags: tagsFor(at, input.tags, previous),
       statement: composed(input.statement ?? current.statement),
       kind: input.kind ?? current.kind,
       topicKey,
@@ -265,6 +275,7 @@ export function confirmPrinciple(
 export interface SupersedePrinciple {
   /** Where the successor applies; the predecessor's target when absent. */
   readonly target?: KnowledgeTarget | undefined;
+  readonly tags?: KnowledgeTags | undefined;
   readonly statement?: string | undefined;
   readonly kind?: PrincipleKind | undefined;
   readonly topicKey?: string | undefined;
@@ -302,6 +313,7 @@ export function supersedePrinciple(
     ctx,
     {
       target,
+      tags: input.tags,
       statement: input.statement ?? old.statement,
       kind: input.kind ?? old.kind,
       topicKey,
@@ -312,7 +324,7 @@ export function supersedePrinciple(
       speaker: input.speaker ?? null,
       confirmedBy: input.confirmedBy,
     },
-    id,
+    old,
   );
   saved(ctx, id, { supersededBy: next });
   return getPrinciple(ctx.tx, next);

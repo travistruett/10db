@@ -30,6 +30,16 @@ export interface KnowledgePageQuery {
   readonly scopes?: readonly KnowledgeScope[] | undefined;
   /** Records scoped to any of these areas. With no scopes and no areas, any scope. */
   readonly areas?: readonly string[] | undefined;
+  /**
+   * Only the records of any of these parts: tagged at, under or above one, or scoped to one of the areas
+   * whose files relate to them (`areas`, which the caller works out). Null is any part.
+   */
+  readonly within?: { readonly parts: readonly string[]; readonly areas: readonly string[] } | null;
+  /**
+   * Only the records of no part. An area's records count when the area is the whole project: `placed` are
+   * the areas that are not. Null is any record.
+   */
+  readonly everywhere?: { readonly placed: readonly string[] } | null;
   /** Whether decisions are listed. */
   readonly decisions: boolean;
   /** The kinds of principle listed; none lists no principle. */
@@ -99,6 +109,22 @@ function scopeMatchSql(
   return any.length === 0 ? null : sql`(${sql.join(any, sql` OR `)})`;
 }
 
+/** Whether a record's parts and `parts` relate: one holds the other, compared as text so `_` is no wildcard. */
+function withinSql(
+  column: (name: string) => SQL,
+  within: { readonly parts: readonly string[]; readonly areas: readonly string[] },
+): SQL {
+  const related = within.parts.map(
+    (part) => sql`(t.value = ${part}
+      OR substr(t.value, 1, length(${part}) + 1) = ${`${part}/`}
+      OR substr(${part}, 1, length(t.value) + 1) = t.value || '/')`,
+  );
+  const tagged = sql`EXISTS (SELECT 1 FROM json_each(${column('tags')}, '$.parts') t WHERE ${sql.join(related, sql` OR `)})`;
+  return within.areas.length === 0
+    ? tagged
+    : sql`(${tagged} OR (${column('scope')} = ${KnowledgeScope.Area} AND ${column('area')} IN (${inList(within.areas)})))`;
+}
+
 /** One table's matching rows with the columns the page is ordered by; null when none can match. */
 function leg(kind: KnowledgeItemKind, q: KnowledgePageQuery): SQL | null {
   const decision = kind === KnowledgeItemKind.Decision;
@@ -110,6 +136,14 @@ function leg(kind: KnowledgeItemKind, q: KnowledgePageQuery): SQL | null {
   ];
   const scopeMatch = scopeMatchSql(column, q.scopes ?? [], q.areas ?? []);
   if (scopeMatch) where.push(scopeMatch);
+  if (q.within && q.within.parts.length > 0) where.push(withinSql(column, q.within));
+  if (q.everywhere) {
+    const unplaced =
+      q.everywhere.placed.length === 0
+        ? sql`1`
+        : sql`(${column('scope')} <> ${KnowledgeScope.Area} OR ${column('area')} NOT IN (${inList(q.everywhere.placed)}))`;
+    where.push(sql`(json_array_length(${column('tags')}, '$.parts') = 0 AND ${unplaced})`);
+  }
   if (!decision && !PRINCIPLE_KIND_ORDER.every((k) => q.principleKinds.includes(k)))
     where.push(sql`p.kind IN (${inList(q.principleKinds)})`);
   switch (q.shelf) {

@@ -7,6 +7,7 @@ import {
   type DecisionItem,
   type PrincipleItem,
   type ProvenanceDto,
+  type ProjectViewDto,
 } from '@10db/contracts';
 import { Alert, Anchor, Blockquote, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
@@ -19,11 +20,12 @@ import { useProvenance, type RecordRef, type TracedRecord } from '../../daemon/k
 import {
   dateText,
   dateTimeText,
-  scopeText,
   sourceLabel,
   viaLabel,
   whoText,
+  scopeText,
 } from './knowledge-labels';
+import { AppliesTo } from './applies-to';
 import { KindBadge } from './knowledge-table';
 import { StateBadge } from './record-cells';
 
@@ -185,9 +187,11 @@ function Origin({ p }: { readonly p: ProvenanceDto }) {
 /** The record whole: its type, scope and state, its words, why, the builder's own words and its history. */
 function RecordBody({
   p,
+  project,
   onTrace,
 }: {
   readonly p: ProvenanceDto;
+  readonly project: ProjectViewDto | undefined;
   readonly onTrace: (record: TracedRecord) => void;
 }) {
   const record = p.decision ?? p.principle;
@@ -200,7 +204,9 @@ function RecordBody({
         {p.state === KnowledgeState.Current ? null : <StateBadge state={p.state} />}
         {record ? (
           <Text size="xs" c="dimmed">
-            {`${scopeText(record)} · ${dateText(record.createdAt)}`}
+            {project === undefined
+              ? `${scopeText(record)} · ${dateText(record.createdAt)}`
+              : dateText(record.createdAt)}
           </Text>
         ) : null}
       </Group>
@@ -220,6 +226,11 @@ function RecordBody({
           {p.text}
         </Text>
       )}
+      {record && project ? (
+        <Part label="Applies To">
+          <AppliesTo record={record} projectId={project.id} areas={project.areas} all />
+        </Part>
+      ) : null}
       {rationale ? (
         <Part label="Why">
           <Text size="sm" style={WRAP}>
@@ -275,6 +286,7 @@ export function itemOf(p: ProvenanceDto): DecisionItem | PrincipleItem | null {
  * row opens that one.
  */
 export function ProvenanceDrawer({
+  project,
   record,
   onTrace,
   onClose,
@@ -282,6 +294,8 @@ export function ProvenanceDrawer({
 }: {
   /** Without a label (a link from outside the view), the provenance names the record once it loads. */
   readonly record: TracedRecord | RecordRef | null;
+  /** The project the view shows, whose parts name where a record applies; none says only its scope. */
+  readonly project?: ProjectViewDto;
   /** Follows a replaced or replacing record. */
   readonly onTrace: (record: TracedRecord) => void;
   readonly onClose: () => void;
@@ -315,7 +329,7 @@ export function ProvenanceDrawer({
             {provenance.error.message}
           </Alert>
         ) : null}
-        {p ? <RecordBody p={p} onTrace={onTrace} /> : null}
+        {p ? <RecordBody p={p} project={project} onTrace={onTrace} /> : null}
       </Stack>
     </SurfaceDrawer>
   );

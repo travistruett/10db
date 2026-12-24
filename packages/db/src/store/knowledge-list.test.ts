@@ -2,6 +2,9 @@ import {
   KnowledgeListShelf,
   KnowledgeScope,
   PrincipleKind,
+  PrincipleStatus,
+  WorkStage,
+  type KnowledgeTags,
   SourceKind,
   type ProjectId,
 } from '@10db/contracts';
@@ -10,6 +13,7 @@ import { insertDecision } from './decisions';
 import { insertSource } from './knowledge';
 import { pageKnowledge } from './knowledge-list';
 import type { Store } from './store';
+import { insertPrinciple, supersedePrinciple } from './principles';
 import { createTestStore, seedProject } from './test-support';
 
 let store: Store;
@@ -21,7 +25,7 @@ afterEach(() => {
 
 function list(
   projectId: ProjectId,
-  narrow: { scopes?: KnowledgeScope[]; areas?: string[] },
+  narrow: Partial<Parameters<typeof pageKnowledge>[1]>,
 ): string[] {
   return pageKnowledge(store.db, {
     projectId,
@@ -75,4 +79,41 @@ it('lists the records of every scope and area asked for together', () => {
     'area b',
     'you',
   ]);
+});
+
+it('keeps a record’s tags through an edit and a restated key, and lists the records of a part', () => {
+  const project = seedProject(store);
+  const here = { scope: KnowledgeScope.Project, projectId: project.id };
+  const desktop = { parts: ['apps/desktop/src'], kinds: ['ui'], stages: [WorkStage.Building] };
+  const sourceId = store.write((ctx) => insertSource(ctx, SourceKind.Daemon, {})).value;
+  const rest = {
+    kind: PrincipleKind.Policy,
+    sourceId,
+    speaker: 'builder',
+    confirmedBy: 'builder',
+    sourceQuote: null,
+    rationale: null,
+    status: PrincipleStatus.Confirmed,
+  };
+  const state = (topicKey: string, statement: string, tags?: KnowledgeTags) =>
+    store.write((ctx) => insertPrinciple(ctx, { ...rest, target: here, topicKey, statement, tags }))
+      .value;
+
+  state('ui.tables', 'first words', desktop);
+  // An agent restates the rule by its key and names no tags.
+  const restated = state('ui.tables', 'tables', undefined);
+  expect(restated.tags).toEqual(desktop);
+  const edit = (over: object) =>
+    store.write((ctx) => supersedePrinciple(ctx, restated.id, { ...rest, ...over })).value;
+  const everywhere = edit({ target: { scope: KnowledgeScope.You }, topicKey: 'ui.all' });
+  expect(everywhere.tags).toEqual({ ...desktop, parts: [] });
+
+  state('ui.menus', 'menus', desktop);
+  state('ui.whole-app', 'whole app', { ...desktop, parts: ['apps/desktop', 'apps/desktop/e2e'] });
+  state('ui.other', 'other', { ...desktop, parts: ['apps/desktop_old'] });
+  const within = (part: string) => list(project.id, { within: { parts: [part], areas: [] } });
+  expect(within('apps/desktop')).toEqual(['menus', 'whole app']);
+  expect(within('apps/desktop/src/shell')).toEqual(['menus', 'whole app']);
+  expect(within('apps/desktop/e2e')).toEqual(['whole app']);
+  expect(list(project.id, { everywhere: { placed: [] } })).toEqual(['tables']);
 });

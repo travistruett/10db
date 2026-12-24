@@ -34,6 +34,7 @@ const emptyPack: ContextPack = {
     budgetUsed: 0,
     dropped: { policies: 0, heuristics: 0, decisions: 0 },
     droppedCount: 0,
+    leftOut: { policies: [], decisions: [] },
     empty: true,
   },
   plan: null,

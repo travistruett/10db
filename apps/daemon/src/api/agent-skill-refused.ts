@@ -13,6 +13,8 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /decisions/:id/provenance',
   'GET /principles/:id/provenance',
   'GET /projects/:projectId/proposals',
+  // The tree the Knowledge view picks from; the skill writes a part's path.
+  'GET /projects/:projectId/parts',
   'POST /decisions/:id/withdraw',
   'POST /principles/:id/retire',
   'POST /principles/:id/withdraw',

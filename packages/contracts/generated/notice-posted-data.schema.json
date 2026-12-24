@@ -69,7 +69,8 @@
             "proposal-filed",
             "plan-goes-ahead",
             "migrate-after-landing",
-            "sign-in-repair"
+            "sign-in-repair",
+            "icebox-retired"
           ]
         },
         "confidence": {
@@ -201,6 +202,33 @@
                         "path",
                         "branch",
                         "keptDir"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "restore_tasks"
+                        },
+                        "projectId": {
+                          "type": "string",
+                          "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                        },
+                        "taskIds": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^tsk_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                          }
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "projectId",
+                        "taskIds"
                       ],
                       "additionalProperties": false
                     }

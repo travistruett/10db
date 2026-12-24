@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "parent",
+          "changes"
+        ]
+      }
+    },
+    "recentChanges": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "decision",
+              "principle"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "object",
+            "properties": {
+              "parts": {
+                "default": [],
+                "description": "Folders or files of the repository it applies to, each with everything under it.",
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                }
+              },
+              "kinds": {
+                "default": [],
+                "description": "The kinds of work it applies to, by key: ui, security, schema.",
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              },
+              "stages": {
+                "default": [],
+                "description": "When it applies: planning, building or reviewing.",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "planning",
+                    "building",
+                    "reviewing"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "areaParts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "tags",
+          "areaParts"
+        ]
+      }
+    },
+    "gone": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "parts",
+    "recentChanges",
+    "records",
+    "gone"
+  ]
+}

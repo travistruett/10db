@@ -1,23 +1,17 @@
 import {
-  type CriterionMark,
+  TaskAutoChange,
   ACTIVE_STATES,
-  type BatchFailure,
   BatchState,
-  type NextAction,
-  type WorkstreamFailure,
   BoardStatus,
-  type ClaimKind,
   columnNameKey,
   ConflictError,
   DEFAULT_BOARD_COLUMN,
   endedOnBranch,
   Delivery,
   DependencyHold,
-  type UnmetDependency,
   effectiveRigor,
   EventType,
   ExternalKind,
-  type ExternalLink,
   explainEffectiveRigor,
   InvalidError,
   isTerminal,
@@ -39,6 +33,17 @@ import {
   Why,
   WorkstreamId,
   WorkstreamState,
+  WHOLE_PROJECT_PAGE,
+  WorkspaceMode,
+  Rigor,
+  RigorSource,
+  type CriterionMark,
+  type BatchFailure,
+  type NextAction,
+  type WorkstreamFailure,
+  type ClaimKind,
+  type UnmetDependency,
+  type ExternalLink,
   type BatchId,
   type GoalId,
   type InboxItemId,
@@ -46,18 +51,15 @@ import {
   type BoardColumnId,
   type CiStopped,
   type PassId,
-  WHOLE_PROJECT_PAGE,
-  WorkspaceMode,
   type ProjectDto,
   type ProjectId,
   type ProposalId,
-  Rigor,
-  RigorSource,
   type TaskConfig,
   type TaskDto,
   type TaskId,
   type TaskKind,
   type TaskLanding,
+  type TaskFiledBy,
 } from '@10db/contracts';
 import {
   and,
@@ -237,6 +239,8 @@ export function insertTask(
   rigorSource?: RigorSource,
   /** The human column to park the task in, where Auto-start and Start leave it; absent, it is planned. */
   boardColumnId?: BoardColumnId | null,
+  /** The door it came in by when 10db filed it with nobody asked. */
+  filedBy?: TaskFiledBy,
 ): TaskDto {
   const project = getProject(ctx.tx, projectId);
   const config = TaskInput.parse(input);
@@ -267,6 +271,7 @@ export function insertTask(
     proposalId: null,
     rigorSource: rigorSource ?? RigorSource.Builder,
     boardColumnId: boardColumnId ?? null,
+    filedBy,
   });
 }
 
@@ -678,29 +683,6 @@ export function findOpenTaskByFirstLine(
   return row?.id ?? null;
 }
 
-/** An open task of the project, other than `except`, with `criterion` among its acceptance criteria, or null. */
-export function findOpenTaskByCriterion(
-  db: DbReader,
-  projectId: ProjectId,
-  except: TaskId,
-  criterion: string,
-): { readonly id: TaskId; readonly title: string } | null {
-  const row = db
-    .select({ id: schema.tasks.id, title: schema.tasks.title })
-    .from(schema.tasks)
-    .where(
-      and(
-        eq(schema.tasks.projectId, projectId),
-        eq(schema.tasks.status, TaskStatus.Open),
-        ne(schema.tasks.id, except),
-        sql`EXISTS (SELECT 1 FROM json_each(${schema.tasks.acceptanceCriteria}) WHERE value = ${criterion})`,
-      ),
-    )
-    .limit(1)
-    .get();
-  return row ?? null;
-}
-
 /**
  * The title of an open or done task of the project, other than `except` and created after `after`, whose
  * acceptance criteria include every one of `criteria` word for word, or null. A cancelled task asks for
@@ -748,6 +730,8 @@ export function insertTaskFromProposal(
     readonly parkInIcebox?: boolean;
     /** The kinds the lane declared when it proposed the task, each a kind that exists; none when left out. */
     readonly kinds?: readonly TaskKind[];
+    /** The door it came in by when 10db filed it with nobody asked; left out when the builder accepted it. */
+    readonly filedBy?: TaskFiledBy;
   },
   placement?: Placement,
 ): TaskDto {
@@ -763,6 +747,7 @@ export function insertTaskFromProposal(
     dependsOn: [],
     kinds: checkTaskKinds(ctx.tx, input.kinds ?? []),
     proposalId: input.proposalId,
+    filedBy: input.filedBy,
   });
 }
 
@@ -815,13 +800,14 @@ function owesCriteria(row: typeof schema.tasks.$inferSelect): boolean {
  * landing where the project's tasks land now (`taskLandingFor`, not the source's landing, which may
  * name a branch since retired) and touching the same areas. Its description names the source and
  * says whether a step found it or the source's implementer left it. It depends on nothing, so it
- * never holds the source up.
+ * never holds the source up. `filedBy` names the door when nobody asked for the filing.
  */
 export function insertFollowUpTask(
   ctx: WriteContext,
   sourceId: TaskId,
   fields: FollowUpFields,
   how: FollowUpOrigin = FollowUpOrigin.Found,
+  filedBy?: TaskFiledBy,
 ): TaskDto {
   const source = getTask(ctx.tx, sourceId);
   const origin = originLine(how, source);
@@ -837,6 +823,7 @@ export function insertFollowUpTask(
     dependsOn: [],
     proposalId: null,
     boardColumnId: iceboxColumnId(ctx.tx, source.projectId),
+    filedBy,
   });
 }
 
@@ -1099,6 +1086,8 @@ function writeTask(
       readonly boardColumnId?: BoardColumnId | null;
       /** The task this one is filed to finish; absent for a task that follows none. */
       readonly followUpOfTaskId?: TaskId;
+      /** The door it came in by when 10db filed it with nobody asked; absent for a task a person had a say in. */
+      readonly filedBy?: TaskFiledBy | undefined;
     },
 ): TaskDto {
   const order = ctx.tx
@@ -1142,7 +1131,11 @@ function writeTask(
     type: EventType.TaskCreated,
     entityType: 'task',
     entityId: row.id,
-    data: { projectId, proposalId: config.proposalId },
+    data: {
+      projectId,
+      proposalId: config.proposalId,
+      ...(config.filedBy === undefined ? {} : { filedBy: config.filedBy }),
+    },
   });
   return getTask(ctx.tx, row.id);
 }
@@ -3154,7 +3147,8 @@ function renumberBoard(ctx: WriteContext, projectId: ProjectId): void {
       type: EventType.TaskChanged,
       entityType: 'task',
       entityId: row.id,
-      data: { boardOrder },
+      // The task a person moved announces its own move after this.
+      data: { boardOrder, auto: TaskAutoChange.Renumber },
     });
   });
 }

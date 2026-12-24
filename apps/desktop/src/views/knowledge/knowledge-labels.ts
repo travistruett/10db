@@ -15,11 +15,12 @@ export const PRINCIPLE_KIND_LABELS: Readonly<Record<PrincipleKind, string>> = {
   [PrincipleKind.Belief]: 'Background',
 };
 
-/** What each kind does to an agent, as the context pack treats it: policies and heuristics brief every session, beliefs never. */
+/** What each kind does to an agent, as the context pack treats it: policies go in first, then heuristics while there is room, beliefs never. */
 export const PRINCIPLE_KIND_DESCRIPTIONS: Readonly<Record<PrincipleKind, string>> = {
-  [PrincipleKind.Policy]: 'Agents must follow it. Every session is briefed with it.',
+  [PrincipleKind.Policy]:
+    'Agents must follow it. Briefed first; one that doesn’t fit is named, so they can look it up.',
   [PrincipleKind.Heuristic]:
-    'Agents follow it unless the task gives a reason not to. Briefed after rules.',
+    'Agents follow it unless the task gives a reason not to. Briefed after rules, if there is room.',
   [PrincipleKind.Belief]:
     'Context, not an instruction. Agents find it when they search; sessions are not briefed with it.',
 };

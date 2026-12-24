@@ -49,6 +49,7 @@ describe('the seeded kinds carry the behaviour the risk tags had', () => {
         kinds: [key],
         known: seeded,
         limit: 1200,
+        harm: 'broken',
       });
       expect.soft(!filing.file, `${key}: card`).toBe(before.card);
     }
@@ -74,5 +75,32 @@ describe('the seeded kinds carry the behaviour the risk tags had', () => {
     ).toBe(true);
     // Only a new task can be a prerequisite: anything else is still the builder's.
     expect(proposalFiling({ ...base, kind: 'change_task' }).file).toBe(false);
+  });
+
+  it('drops a small proposal that names no harm, and still asks about one a person has to decide', () => {
+    const small = {
+      kind: 'new_task' as const,
+      title: 'Reword the criterion',
+      body: 'It is unclear.',
+      known: seeded,
+      limit: 1200,
+    };
+    const dropped = { file: false, reason: null };
+    expect(proposalFiling(small)).toEqual(dropped);
+    expect(proposalFiling({ ...small, harm: 'none', stepCapReached: true })).toEqual(dropped);
+    for (const harm of ['broken', 'lost_work', 'security', 'overspend'] as const)
+      expect.soft(proposalFiling({ ...small, harm }), harm).toEqual({ file: true });
+    expect(proposalFiling({ ...small, builderAsked: true })).toEqual({ file: true });
+    // What a person has to decide is asked, harm or not.
+    for (const asks of [
+      { kinds: ['migration'] },
+      { body: 'x'.repeat(2000) },
+      { joinsRunningBatch: true },
+      { limit: 0 },
+      { harm: 'broken' as const, stepCapReached: true },
+    ])
+      expect
+        .soft(proposalFiling({ ...small, ...asks }), JSON.stringify(asks).slice(0, 40))
+        .not.toMatchObject(dropped);
   });
 });

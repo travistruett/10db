@@ -1,4 +1,4 @@
-import type { DecisionItem } from '@10db/contracts';
+import { NO_TAGS, type DecisionItem, type ProjectPartsDto } from '@10db/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -7,11 +7,23 @@ import { baseHandlers, daemonUrl, renderApp, server } from '../../test/daemon';
 import { projectViewDto } from '../../test/fixtures';
 import { decisionItem, knowledgePage } from '../../test/knowledge-fixtures';
 
-const project = projectViewDto({ areas: [{ name: 'api', globs: ['src/api/**'] }] });
+const project = projectViewDto();
+
+const parts: ProjectPartsDto = {
+  parts: [
+    { path: 'src/api', name: 'Api', parent: null, changes: [0, 1] },
+    { path: 'src/web', name: 'Web', parent: null, changes: [2] },
+  ],
+  recentChanges: 3,
+  records: [],
+  gone: [],
+};
+
+const apiOnly = { ...NO_TAGS, parts: ['src/api'] };
 
 const DecisionBody = z.object({ question: z.string(), choice: z.string(), rationale: z.string() });
 
-/** Opens a Select inside `scope` by its label and picks an option. */
+/** Opens a select inside `scope` by its label and picks an option. */
 async function choose(scope: HTMLElement, label: string, option: string) {
   const input = within(scope).getByLabelText(label);
   fireEvent.click(input);
@@ -27,7 +39,7 @@ async function choose(scope: HTMLElement, label: string, option: string) {
 }
 
 describe('recording', () => {
-  it('records a decision at a chosen area, and shows it in the list at once', async () => {
+  it('records a decision about a chosen part, and shows it in the list at once', async () => {
     let decisions: DecisionItem[] = [];
     const posted: { path: string; body: unknown }[] = [];
     server.use(
@@ -39,10 +51,11 @@ describe('recording', () => {
         );
       }),
       http.get(daemonUrl('/projects/:projectId/proposals'), () => HttpResponse.json([])),
+      http.get(daemonUrl('/projects/:projectId/parts'), () => HttpResponse.json(parts)),
       http.post(daemonUrl('/projects/:projectId/decisions'), async ({ request }) => {
         const body: unknown = await request.json();
         posted.push({ path: new URL(request.url).pathname, body });
-        const created = decisionItem({ ...DecisionBody.parse(body), scope: 'area', area: 'api' });
+        const created = decisionItem({ ...DecisionBody.parse(body), tags: apiOnly });
         decisions = [created, ...decisions];
         return HttpResponse.json(created, { status: 201 });
       }),
@@ -59,15 +72,15 @@ describe('recording', () => {
     fireEvent.change(within(dialog).getByLabelText('Rationale'), {
       target: { value: 'Typed client' },
     });
-    await choose(dialog, 'Applies To', 'Only in api');
+    await choose(dialog, 'Where It Applies', 'Api');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Record' }));
     await waitFor(() => {
       expect(posted).toEqual([
         {
           path: `/projects/${project.id}/decisions`,
           body: {
-            scope: 'area',
-            area: 'api',
+            scope: 'project',
+            tags: apiOnly,
             question: 'Which router?',
             choice: 'Hono',
             rationale: 'Typed client',

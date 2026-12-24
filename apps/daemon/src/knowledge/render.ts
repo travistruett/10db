@@ -1,9 +1,10 @@
-import { McpToolName, type KnowledgeScope } from '@10db/contracts';
+import { McpToolName, type KnowledgeScope, type KnowledgeTags } from '@10db/contracts';
 
 interface Cited {
   readonly id: string;
   readonly scope: KnowledgeScope;
   readonly area: string | null;
+  readonly tags: KnowledgeTags;
 }
 
 export interface RenderedPrinciple extends Cited {
@@ -23,7 +24,25 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 /** Where a record applies, as an agent cites it: `you`, `project` or `area:<name>`. */
 const scopeLabel = (r: Cited): string => (r.scope === 'area' ? `area:${r.area ?? ''}` : r.scope);
 
-const cite = (r: Cited): string => `{${r.id}, ${scopeLabel(r)}}`;
+/**
+ * What a tagged record is for, so a session can tell whether one it was given on a guess applies:
+ * `only in apps/desktop, for ui work, when reviewing`.
+ */
+function meantFor({ parts, kinds, stages }: KnowledgeTags): string[] {
+  return [
+    ...(parts.length > 0 ? [`only in ${parts.map(oneLine).join(' or ')}`] : []),
+    ...(kinds.length > 0 ? [`for ${kinds.map(oneLine).join(' or ')} work`] : []),
+    ...(stages.length > 0 ? [`when ${stages.join(' or ')}`] : []),
+  ];
+}
+
+/** A principle's words, with what it is meant for when it is tagged. */
+export function ruleWords(p: { readonly statement: string; readonly tags: KnowledgeTags }): string {
+  const meant = meantFor(p.tags).join(', ');
+  return meant === '' ? p.statement : `${p.statement} (${meant})`;
+}
+
+const cite = (r: Cited): string => `{${[r.id, scopeLabel(r), ...meantFor(r.tags)].join(', ')}}`;
 
 /** One policy or heuristic as a bullet an agent can cite by its key and id. */
 export const principleBullet = (p: RenderedPrinciple): string =>
@@ -41,7 +60,11 @@ export function renderRules(rules: {
   readonly policies: readonly RenderedPrinciple[];
   readonly heuristics: readonly RenderedPrinciple[];
 }): string[] {
+  const tagged = [...rules.policies, ...rules.heuristics].some((p) => meantFor(p.tags).length > 0);
   return [
+    ...(tagged
+      ? ['One that says "only in", "for" or "when" in its braces holds only for that work.']
+      : []),
     ...(rules.policies.length > 0
       ? ['Policies (you must follow these):', ...rules.policies.map(principleBullet)]
       : []),
@@ -54,6 +77,41 @@ export function renderRules(rules: {
 /** The decisions that apply to the task, as the text a session reads. */
 export function renderDecisions(decisions: readonly RenderedDecision[]): string[] {
   return decisions.length > 0 ? ['Recorded decisions:', ...decisions.map(decisionBullet)] : [];
+}
+
+/**
+ * What did not fit, so nothing is dropped in silence: each policy by its topic, since a session must
+ * follow it and can't look up a rule it doesn't know exists, the closest decisions by their questions,
+ * and how many more there are. `tool` is the search the session has.
+ */
+export function renderLeftOut(
+  leftOut: {
+    readonly policies: readonly { readonly topicKey: string }[];
+    readonly decisions: readonly { readonly question: string }[];
+  },
+  dropped: { readonly heuristics: number; readonly decisions: number },
+  tool: string,
+): string[] {
+  const more = [
+    ...(dropped.heuristics > 0 ? [`${String(dropped.heuristics)} heuristics`] : []),
+    ...(dropped.decisions > leftOut.decisions.length
+      ? [`${String(dropped.decisions - leftOut.decisions.length)} more decisions`]
+      : []),
+  ];
+  return [
+    ...(leftOut.policies.length > 0
+      ? [
+          `Policies that did not fit here, by topic: ${leftOut.policies.map((p) => oneLine(p.topicKey)).join(', ')}. You must follow these too: before work one could cover, call ${tool} with its topic.`,
+        ]
+      : []),
+    ...(leftOut.decisions.length > 0
+      ? [
+          `Decisions close to this task that did not fit; call ${tool} with a question's words for its choice:`,
+          ...leftOut.decisions.map((d) => `- ${oneLine(d.question)}`),
+        ]
+      : []),
+    ...(more.length > 0 ? [`Also left out: ${more.join(' and ')}; call ${tool} for them.`] : []),
+  ];
 }
 
 /**

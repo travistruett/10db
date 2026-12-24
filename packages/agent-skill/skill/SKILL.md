@@ -497,7 +497,7 @@ instead of guessing.
   - `superseded`: its step ran again or was retried and has recorded no newer verdict.
   - `sent_back`: the work went back to an earlier step after it, to be fixed or rebuilt; not reviewed since.
   - `filed_as_follow_ups`: its blockers were filed as the tasks in `followUps`, and the work went on.
-  - `moved_past`: the run went on past the rejection.
+  - `moved_past`: the run went on past the rejection, for example because its findings can wait.
 
   `head: null` means the reviewed commit is not known. `findings: []` is a recorded empty list; `findings: null`
   means the result carries none (none listed, or not kept): say you don't know, never "no findings". `number` is
@@ -963,14 +963,16 @@ click. Read first, write second, report after.
 2. Same topic already there? `supersede` it by id rather than adding a second record. A principle that reuses
    a current `topicKey` at the same place replaces that one by itself.
 3. Write the JSON file and run with `--dry-run`: it shows what would be written and what it would replace.
-   `scope` is `project` by default; use `you` (All Projects) for a rule about how agents work in general, and
-   `area` plus `area` (an area name) for one part of the code. Only the fields the daemon's schema names are
+   `scope` is `project` by default; use `you` (All Projects) for a rule about how agents work in general. Say
+   what it is about in `tags`, so it reaches the sessions it is for and no others: `parts` (folders or files of the
+   repository, such as `apps/desktop`, each with everything under it; project scope only), `kinds` (task kinds, such
+   as `ui`) and `stages` (`planning`, `building`, `reviewing`). Leave out what it is not limited to. Only the fields the daemon's schema names are
    accepted; it answers a mistake word for word.
 4. Run it without `--dry-run`, then report the id and what it replaced in a line. The record's source says
    it came from this skill.
 
-`supersede` takes only the fields to change (`statement`, `kind`, `topicKey`, `rationale`, `scope`, `area` for
-a principle; `question`, `choice`, `rationale`, `scope`, `area` for a decision) and keeps the rest. Moving a
+`supersede` takes only the fields to change (`statement`, `kind`, `topicKey`, `rationale`, `scope`, `area`, `tags`
+for a principle; `question`, `choice`, `rationale`, `scope`, `area`, `tags` for a decision) and keeps the rest. Moving a
 `you` record into a project needs `projectId` too. It only works on the current record; a 409 names the one that
 is current. There is no command to withdraw or retire: that is the builder's, in the Knowledge view.
 

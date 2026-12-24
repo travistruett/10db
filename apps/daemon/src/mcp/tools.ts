@@ -15,6 +15,7 @@ import {
   PARK_TASK_OPTION,
   blockingFindings,
   findingsRefusal,
+  FollowUpHarm,
   KnowledgeKindFilter,
   MAX_FOLLOW_UPS,
   MAX_STEP_FINDINGS,
@@ -40,6 +41,7 @@ import {
   RigorSource,
   rigorTitle,
   StepRole,
+  TaskFiledBy,
   TaskStatus,
   ToolAccess,
   JudgeKind,
@@ -65,7 +67,6 @@ import {
 import {
   addPrerequisite,
   activeClaims,
-  countStepToolOps,
   dependencyWaits,
   findOpenProposalCard,
   findToolOp,
@@ -171,6 +172,7 @@ import {
   proposalBrief,
   proposalCardBody,
   NEEDS_FILES_REASON,
+  NO_HARM_NOTE,
   proposalFiling,
   proposalOptions,
   proposalOwns,
@@ -199,6 +201,7 @@ import {
   type ClaimResult,
   type SharedGrant,
 } from './claim-wait';
+import { builderAskedFor } from './builder-asked';
 import { queuedBehind } from './claim-deadlock-pairs';
 import { parkOnClaim } from './claim-parks';
 import { reportClaimDeadlock } from './claim-deadlock-report';
@@ -493,23 +496,32 @@ export type ToolHandlers = { [K in McpToolName]: (input: In<K>) => Promise<Out<K
 
 /**
  * How many tasks the workstream's current step has filed with no person involved: its file_follow_up
- * calls, and its propose calls that 10db filed to the Icebox itself (a card or a principle has no
- * taskId). The two share MAX_FOLLOW_UPS; a replayed opId is one record, so it counts once.
+ * calls, and its propose calls that 10db filed to the Icebox itself (a card, a principle or a call that
+ * named no harm has no taskId). The two share MAX_FOLLOW_UPS; a replayed opId is one record, so it counts once.
  * complete_step files no task: a review's findings and followUps are stored on its result.
  */
 function stepFilings(
-  db: Parameters<typeof countStepToolOps>[0],
-  ws: Parameters<typeof countStepToolOps>[1],
+  db: Parameters<typeof listStepToolOpResults>[0],
+  ws: Parameters<typeof listStepToolOpResults>[1],
 ): number {
-  const proposed = listStepToolOpResults(db, ws, McpToolName.Propose).filter(
-    (result) =>
-      typeof result === 'object' &&
-      result !== null &&
-      !Array.isArray(result) &&
-      typeof result['taskId'] === 'string',
-  ).length;
-  return proposed + countStepToolOps(db, ws, McpToolName.FileFollowUp);
+  return [McpToolName.Propose, McpToolName.FileFollowUp]
+    .flatMap((tool) => listStepToolOpResults(db, ws, tool))
+    .filter(
+      (result) =>
+        typeof result === 'object' &&
+        result !== null &&
+        !Array.isArray(result) &&
+        typeof result['taskId'] === 'string',
+    ).length;
 }
+
+/** How a filed follow-up's description names its harm, before what the lane saw. */
+const HARM_LINES: Readonly<Record<Exclude<FollowUpHarm, 'none'>, string>> = {
+  [FollowUpHarm.Broken]: 'Broken today:',
+  [FollowUpHarm.LostWork]: 'Loses work or data:',
+  [FollowUpHarm.Security]: 'Security hole:',
+  [FollowUpHarm.Overspend]: 'Spends past a limit:',
+};
 
 const CATEGORY_LIST = Object.values(QuestionCategory)
   .map((c) => `${c} (${QUESTION_CATEGORY_HINTS[c].hint} ${QUESTION_CATEGORY_HINTS[c].covers})`)
@@ -525,11 +537,11 @@ export const TOOL_DESCRIPTIONS: Record<McpToolName, string> = {
   record_decision:
     'Record a routine engineering decision you made within your authority, with its rationale.',
   propose:
-    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or a waiting proposal (yours or another lane's) raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card is filed to the Icebox by 10db itself, naming your task, with no Inbox card. Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once with no card, whatever its size, kinds, batch request or the step's count, or answers with the open task it repeats; either way call wait_on_prerequisite with that taskId, and never ask the builder to create it. Only needsFiles still raises a card. Set needsBuilder instead when what is missing is the builder's to make (a plan, a spec, a product decision): 10db files nothing and asks the builder on one card. A prerequisite asked by a task that is itself one 10db filed, or one naming what a task in its chain already needs, goes to that card too; either way the note says so, and you finish what doesn't depend on it, commit and end your turn. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
+    "Propose a new task, a task change, a principle (with the principle field: statement, kind, topicKey, scope), or a watchpoint change (with the watchpoint field: scope and the entry to add, replace by key, or turn off; you never edit a watchpoint yourself). Proposals go to the builder; nothing changes until accepted, and you never confirm a principle yourself. A new task that repeats an open task, a finished task of your goal, or a waiting proposal (yours or another lane's) raises no card of its own: 10db adds it to that task's thread, or to that proposal's card, and the result's note says which. Exception: a small new-task proposal whose kinds ask for no card never reaches the builder: 10db files it to the Icebox itself, naming your task, when `harm` names one or `builderAsked` quotes the builder asking for it, and files nothing otherwise (the note says so; name it in your final message instead). Set kinds (the keys of what the work touches: security, auth, migration, dependency, schema, infra, ui, docs, or another the builder made) when the work has them, and joinsRunningBatch when it must join a batch that is running; a kind that asks for a card (security, auth, migration and dependency do) or a batch request raises the card. A step can have at most 10 tasks filed without a person, between this and file_follow_up; past that, a proposal raises the card. Set prerequisite on a new task your task cannot meet its criteria without, inside its goal: 10db files it once with no card, whatever its size, kinds, batch request or the step's count, or answers with the open task it repeats; either way call wait_on_prerequisite with that taskId, and never ask the builder to create it. Only needsFiles still raises a card. Set needsBuilder instead when what is missing is the builder's to make (a plan, a spec, a product decision): 10db files nothing and asks the builder on one card. A prerequisite asked by a task that is itself one 10db filed, or one naming what a task in its chain already needs, goes to that card too; either way the note says so, and you finish what doesn't depend on it, commit and end your turn. Work already committed on another lane's branch (10db/lane/<id>) is not a task to propose: call wait_on_prerequisite with that branch or a commit on it. New scope outside the goal reaches the builder: say what it adds in the body and what it costs in costs. A planner on Core work (Careful or Critical) that wants its plan reviewed before Build proposes kind plan_review from its Plan step: 10db adds a Plan Review step after the plan, with no card.",
   report_deviation:
     "Report a departure from the plan or a principle, with your signed reason. When 10db asks you to commit uncommitted paths that are not this task's work (another writer's edits in a shared checkout), name them in leaveUncommitted instead of committing them: 10db leaves them and stops sending your step back for them; it does so only in a checkout another writer shares (the builder's own, or a copy other tasks work in too), outside a Workbench pass. leftUncommitted says which it left, and when it left none of them, instruction says why.",
   file_follow_up:
-    'File work that does not fit this task as a separate task in the Icebox column, naming this task in its description. Use it when a design or docs change would grow past about 300 lines: stop at a coherent point and file each remaining section. One call per task; the builder decides when it starts. A step can file at most 10 (MAX_FOLLOW_UPS), counting small proposals 10db files by itself; after that the call is refused.',
+    "File a problem you found that is not this task's to fix, as a separate task in the Icebox column naming this task. Only for something broken a person would notice, lost work or data, a security hole, or spending past a limit: set `harm`, and in `evidence` what goes wrong and how you know. Nothing else becomes a task, unless the builder asked you for it (quote them in `builderAsked`): with harm `none` 10db files nothing and says so. Name such things (doc wording, a missing test, a measurement, a refactor, a section left out, a race nobody has seen) in one line of your final message, or in a review step's findings with blocking false. One call per problem; the builder decides when it starts. A step can file at most 10 (MAX_FOLLOW_UPS), counting small proposals 10db files by itself; after that the call is refused.",
   request_claim:
     'Ask for an additional area or hazard claim before editing files in it. When another task holds it, this waits until it frees and returns granted: true, so do not carry on without it; the builder sees a card naming the holder and that you are waiting. A long wait answers granted: false with waiting: true before the call times out: call again with the same opId to keep waiting. granted: false with waiting: false means you did not get it: the builder or 10db made your task give up claims to end a deadlock (you no longer hold them), or, for the migrations hazard, your branch could not take its base first. Follow the instruction it returns.',
   install_dependencies:
@@ -1144,6 +1156,7 @@ export function createToolHandlers(
       if (input.principle?.area !== undefined) requireArea(input.principle.area);
       // Only a new task can be one: the lane's task can't meet its criteria without it.
       const prerequisite = input.kind === ProposalKind.NewTask && input.prerequisite === true;
+      const builderAsked = builderAskedFor(db, context().task.id, input.builderAsked);
       if (input.kind === ProposalKind.NewTask)
         refuseBaseReconciliation(`${input.title}\n${input.body}`);
       let draft: PrincipleDraft | null = null;
@@ -1582,8 +1595,22 @@ export function createToolHandlers(
             limit: getSmallProposalLimit(ctx.tx, project.id),
             stepCapReached: stepFilings(ctx.tx, ws) >= MAX_FOLLOW_UPS,
             prerequisite: input.prerequisite,
+            harm: input.harm,
+            builderAsked,
           });
-          if (!filing.file) return raiseCard(filing.reason);
+          if (!filing.file) {
+            if (filing.reason !== null) return raiseCard(filing.reason);
+            resolveProposal(ctx, proposalId, {
+              status: 'rejected',
+              rationale: 'Filed by nobody: it is small and names no harm',
+            });
+            return record(
+              'propose',
+              input.opId,
+              { proposalId, taskId: null, principleId: null, note: NO_HARM_NOTE },
+              ctx,
+            );
+          }
           if (!prerequisite && isRuleAsking(ctx.tx, project.id, DecisionRule.ProposalFiled))
             return raiseCard('You asked to decide these yourself.', DecisionRule.ProposalFiled);
           const { task, again } = fileProposalByItself(
@@ -1602,6 +1629,7 @@ export function createToolHandlers(
                 })
               : taskKinds,
             prerequisite,
+            builderAsked,
           );
           if (met !== undefined) closeCardAsFiled(ctx, met, task.title);
           if (!again)
@@ -1634,8 +1662,28 @@ export function createToolHandlers(
       const done = prior(input.opId, McpToolName.FileFollowUp);
       if (done !== undefined) return Promise.resolve(McpToolOutputs.file_follow_up.parse(done));
       refuseBaseReconciliation(`${input.title}\n${input.description}`);
+      const { harm, evidence } = input;
+      const builderAsked = builderAskedFor(db, context().task.id, input.builderAsked);
+      if (!builderAsked && harm !== FollowUpHarm.None && evidence === undefined)
+        throw new InvalidError(
+          'Say in `evidence` what goes wrong today, for whom, and how you know: what you saw, or the exact steps that make it happen. If you only reasoned that it could happen, the harm is `none`.',
+        );
       return Promise.resolve(
         deps.state.write((ctx) => {
+          const why =
+            harm === FollowUpHarm.None || evidence === undefined
+              ? null
+              : `${HARM_LINES[harm]} ${evidence}`;
+          const asked = builderAsked
+            ? `The builder asked for this: "${input.builderAsked ?? ''}"`
+            : null;
+          if (why === null && asked === null)
+            return record(
+              'file_follow_up',
+              input.opId,
+              { taskId: null, title: input.title, note: NO_HARM_NOTE },
+              ctx,
+            );
           // A step can span sessions (handoff, re-launch, recovery), so count the whole step's filings.
           const ws = getWorkstreamRow(ctx.tx, workstreamId);
           if (stepFilings(ctx.tx, ws) >= MAX_FOLLOW_UPS)
@@ -1647,12 +1695,18 @@ export function createToolHandlers(
             ws.taskId,
             {
               title: input.title,
-              description: input.description,
+              description: [asked, why, input.description].filter((p) => p !== null).join('\n\n'),
               acceptanceCriteria: input.acceptanceCriteria,
             },
             FollowUpOrigin.Left,
+            builderAsked ? undefined : TaskFiledBy.FollowUp,
           );
-          return record('file_follow_up', input.opId, { taskId: task.id, title: task.title }, ctx);
+          return record(
+            'file_follow_up',
+            input.opId,
+            { taskId: task.id, title: task.title, note: null },
+            ctx,
+          );
         }),
       );
     },
