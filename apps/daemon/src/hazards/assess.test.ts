@@ -1,7 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createTestStore, getProject, readHazardAssessment, seedProject } from '@10db/db';
+import {
+  applyHazardAdditions,
+  createTestStore,
+  findOpenByFoldKey,
+  getProject,
+  readHazardAssessment,
+  seedProject,
+} from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { createTempRepo, isolatedGitEnv, waitFor } from '../../test/fixtures';
 import { ManualClock } from '../clock';
@@ -75,6 +82,63 @@ describe('scheduled hazard assessment', () => {
           ?.commands.includes('npm run db:migrate'),
       ).toBe(true);
       expect(asks).toBe(2);
+    } finally {
+      assessor.stop();
+      created.close();
+      repo.cleanup();
+    }
+  });
+
+  it('proposes a command for removal only when the whole of its evidence file stopped naming it', async () => {
+    const repo = createTempRepo();
+    const created = createTestStore();
+    const state = createStateStore(created.store, createEventBus());
+    const project = seedProject(created.store, { repoPath: repo.path });
+    const commit = (files: Record<string, readonly string[]>): void => {
+      for (const [path, lines] of Object.entries(files))
+        writeFileSync(join(repo.path, path), `${lines.join('\n')}\n`);
+      execFileSync('git', ['-C', repo.path, 'add', ...Object.keys(files)], {
+        env: isolatedGitEnv(),
+      });
+      execFileSync('git', ['-C', repo.path, 'commit', '-q', '-m', 'change files'], {
+        env: isolatedGitEnv(),
+      });
+    };
+    const addition = (file: string, value: string) => ({
+      hazard: 'deps',
+      kind: 'command' as const,
+      value,
+      reason: 'Updates the lockfile.',
+      evidence: { file, line: 1 },
+    });
+    // Named past the last line the model is given, and past the cut of a long line.
+    commit({
+      'AGENTS.md': [...Array.from({ length: 450 }, () => 'notes'), 'Run `make sync_defaults`.'],
+      'CONTRIBUTING.md': [`${'x'.repeat(300)} make seed_data`],
+      'README.md': ['The old target is gone.'],
+    });
+    state.write((ctx) =>
+      applyHazardAdditions(ctx, project.id, [
+        addition('AGENTS.md', 'make sync_defaults'),
+        addition('CONTRIBUTING.md', 'make seed_data'),
+        addition('README.md', 'make old_lock'),
+      ]),
+    );
+    const assessor = createHazardAssessor({
+      state,
+      git: createGit(),
+      asker: () => Promise.resolve('{"additions":[],"removals":[]}'),
+      logger: silentLogger,
+      clock: new ManualClock(),
+    });
+
+    try {
+      expect(await assessor.assess(project.id)).toEqual({ ok: true, added: 0, removals: 1 });
+
+      const card = findOpenByFoldKey(created.store.db, project.id, `hazard-removals:${project.id}`);
+      expect(JSON.stringify(card)).toContain('make old_lock');
+      expect(JSON.stringify(card)).not.toContain('sync_defaults');
+      expect(JSON.stringify(card)).not.toContain('seed_data');
     } finally {
       assessor.stop();
       created.close();
