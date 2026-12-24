@@ -89,8 +89,7 @@ export function ImportFrame({
         {actions === null ? null : (
           <Group
             justify="space-between"
-            px="md"
-            py="sm"
+            p="md"
             wrap="nowrap"
             style={{ flex: 'none', borderTop: '1px solid var(--mantine-color-default-border)' }}
           >

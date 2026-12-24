@@ -1,7 +1,8 @@
 import { REPORT_NAME_MAX, type ResearchRunDto } from '@10db/contracts';
-import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Modal, Stack, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { useRenameRun } from '../../daemon/radar-queries';
+import { ModalActions } from '../../shell/modal-actions';
 
 /** A report's name, edited in a small modal; the builder's name replaces the one the run filed. */
 export function RenameRunModal({
@@ -43,19 +44,14 @@ export function RenameRunModal({
             }
           }}
         />
-        <Group justify="flex-end" gap="sm">
-          {rename.isError ? (
-            <Text size="xs" c="red" style={{ flex: 1 }} role="alert">
-              {rename.error.message}
-            </Text>
-          ) : null}
+        <ModalActions error={rename.isError ? rename.error.message : null}>
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
           <Button disabled={trimmed === ''} loading={rename.isPending} onClick={submit}>
             Save
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

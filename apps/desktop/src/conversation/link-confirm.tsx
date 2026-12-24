@@ -1,5 +1,6 @@
-import { Button, Group, Modal, Text } from '@mantine/core';
+import { Button, Modal, Text } from '@mantine/core';
 import { useSyncExternalStore } from 'react';
+import { ModalActions } from '../shell/modal-actions';
 
 // The browser's confirm before a link from agent text opens. In the desktop app the shell asks
 // natively instead (`open_web_link`); this one serves Vite and the e2e, where no shell exists.
@@ -55,7 +56,7 @@ export function LinkConfirmHost() {
       <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
         {current?.url}
       </Text>
-      <Group justify="flex-end" mt="md">
+      <ModalActions>
         <Button
           variant="default"
           onClick={() => {
@@ -71,7 +72,7 @@ export function LinkConfirmHost() {
         >
           Open
         </Button>
-      </Group>
+      </ModalActions>
     </Modal>
   );
 }

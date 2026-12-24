@@ -65,6 +65,7 @@ import { ActionAnswer } from './task-now';
 import { taskQuestions } from './task-questions';
 import { taskTimeline } from './task-timeline';
 import { useTaskActions, type TaskAction } from './use-task-actions';
+import { ModalActions } from '../../shell/modal-actions';
 
 const DrawerTab = { Brief: 'brief', Chat: 'chat', Activity: 'activity' } as const;
 type DrawerTab = (typeof DrawerTab)[keyof typeof DrawerTab];
@@ -411,7 +412,7 @@ export function TaskDrawer({
         centered
         size="sm"
       >
-        <Group justify="flex-end" gap="sm">
+        <ModalActions>
           <Button
             variant="default"
             onClick={() => {
@@ -429,7 +430,7 @@ export function TaskDrawer({
           >
             Keep Editing
           </Button>
-        </Group>
+        </ModalActions>
       </Modal>
     </SurfaceDrawer>
   );

@@ -28,6 +28,7 @@ import {
 import { useRemoteHost } from '../../hosts/remote-host';
 import { McpServerRow } from './mcp-server-row';
 import { SettingsCard } from './setting-row';
+import { ModalActions } from '../../shell/modal-actions';
 
 /**
  * What to run in a terminal to sign a Claude plan account in to a server; there is no sign-in 10db can start
@@ -105,7 +106,7 @@ function ApproveModal({
           </Text>
         ) : null}
         {approve.isError ? <Alert color="red">{approve.error.message}</Alert> : null}
-        <Group justify="flex-end">
+        <ModalActions>
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
@@ -122,7 +123,7 @@ function ApproveModal({
           >
             Approve
           </Button>
-        </Group>
+        </ModalActions>
       </Stack>
     </Modal>
   );

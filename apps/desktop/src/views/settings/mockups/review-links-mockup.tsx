@@ -103,7 +103,7 @@ const TUNNEL_STATES: readonly {
 }[] = [
   {
     tone: ConnectionTone.Off,
-    label: 'Stopped until a link or a Test needs it',
+    label: 'Off until you share a link',
     line: 'The tunnel only runs while a link is live, so nothing on this Mac is reachable at rest.',
   },
   {

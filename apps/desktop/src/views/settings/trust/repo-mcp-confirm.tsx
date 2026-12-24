@@ -17,6 +17,7 @@ import {
 import { IconChevronRight } from '@tabler/icons-react';
 import { Fragment, useState, type ReactNode } from 'react';
 import { visibleText } from './visible-text';
+import { ModalActions } from '../../../shell/modal-actions';
 
 /** Commands that fetch a package when they start. */
 const DOWNLOADERS = ['npx', 'bunx', 'uvx'];
@@ -228,19 +229,21 @@ export function RepoMcpConfirm({
             </Text>
           </Collapse>
         </Paper>
-        <Group justify="space-between" wrap="nowrap" gap="sm">
-          <Text size="xs" c={error === null ? 'dimmed' : 'red'}>
-            {error ?? 'Approves this exact config. Any change asks again.'}
-          </Text>
-          <Group gap="sm" wrap="nowrap" style={{ flex: 'none' }}>
-            <Button variant="default" data-autofocus onClick={onCancel}>
-              Cancel
-            </Button>
-            <Button loading={loading} onClick={onConfirm}>
-              Turn On
-            </Button>
-          </Group>
-        </Group>
+        <ModalActions
+          error={error}
+          start={
+            <Text size="xs" c="dimmed">
+              Approves this exact config. Any change asks again.
+            </Text>
+          }
+        >
+          <Button variant="default" data-autofocus onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button loading={loading} onClick={onConfirm}>
+            Turn On
+          </Button>
+        </ModalActions>
       </Stack>
     </Modal>
   );
