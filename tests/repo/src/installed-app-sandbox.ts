@@ -144,10 +144,12 @@ const STUBS: Record<string, readonly string[]> = {
   // STUB_REAL_APP_ROOT; otherwise every pid in STUB_RUNNING runs STUB_RUNNING_NAME of an app in
   // /Applications, or the file STUB_RUNNING_EXECUTABLE (a shell, for a command that only mentions
   // the app, whose text pgrep's long listing then shows as STUB_RUNNING_COMMAND), and
-  // STUB_LSOF_FAILS makes lsof print nothing.
+  // STUB_LSOF_FAILS makes lsof print nothing. STUB_LSOF_SILENT_AFTER_QUIT makes it print nothing once
+  // the app was asked to quit, as it does for a process that has ended and is not yet reaped.
   lsof: [
     '[ -z "${STUB_REAL_APP_ROOT:-}" ] || exec /usr/sbin/lsof "$@"',
     '[ -z "${STUB_LSOF_FAILS:-}" ] || exit 1',
+    'if [ -n "${STUB_LSOF_SILENT_AFTER_QUIT:-}" ] && grep -q "^osascript " "$STUB_LOG"; then exit 1; fi',
     'while [ "$#" -gt 0 ]; do [ "$1" = -p ] && pid="$2"; shift; done',
     'case " ${STUB_RUNNING:-} " in',
     '  *" $pid "*) printf \'p%s\\nn%s\\n\' "$pid" "${STUB_RUNNING_EXECUTABLE:-/Applications/10db.app/Contents/MacOS/${STUB_RUNNING_NAME:-tendb-desktop}}" ;;',
