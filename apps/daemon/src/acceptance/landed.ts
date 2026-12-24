@@ -375,7 +375,7 @@ export function recentlyLandedRuns(db: DbReader, nowMs: number): WorkstreamId[] 
   ];
 }
 
-/** The criteria the run's fix task, or one filed after it, landed and proved. */
+/** The criteria the run's fix task, or one filed after it, landed and proved, or the builder accepted there. */
 function provedByFix(db: DbReader, workstreamId: WorkstreamId): ReadonlySet<string> {
   const fixTaskId = unprovenFollowUpOf(db, workstreamId)?.taskId ?? null;
   const run = fixTaskId === null ? undefined : latestWorkstreamOf(db, fixTaskId);
@@ -388,7 +388,7 @@ function provedByFix(db: DbReader, workstreamId: WorkstreamId): ReadonlySet<stri
         (r.verdict === AcceptanceVerdict.Unclear && reviewFollows),
     )
     .map((r) => r.criterion);
-  return new Set([...proved, ...provedByFix(db, run.id)]);
+  return new Set([...proved, ...acceptedCriteria(db, run.id), ...provedByFix(db, run.id)]);
 }
 
 /**

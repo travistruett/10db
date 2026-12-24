@@ -58,6 +58,9 @@ function Criteria({
     checks[index] === null ? left.find((check) => check.criterion === line) : undefined,
   );
   const openCount = open.filter((check) => check !== undefined).length;
+  const allNotMet = open.every(
+    (check) => check === undefined || check.verdict === AcceptanceVerdict.NotMet,
+  );
   return (
     <Stack gap="xs">
       <Group justify="space-between" gap="sm">
@@ -70,7 +73,7 @@ function Criteria({
           </Text>
         ) : openCount > 0 ? (
           <Text size="xs" c="orange">
-            {`${String(openCount)} of ${String(open.length)} not confirmed`}
+            {`${String(openCount)} of ${String(open.length)} ${allNotMet ? 'not met' : 'not confirmed'}`}
           </Text>
         ) : review === null ? null : (
           <Text size="xs" c={review === 'passed' ? 'green' : 'dimmed'}>

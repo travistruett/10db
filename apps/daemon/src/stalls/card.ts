@@ -206,8 +206,7 @@ const OUT_OF_MOVES_WORDS: Readonly<
 > = {
   [StallOutOfMovesReason.StopHung]: {
     title: "A task won't stop. Cancel it?",
-    sentence: () =>
-      '10db tried to stop it to restart it, and the stop did not finish in 2 minutes.',
+    sentence: () => 'It stalled, and it is still running 2 minutes after it was told to stop.',
   },
   [StallOutOfMovesReason.Again]: {
     title: 'A task stalled again after a restart. Restart it?',
@@ -215,9 +214,8 @@ const OUT_OF_MOVES_WORDS: Readonly<
       `It had not moved for ${span} when this was raised, even after 10db restarted it once.`,
   },
   [StallOutOfMovesReason.NoAttempts]: {
-    title: 'A task stalled and has no restarts left. Restart it?',
-    sentence: () =>
-      'It stalled and has used all its recovery attempts, so 10db did not restart it.',
+    title: 'A task stalled. Restart it?',
+    sentence: () => 'It stopped moving, and whether to restart it is up to you.',
   },
   [StallOutOfMovesReason.Restarting]: {
     title: 'A task is being restarted',

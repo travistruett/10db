@@ -242,7 +242,7 @@ test('a Standard task its review stopped is finished by 10db; a check it left un
   const drawer = page.getByRole('dialog', { name: 'Task' });
   const criteria = drawer.getByRole('list', { name: 'Acceptance criteria' });
   await expect(criteria.getByText("Not met: the change doesn't appear to do this")).toBeVisible();
-  await expect(drawer.getByText('1 of 1 not confirmed')).toBeVisible();
+  await expect(drawer.getByText('1 of 1 not met')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: /^Inbox/ }).click();
   await expect(page.getByRole('option', { name: new RegExp(title) })).toHaveCount(0);
@@ -279,7 +279,7 @@ test('a Standard task 10db cannot finish reaches the builder as one card with th
   await expect(finding).toBeHidden();
   await page.getByRole('button', { name: 'Details · 1 finding' }).click();
   await expect(finding).toBeVisible();
-  await expect(main.getByText(/10db tried it again twice by itself/).first()).toBeVisible();
+  await expect(main.getByText(/It has run 3 times/).first()).toBeVisible();
   // Trying again as it stands is not recommended, and waits for the answer: 10db did that twice.
   const again = page.getByRole('radio', { name: /Try Again/ });
   await expect(again).not.toContainText('Recommended');

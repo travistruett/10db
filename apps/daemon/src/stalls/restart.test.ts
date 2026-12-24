@@ -105,7 +105,7 @@ async function silentRun(
     listInbox(engine.store.db, { states: ['OPEN'] }).filter(keep);
   const stuck = () => open((c) => /stuck|taking too long/.test(c.title));
   const outOfMoves = () =>
-    open((c) => /won't stop|stalled again|no restarts left|being restarted/.test(c.title));
+    open((c) => /won't stop|stalled again|task stalled\. Restart|being restarted/.test(c.title));
   const silence = () => {
     engine.clock.advance(STALL.activeIdleMs + 60_000);
   };

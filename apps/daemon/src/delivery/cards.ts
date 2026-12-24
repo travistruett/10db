@@ -1988,8 +1988,7 @@ const CI_STOP_REASON: Record<
   CiStopped,
   (fixes: number, note: string | null, base: string | null) => string
 > = {
-  limit: (fixes) =>
-    `10db tried ${fixesOf(fixes)} on this pull request. Automatic fixes are paused while the checks still fail.`,
+  limit: (fixes) => `10db ran ${fixesOf(fixes)} on this pull request, and its checks still fail.`,
   no_change: (fixes, _note, base) =>
     base === null
       ? `The last fix changed nothing, so the cause may not be in the code (a flaky check, or the base branch). 10db ran ${fixesOf(fixes)} and starts no more.`
@@ -2004,7 +2003,7 @@ const CI_STOP_REASON: Record<
 function stopSentence(reason: CiStopped, fixes: number): string {
   switch (reason) {
     case 'limit':
-      return `10db tried ${fixesOf(fixes)} and the required checks on the pull request still fail.`;
+      return `The required checks on the pull request still fail after ${fixesOf(fixes)}.`;
     case 'no_change':
       return 'The last fix changed nothing, so 10db stopped fixing the required checks.';
     case 'no_log':
@@ -2303,7 +2302,7 @@ export const prCards = {
         ...fields.brief,
         happened: stopSentence(reason, fixes),
         did: [
-          `10db tried ${fixesOf(fixes)}${baseBrought ? ' and merged the target branch in for a fresh run' : ''}.`,
+          `Ran ${fixesOf(fixes)}${baseBrought ? ' and merged the target branch in for a fresh run' : ''}.`,
         ],
         yours:
           'Whether 10db tries again, with a note or without, or the pull request closes is your call.',

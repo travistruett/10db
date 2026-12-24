@@ -161,7 +161,7 @@ const TRY_OR_STOP =
 
 const WORDS: Readonly<Record<RaisedKind, Words>> = {
   [OutOfMovesKind.Gate]: {
-    happened: "The checks before shipping still fail after 10db's fix tries.",
+    happened: 'The checks before shipping are still failing.',
     did: 'Started fix tasks and ran the checks again after each one.',
     yours: TRY_OR_STOP,
     ifLeft: 'Stays here. Nothing in this batch ships until you answer.',
@@ -174,7 +174,7 @@ const WORDS: Readonly<Record<RaisedKind, Words>> = {
   },
   [OutOfMovesKind.Recovery]: {
     happened: '10db could not get a task going again after restarts.',
-    did: 'Tried to bring the task back after each restart.',
+    did: 'Started the task again after each restart.',
     yours: TRY_OR_STOP,
     ifLeft: 'Stays here. The task goes no further until you answer.',
   },

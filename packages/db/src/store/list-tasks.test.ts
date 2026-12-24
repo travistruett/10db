@@ -257,7 +257,7 @@ describe('listTasks', () => {
     const assertBlocked = (read: ReturnType<typeof getTask>) => {
       expect(read.boardStatus).toBe('blocked');
       expect(read.blocked).toEqual({
-        why: 'CI still fails and 10db reached its fix limit',
+        why: 'CI still fails after each fix',
         next: 'Fix the failing checks on PR #106. This task moves to Done on merge',
       });
     };

@@ -65,13 +65,13 @@ const NOT_SHIPPED: Readonly<Record<BatchFailure, string>> = {
 
 const FAILED: Readonly<Record<WorkstreamFailure, string>> = {
   [WorkstreamFailure.NoResult]: 'Its session stopped without reporting a result',
-  [WorkstreamFailure.GateFailed]: 'Its checks kept failing and ran out of fix attempts',
+  [WorkstreamFailure.GateFailed]: 'Its checks kept failing after each fix',
   [WorkstreamFailure.SessionFailed]: 'Its session kept crashing or could not start',
   [WorkstreamFailure.Blocked]: 'Its session stopped and said why it could not go on',
   [WorkstreamFailure.HandoffLoop]:
     'Its sessions kept handing off on their context without changing a file',
-  [WorkstreamFailure.RetryLimit]: 'It ran out of fix attempts',
-  [WorkstreamFailure.RejectedAtLimit]: 'A reviewer rejected the work with no fix attempts left',
+  [WorkstreamFailure.RetryLimit]: 'It kept failing after each try',
+  [WorkstreamFailure.RejectedAtLimit]: 'A reviewer still rejects the work after each fix',
   [WorkstreamFailure.NothingBuilt]: 'A reviewer rejected the work and there is nothing to ship',
   [WorkstreamFailure.InstallBroken]: "Its copy's installed packages are broken",
   [WorkstreamFailure.NoPnpm]: '10db found no trustworthy pnpm to install its packages',
@@ -80,7 +80,7 @@ const FAILED: Readonly<Record<WorkstreamFailure, string>> = {
 };
 
 const CI_STOPPED: Readonly<Record<CiStopped, string>> = {
-  [CiStopped.Limit]: 'CI still fails and 10db reached its fix limit',
+  [CiStopped.Limit]: 'CI still fails after each fix',
   [CiStopped.NoChange]: 'CI still fails and the last fix changed nothing',
   [CiStopped.NoLog]: 'CI fails and no failed check has a log to read',
   [CiStopped.NoCut]: 'CI fails and 10db could not start a fix',
