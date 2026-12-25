@@ -28,7 +28,7 @@ const VALUES_READ = 2000;
 const NAMES_ITSELF: ReadonlySet<string> = new Set(['host', 'suiteKey']);
 
 /** For what Activity has no way to take back. */
-const LASTING: NoticeDecision['undo'] = {
+export const LASTING: NoticeDecision['undo'] = {
   state: 'final',
   reason: "Activity puts back only a project's settings",
 };
