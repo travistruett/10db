@@ -1,19 +1,12 @@
 import { ProjectId } from '@10db/contracts';
 import { z } from 'zod';
 import { ProjectView } from './api-views';
+import { read } from './checked-call';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 
-async function projectsOf(deps: CommandDeps): Promise<ProjectView[]> {
-  const raw = await deps.api('GET', '/projects');
-  const parsed = z.array(ProjectView).safeParse(raw);
-  if (!parsed.success) {
-    throw new TendbError(
-      `GET /projects answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
-}
+const projectsOf = (deps: CommandDeps): Promise<ProjectView[]> =>
+  read(deps, '/projects', z.array(ProjectView));
 
 const listed = (projects: readonly ProjectView[]): string =>
   projects.map((p) => `${p.name} (${p.id})`).join(', ');

@@ -8,6 +8,7 @@ import {
   WaitRunView,
   WorkstreamView,
 } from './api-views';
+import { call } from './checked-call';
 import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
@@ -19,22 +20,6 @@ import { latestReview, REVIEW_LIMITS, reviewOf } from './run-review';
 import { send, sentUnread } from './sent-action';
 
 const GB = 1024 ** 3;
-
-async function call<S extends z.ZodType>(
-  deps: CommandDeps,
-  method: string,
-  path: string,
-  schema: S,
-  body?: unknown,
-): Promise<z.output<S>> {
-  const parsed = schema.safeParse(await deps.api(method, path, body));
-  if (!parsed.success) {
-    throw new TendbError(
-      `${method} ${path} answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
-}
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 

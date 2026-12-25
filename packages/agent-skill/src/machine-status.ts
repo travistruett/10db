@@ -5,7 +5,7 @@
 import { AdmissionHoldKind, StatusKind, UPDATE_WAIT_STATUS_KEY } from '@10db/contracts';
 import { AdmissionView, StatusView } from './api-views';
 import type { CommandDeps } from './commands';
-import { read } from './detail-commands';
+import { read } from './checked-call';
 import { clean } from './local-paths';
 
 /** The name of the hold an update puts on new work, and its sentence when no status line has one. */

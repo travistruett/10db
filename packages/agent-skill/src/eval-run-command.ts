@@ -9,10 +9,12 @@ import {
   RunEvalLiveBody,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { parseEvalAnswer } from './checked-call';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { onlyProjectByRef, projectWithId } from './project-ref';
+import { parseJson } from './read-json';
 import { send, sentUnread } from './sent-action';
 
 const RUN_USAGE = `usage: ${usageOf('eval-run')}`;
@@ -20,18 +22,6 @@ const RUNS_USAGE = `usage: ${usageOf('eval-runs')}`;
 const NOTHING_STARTED = 'Refused, nothing started.';
 const FAILED_WITH = /failed with (?:400|409): (.*)$/su;
 const LiveRefusalBody = z.object({ refusal: z.enum(EvalLiveRefusal), message: z.string() });
-
-function parse<T>(
-  schema: { safeParse(v: unknown): { success: boolean; data?: T } },
-  raw: unknown,
-  what: string,
-): T {
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success || parsed.data === undefined) {
-    throw new TendbError(`${what} answered something this skill doesn't understand.`);
-  }
-  return parsed.data;
-}
 
 const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
 
@@ -76,16 +66,8 @@ function refusalOf(e: unknown): string | undefined {
   const body = FAILED_WITH.exec(e.message)?.[1];
   if (body === undefined) return undefined;
   if (e.status === 400) return body;
-  const refusal = LiveRefusalBody.safeParse(safeJson(body));
+  const refusal = LiveRefusalBody.safeParse(parseJson(body));
   return refusal.success ? refusal.data.message : undefined;
-}
-
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown; // checked by LiveRefusalBody next
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -100,7 +82,7 @@ export async function evalRunCommand(args: readonly string[], deps: CommandDeps)
   const suite = suiteKeyOf(parsedArgs.suite, RUN_USAGE);
   const base = `/projects/${project.id}/evals/${encodeURIComponent(suite)}/live`;
 
-  const preview = parse(EvalLivePreviewDto, await deps.api('GET', base), `GET ${base}`);
+  const preview = parseEvalAnswer(EvalLivePreviewDto, await deps.api('GET', base), `GET ${base}`);
   if (preview.refusal !== null) {
     const busy =
       preview.refusal === EvalLiveRefusal.Busy && preview.running !== null
@@ -109,7 +91,7 @@ export async function evalRunCommand(args: readonly string[], deps: CommandDeps)
     throw new TendbError(`${NOTHING_STARTED} ${EVAL_LIVE_REFUSAL_TEXT[preview.refusal]}${busy}`);
   }
 
-  const billing = parse(
+  const billing = parseEvalAnswer(
     EvalLiveBillingDto,
     await deps.api('GET', `${base}/billing`),
     `GET ${base}/billing`,
@@ -171,7 +153,7 @@ export async function evalRunsCommand(args: readonly string[], deps: CommandDeps
   const project = await onlyProjectByRef(deps, ref);
   const suite = rawSuite === undefined ? undefined : suiteKeyOf(rawSuite, RUNS_USAGE);
   const path = `/projects/${project.id}/evals/live/runs${suite === undefined ? '' : `?suite=${encodeURIComponent(suite)}`}`;
-  const runs = parse(z.array(EvalLiveRunDto), await deps.api('GET', path), `GET ${path}`);
+  const runs = parseEvalAnswer(z.array(EvalLiveRunDto), await deps.api('GET', path), `GET ${path}`);
   if (runs.length === 0) {
     deps.out('No live runs.');
     return;

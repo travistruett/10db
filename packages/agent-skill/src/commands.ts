@@ -31,6 +31,7 @@ import {
   TaskOwnerView,
   TaskView,
 } from './api-views';
+import { call, read } from './checked-call';
 import { areasCommand } from './areas-command';
 import { checkArguments, isOption } from './command-arguments';
 import { usageOf, type CommandName } from './command-specs';
@@ -100,43 +101,18 @@ const DELIVERY_LABELS: Record<string, string> = {
 
 type Command = (args: readonly string[], deps: CommandDeps) => Promise<void>;
 
-async function get<S extends z.ZodType>(
-  deps: CommandDeps,
-  path: string,
-  schema: S,
-): Promise<z.output<S>> {
-  return call(deps, 'GET', path, schema);
-}
-
-async function call<S extends z.ZodType>(
-  deps: CommandDeps,
-  method: string,
-  path: string,
-  schema: S,
-  body?: unknown,
-): Promise<z.output<S>> {
-  const raw = await deps.api(method, path, body);
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
-    throw new TendbError(
-      `${method} ${path} answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
-}
-
 const CHECK_CONTEXT = 'run context (or look at the Board and Inbox)';
 const CHECK_INBOX = 'run inbox (or look at the Inbox)';
 const CHECK_BOARD = 'look at the Board';
 const CHECK_KNOWLEDGE = 'run knowledge';
 
-const projectsOf = (deps: CommandDeps) => get(deps, '/projects', z.array(ProjectView));
+const projectsOf = (deps: CommandDeps) => read(deps, '/projects', z.array(ProjectView));
 /**
  * The project's open tasks and its newest finished ones, plus the tasks `reach` names: a task finished long
  * ago is in no default list.
  */
 const tasksOf = (deps: CommandDeps, projectId: string, reach?: ListReach) =>
-  get(deps, `/projects/${projectId}/tasks${listReachSearch(reach)}`, z.array(TaskView));
+  read(deps, `/projects/${projectId}/tasks${listReachSearch(reach)}`, z.array(TaskView));
 
 /** The task IDs a draft's `dependsOn` names, as far as they are task IDs. */
 function dependsOnOf(draft: unknown): TaskId[] {
@@ -152,7 +128,7 @@ async function findTask(
   id: string,
 ): Promise<{ projectId: string; task: TaskOwnerView } | null> {
   try {
-    const task = await get(deps, `/tasks/${id}`, TaskOwnerView);
+    const task = await read(deps, `/tasks/${id}`, TaskOwnerView);
     return { projectId: task.projectId, task };
   } catch (error) {
     if (error instanceof TendbError && error.status === 404) return null;
@@ -160,15 +136,15 @@ async function findTask(
   }
 }
 
-const kindsOf = (deps: CommandDeps) => get(deps, '/kinds', z.array(KindView));
-const accountsOf = (deps: CommandDeps) => get(deps, '/accounts', z.array(AccountView));
+const kindsOf = (deps: CommandDeps) => read(deps, '/kinds', z.array(KindView));
+const accountsOf = (deps: CommandDeps) => read(deps, '/accounts', z.array(AccountView));
 
 /** The version the daemon ships and its build, or nulls from a daemon too old to say. */
 async function skillInfo(
   deps: CommandDeps,
 ): Promise<{ skillVersion: string | null; appVersion: string | null }> {
   try {
-    const info = await get(
+    const info = await read(
       deps,
       '/agent-skill',
       z.object({ version: z.string().nullable(), appCommit: z.string().nullable() }),
@@ -558,7 +534,7 @@ const move: Command = async ([raw, column], deps) => {
   if (column !== 'state') {
     const located = await findTask(deps, id);
     if (!located) throw new TendbError(`No open task ${id}. Run context to list them.`);
-    const columns = await get(
+    const columns = await read(
       deps,
       `/projects/${located.projectId}/board-columns`,
       z.array(BoardColumnView),
@@ -664,7 +640,7 @@ const hold: Command = async ([raw], deps) => {
 /** Lists a project's decisions and principles, the builder's own (All Projects) included. Reads only. */
 const knowledge: Command = async ([projectId, ...flags], deps) => {
   if (!projectId) throw new TendbError(`usage: ${usageOf('knowledge')}`);
-  const list = await get(deps, knowledgeListPath(projectId, flags), KnowledgeListView);
+  const list = await read(deps, knowledgeListPath(projectId, flags), KnowledgeListView);
   if (list.search.message) deps.out(list.search.message);
   for (const item of list.items) deps.out(knowledgeLine(item));
   deps.out(

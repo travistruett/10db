@@ -7,6 +7,7 @@ import {
   skillMailboxSigningText,
   type SkillMailboxRequest,
 } from '@10db/contracts';
+import { parseJson } from './read-json';
 
 /** How long a request may sit unread before the daemon counts as gone; it reads each one as it lands. */
 const PICKUP_MS = 5_000;
@@ -153,13 +154,5 @@ function readAnswer(path: string): string | null {
     return readFileSync(path, 'utf8');
   } catch {
     return null;
-  }
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
   }
 }
