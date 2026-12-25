@@ -1,5 +1,5 @@
 import { AreaRole } from '@10db/contracts';
-import { Group, NativeSelect, Text, TextInput } from '@mantine/core';
+import { Group, NativeSelect, Stack, Text, TextInput } from '@mantine/core';
 import { HelpHint } from './help-hint';
 
 /** An area's role as a select holds it: empty for an area with none. */
@@ -58,43 +58,53 @@ export function AreaRoleFields({
   index,
   role,
   route,
+  routeError,
   onChange,
 }: {
   /** The area's place in the list, from 1, which names the fields. */
   readonly index: number;
   readonly role: RoleChoice;
   readonly route: string;
+  readonly routeError?: string | undefined;
   readonly onChange: (next: { readonly role?: RoleChoice; readonly route?: string }) => void;
 }) {
   const n = String(index);
   return (
-    <Group align="flex-end" gap="sm" wrap="wrap">
-      <NativeSelect
-        size="xs"
-        label="Role"
-        aria-label={`Area ${n} role`}
-        data={ROLE_OPTIONS}
-        value={role}
-        w={140}
-        onChange={(e) => {
-          const value = e.currentTarget.value;
-          if (isRoleChoice(value)) onChange({ role: value });
-        }}
-      />
-      <RoleHelp />
-      {role === AreaRole.Page ? (
-        <TextInput
+    <Stack gap={4}>
+      <Group align="flex-end" gap="sm" wrap="wrap">
+        <NativeSelect
           size="xs"
-          label="Route"
-          aria-label={`Area ${n} route`}
-          placeholder="/people (optional)"
-          w={200}
-          value={route}
+          label="Role"
+          aria-label={`Area ${n} role`}
+          data={ROLE_OPTIONS}
+          value={role}
+          w={140}
           onChange={(e) => {
-            onChange({ route: e.currentTarget.value });
+            const value = e.currentTarget.value;
+            if (isRoleChoice(value)) onChange({ role: value });
           }}
         />
+        <RoleHelp />
+        {role === AreaRole.Page ? (
+          <TextInput
+            size="xs"
+            label="Route"
+            aria-label={`Area ${n} route`}
+            placeholder="/people (optional)"
+            w={200}
+            value={route}
+            error={routeError !== undefined}
+            onChange={(e) => {
+              onChange({ route: e.currentTarget.value });
+            }}
+          />
+        ) : null}
+      </Group>
+      {role === AreaRole.Page && routeError !== undefined ? (
+        <Text size="xs" c="red">
+          {routeError}
+        </Text>
       ) : null}
-    </Group>
+    </Stack>
   );
 }

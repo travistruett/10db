@@ -161,6 +161,7 @@ export function AreasField({ drafts, note, onChange }: AreasFieldProps) {
                 index={index + 1}
                 role={draft.role}
                 route={draft.route}
+                routeError={row?.route}
                 onChange={(next) => {
                   onChange(setRole(drafts, draft.key, next));
                 }}
