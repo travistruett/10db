@@ -22,7 +22,7 @@ import { formatCost } from './model-format';
 import { settingSummary } from './model-setting-options';
 import { CellFields } from './playbook-cell-fields';
 import { isEmptyCell, noneLabels, ownCell, scopeSource } from './playbook-edits';
-import { rigorLabel } from './rigor-labels';
+import { EFFORT_LABELS, rigorLabel } from './rigor-labels';
 import { ROLES } from './role-labels';
 
 const roleLabel = (cell: PlaybookCellDto): string =>
@@ -32,7 +32,7 @@ const roleLabel = (cell: PlaybookCellDto): string =>
 function resolvedLine(pick: RolePickDto | undefined, names: ReadonlyMap<string, string>): string {
   if (pick === undefined) return 'Reading…';
   if (pick.model === null) return 'Nothing chosen';
-  return `${names.get(pick.model) ?? pick.model}${pick.effort === null ? '' : ` · ${pick.effort}`}`;
+  return `${names.get(pick.model) ?? pick.model}${pick.effort === null ? '' : ` · ${EFFORT_LABELS[pick.effort]}`}`;
 }
 
 /** What a pick costs, when that is known, then why it was chosen. */
@@ -67,7 +67,7 @@ export function PlaybookCellButton({
         ? 'Nothing chosen'
         : (names.get(pick.model) ?? pick.model);
   const setting = settingSummary(cell.model.value ?? { kind: 'automatic' }, names);
-  const detail = `${pick?.effort == null ? '' : `${pick.effort} · `}${setting}${changedHere ? ' · set here' : ''}`;
+  const detail = `${pick?.effort == null ? '' : `${EFFORT_LABELS[pick.effort]} · `}${setting}${changedHere ? ' · set here' : ''}`;
   return (
     <UnstyledButton
       // The popover's target props: its ref, id and aria-haspopup/aria-expanded, which a button allows.

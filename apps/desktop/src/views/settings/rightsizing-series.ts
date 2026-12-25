@@ -1,4 +1,5 @@
 import type {
+  Effort,
   ModelProfileId,
   ModelRowDto,
   ModelSource,
@@ -18,6 +19,7 @@ export interface ChartPoint extends ParetoPoint {
   readonly id: number;
   readonly profileId: ModelProfileId;
   readonly name: string;
+  readonly effort: Effort;
   /** Where the Intelligence and the cost per task came from. */
   readonly intelligenceSource: ModelSource | null;
   readonly costSource: ModelSource | null;
