@@ -1,6 +1,5 @@
 import {
   ALL_RIGORS,
-  RIGOR_FIGURES_PERIODS,
   RIGORS,
   rigorTitle,
   type ProjectId,
@@ -8,11 +7,12 @@ import {
   type RigorFiguresPeriod,
   type RigorFiguresRowDto,
 } from '@10db/contracts';
-import { Alert, SegmentedControl, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Stack, Table, Text, Title } from '@mantine/core';
 import { useState } from 'react';
 import { useRigorFigures } from '../../daemon/rigor-figures-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { RaisedPanel } from '../../shell/raised-panel';
+import { PeriodControl } from './period-control';
 
 /** The table's scroll width, kept by its placeholder. */
 const TABLE_MIN_WIDTH = 900;
@@ -34,16 +34,12 @@ const rowLabel = (rigor: RigorFiguresRowDto['rigor']): string =>
   rigor === ALL_RIGORS ? 'All' : rigorTitle(rigor);
 
 /** One decimal, none when whole; a dash when there was nothing to average. */
-function figure(value: number | null): string {
+export function figure(value: number | null): string {
   return value === null ? '–' : String(Number(value.toFixed(1)));
 }
 
 function share(value: number | null): string {
   return value === null ? '–' : `${String(Math.round(value * 100))}%`;
-}
-
-function periodOf(value: string): RigorFiguresPeriod | null {
-  return RIGOR_FIGURES_PERIODS.find((p) => String(p) === value) ?? null;
 }
 
 function FigureRow({ row }: { readonly row: RigorFiguresRowDto }) {
@@ -84,17 +80,7 @@ export function RigorPanel({ projectId }: { readonly projectId: ProjectId | null
       <Text size="sm" c="dimmed">
         Work per done task, by the rigor each task has now
       </Text>
-      <SegmentedControl
-        size="xs"
-        w="fit-content"
-        aria-label="Period"
-        data={RIGOR_FIGURES_PERIODS.map((p) => ({ value: String(p), label: `${String(p)} days` }))}
-        value={String(days)}
-        onChange={(value) => {
-          const next = periodOf(value);
-          if (next !== null) setDays(next);
-        }}
-      />
+      <PeriodControl label="Period" days={days} onChange={setDays} />
       {figures.isError ? (
         <Alert color="red" title="Couldn't load the work per rigor">
           {figures.error.message}

@@ -1,16 +1,16 @@
-import {
-  RIGOR_FIGURES_PERIODS,
-  type AcceptanceChecking,
-  type AcceptanceRow,
-  type ProjectId,
-  type RigorFiguresPeriod,
+import type {
+  AcceptanceChecking,
+  AcceptanceRow,
+  ProjectId,
+  RigorFiguresPeriod,
 } from '@10db/contracts';
-import { Alert, Anchor, SegmentedControl, Stack, Table, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Stack, Table, Text, Title } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAcceptanceFigures } from '../../daemon/acceptance-queries';
 import { LoadingTable, useLoadingDelayElapsed } from '../../shell/page-loading';
 import { RaisedPanel } from '../../shell/raised-panel';
+import { PeriodControl } from './period-control';
 
 const ACCEPTANCE_LISTS = ['Completed', 'Sent back', 'Sent to you'] as const;
 
@@ -41,10 +41,6 @@ function notCheckingLine(checking: AcceptanceChecking): string | null {
   return checking.reason === 'no_account'
     ? "Acceptance isn't checking: no account can answer decisions"
     : "Acceptance isn't checking: it's off in Settings";
-}
-
-function periodOf(value: string): RigorFiguresPeriod | null {
-  return RIGOR_FIGURES_PERIODS.find((p) => String(p) === value) ?? null;
 }
 
 const when = (iso: string): string => new Date(iso).toLocaleString();
@@ -111,17 +107,7 @@ export function AcceptancePanel({ projectId }: { readonly projectId: ProjectId }
       <Text size="sm" c="dimmed">
         Whether each finished task did what its criteria asked
       </Text>
-      <SegmentedControl
-        size="xs"
-        w="fit-content"
-        aria-label="Acceptance period"
-        data={RIGOR_FIGURES_PERIODS.map((p) => ({ value: String(p), label: `${String(p)} days` }))}
-        value={String(days)}
-        onChange={(value) => {
-          const next = periodOf(value);
-          if (next !== null) setDays(next);
-        }}
-      />
+      <PeriodControl label="Acceptance period" days={days} onChange={setDays} />
       {figures.isError ? (
         <Alert color="red" title="Couldn't load the acceptance counts">
           {figures.error.message}
