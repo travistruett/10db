@@ -115,7 +115,8 @@ export function relativeLocation(location: string, target: AppTarget): string {
     return location;
   }
   if (url.origin !== target.origin) return location;
-  return `${url.pathname}${url.search}${url.hash}`;
+  // A leading `//` in a redirect names another host, so the path keeps one slash.
+  return `${url.pathname.replace(/^\/+/, '/')}${url.search}${url.hash}`;
 }
 
 export function hostOnlyCookie(cookie: string): string {
