@@ -83,6 +83,8 @@ const READ_BY_REPO_TESTS = [
   // claude-tools-reviewed.test.ts reads the pin, the reviewed version and the listing.
   /^apps\/daemon\/src\/environment\/agent-pins\.ts$/,
   /^apps\/daemon\/src\/guard\/reviewed-tools(\.ts|\.listing\.json)$/,
+  // governance.test.ts holds the daemon's version at the manifest's.
+  /^apps\/daemon\/src\/version\.ts$/,
 ];
 
 /**
