@@ -355,7 +355,10 @@ async function pageChange(
         );
   const landed = getPassProgress(db, pass.id).sharedLanded;
   const shared = listSharedChanges(db, pass.id)
-    .filter((c) => c.taskId === task.id && c.seq > landed)
+    // A change the builder dropped, and the row that dropped it, are no part of the page.
+    .filter(
+      (c) => c.taskId === task.id && c.seq > landed && c.dropOf === null && c.droppedBy === null,
+    )
     .flatMap((c) => c.paths);
   if (paths.length === 0 && shared.length === 0) return null;
   const patch =
