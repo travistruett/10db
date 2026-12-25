@@ -50,6 +50,7 @@ import {
   type IssueFilters,
 } from './issue-list-model';
 import { ModalActions } from '../../../shell/modal-actions';
+import { toggled } from '../../../shell/toggled';
 
 const READY = 'Ready';
 /** The select's value for the holding column, so the choice never depends on that column's name. */
@@ -189,12 +190,7 @@ export function ImportLinearModal({
   const toggle = (issue: LinearIssueRow) => {
     if (!tickable(issue)) return;
     forgetErrors();
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(issue.id)) next.delete(issue.id);
-      else next.add(issue.id);
-      return next;
-    });
+    setSelected((current) => toggled(current, issue.id));
   };
   const toggleGroup = (
     group: { rows: readonly LinearIssueRow[]; key: string; heading: string },

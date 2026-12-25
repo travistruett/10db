@@ -48,6 +48,7 @@ import {
   type RemoveDraftGoalTarget,
   type WithdrawTarget,
 } from './undo-modals';
+import { toggled } from '../../../shell/toggled';
 
 export interface ProposedPaneProps {
   readonly view: ShapeViewDto | undefined;
@@ -407,12 +408,7 @@ export function ProposedPane({
                 preview={view.preview}
                 folded={folded}
                 onFold={(key) => {
-                  setFolded((now) => {
-                    const next = new Set(now);
-                    if (next.has(key)) next.delete(key);
-                    else next.add(key);
-                    return next;
-                  });
+                  setFolded((now) => toggled(now, key));
                 }}
                 actionsFor={actionsFor}
                 reviewOf={reviewOf}

@@ -35,6 +35,7 @@ import { useSeenReports } from './seen-reports';
 import { NewTopicModal } from './new-topic-modal';
 import { RunRowMenu, TopicRowMenu } from './radar-row-menu';
 import { topicName } from './topic-words';
+import { toggled } from '../../shell/toggled';
 
 /** "now", "8m", "3h", "2d" or "Dec 1": a row's age, short enough to leave its name the room. */
 function shortAge(at: string, now: number): string {
@@ -224,12 +225,7 @@ export function RadarPanel({
   );
 
   const toggle = (key: string): void => {
-    setCollapsed((now) => {
-      const next = new Set(now);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setCollapsed((now) => toggled(now, key));
   };
   const [creating, setCreating] = useState(false);
 
