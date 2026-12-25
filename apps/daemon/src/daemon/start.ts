@@ -111,7 +111,6 @@ import {
   patchAccount,
   patchTask,
   queryCount,
-  refuseGatewayAccounts,
   seedDefaultAccount,
   setAppSetting,
   getSessionOfConversationThread,
@@ -1178,8 +1177,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }
   }
   migrateDatabase(db, migrationsDir);
-  // Before anything parses an account: a retired kind would fail there with no hint of what to remove.
-  refuseGatewayAccounts(db);
   // Before the knowledge check below: the first run rewrites the file, which can renumber the rows the search
   // indexes point at, and the rewrite rebuilds them. Nothing else runs or listens yet.
   const judgeLogStore = createStore(db, () => clock.now());
