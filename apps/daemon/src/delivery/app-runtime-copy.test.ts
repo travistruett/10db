@@ -30,7 +30,7 @@ import {
   setProjectFile,
   setReviewGeneration,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { GateRequest } from '../verify';
 import { ManualClock } from '../clock';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
@@ -58,10 +58,6 @@ beforeEach(() => {
     { trigger: false },
   );
 });
-afterEach(() => {
-  h.close();
-});
-
 const worktrees = (): string[] =>
   [...h.git$('worktree', 'list', '--porcelain').matchAll(/^worktree (.+)$/gm)].map(
     (m) => m[1] ?? '',

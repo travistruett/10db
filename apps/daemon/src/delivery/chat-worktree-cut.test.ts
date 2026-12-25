@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { ConversationState, WorkPlace } from '@10db/contracts';
 import { getChat, setChatWork, type ChatRow } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { gitIn, seedChat } from '../../test/fixtures';
 import { chatWorktreeLockReason, ChatWorktreeError, cutChatWorktree } from './chat-worktree-cut';
@@ -14,10 +14,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 const branchExists = (branch: string): boolean => gitIn(h.repo, 'branch', '--list', branch) !== '';
 
 /** A chat that has recorded where its move goes: the branch and the path, no base yet. */

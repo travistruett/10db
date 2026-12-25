@@ -30,7 +30,7 @@ import {
   setWorkstreamNotice,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import {
   createInboxService,
@@ -79,10 +79,6 @@ beforeEach(() => {
   h = createDeliveryHarness();
   inbox = answering();
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Records `path` as a commit `workstreamId` made through the commit tool. */
 function commitAs(workstreamId: WorkstreamId, path: string, content: string): string {
   const sha = h.commit(path, content);

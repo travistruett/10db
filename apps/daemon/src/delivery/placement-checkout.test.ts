@@ -19,7 +19,7 @@ import {
   listWorkstreams,
   patchTask,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { gitIn } from '../../test/fixtures';
 import { jobKey, JobQueue, seedAndInstall } from './index';
@@ -32,10 +32,6 @@ beforeEach(() => {
   // A project whose default is Your folder: each task's own placement decides where it runs.
   h = createDeliveryHarness({}, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 const shared = (title: string) => h.addTask(title, { workspaceMode: WorkspaceMode.Shared });
 const copy = (title: string, areas = ['api']) =>
   h.addTask(title, { workspaceMode: WorkspaceMode.Worktree, areas });

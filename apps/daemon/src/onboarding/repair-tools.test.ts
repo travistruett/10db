@@ -2,7 +2,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OnboardingState, OnboardingWhy } from '@10db/contracts';
 import { latestWorkstreamOf, openOnboardingTasks } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import {
   createDeliveryHarness,
@@ -38,10 +38,6 @@ beforeEach(() => {
   h.teammatePush('main', 'Makefile', MAKEFILE);
   h.git$('fetch', 'origin');
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Services over the harness's store, as one daemon start builds them; the session's lane is not run. */
 function daemon() {
   const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {

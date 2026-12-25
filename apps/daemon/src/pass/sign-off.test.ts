@@ -773,7 +773,7 @@ describe('a Sign Off from the Ready card that does not land', () => {
 
 describe('finishSignOff', () => {
   beforeAll(async () => {
-    w = await openPassWorld();
+    w = await openPassWorld({ outlivesTest: true });
   });
   afterAll(() => {
     w.close();

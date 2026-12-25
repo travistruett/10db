@@ -6,7 +6,7 @@ import {
   type ProjectFileActions,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
@@ -20,10 +20,6 @@ import { baseHasFile, createOnboarding, createProver, createRunHosts } from './i
 import { initialRows, readRecord, runDto, writeRecord, type OnboardingRecord } from './run-record';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const DRAFT: ProjectFileActions = { app: { name: 'Start the app', command: 'make up' } };
 const abort = new AbortController();
 

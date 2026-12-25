@@ -19,7 +19,7 @@ import {
   patchTask,
   patchWorkstream,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn } from '../../test/delivery-worlds';
 import { flagFailedRun, planAttach, SymptomKind } from '../inbox';
@@ -34,10 +34,6 @@ beforeEach(() => {
     { trigger: false },
   );
 });
-afterEach(() => {
-  h.close();
-});
-
 function inCopy(title: string): TaskDto {
   const task = h.addTask(title);
   h.store.write((w) => patchTask(w, task.id, { workspaceMode: 'worktree' }));

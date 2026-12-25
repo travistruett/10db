@@ -11,7 +11,7 @@ import {
 import { dirname, join } from 'node:path';
 import { BuilderOwns, type BatchDto } from '@10db/contracts';
 import { getBatch, listWorkstreams, patchProject, patchWorkstream, setBatchNotice } from '@10db/db';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf } from '../../test/delivery-worlds';
 import { createTempRepo, isolatedGitEnv, gitIn } from '../../test/fixtures';
@@ -234,10 +234,6 @@ describe('whether a migration on both sides is the branch’s own', () => {
 });
 
 describe('carrying a batch over when main and the batch both added migrations', () => {
-  afterEach(() => {
-    h.close();
-  });
-
   it("keeps main's migrations, re-creates the branch's after them under its name with no card, tells the batch what was renumbered, and adds what a later catch-up renumbered", async () => {
     const batch = await bothSidesAdded([{ tag: '0001_mine', sql: 'alter table a add b;\n' }]);
     const calls: (readonly CarriedMigration[])[] = [];

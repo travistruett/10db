@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CARD_NO_PUSH, type InboxItemDto } from '@10db/contracts';
 import { clearWorktreePath, getBatch, getBatchRow } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   createDeliveryHarness,
   type DeliveryHarness,
@@ -28,10 +28,6 @@ function build(workspaceMode: 'worktree' | 'shared'): void {
     }),
   });
 }
-afterEach(() => {
-  h.close();
-});
-
 const labels = (card: InboxItemDto): string[] => card.options.map((o) => o.label);
 
 const recover = () => recoverOn(h);

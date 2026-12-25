@@ -9,7 +9,7 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { COPY_NEEDS_REVIEW, WorkstreamState, type TaskDto } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 
 let h: DeliveryHarness;
@@ -24,10 +24,6 @@ beforeEach(() => {
     { trigger: false },
   );
 });
-afterEach(() => {
-  h.close();
-});
-
 /** A task the builder placed in a separate copy once it existed, as the placement control does. */
 function inCopy(title: string): TaskDto {
   const task = h.addTask(title);

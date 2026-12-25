@@ -14,7 +14,7 @@ import {
   transitionWorkstream,
   type WorkstreamRow,
 } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { SecretHandling, type Git } from '../git';
 import { flagFailedRun } from '../inbox';
@@ -23,10 +23,6 @@ import { parkLane, ParkReason, type OwedPark } from './lane-park';
 import { sweepStrandedLanes } from './lane-stranded';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const parkSweep = () =>
   createParkSweep({
     db: h.store.db,

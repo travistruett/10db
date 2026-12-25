@@ -49,7 +49,7 @@ import {
   transitionWorkstream,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { waitFor, writeIn } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
 import {
@@ -91,10 +91,6 @@ const PAGES: Partial<ProjectInput> = {
 };
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** A put-back that puts nothing back: the tasks these tests open have no kept work. */
 const nothingKept: PutBackKeptWork = () => Promise.resolve({ applied: [], left: [] });
 const LEASE = { leaseMs: 60_000, putBack: nothingKept };

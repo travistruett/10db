@@ -11,7 +11,7 @@ import {
   VerifyThrough,
 } from '@10db/contracts';
 import { getPass, getProject, passCopyFacts, patchPassCopy, patchProject } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { waitFor } from '../../test/fixtures';
@@ -22,10 +22,6 @@ import { createGateRunner } from '../verify';
 import { createPassCopyRuns, openPass, retryPassCopy, type PassCopyRuns } from './index';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const noPage = (): Promise<never> => Promise.reject(new Error('boom'));
 
 /** A pass's apps over the harness: the real gate runs the dev login and the app command, the page answers. */

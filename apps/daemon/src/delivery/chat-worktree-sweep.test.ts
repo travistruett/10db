@@ -10,7 +10,7 @@ import {
   setAppSetting,
   setChatWork,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { gitIn, seedChat } from '../../test/fixtures';
 import { chatWorktreePinKey } from '../git';
@@ -23,10 +23,6 @@ import { sweepWorktrees } from './worktree-sweep';
 // closed, has commits of its own and its branch is merged. Real git, a real store, a fake GitHub.
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 interface MadeChat {
   readonly id: ChatId;
   readonly path: string;

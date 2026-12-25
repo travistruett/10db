@@ -1,6 +1,6 @@
 import { WorkspaceMode } from '@10db/contracts';
 import { getBatch, getTask, listWorkstreams, patchTask } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { createFailedRestarts } from './restart';
 
@@ -9,10 +9,6 @@ beforeEach(() => {
   // The ship trigger is on: it is what checks the batch a fresh start left once the new cut ends.
   h = createDeliveryHarness({}, { networkTimeoutMs: 60_000 });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Holds the queue `key` until the returned release runs, so a job queued behind it stays pending. */
 function hold(key: string): () => void {
   let release = (): void => undefined;

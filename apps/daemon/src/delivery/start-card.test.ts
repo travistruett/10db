@@ -2,7 +2,7 @@ import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BuilderOwns, Urgency } from '@10db/contracts';
 import { getBatch, listBatches, listWorkstreams } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import {
   BY_ANSWER,
@@ -28,10 +28,6 @@ beforeEach(() => {
     }),
   });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Refuses a start of `title`'s tasks because the checkout is dirty; returns the card. */
 async function refusedStart(...titles: string[]) {
   const tasks = titles.map((t, i) => h.addTask(t, { areas: [i === 0 ? 'api' : 'ui'] }));

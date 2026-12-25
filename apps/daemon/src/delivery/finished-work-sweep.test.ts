@@ -21,7 +21,7 @@ import {
   setTaskStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import {
   branchOf,
@@ -48,10 +48,6 @@ beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
   clock = new ManualClock();
 });
-afterEach(() => {
-  h.close();
-});
-
 /** The sweep as the daemon wires it, on a clock the test moves. */
 function createSweep(): () => Promise<void> {
   const sweep = createFinishedWorkSweep(

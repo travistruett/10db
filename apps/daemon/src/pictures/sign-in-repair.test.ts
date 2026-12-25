@@ -1,7 +1,7 @@
 import { readAppPreviewHealth } from '../app-preview-health';
 import { AppCommandIntent, AppUrl, SignInCheckState, type TaskId } from '@10db/contracts';
 import { findOpenByFoldKey, getProject, patchProject } from '@10db/db';
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { picturesOver } from '../../test/pictures-over';
@@ -19,10 +19,6 @@ import { createCommandRecorder, createSignInReporter, lastCommandRuns } from './
 import { signInBasis, signInRecordOf } from './sign-in-record';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const MIN = 60_000;
 
 /**

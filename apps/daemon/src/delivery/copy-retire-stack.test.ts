@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseProjectFile } from '@10db/contracts';
 import { getBatch, getPullRequestCopy, setProjectFile, transitionBatch } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { keepParked, parkedContainers, type ComposeEngine, type CopyStacks } from '../sandbox';
@@ -17,10 +17,6 @@ beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
   ran = join(h.dataDir, 'order');
 });
-afterEach(() => {
-  h.close();
-});
-
 /** A project whose 10db.json names a copy profile whose teardown notes that it ran. */
 function withProfile(command = `echo teardown >> '${ran}'`): void {
   const text = JSON.stringify({

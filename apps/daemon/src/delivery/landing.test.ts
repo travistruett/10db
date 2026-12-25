@@ -1,14 +1,10 @@
 import { BatchDto, ConflictError, NOTICE_BODY_MAX, type TaskDto } from '@10db/contracts';
 import { getBatch, insertWorkstream, listBatches, listWorkstreams } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { GhError } from '../github';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** Starts the tasks as one batch and waits for its cut. */
 async function start(title: string, ...tasks: TaskDto[]): Promise<BatchDto> {
   const batch = h.only(

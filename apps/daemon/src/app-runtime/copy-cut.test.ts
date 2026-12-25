@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { CopyId, CopyName, parseProjectFile } from '@10db/contracts';
 import { setProjectFile } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { madeWorktreeRoot, sweepOrphanStacks } from '../delivery';
 import { WORKTREE_LOCK_PREFIX } from '../git';
@@ -12,10 +12,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** A project whose 10db.json names a copy profile. */
 function withProfile(): void {
   h.state.write((c) => {

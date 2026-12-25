@@ -1,6 +1,6 @@
 import { ConflictError, type TaskLanding } from '@10db/contracts';
 import { getTask, insertBatch, insertWorkstream, patchProject, setTaskStatus } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { moveRetiredLandings } from './retired-landings';
 
@@ -8,10 +8,6 @@ import { moveRetiredLandings } from './retired-landings';
 // pull requests directly now, so such a task could not join a batch that merges into main.
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const NEXT: TaskLanding = { kind: 'branch', branch: 'next' };
 const landingOf = (id: string) => getTask(h.store.db, id as never).landing;
 const run = () => moveRetiredLandings(h.ctx, new AbortController().signal);

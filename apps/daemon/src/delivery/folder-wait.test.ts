@@ -1,6 +1,6 @@
 import { ConversationState } from '@10db/contracts';
 import { deleteCuttingBatch, insertBatch, patchConversation } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitForAsync, seedChat } from '../../test/fixtures';
 import { reserveGitNaming } from './folder-wait';
@@ -8,10 +8,6 @@ import { reserveGitNaming } from './folder-wait';
 // Sessions spec §7.3: a wait that ends in an error leaves no git work holding Your folder.
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 describe('reserveGitNaming', () => {
   it('releases the folder it was handed when taking its notice off the batch fails', async () => {
     h = createDeliveryHarness({}, { trigger: false });

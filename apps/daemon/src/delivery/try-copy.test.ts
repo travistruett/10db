@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getProject } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { tempDir } from '../../test/fixtures';
@@ -10,10 +10,6 @@ import { lastCommandRuns } from '../pictures';
 import { createTryCopies, type TryCopies } from './try-copy';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 /** The try copies of a daemon over the harness's repository, with a browser that signs in as told. */
 function tryCopies(signIn: Parameters<typeof copyAppRuntime>[1]): {
   readonly tries: TryCopies;

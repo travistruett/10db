@@ -1,6 +1,6 @@
 import { CardDecider, DecisionRule, type BatchDto } from '@10db/contracts';
 import { getInboxItem, patchProject } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { migrateAfterLanding } from './copy-landing-cards';
 
@@ -8,10 +8,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ defaultRigor: 'standard' });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** A landing of one migration file into the base: the commit before it and the commit it made. */
 async function landing(
   title: string,

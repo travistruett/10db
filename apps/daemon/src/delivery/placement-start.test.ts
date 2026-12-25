@@ -12,7 +12,7 @@ import {
   patchTask,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { jobKey, JobQueue } from './index';
 
@@ -23,10 +23,6 @@ beforeEach(() => {
   // can refuse a cut, which deletes its batch, so the limit is generous here.
   h = createDeliveryHarness({}, { trigger: false, networkTimeoutMs: 60_000 });
 });
-afterEach(() => {
-  h.close();
-});
-
 const shared = (title: string, opts: { dependsOn?: TaskDto['id'][] } = {}) =>
   h.addTask(title, { workspaceMode: WorkspaceMode.Shared, ...opts });
 const copy = (title: string, opts: { dependsOn?: TaskDto['id'][] } = {}) =>

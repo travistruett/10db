@@ -152,12 +152,17 @@ export async function openPassWorld(
     readonly project?: Partial<ProjectInput>;
     /** The pass's page cap; else the default. */
     readonly pageCap?: number;
+    /** The harness's `outlivesTest`, for a world a suite opens once. */
+    readonly outlivesTest?: boolean;
     /** Join the Board task (default), create the page in the pass, or leave it on the Board. */
     readonly people?: 'join' | 'create' | 'park';
   } = {},
 ): Promise<PassWorld> {
   const { h, settings, boardPeople } = timedSetup(SetupPhase.World, () => {
-    const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
+    const h = createDeliveryHarness(
+      { ...PASS_PROJECT, ...opts.project },
+      { outlivesTest: opts.outlivesTest ?? false },
+    );
     publish(h, PAGE_FILES);
     const settings = h.addTask('Settings: UI work', { areas: ['settings', 'src', 'deps'] });
     const boardPeople =

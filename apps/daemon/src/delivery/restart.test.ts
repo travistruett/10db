@@ -24,7 +24,7 @@ import {
   setTaskStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { decidedByBuilder } from '../inbox';
 import { createFailedRestarts, type FailedRestarts } from './restart';
@@ -42,10 +42,6 @@ function boot(): void {
   });
 }
 beforeEach(boot);
-afterEach(() => {
-  h.close();
-});
-
 /** Alpha started in a batch of its own, one commit on the branch, then failed. */
 async function failedAlone() {
   const alpha = h.addTask('Alpha');

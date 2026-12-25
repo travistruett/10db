@@ -10,7 +10,7 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   createDeliveryHarness,
   type DeliveryHarness,
@@ -19,10 +19,6 @@ import {
 import { tempDir, waitForAsync, seedChat } from '../../test/fixtures';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 type End = 'SHIPPED' | 'CLOSED' | 'ABANDONED';
 const ENDS: readonly End[] = ['SHIPPED', 'CLOSED', 'ABANDONED'];
 

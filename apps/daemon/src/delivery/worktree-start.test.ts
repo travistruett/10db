@@ -21,7 +21,7 @@ import {
   seedProject,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf } from '../../test/delivery-worlds';
 import { gitIn } from '../../test/fixtures';
@@ -37,10 +37,6 @@ beforeEach(() => {
   // These tests move batches by hand; the ship trigger would race them.
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 /** Every worktree git lists for the main checkout, the main checkout first. */
 function worktrees(): WorktreeEntry[] {
   return parseWorktreeList(h.git$('worktree', 'list', '--porcelain', '-z'));

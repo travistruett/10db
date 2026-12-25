@@ -10,7 +10,7 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { execFileSync } from 'node:child_process';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { isolatedGitEnv } from '../../test/fixtures';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 
@@ -22,10 +22,6 @@ let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
 });
-afterEach(() => {
-  h.close();
-});
-
 interface GoalTask {
   readonly rigor?: 'light' | 'standard' | 'careful';
   readonly kinds?: readonly string[];

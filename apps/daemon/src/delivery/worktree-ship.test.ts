@@ -44,7 +44,7 @@ import {
   setTaskStatus,
   transitionBatch,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { branchOf, commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { FakeCamera } from '../../test/fake-camera';
@@ -91,10 +91,6 @@ beforeEach(() => {
   gateOut = join(h.dataDir, 'gate-ran-in');
   gate('true');
 });
-afterEach(() => {
-  h.close();
-});
-
 /** The project's gate: `check`, then the directory it ran in, written to `gateOut`. */
 function gate(check: string): void {
   h.state.write((c) =>

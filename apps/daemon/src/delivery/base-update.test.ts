@@ -24,7 +24,7 @@ import {
   patchWorkstream,
   schema,
 } from '@10db/db';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { decidedByBuilder } from '../inbox';
 import { opened, pathOf } from '../../test/delivery-worlds';
@@ -49,10 +49,6 @@ import { INSTALL_SUMMARY } from './worktree-dependencies';
 vi.setConfig({ testTimeout: 120_000 });
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const signal = new AbortController().signal;
 
 const noticesKeyed = (batchId: BatchId, key: string) =>

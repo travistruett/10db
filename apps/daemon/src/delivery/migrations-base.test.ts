@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getBatch } from '@10db/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { checkoutOf, commitIn, opened as openedWorld } from '../../test/delivery-worlds';
 import { gitIn } from '../../test/fixtures';
@@ -9,10 +9,6 @@ import { baseConflictFilingRefusal, createBaseUpdates, createMigrationsBase } fr
 import { MERGE_ROUTE } from './migrations-base';
 
 let h: DeliveryHarness;
-afterEach(() => {
-  h.close();
-});
-
 const signal = new AbortController().signal;
 const DRIZZLE = 'packages/db/drizzle';
 const JOURNAL = `${DRIZZLE}/meta/_journal.json`;
