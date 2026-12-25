@@ -4,23 +4,29 @@ import {
   HoldFor,
   StopRefusal,
   type AppCost,
-  type RunningApp,
   type TaskId,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { AdmissionKind, admitStart, copyBudgetBytes, expectedBytes } from './budget-rule';
+import {
+  AdmissionKind,
+  admitStart,
+  copyBudgetBytes,
+  expectedBytes,
+  type StoppableApp,
+} from './budget-rule';
 
 const GB = 1_000_000_000;
 const MIN = 60_000;
 
-const app = (name: string, over: Partial<RunningApp> = {}): RunningApp => ({
+const app = (name: string, over: Partial<StoppableApp> = {}): StoppableApp => ({
   target: { kind: AppTargetKind.Task, taskId: name as TaskId },
-  copyId: name.padEnd(12, '0') as RunningApp['copyId'],
+  copyId: name.padEnd(12, '0') as StoppableApp['copyId'],
   label: name,
   bytes: 2 * GB,
   idleMs: 10 * MIN,
   openedIn: null,
   refusesStop: null,
+  engineBytes: 0,
   ...over,
 });
 
@@ -148,5 +154,16 @@ describe('admitting a start', () => {
     });
     expect(skipped).toMatchObject({ kind: AdmissionKind.Skip, stops: [] });
     expect(skipped.sentence).toContain('Not started: Starting this needs about 2.0 GB');
+  });
+
+  it('stops nothing for an engine shortage that no stop would ease', () => {
+    const engine = { floorBytes: 4 * GB, engineTotalBytes: 12 * GB, engineFreeBytes: 3 * GB };
+    const holds = app('holds', { engineBytes: 2 * GB });
+    const work = { ...base, ...engine, holdFor: HoldFor.Work };
+    expect(admitStart({ ...work, running: [app('none')] })).toMatchObject({
+      kind: AdmissionKind.Skip,
+      stops: [],
+    });
+    expect(admitStart({ ...work, running: [app('none'), holds] }).stops).toEqual([holds.target]);
   });
 });

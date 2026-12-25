@@ -346,7 +346,8 @@ export const SPECS = table({
   quarantine: {
     args: '<projectId> <2-20|off>',
     effect: Effect.Action,
-    summary: 'set a flaky vitest file aside after N flakes; only when the builder asks',
+    summary:
+      'set a flaky vitest file aside after N flakes; refused today, so nothing turns it on yet',
     accepts: TWO,
     options: [PROJECT_ID, ['<2-20|off>', 'how many flakes, or off']],
   },

@@ -303,6 +303,31 @@ describe('Prove through the real runtime and a real repository', () => {
     expect(onboarding.openAsTask(h.project.id)).toBe(again);
   });
 
+  it('refuses a setup whose teardown may delete a volume of the builder’s own stack before anything runs', async () => {
+    h.teammatePush(
+      'main',
+      'docker-compose.yml',
+      'services:\n  db:\n    image: postgres\nvolumes:\n  pgdata:\n    name: shop-pgdata\n',
+    );
+    // The recipe only reads as a removal: `:` ignores its arguments.
+    h.teammatePush(
+      'main',
+      'Makefile',
+      `up:\n\t@echo http://127.0.0.1:$$PORT\ncopy-teardown:\n\t@echo torn > '${notes}/torn'\n\t@: docker compose -p "$(TENDB_COPY_NAME)" down -v\n`,
+    );
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera());
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.length > 0, 'the end');
+
+    expect(onboarding.get(h.project.id)?.failure).toMatchObject({
+      step: 'copy',
+      sentence: expect.stringContaining('may delete shop-pgdata') as string,
+    });
+    expect(existsSync(join(notes, 'setup.log'))).toBe(false);
+    expect(existsSync(join(notes, 'torn'))).toBe(false);
+  });
+
   /** Marks a command the sandbox refuses Docker. */
   const NO_DOCKER = '# no-docker';
   it.each([

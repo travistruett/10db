@@ -1,5 +1,5 @@
 import { BaseVerdict, type ProjectId } from '@10db/contracts';
-import { listBaseGateVerdicts, type DbReader } from '@10db/db';
+import { listBaseGateVerdicts, type BaseGateVerdictRow, type DbReader } from '@10db/db';
 import type { Git } from '../git';
 import type { BaseLineRecord, GateFailureInput } from './gate-failure-class';
 
@@ -26,6 +26,8 @@ export interface BaseLineInput {
   readonly tip: string;
   /** The failing gate's keys. */
   readonly keys: readonly string[];
+  /** A record the caller is about to write, read with the stored ones. */
+  readonly unsaved?: Pick<BaseGateVerdictRow, 'commitSha' | 'verdict' | 'keys'> | null;
 }
 
 export type BaseLine = Pick<GateFailureInput, 'records' | 'mayHaveBrought' | 'holds'>;
@@ -33,11 +35,8 @@ export type BaseLine = Pick<GateFailureInput, 'records' | 'mayHaveBrought' | 'ho
 export async function readBaseLine(input: BaseLineInput): Promise<BaseLine> {
   const { git, repo } = input;
   const line = new Set(await git.reachableCommits(repo, input.tip));
-  const records: BaseLineRecord[] = listBaseGateVerdicts(
-    input.db,
-    input.projectId,
-    input.gateCommand,
-  )
+  const stored = listBaseGateVerdicts(input.db, input.projectId, input.gateCommand);
+  const records: BaseLineRecord[] = [...(input.unsaved ? [input.unsaved] : []), ...stored]
     .filter((row) => line.has(row.commitSha))
     .map((row) => ({ commit: row.commitSha, verdict: row.verdict, keys: row.keys }));
 

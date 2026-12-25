@@ -49,7 +49,7 @@ function namesOf(path: string): string[] {
 }
 
 const SCRIPT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g;
-const PYTHON_FROM = /^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(.+)$/gm;
+const PYTHON_FROM = /^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|.+)/gm;
 const PYTHON_IMPORT = /^[ \t]*import[ \t]+(.+)$/gm;
 
 function scriptSpecifiers(text: string): string[] {
@@ -59,7 +59,9 @@ function scriptSpecifiers(text: string): string[] {
 /** Each way a Python file names a module: its leading dots, and the dotted name after them. */
 function pythonModules(text: string): { dots: number; module: string }[] {
   const found: { dots: number; module: string }[] = [];
-  for (const m of text.matchAll(PYTHON_FROM)) {
+  // Comments go first: one inside a parenthesized import may hold a bracket.
+  const code = text.replace(/#.*$/gm, '');
+  for (const m of code.matchAll(PYTHON_FROM)) {
     const dots = (m[1] ?? '').length;
     const module = m[2] ?? '';
     found.push({ dots, module });
@@ -69,7 +71,7 @@ function pythonModules(text: string): { dots: number; module: string }[] {
         found.push({ dots, module: module === '' ? name : `${module}.${name}` });
     }
   }
-  for (const m of text.matchAll(PYTHON_IMPORT)) {
+  for (const m of code.matchAll(PYTHON_IMPORT)) {
     for (const part of (m[1] ?? '').split(',')) {
       const module = (part.trim().split(/\s+/)[0] ?? '').replace(/[^\w.]/g, '');
       if (module !== '') found.push({ dots: 0, module });

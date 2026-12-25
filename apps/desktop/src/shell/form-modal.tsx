@@ -23,6 +23,10 @@ export interface FormModalProps {
    * line above them when it doesn't fit there.
    */
   readonly error?: string | null;
+  /** A quiet line at the footer's left, such as what the next step still needs; an error takes its place. */
+  readonly note?: string | null;
+  /** Which step of a wizard the body shows, so each opens at its top and not where the last was scrolled to. */
+  readonly step?: number;
   readonly children: ReactNode;
 }
 
@@ -37,6 +41,8 @@ export function FormModal({
   size = 'lg',
   actions,
   error = null,
+  note = null,
+  step,
   children,
 }: FormModalProps) {
   const { ref, edges, onScroll } = useHiddenEdges();
@@ -64,6 +70,7 @@ export function FormModal({
         </Modal.Header>
         <Box style={{ flex: 1, minHeight: 0, display: 'flex' }}>
           <Modal.Body
+            key={step}
             ref={ref}
             onScroll={onScroll}
             // With the footer's own padding, the distance `ModalActions` keeps.
@@ -85,27 +92,28 @@ export function FormModal({
             transition: 'box-shadow 200ms ease',
           }}
         >
-          <Group
-            gap="xs"
-            wrap="nowrap"
-            align="flex-start"
-            role="alert"
-            style={{ minWidth: 0, maxWidth: '100%' }}
-          >
-            {error ? (
-              <>
-                <IconAlertTriangle
-                  size={20}
-                  stroke={1.5}
-                  color="var(--mantine-color-red-filled)"
-                  style={{ flex: 'none' }}
-                />
-                <Text size="sm" c="red" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                  {error}
-                </Text>
-              </>
-            ) : null}
-          </Group>
+          <Box style={{ minWidth: 0, maxWidth: '100%' }}>
+            <Group gap="xs" wrap="nowrap" align="flex-start" role="alert">
+              {error ? (
+                <>
+                  <IconAlertTriangle
+                    size={20}
+                    stroke={1.5}
+                    color="var(--mantine-color-red-filled)"
+                    style={{ flex: 'none' }}
+                  />
+                  <Text size="sm" c="red" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                    {error}
+                  </Text>
+                </>
+              ) : null}
+            </Group>
+            {note === null || error ? null : (
+              <Text size="xs" c="dimmed">
+                {note}
+              </Text>
+            )}
+          </Box>
           {/* Kept right when a long error takes the line above them. */}
           <Group gap="sm" wrap="nowrap" style={{ flex: 'none', marginLeft: 'auto' }}>
             {actions}

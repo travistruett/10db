@@ -146,6 +146,37 @@ describe('a task whose latest run failed in an open batch', () => {
     expect(needs()).toHaveLength(1);
   });
 
+  // Value: protects=a failed separate copy when Start over is refused for a dependency; fails_when=the
+  // copy is abandoned before the refusal, so the attempt can no longer be retried; why_new=escaped bug in
+  // recovery of a failed run; no_claim=a task whose dependencies wait in another copy.
+  it('refuses to start a separate copy over while a prerequisite is unfinished, keeping the copy', async () => {
+    h.close();
+    h = createDeliveryHarness(
+      { delivery: 'local', localCopies: true, defaultRigor: 'standard' },
+      { trigger: false },
+    );
+    const local = createFailedRestarts({
+      state: h.state,
+      starter: h.starter,
+      shipper: h.shipper,
+      inbox: h.inbox,
+    });
+    const gamma = h.addTask('Gamma', { areas: ['ui'] });
+    h.state.write((w) => {
+      setTaskStatus(w, gamma.id, 'done');
+    });
+    const alpha = h.addTask('Alpha', { dependsOn: [gamma.id], workspaceMode: 'worktree' });
+    const batch = h.starter.startTask(alpha.id);
+    await h.jobs.idle();
+    h.settle(h.only(listWorkstreams(h.store.db, { batchId: batch.id })).id, 'FAILED');
+    h.state.write((w) => {
+      setTaskStatus(w, gamma.id, 'open');
+    });
+
+    expect(() => local.supersede(alpha.id)).toThrow(ConflictError);
+    expect(getBatch(h.store.db, batch.id).state).not.toBe('ABANDONED');
+  });
+
   it('leaves a batch that holds other work, and the failed card, as they are when the task starts over', async () => {
     const { batchId, ws } = await failedBesideOtherWork();
     const card = failedCard(ws);

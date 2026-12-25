@@ -10,8 +10,11 @@ import { blocksOf } from './slack-text';
 export interface MatchState {
   /** A top-level message's `ts` to the send it answers; `consumed` for a number that only chose one. */
   readonly assigned: Map<string, string>;
-  /** Per channel, the "Which one is this for?" line posted and the newest message it was asked for. */
-  readonly asked: Map<string, { postTs: string; forTs: string }>;
+  /**
+   * Per channel, the "Which one is this for?" line posted, the newest message it was asked for, and the sends
+   * it numbered, in its order.
+   */
+  readonly asked: Map<string, { postTs: string; forTs: string; sendIds: string[] }>;
 }
 
 export interface MatchDeps {
@@ -74,15 +77,27 @@ export async function matchReply(
       continue;
     }
     const asked = deps.state.asked.get(input.channel);
-    const chosen = Number(NUMBER.exec(message.text)?.[1] ?? 0);
-    const target = eligible[chosen - 1];
-    if (asked !== undefined && compareTs(message.ts, asked.postTs) > 0 && target) {
-      deps.state.assigned.set(message.ts, CONSUMED);
-      for (const earlier of pending.splice(0)) {
-        deps.state.assigned.set(earlier.message.ts, target.id);
-        result.set(earlier.message.ts, target.id);
+    if (asked !== undefined && compareTs(message.ts, asked.postTs) > 0) {
+      const chosen = Number(NUMBER.exec(message.text)?.[1] ?? 0);
+      // The number is read against the list as it was posted; a line stored without one lists the open sends.
+      const listed = asked.sendIds.length > 0 ? asked.sendIds : eligible.map((o) => o.id);
+      const sendId = listed[chosen - 1];
+      const target = eligible.find((o) => o.id === sendId);
+      if (target !== undefined) {
+        deps.state.assigned.set(message.ts, CONSUMED);
+        for (const earlier of pending.splice(0)) {
+          deps.state.assigned.set(earlier.message.ts, target.id);
+          result.set(earlier.message.ts, target.id);
+        }
+        continue;
       }
-      continue;
+      // A number for a question closed since chooses nothing: the words waiting on it are asked about again.
+      // With none waiting, the number is a message of its own.
+      if (sendId !== undefined && pending.length > 0) {
+        deps.state.assigned.set(message.ts, CONSUMED);
+        deps.state.asked.delete(input.channel);
+        continue;
+      }
     }
     pending.push({ message, eligible });
   }
@@ -108,7 +123,8 @@ export async function matchReply(
     ...options.map((o, i) => `${String(i + 1)}) ${deps.titleOf(o)}`),
   ].join('\n');
   const posted = await deps.slack.post({ channel: input.channel, text, blocks: blocksOf(text) });
-  deps.state.asked.set(input.channel, { postTs: posted.ts, forTs: newest.message.ts });
+  const sendIds = options.map((o) => o.id);
+  deps.state.asked.set(input.channel, { postTs: posted.ts, forTs: newest.message.ts, sendIds });
   return result;
 }
 

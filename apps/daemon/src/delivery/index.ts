@@ -206,11 +206,18 @@ export { folderLanding } from './landing-join';
 export {
   afterTurnHeldAgain,
   afterTurnPassed,
+  fixesBase,
   applyBaseRedAnswer,
   holdOnBase,
   syncBaseRedCards,
 } from './base-red-hold';
-export { baseVerdictOf, gatedBaseOf, judgeGateFailure, recordBaseVerdict } from './base-red-gate';
+export {
+  baseVerdictOf,
+  gatedBaseOf,
+  judgeGateFailure,
+  recordBaseVerdict,
+  recordFailedGate,
+} from './base-red-gate';
 export { createBaseRedResume } from './base-red-resume';
 export { GateFailureClass } from './gate-failure-class';
 export { createWorktreeCardAnswers } from './worktree-card';

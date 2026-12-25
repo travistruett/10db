@@ -107,14 +107,14 @@
   among `coveredPaths`.
 - New Eval (`new-eval-task.ts`, `POST /projects/:id/evals/tasks`, `NewEvalRequest`): files a normal task on the
   project's account, "Write the eval for <behavior>", through the ordinary task-create path (`createTask`). The
-  wizard sends structured answers: the goal sentence, real examples each marked good or bad with a reason (the
-  builder's marks; the brief says never to change one), the check kind and rule, the bar (every time, 9 in 10,
-  7 in 10), model ids, a cost cap and cheapest-or-best. The brief renders them as sections and keeps the older
+  wizard sends structured answers: the goal sentence, examples each with its input and what a good answer does, and a
+  real answer with the builder's good or bad mark where there is one (the brief says never to change either), the check kind and rule, the bar (every time, 9 in 10,
+  7 in 10), model ids, a cost cap and cheapest-or-best (no model named means the one the code uses today). The brief renders them as sections and keeps the older
   free-text ones (Decision, Evidence, Oracle, Coverage and bar, Models) only when filled, so a Plan's PlanEval
   still files. Execution is not asked: the brief states the default (the free check runs in the gate; a paid run
   only when the builder starts it). It also holds the paths the behavior lives in, the project's eval skills and a
   few existing suites as format examples, and forbids the live command and any paid model call. An AI judge's
-  brief says to measure its agreement with the builder's marks first. The skills are the tracked
+  brief says to measure its agreement with the builder's marks first, or to say it is unchecked when there are none. The skills are the tracked
   `.claude/skills/*/SKILL.md` and `.agents/skills/*/SKILL.md` at HEAD whose front matter name or description
   mentions evals; the brief gives each one's name and file path, so a Claude or Codex lane uses it by name or
   reads the file. With none, it points at the existing eval files. The task's areas are those the `where` paths
@@ -124,14 +124,22 @@
   question each, asked the assessment's way: the area namer's model on the project's own account (the efficient tier,
   on any harness), text in and no tool, with up to 4 of the `where`
   files read at HEAD (24 KB each, 64 KB in all, 200 lines). The builder's words and the files are data between
-  markers. The reply is parsed with zod and shown, never recorded: cases arrive unmarked, a check never sets the
+  markers. The reply is parsed with zod and shown, never recorded: a case never carries a mark, a check never sets the
   bar. `unavailable` is only for a model that can't be asked at all (no model, or no default account for a folder
   that is not yet a project), which the status route reports up front so the wizard hides its buttons and says why; a slow or
   unusable answer is a message the builder can retry. Tests use the pure parser; none calls a model.
+- Suggest Evals is the same route with `kind: evals`: which evals the project is missing. `proposal-signals.ts` finds
+  what points at one with no model: gaps (C), fix commits from the last 500 (F, `Git.history`, those that touched a
+  prompt, a model call or covered code first) and open bug tasks (B). The model picks among them by id, with up to
+  10 of the files they are about and the evals the project already has, and is told to leave out what ordinary code
+  decides, which a unit test covers. `parseProposals` looks each id up again, so evidence and paths are 10db's and
+  never the model's; one with no real evidence is dropped. With nothing found no model is asked, and an empty list
+  is a good answer. It runs on the project's account on any harness.
 - Assessing (`assess.ts`, `assess-prompt.ts`, `assess-triggers.ts`; modelled on `hazards/`): `createEvalsAssessor`
   picks files at HEAD (the project's eval skills, eval definition files, `claude plugin eval` prompts, the files the
   stock call patterns find, root `AGENTS.md`/`Makefile`/`package.json`/`README.md`; at most 60 files, 48 KB each, 300 KB
-  in all, 400 lines of 240 characters each) through `Git.survey`/`surveyTexts`/`grepAt`, gives them as numbered data
+  in all, 400 lines of 240 characters each) through `Git.survey`/`surveyTexts`/`grepAt`, dropping the least telling until the rest fit
+  (`bounded-texts.ts`: `surveyTexts` reads none of a list over its budget), gives them as numbered data
   lines to the area namer's model (no tool, on the project's own account on any harness), parses an `EvalManifest` with zod and records it through `EvalsService.record`,
   whose path checks stay the gate. An unusable answer, one with no suite and no gap, a refusal or a slow model records
   nothing and keeps the reason for the page (`status`: `idle`, `assessing`, `failed`, `unavailable`; in memory, cleared
@@ -141,7 +149,7 @@
   `keepAgents`), so an agent's manifest recorded while the model was asked stays and the run says nothing changed; the builder's Assess may replace any, and a manifest with no
   source is an agent's. One run per project is joined. `subscribeEvalAssessment` schedules one (`SCHEDULE_MS` later,
   bursts joined) on `ProjectCreated` and on a `CommitRecorded` whose paths include an eval definition, a `claude plugin eval`
-  case or a skill folder named for evals; a commit to model-calling code alone doesn't (that would
+  case or a skill folder named for evals, and again once that run is done and its batch ships (the commit may sit on a branch HEAD lacks until then); a commit to model-calling code alone doesn't (that would
   cost a call per code commit), Assess now covers it. `POST /projects/:id/evals/assess` runs one and answers the page;
   `ProjectChanged` is emitted when a run starts and when it fails (a recorded manifest emits it itself).
 - Live runs (`live-runs.ts`, `eval_live_runs`): the one place 10db runs an eval, on the builder's click

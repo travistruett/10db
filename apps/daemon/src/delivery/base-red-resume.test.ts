@@ -1,11 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BaseVerdict, type WorkstreamId } from '@10db/contracts';
-import { activeClaims, findOpenByFoldKey, getWorkstreamRow, listBaseGateVerdicts } from '@10db/db';
+import {
+  activeClaims,
+  findOpenByFoldKey,
+  getWorkstreamRow,
+  insertBatch,
+  insertWorkstream,
+  listBaseGateVerdicts,
+  listTasks,
+  moveTask,
+  transitionBatch,
+} from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
@@ -16,6 +26,7 @@ import { createDeliveryJobs } from './jobs';
 /** Fails while the base has the file BROKEN; its output names no test, so its one key is `exit:1`. */
 const GATE = 'test ! -f BROKEN';
 const turn = { do: 'turn_complete' as const };
+const MODEL = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 let engine: TestEngine | null = null;
 afterEach(async () => {
@@ -151,5 +162,127 @@ describe('runs held on a red base branch', () => {
     await e.runner.idle();
     expect(ws(second).state).toBe('DONE');
     expect([alpha, beta].map((id) => ws(id).attempt)).toEqual([1, 0]);
+  });
+
+  // Value: protects=two unrelated tasks in their own copies that fail the same test on one base are
+  // held for the base, not sent to fix it; fails_when=no record is written for a run that is not yet held,
+  // so a copy project never starts a hold; why_new=recovery of held runs, an escaped bug; no_claim=a
+  // failure with no test name, or the runs' resume.
+  it('holds the second of two unrelated runs in worktrees that fail the same test', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[turn]], Beta: [[turn]] },
+      {
+        gateCommand:
+          "test ! -f BROKEN || { mkdir -p .gate; echo ' FAIL  src/base.test.ts > holds' > .gate/test.log; " +
+          "echo 'FAILED test: make test (log .gate/test.log)'; exit 1; }",
+        workspaceMode: 'worktree',
+        delivery: 'pull_request',
+        prTitlePrefix: 'feat(app)',
+      },
+    );
+    const e = engine;
+    const git = (...args: string[]): string =>
+      execFileSync('git', args, {
+        cwd: e.repoPath,
+        env: isolatedGitEnv(),
+        encoding: 'utf8',
+      }).trim();
+    writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
+    git('add', 'BROKEN');
+    git('commit', '-q', '-m', 'break the base');
+    const broken = git('rev-parse', 'HEAD');
+    const worktrees = tempDir('base-red-worktrees');
+    const run = async (title: string, area: string) => {
+      const path = join(worktrees.path, title);
+      git('worktree', 'add', '-q', '-b', `batch/${title}`, path);
+      const batch = e.state.write((ctx) => {
+        const inserted = insertBatch(ctx, {
+          projectId: e.project.id,
+          title,
+          baseBranch: 'main',
+          worktreePath: realpathSync(path),
+        });
+        return transitionBatch(ctx, inserted.id, {
+          to: 'OPEN',
+          patch: { branch: `batch/${title}`, baseSha: broken },
+        });
+      });
+      const id = e.addTask(title, [area], [], undefined, batch.id).workstream.id;
+      e.launch(id);
+      await e.runner.idle();
+      return getWorkstreamRow(e.store.db, id);
+    };
+
+    expect(await run('Alpha', 'api')).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    expect(await run('Beta', 'ui')).toMatchObject({
+      state: 'WAITING_HUMAN',
+      attempt: 0,
+      nextAction: { kind: 'base_red', heldAt: broken },
+    });
+    expect(
+      listBaseGateVerdicts(e.store.db, e.project.id, e.project.gateCommand ?? ''),
+    ).toMatchObject([{ commitSha: broken, verdict: BaseVerdict.Red }]);
+    worktrees.cleanup();
+  });
+
+  // Value: protects=File Fix Task on a base-red card stands while its task is open; fails_when=the next
+  // tick or restart raises the card again, so a second answer files a second copy of the task;
+  // or the fix task is held on the base it is to fix, with no card to say so; why_new=escaped bugs in the
+  // recovery of held runs; no_claim=what happens once the fix task closes.
+  it('raises no second card after File Fix Task, and never holds the fix task', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[turn], [turn]], 'main passes its checks again': [[turn]] },
+      { gateCommand: GATE },
+    );
+    const e = engine;
+    const git = (...args: string[]): void => {
+      execFileSync('git', args, { cwd: e.repoPath, env: isolatedGitEnv() });
+    };
+    writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
+    git('add', 'BROKEN');
+    git('commit', '-q', '-m', 'break the base');
+    const alpha = e.addTask('Alpha').workstream.id;
+    for (const _ of ['records the base red', 'held']) {
+      e.launch(alpha);
+      await e.runner.idle();
+    }
+    const held = getWorkstreamRow(e.store.db, alpha).nextAction;
+    if (held.kind !== 'base_red') throw new Error('Alpha is not held');
+    const key = baseRedKey(e.project.id, held.branch);
+
+    e.inbox.answer(held.inboxId, { choice: 'File Fix Task' });
+    const tasks = () => listTasks(e.store.db, e.project.id).length;
+    const filed = tasks();
+    await createBaseRedResume({
+      state: e.state,
+      git: createGit(),
+      fetch: () => Promise.reject(new Error('a shared folder fetches nothing')),
+      clock: e.clock,
+      onLaneFreed: () => undefined,
+      logger: silentLogger,
+    }).tick();
+
+    expect(findOpenByFoldKey(e.store.db, e.project.id, key)).toBeUndefined();
+    expect(getWorkstreamRow(e.store.db, alpha).nextAction).toMatchObject({
+      inboxId: held.inboxId,
+    });
+    expect(tasks()).toBe(filed);
+
+    // The base's own failure is the fix task's to fix: held with the others, nothing would fix the base.
+    const fix = listTasks(e.store.db, e.project.id).find((t) =>
+      t.title.includes('passes its checks'),
+    );
+    if (fix === undefined) throw new Error('no fix task was filed');
+    await waitFor(() => activeClaims(e.store.db, alpha).length === 0);
+    const run = e.state.write((ctx) => {
+      moveTask(ctx, fix.id, { to: null, after: null, before: null });
+      return insertWorkstream(ctx, fix.id, { first: MODEL });
+    }).id;
+    e.launch(run);
+    await e.runner.idle();
+    expect(getWorkstreamRow(e.store.db, run)).toMatchObject({
+      attempt: 1,
+      nextAction: { kind: 'fix' },
+    });
   });
 });

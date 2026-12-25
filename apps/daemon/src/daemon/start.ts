@@ -2444,7 +2444,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       return routedPages(getProject(state.db, task.projectId), task);
     },
   });
-  answerStartCard = createStartCardAnswers({ state, starter });
+  answerStartCard = createStartCardAnswers({
+    state,
+    starter,
+    startTask: (taskId) => {
+      services.startTask(taskId);
+    },
+  });
   answerLostMigrationsCard = createLostMigrationsAnswers(delivery);
   // One for the runner and the shipper alike, so a batch's verify and shipping gates run in turn.
   const baseUpdates = createBaseUpdates(delivery);
@@ -4563,15 +4569,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const evalSuggester = createEvalSuggester({
     db: state.db,
     git,
+    evals: evalsService,
     asker: areaNamer,
     logger: logger.child({ module: 'evals' }),
   });
   const unsubscribeEvalAssessment = subscribeEvalAssessment(
     bus,
     {
-      projectOfWorkstream: (id) => {
+      runOf: (id) => {
         try {
-          return getWorkstreamRow(state.db, id).projectId;
+          return getWorkstreamRow(state.db, id);
         } catch {
           return null;
         }
@@ -5959,6 +5966,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           gh: delivery.gh,
           filesDir: (conversationId) => chatFolder(opts.dataDir, conversationId),
           repoOf: (projectId) => getProject(state.db, projectId).repoPath,
+          baseBranchOf: (projectId) => getProject(state.db, projectId).baseBranch,
           placeOf: (chatId) => {
             const row = getChat(state.db, chatId);
             return { place: row.workPlace, worktree: row.worktreePath };

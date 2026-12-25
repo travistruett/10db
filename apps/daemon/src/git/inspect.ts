@@ -45,6 +45,32 @@ export function parseSurveyLog(out: string): string[][] {
   );
 }
 
+/** One commit as `Git.history` reads it. */
+export interface HistoryCommit {
+  /** Its abbreviated hash. */
+  readonly commit: string;
+  readonly subject: string;
+  /** Its message under the subject, trailers included; empty when it has none. */
+  readonly body: string;
+  /** The files it changed. */
+  readonly paths: readonly string[];
+}
+
+/** Printed before each commit's files in `git log -z --name-only`: the mark, its hash, its subject and its body. */
+export const HISTORY_COMMIT_FORMAT = `${SURVEY_COMMIT_MARK}%h%x02%s%x02%b`;
+
+/** The commits in the output of `git log -z --name-only --format=${HISTORY_COMMIT_FORMAT}`, sweeps left out. */
+export function parseHistoryLog(out: string): HistoryCommit[] {
+  return out.split('\u0001').flatMap((chunk): HistoryCommit[] => {
+    const [head = '', ...names] = chunk.split('\0').map((part) => part.replace(/^\n/u, ''));
+    const [commit = '', subject, body = ''] = head.split('\u0002');
+    const paths = names.filter((name) => name !== '');
+    if (subject === undefined || paths.length === 0 || paths.length > SURVEY_MAX_COMMIT_FILES)
+      return [];
+    return [{ commit, subject, body, paths }];
+  });
+}
+
 /** Why git read nothing from `error`, in the words `Git.inspect` and `Git.survey` answer with. */
 export function refusalOf(error: unknown): RepoRefusal {
   if (

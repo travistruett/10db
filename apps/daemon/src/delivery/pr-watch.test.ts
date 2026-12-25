@@ -428,6 +428,47 @@ describe('the pull request watch', () => {
     expect(started).toEqual([]);
   });
 
+  // Value: protects=a pull request merged by hand has its checks rerun once the base recovers;
+  // fails_when=a rerun refused as still running counts as asked, so it is never asked again;
+  // why_new=escaped bug in delivery; no_claim=what GitHub words a refusal as.
+  it('asks again for the rerun GitHub refused while the run was still going', async () => {
+    setup();
+    const { prUrl } = shipped(
+      h.project.id,
+      'Alpha',
+      h.gh.openPr('10db/Alpha', PrState.Open, 'main'),
+      false,
+    );
+    h.gh.setHead(prUrl, 'a'.repeat(40));
+    h.gh.baseNotGreen.set('e2e', 'checking');
+    h.gh.setChecks(prUrl, [run('e2e', 'FAILURE')]);
+    h.gh.setRequiredChecks(prUrl, {
+      state: 'failing',
+      failing: [
+        {
+          name: 'e2e',
+          link: 'https://github.com/acme/widgets/actions/runs/1/job/e2e',
+          jobId: 'e2e',
+          runId: '1',
+          description: null,
+        },
+      ],
+      pending: [],
+      cancelled: [],
+    });
+    const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL, ciFix: true });
+    watches.push(w);
+    w.start();
+    await w.idle();
+
+    h.gh.baseNotGreen.delete('e2e');
+    h.gh.failRerunOf.set('1', new GhError('failed', 'run 1 cannot be rerun; already running'));
+    await round(w);
+    expect(h.gh.reruns).toEqual([]);
+    await round(w);
+    expect(h.gh.reruns).toEqual(['1']);
+  });
+
   describe('a pull request 10db lands', () => {
     /** A watch whose landing is a spy: what it was asked, in order. */
     function landing(): { asked: string[]; watch: PrWatch } {

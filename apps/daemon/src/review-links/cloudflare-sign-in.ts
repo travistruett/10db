@@ -72,8 +72,9 @@ type Callback = z.infer<typeof Callback>;
 function callbackOf(request: IncomingMessage, host: string, state: string): Callback | null {
   // The Host check keeps out a web page whose name was pointed at this Mac.
   if (request.method !== 'GET' || request.headers.host !== host) return null;
-  const url = new URL(request.url ?? '/', `http://${host}`);
-  if (url.pathname !== CALLBACK_PATH) return null;
+  // `//` is a request target no URL can be made of; `new URL` would throw and end the daemon.
+  const url = URL.parse(request.url ?? '/', `http://${host}`);
+  if (url?.pathname !== CALLBACK_PATH) return null;
   const found = Callback.safeParse(Object.fromEntries(url.searchParams));
   return found.success && sameText(found.data.state, state) ? found.data : null;
 }

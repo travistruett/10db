@@ -8,6 +8,7 @@ import { CONVENTIONAL_NAMES } from '../folders';
 import { maskedProse } from '../pictures';
 import { Framework } from '../preview';
 import type { RepoFacts } from './repo-facts';
+import { teardownRisk } from './teardown-risk';
 
 // The 10db.json Notice drafts from what it read, and the lines it says about it. Pure: no model, no reads.
 
@@ -18,6 +19,8 @@ export interface Draft {
   readonly facts: readonly OnboardingFact[];
   readonly variant: StartVariant | null;
   readonly fixedComposeName: string | null;
+  /** Why the copy's teardown may delete data of the builder's own stack; null when it can't. */
+  readonly teardownRisk: string | null;
   /** Paths whose change on base re-proves a committed setup. */
   readonly reads: readonly string[];
   /** True when the base's own 10db.json is the draft, unchanged. */
@@ -155,6 +158,9 @@ export function draftProjectFile(facts: RepoFacts): Draft {
                 ? (names[0] ?? null)
                 : null;
 
+  const teardown = profile === null ? actions.teardown?.command : profile.teardown.command;
+  const risk = teardown === undefined ? null : teardownRisk(facts.startGuard(teardown), facts);
+
   const makeTarget = start === null ? null : /^make\s+(\S+)/.exec(start)?.[1];
   const found = facts.makeVariants.find((v) => v.target === makeTarget);
   const variant: StartVariant | null =
@@ -181,6 +187,7 @@ export function draftProjectFile(facts: RepoFacts): Draft {
     }),
     variant,
     fixedComposeName,
+    teardownRisk: risk,
     reads: readsOf(facts),
     fromFile,
     noApp,

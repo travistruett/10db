@@ -375,6 +375,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       | 'variant'
       | 'reads'
       | 'fixedComposeName'
+      | 'teardownRisk'
       | 'noApp'
       | 'landed'
     > = {
@@ -387,6 +388,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       variant: draft.variant,
       reads: [...draft.reads],
       fixedComposeName: draft.fixedComposeName,
+      teardownRisk: draft.teardownRisk,
       noApp: draft.noApp,
       landed: standing === null ? null : record.landed,
     };
@@ -494,6 +496,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         profile: record.profile,
         variant: record.variant,
         fixedComposeName: record.fixedComposeName,
+        teardownRisk: record.teardownRisk,
         onRow: (update) => {
           applyRow(projectId, update);
         },
@@ -810,6 +813,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       profile: draft.profile,
       variant: draft.variant,
       fixedComposeName: draft.fixedComposeName,
+      teardownRisk: draft.teardownRisk,
       proof: result.proof,
       tip: head,
       branchChanges: files,
@@ -877,6 +881,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
             profile: draft.profile,
             variant: draft.variant,
             fixedComposeName: draft.fixedComposeName,
+            teardownRisk: draft.teardownRisk,
             onRow: (update) => {
               rows.push(update);
             },
@@ -1195,6 +1200,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         wait: null,
         reads: [],
         fixedComposeName: null,
+        teardownRisk: null,
         noApp: false,
         tip: null,
         tookOverAt: null,

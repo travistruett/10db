@@ -198,9 +198,20 @@ export function createCreditsWatch(deps: {
       }
       return;
     }
+    if (stored().accountId !== account.id) {
+      // Nothing read of the account decisions ran on before is this one's, and its card closes.
+      if (stored().alerted) deps.sink.clear();
+      save({
+        accountId: account.id,
+        alerted: false,
+        balance: null,
+        unreported: null,
+        problem: null,
+      });
+    }
     const credential = await deps.readCredential(account.id);
     if (credential?.kind !== AccountKind.OpenRouter) {
-      save({ accountId: account.id, problem: 'The account has no key to read its balance with' });
+      save({ problem: 'The account has no key to read its balance with' });
       return;
     }
     const startedAt = clock.now().toISOString();
@@ -214,14 +225,9 @@ export function createCreditsWatch(deps: {
       signal: controller.signal,
     });
     if (stopped) return;
-    const sameAccount = stored().accountId === account.id;
-    // A card about the account decisions ran on before closes once decisions run on another.
-    if (!sameAccount && stored().alerted) deps.sink.clear();
-    const fresh = { accountId: account.id, ...(sameAccount ? {} : { alerted: false }) };
     switch (read.kind) {
       case 'balance': {
         save({
-          ...fresh,
           balance: { remainingUsd: read.remainingUsd, readAt: startedAt, source },
           unreported: null,
           problem: null,
@@ -231,7 +237,6 @@ export function createCreditsWatch(deps: {
       }
       case 'no_limit':
         save({
-          ...fresh,
           balance: null,
           unreported:
             "This key has no spend limit, and OpenRouter shows an account's credits only to a management key",
@@ -242,16 +247,15 @@ export function createCreditsWatch(deps: {
         if (source === BalanceSource.Credits) {
           sources.set(account.id, BalanceSource.KeyLimit);
           save({
-            ...fresh,
             problem:
               "OpenRouter shows an account's credits only to a management key; the key's own spend limit is read at the next check",
           });
           return;
         }
-        save({ ...fresh, problem: 'OpenRouter refused the key' });
+        save({ problem: 'OpenRouter refused the key' });
         return;
       case 'failed':
-        save({ ...fresh, problem: read.message });
+        save({ problem: read.message });
         return;
     }
   }

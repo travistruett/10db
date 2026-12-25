@@ -4,16 +4,18 @@ import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { pagerProps, TABLE_PAGE_SIZES, usePaging } from '../../shell/table-pager';
 import { RaisedPanel } from '../../shell/raised-panel';
 import classes from './evals-table.module.css';
-import { dayText, latencyText, modelCostsText } from './eval-figures';
+import { costText, dayText, latencyText } from './eval-figures';
 import { asBehavior, type NewEvalPrefill } from './new-eval-modal';
-import { ModelLine, Trend } from './result-marks';
+import { ModelFigure, ModelLine, Trend } from './result-marks';
 
-/** What a tile counts and filters by. */
+/** What the summary's filters count and narrow the table to. */
 export const EvalFilter = {
   Passing: 'passing',
   Failing: 'failing',
   NotRun: 'not-run',
   NoEval: 'no-eval',
+  /** Eval files no suite runs. */
+  Unlinked: 'unlinked',
 } as const;
 export type EvalFilter = (typeof EvalFilter)[keyof typeof EvalFilter];
 
@@ -23,7 +25,7 @@ export type EvalRow =
   | { readonly kind: 'gap'; readonly id: string; readonly gap: EvalGapDto }
   | { readonly kind: 'file'; readonly id: string; readonly path: string };
 
-/** Which tile a suite counts under. */
+/** Which filter a suite counts under. */
 export function suiteFilter(suite: EvalSuiteDto): EvalFilter {
   if (suite.latest === null) return EvalFilter.NotRun;
   return suite.latest.passed ? EvalFilter.Passing : EvalFilter.Failing;
@@ -55,7 +57,7 @@ export function evalRows(
 export function rowMatches(row: EvalRow, filter: EvalFilter | null): boolean {
   if (filter === null) return true;
   if (row.kind === 'suite') return suiteFilter(row.suite) === filter;
-  return filter === EvalFilter.NoEval;
+  return filter === (row.kind === 'gap' ? EvalFilter.NoEval : EvalFilter.Unlinked);
 }
 
 function Dim({ children }: { readonly children: string }) {
@@ -67,26 +69,33 @@ function Dim({ children }: { readonly children: string }) {
 }
 
 /** The fixed column widths, shared with the loading skeleton so the two line up. */
-export const EVAL_COLUMN_WIDTHS = { trend: 110, cost: 120, p50: 70, at: 150 } as const;
+export const EVAL_COLUMN_WIDTHS = { name: 280, trend: 96, cost: 116, p50: 76, at: 130 } as const;
+
+/** The most models a row lists; the rest are in its drawer. */
+const MODELS_SHOWN = 3;
+/** The space between two models' lines, the same in each column so they stay side by side. */
+const MODEL_GAP = 10;
+
+const shownModels = (suite: EvalSuiteDto) => suite.latest?.models.slice(0, MODELS_SHOWN) ?? [];
 
 function columns(onNewEval: (prefill: NewEvalPrefill) => void): DataTableColumn<EvalRow>[] {
   return [
     {
       accessor: 'name',
       title: 'Name',
-      width: 260,
+      width: EVAL_COLUMN_WIDTHS.name,
       render: (row) => {
         switch (row.kind) {
           case 'suite': {
             // The bar in words, else where the suite is defined; never the name again.
             const under = row.suite.bar ?? row.suite.definitionPaths[0] ?? null;
             return (
-              <Stack gap={2}>
+              <Stack gap={2} className={classes['fit']}>
                 <Text size="sm" fw={500} c="var(--mantine-color-bright)">
                   {row.suite.label}
                 </Text>
                 {under === null ? null : (
-                  <Text size="xs" c="dimmed" lineClamp={2} title={under}>
+                  <Text size="xs" c="dimmed" truncate="end" title={under}>
                     {under}
                   </Text>
                 )}
@@ -130,10 +139,13 @@ function columns(onNewEval: (prefill: NewEvalPrefill) => void): DataTableColumn<
             return row.suite.latest === null ? (
               <Dim>{row.suite.format === null ? 'No results found' : 'No run could be read'}</Dim>
             ) : (
-              <Stack gap={4}>
-                {row.suite.latest.models.map((model) => (
+              <Stack gap={MODEL_GAP} className={classes['fit']}>
+                {shownModels(row.suite).map((model) => (
                   <ModelLine key={`${model.slot ?? ''}${model.model}`} result={model} />
                 ))}
+                {row.suite.latest.models.length > MODELS_SHOWN ? (
+                  <Dim>{`${String(row.suite.latest.models.length - MODELS_SHOWN)} more in the suite`}</Dim>
+                ) : null}
               </Stack>
             );
           case 'gap':
@@ -161,14 +173,16 @@ function columns(onNewEval: (prefill: NewEvalPrefill) => void): DataTableColumn<
       textAlign: 'right',
       width: EVAL_COLUMN_WIDTHS.cost,
       render: (row) =>
-        row.kind !== 'suite' ? null : (
-          <Text
-            size="sm"
-            {...(row.suite.latest === null ? { c: 'dimmed' } : {})}
-            style={{ whiteSpace: 'nowrap' }}
-          >
-            {row.suite.latest === null ? '—' : modelCostsText(row.suite.latest.models)}
-          </Text>
+        row.kind !== 'suite' ? null : row.suite.latest === null ? (
+          <ModelFigure dimmed>—</ModelFigure>
+        ) : (
+          <Stack gap={MODEL_GAP}>
+            {shownModels(row.suite).map((model) => (
+              <ModelFigure key={`${model.slot ?? ''}${model.model}`}>
+                {costText(model.costUsd)}
+              </ModelFigure>
+            ))}
+          </Stack>
         ),
     },
     {
@@ -177,10 +191,16 @@ function columns(onNewEval: (prefill: NewEvalPrefill) => void): DataTableColumn<
       textAlign: 'right',
       width: EVAL_COLUMN_WIDTHS.p50,
       render: (row) =>
-        row.kind !== 'suite' ? null : (
-          <Text size="sm" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-            {latencyText(row.suite.latest?.models[0]?.latencyP50Ms ?? null)}
-          </Text>
+        row.kind !== 'suite' ? null : row.suite.latest === null ? (
+          <ModelFigure dimmed>—</ModelFigure>
+        ) : (
+          <Stack gap={MODEL_GAP}>
+            {shownModels(row.suite).map((model) => (
+              <ModelFigure key={`${model.slot ?? ''}${model.model}`} dimmed>
+                {latencyText(model.latencyP50Ms)}
+              </ModelFigure>
+            ))}
+          </Stack>
         ),
     },
     {
@@ -264,7 +284,8 @@ export function EvalsTable({
         columns={columns(onNewEval)}
         idAccessor="id"
         backgroundColor="transparent"
-        verticalSpacing="sm"
+        verticalAlign="top"
+        verticalSpacing={14}
         horizontalSpacing="md"
         {...(rows.length > TABLE_PAGE_SIZES[0]
           ? pagerProps({ ...paging, page, total: rows.length }, TABLE_PAGE_SIZES)

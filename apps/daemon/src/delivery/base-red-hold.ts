@@ -1,21 +1,26 @@
 import {
   InboxKind,
+  TaskStatus,
   WorkstreamState as S,
   type InboxAnswer,
   type InboxItemDto,
   type InboxItemId,
   type ProjectId,
+  type TaskId,
 } from '@10db/contracts';
 import {
   clearLease,
   findOpenByFoldKey,
   getInboxItem,
+  getTask,
   insertFollowUpTask,
+  listAnsweredByFoldKey,
   listEvidence,
   listOpenByFoldKeyPrefix,
   listWorkstreamRows,
   patchWorkstream,
   transitionWorkstream,
+  updateInboxItem,
   type DbReader,
   type WorkstreamRow,
   type WriteContext,
@@ -23,6 +28,7 @@ import {
 import { onTurnHeldAgain, onTurnPassed, type HeldRun } from './base-red-resume-rule';
 import {
   BASE_RED_CARD_KEYS,
+  BASE_RED_DETAIL,
   BASE_RED_FIX_CHOICE,
   BASE_RED_KEY_PREFIX,
   baseRedDetailOf,
@@ -109,6 +115,29 @@ export function openBaseRedCards(
 }
 
 /**
+ * The card the builder answered with File Fix Task whose task is still open. Their choice stands, so no
+ * other card is raised for the branch while it does: the held runs keep waiting on the answered one.
+ */
+function answeredCard(tx: DbReader, projectId: ProjectId, key: string): InboxItemId | undefined {
+  return listAnsweredByFoldKey(tx, projectId, key).find((card) => {
+    const task = baseRedDetailOf(card.detail)?.fixTaskId;
+    return task !== undefined && getTask(tx, task).status === TaskStatus.Open;
+  })?.id;
+}
+
+/** Whether `taskId` is a task File Fix Task filed for `branch`: the base's failures are its own to fix. */
+export function fixesBase(
+  tx: DbReader,
+  projectId: ProjectId,
+  branch: string,
+  taskId: TaskId,
+): boolean {
+  return listAnsweredByFoldKey(tx, projectId, baseRedKey(projectId, branch)).some(
+    (card) => baseRedDetailOf(card.detail)?.fixTaskId === taskId,
+  );
+}
+
+/**
  * Brings the project's card for `branch` in line with the runs that wait on it: the count in its title,
  * and the failures the waiting runs were held for. It is raised when a run waits and none exists, and
  * withdrawn when none waits and none gates in its turn. Answers the card's id, null once withdrawn.
@@ -126,6 +155,10 @@ export function syncBaseRedCards(
     if (open !== undefined && turnOn(write.tx, projectId, branch) !== null) return open.id;
     withdrawIn(write, projectId, [key]);
     return null;
+  }
+  if (open === undefined) {
+    const answered = answeredCard(write.tx, projectId, key);
+    if (answered !== undefined) return answered;
   }
   const first = held[0];
   const keys = seen?.keys ?? [...new Set(held.flatMap((run) => run.nextAction.keys))];
@@ -154,15 +187,17 @@ export function holdOnBase(
   hold: BaseRedHold,
 ): InboxItemId {
   const key = baseRedKey(row.projectId, hold.branch);
-  if (findOpenByFoldKey(write.tx, row.projectId, key) === undefined)
+  const openOrAnswered = (): InboxItemId | undefined =>
+    findOpenByFoldKey(write.tx, row.projectId, key)?.id ??
+    answeredCard(write.tx, row.projectId, key);
+  if (openOrAnswered() === undefined)
     raiseIn(
       write,
       row.projectId,
       localBaseRedCard({ ...hold, projectId: row.projectId, waiting: 1 }),
     );
-  const card = findOpenByFoldKey(write.tx, row.projectId, key);
-  if (card === undefined) throw new BaseRedCardError(key);
-  const inboxId = card.id;
+  const inboxId = openOrAnswered();
+  if (inboxId === undefined) throw new BaseRedCardError(key);
   transitionWorkstream(write, row.id, {
     to: S.WaitingHuman,
     fence,
@@ -250,10 +285,13 @@ export function applyBaseRedAnswer(
   const [source] = heldOnBranch(write.tx, item.projectId, seen.branch);
   if (source === undefined) return false;
   const keys = seen.keys.map((key) => `- ${key.replace('\0', ' > ')}`).join('\n');
-  insertFollowUpTask(write, source.taskId, {
+  const fix = insertFollowUpTask(write, source.taskId, {
     title: `${seen.branch} passes its checks again`,
     description: `${seen.branch} fails its checks on its own, and tasks wait on it without a fix attempt. Its failures:\n${keys}\n\nWhen ${seen.branch} changes, 10db runs a waiting task's checks again by itself.`,
     acceptanceCriteria: [`The checks pass on ${seen.branch} with none of these failures`],
+  });
+  updateInboxItem(write, item.id, {
+    detail: { ...item.detail, [BASE_RED_DETAIL]: { ...seen, fixTaskId: fix.id } },
   });
   return true;
 }

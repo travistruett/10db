@@ -21,7 +21,11 @@ beforeEach(() => {
   inbox = createInboxService({
     state: h.state,
     onParkedAnswer: () => undefined,
-    onFlagAnswer: createStartCardAnswers({ state: h.state, starter: h.starter }),
+    onFlagAnswer: createStartCardAnswers({
+      state: h.state,
+      starter: h.starter,
+      startTask: (id) => h.starter.startTask(id),
+    }),
   });
 });
 afterEach(() => {
@@ -100,5 +104,43 @@ describe('the refusals an earlier daemon raised under a title key', () => {
     expect(h.cards()).toHaveLength(2);
     expect(closeStartRefusalsUnderTitleKeys(h.store.db, inbox)).toBe(1);
     expect(h.only(h.cards()).id).toBe(card.id);
+  });
+});
+
+// Value: protects=Retry start on a refused separate copy's card in a project that commits directly;
+// fails_when=it asks for a batch start, which such a project never takes; why_new=escaped bug in delivery;
+// no_claim=a task that no longer fits a copy, which the Board's Start moves to the folder.
+describe('a refused separate copy in a project that commits directly', () => {
+  it('starts the task again on Retry start', async () => {
+    h.close();
+    h = createDeliveryHarness(
+      { delivery: 'local', localCopies: true, defaultRigor: 'standard' },
+      { trigger: false },
+    );
+    const own = createInboxService({
+      state: h.state,
+      onParkedAnswer: () => undefined,
+      onFlagAnswer: createStartCardAnswers({
+        state: h.state,
+        starter: h.starter,
+        startTask: (id) => h.starter.startTask(id),
+      }),
+    });
+    const task = h.addTask('Alpha', { workspaceMode: 'worktree' });
+    raise(own, h.project.id, {
+      title: 'Task not started: the copy could not be made',
+      body: 'The install failed',
+      foldKey: 'start-refused:copy',
+      tier: CardTier.Ask,
+      urgency: Urgency.Normal,
+      closesWhen: BY_ANSWER,
+      decision: decidedByBuilder(BuilderOwns.YourHands),
+      options: [{ label: StartChoice.Retry, description: 'Start it again' }],
+      detail: { taskIds: [task.id], startRefused: { title: 'Alpha' } },
+    });
+    own.answer(h.only(h.cards()).id, { choice: StartChoice.Retry });
+    await h.jobs.idle();
+    expect(listBatches(h.store.db).map((b) => b.state)).toEqual(['OPEN']);
+    expect(h.cards()).toEqual([]);
   });
 });

@@ -14,7 +14,7 @@ export interface RunFigures {
   readonly endedAt: string | null;
   readonly endReason: string | null;
   readonly cancelledByBuilder: boolean;
-  /** Hours from created to its first terminal state. */
+  /** Hours from created to the terminal state it is still in; a retried run's earlier ends don't count. */
   readonly leadHours: number | null;
   readonly sessions: number;
   readonly handoffs: number;
@@ -37,18 +37,20 @@ function knownProvider(stored: string): Provider | null {
 }
 
 export function figuresOf(run: NightReportRunRows): RunFigures {
+  // The end is where the run entered the terminal state it is still in: a Failed run can be retried.
+  let endState: string | null = null;
   let endedAt: string | null = null;
   let endReason: string | null = null;
   for (const t of run.transitions) {
-    if (TERMINAL.has(t.to)) {
+    if (!TERMINAL.has(t.to)) {
+      endState = endedAt = endReason = null;
+    } else if (t.to !== endState) {
+      endState = t.to;
       endedAt = t.at;
       endReason = t.reason;
-      break;
     }
   }
-  const cancelled =
-    endedAt !== null &&
-    run.transitions.some((t) => t.at === endedAt && t.to === WorkstreamState.Cancelled);
+  const cancelled = endState === WorkstreamState.Cancelled;
   const failures = run.gates.filter((g) => g.exitCode !== null && g.exitCode !== 0);
   let flaky = 0;
   for (const [i, gate] of run.gates.entries()) {

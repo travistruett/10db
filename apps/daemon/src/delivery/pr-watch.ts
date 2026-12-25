@@ -170,6 +170,9 @@ const GH_DOWN: ReadonlySet<GhFailure> = new Set([
   GhFailure.Aborted,
 ]);
 
+/** The failed required check a removal from the merge queue reads as. */
+const QUEUE_REMOVAL = 'Merge queue';
+
 export const ghDown = (error: unknown): boolean =>
   error instanceof GhError && GH_DOWN.has(error.kind);
 
@@ -778,6 +781,13 @@ export function createPrWatch(input: {
       return required;
     }
     if (queue === null) return required;
+    // A removal is remembered in what was stored of the head, so a restart reads it again.
+    const known = root.prRequired;
+    if (
+      known?.head === read.headSha &&
+      known.failing.some((job) => job.name === QUEUE_REMOVAL && job.jobId === null)
+    )
+      removedAt.set(root.id, read.headSha);
     if (queue) {
       queuedAt.set(root.id, read.headSha);
       removedAt.delete(root.id);
@@ -792,7 +802,7 @@ export function createPrWatch(input: {
     if (required === null || required.state === 'failing' || !removedAt.has(root.id))
       return required;
     const removal: RequiredChecks['failing'][number] = {
-      name: 'Merge queue',
+      name: QUEUE_REMOVAL,
       link: root.prUrl,
       jobId: null,
       runId: null,
@@ -1801,7 +1811,8 @@ export function createPrWatch(input: {
   /**
    * Asks for the checks to run on a head that holds the base: the shipper merges the base in and
    * pushes when the batch lands itself; a batch the builder merges has its failed jobs run again.
-   * False when nothing was asked (a drain holds the shipper), so the next round asks again.
+   * False when something was not asked (a drain holds the shipper, or a run is still going), so the next
+   * round asks again.
    */
   async function askNewHead(
     root: BatchDto,
@@ -1817,15 +1828,19 @@ export function createPrWatch(input: {
     const runs = new Set(
       required.failing.flatMap((job) => (job.runId === null ? [] : [job.runId])),
     );
+    let stillRunning = false;
     for (const runId of runs) {
       try {
         await rerun(repo, runId, signal);
       } catch (error) {
         if (controller.signal.aborted || ghDown(error)) throw error;
-        logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not rerun after the base');
+        // GitHub reruns nothing of a run that is still going: the next round asks again.
+        if (RUN_STILL_RUNNING.test(detailOf(error))) stillRunning = true;
+        else
+          logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not rerun after the base');
       }
     }
-    return true;
+    return !stillRunning;
   }
 
   /**

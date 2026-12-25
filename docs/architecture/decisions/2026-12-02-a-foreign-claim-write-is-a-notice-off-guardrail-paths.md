@@ -13,8 +13,8 @@
   notice for several new paths at once), and carries the stray-write rule's decision with an undo that is final:
   10db changed nothing. Keys are `foreign-claim-write:<scope>:<path>` and `foreign-claim-write:<scope>:bulk`.
 - A builder who set the stray-write rule to ask gets the cards again, as for a write outside every claim.
-- Open single cards of this kind on an ordinary path are closed once at the daemon's start
-  (`daemon/notice-sweep.ts`). A bulk card may hold a guardrail path and is left to its answer.
+- No start closes an open card of this kind: one left from before can't be told from one the builder asked
+  for by setting the rule to ask.
 
 ## Why
 

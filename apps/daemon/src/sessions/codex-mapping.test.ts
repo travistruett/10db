@@ -7,6 +7,7 @@ import {
   limitTypeOf,
   mapCodexNotification,
   rateLimitEvents,
+  reachedLimit,
 } from './codex-mapping';
 
 const AT = Date.parse('2026-11-12T10:00:00.000Z');
@@ -671,7 +672,7 @@ describe('mapCodexNotification', () => {
     expect(state.turnId).toBeNull();
   });
 
-  it('remembers the reset of the last window it saw', () => {
+  it('remembers the reset of the window it saw', () => {
     const state = createTurnState();
     mapCodexNotification(
       {
@@ -684,7 +685,7 @@ describe('mapCodexNotification', () => {
       },
       state,
     );
-    expect(state.lastLimit).toMatchObject({
+    expect(reachedLimit(state.limitWindows.values(), new Date(0))).toMatchObject({
       limitType: 'seven_day',
       resetsAt: new Date(1_800_000_000_000),
     });
@@ -750,6 +751,35 @@ describe('background commands', () => {
       ],
       [{ id: 'tail', description: 'tail -f log', kind: 'shell' }],
     ]);
+  });
+});
+
+describe('a usage limit', () => {
+  it('takes its reset from the window reached, not the weekly one listed after it', () => {
+    const state = createTurnState();
+    mapCodexNotification(
+      {
+        method: 'account/rateLimits/updated',
+        params: {
+          rateLimits: {
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_800_000_000 },
+            secondary: { usedPercent: 40, windowDurationMins: 10_080, resetsAt: 1_800_400_000 },
+          },
+        },
+      },
+      state,
+    );
+    // A later update is sparse: the window it leaves out keeps its numbers.
+    const secondary = { usedPercent: 41, windowDurationMins: 10_080, resetsAt: 1_800_400_000 };
+    mapCodexNotification(
+      { method: 'account/rateLimits/updated', params: { rateLimits: { secondary } } },
+      state,
+    );
+    const at = (seconds: number): string | null | undefined =>
+      reachedLimit(state.limitWindows.values(), new Date(seconds * 1_000))?.limitType;
+    expect(at(1_799_999_999)).toBe('five_hour');
+    // Once it has reset it can't be what stopped the session.
+    expect(at(1_800_000_001)).toBe('seven_day');
   });
 });
 

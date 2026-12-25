@@ -23,6 +23,8 @@ describe('release check', () => {
       ['nightly-1', 'nightly-2', 'major', 'run'],
       ['rust-v0.46.0', 'rust-v0.46.2', 'minor', 'none'],
       ['rust-v0.46.0', 'rust-v0.47.0', 'minor', 'run'],
+      ['rel_2_1_10', 'rel_2_1_11', 'minor', 'none'],
+      ['rel_1_20_1', 'rel_1_21_0', 'minor', 'run'],
     ];
     for (const [seen, latest, level, expected] of rows)
       expect
