@@ -6,13 +6,14 @@ export const Origin = {
   Copy: 'copy',
   /** Written out in the script. */
   Written: 'written',
-  /** Neither was seen: a parameter, an argument, another program's answer. */
+  /** Neither was seen: the command's own arguments, another program's answer. */
   Unseen: 'unseen',
 } as const;
 export type Origin = (typeof Origin)[keyof typeof Origin];
 
 /** Past this many names a script is too odd to follow, and every further one counts as written out. */
 const MAX_VARIABLES = 200;
+const MAX_FUNCTIONS = 50;
 const VALUE_MAX_CHARS = 400;
 /** A quoted text with nothing interpolated, or a name. */
 const PARTS = /(["'])([^"'`{$\n]*)\1|[A-Za-z_]\w*/g;
@@ -41,6 +42,46 @@ function valueAt(text: string, start: number, spaced: boolean): string {
     else if (depth === 0 && (ch === '\n' || ch === ';' || ch === ',' || (blank && !spaced))) break;
   }
   return text.slice(start, at);
+}
+
+/** A Python or JavaScript function's name and its parameters. */
+const FUNCTIONS =
+  /\b(?:def|function)[ \t]+(\w+)[ \t]*\(([^)]{0,400})\)|\b(?:const|let|var)[ \t]+(\w+)[ \t]*=[ \t]*(?:async[ \t]*)?\(([^)]{0,400})\)[ \t]*=>/g;
+
+/**
+ * What the calls in `script` hand to the parameter `name`, by its place in each function that has one; null when more
+ * functions have one than it follows.
+ */
+function handedTo(script: string, name: string): string[] | null {
+  const places = new Map<string, number>();
+  for (const m of script.matchAll(FUNCTIONS)) {
+    const parameters = (m[2] ?? m[4] ?? '').split(',').map((p) => /\w+/.exec(p)?.[0] ?? '');
+    const place = parameters.filter((p) => p !== 'self' && p !== 'cls').indexOf(name);
+    if (place !== -1) places.set(m[1] ?? m[3] ?? '', place);
+  }
+  if (places.size > MAX_FUNCTIONS) return null;
+  const handed = new Set<string>();
+  for (const [called, place] of places) {
+    const calls = new RegExp(`(?<!\\b(?:def|function)[ \\t]{1,4})\\b${called}[ \\t]*\\(`, 'g');
+    for (const call of script.matchAll(calls)) {
+      const value = argumentAt(script, call.index + call[0].length, place);
+      if (value !== '') handed.add(value);
+    }
+  }
+  return [...handed];
+}
+
+/** The argument at `place` of the list that starts at `start`; empty when the call hands over fewer. */
+function argumentAt(script: string, start: number, place: number): string {
+  let at = start;
+  for (let passed = 0; ; passed += 1) {
+    while (/\s/.test(script.charAt(at))) at += 1;
+    const value = valueAt(script, at, true);
+    if (passed === place) return value.trim();
+    at += value.length;
+    if (script.charAt(at) !== ',') return '';
+    at += 1;
+  }
 }
 
 /** The bodies of the functions called `name`. */
@@ -124,6 +165,12 @@ export function originsIn(script: string): (expression: string) => Origin {
       valueAt(script, m.index + m[0].length, (m[1] ?? m[2] ?? '') !== ''),
     );
     const origins = [...values, ...answersOf(script, name)].map(of);
+    const handed = handedTo(script, name)?.map((value) =>
+      /^[A-Za-z_]\w*$/.test(value) ? ofName(value) : of(value),
+    ) ?? [Origin.Written];
+    // A literal set before a copy's value is a default. One a call hands over is what that call uses.
+    if (handed.includes(Origin.Written)) origins.splice(0, origins.length, Origin.Written);
+    else origins.push(...handed);
     const origin = origins.includes(Origin.Copy)
       ? Origin.Copy
       : origins.includes(Origin.Written)

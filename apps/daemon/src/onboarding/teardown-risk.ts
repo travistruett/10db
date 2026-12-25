@@ -19,7 +19,7 @@ const COMPOSE = /\b(?:docker|podman)["',\s[-]{1,6}compose\b/;
 const MAX_DOWNS = 50;
 const PROJECT_FLAG = /(?<![\w-])(?:-p|--project-name)/;
 /** A script that builds its arguments in a list says both words somewhere. */
-const LISTED_DOWN = /["']down["']/;
+const LISTED_DOWN = /["']down["']/g;
 const LISTED_VOLUMES = /["'](?:--volumes|-v)["']/;
 const VOLUME_REMOVAL = /\bvolume["',\s]{1,20}(?:rm|remove)\b([^\n;&|\]]{0,400})/g;
 const VOLUME_PRUNE = /\bvolume["',\s]{1,20}prune\b|\bprune\b[^\n;&|]{0,400}?--volumes\b/;
@@ -46,15 +46,20 @@ const lineAt = (text: string, index: number): string => {
   return text.slice(text.lastIndexOf('\n', index) + 1, end === -1 ? undefined : end);
 };
 
-/** What each command that takes volumes down says before its `down`, where it may name its stack and files. */
-const volumeDowns = (text: string): string[] => [
-  ...new Set(
-    [...text.matchAll(DOWN_WITH_VOLUMES)].map(
-      (m) =>
-        /[^\n;&|]*$/.exec(text.slice(Math.max(0, m.index - COMMAND_MAX_CHARS), m.index))?.[0] ?? '',
-    ),
-  ),
-];
+/**
+ * What each command that takes volumes down says before its `down`, where it may name its stack and files. Where a
+ * script says both words apart, each of its downs may take the volumes.
+ */
+function volumeDowns(text: string): string[] {
+  const flagged = [...text.matchAll(DOWN_WITH_VOLUMES)];
+  const downs =
+    flagged.length > 0 || !LISTED_VOLUMES.test(text) ? flagged : [...text.matchAll(LISTED_DOWN)];
+  const before = downs.map(
+    (m) =>
+      /[^\n;&|]*$/.exec(text.slice(Math.max(0, m.index - COMMAND_MAX_CHARS), m.index))?.[0] ?? '',
+  );
+  return [...new Set(before)];
+}
 
 /** What a `docker volume rm` names that is not the copy's own; null when each is. */
 function foreignVolume(text: string): string | null {
@@ -84,9 +89,7 @@ export function teardownRisk(
   if (foreign !== null)
     return `The copy's teardown may delete ${foreign}, which your own stack may use; have it remove only volumes named for the copy`;
   const downs = volumeDowns(text);
-  const removes =
-    torn.unread || downs.length > 0 || (LISTED_DOWN.test(text) && LISTED_VOLUMES.test(text));
-  if (!removes) return null;
+  if (!torn.unread && downs.length === 0) return null;
   const said = (what: string): string =>
     torn.unread
       ? `10db can't read all that the copy's teardown runs, and it may delete ${what}, which your own stack uses too; have it call its script by its path, and name the copy's stack and volumes for the copy`
@@ -134,6 +137,11 @@ export function teardownRisk(
   // A pin that is a script's variable says nothing to the builder where compose's own name is known.
   const written = torn.names.find((name) => /^(?:[\w.-]+$|["'][\w.-]+["'])/.test(name));
   const stack = written ?? facts.composeNames[0] ?? torn.names[0];
-  if (stack === undefined) return null;
+  if (stack === undefined) {
+    const namesOne = downs.some((d) => PROJECT_FLAG.test(`${d}\n${defined(d) ?? ''}`));
+    return namesOne
+      ? "10db can't tell which stack's volumes the copy's teardown deletes, and they may be your own's; name its stack from a variable 10db sets for the copy"
+      : null;
+  }
   return said(`the volumes of the stack ${stack.replace(/^["']+|["',)\]]+$/g, '')}`);
 }
