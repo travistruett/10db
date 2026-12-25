@@ -35,14 +35,7 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function send(method: 'POST', path: string) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
-    body: '{}',
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const send = (method: 'POST', path: string) => api().send(method, path, {});
 
 async function seedProject() {
   return api().post('/projects', ProjectDto, {

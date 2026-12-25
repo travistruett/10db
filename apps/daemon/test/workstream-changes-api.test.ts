@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { mintId, ProjectDto, TaskDto, WorkstreamChangesDto, WorkstreamDto } from '@10db/contracts';
 import { insertToolOp, patchWorkstream } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
@@ -37,12 +36,7 @@ afterEach(async () => {
 const api = () => apiClient(daemon.url, daemon.token);
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-async function get(path: string) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    headers: { Authorization: `Bearer ${daemon.token}` },
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const get = (path: string) => api().send('GET', path);
 
 async function startedWorkstream() {
   const project = await api().post('/projects', ProjectDto, {

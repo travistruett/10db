@@ -57,14 +57,8 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function startTask(taskId: TaskId, body: unknown) {
-  const res = await fetch(`${daemon.url}/tasks/${taskId}/start`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const startTask = (taskId: TaskId, body: unknown) =>
+  api().send('POST', `/tasks/${taskId}/start`, body);
 
 const batchesOf = (projectId: ProjectId) =>
   api().get(`/projects/${projectId}/batches`, z.array(BatchDto));

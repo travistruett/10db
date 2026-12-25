@@ -61,7 +61,6 @@ import {
   setPassCheckPid,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { createEventBus, createStateStore } from '../src/events';
 import { FakeAdapter } from '../src/sessions';
@@ -159,14 +158,7 @@ afterEach(async () => {
 const api = () => apiClient(daemon.url, daemon.token);
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-async function post(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const post = (path: string, body: unknown) => api().send('POST', path, body);
 
 /** A commit of `path` off HEAD that no branch names, as a turn's kept commit is. */
 function keptCommit(path: string, content: string): string {

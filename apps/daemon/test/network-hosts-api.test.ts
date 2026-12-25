@@ -51,18 +51,8 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function send(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${daemon.token}`,
-      'content-type': 'application/json',
-      [ANSWERER_HEADER]: Answerer.Builder,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const send = (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) =>
+  api().send(method, path, body, { [ANSWERER_HEADER]: Answerer.Builder });
 
 async function seedProject(): Promise<ProjectDto> {
   return api().post('/projects', ProjectDto, {

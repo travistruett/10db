@@ -68,21 +68,9 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function send(path: string) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
-    body: '{}',
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const send = (path: string) => api().send('POST', path, {});
 
-async function rawGet(path: string): Promise<unknown> {
-  const res = await fetch(`${daemon.url}${path}`, {
-    headers: { Authorization: `Bearer ${daemon.token}` },
-  });
-  return z.unknown().parse(await res.json());
-}
+const rawGet = async (path: string) => (await api().send('GET', path)).body;
 
 async function seedProject() {
   return api().post('/projects', ProjectDto, {
