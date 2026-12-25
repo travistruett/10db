@@ -640,12 +640,10 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
             });
           });
         return;
-      // Stored or cleared when reduced; this engine stores no takeover or archive.
+      // Stored or cleared when reduced.
       case E.StorePartial:
       case E.DropPendingStart:
       case E.WithdrawCard:
-      case E.Archive:
-      case E.ArchiveAfterStop:
         return;
     }
   };
@@ -905,7 +903,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       const rt = runtimeOf(id);
       rt.retired = true;
       rt.parked = false;
-      reduce(rt, { type: 'archive', confirmed: true });
+      reduce(rt, { type: 'archive' });
       await settled(id);
       // A stop leaves its session warm; an archived conversation keeps none.
       if (rt.session !== null) reduce(rt, { type: 'idle_close' });
