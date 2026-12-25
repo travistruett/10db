@@ -25,7 +25,7 @@ import type { Clock } from '../clock';
 import type { ReadRepoFile } from '../trust';
 import { mapAtMost } from '../map-at-most';
 import { suggestAppStart } from './app-start-suggestion';
-import { callsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
+import { callsDocker, commitReader, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
 import type { ListenerReader } from './listening-ports';
 import type { AddressProbe } from './loopback-probe';
 
@@ -183,18 +183,6 @@ async function devLogin(
   };
 }
 
-/** A reader of `commit`, the remote-tracking branch's, as the gate's own Docker check reads it. */
-function commitReader(git: Git, repoPath: string, commit: string): ReadRepoFile {
-  return async (path) => {
-    try {
-      const file = await git.fileAt(repoPath, commit, path, MAX_DOCKER_SCAN_BYTES);
-      return file.kind === 'file' ? file.text : null;
-    } catch {
-      return null;
-    }
-  };
-}
-
 /** What Allow Docker is judged from: commands the builder saved, and the scripts a suggested check runs. */
 interface DockerSources {
   /** The turn check the project has saved; null when it has none. */
@@ -218,7 +206,9 @@ async function docker(
 ): Promise<SettingSuggestion | null> {
   if (project.sandboxDocker || project.sandboxDockerOptOut) return null;
   const read: ReadRepoFile =
-    tracking === null ? () => Promise.resolve(null) : commitReader(git, project.repoPath, tracking);
+    tracking === null
+      ? () => Promise.resolve(null)
+      : commitReader(git, project.repoPath, tracking, MAX_DOCKER_SCAN_BYTES);
   const commands: [string, string | null][] = [
     ['the gate command', project.gateCommand],
     ['the check after each turn', sources.savedCheck],
@@ -265,14 +255,7 @@ export async function suggestSettings(
   if (rev === null) return { settings: [] };
   const files = await deps.git.filesAt(project.repoPath, rev).catch(() => []);
   if (files.length === 0) return { settings: [] };
-  const read: Reader = async (path) => {
-    try {
-      const file = await deps.git.fileAt(project.repoPath, rev, path, MAX_FILE_BYTES);
-      return file.kind === 'file' ? file.text : null;
-    } catch {
-      return null;
-    }
-  };
+  const read: Reader = commitReader(deps.git, project.repoPath, rev, MAX_FILE_BYTES);
 
   const packageFiles = files
     .filter((f) => f === 'package.json' || f.endsWith('/package.json'))
