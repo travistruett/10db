@@ -37,7 +37,7 @@ export { EQUALS_EXPANSION, plainCommandWords } from './plain-command';
 export { plainWordReadings } from './command-forms';
 export { runsInBackground, startsEndlessBackgroundLoop } from './background-loops';
 export { runsOutsideSandbox } from './sandbox-flag';
-export { hazardFor, hazardHit } from './hazards';
+export { hazardHit } from './hazards';
 export { firstUnread } from './unread-commands';
 export { unreadableHazard } from './unread-hazards';
 export { isProtected, passGitCall, type PassGitCall } from './pass-git';

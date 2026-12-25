@@ -1,10 +1,8 @@
 import {
   BuilderOwns,
-  CARD_RESOLUTION,
   clipText,
   ConflictError,
   DISMISS_CHOICES,
-  InboxState,
   InvalidError,
   LimitName,
   PRECEDENT_CARD_DETAIL,
@@ -18,7 +16,6 @@ import {
   PrecedentState,
   TrustPrecedentId,
   Urgency,
-  type CardResolution,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
@@ -36,7 +33,6 @@ import {
   listPrecedentStops,
   listPrecedents,
   setPrecedent,
-  updateInboxItem,
   type WriteContext,
 } from '@10db/db';
 import { LIMITS } from '../trust';
@@ -45,7 +41,7 @@ import { fitSentence, fitTitle, nameIn } from './card-words';
 import { storedBody } from './cause-detail';
 import { postNotice } from './notice';
 import { precedentAdvice } from './precedent-advice';
-import { flagCard } from './service';
+import { flagCard, resolveCard } from './service';
 
 // One card per project proposes the kinds of command 10db's judge keeps doubting. The answer writes the rows and
 // rewords or resolves the card in the same write; nothing here writes a trust grant.
@@ -102,16 +98,6 @@ function candidateLines(c: PrecedentCandidateDto): string[] {
   return lines;
 }
 
-/** Closes an open card as 10db's own act, in the caller's write, as `InboxService.resolve` does. */
-function resolveInWrite(ctx: WriteContext, item: InboxItemDto, reason: string): void {
-  if (item.state !== InboxState.Open) return;
-  const resolution: CardResolution = { by: '10db', reason };
-  updateInboxItem(ctx, item.id, {
-    state: InboxState.Resolved,
-    detail: { ...item.detail, [CARD_RESOLUTION]: resolution },
-  });
-}
-
 /**
  * The candidates the builder has not already waved off. A dismissed card means "not now" for the skips it showed,
  * so a kind comes back only with a skip of its key made after the newest dismissal; the same skips seen again
@@ -152,7 +138,7 @@ export function refreshPrecedentCard(
   );
   const existing = findOpenByFoldKey(ctx.tx, projectId, precedentFoldKey(projectId));
   if (offered.length === 0) {
-    if (existing !== undefined) resolveInWrite(ctx, existing, 'Nothing is left to make routine.');
+    if (existing !== undefined) resolveCard(ctx, existing.id, 'Nothing is left to make routine.');
     return;
   }
   const skips = offered.reduce((sum, c) => sum + c.skips, 0);
@@ -348,7 +334,7 @@ export function resolvePrecedentConflict(
   reason: string,
 ): void {
   const card = findOpenByFoldKey(ctx.tx, projectId, precedentConflictFoldKey(id));
-  if (card !== undefined) resolveInWrite(ctx, card, reason);
+  if (card !== undefined) resolveCard(ctx, card.id, reason);
 }
 
 /**

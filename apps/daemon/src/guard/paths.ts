@@ -28,16 +28,17 @@ export class PathResolutionError extends Error {
 }
 
 /**
- * Resolves `p` the way the kernel opens it, without requiring it to exist. A resolved directory
- * and a stack of the components that remain (the next one on top) are kept: `.` is skipped, `..`
- * goes to the resolved directory's parent, and a link's target components go on top of the stack
- * (an absolute target restarts at its root). A link, even a dangling one, is therefore followed
- * through its target, and a `..` inside a link target applies to where the link really leads.
- * Components after the first missing one are appended as written; a `..` among them throws, as the
- * kernel would fail it. A path that cannot be examined (EACCES, ENOTDIR) or loops through links
- * throws, and so does one longer than `isOverLongPath` allows.
+ * The real path `p` names, following links through every existing component; `p` need not exist. It
+ * resolves `p` the way the kernel opens it. A resolved directory and a stack of the components that
+ * remain (the next one on top) are kept: `.` is skipped, `..` goes to the resolved directory's
+ * parent, and a link's target components go on top of the stack (an absolute target restarts at its
+ * root). A link, even a dangling one, is therefore followed through its target, and a `..` inside a
+ * link target applies to where the link really leads. Components after the first missing one are
+ * appended as written; a `..` among them throws, as the kernel would fail it. A path that cannot be
+ * examined (EACCES, ENOTDIR) or loops through links throws, and so does one longer than
+ * `isOverLongPath` allows.
  */
-function resolveThroughLinks(p: string): string {
+export function realPathOf(p: string): string {
   if (isOverLongPath(p)) throw new PathResolutionError('a path is too long to resolve');
   let directory = parse(p).root;
   const stack = p.slice(directory.length).split(sep).reverse();
@@ -73,11 +74,6 @@ function resolveThroughLinks(p: string): string {
   return realpathSync.native(directory);
 }
 
-/** The real path `p` names, following links through every existing component; `p` need not exist. Throws when a component cannot be examined (EACCES, ENOTDIR), a `..` follows a missing part, links loop, or `p` is too long. */
-export function realPathOf(p: string): string {
-  return resolveThroughLinks(p);
-}
-
 /**
  * The repo-relative paths a file path names, read both ways: as the kernel opens it (links resolve
  * as they are met, and `..` follows them), and with `..` collapsed as text first. Inside only when
@@ -92,8 +88,8 @@ export function resolveInRepoReadings(
     const root = realpathSync.native(repoPath);
     const base = resolve(repoPath);
     const readings = [
-      resolveThroughLinks(isAbsolute(filePath) ? filePath : `${base}${sep}${filePath}`),
-      resolveThroughLinks(resolve(base, filePath)),
+      realPathOf(isAbsolute(filePath) ? filePath : `${base}${sep}${filePath}`),
+      realPathOf(resolve(base, filePath)),
     ];
     const rels: string[] = [];
     for (const target of readings) {
@@ -169,7 +165,7 @@ export function realPathReadings(p: string): {
   let complete = true;
   for (const reading of [p, resolve(p)]) {
     try {
-      const real = resolveThroughLinks(reading);
+      const real = realPathOf(reading);
       if (!paths.includes(real)) paths.push(real);
     } catch {
       complete = false;

@@ -22,8 +22,6 @@ export interface RepoText {
   readonly files: readonly { readonly path: string; readonly lines: readonly string[] }[];
   /** Paths of helper scripts, named and not read. */
   readonly scripts: readonly string[];
-  /** Files that matched and were not read: a link, over the size cap, or past a limit. */
-  readonly skipped: number;
 }
 
 const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
@@ -102,18 +100,11 @@ export async function readRepoText(
       .sort((a, b) => a.order - b.order || a.path.localeCompare(b.path));
     const limited = wanted.slice(0, MAX_FILES);
     const files: { path: string; lines: string[] }[] = [];
-    let skipped = Math.max(0, wanted.length - MAX_FILES);
     let chars = 0;
-    for (const [index, { path }] of limited.entries()) {
-      if (chars >= MAX_TOTAL_CHARS) {
-        skipped += limited.length - index;
-        break;
-      }
+    for (const { path } of limited) {
+      if (chars >= MAX_TOTAL_CHARS) break;
       const found = await git.fileAt(repoPath, commit, path, MAX_FILE_BYTES);
-      if (found.kind !== 'file') {
-        skipped += 1;
-        continue;
-      }
+      if (found.kind !== 'file') continue;
       const all = found.text.split('\n');
       // The newline that ends the last line starts no line of its own.
       if (all.at(-1) === '') all.pop();
@@ -125,13 +116,9 @@ export async function readRepoText(
         chars += line.length + 1;
       }
       if (lines.length > 0) files.push({ path, lines });
-      if (lines.length < available.length) {
-        if (lines.length === 0) skipped += 1;
-        skipped += limited.length - index - 1;
-        break;
-      }
+      if (lines.length < available.length) break;
     }
     const scripts = tracked.filter(isScript).sort().slice(0, MAX_SCRIPTS);
-    return { commit, tracked, files, scripts, skipped };
+    return { commit, tracked, files, scripts };
   });
 }
