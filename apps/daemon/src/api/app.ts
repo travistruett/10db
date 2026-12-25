@@ -2617,9 +2617,6 @@ export function createApp(deps: ApiDeps) {
         await deps.services.assessEvals(ProjectId.parse(c.req.param('projectId'))),
       ),
     )
-    .get('/projects/:projectId/eval-suggest', (c) =>
-      c.json(deps.services.evalSuggestStatus(ProjectId.parse(c.req.param('projectId')))),
-    )
     .post(
       '/projects/:projectId/evals/suggest',
       validator('json', (value): EvalSuggestRequest => EvalSuggestRequest.parse(value)),

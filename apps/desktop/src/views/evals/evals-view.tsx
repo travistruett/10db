@@ -10,7 +10,6 @@ import {
 import { Button, Code, Container, Group, Menu, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconFlask, IconPlus, IconRefresh, IconSparkles } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
-import { useEvalSuggestStatus } from '../../daemon/eval-suggest-queries';
 import { useEvals } from '../../daemon/evals-queries';
 import { ContentWidth } from '../../shell/content-width';
 import { EmptyState } from '../../shell/empty-state';
@@ -217,7 +216,7 @@ function NoEvals({
   readonly project: ProjectViewDto;
   readonly onNewEval: () => void;
   /** Null where the project has no model to ask. */
-  readonly onSuggest: (() => void) | null;
+  readonly onSuggest: () => void;
 }) {
   if (assessment.busy)
     return (
@@ -233,16 +232,14 @@ function NoEvals({
       action={{ label: 'New Eval', icon: IconPlus, emphasis: 'filled', onClick: onNewEval }}
       extra={
         <Group gap="xs">
-          {onSuggest === null ? null : (
-            <Button
-              size="sm"
-              variant="default"
-              leftSection={<IconSparkles size={14} stroke={1.5} />}
-              onClick={onSuggest}
-            >
-              Suggest Evals
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="default"
+            leftSection={<IconSparkles size={14} stroke={1.5} />}
+            onClick={onSuggest}
+          >
+            Suggest Evals
+          </Button>
           <AssessAction assessment={assessment} project={project} size="sm" />
         </Group>
       }
@@ -266,7 +263,6 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
   const [suggesting, setSuggesting] = useState(false);
   /** The names of the suggestions filed as tasks since the page opened. */
   const [used, setUsed] = useState<ReadonlySet<string>>(new Set());
-  const canSuggest = useEvalSuggestStatus(project.id).data;
   const suggest = (): void => {
     setNewEval(null);
     setSuggesting(true);
@@ -287,17 +283,10 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
             menuWidth={HINTED_MENU_WIDTH}
             menu={
               <>
-                <Menu.Item
-                  leftSection={<IconSparkles size={16} stroke={1.5} />}
-                  disabled={canSuggest?.available !== true}
-                  onClick={suggest}
-                >
+                <Menu.Item leftSection={<IconSparkles size={16} stroke={1.5} />} onClick={suggest}>
                   <MenuItemText
                     label="Suggest Evals"
-                    hint={
-                      canSuggest?.reason ??
-                      'From model calls with no eval, past fixes and open bugs'
-                    }
+                    hint="From model calls with no eval, past fixes and open bugs"
                   />
                 </Menu.Item>
                 <Menu.Item
@@ -326,7 +315,7 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
       onClose={() => {
         setNewEval(null);
       }}
-      {...(canSuggest?.available === true ? { onSuggest: suggest } : {})}
+      onSuggest={suggest}
       onFiled={(prefill) => {
         const name = prefill.behavior;
         if (prefill.origin === NewEvalOrigin.Suggestion && name !== undefined)
@@ -390,7 +379,7 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
               onNewEval={() => {
                 setNewEval({ origin: NewEvalOrigin.Page });
               }}
-              onSuggest={canSuggest?.available === true ? suggest : null}
+              onSuggest={suggest}
             />
           ) : (
             <Stack gap={6}>

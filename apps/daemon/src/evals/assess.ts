@@ -56,8 +56,8 @@ export interface EvalsAssessorDeps {
   readonly state: StateStore;
   readonly git: Pick<Git, 'survey' | 'commitAt' | 'surveyTexts' | 'grepAt'>;
   readonly evals: Pick<EvalsService, 'record'>;
-  /** The model question the areas use: it gets text and no tool. Null when there is no model. */
-  readonly asker: AreaNamer | null;
+  /** The model question the areas use: it gets text and no tool. */
+  readonly asker: AreaNamer;
   readonly logger: Logger;
   /** Overrides `SCHEDULE_MS`. */
   readonly scheduleMs?: number;
@@ -141,7 +141,6 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
     signal: AbortSignal | undefined,
     scheduled: boolean,
   ): Promise<EvalAssessOutcome> {
-    if (deps.asker === null) return refuse('There is no model to read the project with.', true);
     const project = getProject(deps.state.db, projectId);
     if (project.archivedAt) return refuse('This project is archived.');
     const survey = await deps.git.survey(project.repoPath, 0);

@@ -251,7 +251,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/missing-repos': 'It reads which repository folders are on this Mac, for one notice.',
   '/settings/watchpoints': 'No screen draws a setting.',
   '/projects/:projectId/watchpoints': 'No screen draws a setting.',
-  '/projects/:projectId/eval-suggest': "No screen draws the New Eval wizard's suggestion status.",
   '/projects/:projectId/evals/:suiteKey/live/billing':
     "A Run's billing reads an account's key and calls OpenRouter with it; only the 10db app's Run window asks.",
   '/projects/:projectId/eval-markers': 'No screen draws a task marker.',

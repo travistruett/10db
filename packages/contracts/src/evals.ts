@@ -785,14 +785,6 @@ export const EvalSuggestResult = z.discriminatedUnion('ok', [
 ]);
 export type EvalSuggestResult = z.infer<typeof EvalSuggestResult>;
 
-/** Whether the project has a model the wizard can ask, and when not, why. */
-export const EvalSuggestStatusDto = z.strictObject({
-  available: z.boolean(),
-  /** Why not, when it is not available; null when it is. */
-  reason: z.string().nullable(),
-});
-export type EvalSuggestStatusDto = z.infer<typeof EvalSuggestStatusDto>;
-
 export const EvalLiveRunState = {
   Running: 'running',
   Passed: 'passed',
