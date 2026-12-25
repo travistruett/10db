@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { hostIsRemote } from '../hosts/remote-host';
+import { readStored } from '../shell/read-stored';
 import { isTauri } from './tauri';
 
 // Pick on Page spec §2, §5: the main window's side of the Preview window. It opens the preview with the
@@ -36,14 +37,8 @@ export const previewAvailable = (): boolean => isTauri() && !hostIsRemote();
 const SHOWN_FOR_KEY = 'tendb.preview.shownFor';
 const ShownFor = z.record(z.string(), TaskId.nullable());
 
-function readShownFor(): z.infer<typeof ShownFor> {
-  try {
-    const parsed = ShownFor.safeParse(JSON.parse(sessionStorage.getItem(SHOWN_FOR_KEY) ?? '{}'));
-    return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
-  }
-}
+const readShownFor = (): z.infer<typeof ShownFor> =>
+  readStored(() => sessionStorage, SHOWN_FOR_KEY, ShownFor, {});
 
 const writeShownFor = (shown: z.infer<typeof ShownFor>): void => {
   sessionStorage.setItem(SHOWN_FOR_KEY, JSON.stringify(shown));
