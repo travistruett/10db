@@ -11,7 +11,7 @@ import { toolDoing, WorkingLine } from '../../conversation';
 import { CONVERSATION_WIDTH, ConversationLayout } from '../../conversation/conversation-layout';
 import type { Draft, DraftChange } from '../../conversation/drafts';
 import { streamingOf } from '../../conversation/live-items';
-import { useConversationItems, useConversationLive } from '../../daemon/conversation-queries';
+import { useConversationItemsState, useConversationLive } from '../../daemon/conversation-queries';
 import { useMarkOpened, useTurns } from '../../daemon/pass-queries';
 import { useSignOff } from '../../daemon/pass-close-queries';
 import { CodeSpans } from '../../shell/code-spans';
@@ -58,8 +58,6 @@ export interface PagePaneProps {
   readonly onDraft: (change: DraftChange) => void;
   /** The foot of a committed page: what was committed and where it ships. */
   readonly committedFoot?: ReactNode;
-  /** The pane's own header, in place of the page's label. */
-  readonly header?: ReactNode;
 }
 
 /**
@@ -69,13 +67,13 @@ export interface PagePaneProps {
 export function PagePane(props: PagePaneProps) {
   const { passId, appUrl, row, passOpen, openedAt, composerFocus, draft, onDraft, committedFoot } =
     props;
-  const { header, projectId, repoPath, picksFocus } = props;
+  const { projectId, repoPath, picksFocus } = props;
   const { panelShown } = useFrameSlots();
   const { page, status } = row;
   const actions = usePageActions(page.taskId, page.conversationId);
   const turns = useTurns(page.taskId).data ?? [];
   const live = useConversationLive(page.conversationId);
-  const stored = useConversationItems(page.conversationId);
+  const stored = useConversationItemsState(page.conversationId).items;
   const streaming = streamingOf(live, new Set(stored.map((item) => item.id)));
   // The working turn's line: what streams names the tool, else the turn's last report does.
   const working =
@@ -177,32 +175,30 @@ export function PagePane(props: PagePaneProps) {
         // The page's actions are the pane's own bar, under the title row, which holds only the title and
         // its state, as every view's does; with no panel the bar names the page and its route too.
         header={
-          header ?? (
-            <Group
-              px="md"
-              pb="sm"
-              gap="xs"
-              justify={panelShown ? 'flex-end' : 'space-between'}
-              wrap="wrap"
-              // In line with the thread's column, not the pane's far edge.
-              maw={CONVERSATION_WIDTH}
-              mx="auto"
-            >
-              {panelShown ? null : (
-                <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={600} truncate="end" style={{ minWidth: 0 }}>
-                    {page.label}
+          <Group
+            px="md"
+            pb="sm"
+            gap="xs"
+            justify={panelShown ? 'flex-end' : 'space-between'}
+            wrap="wrap"
+            // In line with the thread's column, not the pane's far edge.
+            maw={CONVERSATION_WIDTH}
+            mx="auto"
+          >
+            {panelShown ? null : (
+              <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+                <Text size="sm" fw={600} truncate="end" style={{ minWidth: 0 }}>
+                  {page.label}
+                </Text>
+                {page.route === null ? null : (
+                  <Text size="xs" c="dimmed" ff="monospace" truncate="end">
+                    {page.route}
                   </Text>
-                  {page.route === null ? null : (
-                    <Text size="xs" c="dimmed" ff="monospace" truncate="end">
-                      {page.route}
-                    </Text>
-                  )}
-                </Group>
-              )}
-              {pageActions}
-            </Group>
-          )
+                )}
+              </Group>
+            )}
+            {pageActions}
+          </Group>
         }
         footer={
           <>

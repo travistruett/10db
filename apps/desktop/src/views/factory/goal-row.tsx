@@ -12,7 +12,7 @@ import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import classes from './factory-overview.module.css';
-import { StatusDot } from './status-dot';
+import { StatusDot } from '../../shell/status-dot';
 
 interface GoalRowLine {
   readonly title: string;

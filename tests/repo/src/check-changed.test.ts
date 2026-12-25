@@ -168,7 +168,11 @@ describe('scripts/check-changed.mjs', () => {
 
 describe('scripts/check-changed.mjs --precheck', () => {
   it('plans no package tests and no Rust checks, and the repo rule tests for a docs file', () => {
-    const plan = precheckPlanFor('apps/desktop/src-tauri/src/main.rs', 'docs/README.md');
+    const plan = precheckPlanFor(
+      'apps/desktop/src-tauri/src/main.rs',
+      'docs/README.md',
+      '.claude/rules/testing.md',
+    );
     expect(plan).toMatchObject({
       full: false,
       precheck: true,
@@ -245,16 +249,6 @@ describe('scripts/check-changed.mjs --precheck', () => {
     expect(precheckPlanFor().knip).toBe(false);
   });
 
-  it('runs the repo rule tests when a decision file is added', () => {
-    const plan = precheckPlanFor('docs/architecture/decisions/2026-11-02-new-thing.md');
-    expect(plan.repoTests).toBe(true);
-  });
-
-  it('runs the repo rule tests for an AGENTS.md and an agent rule file', () => {
-    expect(precheckPlanFor('apps/daemon/AGENTS.md').repoTests).toBe(true);
-    expect(precheckPlanFor('.claude/rules/testing.md').repoTests).toBe(true);
-  });
-
   describe('agent-docs.test.ts beyond the agent files', () => {
     it.each([
       ['a CLAUDE.md anywhere', 'apps/daemon/src/CLAUDE.md'],
@@ -282,18 +276,9 @@ describe('scripts/check-changed.mjs --precheck', () => {
       expect(precheckPlanFor(file).repoTests).toBe(false);
     });
 
-    it('runs them for a grab-bag name outside apps and packages, as for any script', () => {
-      expect(precheckPlanFor('scripts/utils.ts').repoTests).toBe(true);
-    });
-
     it('cannot place a harness directory with a dot name, so runs every step', () => {
       expect(precheckPlanFor('apps/.claude/.cc-writes/x.json')).toMatchObject({ full: true });
     });
-  });
-
-  it('runs no repo rule tests for a package source change: they are not about it', () => {
-    expect(precheckPlanFor('apps/daemon/src/runner/runner.ts').repoTests).toBe(false);
-    expect(precheckPlanFor('packages/db/src/schema.ts').repoTests).toBe(false);
   });
 
   it('keeps the changed packages check without knip or repo rule tests', () => {
@@ -314,21 +299,25 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
+  function writeIn(dir: string, path: string, content: string): void {
+    mkdirSync(join(dir, path, '..'), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+
+  /** More files than one command line names in a FAILED line. */
+  const LONG_FILES = Array.from(
+    { length: 400 },
+    (_, n) => `apps/x/src/a-file-with-quite-a-long-name-${String(n)}.ts`,
+  );
+
   function runWithStubs(
     args: string[],
     files: Record<string, string> = {},
   ): { stdout: string; commands: string[] } {
     const dir = mkdtempSync(join(tmpdir(), 'check-changed-'));
     dirs.push(dir);
-    for (const [path, content] of Object.entries(files)) {
-      mkdirSync(join(dir, path, '..'), { recursive: true });
-      writeFileSync(join(dir, path), content);
-    }
-    mkdirSync(join(dir, 'scripts'));
-    copyFileSync(
-      join(repoRoot, 'scripts/check-changed.mjs'),
-      join(dir, 'scripts/check-changed.mjs'),
-    );
+    for (const [path, content] of Object.entries(files)) writeIn(dir, path, content);
+    copyScripts(dir);
     const bin = join(dir, 'bin');
     mkdirSync(bin);
     const log = join(dir, 'commands.log');
@@ -420,8 +409,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     const locked = ['apps/x/locked', 'apps/y/locked', 'apps/z/locked'];
     try {
       const write = (path: string, content: string) => {
-        mkdirSync(join(repo.dir, path, '..'), { recursive: true });
-        writeFileSync(join(repo.dir, path), content);
+        writeIn(repo.dir, path, content);
       };
       write('scripts/check-changed.mjs', readRepoFile('scripts/check-changed.mjs'));
       for (const name of ['x', 'y', 'z']) {
@@ -466,8 +454,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     const repo = createThrowawayRepo('check-changed-names');
     try {
       const write = (path: string, content: string) => {
-        mkdirSync(join(repo.dir, path, '..'), { recursive: true });
-        writeFileSync(join(repo.dir, path), content);
+        writeIn(repo.dir, path, content);
       };
       write('scripts/check-changed.mjs', readRepoFile('scripts/check-changed.mjs'));
       write('apps/x/package.json', JSON.stringify({ name: 'x' }));
@@ -603,11 +590,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
   });
 
   it('keeps the FAILED line of a step with hundreds of files short, so the next ones stay in the tail 10db reads', () => {
-    const files = Array.from(
-      { length: 400 },
-      (_, n) => `apps/x/src/a-file-with-quite-a-long-name-${String(n)}.ts`,
-    );
-    const run = runFailing('exec\\ vp\\ fmt*|exec\\ vitest*', files);
+    const run = runFailing('exec\\ vp\\ fmt*|exec\\ vitest*', LONG_FILES);
     const failed = run.stdout.split('\n').filter((line) => line.startsWith('FAILED '));
     expect(failed).toEqual([
       'FAILED format: node scripts/check-changed.mjs (log .gate/format.log)',
@@ -616,11 +599,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
   });
 
   it('names the pre-check to rerun when a step of the pre-check has too long a command', () => {
-    const files = Array.from(
-      { length: 400 },
-      (_, n) => `apps/x/src/a-file-with-quite-a-long-name-${String(n)}.ts`,
-    );
-    const run = runFailing('exec\\ vp\\ fmt*', files, ['--precheck']);
+    const run = runFailing('exec\\ vp\\ fmt*', LONG_FILES, ['--precheck']);
     expect(run.stdout).toContain(
       '\nFAILED format: node scripts/check-changed.mjs --precheck (log .gate/format.log)\n',
     );

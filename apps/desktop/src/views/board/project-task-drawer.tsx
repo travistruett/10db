@@ -28,8 +28,8 @@ export interface ProjectTaskDrawerProps {
   /** What a Start asked for from here has come to. */
   readonly startNote?: StartNote | null;
   /** Asks the holder's confirm before the run is cancelled. */
-  readonly onCancelRun?: (workstream: WorkstreamSummaryDto) => void;
-  readonly onOpenWorkbench?: () => void;
+  readonly onCancelRun: (workstream: WorkstreamSummaryDto) => void;
+  readonly onOpenWorkbench: () => void;
   /** Opens the task on the Board, from a view that is not the Board. */
   readonly onOpenBoard?: () => void;
   readonly onClose: () => void;
@@ -99,9 +99,8 @@ export function ProjectTaskDrawer({
       projectAreas={project.areas}
       {...(pullRequests ? { pullRequestBase: project.baseBranch } : {})}
       {...(onStart ? { onStart } : {})}
-      {...(onCancelRun ? { onCancelRun } : {})}
-      offersPlanSession
-      {...(onOpenWorkbench ? { onOpenWorkbench } : {})}
+      onCancelRun={onCancelRun}
+      onOpenWorkbench={onOpenWorkbench}
       {...(onOpenBoard ? { onOpenBoard } : {})}
       onClose={onClose}
     />

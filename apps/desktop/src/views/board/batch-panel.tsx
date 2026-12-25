@@ -36,7 +36,7 @@ export interface BatchPanelProps {
   /** The batch is a separate copy of a project that delivers locally, not a pull request's worktree. */
   readonly localCopy?: boolean | undefined;
   /** Opens the Workbench, from a Workbench pass's batch. */
-  readonly onOpenWorkbench?: (() => void) | undefined;
+  readonly onOpenWorkbench: () => void;
 }
 
 /** Whether there is anything about a batch besides its branch's name: a folder, a failed ship, or what to do with it. */
@@ -107,11 +107,9 @@ export function BatchPanel({
         <Text size="xs" c="dimmed">
           It ships when the UI Workbench pass closes, and is abandoned with it.
         </Text>
-        {onOpenWorkbench ? (
-          <Button size="xs" variant="default" onClick={onOpenWorkbench}>
-            Open UI Workbench
-          </Button>
-        ) : null}
+        <Button size="xs" variant="default" onClick={onOpenWorkbench}>
+          Open UI Workbench
+        </Button>
       </Stack>
     );
 

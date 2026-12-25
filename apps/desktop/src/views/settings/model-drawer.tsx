@@ -22,7 +22,7 @@ import { modelSourceText } from './number-source';
 import { SourcedNumber } from './sourced-number';
 import { RightsizingChart } from './rightsizing-chart';
 import { DotsMode, intelligenceAxis, rightsizingSeries } from './rightsizing-series';
-import { ROLES } from './role-labels';
+import { roleLabel } from './role-labels';
 import { EFFORT_LABELS } from './rigor-labels';
 
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -229,14 +229,11 @@ function DrawerBody({
       ? []
       : [{ key: 'seen', node: `first seen ${fromNow(row.firstSeenAt, now)}` }]),
   ];
-  const users = picks
-    .filter((p) => p.model === row.model)
-    .map((p) => ROLES.find((r) => r.role === p.role)?.label ?? p.role);
+  const users = picks.filter((p) => p.model === row.model).map((p) => roleLabel(p.role));
   // The same chart as the page, of this model's efforts alone and with the roles that pick it ringed.
   const plot = rightsizingSeries({
     rows: [row],
     picks: picks.filter((p) => p.model === row.model),
-    role: null,
     dots: DotsMode.Every,
   });
   return (

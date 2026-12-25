@@ -5,7 +5,7 @@ import { baseHandlers, renderWithDaemon, server } from '../../test/daemon';
 import { useProjectSetup } from './project-setup';
 
 function Harness() {
-  const setup = useProjectSetup(() => undefined, {});
+  const setup = useProjectSetup(() => undefined);
   return (
     <>
       {setup.fields}

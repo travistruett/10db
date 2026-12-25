@@ -83,9 +83,7 @@ export interface AttachChipProps {
   /** The note is a problem: the chip takes a red border. */
   readonly problem?: boolean;
   readonly onOpen?: () => void;
-  readonly onRemove?: () => void;
-  /** Drawn as a list item, for a surface that lists its chips. */
-  readonly listItem?: boolean;
+  readonly onRemove: () => void;
 }
 
 export function AttachChip({
@@ -98,13 +96,12 @@ export function AttachChip({
   problem = false,
   onOpen,
   onRemove,
-  listItem = false,
 }: AttachChipProps) {
   const Icon = ICON[kind];
   const under = note ?? (size === undefined ? null : sizeText(size));
   return (
     <Card
-      {...(listItem ? { component: 'li' as const } : {})}
+      component="li"
       withBorder
       padding={6}
       radius="md"
@@ -154,17 +151,15 @@ export function AttachChip({
             <IconExternalLink size={14} stroke={1.5} />
           </ActionIcon>
         )}
-        {onRemove === undefined ? null : (
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size="sm"
-            aria-label={`Remove ${name}`}
-            onClick={onRemove}
-          >
-            <IconX size={14} stroke={1.5} />
-          </ActionIcon>
-        )}
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="sm"
+          aria-label={`Remove ${name}`}
+          onClick={onRemove}
+        >
+          <IconX size={14} stroke={1.5} />
+        </ActionIcon>
       </Group>
     </Card>
   );
@@ -194,12 +189,10 @@ export function FileChip({
   file,
   progress,
   onRemove,
-  listItem,
 }: {
   readonly file: File;
   readonly progress?: number | null;
-  readonly onRemove?: () => void;
-  readonly listItem?: boolean;
+  readonly onRemove: () => void;
 }) {
   const thumbnail = useFileThumbnail(file);
   return (
@@ -209,8 +202,7 @@ export function FileChip({
       size={file.size}
       thumbnail={thumbnail}
       {...(progress === undefined ? {} : { progress })}
-      {...(onRemove === undefined ? {} : { onRemove })}
-      {...(listItem === undefined ? {} : { listItem })}
+      onRemove={onRemove}
     />
   );
 }

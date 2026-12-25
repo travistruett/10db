@@ -15,6 +15,9 @@ import { PAGE_SIZES } from './knowledge-paging';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { PageLoading, PageLoadingShape, SKELETON_ON_PANEL } from '../../shell/page-loading';
 
+/** An unsorted list's: none of its columns sorts, so this is never drawn. */
+const UNSORTED = { columnAccessor: '', direction: 'asc' } as const;
+
 /** The accessor of a list's last column, the row's menu, whose header holds the Columns menu. */
 export const ACTIONS_COLUMN = 'actions';
 
@@ -80,8 +83,8 @@ export function KnowledgeTable<T>({
   columns,
   idOf,
   onOpen,
-  sort,
-  onSort,
+  sort = UNSORTED,
+  onSort = () => undefined,
   paging,
   empty,
   loading = null,
@@ -95,8 +98,8 @@ export function KnowledgeTable<T>({
   readonly columns: DataTableColumn<T>[];
   readonly idOf: (record: T) => string;
   readonly onOpen?: (record: T) => void;
-  readonly sort: DataTableSortStatus<T>;
-  readonly onSort: (next: DataTableSortStatus<T>) => void;
+  readonly sort?: DataTableSortStatus<T>;
+  readonly onSort?: (next: DataTableSortStatus<T>) => void;
   /** The page shown, the daemon's or the list's own; without one the table lists every record it is given. */
   readonly paging?: TablePage;
   readonly empty: ReactNode;

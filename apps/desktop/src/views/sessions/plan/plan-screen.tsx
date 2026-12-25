@@ -40,7 +40,6 @@ export function PlanScreen({ shapeId }: { readonly shapeId: ShapeId }) {
           view={view}
           loading={query.isLoading}
           error={query.isError ? query.error.message : null}
-          summaryHere
           onWhy={() => undefined}
           onAskForChanges={() => undefined}
         />

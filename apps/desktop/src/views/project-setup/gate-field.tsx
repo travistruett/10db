@@ -1,6 +1,6 @@
 import type { FolderInspection } from '@10db/contracts';
 import { Button, Group, Stack, Text, TextInput, Tooltip } from '@mantine/core';
-import { MONO_INPUT } from './folder-field';
+import { MONO_INPUT } from '../settings/project-fields-state';
 import { GATE_SOURCE_LABEL } from './gate-source-label';
 
 const LEAVE_EMPTY = "Leave it empty and you'll check each finished task yourself.";

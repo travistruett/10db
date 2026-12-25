@@ -6,14 +6,23 @@ import { readRepoFile, repoRoot } from './workspace';
 // builder's key, and a throwaway daemon with no prior sync would spend it. A script may default a
 // switch to off (`${TENDB_SLACK:-off}`) so the builder can turn it on for one run.
 describe('daemons that are not the installed app', () => {
-  const OFF = /TENDB_BENCHMARKS(\s*[:=]\s*['"]?|:-)off\b/;
-
-  it.each([
+  const off = (variable: string) => new RegExp(`${variable}(\\s*[:=]\\s*['"]?|:-)off\\b`);
+  const DAEMONS = [
     ['the e2e daemons', 'apps/desktop/e2e/daemon-env.ts'],
     ['pnpm dev', 'scripts/dev.sh'],
     ['the live acceptance daemon', 'apps/daemon/scripts/live-acceptance.ts'],
-  ])('%s turns the benchmark sync off', (_name, path) => {
-    expect(readRepoFile(path)).toMatch(OFF);
+  ];
+
+  // The judge sends task text and diffs to OpenRouter on the builder's key and spends it. Slack's reply
+  // watch and sender message real people on the builder's bot token.
+  describe.each([
+    ['TENDB_BENCHMARKS', 'the benchmark sync'],
+    ['TENDB_JUDGE', 'the judge'],
+    ['TENDB_SLACK', 'Slack'],
+  ])('%s', (variable, what) => {
+    it.each(DAEMONS)(`%s turns ${what} off`, (_name, path) => {
+      expect(readRepoFile(path)).toMatch(off(variable));
+    });
   });
 
   // The catalogue is one keyless GET a day, so `pnpm dev` keeps it on and sees real data.
@@ -35,11 +44,11 @@ describe('daemons that are not the installed app', () => {
 
   // A test that spawns the daemon's entry builds its own environment, so it inherits nothing.
   const SPAWNS_DAEMON = /spawn\(process\.execPath, \[[^\]]*(?:src\/main\.ts|daemon\.mjs)/;
+  const spawners = globSync(['apps/daemon/src/**/*.test.ts', 'apps/daemon/test/**/*.test.ts'], {
+    cwd: repoRoot,
+  }).filter((path) => SPAWNS_DAEMON.test(readRepoFile(path)));
 
   it('every daemon test that spawns the entry turns the catalogue fetch off and names a snapshot file', () => {
-    const spawners = globSync(['apps/daemon/src/**/*.test.ts', 'apps/daemon/test/**/*.test.ts'], {
-      cwd: repoRoot,
-    }).filter((path) => SPAWNS_DAEMON.test(readRepoFile(path)));
     expect(spawners.length).toBeGreaterThanOrEqual(4);
     expect(
       spawners.filter(
@@ -49,34 +58,9 @@ describe('daemons that are not the installed app', () => {
     ).toEqual([]);
   });
 
-  // The judge sends task text and diffs to OpenRouter on the builder's key and spends it.
-  const JUDGE_OFF = /TENDB_JUDGE(\s*[:=]\s*['"]?|:-)off\b/;
-
-  it.each([
-    ['the e2e daemons', 'apps/desktop/e2e/daemon-env.ts'],
-    ['pnpm dev', 'scripts/dev.sh'],
-    ['the live acceptance daemon', 'apps/daemon/scripts/live-acceptance.ts'],
-  ])('%s turns the judge off', (_name, path) => {
-    expect(readRepoFile(path)).toMatch(JUDGE_OFF);
-  });
-
-  // The reply watch and the sender message real people on the builder's bot token.
-  const SLACK_OFF = /TENDB_SLACK(\s*[:=]\s*['"]?|:-)off\b/;
-
-  it.each([
-    ['the e2e daemons', 'apps/desktop/e2e/daemon-env.ts'],
-    ['pnpm dev', 'scripts/dev.sh'],
-    ['the live acceptance daemon', 'apps/daemon/scripts/live-acceptance.ts'],
-  ])('%s turns Slack off', (_name, path) => {
-    expect(readRepoFile(path)).toMatch(SLACK_OFF);
-  });
-
   it('every daemon test that spawns the entry turns Slack off', () => {
-    const spawners = globSync(['apps/daemon/src/**/*.test.ts', 'apps/daemon/test/**/*.test.ts'], {
-      cwd: repoRoot,
-    }).filter((path) => SPAWNS_DAEMON.test(readRepoFile(path)));
     expect(spawners.length).toBeGreaterThanOrEqual(4);
-    expect(spawners.filter((path) => !SLACK_OFF.test(readRepoFile(path)))).toEqual([]);
+    expect(spawners.filter((path) => !off('TENDB_SLACK').test(readRepoFile(path)))).toEqual([]);
   });
 
   // The builder's real secrets live under Keychain service `10db`. Only the installed app picks it, in one

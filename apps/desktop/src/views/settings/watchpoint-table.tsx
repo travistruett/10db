@@ -217,7 +217,6 @@ export function WatchpointTable({
   addedKey,
   pending,
   offWhere,
-  cardsTitle,
   onOpen,
   onLevel,
 }: {
@@ -231,8 +230,6 @@ export function WatchpointTable({
   readonly pending: boolean;
   /** Where Off applies, for the fold's name: "Off in Atlas". */
   readonly offWhere: string | null;
-  /** The cards column's title; says so when the counts reach beyond the page's scope. */
-  readonly cardsTitle: string;
   readonly onOpen: (key: string) => void;
   readonly onLevel: (key: string, level: FaderLevel) => void;
 }) {
@@ -279,7 +276,7 @@ export function WatchpointTable({
             <FaderNames />
           </Box>
           <Text size="xs" fw={600} c="dimmed">
-            {cardsTitle}
+            Cards, 14 Days
           </Text>
         </Box>
         {sorted ? (

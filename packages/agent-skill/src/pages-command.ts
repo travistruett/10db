@@ -21,6 +21,7 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { usageOf } from './command-specs';
+import { read } from './checked-call';
 import type { CommandDeps } from './commands';
 import { AppUnreachableError, TendbError } from './errors';
 import { loads, previewOf } from './pages-preview';
@@ -152,12 +153,7 @@ function areaName(given: string, before: readonly string[]): string {
 
 /** The one project this names, chosen as every read chooses it, from a parse that keeps the narrow view. */
 async function projectOf(deps: CommandDeps, ref: string): Promise<PagesProject> {
-  const parsed = z.array(PagesProject).safeParse(await deps.api('GET', '/projects'));
-  if (!parsed.success)
-    throw new TendbError(
-      `GET /projects answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  const projects = parsed.data;
+  const projects = await read(deps, '/projects', z.array(PagesProject));
   const named = projectsNamed(projects, ref);
   const listed = (found: readonly PagesProject[]) =>
     found.map((p) => `${p.name} (${p.id})`).join(', ');

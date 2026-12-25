@@ -1,6 +1,6 @@
 import type { AccountDto } from '@10db/contracts';
 import { Alert, Button, Group, Stack, Text } from '@mantine/core';
-import { DaemonRequestError } from '../../../daemon/client';
+import { daemonMessage } from '../../../daemon/client';
 import { useTestAccount } from '../../../daemon/judge-queries';
 
 /** One tiny call with the account's own key; a refusal is an answer shown beside the button, not an error page. */
@@ -34,9 +34,7 @@ export function TestAccount({ account }: { readonly account: AccountDto }) {
       ) : null}
       {test.error ? (
         <Alert color="red" role="alert">
-          {test.error instanceof DaemonRequestError
-            ? test.error.message
-            : "Couldn't reach the daemon."}
+          {daemonMessage(test.error)}
         </Alert>
       ) : null}
     </Stack>

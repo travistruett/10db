@@ -2,6 +2,7 @@ import { Alert, Button, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useState, type SyntheticEvent } from 'react';
 import { useSharing } from '../daemon/sharing-queries';
 import { selectHost } from './host-store';
+import { PairCodeInput } from './pair-code-input';
 import { hostPairingFailureText, pairWithHost, parseHostAddress } from './pair-host';
 import { useRemoteHost } from './remote-host';
 import { useHostState } from './use-host-state';
@@ -100,17 +101,7 @@ export function AddHostModal({
           data-autofocus
         />
         {listed === null ? (
-          <TextInput
-            label="Code"
-            value={code}
-            onChange={(event) => {
-              setCode(event.currentTarget.value);
-            }}
-            autoCapitalize="characters"
-            autoComplete="off"
-            spellCheck={false}
-            styles={{ input: { letterSpacing: '0.2em', fontVariantNumeric: 'tabular-nums' } }}
-          />
+          <PairCodeInput value={code} onChange={setCode} />
         ) : (
           <Alert color="blue" title={`Already paired with ${listed.name}`}>
             {alreadyShown

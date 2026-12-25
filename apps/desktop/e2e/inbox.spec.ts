@@ -12,9 +12,8 @@ import { auth, createProject } from './shape-project';
 import { selectProject } from './select-project';
 
 // Core flow 3: the builder answers Inbox cards from the keyboard. The questions are written into the
-// idle daemon's database, into a project of their own, and answered again when the spec ends so no
-// later spec reads them. The phone flow, which answers a card from a phone paired through the share
-// listener, is `inbox-phone.spec.ts`.
+// idle daemon's database, into a project of their own. The phone flow, which answers a card from a phone paired
+// through the share listener, is `inbox-phone.spec.ts`.
 
 const PROJECT_NAME = 'e2e-inbox';
 
@@ -84,6 +83,31 @@ async function openTotal(request: APIRequestContext): Promise<number> {
 const rowsOf = (page: Page) => page.locator('[data-inbox-row]');
 const inboxUrl = (search: string) => `/inbox?project=${projectId}${search}`;
 
+/**
+ * The rail badge's count, and what it reads once settled: it also counts 10db's own cards, which arrive as
+ * its system check settles.
+ */
+async function settledBadge(page: Page) {
+  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
+  // The badge reads its number twice, once for the eye and once for assistive tech: the phrase is the whole count.
+  const count = async (): Promise<number> =>
+    Number(
+      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
+    );
+  let before = await count();
+  await expect
+    .poll(
+      async () => {
+        const previous = before;
+        before = await count();
+        return before === previous;
+      },
+      { intervals: [1500] },
+    )
+    .toBe(true);
+  return { count, before };
+}
+
 test.beforeAll(async ({ request }) => {
   projectId = await createProject(
     request,
@@ -116,24 +140,7 @@ test('answering a question with a digit and Enter selects the next row and lower
   await toolsAreInstalled(page);
   await page.goto(inboxUrl('&kind=question'));
   await expect(rowsOf(page)).toHaveCount(3);
-  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
-  // The badge reads its number twice, once for the eye and once for assistive tech: the phrase is the whole count.
-  const count = async (): Promise<number> =>
-    Number(
-      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
-    );
-  // The badge also counts 10db's own cards, which arrive as its system check settles: read it once it has.
-  let before = await count();
-  await expect
-    .poll(
-      async () => {
-        const previous = before;
-        before = await count();
-        return before === previous;
-      },
-      { intervals: [1500] },
-    )
-    .toBe(true);
+  const { count, before } = await settledBadge(page);
   expect(before).toBeGreaterThanOrEqual(3);
   await expect(rowsOf(page).first()).toHaveAttribute('aria-selected', 'true');
   // A card with answers and no brief keeps its whole body above them: nothing else says what they do.
@@ -180,23 +187,7 @@ test('questions a run already went ahead on share one row under Updates that no 
   await page.setViewportSize({ width: 1280, height: 900 });
   await toolsAreInstalled(page);
   await page.goto(inboxUrl(''));
-  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
-  const count = async (): Promise<number> =>
-    Number(
-      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
-    );
-  // The badge also counts 10db's own cards, which arrive as its system check settles: read it once it has.
-  let before = await count();
-  await expect
-    .poll(
-      async () => {
-        const previous = before;
-        before = await count();
-        return before === previous;
-      },
-      { intervals: [1500] },
-    )
-    .toBe(true);
+  const { count, before } = await settledBadge(page);
   const totalBefore = await openTotal(request);
 
   for (const n of [1, 2, 3]) {

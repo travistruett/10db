@@ -41,8 +41,7 @@ A project with no gate command has no program to verify finished work, so the bu
 ## How review steps are chosen
 
 **Built.** The task's rigor decides up front which reviewing steps its plan runs, and the runner asks no decision about
-a step. A judge decision sizes the task's rigor and kinds (`task_rigor` and `task_kinds`, in `sizing/`). The retired
-`review_size` decision only labels logged calls
+a step. A judge decision sizes the task's rigor and kinds (`task_rigor` and `task_kinds`, in `sizing/`)
 ([the decision](decisions/2026-11-13-each-rigor-sets-its-review-rounds-and-fix.md)).
 
 - **The rigor's row.** Each rigor's playbook row names its steps

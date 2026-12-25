@@ -26,14 +26,7 @@ function Line({ label, testId, children }: { label: string; testId: string; chil
  * It is one column of plain lines, so a phone's sheet and the window's pane read alike. Null for a card raised
  * with no brief.
  */
-export function CardBriefBlock({
-  item,
-  listButtons = false,
-}: {
-  readonly item: InboxItemDto;
-  /** Lists what each answer does, for a card whose answers are bar buttons with nowhere to say it. */
-  readonly listButtons?: boolean;
-}) {
+export function CardBriefBlock({ item }: { readonly item: InboxItemDto }) {
   const brief = briefOf(item);
   if (brief === null) return null;
   return (
@@ -51,7 +44,7 @@ export function CardBriefBlock({
       <Line label="Why it is yours" testId="brief-yours">
         {brief.yours}
       </Line>
-      {!listButtons || item.options.length === 0 ? null : (
+      {item.options.length === 0 ? null : (
         <div data-testid="brief-buttons">
           <Text size="sm" fw={600}>
             What each button does:

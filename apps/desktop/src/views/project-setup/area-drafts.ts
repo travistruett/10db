@@ -11,6 +11,7 @@ import {
   type ProposedArea,
 } from '@10db/contracts';
 import { roleFields, type RoleChoice } from '../settings/area-role-fields';
+import { lines } from '../settings/list-drafts';
 
 /** One area as the builder is editing it: the globs are the text of a box, one to a line. */
 export interface AreaDraft {
@@ -53,17 +54,11 @@ export function draftsFromAreas(areas: readonly ProposedArea[]): AreaDraft[] {
   }));
 }
 
-const globLines = (text: string): string[] =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-
 /** The areas a project is created with: exactly what the builder left in the list. */
 export function areasOf(drafts: readonly AreaDraft[]): AreaDef[] {
   return drafts.map((d) => ({
     name: d.name.trim(),
-    globs: globLines(d.globs),
+    globs: lines(d.globs),
     ...(d.catchAll ? { catchAll: true } : {}),
     ...roleFields(d.role, d.route),
   }));
@@ -109,7 +104,7 @@ export function mergeDrafts(drafts: readonly AreaDraft[], from: number, into: nu
   const source = drafts.find((d) => d.key === from);
   const target = drafts.find((d) => d.key === into);
   if (source === undefined || target === undefined || from === into) return [...drafts];
-  const globs = [...new Set([...globLines(target.globs), ...globLines(source.globs)])].join('\n');
+  const globs = [...new Set([...lines(target.globs), ...lines(source.globs)])].join('\n');
   const role = target.role === source.role ? target.role : '';
   return removeDraft(
     change(drafts, into, { globs, catchAll: target.catchAll || source.catchAll, role, route: '' }),
@@ -146,9 +141,9 @@ function nameProblem(name: string, shared: boolean): string | undefined {
 }
 
 function globProblem(text: string): string | undefined {
-  const lines = globLines(text);
-  if (lines.length === 0) return 'Give at least one glob.';
-  for (const line of lines) {
+  const globs = lines(text);
+  if (globs.length === 0) return 'Give at least one glob.';
+  for (const line of globs) {
     const parsed = PathPattern.safeParse(line);
     if (!parsed.success) return parsed.error.issues[0]?.message ?? 'This is not a glob.';
   }

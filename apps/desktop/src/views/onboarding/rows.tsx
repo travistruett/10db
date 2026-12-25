@@ -101,7 +101,7 @@ function Elapsed({ row }: { readonly row: OnboardingRow }) {
 
 /** The live log of what runs now, read every 2 s while it is open. */
 function Log({ projectId }: { readonly projectId: ProjectId }) {
-  const log = useOnboardingLog(projectId, true);
+  const log = useOnboardingLog(projectId);
   return (
     <Code block fz="xs" aria-label="What it is doing">
       {log.data?.text === undefined || log.data.text === '' ? 'Nothing logged yet.' : log.data.text}

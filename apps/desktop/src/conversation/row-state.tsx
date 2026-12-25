@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createListeners } from '../shell/listeners';
 
 // What the builder did to a row (opened it, pressed Allow This) outlives the row: a windowed list
 // unmounts rows that scroll away, and a row drawn again must not offer a second go-ahead. The list
@@ -10,12 +11,9 @@ export type RowOpen = 'closed' | 'open';
 class RowStateStore {
   private readonly open = new Map<string, RowOpen>();
   private readonly allowed = new Set<string>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListeners();
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   openOf(id: string): RowOpen | undefined {
     return this.open.get(id);
@@ -27,16 +25,12 @@ class RowStateStore {
 
   setOpen(id: string, value: RowOpen): void {
     this.open.set(id, value);
-    this.notify();
+    this.listeners.notify();
   }
 
   allow(id: string): void {
     this.allowed.add(id);
-    this.notify();
-  }
-
-  private notify(): void {
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }
 
