@@ -31,7 +31,7 @@ import {
   setTaskStatus,
 } from './tasks';
 import { insertPerson } from './team';
-import { createTestStore, seedProject } from './test-support';
+import { createTestStore, seedProject, openBatch, seedTask } from './test-support';
 import { insertWorkstream, setWorkstreamNotice, transitionWorkstream } from './workstreams';
 
 let store: Store;
@@ -133,24 +133,8 @@ describe('listTasks', () => {
   it('reads every task as getTask does, in a number of queries that does not grow with the tasks', () => {
     const project = seedProject(store);
     const task = (title: string, dependsOn: TaskId[] = []) =>
-      store.write((ctx) =>
-        insertTask(ctx, project.id, {
-          title,
-          acceptanceCriteria: ['x'],
-          areas: ['api'],
-          dependsOn,
-        }),
-      ).value.id;
-    const copyBatch = (title: string): BatchId =>
-      store.write((ctx) => {
-        const batch = insertBatch(ctx, {
-          projectId: project.id,
-          title,
-          baseBranch: 'main',
-          worktreePath: `/tmp/${title}`,
-        });
-        return transitionBatch(ctx, batch.id, { to: BatchState.Open }).id;
-      }).value;
+      seedTask(store, project.id, title, dependsOn).id;
+    const copyBatch = (title: string): BatchId => openBatch(store, project.id, title);
     const finish = (taskId: TaskId, batchId: BatchId | null) => {
       const run = store.write((ctx) => insertWorkstream(ctx, taskId, { batchId, first })).value.id;
       for (const to of [S.Starting, S.Running, S.Verifying, S.Done])
@@ -277,14 +261,7 @@ describe('listTasks', () => {
     // A left-out task must not show Done once its batch ships.
     const project = seedProject(store);
     const task = (title: string, dependsOn: TaskId[] = []) =>
-      store.write((ctx) =>
-        insertTask(ctx, project.id, {
-          title,
-          acceptanceCriteria: ['x'],
-          areas: ['api'],
-          dependsOn,
-        }),
-      ).value;
+      seedTask(store, project.id, title, dependsOn);
     const owner = store.write((ctx) => insertPerson(ctx, { handle: 'sam', name: 'Sam' })).value;
     const { goal, taskIds } = store.write((ctx) =>
       insertGoal(ctx, project.id, {
