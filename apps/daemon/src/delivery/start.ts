@@ -1548,6 +1548,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         const task = getTask(db, taskId);
         const project = getProject(db, task.projectId);
         checkStartable(project, task, carrying);
+        // Every start runs a plan, also one in Your folder, which nothing below builds.
+        planForStart(db, task.id);
         if (isCopyTask(project, task)) {
           // A task that cannot be a copy starts in Your folder, so nothing here refuses it.
           if (copyUnfit(project, task) === null)
