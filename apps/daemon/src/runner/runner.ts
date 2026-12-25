@@ -9198,7 +9198,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           timedOut: gate.timedOut,
           ownFiles: await ownChangedFiles(row, checkout),
           ownShas: gate.ownShas,
-          baseChanged: [],
           rerunUsed: gate.rerunUsed,
           // The run keeps these while its gate is held.
           heldClaims: activeClaims(db, row.id),

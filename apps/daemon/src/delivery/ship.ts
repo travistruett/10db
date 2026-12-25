@@ -1090,7 +1090,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
             timedOut: gate.timedOut,
             ownFiles: own.files,
             ownShas: own.shas,
-            baseChanged: [],
             rerunUsed: crashRerun,
             heldClaims: [],
           }),
