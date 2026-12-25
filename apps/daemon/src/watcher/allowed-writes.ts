@@ -11,11 +11,9 @@ import {
   type PermissionRuleDto,
   type WorkstreamId,
 } from '@10db/contracts';
+import { isEditTool } from '../guard';
 import { allowedWriteFor, storableRule } from '../permissions';
 import { LinkInPathError, openInRoot } from '../sessions';
-
-/** The tools whose permission cards name the file they write (the broker's edit family). */
-const EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 /** How many of a project's latest answered cards are read for an allowance. */
 export const ANSWERED_CARDS_READ = 500;
@@ -60,7 +58,7 @@ export function cardAllowances(items: readonly InboxItemDto[]): EditAllowance[] 
     }
     const tool = item.detail?.['toolName'];
     const path = item.detail?.['path'];
-    if (typeof tool !== 'string' || !EDIT_TOOLS.has(tool) || typeof path !== 'string') continue;
+    if (typeof tool !== 'string' || !isEditTool(tool) || typeof path !== 'string') continue;
     // A choice stands only when answering the card stored a rule (`applyPermissionChoice`); one that
     // stored none, such as a sandboxed path with a glob character, behaves as allow-once.
     const summary = item.detail?.['summary'];
@@ -94,7 +92,7 @@ export function cardUseKeys(items: readonly InboxItemDto[]): string[] {
 /** The stored rules that allow one file's edits: an edit tool's rule scoped to an absolute path. */
 export function ruleAllowances(rules: readonly PermissionRuleDto[]): EditAllowance[] {
   return rules
-    .filter((r) => EDIT_TOOLS.has(r.toolName) && r.pattern !== null && isAbsolute(r.pattern))
+    .filter((r) => isEditTool(r.toolName) && r.pattern !== null && isAbsolute(r.pattern))
     .map((r) => ({
       workstreamId: r.workstreamId,
       useKey: null,
