@@ -8,7 +8,7 @@ const JUDGED: string[] = [
   ChatToolName.MergePullRequest,
 ];
 
-describe('the chat tool policy', () => {
+describe('chatProfile', () => {
   it('puts every tool but the three that reach GitHub in allowedTools', () => {
     const allowed = chatProfile(true).allowedTools;
     for (const name of Object.values(ChatToolName))

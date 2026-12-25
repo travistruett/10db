@@ -3618,7 +3618,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A card a crash left waiting for triage takes the lane's rule, a routed card without its message gets
   // one. A send that was mid-post is looked for by its workspace's reply watch.
   for (const after of state.write((ctx) => sweepDrafts(ctx, draftOpts))) after();
-  // Slack tokens are kept by workspace: the old single item and contacts of no signed-in workspace go.
   // Labels say what each item is, and items of removed accounts or workspaces are reported once.
   void tidyKeychain({ state, keychain: judgeKeychain, slack: slackClients !== null, log: logger });
   const slackConnections = createSlackConnections({ state, off: slackClients === null });
