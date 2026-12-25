@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { z } from 'zod';
 import { parentOf } from './broad-areas';
-import { shellWord } from './shell-word';
+import { shellWord } from '../git';
 
 // Workbench setup: the check 10db runs after each turn, made of the UI package's own typecheck and
 // lint scripts, run by the package manager its nearest lockfile names.
