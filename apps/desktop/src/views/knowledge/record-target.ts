@@ -1,4 +1,9 @@
-import { KnowledgeScope, type KnowledgeTarget, type ProjectViewDto } from '@10db/contracts';
+import {
+  KnowledgeScope,
+  type KnowledgeTarget,
+  type ProjectViewDto,
+  targetAt,
+} from '@10db/contracts';
 
 /**
  * The target a form starts a stored record at, in the selected project. A record of an area the project no longer has
@@ -8,16 +13,8 @@ export function recordTarget(
   record: { readonly scope: KnowledgeScope; readonly area: string | null },
   { id: projectId, areas }: Pick<ProjectViewDto, 'id' | 'areas'>,
 ): KnowledgeTarget {
-  switch (record.scope) {
-    case KnowledgeScope.You:
-      return { scope: KnowledgeScope.You };
-    case KnowledgeScope.Project:
-      return { scope: KnowledgeScope.Project, projectId };
-    case KnowledgeScope.Area:
-      return areas.some(({ name }) => name === record.area) && record.area !== null
-        ? { scope: KnowledgeScope.Area, projectId, area: record.area }
-        : { scope: KnowledgeScope.Project, projectId };
-  }
+  const known = areas.some(({ name }) => name === record.area);
+  return targetAt({ scope: record.scope, area: known ? record.area : null }, projectId);
 }
 
 /** The place a write names: the routes take a scope and an area, and the project comes from the URL or the record. */
