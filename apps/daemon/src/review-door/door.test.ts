@@ -28,6 +28,7 @@ import { WebSocketServer } from 'ws';
 import { silentLogger } from '../log';
 import { createDoorHost, type DoorHost, type DoorLaunch } from './door-host';
 import type { DoorLink, DoorTable } from './table';
+import { listen } from '../../test/listen';
 
 /**
  * The door as the daemon runs it, a process of its own on a socket in a temp dir, in front of two
@@ -61,15 +62,6 @@ interface Seen {
   headers: IncomingHttpHeaders;
   body: string;
 }
-
-const listen = (server: Server): Promise<number> =>
-  new Promise((done, fail) => {
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      done(typeof address === 'object' && address !== null ? address.port : 0);
-    });
-  });
 
 interface Answer {
   status: number | undefined;
@@ -275,7 +267,7 @@ describe('the review door', () => {
         });
       }),
     );
-    ports = await Promise.all(apps.map(listen));
+    ports = await Promise.all(apps.map((app) => listen(app)));
     pickerFile = join(root, 'review-picker.js');
     writeFileSync(pickerFile, 'window.__picker = 1;\n');
     host = createDoorHost({

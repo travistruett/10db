@@ -29,6 +29,7 @@ import {
   plainDoorLaunch,
   standinLookup,
 } from './review-road-flow';
+import { listen } from './listen';
 
 /**
  * Set Up Review Links with the network alone faked: Cloudflare behind `fetch`, and the router a small server on this
@@ -40,15 +41,6 @@ const ACCOUNT = 'a'.repeat(32);
 const DOMAIN = 'review.localhost';
 const ACCESS = 'access-token-of-this-test';
 const INSTALL = 'abcdefgh';
-
-const listen = (server: Server): Promise<number> =>
-  new Promise((done, fail) => {
-    server.once('error', fail);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      done(typeof address === 'object' && address !== null ? address.port : 0);
-    });
-  });
 
 describe('Set Up Review Links', () => {
   let root: string;

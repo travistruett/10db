@@ -12,6 +12,7 @@ import { createDoorHost, gateDoorLaunch, type DoorLaunch } from '../src/review-d
 import { KeychainService, REVIEW_DOOR_KEY_ACCOUNT, type Keychain } from '../src/environment';
 import { cloudflaredProfile, createTunnel } from '../src/review-tunnel';
 import { claimSandboxTempRoot, ensurePrivateRoot, laneTempRoot } from '../src/sandbox';
+import { listen } from './listen';
 
 /**
  * The review door under its launch: srt and Seatbelt, with the profile the daemon builds. Skipped on
@@ -47,15 +48,6 @@ result.loopback = await new Promise((resolve) => {
 process.stdout.write(JSON.stringify(result) + '\\n');
 server.close();
 `;
-
-const listen = (server: Server, port = 0, host = '127.0.0.1'): Promise<number> =>
-  new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, host, () => {
-      const address = server.address();
-      resolve(typeof address === 'object' && address !== null ? address.port : 0);
-    });
-  });
 
 /** What the child printed on stdout by the time it exited. */
 const output = (child: ChildProcess): Promise<string> =>
