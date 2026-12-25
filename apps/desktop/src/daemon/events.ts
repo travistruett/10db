@@ -202,7 +202,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
   evidence: [
     ...WORK,
     watchpointKeys.hits,
-    watchpointKeys.allStats,
+    watchpointKeys.cost,
     evalMarkerKeys.all,
     updatesKeys.all,
   ],
@@ -216,7 +216,7 @@ export const INVALIDATIONS: Readonly<Record<string, readonly QueryKey[]>> = {
     humanTouchKeys.all,
     cardTypesKeys.all,
     acceptanceFiguresKeys.all,
-    watchpointKeys.allStats,
+    watchpointKeys.cost,
     updatesKeys.all,
   ],
   app_setting: [
