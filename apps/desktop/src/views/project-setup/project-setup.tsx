@@ -192,7 +192,8 @@ export function useProjectSetup(
   const chooseAccount = agentAccounts.length > 1;
 
   // Null areas with a folder chosen means the proposal is still out: the builder need not wait for it.
-  const areasReady = areas === null || (areas.length > 0 && draftProblems(areas).rows.size === 0);
+  const problems = areas === null ? null : draftProblems(areas);
+  const areasReady = problems === null || (problems.rows.size === 0 && problems.whole === null);
   const canSubmit =
     inspection !== null &&
     areasReady &&
