@@ -25,6 +25,9 @@ function runsAnything(program: string): boolean {
   return isCommandRunner(name) || isPackageTool(name);
 }
 
+/** A package manager's `run`, under each name it takes: alone it runs whichever script is named next. */
+const RUN_WORDS: ReadonlySet<string> = new Set(['run', 'run-script', 'rum', 'urn']);
+
 /**
  * Why a command prefix can't be allowed, or null when it can. A prefix is one to a few plain words, and
  * its program is a name on PATH, because the guard reads a path-qualified program by its last part. A
@@ -49,6 +52,8 @@ export function allowedCommandProblem(command: string): string | null {
     return `${program} runs the commands or code it is given, so it can't be allowed as a prefix`;
   if (words.length === 1 && isPackageTool(name))
     return `${program} alone allows every script or package; name what it runs, such as ${program} test`;
+  if (words.length === 2 && isPackageTool(name) && RUN_WORDS.has(words[1] ?? ''))
+    return `${command} alone allows every script; name the script, such as ${command} test`;
   if (packageToolForwards(words))
     return `${words.slice(0, 2).join(' ')} runs a command or package it is given, so it can't be allowed as a prefix`;
   const at = packageToolProgramIndex(words);
