@@ -225,17 +225,9 @@ export function applyTrustChoice(
     answer.choice !== GuardrailStrayChoice.Keep
   )
     return null;
-  const path = item.detail?.[PATH_DETAIL];
-  const root = item.detail?.[ROOT_DETAIL];
-  const foldKey = item.detail?.[FOLD_DETAIL];
-  const stamped = stampOf(item.detail);
-  if (
-    typeof foldKey !== 'string' ||
-    typeof path !== 'string' ||
-    typeof root !== 'string' ||
-    stamped === null
-  )
-    return null;
+  const stray = stampedStray(item);
+  if (stray === null) return null;
+  const { path, root, foldKey, stamped } = stray;
   const now = stampFile(root, path);
   // A file gone has nothing to trust. One that is still there but can't be stamped (swapped for a link, grown
   // huge) is never closed silently: its card comes back with no trust choice.
