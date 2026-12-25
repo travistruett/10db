@@ -103,6 +103,8 @@ export function startPicker(config: PickerConfig): void {
     shift: boolean;
     target: Element | null;
   } | null = null;
+  /** What the picked elements were, on the page or off it, when the marks were last drawn. */
+  let drawn = new Map<Element, boolean>();
   let noticeTimer = 0;
   /** Crops the shell is taking: the picker's layer stays hidden until the last one is done. */
   let shooting = 0;
@@ -178,6 +180,7 @@ export function startPicker(config: PickerConfig): void {
       ui.pillSend.disabled = posting;
     }
     ui.marks.replaceChildren();
+    drawn = new Map(picks.flatMap((pick) => pick.elements).map((e) => [e, e.isConnected]));
     picks.forEach((pick, index) => {
       boxesOf(pick).forEach((r, i) => {
         const box = document.createElement('div');
@@ -736,12 +739,8 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener('scroll', redraw, true);
   window.addEventListener('resize', redraw);
   // A client-side route change takes picked elements off the page with no scroll or resize to redraw for.
-  let gone = 0;
   new MutationObserver(() => {
-    const now = picks.flatMap((pick) => pick.elements).filter((e) => !e.isConnected).length;
-    if (now === gone) return;
-    gone = now;
-    redraw();
+    if (picks.some((pick) => pick.elements.some((e) => drawn.get(e) !== e.isConnected))) redraw();
   }).observe(document.documentElement, { childList: true, subtree: true });
   // ⌥ let go in another window never reaches this one.
   window.addEventListener('blur', () => {
