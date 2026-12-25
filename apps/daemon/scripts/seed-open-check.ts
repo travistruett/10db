@@ -6,15 +6,14 @@ import {
   TaskId,
 } from '@10db/contracts';
 import {
-  createStore,
   criterionMarksFingerprint,
   getTask,
   insertEvidence,
   latestWorkstreamOf,
-  openDatabase,
   setCriterionMarks,
 } from '@10db/db';
 import { z } from 'zod';
+import { openSeed } from './open-seed';
 
 /**
  * Leaves a finished task with its last acceptance read saying each of its criteria is not met, as a project with a
@@ -23,10 +22,7 @@ import { z } from 'zod';
  */
 const Seed = z.object({ taskId: TaskId, note: z.string().min(1) });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-open-check.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-open-check.ts', Seed);
 store.write((ctx) => {
   const { acceptanceCriteria } = getTask(ctx.tx, seed.taskId);
   const run = latestWorkstreamOf(ctx.tx, seed.taskId);

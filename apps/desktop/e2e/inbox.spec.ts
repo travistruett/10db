@@ -157,11 +157,7 @@ test('answering a question with a digit and Enter selects the next row and lower
 
   // Three identical flags are one row, and one in the daemon's total and the badge.
   const totalBefore = await openTotal(request);
-  runSeed(
-    'seed-inbox-cards',
-    resolve(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({ projectId, count: 3, state: 'open', grouped: 1 }),
-  );
+  runSeed('seed-inbox-cards', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ projectId }));
   expect(await openTotal(request)).toBe(totalBefore + 1);
   await page.goto(inboxUrl('&kind=flag'));
   const grouped = rowsOf(page).filter({ hasText: 'repeated' });
@@ -632,19 +628,16 @@ async function seedOutOfMovesProject(request: APIRequestContext): Promise<string
     resolve(E2E_DATA, '10db.sqlite'),
     JSON.stringify({
       projectId: id,
-      worktreeRoot: E2E_DIR,
       open: [
         {
           taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
           title: OOM_BATCH,
           state: 'DONE',
-          worktree: false,
           branch: OOM_BRANCH,
           baseSha,
           repo: 'e2e/out-of-moves',
         },
       ],
-      shipped: [],
     }),
   );
   return id;

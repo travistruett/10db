@@ -7,7 +7,6 @@ import {
   WorkstreamState,
 } from '@10db/contracts';
 import {
-  createStore,
   insertDraft,
   insertInboxItem,
   insertPerson,
@@ -16,10 +15,10 @@ import {
   markSending,
   markAsked,
   markSent,
-  openDatabase,
   transitionWorkstream,
 } from '@10db/db';
 import { z } from 'zod';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds a task whose run waits on a question that was sent to Mark in Slack, for the end-to-end check of
@@ -39,10 +38,7 @@ const Seed = z.object({
     .optional(),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-waiting-question.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-waiting-question.ts', Seed);
 
 const sentAt = new Date(Date.now() - 3 * 3_600_000 - 60_000).toISOString();
 const mark = store.write((ctx) =>

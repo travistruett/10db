@@ -1,10 +1,11 @@
 import { ProjectId, WorkstreamFailure, WorkstreamState } from '@10db/contracts';
-import { createStore, getProject, insertTask, openDatabase, transitionWorkstream } from '@10db/db';
+import { getProject, insertTask, transitionWorkstream } from '@10db/db';
 import { z } from 'zod';
 import { BY_ANSWER, failedTitle, flagCard, flagFailedRun } from '../src/inbox';
 import { stallCard } from '../src/stalls/card';
 import { StallAction, StallKind } from '../src/stalls/rules';
 import { insertPlannedWorkstream, planForStart } from '../src/team';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds the Stuck card of a queued run's stall, as the stall sweep raises it, for the Inbox's end-to-end
@@ -21,10 +22,7 @@ const Seed = z.object({
   failedTask: z.string().min(1).optional(),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-status-card.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-status-card.ts', Seed);
 store.write((ctx) => {
   const card = stallCard(
     {

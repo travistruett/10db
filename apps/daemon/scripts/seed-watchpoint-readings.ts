@@ -7,14 +7,9 @@ import {
   WorkstreamState,
   type WatchpointDetail,
 } from '@10db/contracts';
-import {
-  createStore,
-  insertEvidence,
-  insertWorkstream,
-  openDatabase,
-  transitionWorkstream,
-} from '@10db/db';
+import { insertEvidence, insertWorkstream, transitionWorkstream } from '@10db/db';
 import { z } from 'zod';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds a finished run with a Migrations watchpoint reading for each task named, as a run's reading leaves it: one
@@ -31,10 +26,7 @@ const Seed = z.object({
   ),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-watchpoint-readings.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-watchpoint-readings.ts', Seed);
 
 store.write((ctx) => {
   for (const reading of seed.readings) {

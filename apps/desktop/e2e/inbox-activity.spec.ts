@@ -118,19 +118,16 @@ async function seedProject(request: APIRequestContext): Promise<string> {
     join(E2E_DATA, '10db.sqlite'),
     JSON.stringify({
       projectId: id,
-      worktreeRoot: E2E_DIR,
       open: [
         {
           taskId: Created.parse(await task.json()).id,
           title: BATCH_TITLE,
           // Held, so no lane picks it up and fails it into a card of its own.
           state: 'HELD',
-          worktree: false,
           branch: BRANCH,
           baseSha: head(),
         },
       ],
-      shipped: [],
     }),
   );
   return id;
