@@ -55,8 +55,6 @@ export interface SuggestSettingsDeps {
   readonly probe: AddressProbe;
   /** Writes the dev login command; null leaves it unsuggested. */
   readonly asker: AreaNamer | null;
-  /** Overrides `NAMING_MS`. */
-  readonly askMs?: number;
   readonly daemonPort: () => number | null;
   readonly clock: Clock;
 }
@@ -170,7 +168,7 @@ async function devLogin(
   const text = await askWithin(
     deps.asker,
     devLoginPrompt(found, evidence),
-    deps.askMs ?? NAMING_MS,
+    NAMING_MS,
     signal,
     project,
     deps.clock,

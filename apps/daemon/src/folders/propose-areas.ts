@@ -9,6 +9,7 @@ import {
 import { comparablePath, equalOrUnder, type Git } from '../git';
 import { deriveAreaCandidates, mergeCoupledCandidates } from './area-candidates';
 import { areasFromModel, areasFromStructure, namingPrompt } from './area-naming';
+import { askWithin } from './ask-within';
 import { broadAreaSplit } from './broad-areas';
 
 /** How many of the latest commits are read for files that change together. */
@@ -39,8 +40,6 @@ export interface ProposeAreasDeps {
   readonly git: Git;
   /** Names and merges the candidates; null leaves them named from their paths. */
   readonly namer: AreaNamer | null;
-  /** Overrides `NAMING_MS`. */
-  readonly namingMs?: number;
   /** The data dir, the lane temp root and the worktree root: 10db's own places. */
   readonly protectedRoots: readonly string[];
 }
@@ -56,42 +55,13 @@ const refuse = (message: string): AreaProposalResult => ({ ok: false, message })
 async function named(
   namer: AreaNamer | null,
   candidates: Parameters<typeof namingPrompt>[0],
-  namingMs: number,
   caller: AbortSignal | undefined,
 ): Promise<{ areas: ProposedArea[]; source: AreaProposalSource }> {
-  if (namer !== null && caller?.aborted !== true) {
-    // One signal for the question: it ends when the caller gives up or the bound passes.
-    const question = new AbortController();
-    const stop = () => {
-      question.abort();
-    };
-    const timer = setTimeout(stop, namingMs);
-    caller?.addEventListener('abort', stop, { once: true });
-    const ended = new Promise<null>((resolve) => {
-      question.signal.addEventListener(
-        'abort',
-        () => {
-          resolve(null);
-        },
-        { once: true },
-      );
-    });
-    try {
-      const asked = namer(namingPrompt(candidates), question.signal);
-      // A namer that ignores its signal still must not hold the proposal past the bound.
-      asked.catch(() => undefined);
-      const text = await Promise.race([asked, ended]);
-      const areas = text === null ? null : areasFromModel(text, candidates);
-      if (areas !== null) return { areas, source: AreaProposalSource.Model };
-    } catch {
-      // A model that is unavailable or slow costs the builder the names, not the proposal.
-    } finally {
-      clearTimeout(timer);
-      caller?.removeEventListener('abort', stop);
-      // The question is over whichever way it ended: nothing it started may keep running.
-      question.abort();
-    }
-  }
+  // A model that is unavailable or slow costs the builder the names, not the proposal.
+  const text =
+    namer === null ? null : await askWithin(namer, namingPrompt(candidates), NAMING_MS, caller);
+  const areas = text === null ? null : areasFromModel(text, candidates);
+  if (areas !== null) return { areas, source: AreaProposalSource.Model };
   return { areas: areasFromStructure(candidates), source: AreaProposalSource.Structure };
 }
 
@@ -146,6 +116,6 @@ export async function proposeAreas(
   // A repository with nothing committed yet has no seam to find: one area holds whatever comes.
   if (candidates.length === 0)
     return { ok: true, proposal: { areas: [EVERYTHING], namedBy: AreaProposalSource.Structure } };
-  const { areas, source } = await named(deps.namer, candidates, deps.namingMs ?? NAMING_MS, signal);
+  const { areas, source } = await named(deps.namer, candidates, signal);
   return { ok: true, proposal: { areas: splitBroad(areas, survey.files), namedBy: source } };
 }
