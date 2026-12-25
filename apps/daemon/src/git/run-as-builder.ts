@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { systemClock, type Clock } from '../clock';
+import { killGroup } from '../kill-group';
 import { SECRET_VARIABLES } from '../environment';
 import { isProtected, type PassGitCall } from '../guard';
 import { singleQuoted, type GateRunInput, type GateSandbox } from '../sandbox';
@@ -75,12 +76,7 @@ function run(
     });
     const stop = (why: string): void => {
       stopped ??= why;
-      if (child.pid === undefined) return;
-      try {
-        process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        // The group is gone already.
-      }
+      killGroup(child.pid);
     };
     const onAbort = (): void => {
       stop('10db stopped it: its session ended.');
@@ -107,12 +103,7 @@ function run(
     });
     child.on('close', (code) => {
       // What the call left in its group goes with it.
-      if (child.pid !== undefined)
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          // Nothing was left.
-        }
+      killGroup(child.pid);
       finish(
         stopped === null
           ? { exitCode: code ?? 1, output: `${stdout}${stderr}`, stdout }
