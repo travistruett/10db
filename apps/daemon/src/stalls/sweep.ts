@@ -42,7 +42,6 @@ import {
   planAttach,
   pruneCause,
   resolveStaleCards,
-  SymptomKind,
   type InboxService,
   type Symptom,
 } from '../inbox';
@@ -273,7 +272,6 @@ export function createStallSweep(deps: {
         waitingOnCard.set(card.id, keys);
         for (const waiting of ended.waiting) {
           const symptom: Symptom = {
-            kind: SymptomKind.Stuck,
             foldKey: runStallKey(waiting.runId),
             line: waiting.title,
             dependencyRunId: ended.failedRunId,
@@ -293,7 +291,6 @@ export function createStallSweep(deps: {
       for (const wait of dependencyWaits(db, run.taskId)) {
         if (wait.heldOn === null || wait.heldRunId === null) continue;
         const symptom: Symptom = {
-          kind: SymptomKind.Stuck,
           foldKey: runStallKey(run.id),
           line: title,
           dependencyRunId: wait.heldRunId,

@@ -22,7 +22,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn } from '../../test/delivery-worlds';
-import { flagFailedRun, planAttach, SymptomKind } from '../inbox';
+import { flagFailedRun, planAttach } from '../inbox';
 import { raiseHeldCard } from '../runner';
 import { batchCardFields } from './batch-card';
 import { leftOut } from './batch-members';
@@ -204,7 +204,6 @@ describe('a run held on its branch', () => {
     const card = h.only(h.cards());
     expect(wait?.heldOn).toBe(card.id);
     const plan = planAttach(h.store.db, h.project.id, {
-      kind: SymptomKind.Stuck,
       foldKey: 'stall:run:after',
       line: 'After',
       dependencyRunId: a.id,

@@ -168,7 +168,7 @@ export {
   prerequisiteHasCard,
   raiseEndedPrerequisiteCard,
 } from './ended-prerequisite-card';
-export { causeFor, planAttach, pruneCause, SymptomKind, type Symptom } from './cause';
+export { causeFor, planAttach, pruneCause, type Symptom } from './cause';
 export { createGateCrashes, type GateCrashes } from './gate-crash-reports';
 export { createGateCrashSweep } from './gate-crash-sweep';
 export { createGateCrashAnswers } from './gate-crash-answers';

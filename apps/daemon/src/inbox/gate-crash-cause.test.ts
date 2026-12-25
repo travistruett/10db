@@ -38,7 +38,6 @@ import {
   flagCard,
   type InboxService,
 } from './index';
-import { SymptomKind } from './cause-detail';
 import { causeFor } from './cause';
 import {
   attachToGateCrashCause,
@@ -127,11 +126,8 @@ describe('a gate that keeps crashing the same way is one card per project', () =
     expect(card()).toBeUndefined();
   });
 
-  it('routes a crash symptom through the cause seam, and a reopen within a day is not pushed', () => {
-    const symptom = { kind: SymptomKind.GateCrash, ...crash('1') };
-    expect(store.write((ctx) => causeFor(ctx, projectId, symptom)).value).toBeNull();
+  it('pushes the first crash card, and not a reopen within a day', () => {
     attach(crash('1'));
-    expect(store.write((ctx) => causeFor(ctx, projectId, symptom)).value?.isNew).toBe(false);
     const first = card();
     expect(first && shouldNotifyOpened(first)).toBe(true);
 
@@ -255,7 +251,6 @@ describe("a failure waits thirty minutes before it is the builder's", () => {
     expect(inOpen().total).toBe(0);
     state.write((ctx) =>
       causeFor(ctx, projectId, {
-        kind: SymptomKind.WaitsOn,
         foldKey: 'waits-on:other',
         line: '"Other" waits on it',
         dependencyRunId: run,

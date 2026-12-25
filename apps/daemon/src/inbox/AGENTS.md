@@ -153,10 +153,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   reason is not counted. Settings › Decisions › Rules reads the marks (`ruleStats`, `GET /rules/stats`).
 - **A cause card carries the symptoms attached to it** (`cause.ts`, `cause-detail.ts`; spec
   `~/Agents/notes/10db/specs/2026-12-02-a-card-names-its-cause-design.md`). A raiser calls `planAttach` (read only) or
-  `causeFor` (in its write); null means it raises its own card. Only `SymptomKind`s with
-  `ATTACHABLE_SYMPTOMS` true attach, and `cause.test.ts` is that table: a new kind of card keeps its own card by
-  default, and a question, proposal, permission, guardrail, sensitive path, acceptance, watchpoint or money card
-  never attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
+  `causeFor` (in its write); null means it raises its own card. Only a wait on a run attaches. Causes: a failed run's open failure card (`openFailedCardFor`) and the ended-prerequisite card
   (`prerequisite-ended:<id>`). Every rewrite of the card's body must reapply "Holding up: N tasks"
   (`withHoldingUp`: `flagFailedRun`, `noteOnFailedCard`); `storedBody` cuts a body before that list, and a raiser
   compares that with the stored one. A permission, or a card with the `WHOLE_BODY` detail (its body lists what an
@@ -165,8 +162,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   The fold keys, answers and notices: `docs/architecture/module-notes/inbox.md`
   (`decisions/2026-12-05-a-prerequisite-that-ended-puts-what-waits-on-one-card.md`).
 - **A project's gate-crash card** (`gate-crash-cause.ts`; `decisions/2026-12-02-a-gate-that-keeps-crashing-is-one-card-per-project.md`)
-  is keyed `cause:gate-infra:<projectId>`, one per project, and routed by `planAttach`/`causeFor` for
-  `SymptomKind.GateCrash`. Every rewrite rebuilds title and body from the detail. `closeGateCrashCause` is the one
+  is keyed `cause:gate-infra:<projectId>`, one per project, and reached by `attachToGateCrashCause`. Every rewrite rebuilds title and body from the detail. `closeGateCrashCause` is the one
   close and a reopen within 24 hours sets `noPush`. There is no folder cause. The reports, sweep and Run Gate Again
   release: `docs/architecture/module-notes/inbox.md`.
 - A failed run's card and a ship-failed card wait 30 minutes before they are the builder's

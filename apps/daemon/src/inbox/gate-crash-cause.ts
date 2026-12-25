@@ -66,7 +66,7 @@ export interface GateCrashSymptom {
 }
 
 /** Whether the card already holds `foldKey`, and whether its line is unchanged. */
-export function lookupCrash(
+function lookupCrash(
   detail: Readonly<Record<string, Json>> | null | undefined,
   foldKey: string,
   line: string,
