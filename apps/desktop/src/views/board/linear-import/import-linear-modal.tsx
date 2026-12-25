@@ -101,16 +101,14 @@ function ListSkeleton() {
  */
 export function ImportLinearModal({
   project,
-  opened,
   onClose,
   onOpenTask,
 }: {
   readonly project: ProjectViewDto;
-  readonly opened: boolean;
   readonly onClose: () => void;
   readonly onOpenTask: (taskId: TaskId) => void;
 }) {
-  const issues = useLinearIssues(project.id, opened);
+  const issues = useLinearIssues(project.id);
   const columns = useBoardColumns(project.id);
   const importIssues = useImportLinearIssues(project.id);
   const undo = useUndoLinearImport(project.id);
@@ -812,7 +810,7 @@ export function ImportLinearModal({
   return (
     <>
       <ImportFrame
-        opened={opened}
+        opened
         onClose={close}
         title={
           step.kind === 'ask'

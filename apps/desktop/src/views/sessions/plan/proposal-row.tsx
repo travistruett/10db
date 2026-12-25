@@ -275,13 +275,7 @@ export function ProposalRow({
       ) : null}
       <Menu position="bottom-end" withinPortal>
         <Menu.Target>
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            size="sm"
-            className={classes['menu']}
-            aria-label={`Actions for ${title}`}
-          >
+          <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Actions for ${title}`}>
             <IconDots size={16} stroke={1.5} />
           </ActionIcon>
         </Menu.Target>

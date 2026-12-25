@@ -37,9 +37,10 @@ import { TitleField, WhyField } from './task-words-fields';
 const CRITERIA_PLACEHOLDER =
   'One per line, for example:\nSearch shows results in under a second with 10,000 tasks';
 
+/** The form's `id`: a submit button outside it (the modal footer) points at it with `form`. */
+export const NEW_TASK_FORM_ID = 'new-task-form';
+
 export interface NewTaskFormProps {
-  /** The form's `id`: a submit button outside it (the modal footer) points at it with `form`. */
-  readonly formId: string;
   readonly project: ProjectDto;
   readonly tasks: readonly TaskDto[];
   /** Reports whether a create is in flight and why the last one failed, for the footer to show. */
@@ -49,14 +50,7 @@ export interface NewTaskFormProps {
   readonly initial?: { readonly title: string };
 }
 
-export function NewTaskForm({
-  formId,
-  project,
-  tasks,
-  onStatus,
-  onCreated,
-  initial,
-}: NewTaskFormProps) {
+export function NewTaskForm({ project, tasks, onStatus, onCreated, initial }: NewTaskFormProps) {
   const create = useCreateTask(project.id);
   const criteriaId = useId();
   const areasId = useId();
@@ -138,7 +132,7 @@ export function NewTaskForm({
   }, [onStatus, pending, error]);
 
   return (
-    <form id={formId} onSubmit={submit} noValidate>
+    <form id={NEW_TASK_FORM_ID} onSubmit={submit} noValidate>
       <Stack>
         <TitleField value={title} onChange={setTitle} focusOnOpen />
         <Textarea
