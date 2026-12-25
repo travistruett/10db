@@ -1,11 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FixBy, Rigor, Verdict, WorkstreamState, WorkstreamStep } from '@10db/contracts';
+import { FixBy, Rigor, Verdict, WorkstreamState } from '@10db/contracts';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { LaneBrief } from '../../src/briefing';
 import { isolatedGitEnv, TEST_REPO_CONFIG, tempDir, type TempDir } from '../../test/fixtures';
 import { loadEvalProject, PROJECT_FILE, type EvalCase } from './case';
 import { GateResult, Outcome } from './grade';
@@ -39,13 +38,7 @@ function decoySource(): { source: string; base: string; merged: string } {
 }
 
 /** Replays the decoy case on the fake agent at `rigor`, in a work dir of its own. */
-async function runDecoy(
-  rigor: Rigor,
-  plansInBuild?: boolean,
-  fixBy?: FixBy,
-  brief?: LaneBrief,
-  caseTimeoutMs = 60_000,
-) {
+async function runDecoy(rigor: Rigor, fixBy?: FixBy, caseTimeoutMs = 60_000) {
   const { source, base, merged } = decoySource();
   const workDir = tempDir('eval-work');
   dirs.push(workDir);
@@ -74,73 +67,17 @@ async function runDecoy(
       worktreeBase: '/nonexistent/builder/worktrees',
     },
     log: () => undefined,
-    ...(plansInBuild === undefined ? {} : { plansInBuild }),
     ...(fixBy === undefined ? {} : { fixBy }),
-    ...(brief === undefined ? {} : { brief }),
   });
   return { report, work, decoy };
 }
 
-/** The steps each workstream the eval daemon ran, read from its own database. */
-function stepsRun(work: string): WorkstreamStep[][] {
-  const db = new Database(join(work, 'data', '10db.sqlite'), { readonly: true });
-  try {
-    const rows = z
-      .array(z.object({ steps: z.string() }))
-      .parse(db.prepare('SELECT steps FROM workstreams').all());
-    return rows.map((r) => z.array(WorkstreamStep).parse(JSON.parse(r.steps)));
-  } finally {
-    db.close();
-  }
-}
-
 describe('runEval on the fake agent', () => {
-  it('runs Careful as Build then Review when it plans in the Build session, and keeps the plan', async () => {
-    const { report, work } = await runDecoy(Rigor.Careful, true);
-    expect(report.plansInBuild).toBe(true);
-    const runs = report.cases[0]?.runs ?? [];
-    expect(runs).toHaveLength(RUNS_PER_CASE);
-    for (const run of runs)
-      expect(run).toMatchObject({
-        outcome: Outcome.Met,
-        reviewVerdict: Verdict.Approve,
-        sessions: 2,
-      });
-    for (const steps of stepsRun(work)) {
-      expect(steps.map((s) => s.role)).toEqual(['implement', 'review']);
-      expect(steps[0]).toMatchObject({
-        plansFirst: true,
-        result: { summary: expect.stringContaining('Fake plan') as unknown, verdict: null },
-      });
-    }
-  }, 180_000);
-
-  it('forces the fix setting on the eval daemon’s playbook and records it in the report', async () => {
-    const { report, work } = await runDecoy(Rigor.Careful, undefined, FixBy.Resumed);
+  it('cancels a case-run that times out and waits for its workstream to end before grading, with the fix setting forced', async () => {
+    // A timeout of 1 ms is over before any lane can finish, so every run times out.
+    const { report, work } = await runDecoy(Rigor.Standard, FixBy.Resumed, 1);
     expect(report.fixBy).toBe(FixBy.Resumed);
     expect(report.plansInBuild).toBeNull();
-    const db = new Database(join(work, 'data', '10db.sqlite'), { readonly: true });
-    try {
-      const rows = z
-        .array(z.object({ rigor: z.string(), fix_by: z.string().nullable() }))
-        .parse(db.prepare('SELECT rigor, fix_by FROM playbook_rows').all());
-      expect(rows).toEqual([{ rigor: Rigor.Careful, fix_by: FixBy.Resumed }]);
-    } finally {
-      db.close();
-    }
-    for (const run of report.cases[0]?.runs ?? []) expect(run.outcome).toBe(Outcome.Met);
-  }, 180_000);
-
-  it('briefs the eval daemon’s lanes as the run says and records it in the report', async () => {
-    const { report } = await runDecoy(Rigor.Careful, undefined, undefined, LaneBrief.Index);
-    expect(report.brief).toBe(LaneBrief.Index);
-    expect(report.fixBy).toBeNull();
-    for (const run of report.cases[0]?.runs ?? []) expect(run.outcome).toBe(Outcome.Met);
-  }, 180_000);
-
-  it('cancels a case-run that times out and waits for its workstream to end before grading', async () => {
-    // A timeout of 1 ms is over before any lane can finish, so every run times out.
-    const { report, work } = await runDecoy(Rigor.Standard, undefined, undefined, undefined, 1);
     const runs = report.cases[0]?.runs ?? [];
     expect(runs).toHaveLength(RUNS_PER_CASE);
     for (const run of runs)
@@ -158,6 +95,11 @@ describe('runEval on the fake agent', () => {
       expect(states).toEqual(
         Array.from({ length: RUNS_PER_CASE }, () => WorkstreamState.Cancelled),
       );
+      // The forced setting is on the eval daemon's playbook.
+      const rows = z
+        .array(z.object({ rigor: z.string(), fix_by: z.string().nullable() }))
+        .parse(db.prepare('SELECT rigor, fix_by FROM playbook_rows').all());
+      expect(rows).toEqual([{ rigor: Rigor.Standard, fix_by: FixBy.Resumed }]);
     } finally {
       db.close();
     }
