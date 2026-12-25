@@ -152,12 +152,6 @@ export interface ExploreEngine {
    */
   relocate(id: ConversationId): Promise<void>;
   /**
-   * Do It hands the conversation's work to a task (sessions spec §7.3): a start is cancelled, a turn stopped
-   * with its partial text kept, a card withdrawn, and a warm session closed with its row ended, so its token
-   * reaches nothing. The conversation is `sealed` and its owner hears it. Refused while it is taken over.
-   */
-  seal(id: ConversationId): Promise<void>;
-  /**
    * Takes the chat to the builder's terminal: `taken_over`, with its session closed. `closed` settles once the
    * close has run. Throws `ConflictError` for a retired chat or the state's busy words.
    */
@@ -481,8 +475,6 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     turns.handBack(rt);
     rt.inTurn = false;
     await stops.stopSession(rt, session, why);
-    // A seal landed while the handle ended: the messages handed back stay queued, as a seal leaves them.
-    if (rt.state === S.Sealed) return;
     // A Stop (Stopping) or an archive landed meanwhile: its interrupt found no session and armed no grace,
     // so the chat settles here. It is cold, and an archived one starts nothing.
     setState(rt, S.IdleCold);
@@ -925,23 +917,6 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
       await settled(id);
       // A stop leaves its session warm, and a session in the old root must not take the next turn.
       if (rt.session !== null) reduce(rt, { type: 'idle_close' });
-      await rt.chain;
-      await rt.closing;
-    },
-    async seal(id) {
-      const rt = runtimeOf(id);
-      // Refused before anything is touched: a taken-over conversation keeps what waits in it.
-      const would = reduceExplore(rt.state, { type: 'do_it' }, factsOf(rt, { type: 'do_it' }));
-      if ('refused' in would) throw new ConflictError(would.refused);
-      rt.parked = false;
-      reduce(rt, { type: 'do_it' });
-      await settled(id);
-      // A stop leaves its session warm, and a sealed conversation keeps none.
-      const session = rt.session;
-      if (session !== null) {
-        turns.handBack(rt);
-        await stops.stopSession(rt, session, 'stopped');
-      }
       await rt.chain;
       await rt.closing;
     },

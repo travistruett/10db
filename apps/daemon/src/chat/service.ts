@@ -262,8 +262,6 @@ export interface ChatService {
    * builder reads `shown`, the agent `text`), and the turn it asks for: held behind the checkout when this session works there and a Board task has it.
    */
   carryOn(chatId: ChatId, text: string, shown: string): void;
-  /** Seals a chat a daemon stop left half-handed to a task: its session ends. */
-  seal(chatId: ChatId): Promise<void>;
   /**
    * Waits for Your folder on the chat's behalf: each time it can be the chat's, its parked starters run. What
    * Hand Back does for the messages held while the chat was in the builder's terminal.
@@ -722,11 +720,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       const chat = getChat(state.db, chatId);
       post(chat.conversationId, { text, mentions: [], pictures: [] }, 'carry_on', shown);
       dispatch(getChat(state.db, chatId), chat.conversationId, FolderWhileHeld.Wait);
-    },
-
-    async seal(chatId) {
-      const chat = getChat(state.db, chatId);
-      await engine.seal(chat.conversationId);
     },
 
     parkForFolder(chatId) {

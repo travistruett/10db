@@ -520,7 +520,6 @@ import {
   createChatWorkStateReader,
   createTitleRowGit,
   type ChatWorkService,
-  finishSeals,
   createChatTools,
   createConversationFiles,
   sessionsSettings,
@@ -5760,13 +5759,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   doneFindings.start();
   // A takeover the daemon lost while it was opening left files for a chat that is not in the terminal.
   takeover.recover();
-  await finishSeals({
-    state,
-    engine: exploreEngine,
-    chat,
-    tasks: { start: (taskId) => services.startTask(taskId) },
-    logger: logger.child({ component: 'do-it' }),
-  });
   const wss = new WebSocketServer({ noServer: true });
   keepSocketsAlive(wss, clock, logger.child({ component: 'events', listener: Listener.Main }));
   const server = serve({

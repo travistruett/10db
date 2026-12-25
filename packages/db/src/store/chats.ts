@@ -3,9 +3,7 @@ import {
   ChatMode,
   ChatOriginKind,
   ChatTitleSource,
-  ConversationItemAuthor,
   ConversationItemKind,
-  HandedToNotice,
   InvalidError,
   ConversationState,
   EventType,
@@ -24,7 +22,6 @@ import {
 } from '@10db/contracts';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
-import { insertItem, listItems } from './conversation-items';
 import { ofActiveProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 
@@ -481,48 +478,6 @@ export function recordChatTask(ctx: WriteContext, chatId: ChatId, taskId: TaskId
     .onConflictDoNothing()
     .run();
   changed(ctx, row);
-}
-
-/**
- * Stores the notice that Do It handed the chat's work to a task, in the caller's write, and with `closeTab`
- * takes the chat's tab away, since the task's tab takes its place. Once per task: with the notice already
- * stored it changes nothing, so a tab the builder reopened stays open.
- */
-export function storeHandedTo(
-  ctx: WriteContext,
-  chatId: ChatId,
-  notice: HandedToNotice,
-  closeTab: boolean,
-): void {
-  const row = getChat(ctx.tx, chatId);
-  const stored = listItems(ctx.tx, row.conversationId).some((item) => {
-    if (item.kind !== ConversationItemKind.Notice) return false;
-    const parsed = HandedToNotice.safeParse(item.body);
-    return parsed.success && parsed.data.taskId === notice.taskId;
-  });
-  if (stored) return;
-  insertItem(ctx, row.conversationId, {
-    author: ConversationItemAuthor.System,
-    kind: ConversationItemKind.Notice,
-    body: notice,
-  });
-  if (closeTab) placeTab(ctx, chatId, null);
-  changed(ctx, row);
-}
-
-/** Chats whose work Do It handed to a task in a separate copy: linked to a task with no pass of their own. */
-export function chatsHandedToCopies(db: DbReader): ChatRow[] {
-  return db
-    .select()
-    .from(schema.chats)
-    .where(
-      and(
-        eq(schema.chats.mode, ChatMode.HandsOn),
-        isNull(schema.chats.passId),
-        isNotNull(schema.chats.taskId),
-      ),
-    )
-    .all();
 }
 
 /** The chat Do It made the task from: the latest to file it, or undefined for a task no chat filed. */
