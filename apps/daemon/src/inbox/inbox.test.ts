@@ -15,6 +15,7 @@ import {
   Answerer,
   briefOf,
   DEFAULT_HAZARDS,
+  DeniedBy,
   DelegableCard,
   type HazardDef,
   InvalidError,
@@ -1677,6 +1678,12 @@ describe('permission broker in a sandboxed lane', () => {
     expect(
       (await sandboxed(ws)(request('SandboxNetworkAccess', { host: 'example.com' }))).behavior,
     ).toBe('deny');
+    const evil = openCards().find((c) => c.title.includes('evil.com'));
+    inbox.answer(evil?.id ?? mintId('InboxItem'), { choice: 'deny' });
+    await settle();
+    expect(await decide(request('SandboxNetworkAccess', { host: 'evil.com' }))).toMatchObject({
+      by: DeniedBy.Builder,
+    });
   });
 
   it('stores the host for the project on allow project, for this session and the next', async () => {

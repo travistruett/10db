@@ -1,5 +1,6 @@
 import { inputLines } from './call-rows';
 import {
+  Answerer,
   Approval,
   approvalOf,
   LimitName,
@@ -880,7 +881,7 @@ export function createPermissionBroker(
 
   const hostsAsked = new Set<string>();
   const hostsAllowedOnce = new Set<string>();
-  const hostsDenied = new Set<string>();
+  const hostsDenied = new Map<string, Answerer>();
 
   /** A host the lane's command reached for: allowed by a rule or a one-time allowance, else refused and asked about once. */
   async function judgeHost(req: ToolRequest): Promise<ToolDecision> {
@@ -958,17 +959,31 @@ export function createPermissionBroker(
       void answer.then(
         (result) => {
           if (result.choice === PermissionChoice.AllowOnce) hostsAllowedOnce.add(host);
-          if (result.choice === PermissionChoice.Deny) hostsDenied.add(host);
+          if (result.choice !== PermissionChoice.Deny) return;
+          const by = getInboxItem(deps.state.db, item.id).answer?.answerer;
+          hostsDenied.set(host, by ?? Answerer.Builder);
         },
         () => undefined,
       );
     }
+    const denier = hostsDenied.get(host);
+    if (denier === undefined)
+      return {
+        behavior: 'deny',
+        message: `10db asked the builder about ${host}. Retry after the card is answered, or work without it.`,
+        by: DeniedBy.TenDb,
+      };
+    // A delegated agent or a rule can answer Deny too, and is never passed off as the builder.
+    const who = {
+      [Answerer.Builder]: 'The builder',
+      [Answerer.Agent]: 'An agent',
+      [Answerer.Stakeholder]: 'A stakeholder',
+      [Answerer.Rule]: 'A rule',
+    }[denier];
     return {
       behavior: 'deny',
-      message: hostsDenied.has(host)
-        ? `The builder said no to ${host}. Work without it.`
-        : `10db asked the builder about ${host}. Retry after the card is answered, or work without it.`,
-      by: DeniedBy.TenDb,
+      message: `${who} said no to ${host}. Work without it.`,
+      by: denier === Answerer.Builder ? DeniedBy.Builder : DeniedBy.TenDb,
     };
   }
 
