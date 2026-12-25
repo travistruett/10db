@@ -113,6 +113,15 @@ export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
     }, PROBE_GRACE_MS);
   }
 
+  function stop(): void {
+    running = false;
+    stalled = false;
+    timer?.cancel();
+    timer = null;
+    handle?.close();
+    handle = null;
+  }
+
   return {
     start() {
       if (running) return;
@@ -125,6 +134,8 @@ export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
           },
           (error) => {
             deps.logger.warn({ err: error.message }, 'the file-event probe lost its watch');
+            // Nothing is heard without a watch: stopped, the next start watches again.
+            stop();
           },
         );
       } catch (error) {
@@ -137,14 +148,7 @@ export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
       misses = 0;
       write();
     },
-    stop() {
-      running = false;
-      stalled = false;
-      timer?.cancel();
-      timer = null;
-      handle?.close();
-      handle = null;
-    },
+    stop,
     isStalled: () => stalled,
   };
 }
