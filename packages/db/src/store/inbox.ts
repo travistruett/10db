@@ -466,6 +466,7 @@ export function updateInboxItem(
     readonly title?: string;
     readonly body?: string;
     readonly urgency?: Urgency;
+    readonly recommendation?: string | null;
     /**
      * Null clears the answer, as an item opened again has none. An answer written now names who gave
      * it; only one stored before that was recorded lacks the key.
