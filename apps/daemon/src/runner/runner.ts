@@ -5,6 +5,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { projectScopedHazards } from '../copy-setup';
 import {
+  isUnshownFile,
+  pageAreaRoutes,
   TrustSurface,
   BuilderOwns,
   phasesOf,
@@ -713,13 +715,7 @@ import {
 } from './next-action';
 import { endedExit, neverStarted, START_WAITS_BEFORE_ASK, startWait } from './start-wait';
 import { readBackThread, type ReadBack } from './read-back';
-import {
-  isUnshownFile,
-  pageAreaRoutes,
-  pictureCoverage,
-  taskInPicturedCopy,
-  type LaneCopySite,
-} from '../pictures';
+import { pictureCoverage, taskInPicturedCopy, type LaneCopySite } from '../pictures';
 import { checkTaskAnchors, pinApprovedMockupImages, withPlacedPaths } from '../plan-record';
 import {
   buildThreadDigest,

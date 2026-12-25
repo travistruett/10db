@@ -53,10 +53,8 @@ export {
   taskInPicturedCopy,
 } from './copy-task';
 export { routedPages } from './picture-routes';
-export { isUnshownFile } from '@10db/contracts';
 export { startPruning } from './prune';
 export { keepScreen, pngSize, removeUnnamed, writePicture } from './picture-files';
-export { keptRoute, pageAreaRoutes } from './kept-route';
 export { checkShotsOf, missingLines } from './design-shots';
 export { realAccountProblem } from './fictional-account';
 export {

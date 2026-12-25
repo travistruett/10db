@@ -202,7 +202,7 @@ export function judgePreview(deps: PreviewMarksDeps, input: JudgedLoad): void {
     const step = previewStep(
       {
         preview: getPassPreview(ctx.tx, pass.id),
-        mark: mark === undefined ? null : { turns: mark.turns },
+        mark: mark !== undefined,
         otherMarks: marks.some((m) => m.taskId !== task.id),
         unnamed,
       },
@@ -220,7 +220,6 @@ export function judgePreview(deps: PreviewMarksDeps, input: JudgedLoad): void {
         countPreviewTurn(ctx, mark.id);
         const project = getProject(ctx.tx, pass.projectId);
         if (
-          step.offerMove &&
           mark.cardId === null &&
           project.delivery === Delivery.PullRequest &&
           !isWholeProjectPass(ctx.tx, pass.id) &&

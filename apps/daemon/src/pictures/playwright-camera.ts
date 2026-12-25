@@ -15,6 +15,7 @@ import { NO_ANSWER, NO_ANSWER_HEADER, type AppProxy } from './app-proxy';
 import { APP_NOT_HELD_PROBLEM } from './sign-in-output';
 import { BrowserStuckError, type BrowserHost, type ClosableBrowser } from './browser-host';
 import {
+  failedShot,
   ARIA_TEXT_MAX_BYTES,
   FULL_PAGE_MAX_HEIGHT,
   ShotOutcome,
@@ -378,21 +379,6 @@ async function settle(
 const PAGE_HEIGHT_SCRIPT =
   'Math.max(document.documentElement.scrollHeight, document.body === null ? 0 : document.body.scrollHeight)';
 
-/** The page script's answer, or null when it fails or takes longer than `ms`: a page that hangs must not hang the shot. */
-async function liveBoxesWithin(page: Page, ms: number): Promise<unknown> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
-      resolve(null);
-    }, ms);
-  });
-  try {
-    return await Promise.race([page.evaluate<unknown>(LIVE_TEXT_SCRIPT).catch(() => null), late]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * The page's whole height as a PNG, its aria snapshot and its live-text boxes, taken right after a settled viewport shot. A page
  * taller than `FULL_PAGE_MAX_HEIGHT` (an endless list) gives no full page; a part that fails is null, never
@@ -429,7 +415,15 @@ async function pageKept(page: Page): Promise<{
   const boxes = z
     .array(LiveBox)
     .max(LIVE_BOXES_MAX)
-    .safeParse(await liveBoxesWithin(page, PAGE_KEEP_MS));
+    .safeParse(
+      // A page that hangs must not hang the shot.
+      await withDeadline(
+        systemClock,
+        PAGE_KEEP_MS,
+        () => page.evaluate<unknown>(LIVE_TEXT_SCRIPT),
+        () => undefined,
+      ).catch(() => null),
+    );
   return { fullPng, ariaText, liveBoxes: boxes.success ? boxes.data : [] };
 }
 
@@ -799,22 +793,7 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
         reason: string,
         landedUrl: string | null = null,
         cameraFailed = false,
-      ): Shot => ({
-        outcome: ShotOutcome.Failed,
-        png: null,
-        width: viewport.width,
-        height: viewport.height,
-        landedUrl,
-        overlayText: null,
-        reason,
-        cameraFailed,
-        settled: false,
-        settleReason: null,
-        motionCells: [],
-        fullPng: null,
-        ariaText: null,
-        liveBoxes: [],
-      });
+      ): Shot => failedShot(viewport, reason, { landedUrl, cameraFailed });
       const routed = routeUrl(appUrl, route);
       if (routed === null) return failed(`${route} is not a route on ${appUrl}`, null, true);
       // 10db's own dev UI reads the daemon, so it is handed the read-only token as Open Page hands it.
@@ -983,22 +962,8 @@ export function createPlaywrightCamera<B extends CameraBrowser>(
     },
 
     async drawHtml({ html, viewport, theme, signal }) {
-      const failed = (reason: string, cameraFailed: boolean): Shot => ({
-        outcome: ShotOutcome.Failed,
-        png: null,
-        width: viewport.width,
-        height: viewport.height,
-        landedUrl: null,
-        overlayText: null,
-        reason,
-        cameraFailed,
-        settled: false,
-        settleReason: null,
-        motionCells: [],
-        fullPng: null,
-        ariaText: null,
-        liveBoxes: [],
-      });
+      const failed = (reason: string, cameraFailed: boolean): Shot =>
+        failedShot(viewport, reason, { cameraFailed });
       signal.throwIfAborted();
       const drawn = host.use((browser, proxy) =>
         inContext(
