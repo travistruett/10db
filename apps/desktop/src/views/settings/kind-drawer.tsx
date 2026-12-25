@@ -35,7 +35,7 @@ import { useTrust } from '../../daemon/trust-queries';
 import { settingSummary } from './model-setting-options';
 import { CellFields } from './playbook-cell-fields';
 import { isEmptyCell } from './playbook-edits';
-import { rigorLabel } from './rigor-labels';
+import { isRigor, rigorLabel } from './rigor-labels';
 import { ROLES } from './role-labels';
 
 const NO_MINIMUM = 'none';
@@ -113,8 +113,6 @@ function skillOptions(folders: readonly string[] | undefined, chosen: readonly K
 }
 
 const isSkill = (value: string): value is KindSkill => KindSkill.safeParse(value).success;
-
-const isRigor = (value: string): value is Rigor => RIGORS.some((r) => r === value);
 
 /** The overrides a kind stores: a role with no field set has none. */
 function storedOverrides(overrides: Overrides): Overrides {

@@ -7,7 +7,7 @@ import { KindDrawer } from './kind-drawer';
 import { TiebreakOrder } from './kind-tiebreak-order';
 import { rigorLabel } from './rigor-labels';
 import { Pill } from './table-cells';
-import { ROLES } from './role-labels';
+import { roleLabel } from './role-labels';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { ControlSize } from '../../shell/control-size';
 
@@ -36,8 +36,6 @@ function Pills({ words }: { readonly words: readonly string[] }) {
     </Group>
   );
 }
-
-const roleName = (role: string): string => ROLES.find((r) => r.role === role)?.label ?? role;
 
 /** The Kinds tab's two page actions, which the Playbook's header holds while the tab is open. */
 export interface KindsActions {
@@ -125,13 +123,13 @@ export function KindsSection({ actions }: { readonly actions: KindsActions }) {
       accessor: 'addsSteps',
       title: 'Adds',
       noWrap: true,
-      render: (kind) => <Pills words={kind.addsSteps.map(roleName)} />,
+      render: (kind) => <Pills words={kind.addsSteps.map(roleLabel)} />,
     },
     {
       accessor: 'overrides',
       title: 'Overrides',
       noWrap: true,
-      render: (kind) => <Pills words={Object.keys(kind.overrides).map(roleName)} />,
+      render: (kind) => <Pills words={Object.keys(kind.overrides).map(roleLabel)} />,
     },
   ];
   return (

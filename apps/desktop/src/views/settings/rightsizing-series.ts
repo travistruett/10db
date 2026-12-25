@@ -7,7 +7,7 @@ import type {
   StepRole,
 } from '@10db/contracts';
 import { paretoFrontier, type ParetoPoint } from './pareto';
-import { ROLES } from './role-labels';
+import { roleLabel } from './role-labels';
 
 /** Which points the chart draws: every effort of every model, or only the frontier. */
 export const DotsMode = { Every: 'every', Frontier: 'frontier' } as const;
@@ -96,8 +96,6 @@ export function costTickLabel(value: number): string {
 
 const OTHER_SERIES = { name: 'Other efforts', color: 'gray.6' } as const;
 const FRONTIER_SERIES = { name: 'Frontier', color: 'blue.6' } as const;
-
-const roleLabel = (role: StepRole): string => ROLES.find((r) => r.role === role)?.label ?? role;
 
 function measuredPoints(rows: readonly ModelRowDto[]): { points: ChartPoint[]; omitted: number } {
   const points: ChartPoint[] = [];
