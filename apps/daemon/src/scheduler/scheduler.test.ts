@@ -320,6 +320,84 @@ const noRestarts = {
   maxRecoveryAttempts: 3,
 };
 
+const restart = (cleanShutdown: boolean) =>
+  recoverOnStartup({
+    state,
+    inbox,
+    git: createGit(),
+    processes: systemProcesses,
+    jobs: createDeliveryJobs(silentLogger),
+    clock: clock,
+    maxRecoveryAttempts: 3,
+    logger: silentLogger,
+    cleanShutdown,
+  });
+
+/** An open UI Workbench pass over `taskIds`, on its branch in Your folder. */
+function insertOpenPass(
+  ctx: Parameters<typeof insertPass>[0],
+  project: ReturnType<typeof seedProject>,
+  taskIds: Parameters<typeof insertPass>[1]['taskIds'],
+  pageCap = 4,
+) {
+  return insertPass(ctx, {
+    id: mintId('Pass'),
+    projectId: project.id,
+    name: 'Polish',
+    pageCap,
+    returnBranch: 'main',
+    startSha: 'a'.repeat(40),
+    copyId: null,
+    copyState: 'gone',
+    teardownCommand: null,
+    teardownSha: null,
+    branch: '10db/polish-abc123',
+    baseBranch: 'main',
+    repo: null,
+    taskIds,
+  });
+}
+
+function stallSweep(waits: ReturnType<typeof createQueueWaits>) {
+  return createStallSweep({
+    state,
+    inbox,
+    waits,
+    held: () => held,
+    // No run here has a gate process, so the sweep never reads a gate log.
+    dataDir: '/nonexistent',
+    gateTimeoutFloorMs: 30 * 60_000,
+    clock,
+    logger: silentLogger,
+    ...noRestarts,
+  });
+}
+
+/** Queues the setup run of a pass's copy, which runs in that copy on the pass's branch. */
+function queueCopySetup(
+  project: ReturnType<typeof seedProject>,
+  pass: ReturnType<typeof insertPass>['pass'],
+  batch: ReturnType<typeof insertPass>['batch'],
+) {
+  const copy = tempDir('copy');
+  onTestFinished(() => {
+    copy.cleanup();
+  });
+  state.write((ctx) => patchBatch(ctx, batch.id, { worktreePath: copy.path }));
+  branchOf.set(copy.path, '10db/polish-abc123');
+  return state.write((ctx) => {
+    const task = insertCopySetupTask(ctx, project.id, pass.id, {
+      title: 'Set up the copy',
+      acceptanceCriteria: ['x'],
+      areas: ['api'],
+    });
+    return insertWorkstream(ctx, task.id, {
+      batchId: batch.id,
+      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+    });
+  });
+}
+
 describe('scheduler', () => {
   it('launches nothing while held, queued work and awaited holders alike, and launches it once released', async () => {
     const waiting = queue();
@@ -402,31 +480,24 @@ describe('scheduler', () => {
       }
     }
 
-    it('reads in the same number of queries whether two runs wait for a claim or ten', async () => {
-      const project = seedProject(store, { maxLanes: 16 });
-      const s = scheduler({ global: 16 }, new Set(), undefined, createQueueWaits({ state, clock }));
-      const few = await steadyTickQueries(s, () => {
-        for (let i = 0; i < 2; i++) add(project, ['api']);
-      });
-      const many = await steadyTickQueries(s, () => {
-        for (let i = 0; i < 8; i++) add(project, ['api']);
-      });
-      expect(launched).toHaveLength(1);
-      expect(many).toBe(few);
-    });
-
-    it('reads in the same number of queries whether two runs wait for a lane or ten', async () => {
-      const project = seedProject(store, { maxLanes: 16 });
-      const s = scheduler({ global: 1 }, new Set(), undefined, createQueueWaits({ state, clock }));
-      const few = await steadyTickQueries(s, () => {
-        for (let i = 0; i < 2; i++) add(project, ['api']);
-      });
-      const many = await steadyTickQueries(s, () => {
-        for (let i = 0; i < 8; i++) add(project, ['api']);
-      });
-      expect(launched).toHaveLength(1);
-      expect(many).toBe(few);
-    });
+    it.each([
+      ['a claim', 16],
+      ['a lane', 1],
+    ])(
+      'reads in the same number of queries whether two runs wait for %s or ten',
+      async (_wait, global) => {
+        const project = seedProject(store, { maxLanes: 16 });
+        const s = scheduler({ global }, new Set(), undefined, createQueueWaits({ state, clock }));
+        const few = await steadyTickQueries(s, () => {
+          for (let i = 0; i < 2; i++) add(project, ['api']);
+        });
+        const many = await steadyTickQueries(s, () => {
+          for (let i = 0; i < 8; i++) add(project, ['api']);
+        });
+        expect(launched).toHaveLength(1);
+        expect(many).toBe(few);
+      },
+    );
   });
 
   it('holds lanes across projects to the machine cap, read again at each tick', async () => {
@@ -466,18 +537,6 @@ describe('scheduler', () => {
     });
 
     describe('after a restart', () => {
-      const restart = () =>
-        recoverOnStartup({
-          state,
-          inbox,
-          git: createGit(),
-          processes: systemProcesses,
-          jobs: createDeliveryJobs(silentLogger),
-          clock: clock,
-          maxRecoveryAttempts: 3,
-          logger: silentLogger,
-          cleanShutdown: true,
-        });
       const interrupt = (id: WorkstreamId) => {
         moveWorkstream(id, 'STARTING');
         state.write((ctx) => transitionWorkstream(ctx, id, { to: 'RUNNING', fence: null }));
@@ -490,7 +549,7 @@ describe('scheduler', () => {
         const interrupted = queue();
         interrupt(interrupted.workstream.id);
 
-        const report = await restart();
+        const report = await restart(true);
         expect(report.requeued).toEqual([interrupted.workstream.id]);
 
         expect(await scheduler({ global: 1 }).tick()).toBe(1);
@@ -510,7 +569,7 @@ describe('scheduler', () => {
         const third = queue();
         for (const w of [third, first, second]) interrupt(w.workstream.id);
 
-        await restart();
+        await restart(true);
 
         await scheduler({ global: 4 }).tick();
         expect(launched.map((l) => l.id)).toEqual([
@@ -526,7 +585,7 @@ describe('scheduler', () => {
         clock.advance(1_000);
         const interrupted = queue();
         interrupt(interrupted.workstream.id);
-        await restart();
+        await restart(true);
 
         clock.advance(1_000);
         press(chosen.task.id);
@@ -1101,18 +1160,7 @@ describe('scheduler', () => {
     const waiting = add(dep.project, ['api'], [dep.task.id]);
     const waits = createQueueWaits({ state, clock });
     const s = scheduler(undefined, undefined, undefined, waits);
-    const sweep = createStallSweep({
-      state,
-      inbox,
-      waits,
-      held: () => held,
-      // No run here has a gate process, so the sweep never reads a gate log.
-      dataDir: '/nonexistent',
-      gateTimeoutFloorMs: 30 * 60_000,
-      clock,
-      logger: silentLogger,
-      ...noRestarts,
-    });
+    const sweep = stallSweep(waits);
     const rows = () => ({
       runs: store.db.select().from(schema.workstreams).all(),
       batches: store.db.select().from(schema.batches).all(),
@@ -1157,18 +1205,7 @@ describe('scheduler', () => {
     });
     const waits = createQueueWaits({ state, clock });
     await scheduler(undefined, undefined, undefined, waits).tick();
-    const sweep = createStallSweep({
-      state,
-      inbox,
-      waits,
-      held: () => held,
-      // No run here has a gate process, so the sweep never reads a gate log.
-      dataDir: '/nonexistent',
-      gateTimeoutFloorMs: 30 * 60_000,
-      clock,
-      logger: silentLogger,
-      ...noRestarts,
-    });
+    const sweep = stallSweep(waits);
     const openStuck = () =>
       listInbox(store.db, { states: ['OPEN'] }).filter((c) =>
         /stuck|taking too long/.test(c.title),
@@ -1221,22 +1258,7 @@ describe('UI Workbench passes', () => {
       }),
     );
     return state.write((ctx) => {
-      const { pass, batch } = insertPass(ctx, {
-        id: mintId('Pass'),
-        projectId: project.id,
-        name: 'Polish',
-        pageCap: 4,
-        returnBranch: 'main',
-        startSha: 'a'.repeat(40),
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch: '10db/polish-abc123',
-        baseBranch: 'main',
-        repo: null,
-        taskIds: [task.id],
-      });
+      const { pass, batch } = insertOpenPass(ctx, project, [task.id]);
       const ws = insertWorkstream(ctx, task.id, {
         batchId: batch.id,
         first: { model: 'claude-sonnet-5-5', effort: 'medium' },
@@ -1258,17 +1280,7 @@ describe('UI Workbench passes', () => {
     expect(await scheduler().tick()).toBe(0);
     expect(getWorkstream(store.db, opened.workstream.id).state).toBe('QUEUED');
 
-    await recoverOnStartup({
-      state,
-      inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-      cleanShutdown: false,
-    });
+    await restart(false);
     const s = scheduler();
     s.start();
     clock.advance(20_000);
@@ -1315,14 +1327,14 @@ describe('UI Workbench passes', () => {
     const opened = openPass(project);
     onPassBranch(opened, project);
     const message = write(opened.task);
-    for (const restart of [1, 2]) {
+    for (const round of [1, 2]) {
       launched = [];
       expect(await scheduler().tick()).toBe(1);
       const [lane] = launched;
       if (!lane) throw new Error('the page was not launched');
       state.write((ctx) => {
         transitionWorkstream(ctx, opened.workstream.id, { to: 'RUNNING', fence: lane.fence });
-        if (restart === 1) {
+        if (round === 1) {
           insertPassTurn(ctx, {
             taskId: opened.task.id,
             workstreamId: opened.workstream.id,
@@ -1332,17 +1344,7 @@ describe('UI Workbench passes', () => {
           markTaskMessagesDelivered(ctx, opened.task.id, [message.id]);
         }
       });
-      await recoverOnStartup({
-        state,
-        inbox,
-        git: createGit(),
-        processes: systemProcesses,
-        jobs: createDeliveryJobs(silentLogger),
-        clock: clock,
-        maxRecoveryAttempts: 3,
-        logger: silentLogger,
-        cleanShutdown: false,
-      });
+      await restart(false);
       expect(getWorkstreamRow(store.db, opened.workstream.id)).toMatchObject({
         state: 'QUEUED',
         nextAction: { kind: 'start' },
@@ -1484,22 +1486,7 @@ describe('UI Workbench passes', () => {
       }),
     );
     const { batch, ws } = state.write((ctx) => {
-      const opened = insertPass(ctx, {
-        id: mintId('Pass'),
-        projectId: project.id,
-        name: 'Polish',
-        pageCap: 4,
-        returnBranch: 'main',
-        startSha: 'a'.repeat(40),
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch: '10db/polish-abc123',
-        baseBranch: 'main',
-        repo: null,
-        taskIds: [task.id],
-      });
+      const opened = insertOpenPass(ctx, project, [task.id]);
       return {
         batch: opened.batch,
         ws: insertWorkstream(ctx, task.id, {
@@ -1534,22 +1521,7 @@ describe('UI Workbench passes', () => {
     const ready = task('Settings: UI work', 'settings');
     const waiting = task('People: UI work', 'people');
     const opened = state.write((ctx) => {
-      const { pass, batch } = insertPass(ctx, {
-        id: mintId('Pass'),
-        projectId: project.id,
-        name: 'Polish',
-        pageCap,
-        returnBranch: 'main',
-        startSha: 'a'.repeat(40),
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch: '10db/polish-abc123',
-        baseBranch: 'main',
-        repo: null,
-        taskIds: [ready.id, waiting.id],
-      });
+      const { pass, batch } = insertOpenPass(ctx, project, [ready.id, waiting.id], pageCap);
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
       const warmWs = insertWorkstream(ctx, ready.id, { batchId: batch.id, first });
       const queued = insertWorkstream(ctx, waiting.id, { batchId: batch.id, first });
@@ -1671,24 +1643,7 @@ describe('UI Workbench passes', () => {
     moveWorkstream(running.workstream.id, 'STARTING');
     add(project, ['jobs']);
     const { pass, batch } = openPass(project);
-    // The setup runs in the pass's copy, on the pass's branch.
-    const copy = tempDir('copy');
-    onTestFinished(() => {
-      copy.cleanup();
-    });
-    state.write((ctx) => patchBatch(ctx, batch.id, { worktreePath: copy.path }));
-    branchOf.set(copy.path, '10db/polish-abc123');
-    const setup = state.write((ctx) => {
-      const task = insertCopySetupTask(ctx, project.id, pass.id, {
-        title: 'Set up the copy',
-        acceptanceCriteria: ['x'],
-        areas: ['api'],
-      });
-      return insertWorkstream(ctx, task.id, {
-        batchId: batch.id,
-        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-      });
-    });
+    const setup = queueCopySetup(project, pass, batch);
     // The setup the builder waits on starts over both caps; the background run waits.
     expect(await scheduler({ global: 1 }).tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([setup.id]);
@@ -1744,23 +1699,7 @@ describe('UI Workbench passes', () => {
     });
     add(project, ['jobs']);
     const { pass, batch } = openPass(project);
-    const copy = tempDir('copy');
-    onTestFinished(() => {
-      copy.cleanup();
-    });
-    state.write((ctx) => patchBatch(ctx, batch.id, { worktreePath: copy.path }));
-    branchOf.set(copy.path, '10db/polish-abc123');
-    const setup = state.write((ctx) => {
-      const task = insertCopySetupTask(ctx, project.id, pass.id, {
-        title: 'Set up the copy',
-        acceptanceCriteria: ['x'],
-        areas: ['api'],
-      });
-      return insertWorkstream(ctx, task.id, {
-        batchId: batch.id,
-        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-      });
-    });
+    const setup = queueCopySetup(project, pass, batch);
     // A low disk, memory pressure or an update's drain hold the pass's setup too.
     held = true;
     expect(await scheduler({ global: 4 }).tick()).toBe(0);
@@ -2380,25 +2319,16 @@ describe('worktree batches', () => {
       .all()
       .filter((c) => c.name === name && c.releasedAt === null);
 
-  it("launches three batches' work in one tick with the same area claimed", async () => {
-    worktrees(['ui', 'ui', 'ui']);
-    expect(await scheduler({ global: 4 }).tick()).toBe(3);
-    const held = activeClaims('ui');
-    expect(held).toHaveLength(3);
-    expect(new Set(held.map((c) => c.scope)).size).toBe(3);
-  });
-
-  it('a hazard still serializes them', async () => {
-    worktrees(['docker', 'docker', 'docker']);
-    expect(await scheduler({ global: 4 }).tick()).toBe(1);
-  });
-
-  it("launches three batches' work in one tick with a per-copy hazard claimed", async () => {
-    worktrees(['harness', 'harness', 'harness']);
-    expect(await scheduler({ global: 4 }).tick()).toBe(3);
-    const held = activeClaims('harness');
-    expect(held).toHaveLength(3);
-    expect(new Set(held.map((c) => c.scope)).size).toBe(3);
+  it.each([
+    ["launches three batches' work in one tick with the same area claimed", 'ui', 3],
+    ['a hazard still serializes them', 'docker', 1],
+    ["launches three batches' work in one tick with a per-copy hazard claimed", 'harness', 3],
+  ])('%s', async (_name, claim, launches) => {
+    worktrees([claim, claim, claim]);
+    expect(await scheduler({ global: 4 }).tick()).toBe(launches);
+    const held = activeClaims(claim);
+    expect(held).toHaveLength(launches);
+    expect(new Set(held.map((c) => c.scope)).size).toBe(launches);
   });
 
   it('waits with one folded card while a worktree is missing', async () => {
@@ -2442,16 +2372,11 @@ describe('worktree batches', () => {
     expect(wrongBranchAt).toEqual([q.path]);
   });
 
-  it('reads nothing for an open batch with no base', async () => {
-    worktree('ui', { noBase: true });
-    await scheduler().tick();
-    expect(branchReads).toEqual([]);
-    expect(launched).toEqual([]);
-    expect(missing).toEqual([]);
-  });
-
-  it('reads nothing for a cutting batch', async () => {
-    worktree('ui', { cutting: true });
+  it.each([
+    ['an open batch with no base', { noBase: true }],
+    ['a cutting batch', { cutting: true }],
+  ])('reads nothing for %s', async (_name, opts) => {
+    worktree('ui', opts);
     await scheduler().tick();
     expect(branchReads).toEqual([]);
     expect(launched).toEqual([]);
