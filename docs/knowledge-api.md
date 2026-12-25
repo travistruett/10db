@@ -209,7 +209,8 @@ is empty, except for lost records: those are all listed, the ones with no answer
 `PATCH /projects/:projectId/tags` (**Refused to agent-skill-token (403)**) sets the tags of up to 80 current records in
 place, with no new version: `records` (each a `kind`, `id` and `tags`) and `suggested`, how many `sure` suggestions were
 shown and how many were `kept` as they were. A lost record given here also moves to scope `project`. It answers
-`{ "tagged": 36 }`; a record replaced or withdrawn meanwhile, or whose area exists again, is passed over.
+`{ "tagged": 36 }`; a record replaced or withdrawn meanwhile is passed over, and so is
+one given parts whose area exists again.
 
 **Search can be unavailable.** If a search index was damaged and the daemon could not rebuild it at start,
 `search` is `{ "available": false, "message": "Search is unavailable: …" }` and a request with `q` answers an

@@ -100,7 +100,7 @@ function RecordRow({
             }}
           />
         ) : (
-          <TagBadges tags={tags} projectId={project.id} />
+          <TagBadges scope={record.scope} tags={tags} projectId={project.id} />
         )}
       </Stack>
       <ActionIcon
@@ -292,12 +292,17 @@ function Answered({
           <RowGroup
             {...group}
             label="Check These"
-            hint="A guess. Tick the ones that are right, or change them."
+            hint={
+              answer.unavailable === null
+                ? 'A guess. Tick the ones that are right, or change them.'
+                : 'Nothing was suggested for some of these. Change where each applies, or tick it to file it for the whole project.'
+            }
             rows={rows.filter((row) => !row.sure)}
           />
           <RowGroup
             {...group}
-            folded
+            // A lost record here is ticked and moves on Save, so it is in sight; the others only stop being asked about.
+            folded={!lost}
             label="For All Work"
             hint={
               lost

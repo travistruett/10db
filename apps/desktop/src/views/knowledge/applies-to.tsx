@@ -53,11 +53,13 @@ function workText(tags: KnowledgeTags, kinds: readonly KindDto[]): string {
   ].join(', ');
 }
 
-/** Every tag as a badge on one line, or that there are none. */
+/** Every tag as a badge on one line, or how far a record with none reaches. */
 export function TagBadges({
+  scope,
   tags,
   projectId,
 }: {
+  readonly scope: KnowledgeScope;
   readonly tags: KnowledgeTags;
   readonly projectId: ProjectId;
 }) {
@@ -71,7 +73,7 @@ export function TagBadges({
   if (names.length === 0)
     return (
       <Text size="xs" c="dimmed">
-        Everywhere
+        {scope === KnowledgeScope.You ? SCOPE_ALL_PROJECTS : SCOPE_THIS_PROJECT}
       </Text>
     );
   return (

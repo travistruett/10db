@@ -25,8 +25,9 @@ export function usePrincipleOf(item: InboxItemDto, enabled: boolean): PrincipleD
 }
 
 /**
- * A principle card whose area is gone, in words that are still true: the area is neither offered nor named, and the
- * project answer says where it puts the rule. Every other card, and one still loading, reads as stored.
+ * A principle card whose area is gone, in words that are still true: the area's answer and the project's both say where
+ * the rule goes. Only words change, never the options, their order or the recommendation: each surface that draws a
+ * card reads its keys and its default answer from the stored one. Every other card reads as stored.
  */
 export function landedCard(
   item: InboxItemDto,
@@ -39,20 +40,20 @@ export function landedCard(
   if (stands || !item.options.some((o) => o.label === PrincipleVerdict.AcceptArea)) return item;
   const { parts } = principle.tags;
   const where = parts.length === 0 ? 'all of this project' : parts.join(', ');
-  const gone = `The area it was proposed for is gone. Makes it a rule for ${where}.`;
+  const words: Readonly<Record<string, string>> = {
+    [PrincipleVerdict.AcceptProject]: `Makes it a rule for ${where}.`,
+    [PrincipleVerdict.AcceptArea]: `That area is gone, so this makes it a rule for ${where} too.`,
+  };
   return {
     ...item,
     // The daemon's line about where it was proposed, rewritten with the rest of the card.
-    body: item.body.replace(/Proposed for one area of this project \([^)\n]*\)\./, gone),
-    recommendation:
-      item.recommendation === PrincipleVerdict.AcceptArea
-        ? PrincipleVerdict.AcceptProject
-        : item.recommendation,
-    options: item.options.flatMap((option) => {
-      if (option.label === PrincipleVerdict.AcceptArea) return [];
-      return option.label === PrincipleVerdict.AcceptProject
-        ? [{ ...option, description: gone }]
-        : [option];
-    }),
+    body: item.body.replace(
+      /Proposed for one area of this project \([^)\n]*\)\./,
+      `The area it was proposed for is gone. Accepting it here makes it a rule for ${where}.`,
+    ),
+    options: item.options.map((option) => ({
+      ...option,
+      description: words[option.label] ?? option.description,
+    })),
   };
 }

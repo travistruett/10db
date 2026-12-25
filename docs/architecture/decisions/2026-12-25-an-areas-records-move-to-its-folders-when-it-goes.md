@@ -6,7 +6,8 @@
 
 A save of a project's settings that removes or renames an area moves that area's current and proposed records to the
 project, naming the area's folders as their parts, in the same write; where the folders can't be named, the record is
-the whole project's. A record left under an area the project no longer has is **lost**: no session gets it. That is
+the whole project's. A moved principle whose key the project already uses gets a free one (`ui.tables-2`), so neither it
+nor a proposal accepted later replaces a rule it had nothing to do with. A record left under an area the project no longer has is **lost**: no session gets it. That is
 worked out on read and never stored.
 
 Lost records move only when the builder saves the move. Knowledge says how many there are, and Choose Places lists each
