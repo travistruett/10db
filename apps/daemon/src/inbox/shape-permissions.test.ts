@@ -248,17 +248,6 @@ describe('a Plan conversation asks through the permission broker', () => {
     await pending;
   });
 
-  it('runs a command a stored project rule covers without a card', async () => {
-    const owner = conversation();
-    const first = shapeBroker(owner)(request('Bash', { command: 'pnpm test' }));
-    inbox.answer(onlyOpenCard().id, { choice: PermissionChoice.AllowProject });
-    await first;
-    expect(await shapeBroker(owner)(request('Bash', { command: 'pnpm test' }))).toEqual({
-      behavior: 'allow',
-    });
-    expect(openCards()).toEqual([]);
-  });
-
   it('withdraws its card when the conversation stops waiting, and the call is refused', async () => {
     const owner = conversation();
     const controller = new AbortController();

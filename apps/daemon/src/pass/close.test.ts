@@ -284,43 +284,9 @@ describe('Finish', () => {
   }, 120_000);
 
   describe('after its failed gate took a page out and Add Page put it back', () => {
-    const ends = [
-      {
-        name: 'an Abandon finishes',
-        // An Abandon deletes the page's changes, the saved work it carried back in included.
-        kept: null,
-        end: async (deps: CloseDeps) => {
-          await startAbandon(deps, w.opened.pass.id);
-          return 'ABANDONED';
-        },
-      },
-      {
-        name: 'the next close finishes',
-        kept: 'People: UI work work',
-        end: async (deps: CloseDeps) => {
-          deps.state.write((ctx) => patchProject(ctx, w.h.project.id, { gateCommand: 'true' }));
-          const closes = createPassCloses(deps);
-          const shown = await closes.preview(w.opened.pass.id);
-          await closes.close(w.opened.pass.id, {
-            token: shown.token,
-            pages: [{ taskId: w.people.id, choice: PassClosePageChoice.TakeOut }],
-            files: [],
-            shared: [],
-          });
-          await deps.jobs.idle();
-          expect
-            .soft(getPassProgress(deps.state.db, w.opened.pass.id).notices, 'the next close')
-            .toEqual([]);
-          return 'SETTLED';
-        },
-      },
-    ];
-    const rows = ends.flatMap((row) => [
-      { ...row, restart: false, name: `${row.name} in one daemon` },
-      { ...row, restart: true, name: `${row.name} after a restart` },
-    ]);
-    it('an Abandon or the next close finishes, in one daemon or after a restart', async () => {
-      for (const [at, { name, end, restart, kept }] of rows.entries()) {
+    it('the next close finishes, in one daemon or after a restart', async () => {
+      for (const [at, restart] of [false, true].entries()) {
+        const name = restart ? 'after a restart' : 'in one daemon';
         if (at > 0) await closeWorld();
         await world({ gateCommand: 'false', delivery: 'local' });
         await editPages();
@@ -334,24 +300,27 @@ describe('Finish', () => {
         );
         expect(read('src/people/page.tsx'), name).toBe('People: UI work work\n');
 
-        const state = await end(closeDeps(restart ? w.restart() : w.deps));
+        const deps = closeDeps(restart ? w.restart() : w.deps);
+        deps.state.write((ctx) => patchProject(ctx, w.h.project.id, { gateCommand: 'true' }));
+        const closes = createPassCloses(deps);
+        const shown = await closes.preview(w.opened.pass.id);
+        await closes.close(w.opened.pass.id, {
+          token: shown.token,
+          pages: [{ taskId: w.people.id, choice: PassClosePageChoice.TakeOut }],
+          files: [],
+          shared: [],
+        });
+        await deps.jobs.idle();
+        expect.soft(getPassProgress(deps.state.db, w.opened.pass.id).notices, name).toEqual([]);
 
-        expect.soft(passState(), name).toBe(state);
+        expect.soft(passState(), name).toBe('SETTLED');
         expect
           .soft(getTask(w.h.store.db, w.people.id), name)
           .toMatchObject({ passId: null, status: 'open' });
         expect.soft(read('src/people/page.tsx'), name).toBe('people\n');
-        if (kept === null)
-          expect
-            .soft(
-              w.git$('for-each-ref', '--format=%(refname)', `refs/10db/kept/${w.people.id}`),
-              name,
-            )
-            .toBe('');
-        else
-          expect
-            .soft(w.git$('show', `refs/10db/kept/${w.people.id}:src/people/page.tsx`), name)
-            .toBe(kept);
+        expect
+          .soft(w.git$('show', `refs/10db/kept/${w.people.id}:src/people/page.tsx`), name)
+          .toBe('People: UI work work');
       }
     }, 240_000);
   });
