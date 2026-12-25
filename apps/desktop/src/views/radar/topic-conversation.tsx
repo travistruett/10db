@@ -14,6 +14,7 @@ import { ConversationLayout } from '../../conversation/conversation-layout';
 import { hasContent, type Draft } from '../../conversation/drafts';
 import type { ConversationEntry } from '../../conversation/entry';
 import { itemEntries } from '../../conversation/item-entries';
+import { streamingOf } from '../../conversation/live-items';
 import {
   DockedAsk,
   PermissionRequest,
@@ -173,17 +174,9 @@ export function TopicConversation({
     own: ownItem,
   });
   const ended = conversation.state === ConversationState.EndedError;
-  const lastLive = [...live.values()].at(-1);
-  const streaming: Streaming =
-    lastLive === undefined
-      ? null
-      : lastLive.kind === 'agent_message'
-        ? 'text'
-        : lastLive.kind === 'reasoning'
-          ? 'reasoning'
-          : 'tool';
-  const tool =
-    lastLive?.kind === 'tool_call' && lastLive.call !== null ? toolDoing(lastLive.call) : undefined;
+  const now = streamingOf(live, new Set(items.map((item) => item.id)));
+  const streaming: Streaming = now.streaming;
+  const tool = now.call === null ? undefined : toolDoing(now.call);
   const phase = composerPhase({
     state: conversation.state,
     hasText: hasContent(draft),
