@@ -35,7 +35,7 @@ import {
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
-import { fenced, type Judge, type NoulQuestion } from '../judge';
+import { fenced, yesNoReading, type Judge, type NoulQuestion } from '../judge';
 import { committed } from './batch-members';
 import { goalJoin } from './goal-batches';
 import { goalShipping, openCopyBatches } from './goal-shipping';
@@ -139,17 +139,7 @@ export async function askShipTogether(
     decision: JudgeDecision.ShipTogether,
     state: { tasks: tasksState(db, [lead, partner]) },
     questions: { [ShipTogetherAnswer.Together]: ONE_PULL_REQUEST },
-    read: (probabilities, floor) => {
-      // An unanswered question is no evidence either way.
-      const p = probabilities[ShipTogetherAnswer.Together] ?? 0.5;
-      if (p >= floor)
-        return { answer: ShipTogetherAnswer.Together, confidence: p, outcome: JudgeOutcome.Acted };
-      return {
-        answer: ShipTogetherAnswer.Apart,
-        confidence: 1 - p,
-        outcome: 1 - p >= floor ? JudgeOutcome.Acted : JudgeOutcome.BelowFloor,
-      };
-    },
+    read: yesNoReading(ShipTogetherAnswer.Together, ShipTogetherAnswer.Apart),
     budget: JudgeBudget.Unattended,
     projectId,
     taskId: lead.id,

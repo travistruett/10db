@@ -50,7 +50,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { oneLine } from '../folders';
-import type { Judge, NoulQuestion } from '../judge';
+import { yesNoReading, type Judge, type NoulQuestion } from '../judge';
 import { proposePlacement } from '../placement';
 import { PIN_IMPORTED, PIN_WHOLE_ROW } from './rounds';
 import { proposedSizes } from './sizing';
@@ -223,17 +223,7 @@ export async function askTaskMerges(
           })),
         },
         questions: { [TaskMergeAnswer.OneTask]: ONE_TASK },
-        read: (probabilities, floor) => {
-          // An unanswered question is no evidence either way.
-          const p = probabilities[TaskMergeAnswer.OneTask] ?? 0.5;
-          if (p >= floor)
-            return { answer: TaskMergeAnswer.OneTask, confidence: p, outcome: JudgeOutcome.Acted };
-          return {
-            answer: TaskMergeAnswer.Separate,
-            confidence: 1 - p,
-            outcome: 1 - p >= floor ? JudgeOutcome.Acted : JudgeOutcome.BelowFloor,
-          };
-        },
+        read: yesNoReading(TaskMergeAnswer.OneTask, TaskMergeAnswer.Separate),
         projectId,
       });
       if (answer.kind !== 'answered') return null;
