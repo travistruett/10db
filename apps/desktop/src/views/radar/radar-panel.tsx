@@ -377,13 +377,9 @@ export function RadarPanel({
             />
           )}
         </Link>
-        {acrossTopics.length === 0 && acrossRuns.length === 0
-          ? null
-          : folder(ACROSS, 'Across projects', acrossTopics, acrossRuns)}
+        {folder(ACROSS, 'Across projects', acrossTopics, acrossRuns)}
         {folders}
-        {archivedTopics.length === 0 && archivedRuns.length === 0
-          ? null
-          : folder('archived', 'Archived projects', archivedTopics, archivedRuns)}
+        {folder('archived', 'Archived projects', archivedTopics, archivedRuns)}
         {matches.length === 0 ? null : (
           <>
             <div className={classes['group']}>In reports</div>

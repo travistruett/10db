@@ -225,7 +225,6 @@ export function FindingDrawer({
                 finding={finding}
                 run={run}
                 projects={projects}
-                showTitle={false}
                 onOpenTask={onOpenTask}
                 onOpenRecord={onOpenRecord}
               />

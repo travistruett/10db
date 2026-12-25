@@ -160,8 +160,8 @@ function useOutcome(
 }
 
 /**
- * The line a finding becomes once acted on: a gray icon, the outcome in words, the title (dim) and a link to
- * what it made, then a menu holding Reopen Finding.
+ * The line a finding becomes once acted on: a gray icon, the outcome in words and a link to what it made,
+ * then a menu holding Reopen Finding.
  */
 export function OutcomeLine({
   finding,
@@ -169,14 +169,12 @@ export function OutcomeLine({
   projects,
   onOpenTask,
   onOpenRecord,
-  showTitle = true,
 }: {
   readonly finding: ResearchFindingDto;
   readonly run: ResearchRunDto;
   readonly projects: readonly ProjectViewDto[];
   readonly onOpenTask: (taskId: TaskId) => void;
   readonly onOpenRecord: (record: RecordRef, label: string) => void;
-  readonly showTitle?: boolean;
 }): ReactNode {
   const reopen = useReopenFinding(finding.id);
   const read = readProjects(run, projects);
@@ -204,13 +202,7 @@ export function OutcomeLine({
           {words}
         </Tooltip>
       )}
-      {showTitle ? (
-        <Text fz={13} c="dimmed" lineClamp={1} style={{ flex: 1, minWidth: 0 }}>
-          {finding.title}
-        </Text>
-      ) : (
-        <span style={{ flex: 1 }} />
-      )}
+      <span style={{ flex: 1 }} />
       {outcome.link === null ? null : (
         <Anchor
           ref={link}
