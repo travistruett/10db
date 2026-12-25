@@ -5,6 +5,7 @@ import {
   DevUiConnectionDto,
   JudgeDecision,
   mintId,
+  NONE_ANSWERED_BY_AGENTS,
 } from '@10db/contracts';
 import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
@@ -99,7 +100,7 @@ describe('who answered a card', () => {
     const services = stubServices({
       setInboxDelegation: () => {
         reached += 1;
-        return { delegation: null };
+        return { delegation: null, answeredByAgents: NONE_ANSWERED_BY_AGENTS };
       },
     });
     const put = (headers: Record<string, string>) =>
@@ -269,7 +270,6 @@ describe('who answered a card', () => {
       patchProject: 0,
       patchAccount: 0,
       acceptProposal: 0,
-      retirePrinciple: 0,
       startEvalLive: 0,
     };
     const services = stubServices({
@@ -302,10 +302,6 @@ describe('who answered a card', () => {
         calls.acceptProposal += 1;
         throw new Error('reached acceptProposal');
       },
-      retirePrinciple: () => {
-        calls.retirePrinciple += 1;
-        throw new Error('reached retirePrinciple');
-      },
     });
     const api = app(services);
     const skill = { Authorization: `Bearer ${SKILL_TOKEN}` };
@@ -327,7 +323,6 @@ describe('who answered a card', () => {
       ['PATCH', project, { guestBrowserHosts: ['api.example.com'] }],
       ['PATCH', `/accounts/${mintId('Account')}`, { label: 'Work' }],
       ['POST', `/proposals/${mintId('Proposal')}/accept`, {}],
-      ['POST', `/principles/${mintId('Principle')}/retire`, { reason: 'No longer true' }],
       ['POST', `${project}/evals/live/runs/${mintId('EvalLiveRun')}/stop`, {}],
     ];
     const refusal = JSON.stringify(AGENT_SKILL_REFUSAL);
@@ -340,7 +335,6 @@ describe('who answered a card', () => {
       patchProject: 0,
       patchAccount: 0,
       acceptProposal: 0,
-      retirePrinciple: 0,
       startEvalLive: 0,
     });
 
@@ -395,15 +389,17 @@ describe('API', () => {
     expect((await app().request('/projects', auth)).status).toBe(200);
   });
 
-  it('serves /builder/mcp to the UI token only', async () => {
+  it("serves /builder/mcp to the UI token and the agents', and to no session", async () => {
     const post = (headers: Record<string, string>) =>
       app().request('/builder/mcp', { method: 'POST', headers });
     expect((await post({})).status).toBe(401);
-    // A managed session's token is not the UI token.
+    // A managed session's token is neither.
     expect((await post({ Authorization: 'Bearer lane-session-token' })).status).toBe(401);
-    const ok = await post(auth.headers);
-    expect(ok.status).toBe(200);
-    expect(await ok.text()).toBe('builder');
+    for (const headers of [auth.headers, { Authorization: `Bearer ${SKILL_TOKEN}` }]) {
+      const ok = await post(headers);
+      expect(ok.status).toBe(200);
+      expect(await ok.text()).toBe('builder');
+    }
   });
 
   it('opens the event stream by a ticket only, never by the token', async () => {

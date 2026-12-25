@@ -1,4 +1,6 @@
 import {
+  agentWordsOf,
+  Answerer,
   columnNameKey,
   DEFAULT_BOARD_COLUMN,
   isTerminal,
@@ -21,18 +23,19 @@ import {
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 
-/** What the task's drawer says of a run the builder parked: the question, and what they answered. */
+/** What the task's drawer says of a run an answer parked: the question, who answered and what. */
 function parkedNotice(item: InboxItemDto): Notice {
   const answer = item.answer;
-  const note = answer?.note?.trim();
+  const note = agentWordsOf(answer?.note ?? '').trim();
+  const byAgent = answer?.answerer === Answerer.Agent;
   return {
     key: PARKED_NOTICE_KEY,
     tone: 'info',
-    line: `Parked after your answer to: ${item.title}`,
+    line: `Parked after ${byAgent ? "an agent's" : 'your'} answer to: ${item.title}`,
     body: [
       `Question: ${item.title}`,
       ...(item.body.trim() === '' ? [] : [item.body.trim()]),
-      `Your answer: ${answer?.choice ?? ''}${note ? ` (${note})` : ''}`,
+      `${byAgent ? "The agent's" : 'Your'} answer: ${answer?.choice ?? ''}${note ? ` (${note})` : ''}`,
       'The run stopped and no review followed. Move the task out of the Icebox and start it when you can answer.',
     ].join('\n\n'),
   };

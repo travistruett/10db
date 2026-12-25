@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  fromAgent,
   ACTIVE_STATES,
   type AppAnswer,
   AppTargetKind,
@@ -288,6 +289,7 @@ import {
   openFailedCardFor,
   postWaitingSettledNotice,
   prerequisiteDepths,
+  answeredByAgents,
   readDelegation,
   requestMcpApproval,
   setDelegation,
@@ -1526,7 +1528,8 @@ export function createServices(deps: {
     },
     retryWorkstream(id, note, answerer) {
       const waiting = openFailedCardFor(db, getWorkstreamRow(db, id));
-      const ws = deps.starter.retry(id, note);
+      const theirs = answerer === Answerer.Agent && note !== undefined ? fromAgent(note) : note;
+      const ws = deps.starter.retry(id, theirs);
       tellSettledUnseen(waiting, { what: 'retried the run', by: answerer, note });
       deps.scheduler.requestTick();
       return ws;
@@ -1645,9 +1648,13 @@ export function createServices(deps: {
       });
       return { autoMode };
     },
-    inboxDelegation: () => ({ delegation: readDelegation(db, deps.state.now()) }),
+    inboxDelegation: () => ({
+      delegation: readDelegation(db, deps.state.now()),
+      answeredByAgents: answeredByAgents(db, deps.state.now()),
+    }),
     setInboxDelegation: (input) => ({
       delegation: deps.state.write((ctx) => setDelegation(ctx, input.delegation)),
+      answeredByAgents: answeredByAgents(db, deps.state.now()),
     }),
     eventsHead: () => latestEventSeq(db),
     listNetworkHosts(projectId) {

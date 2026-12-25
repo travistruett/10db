@@ -319,42 +319,51 @@ export function createKnowledgeServices(deps: {
       return { tagged: state.write((ctx) => tagRecords(ctx, projectId, body)) };
     },
 
-    recordDecision(projectId, { dryRun: dry, ...body }) {
+    recordDecision(projectId, { dryRun: dry, ...body }, by) {
       return dry === true
-        ? dryRun<DecisionItem>((ctx) => recordDecision(ctx, projectId, body), decisionReplaced)
-        : state.write((ctx) => recordDecision(ctx, projectId, body));
+        ? dryRun<DecisionItem>((ctx) => recordDecision(ctx, projectId, body, by), decisionReplaced)
+        : state.write((ctx) => recordDecision(ctx, projectId, body, by));
     },
-    supersedeDecision(id, { dryRun: dry, ...body }) {
+    supersedeDecision(id, { dryRun: dry, ...body }, by) {
       return dry === true
-        ? dryRun<DecisionItem>((ctx) => supersedeDecisionRecord(ctx, id, body), decisionReplaced)
-        : state.write((ctx) => supersedeDecisionRecord(ctx, id, body));
+        ? dryRun<DecisionItem>(
+            (ctx) => supersedeDecisionRecord(ctx, id, body, by),
+            decisionReplaced,
+          )
+        : state.write((ctx) => supersedeDecisionRecord(ctx, id, body, by));
     },
-    withdrawDecision(id, { dryRun: dry, reason, source }) {
-      const write = (ctx: WriteContext) => withdrawDecisionRecord(ctx, id, reason, source);
+    withdrawDecision(id, { dryRun: dry, reason, source }, by) {
+      const write = (ctx: WriteContext) => withdrawDecisionRecord(ctx, id, reason, source, by);
       return dry === true
         ? dryRun<DecisionItem>(write, () => decisionItem(getDecisionDto(db, id)), decisionRestored)
         : state.write(write);
     },
     decisionProvenance: (id) => decisionProvenance(db, id),
 
-    createPrinciple(projectId, { dryRun: dry, ...body }) {
+    createPrinciple(projectId, { dryRun: dry, ...body }, by) {
       return dry === true
-        ? dryRun<PrincipleItem>((ctx) => createPrinciple(ctx, projectId, body), principleReplaced)
-        : state.write((ctx) => createPrinciple(ctx, projectId, body));
+        ? dryRun<PrincipleItem>(
+            (ctx) => createPrinciple(ctx, projectId, body, by),
+            principleReplaced,
+          )
+        : state.write((ctx) => createPrinciple(ctx, projectId, body, by));
     },
-    supersedePrinciple(id, { dryRun: dry, ...body }) {
+    supersedePrinciple(id, { dryRun: dry, ...body }, by) {
       return dry === true
-        ? dryRun<PrincipleItem>((ctx) => supersedePrincipleRecord(ctx, id, body), principleReplaced)
-        : state.write((ctx) => supersedePrincipleRecord(ctx, id, body));
+        ? dryRun<PrincipleItem>(
+            (ctx) => supersedePrincipleRecord(ctx, id, body, by),
+            principleReplaced,
+          )
+        : state.write((ctx) => supersedePrincipleRecord(ctx, id, body, by));
     },
-    retirePrinciple(id, { dryRun: dry, reason, source }) {
-      const write = (ctx: WriteContext) => retirePrincipleRecord(ctx, id, reason, source);
+    retirePrinciple(id, { dryRun: dry, reason, source }, by) {
+      const write = (ctx: WriteContext) => retirePrincipleRecord(ctx, id, reason, source, by);
       return dry === true
         ? dryRun<PrincipleItem>(write, () => principleItem(getPrinciple(db, id)))
         : state.write(write);
     },
-    withdrawPrinciple(id, { dryRun: dry, reason, source }) {
-      const write = (ctx: WriteContext) => withdrawPrincipleRecord(ctx, id, reason, source);
+    withdrawPrinciple(id, { dryRun: dry, reason, source }, by) {
+      const write = (ctx: WriteContext) => withdrawPrincipleRecord(ctx, id, reason, source, by);
       return dry === true
         ? dryRun<PrincipleItem>(write, () => principleItem(getPrinciple(db, id)), principleRestored)
         : state.write(write);

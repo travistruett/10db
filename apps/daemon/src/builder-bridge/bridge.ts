@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   callSkillTool,
   connectionFrom,
@@ -9,7 +10,7 @@ import {
   type SkillTool,
   type SkillToolContext,
 } from '@10db/agent-skill';
-import { BUILDER_INSTRUCTIONS, builderToolList } from '@10db/contracts';
+import { AGENT_SKILL_TOKEN_FILE, BUILDER_INSTRUCTIONS, builderToolList } from '@10db/contracts';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   CallToolRequestSchema,
@@ -64,6 +65,10 @@ const COMMAND_INSTRUCTIONS = [
   '- Use start, retry, eval-run, ship, abandon, remove, close and answer only when the builder asks.',
 ].join('\n');
 
+/** The agents' own token: whoever runs this bridge is an agent to 10db, never the builder. */
+const readAgentToken = (dataDir: string): string =>
+  readFileSync(join(dataDir, AGENT_SKILL_TOKEN_FILE), 'utf8').trim();
+
 /** The bridge is no installed skill, so it sends no skill version for the daemon to judge. */
 const NO_SKILL: SkillToolContext['version'] = { version: null, state: SkillVersionState.Missing };
 
@@ -76,7 +81,7 @@ async function runCommandTool(
   tool: SkillTool,
   input: unknown,
 ): Promise<CallToolResult> {
-  if (runningDaemon(dataDir) === null) throw failure(NOT_RUNNING);
+  if (runningDaemon(dataDir, () => '') === null) throw failure(NOT_RUNNING);
   // The token is read at the first call of the API, so help needs none.
   const api: SkillToolContext['api'] = (method, path, body) =>
     httpApi(
@@ -92,7 +97,7 @@ async function runCommandTool(
  * The stdio side of the builder's MCP endpoint. A client starts it once per session, so it
  * answers initialize and the tool list itself, and works before 10db is open. Only a tool call
  * reaches the daemon. An endpoint tool, defined as the daemon serves it, is one stateless POST
- * that carries the UI token, read from the data dir for that call alone; a failure of it is an
+ * that carries the agents' token, read from the data dir for that call alone; a failure of it is an
  * McpError, which the SDK sends back with the request's id. A command tool runs the skill's code.
  */
 export function createBuilderBridge(options: BuilderBridgeOptions): McpServer {
@@ -109,7 +114,7 @@ export function createBuilderBridge(options: BuilderBridgeOptions): McpServer {
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
     const { name, arguments: input } = request.params;
     if (isSkillTool(name)) return runCommandTool(options.dataDir, name, input);
-    const daemon = runningDaemon(options.dataDir);
+    const daemon = runningDaemon(options.dataDir, readAgentToken);
     if (daemon === null) throw failure(NOT_RUNNING);
     let response: Response;
     try {
@@ -135,7 +140,7 @@ export function createBuilderBridge(options: BuilderBridgeOptions): McpServer {
       throw failure(refusedConnection(error) ? NOT_RUNNING : MAY_HAVE_COMPLETED);
     }
     if (response.status === 401) {
-      throw failure('10db refused the builder token. It may be restarting: try again in a moment');
+      throw failure('10db refused the token. It may be restarting: try again in a moment');
     }
     const reply = await response.json().then(
       (body: unknown) => {

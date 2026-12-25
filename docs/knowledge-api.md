@@ -3,10 +3,10 @@
 The builder's decisions and principles over HTTP, for a script or a skill that runs outside 10db (the builder's
 `10db-knowledge` skill is the first). One request lists a project's decisions and principles together; the rest
 record, supersede, retire and withdraw them, decide a principle proposal, and say where a record came from. A
-script holding `agent-skill-token` reaches the list, record and supersede routes only (`AGENT_SKILL_ALLOWED` in
-`apps/daemon/src/api/agent-skill-access.ts`); the sections marked **Refused to agent-skill-token (403)** are the
-builder's, done in the Knowledge view, the Inbox, or the 10db-builder MCP ([builder-mcp.md](builder-mcp.md)). A
-managed session reaches knowledge through its own MCP tools instead.
+script holding `agent-skill-token` reaches the routes that list, record, supersede, retire and withdraw, and the list
+of proposals (`AGENT_SKILL_ALLOWED` in `apps/daemon/src/api/agent-skill-access.ts`); the sections marked **Refused to
+agent-skill-token (403)** are the builder's, done in the Knowledge view or the Inbox. The 10db-builder MCP
+([builder-mcp.md](builder-mcp.md)) holds the same token and reaches the same routes. A managed session reaches knowledge through its own MCP tools instead.
 
 The decision behind the shapes is
 [decisions/2026-11-03-knowledge-routes-name-a-place-and-take-a-source.md](architecture/decisions/2026-11-03-knowledge-routes-name-a-place-and-take-a-source.md);
@@ -22,11 +22,11 @@ Every route needs `Authorization: Bearer <token>`. The app keeps two files in it
 - `agent-skill-token`: your token, as plain text. Both change whenever 10db restarts, so read them on every run.
 
 The daemon holds a call with this token as an agent's, never the builder's: `POST /inbox/:id/answer` takes its
-answer as an agent's whatever headers it sends, and it reaches only the routes the 10db-task skill's commands call:
-every other route answers 403. On this page that leaves list, record and supersede; its writes there still record
-the builder (`me`) as author, as the window's do. The `ui-token` beside it is
-the 10db window's own; a script or skill never reads it. An app too old to write `agent-skill-token` has none: update
-or restart 10db.
+answer as an agent's whatever headers it sends, and it reaches only the routes the 10db-task skill's commands and the
+10db-builder MCP's tools stand for: every other route answers 403. What it writes there is recorded as an agent's
+(`agent`), in effect at once like the builder's own. The installed app's window has a token of its own that no file
+holds, so nothing you can read makes a call the builder's; the `ui-token` beside yours holds the same token as yours.
+An app too old to write `agent-skill-token` has none: update or restart 10db.
 
 A development daemon keeps its data in its own directory (`.dev/data` for `pnpm dev`).
 
@@ -177,8 +177,8 @@ Every item has `kind` (`decision` or `principle`), `id`, `scope`, `area`, `tags`
 decision's `question`, `choice` and `rationale`; a principle's `statement`, `principleKind`, `topicKey` and
 `rationale` (null when none was given). `projectId` is null for a `you` record. `total` is how many records match
 on every page together, and `page` the page answered; ask for the next while `page × pageSize` is under `total`.
-`me` in `decidedBy`, `speaker` and `confirmedBy` is the builder; an agent shows as
-`agent:<session>`, and a decision that came from a Shape conversation has `decidedBy: "builder"`.
+`me` in `decidedBy`, `speaker`, `confirmedBy`, `retiredBy` and `withdrawnBy` is the builder. `agent` is an agent that
+called this API or the 10db-builder MCP, `agent:<session>` one of 10db's own sessions, and a decision that came from a Shape conversation has `decidedBy: "builder"`.
 
 `GET /projects/:projectId/parts` (**Refused to agent-skill-token (403)**) answers the project's tree of parts, as the
 Knowledge page draws it: `parts` (`path`, `name`, `parent`, and `changes`, the indexes of the recent changes that touched
@@ -249,9 +249,6 @@ be superseded (the current one is dec_b)`. A withdrawn decision says the same of
 
 ### Withdraw a decision
 
-**Refused to agent-skill-token (403).** The builder withdraws in the Knowledge view, or through the 10db-builder MCP's
-`withdraw_knowledge`.
-
 `POST /decisions/:id/withdraw` → **200** with the decision item, now `withdrawn`, with `withdrawnAt`,
 `withdrawnBy` (who) and `withdrawnReason`. Nothing is deleted: the tombstone shows with `shelf=past`.
 
@@ -312,9 +309,6 @@ has none, and the earlier words stay on the record replaced (reach it through `s
 
 ### Retire a principle
 
-**Refused to agent-skill-token (403).** The builder retires in the Knowledge view, or through the 10db-builder MCP's
-`retire_knowledge`.
-
 `POST /principles/:id/retire` → **200** with the principle, now `retired` (`retiredAt`, `retiredBy`, `retiredReason`). A retired
 principle is no longer injected anywhere, and stays in history. The principle it replaced stays `superseded`:
 retiring ends a chain, where withdrawing rolls it back.
@@ -323,9 +317,6 @@ Body: `reason` (required, 1 to 2000 characters), `source` and `dryRun` (optional
 in [Errors](#errors).
 
 ### Withdraw a principle
-
-**Refused to agent-skill-token (403).** The builder withdraws in the Knowledge view, or through the 10db-builder MCP's
-`withdraw_knowledge`.
 
 `POST /principles/:id/withdraw` → **200** with the principle, `withdrawn`. For a mistaken record, not a changed mind
 (that is retire or supersede). Withdrawing it makes the principle it replaced current again; a dry run says which.
@@ -347,8 +338,8 @@ Body: `reason` (required, 1 to 2000 characters), `source` and `dryRun` (optional
 
 ## Proposals
 
-**Refused to agent-skill-token (403).** A proposal is the builder's verdict. The pending ones are listed in the Inbox,
-or through the 10db-builder MCP's `list_proposals`; accepting or rejecting one is done on its Inbox card only.
+**Accepting and rejecting are refused to agent-skill-token (403).** A proposal is the builder's verdict, given on its
+Inbox card only; the list below is open to it.
 
 A managed session or 10db's answer detector can **propose** a principle. It waits in the Inbox as a proposal, state
 `proposed`, and is injected nowhere until it is accepted.
@@ -371,8 +362,7 @@ that is not a principle's.
 
 ## Dry runs
 
-With `agent-skill-token`, only a create's and a supersede's dry run are reached; retire, withdraw and accept are
-refused (see the marked sections above).
+With `agent-skill-token`, every dry run is reached but an accept's.
 
 `"dryRun": true` on a create, supersede, retire, withdraw or accept runs every check the real write runs, then writes
 nothing (not the record, not its source row). It answers **200**, as a retire and a withdrawal do and where a create
@@ -495,7 +485,7 @@ happened to it:
 | `text`                               | The record in words: a principle's statement, or a decision's `question → choice`.                                                                                                                                                                       |
 | `sourceKind`, `sourceRef`            | The `sources` row as stored. Kinds include `builder` (this API, and the builder's own screens), and others for answered cards and sessions.                                                                                                              |
 | `origin`                             | For a builder source with a `via`: the tool, its `sessionId` and `cwd` (null when absent). Null for every other source.                                                                                                                                  |
-| `recordedAt`, `by`                   | When the source was written, and who made the record (`me` for the builder, or `agent:<session>`).                                                                                                                                                       |
+| `recordedAt`, `by`                   | When the source was written, and who made the record (`me` for the builder, `agent`, or `agent:<session>`).                                                                                                                                              |
 | `quote`, `speaker`                   | The words the record came from and who said them. A decision's quote is the source's `quote`.                                                                                                                                                            |
 | `confirmedBy`, `confirmedAt`         | Principles: who confirmed it and when.                                                                                                                                                                                                                   |
 | `confirmedSource`                    | Principles: the `source` the accept named, as `{ "via", "sessionId", "cwd", "quote", "recordedAt" }`. Null otherwise.                                                                                                                                    |
@@ -533,9 +523,6 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"scope":"area","area":"api","statement":"API tests never sleep."}' "$BASE/principles/$PRI/supersede"
 ```
 
-**Refused to agent-skill-token (403).** The recipes below are the builder's acts; the marked sections above say where
-the builder does each.
-
 Retire and withdraw, with where the request came from:
 
 ```sh
@@ -550,7 +537,8 @@ Ask what a withdrawal would bring back before making it (200, nothing written):
 curl -s -H "$AUTH" -H 'Content-Type: application/json' -d '{"reason":"Reverted.","dryRun":true}' "$BASE/principles/$PRI/withdraw" | jq .restores
 ```
 
-Accept a pending proposal as proposed, and reject one:
+Accept a pending proposal as proposed, and reject one (**refused to agent-skill-token**: the builder does it on the
+Inbox card):
 
 ```sh
 curl -s -H "$AUTH" -H 'Content-Type: application/json' -d '{}' "$BASE/proposals/$PRP/accept"

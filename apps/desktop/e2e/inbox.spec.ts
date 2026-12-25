@@ -444,6 +444,7 @@ test('an agent answers an acceptance card for the builder only once they let it 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings/lane-permissions');
   await page.getByLabel('Acceptance', { exact: true }).check();
+  await page.getByLabel('Plans', { exact: true }).check();
   await page.getByRole('combobox', { name: 'Projects', exact: true }).click();
   await page.getByRole('option', { name: PROJECT_NAME }).click();
   const delegation = page.getByRole('switch', { name: 'Let an Agent Answer for You' });
@@ -454,6 +455,9 @@ test('an agent answers an acceptance card for the builder only once they let it 
   await expect(page.getByText(/^On until /)).toBeVisible();
   try {
     expect((await agentDrops()).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByLabel('Plans', { exact: true })).toBeChecked();
+    await expect(page.getByText(/Agents answered \d+ of these in the last 30 days/)).toBeVisible();
     await page.goto(inboxUrl('&state=resolved'));
     await rowsOf(page).filter({ hasText: title }).click();
     await expect(page.getByText(/Answered by an agent on your behalf: Not Needed/)).toBeVisible();
