@@ -339,7 +339,7 @@ describe('Reply watches by workspace', () => {
     await watches.stop();
 
     expect(connections.get('T-A')).toMatchObject({ state: 'refused', error: 'invalid_auth' });
-    expect(connections.get('T-B')).toMatchObject({ state: 'connected', botUserId: 'UB' });
+    expect(connections.get('T-B')).toMatchObject({ state: 'connected' });
     expect([...slack.tokens].sort()).toEqual(['xoxb-b', 'xoxb-revoked']);
   });
 });

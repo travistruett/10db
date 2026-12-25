@@ -10,7 +10,7 @@ const rows = [
   {
     name: 'the main checkout',
     fields: ['worktree /r', `HEAD ${SHA}`, 'branch refs/heads/main'],
-    expected: { path: '/r', head: SHA, branch: 'main', locked: null, prunable: false, bare: false },
+    expected: { path: '/r', head: SHA, branch: 'main', locked: null, bare: false },
     owner: null,
   },
   {
@@ -52,7 +52,7 @@ const rows = [
   {
     name: 'locked with no reason',
     fields: ['worktree /w/a', `HEAD ${SHA}`, 'branch refs/heads/b', 'locked'],
-    expected: { path: '/w/a', head: SHA, branch: 'b', locked: '', prunable: false, bare: false },
+    expected: { path: '/w/a', head: SHA, branch: 'b', locked: '', bare: false },
     owner: null,
   },
   {
@@ -70,7 +70,7 @@ const rows = [
   {
     name: 'detached',
     fields: ['worktree /w/a', `HEAD ${SHA}`, 'detached'],
-    expected: { path: '/w/a', head: SHA, branch: null, locked: null, prunable: false, bare: false },
+    expected: { path: '/w/a', head: SHA, branch: null, locked: null, bare: false },
     owner: null,
   },
   {

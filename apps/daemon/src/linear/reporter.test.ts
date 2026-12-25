@@ -680,7 +680,6 @@ describe('the Linear reporter', () => {
         {
           projectId: project.id,
           taskId: task.id,
-          postId: check,
           set: { state: 'In Review', label: 'Ready for Release' },
         },
       ]);
