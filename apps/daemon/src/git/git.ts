@@ -1604,7 +1604,7 @@ function keepSpotlightOut(root: string): void {
 const observed = (real: string): Site => ({ real, env: {} });
 
 /** `entries` as `GIT_CONFIG_COUNT` and its pairs, which keep a key holding `=` whole, unlike `-c`. */
-function configEnv(entries: readonly (readonly [string, string])[]): Record<string, string> {
+export function configEnv(entries: readonly (readonly [string, string])[]): Record<string, string> {
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
   entries.forEach(([key, value], i) => {
     env[`GIT_CONFIG_KEY_${String(i)}`] = key;

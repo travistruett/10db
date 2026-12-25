@@ -7,7 +7,7 @@ import { SECRET_VARIABLES } from '../environment';
 import { isProtected, type PassGitCall } from '../guard';
 import { singleQuoted, type GateRunInput, type GateSandbox } from '../sandbox';
 import { carriedGlobalConfig } from './carried-git-config';
-import { NO_ATTRIBUTES_CONFIG } from './git';
+import { configEnv, NO_ATTRIBUTES_CONFIG } from './git';
 import { NO_REPLACE_OBJECTS } from './run';
 import { shellWord } from './shell-word';
 
@@ -294,13 +294,7 @@ export async function runPassGit(
   const gitEnv = {
     GIT_DIR: place.gitDir,
     GIT_WORK_TREE: place.root,
-    GIT_CONFIG_COUNT: String(config.length),
-    ...Object.fromEntries(
-      config.flatMap(([key, value], at) => [
-        [`GIT_CONFIG_KEY_${String(at)}`, key],
-        [`GIT_CONFIG_VALUE_${String(at)}`, value],
-      ]),
-    ),
+    ...configEnv(config),
     GIT_TERMINAL_PROMPT: '0',
     ...NO_REPLACE_OBJECTS,
   };
