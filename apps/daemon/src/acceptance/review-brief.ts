@@ -9,11 +9,14 @@ export function acceptanceBrief(detail: AcceptanceDetail | null): string | null 
   if (detail === null) return null;
   const unclear = detail.criteria.filter((c) => c.verdict === AcceptanceVerdict.Unclear);
   if (unclear.length === 0 && detail.unasked === null) return null;
+  // `unasked` only says the check saw a likelihood, never what, so its value is not printed.
+  const unasked =
+    detail.unasked === null ? [] : ["It may also do something the task didn't ask for."];
   return [
-    'A check read each acceptance criterion against the change and could not settle these. It is input, not a finding: read each against the change yourself.',
+    unclear.length === 0
+      ? 'A check read the change against its task. It is input, not a finding: read the change yourself.'
+      : 'A check read each acceptance criterion against the change and could not settle these. It is input, not a finding: read each against the change yourself.',
     ...unclear.map((c) => `- ${c.criterion} (${c.note})`),
-    ...(detail.unasked === null
-      ? []
-      : [`It may also do something the task did not ask for: ${detail.unasked}`]),
+    ...unasked,
   ].join('\n');
 }
