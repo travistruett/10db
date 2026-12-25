@@ -9,11 +9,11 @@ import {
   type ChatId,
   type ConversationId,
   type ProjectId,
-  type SessionId,
 } from '@10db/contracts';
 import { holderWords, type FolderHold } from '../folder-hold';
 import type { Git, NetworkCall } from '../git';
 import type { Gh } from '../github';
+import type { ChatSessionIds } from '../mcp';
 import type { ChatLiveSessions } from './live-sessions';
 import { chatBranchName, isTenDbBranch, refuseOwnBranch } from './git-names';
 import { gitSteps } from './git-steps';
@@ -60,18 +60,11 @@ export interface ChatGitToolsDeps {
   readonly forgetPullRequest: (chatId: ChatId, branch: string) => void;
 }
 
-export interface ChatGitSession {
-  readonly sessionId: SessionId;
-  readonly conversationId: ConversationId;
-  readonly chatId: ChatId;
-  readonly projectId: ProjectId;
-}
-
 /** What a chat's git tool answers when the turn does not hold Your folder. */
 export const gitNeedsFolder = (holder: string): string =>
   `This turn does not have your checkout (${holder}), so it can change no git state. Reading (git status, diff, log) still works.`;
 
-export function chatGitTools(deps: ChatGitToolsDeps, session: ChatGitSession) {
+export function chatGitTools(deps: ChatGitToolsDeps, session: ChatSessionIds) {
   const { projectId, chatId } = session;
   const asker = { kind: FolderAsker.ChatTurn, chatId } as const;
 
