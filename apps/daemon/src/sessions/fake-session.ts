@@ -662,17 +662,6 @@ export function runFakeLaneSession(
 export interface FakeShapeTurnResult {
   /** What the model wrote last. */
   readonly text?: string;
-  /** The share of the context window in use after the turn; 10 when absent. */
-  readonly contextPercent?: number;
-  /** The account could not run the session's model: the session ends as refused, after no turn. */
-  readonly refusedModel?: boolean;
-  /**
-   * The turn ends dropping what it was handed and had not begun, as a Codex turn that fails does: the
-   * messages leave the queue and `turn_complete` names them `dropped`.
-   */
-  readonly dropQueued?: boolean;
-  /** The session ends after the turn's events, with no `turn_complete`: a limit, an error, an exit. */
-  readonly end?: { readonly reason: SessionEndReason; readonly message: string | null };
 }
 
 /** One turn the fake runs for a message it was sent. */
@@ -706,10 +695,6 @@ export function runFakeExploreSession(
   behaviour: FakeShapeBehaviour,
   providerSessionId: string,
   onEnded: () => void,
-  interruptReceipt: (
-    queued: readonly string[],
-  ) => InterruptReceipt | Promise<InterruptReceipt> = () => null,
-  startGate: () => Promise<void> | null = () => null,
 ): SessionHandle {
   const core = createFakeSessionCore();
   core.onEnd(onEnded);
@@ -725,8 +710,6 @@ export function runFakeExploreSession(
   });
 
   let calls = 0;
-  /** The last subagent the session started, which a subagent's own calls name as their parent. */
-  let agentCall: string | null = null;
   /**
    * The session's PreToolUse hook, as Claude Code runs it before a call, and the call as Claude Code's
    * adapter reports it: running, then done, or denied with the hook's reason.
@@ -745,7 +728,7 @@ export function runFakeExploreSession(
         id,
         name: request.toolName,
         input: request.input,
-        parentId: request.agentId === undefined ? null : agentCall,
+        parentId: null,
       },
       { startedAt: new Date(), before: () => ({ kind: 'unread' }) },
     );
@@ -755,7 +738,6 @@ export function runFakeExploreSession(
       verdict.decision === 'deny'
         ? { by: DeniedBy.TenDb, reason: verdict.reason, limit: null, soft: null }
         : null;
-    if (denial === null && request.toolName === 'Agent') agentCall = id;
     emit({
       type: 'tool_call',
       call: claudeToolResult(
@@ -768,7 +750,8 @@ export function runFakeExploreSession(
   };
 
   const loop = async (): Promise<void> => {
-    await startGate();
+    // A session opens asynchronously: a stop straight after `open` comes before `started`.
+    await Promise.resolve();
     if (core.ended()) return;
     emit({ type: 'started', providerSessionId, pid: null });
     queue.push({ text: spec.prompt, images: spec.images ?? [], uuid: spec.promptUuid ?? null });
@@ -805,33 +788,16 @@ export function runFakeExploreSession(
       const stopped = current.signal.aborted;
       current = null;
       if (core.ended()) break;
-      if (result.end !== undefined) {
-        core.end(result.end.reason, result.end.message);
-        break;
-      }
-      if (result.refusedModel === true) {
-        core.end(
-          'model_refused',
-          `Claude Code reported that the account cannot run the model ${spec.model}.`,
-        );
-        break;
-      }
       if (!failed && result.text !== undefined && result.text !== '')
         for (const event of sayEvents(`fake-msg-${String(number)}`, result.text)) emit(event);
-      const percent = result.contextPercent ?? DEFAULT_CONTEXT_PERCENT;
       emit({
         type: 'context',
-        percentage: percent,
-        totalTokens: percent * 2_000,
+        percentage: DEFAULT_CONTEXT_PERCENT,
+        totalTokens: DEFAULT_CONTEXT_PERCENT * 2_000,
         maxTokens: 200_000,
       });
-      const dropped =
-        result.dropQueued === true
-          ? queue.splice(0).flatMap((m) => (m.uuid === null ? [] : [m.uuid]))
-          : [];
       emit({
         type: 'turn_complete',
-        ...(dropped.length === 0 ? {} : { dropped }),
         ...(failed || stopped ? { result: 'error' as const } : {}),
         ...(result.text === undefined ? {} : { text: result.text }),
         inputTokens: 100 * number,
@@ -851,18 +817,9 @@ export function runFakeExploreSession(
       queue.push({ text, images, uuid: uuid ?? null });
       wake?.();
     },
-    async interrupt() {
+    interrupt() {
       current?.abort();
-      const receipt = await interruptReceipt(
-        queue.flatMap((m) => (m.uuid === null ? [] : [m.uuid])),
-      );
-      // A message the receipt does not name was lost with the interrupted turn, as Claude Code's is.
-      if (receipt !== null) {
-        const named = new Set(receipt.stillQueued);
-        for (const m of [...queue])
-          if (m.uuid !== null && !named.has(m.uuid)) queue.splice(queue.indexOf(m), 1);
-      }
-      return receipt;
+      return Promise.resolve(null);
     },
     stop() {
       current?.abort();
