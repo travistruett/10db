@@ -1,7 +1,6 @@
 import { PrecedentState, type ProjectId, type ProjectPrecedentsDto } from '@10db/contracts';
 import { Alert, Anchor, Button, Code, Collapse, Group, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { Link } from '@tanstack/react-router';
 import { useJudgeStatus } from '../../daemon/judge-queries';
 import { usePatchPrecedent, usePrecedents } from '../../daemon/trust-queries';
 import { SettingRow, SettingsCard } from './setting-row';
@@ -14,6 +13,7 @@ import {
   STANDING_APPROVALS_EMPTY,
   STANDING_APPROVALS_NEEDS_ACCOUNT,
 } from './trust-rows';
+import { SettingsLink } from './settings-link';
 
 type Precedent = ProjectPrecedentsDto['precedents'][number];
 
@@ -173,18 +173,7 @@ export function StandingApprovals({ projectId }: { readonly projectId: ProjectId
         {needsAccount ? (
           <SettingRow label={STANDING_APPROVALS_NEEDS_ACCOUNT} searchTerms={[]}>
             <Group justify="flex-end">
-              <Anchor
-                size="sm"
-                renderRoot={(props) => (
-                  <Link
-                    {...props}
-                    to="/settings/$section"
-                    params={{ section: SettingsSectionKey.Decisions }}
-                  />
-                )}
-              >
-                Open Decisions
-              </Anchor>
+              <SettingsLink section={SettingsSectionKey.Decisions}>Open Decisions</SettingsLink>
             </Group>
           </SettingRow>
         ) : null}

@@ -7,11 +7,12 @@ import {
   type ProjectViewDto,
 } from '@10db/contracts';
 import { Anchor, Box, Button, Popover, Stack, Text } from '@mantine/core';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { isRunning, useAppStatuses } from '../../daemon/onboarding-queries';
 import { useProjectCommands } from '../../daemon/screen-queries';
 import { workItOutLine } from '../onboarding/work-it-out-line';
 import { SettingsSectionKey } from '../settings/sections';
+import { SettingsLink } from '../settings/settings-link';
 
 /** A thing wrong with the project's app: its name for the button, what to say about it, and the way to its fix. */
 interface AppProblem {
@@ -157,14 +158,7 @@ export function AppProblems({
                   {fix}
                 </Anchor>
               ) : (
-                <Anchor
-                  size="sm"
-                  renderRoot={(props) => (
-                    <Link {...props} to="/settings/$section" params={{ section }} />
-                  )}
-                >
-                  {fix}
-                </Anchor>
+                <SettingsLink section={section}>{fix}</SettingsLink>
               )}
             </Stack>
           ))}

@@ -6,7 +6,6 @@ import {
   type ProjectDto,
 } from '@10db/contracts';
 import {
-  Anchor,
   Badge,
   Group,
   NumberInput,
@@ -18,7 +17,6 @@ import {
   TagsInput,
   TextInput,
 } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
 import { useTasks } from '../../daemon/queries';
 import type { GuideOpener } from '../../shell/page-guide';
 import { FIELD_HOMES } from './general-field-homes';
@@ -33,6 +31,7 @@ import { BranchSelect } from './branch-select';
 import { HiddenFieldAlert } from './hidden-field-alert';
 import { SettingRow, SettingsCard } from './setting-row';
 import { whereTasksWorkText } from './where-tasks-work-text';
+import { SettingsLink } from './settings-link';
 
 const landingChoice = (value: string): ProjectLanding =>
   value === ProjectLanding.Hold
@@ -388,19 +387,13 @@ export function ProjectGeneralForm({
             needsGate ? (
               <>
                 Needs a gate command:{' '}
-                <Anchor
+                <SettingsLink
+                  section={FIELD_HOMES.gateCommand.section}
+                  focus="gate-command"
                   inherit
-                  renderRoot={(props) => (
-                    <Link
-                      {...props}
-                      to="/settings/$section"
-                      params={{ section: FIELD_HOMES.gateCommand.section }}
-                      search={{ focus: 'gate-command' }}
-                    />
-                  )}
                 >
                   set one
-                </Anchor>
+                </SettingsLink>
               </>
             ) : (
               whereText.description

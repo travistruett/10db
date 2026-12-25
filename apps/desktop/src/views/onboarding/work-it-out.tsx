@@ -1,7 +1,6 @@
 import { OnboardingState, type ProjectId } from '@10db/contracts';
-import { Anchor, Button, CloseButton, Group, Loader, Stack, Text } from '@mantine/core';
+import { Button, CloseButton, Group, Loader, Stack, Text } from '@mantine/core';
 import { IconCircleCheckFilled } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import { useEffect } from 'react';
 import { showChecklist } from '../../desktop/notify-onboarding';
 import { isRunning, useOnboarding, useOnboardingActions } from '../../daemon/onboarding-queries';
@@ -13,6 +12,7 @@ import { Failure } from './failure';
 import { NoApp } from './no-app';
 import { Proof } from './proof';
 import { Rows } from './rows';
+import { SettingsLink } from '../settings/settings-link';
 
 export interface WorkItOutProps {
   readonly projectId: ProjectId;
@@ -135,18 +135,9 @@ export function WorkItOut({ projectId, onBackground, onHide }: WorkItOutProps) {
       {current.dockerTurnedOn ? (
         <Text size="xs" c="dimmed">
           {"Docker is on for this project's copies. Turn it off in "}
-          <Anchor
-            size="xs"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.NetworkHosts }}
-              />
-            )}
-          >
+          <SettingsLink section={SettingsSectionKey.NetworkHosts} size="xs">
             Settings
-          </Anchor>
+          </SettingsLink>
           .
         </Text>
       ) : null}

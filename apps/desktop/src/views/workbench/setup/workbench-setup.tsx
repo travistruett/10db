@@ -7,19 +7,9 @@ import {
 } from '@10db/contracts';
 import { EmptyState } from '../../../shell/empty-state';
 import { TitleRow } from '../../../shell/title-row';
-import {
-  Anchor,
-  Button,
-  Checkbox,
-  Group,
-  Loader,
-  ScrollArea,
-  Stack,
-  Text,
-  Title,
-} from '@mantine/core';
+import { Button, Checkbox, Group, Loader, ScrollArea, Stack, Text, Title } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import { IconMap2, IconTools } from '@tabler/icons-react';
 import { useState } from 'react';
 import { passKeys, useWorkbenchSetup } from '../../../daemon/pass-queries';
@@ -45,19 +35,7 @@ import {
 import { CONTENT_WIDTH_PX, ContentWidth } from '../../../shell/content-width';
 import { LineGrid } from '../../../shell/line-grid';
 import { PrerequisiteLines } from '../prerequisite-lines';
-
-function SettingsLink() {
-  return (
-    <Anchor
-      size="sm"
-      renderRoot={(props) => (
-        <Link {...props} to="/settings/$section" params={{ section: SettingsSectionKey.Areas }} />
-      )}
-    >
-      Settings › Areas and Hazards
-    </Anchor>
-  );
-}
+import { SettingsLink } from '../../settings/settings-link';
 
 export interface WorkbenchSetupProps {
   readonly project: ProjectDto;
@@ -139,7 +117,9 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
           >
             Try Again
           </Button>
-          <SettingsLink />
+          <SettingsLink section={SettingsSectionKey.Areas}>
+            Settings › Areas and Hazards
+          </SettingsLink>
           {back}
         </Group>
       </Stack>

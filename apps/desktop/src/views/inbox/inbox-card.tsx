@@ -18,7 +18,7 @@ import {
   type DecisionRecording,
   type InboxItemDto,
 } from '@10db/contracts';
-import { Anchor, Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
+import { Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { Link } from '@tanstack/react-router';
 import { Fragment, type ReactNode, type RefObject } from 'react';
@@ -82,6 +82,7 @@ import {
   SentNotice,
 } from './stakeholder-extras';
 import { copyPeople, joinNames, StakeholderMode, stakeholderMode } from './route-line';
+import { SettingsLink } from '../settings/settings-link';
 
 export interface InboxCardProps {
   readonly item: InboxItemDto;
@@ -614,33 +615,17 @@ export function InboxCard({
         {recordable ? <RecordDecision item={item} value={recording} onChange={onRecord} /> : null}
         {needsAccountModels(item) ? (
           // The account's drawer has no route of its own, so this opens the section that lists its accounts.
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.Accounts }}
-              />
-            )}
-          >
+          <SettingsLink section={SettingsSectionKey.Accounts}>
             Open Accounts in Settings
-          </Anchor>
+          </SettingsLink>
         ) : null}
         {integrationsFocusOf(item) === null ? null : (
-          <Anchor
-            size="sm"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.Integrations }}
-                search={{ focus: integrationsFocusOf(item) ?? undefined }}
-              />
-            )}
+          <SettingsLink
+            section={SettingsSectionKey.Integrations}
+            focus={integrationsFocusOf(item) ?? undefined}
           >
             Open Integrations
-          </Anchor>
+          </SettingsLink>
         )}
         {opens === null || report !== null ? null : <CardOpensLink opens={opens} />}
         {report?.counts === undefined ? null : (

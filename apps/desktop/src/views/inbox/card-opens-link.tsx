@@ -11,6 +11,7 @@ import { useSelectedProject } from '../../shell/selected-project';
 import { useRemoteHost } from '../../hosts/remote-host';
 import { ExternalLink } from '../board/pull-request-link';
 import { isSettingsSectionKey } from '../settings/sections';
+import { SettingsLink } from '../settings/settings-link';
 
 /** Where a card says its fix is made (`detail.opens`), or null when it names none or names a place the app lacks. */
 export function cardOpens(item: InboxItemDto): CardOpens | null {
@@ -98,14 +99,5 @@ export function CardOpensLink({ opens }: { readonly opens: CardOpens }) {
         {opens.label}
       </Anchor>
     );
-  return (
-    <Anchor
-      size="sm"
-      renderRoot={(props) => (
-        <Link {...props} to="/settings/$section" params={{ section: opens.section }} />
-      )}
-    >
-      {opens.label}
-    </Anchor>
-  );
+  return <SettingsLink section={opens.section}>{opens.label}</SettingsLink>;
 }

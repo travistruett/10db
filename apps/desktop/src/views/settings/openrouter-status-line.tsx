@@ -1,9 +1,9 @@
 import type { BenchmarkStatusDto } from '@10db/contracts';
-import { Anchor, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
+import { Text } from '@mantine/core';
 import { useBenchmarkStatus } from '../../daemon/benchmark-queries';
 import { fromNow } from '../../shell/relative';
 import { SettingsSectionKey } from './sections';
+import { SettingsLink } from './settings-link';
 
 /** The place in Settings › Decisions where the account decisions are paid by is chosen. */
 const PAID_BY = 'paid-by';
@@ -52,20 +52,14 @@ export function OpenRouterStatusLine() {
       {link ? (
         <>
           {' · '}
-          <Anchor
+          <SettingsLink
+            section={SettingsSectionKey.Decisions}
+            focus={PAID_BY}
             size="xs"
             underline="always"
-            renderRoot={(props) => (
-              <Link
-                {...props}
-                to="/settings/$section"
-                params={{ section: SettingsSectionKey.Decisions }}
-                search={{ focus: PAID_BY }}
-              />
-            )}
           >
             Pick It in Decisions
-          </Anchor>
+          </SettingsLink>
         </>
       ) : null}
     </Text>

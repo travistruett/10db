@@ -6,7 +6,6 @@ import {
 } from '@10db/contracts';
 import {
   ActionIcon,
-  Anchor,
   Button,
   Group,
   HoverCard,
@@ -16,7 +15,6 @@ import {
   Text,
 } from '@mantine/core';
 import { IconAlertCircle } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import {
   useInstallNow,
   useSelfUpdate,
@@ -29,6 +27,7 @@ import { SettingsSectionKey } from './sections';
 import { SettingRow, SettingsCard } from './setting-row';
 import { useDraft } from './settings-drafts';
 import { INSTALL_NOW_CUTS_OFF, updateDeadline, updateWaitsFor } from './update-waits-for';
+import { SettingsLink } from './settings-link';
 
 /** The sentence the daemon's reasons use to send the builder to GitHub's card. */
 const SIGN_IN_SENTENCE = 'Settings › Integrations';
@@ -162,19 +161,9 @@ export function SelfUpdateSection() {
                     {blocker.message}
                   </Text>
                   {blocker.message.includes(SIGN_IN_SENTENCE) ? (
-                    <Anchor
-                      size="sm"
-                      renderRoot={(props) => (
-                        <Link
-                          {...props}
-                          to="/settings/$section"
-                          params={{ section: SettingsSectionKey.Integrations }}
-                          search={{ focus: 'github' }}
-                        />
-                      )}
-                    >
+                    <SettingsLink section={SettingsSectionKey.Integrations} focus="github">
                       Open Integrations
-                    </Anchor>
+                    </SettingsLink>
                   ) : null}
                 </Stack>
               </HoverCard.Dropdown>
