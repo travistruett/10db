@@ -121,26 +121,6 @@ describe('restoreAllFiles', () => {
   });
 });
 
-describe('mergeFileBack', () => {
-  it('merges kept work into a file that changed since, three ways from the commit it was kept on, and leaves one that does not merge as it is', async () => {
-    write('src/b.ts', 'one\ntwo, kept\nthree\nfour\nfive\n');
-    rawGit('add', 'src/b.ts');
-    rawGit('commit', '-q', '-m', 'Kept');
-    const kept = rawGit('rev-parse', 'HEAD');
-    rawGit('reset', '-q', '--hard', start);
-    const mergeBack = () =>
-      git.mergeFileBack({ repo: repo.path, path: 'src/b.ts', base: start, theirs: kept });
-
-    write('src/b.ts', 'one\ntwo\nthree\nfour\nfive, on disk\n');
-    expect(await mergeBack()).toBe('merged');
-    expect(read('src/b.ts')).toBe('one\ntwo, kept\nthree\nfour\nfive, on disk\n');
-
-    write('src/b.ts', 'one\ntwo, on disk\nthree\nfour\nfive\n');
-    expect(await mergeBack()).toBe('conflict');
-    expect(read('src/b.ts')).toBe('one\ntwo, on disk\nthree\nfour\nfive\n');
-  });
-});
-
 describe('putBackFiles', () => {
   it('removes nothing outside the checkout when a folder on the way becomes a link after planning', async () => {
     rawGit('rm', '-q', 'src/b.ts');

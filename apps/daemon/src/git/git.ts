@@ -990,18 +990,6 @@ export interface Git extends ChatGit {
     readonly key: string;
   }): Promise<string | null>;
   /**
-   * Brings `path` as commit `theirs` has it into the file on disk, by a three-way merge from its
-   * version in `base` (`merge-file`, which runs no driver), under the repo lock. `merged` when the file
-   * now holds both sides, or already did; `conflict` when they don't merge cleanly, a side is not a
-   * regular file, or the file changed while it merged, and then it is left as it is.
-   */
-  mergeFileBack(input: {
-    readonly repo: string;
-    readonly path: string;
-    readonly base: string;
-    readonly theirs: string;
-  }): Promise<'merged' | 'conflict'>;
-  /**
    * Brings each of `files` as commit `theirs` has it into the folder, all or nothing, under the repo
    * lock. A file already holding `theirs`' version, or whose three-way merge from `base` changes
    * nothing, is `present` and not written. A file still `asLeft` takes `theirs`' version whole (gone
@@ -3758,26 +3746,6 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
-  async function mergeFileBack(
-    input: Parameters<Git['mergeFileBack']>[0],
-  ): Promise<'merged' | 'conflict'> {
-    const path = checkPathName(input.path);
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const c = await pinned(input.repo);
-      const before = (await blobsOnDisk(c, [path])).get(path) ?? null;
-      const done = await mergeOnDisk(c, path, input.base, input.theirs);
-      if (done === 'same') return 'merged';
-      if (done === null) return 'conflict';
-      // The builder's editor is not under the lock: a file written while it merged is left.
-      const written = await writeThroughGit(
-        c,
-        [{ path, entry: { mode: null, oid: await blobOf(c, done.merged) } }],
-        new Map([[path, before]]),
-      );
-      return written ? 'merged' : 'conflict';
-    });
-  }
-
   async function putBackFiles(
     input: Parameters<Git['putBackFiles']>[0],
   ): Promise<PutBackFilesResult> {
@@ -5733,7 +5701,6 @@ export function createGit(opts: GitOptions = {}): Git {
     lastChangeTrailer,
     moveKeptRef,
     narrowKeptRef,
-    mergeFileBack,
     putBackFiles,
     pointHeadAt,
     refreshIndex,
