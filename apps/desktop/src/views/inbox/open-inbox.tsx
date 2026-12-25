@@ -48,6 +48,18 @@ export const DISMISS_CHOICE = 'dismissed';
 
 const ANSWERED_ELSEWHERE = 'This card was already answered.';
 
+/** Cards such as a check, answered by their own buttons and never by a key. */
+function answeredByOwnButtons(item: InboxItemDto): boolean {
+  return (
+    item.kind === InboxKind.Check ||
+    item.kind === InboxKind.Plan ||
+    item.kind === InboxKind.Acceptance ||
+    item.kind === InboxKind.Watchpoint ||
+    item.kind === InboxKind.Feedback ||
+    isPrecedentCard(item)
+  );
+}
+
 /** What the builder has typed or picked on one row's card. */
 interface Draft {
   /** The row's key. */
@@ -189,19 +201,7 @@ export function OpenInbox({
       openWorkbench(selected.projectId);
       return;
     }
-    if (
-      !selectedInbox ||
-      !selected ||
-      // A check card is answered by its own buttons, never by a key.
-      selected.kind === InboxKind.Check ||
-      selected.kind === InboxKind.Plan ||
-      selected.kind === InboxKind.Acceptance ||
-      selected.kind === InboxKind.Watchpoint ||
-      selected.kind === InboxKind.Feedback ||
-      isPrecedentCard(selected) ||
-      answer.isPending
-    )
-      return;
+    if (!selectedInbox || !selected || answeredByOwnButtons(selected) || answer.isPending) return;
     if (previewing) return;
     if (isDismissable(selected)) {
       dismiss(selectedInbox);
@@ -243,12 +243,7 @@ export function OpenInbox({
   useInboxKeys({
     count: shown.length,
     optionCount:
-      selected?.kind === InboxKind.Check ||
-      selected?.kind === InboxKind.Plan ||
-      selected?.kind === InboxKind.Acceptance ||
-      selected?.kind === InboxKind.Watchpoint ||
-      selected?.kind === InboxKind.Feedback ||
-      previewing
+      (selected !== null && answeredByOwnButtons(selected)) || previewing
         ? 0
         : (selected?.options.length ?? 0),
     onMove: selection.move,
