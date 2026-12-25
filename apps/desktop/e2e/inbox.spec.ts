@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
@@ -8,13 +8,13 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR } from './paths';
 import { runSeed } from './run-seed';
 import { test } from './routed-test';
-import { auth, createProject } from './shape-project';
+import { auth, createProject, createRepository } from './shape-project';
+import { gitEnv } from './isolated-git-env';
 import { selectProject } from './select-project';
 
 // Core flow 3: the builder answers Inbox cards from the keyboard. The questions are written into the
-// idle daemon's database, into a project of their own, and answered again when the spec ends so no
-// later spec reads them. The phone flow, which answers a card from a phone paired through the share
-// listener, is `inbox-phone.spec.ts`.
+// idle daemon's database, into a project of their own. The phone flow, which answers a card from a phone paired
+// through the share listener, is `inbox-phone.spec.ts`.
 
 const PROJECT_NAME = 'e2e-inbox';
 
@@ -84,6 +84,31 @@ async function openTotal(request: APIRequestContext): Promise<number> {
 const rowsOf = (page: Page) => page.locator('[data-inbox-row]');
 const inboxUrl = (search: string) => `/inbox?project=${projectId}${search}`;
 
+/**
+ * The rail badge's count, and what it reads once settled: it also counts 10db's own cards, which arrive as
+ * its system check settles.
+ */
+async function settledBadge(page: Page) {
+  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
+  // The badge reads its number twice, once for the eye and once for assistive tech: the phrase is the whole count.
+  const count = async (): Promise<number> =>
+    Number(
+      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
+    );
+  let before = await count();
+  await expect
+    .poll(
+      async () => {
+        const previous = before;
+        before = await count();
+        return before === previous;
+      },
+      { intervals: [1500] },
+    )
+    .toBe(true);
+  return { count, before };
+}
+
 test.beforeAll(async ({ request }) => {
   projectId = await createProject(
     request,
@@ -116,24 +141,7 @@ test('answering a question with a digit and Enter selects the next row and lower
   await toolsAreInstalled(page);
   await page.goto(inboxUrl('&kind=question'));
   await expect(rowsOf(page)).toHaveCount(3);
-  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
-  // The badge reads its number twice, once for the eye and once for assistive tech: the phrase is the whole count.
-  const count = async (): Promise<number> =>
-    Number(
-      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
-    );
-  // The badge also counts 10db's own cards, which arrive as its system check settles: read it once it has.
-  let before = await count();
-  await expect
-    .poll(
-      async () => {
-        const previous = before;
-        before = await count();
-        return before === previous;
-      },
-      { intervals: [1500] },
-    )
-    .toBe(true);
+  const { count, before } = await settledBadge(page);
   expect(before).toBeGreaterThanOrEqual(3);
   await expect(rowsOf(page).first()).toHaveAttribute('aria-selected', 'true');
   // A card with answers and no brief keeps its whole body above them: nothing else says what they do.
@@ -184,23 +192,7 @@ test('questions a run already went ahead on share one row under Updates that no 
   await page.setViewportSize({ width: 1280, height: 900 });
   await toolsAreInstalled(page);
   await page.goto(inboxUrl(''));
-  const badge = page.getByRole('navigation').getByRole('link', { name: /^Inbox/ });
-  const count = async (): Promise<number> =>
-    Number(
-      /^(\d+) open cards?/i.exec(await badge.getByText(/open cards?/i).innerText())?.[1] ?? '0',
-    );
-  // The badge also counts 10db's own cards, which arrive as its system check settles: read it once it has.
-  let before = await count();
-  await expect
-    .poll(
-      async () => {
-        const previous = before;
-        before = await count();
-        return before === previous;
-      },
-      { intervals: [1500] },
-    )
-    .toBe(true);
+  const { count, before } = await settledBadge(page);
   const totalBefore = await openTotal(request);
 
   for (const n of [1, 2, 3]) {
@@ -554,32 +546,12 @@ const TaskRows = z.array(z.looseObject({ title: z.string(), workstreamId: z.stri
  * Answers the commit the branch was cut from.
  */
 function createOutOfMovesRepository(): string {
-  // A retry runs this again, on the repository the first attempt left.
-  rmSync(OOM_REPO, { recursive: true, force: true });
-  mkdirSync(OOM_REPO, { recursive: true });
-  const globalConfig = join(E2E_DIR, 'out-of-moves-gitconfig');
-  writeFileSync(globalConfig, '');
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: globalConfig,
-  };
-  const git = (...args: string[]): string =>
-    execFileSync('git', args, { cwd: OOM_REPO, env, encoding: 'utf8' }).trim();
-  git('init', '-b', 'main');
-  git('config', 'maintenance.auto', 'false');
-  git('config', 'gc.auto', '0');
-  git('config', 'receive.autogc', 'false');
-  git('config', 'user.email', 'e2e@10db.invalid');
-  git('config', 'user.name', '10db e2e');
-  git('config', 'commit.gpgsign', 'false');
   // The ship reruns a failing test file with `pnpm exec vitest`, which on a runner that has vitest on its
   // PATH writes its cache under `node_modules`; untracked, that would make the checkout dirty before the
   // second ship and raise the dirty-checkout card in place of the out-of-moves one.
-  writeFileSync(join(OOM_REPO, '.gitignore'), '.gate/\nnode_modules/\n');
-  writeFileSync(
-    join(OOM_REPO, 'gate.sh'),
-    [
+  createRepository(OOM_REPO, {
+    '.gitignore': '.gate/\nnode_modules/\n',
+    'gate.sh': [
       'mkdir -p .gate',
       "printf '%s\\n' ' FAIL  daemon  src/greeting/hello.test.ts > greets' 'AssertionError: expected 1 to be 2' > .gate/test.log",
       "echo 'FAILED test: pnpm test (log .gate/test.log)'",
@@ -587,9 +559,9 @@ function createOutOfMovesRepository(): string {
       'exit 1',
       '',
     ].join('\n'),
-  );
-  git('add', '.gitignore', 'gate.sh');
-  git('commit', '-m', 'Initial commit');
+  });
+  const git = (...args: string[]): string =>
+    execFileSync('git', args, { cwd: OOM_REPO, env: gitEnv, encoding: 'utf8' }).trim();
   const base = git('rev-parse', 'HEAD');
   git('checkout', '-b', OOM_BRANCH);
   mkdirSync(join(OOM_REPO, 'src/greeting'), { recursive: true });

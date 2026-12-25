@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
@@ -8,14 +7,14 @@ import { expectAccessible } from './expect-accessible';
 import { E2E_DATA, E2E_DIR } from './paths';
 import { runSeed } from './run-seed';
 import { test } from './routed-test';
-import { auth } from './shape-project';
+import { auth, createProject } from './shape-project';
 
 // Activity against the real daemon: abandoning a batch whose branch holds nothing makes 10db delete the branch
 // and post one notice. It shows in the Factory's Activity drawer, and neither Open's count nor the rail's badge moves. It runs in a
 // project of its own, on its own repository, with one batch seeded the way a real start would leave it.
 
 const PROJECT_NAME = 'e2e-activity';
-const REPO = join(E2E_DIR, 'activity-repo');
+const REPO = join(E2E_DIR, `${PROJECT_NAME}-repo`);
 const BRANCH = '10db/activity-e2e';
 const BATCH_TITLE = 'Say goodbye';
 const NOTICE_LINE = `"${BATCH_TITLE}" given up: ${BRANCH} deleted`;
@@ -54,58 +53,23 @@ async function toolsAreInstalled(page: Page): Promise<void> {
 
 let projectId = '';
 
-/** A disposable repository, its git config from nowhere but itself, with the batch's branch cut at `HEAD`. */
-function createRepository(): void {
-  // A retry runs this again, on the repository the first attempt left.
-  rmSync(REPO, { recursive: true, force: true });
-  mkdirSync(REPO, { recursive: true });
-  const globalConfig = join(E2E_DIR, 'activity-gitconfig');
-  writeFileSync(globalConfig, '');
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: globalConfig,
-  };
-  const git = (...args: string[]): string =>
-    execFileSync('git', args, { cwd: REPO, env, encoding: 'utf8' }).trim();
-  git('init', '-b', 'main');
-  git('config', 'maintenance.auto', 'false');
-  git('config', 'gc.auto', '0');
-  git('config', 'receive.autogc', 'false');
-  git('config', 'user.email', 'e2e@10db.invalid');
-  git('config', 'user.name', '10db e2e');
-  git('config', 'commit.gpgsign', 'false');
-  writeFileSync(join(REPO, 'README.md'), '# activity e2e\n');
-  git('add', 'README.md');
-  git('commit', '-m', 'Initial commit');
-  // The batch's branch holds no commits beyond HEAD.
-  git('branch', BRANCH);
-}
-
-const head = (): string =>
-  execFileSync('git', ['rev-parse', 'HEAD'], {
+const git = (...args: string[]): string =>
+  execFileSync('git', args, {
     cwd: REPO,
     encoding: 'utf8',
     env: { PATH: process.env['PATH'] ?? '' },
   }).trim();
 
 async function seedProject(request: APIRequestContext): Promise<string> {
-  createRepository();
-  const created = await request.post(`${daemonUrl}/projects`, {
-    headers: auth,
-    data: {
-      name: PROJECT_NAME,
-      repoPath: REPO,
-      gateCommand: 'true',
-      areas: [{ name: 'docs', globs: ['**'] }],
-      handoffPct: 40,
-      nudgePct: 50,
-      delivery: 'pull_request',
-      workspaceMode: 'shared',
-    },
-  });
-  expect(created.ok()).toBe(true);
-  const id = Created.parse(await created.json()).id;
+  const id = await createProject(
+    request,
+    PROJECT_NAME,
+    [{ name: 'docs', globs: ['**'] }],
+    {},
+    'pull_request',
+  );
+  // The batch's branch holds no commits beyond HEAD.
+  git('branch', BRANCH);
   const task = await request.post(`${daemonUrl}/projects/${id}/tasks`, {
     headers: auth,
     data: { title: BATCH_TITLE, acceptanceCriteria: ['it is done'], areas: ['docs'] },
@@ -127,7 +91,7 @@ async function seedProject(request: APIRequestContext): Promise<string> {
           state: 'HELD',
           worktree: false,
           branch: BRANCH,
-          baseSha: head(),
+          baseSha: git('rev-parse', 'HEAD'),
         },
       ],
       shipped: [],
