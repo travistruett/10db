@@ -103,6 +103,8 @@ export function startPicker(config: PickerConfig): void {
     shift: boolean;
     target: Element | null;
   } | null = null;
+  /** A drag was given up with its button still down: what its release sends is not the app's to see. */
+  let givenUp = false;
   /** What the picked elements were, on the page or off it, when the marks were last drawn. */
   let drawn = new Map<Element, boolean>();
   let noticeTimer = 0;
@@ -145,6 +147,7 @@ export function startPicker(config: PickerConfig): void {
     if (!on) {
       hideHover();
       // A drag under way is given up: its release picks nothing.
+      if (drag !== null) givenUp = true;
       drag = null;
       ui.marquee.style.display = 'none';
       closeNote();
@@ -569,6 +572,8 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener(
     'pointerdown',
     (event) => {
+      // A new press: a release that never arrived (let go outside the window) is over.
+      givenUp = false;
       if (!picking || passthrough || ours(event.target) || event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
@@ -585,6 +590,15 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener(
     'pointerup',
     (event) => {
+      if (givenUp) {
+        event.preventDefault();
+        event.stopPropagation();
+        // The click comes straight after the release, before any timer.
+        setTimeout(() => {
+          givenUp = false;
+        });
+        return;
+      }
       const started = drag;
       if (started === null) return;
       drag = null;
@@ -602,7 +616,7 @@ export function startPicker(config: PickerConfig): void {
     window.addEventListener(
       type,
       (event) => {
-        if (picking && !passthrough && !ours(event.target)) {
+        if (givenUp || (picking && !passthrough && !ours(event.target))) {
           event.preventDefault();
           event.stopPropagation();
         }
