@@ -6,8 +6,7 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
 - `ShowAllFold` (`show-all-fold.tsx`) is every Show All: long text cut at `maxHeight`, folded only when it would
   hide about three lines or more, so text a little past the cut shows whole and Show All always reveals something.
 - `StatTile` (`stat-tile.tsx`) is one raised figure: a count (a dash when there is none to count), an optional note,
-  and a mark with its label. Given `onToggle` it is a toggle button (`aria-pressed`, hover, a border in its `color`
-  while `selected`): Evals' filter tiles. Factory's `GlanceTiles` use it without.
+  and a mark with its label. Factory's `GlanceTiles` are made of it.
 - `WhereWorkRuns` (`where-work-runs.tsx`) is the one line that says, before tasks are made, where they will run
   (separate copies or Your Folder) and how they land (pull requests, commits on the base branch, or in Your Folder
   the branch you have out), from the project's `workspaceMode`, `delivery` and `baseBranch`. Accept Plan and New

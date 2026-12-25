@@ -7,9 +7,9 @@ import { useEvalSuggest, useEvalSuggestStatus } from '../../daemon/eval-suggest-
 /** The part of a suggestion the wizard reads: what the model proposed, by what was asked. */
 export type SuggestedAnswer = Extract<EvalSuggestResult, { ok: true }>['answer'];
 
-type WithoutWhere<T> = T extends unknown ? Omit<T, 'where'> : never;
+type WithoutWhere<T> = T extends { where: unknown } ? Omit<T, 'where'> : never;
 
-/** A question as a step asks it; the wizard adds the paths the behavior lives in. */
+/** A question as a step asks it, about the one eval being written; the wizard adds the paths it lives in. */
 export type SuggestAsk = (
   request: WithoutWhere<EvalSuggestRequest>,
 ) => Promise<SuggestedAnswer | null>;
