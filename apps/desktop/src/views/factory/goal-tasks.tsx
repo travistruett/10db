@@ -4,7 +4,7 @@ import { useLoadingDelayElapsed } from '../../shell/page-loading';
 import { PullRequestLink } from '../board/pull-request-link';
 import { ContextGauge } from './context-gauge';
 import { RelativeTime } from './relative-time';
-import { StatusDot } from './status-dot';
+import { StatusDot } from '../../shell/status-dot';
 import type { TaskRow } from './task-rows';
 
 /** A task's link: its drawer over the page the list is on, with the page's own search kept. */

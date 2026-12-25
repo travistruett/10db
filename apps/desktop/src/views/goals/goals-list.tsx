@@ -32,7 +32,7 @@ import { goalBar } from '../factory/factory-summary';
 import { goalStatusRank, goalStatusWord } from '../factory/goal-status';
 import { shortAgo } from '../factory/short-ago';
 import { StackedBar } from '../factory/stacked-bar';
-import { StatusDot } from '../factory/status-dot';
+import { StatusDot } from '../../shell/status-dot';
 import { sortRows, type Comparators } from '../knowledge/knowledge-sort';
 import { KnowledgeTable, ACTIONS_COLUMN, ActionsCell } from '../knowledge/knowledge-table';
 import { useNewPlan } from '../sessions/start-fresh-tab';
