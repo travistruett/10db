@@ -431,7 +431,6 @@ import { createGithubServices } from './github-services';
 import {
   applyPrecedentConflictAnswer,
   applySignInSetupChoice,
-  addKeepOffToOpenHookCards,
   cannotSignInCard,
   clearPictureSignInCard,
   createAutoCeilingAnswers,
@@ -4057,10 +4056,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     usesDocker: (project) => commandCallsDocker(git, project, project.appStartCommand),
   });
   appStart = appStartNow;
-  // A hook card stores its answers, so an open one raised without Keep Off gains it here.
-  addKeepOffToOpenHookCards(state, (projectId, error) => {
-    logger.warn({ projectId, err: error }, 'could not add Keep Off to the open hook card');
-  });
   pictures = startPictures({
     appRuntime: copyAppRuntime,
     changedFiles: (taskId) => taskChangedFiles({ db: state.db, git }, taskId),
