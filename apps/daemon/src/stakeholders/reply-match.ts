@@ -10,8 +10,11 @@ import { blocksOf } from './slack-text';
 export interface MatchState {
   /** A top-level message's `ts` to the send it answers; `consumed` for a number that only chose one. */
   readonly assigned: Map<string, string>;
-  /** Per channel, the "Which one is this for?" line posted and the newest message it was asked for. */
-  readonly asked: Map<string, { postTs: string; forTs: string }>;
+  /**
+   * Per channel, the "Which one is this for?" line posted, the newest message it was asked for, and the sends
+   * it numbered, in its order.
+   */
+  readonly asked: Map<string, { postTs: string; forTs: string; sendIds: string[] }>;
 }
 
 export interface MatchDeps {
@@ -68,20 +71,30 @@ export async function matchReply(
         result.set(message.ts, cached);
       continue;
     }
-    const only = eligible[0];
-    if (eligible.length === 1 && only) {
-      result.set(message.ts, only.id);
-      continue;
-    }
+    const only = eligible.length === 1 ? eligible[0] : undefined;
     const asked = deps.state.asked.get(input.channel);
     const chosen = Number(NUMBER.exec(message.text)?.[1] ?? 0);
-    const target = eligible[chosen - 1];
-    if (asked !== undefined && compareTs(message.ts, asked.postTs) > 0 && target) {
+    // The number is read against the list as it was posted. With one question open, only one that was on the
+    // list is being chosen among: a number to a later question is its answer.
+    const sendId =
+      asked !== undefined &&
+      compareTs(message.ts, asked.postTs) > 0 &&
+      (only === undefined || asked.sendIds.includes(only.id))
+        ? asked.sendIds[chosen - 1]
+        : undefined;
+    if (sendId !== undefined) {
       deps.state.assigned.set(message.ts, CONSUMED);
+      // A number for a question closed since chooses nothing, and the words before it stay unassigned.
+      const target = eligible.find((o) => o.id === sendId);
       for (const earlier of pending.splice(0)) {
+        if (target === undefined) continue;
         deps.state.assigned.set(earlier.message.ts, target.id);
         result.set(earlier.message.ts, target.id);
       }
+      continue;
+    }
+    if (only) {
+      result.set(message.ts, only.id);
       continue;
     }
     pending.push({ message, eligible });
@@ -108,7 +121,8 @@ export async function matchReply(
     ...options.map((o, i) => `${String(i + 1)}) ${deps.titleOf(o)}`),
   ].join('\n');
   const posted = await deps.slack.post({ channel: input.channel, text, blocks: blocksOf(text) });
-  deps.state.asked.set(input.channel, { postTs: posted.ts, forTs: newest.message.ts });
+  const sendIds = options.map((o) => o.id);
+  deps.state.asked.set(input.channel, { postTs: posted.ts, forTs: newest.message.ts, sendIds });
   return result;
 }
 
