@@ -90,6 +90,7 @@ const children: ChildProcess[] = [];
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   for (const child of children.splice(0)) child.kill('SIGKILL');
+  vi.unstubAllEnvs();
 });
 
 /** A real process that stays alive until the test ends: a daemon still running. */
@@ -683,7 +684,6 @@ describe('processes left by a daemon that died', () => {
     writeFileSync(ledger, JSON.stringify({ version: 1, members }));
 
     await reapLaneProcessLedgers(dir, deps({ ownPid: 9999 }));
-    vi.unstubAllEnvs();
 
     expect(world.has(400)).toBe(false);
   });

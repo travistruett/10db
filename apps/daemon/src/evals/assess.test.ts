@@ -115,8 +115,8 @@ describe('evals assessor', () => {
         if (asks === 1) {
           later = commit('# eval, changed\n');
           assessor.schedule(project.id);
-          await new Promise((resolve) => setTimeout(resolve, 20));
         }
+        await Promise.resolve();
         return JSON.stringify(manifest('auto'));
       },
     });
