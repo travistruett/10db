@@ -15,7 +15,7 @@ import {
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useEffect, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { usePrefetchBoard } from '../daemon/board-prefetch';
-import { firstAppSection } from '../views/settings/sections';
+import { SettingsSectionKey } from '../views/settings/sections';
 import { HostSwitcher } from '../hosts/host-switcher';
 import { AgentDownloadStatus } from './agent-download-status';
 import { FactoryStatusDot } from './factory-status';
@@ -103,7 +103,7 @@ function SettingsLink({ active }: { readonly active: boolean }) {
       <Link
         {...itemProps(active, labels)}
         to="/settings/$section"
-        params={{ section: firstAppSection() }}
+        params={{ section: SettingsSectionKey.Overview }}
       >
         <RailItemContent section={RailSection.Settings} />
       </Link>

@@ -51,8 +51,6 @@ export interface SettingsSection {
   readonly label: string;
   /** What the section still lacks, as a line under its content; null once nothing is left. */
   readonly planned: string | null;
-  /** Whether the section has content to open; the nav lists only these. A built section may still have a planned remainder. */
-  readonly built: boolean;
 }
 
 function section(
@@ -62,7 +60,7 @@ function section(
   label: string,
   planned: string | null = null,
 ): SettingsSection {
-  return { key, scope, subhead, label, planned, built: true };
+  return { key, scope, subhead, label, planned };
 }
 
 export const GENERAL_SECTION: SettingsSection = section(
@@ -130,12 +128,4 @@ export function isSettingsSectionKey(value: string): value is SettingsSectionKey
 
 export function sectionByKey(key: SettingsSectionKey): SettingsSection {
   return SETTINGS_SECTIONS.find((s) => s.key === key) ?? GENERAL_SECTION;
-}
-
-/** Where the sidebar's app-wide Settings opens: the first app-wide section with content. */
-export function firstAppSection(): SettingsSectionKey {
-  return (
-    SETTINGS_SECTIONS.find((s) => s.scope === SettingsScope.App && s.built)?.key ??
-    SettingsSectionKey.General
-  );
 }
