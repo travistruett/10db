@@ -22,6 +22,12 @@
         "decision",
         "principle"
       ]
+    },
+    "about": {
+      "description": "A folder or file of the repository, such as apps/desktop: only the records about it, a folder that holds it or something in it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
     }
   },
   "required": [

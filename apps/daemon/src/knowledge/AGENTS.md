@@ -10,6 +10,10 @@
 - `GET /projects/:id/knowledge` with `part` (repeatable) lists the records that name that part, hold it or are in it,
   an area's by where its globs start; `everywhere=true` lists the records of no part. The Knowledge page's tree counts
   by the same rule (`partsRelate`, `partsOfRecord` in `@10db/contracts`), so a count and its list agree.
+- What Applies Here (`applies.ts`) and a briefing are one read: `packForTask` (`task-pack.ts`) makes both, so change what
+  a session gets there and never in one of them (`decisions/2026-12-25-knowledge-opens-down-to-a-file-and-says-what-applies-there.md`).
+  A place's answer only counts decisions about the whole project, an area that covers the whole repository included
+  (`foldersOf`): listed, 10db's own would fill every folder's answer.
 - `../tag-suggestions/` asks what records are about (`decisions/2026-12-24-tags-are-suggested-by-one-question-and-changed-in-place.md`).
   A part, kind or stage it answers that was not on the list makes that record unsure rather than wrong. No step's
   role maps to `outside_tasks` in `work.ts`, on purpose: that is what keeps such a record out of a task's briefing.
