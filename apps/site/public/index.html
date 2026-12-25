@@ -45,7 +45,6 @@
         --yellow: #ad8900;
         --blue: #0072d4;
         --cyan: #009c8f;
-        --orange: #c25d1e;
         --violet: #8762c6;
         color-scheme: light;
       }
@@ -61,7 +60,6 @@
         --yellow: #dbb32d;
         --blue: #4695f7;
         --cyan: #41c7b9;
-        --orange: #ed8649;
         --violet: #af88eb;
         --hover: #22525f;
         color: var(--fg0);
@@ -133,14 +131,6 @@
       .brand {
         display: flex;
         align-items: center;
-        gap: 10px;
-        color: var(--fg1);
-        font-weight: 700;
-        font-size: 19px;
-        letter-spacing: -0.01em;
-      }
-      .brand:hover {
-        text-decoration: none;
       }
       .brand .wordmark {
         display: block;
@@ -281,9 +271,6 @@
         font-size: clamp(2.7rem, 5.6vw, 4.6rem);
         line-height: 1;
         letter-spacing: -0.045em;
-      }
-      .headline {
-        position: relative;
       }
       .byline {
         margin: 0 0 34px;
@@ -551,13 +538,6 @@
         font-weight: 600;
         color: var(--fg1);
         margin: 0 0 8px;
-      }
-      .sect em {
-        font-style: normal;
-        font-weight: 400;
-        color: var(--dim);
-        margin-left: 6px;
-        font-size: 12.5px;
       }
       .rows {
         background: var(--bg1);
@@ -1062,9 +1042,6 @@
         line-height: 1.5;
         overflow: hidden;
       }
-      .card.raise {
-        background: var(--bg1);
-      }
       .card h5 {
         margin: 0 0 12px;
         font-size: 13px;
@@ -1085,29 +1062,13 @@
         white-space: nowrap;
       }
       /* Tinted with coloured text, as Mantine's light Badge variant draws them in the app. */
-      .b-blue {
-        background: color-mix(in srgb, var(--blue) 18%, transparent);
-        color: var(--blue);
-      }
       .b-green {
         background: color-mix(in srgb, var(--green) 18%, transparent);
         color: var(--green);
       }
-      .b-yellow {
-        background: color-mix(in srgb, var(--yellow) 18%, transparent);
-        color: var(--yellow);
-      }
-      .b-red {
-        background: color-mix(in srgb, var(--red) 18%, transparent);
-        color: var(--red);
-      }
       .b-violet {
         background: color-mix(in srgb, var(--violet) 18%, transparent);
         color: var(--violet);
-      }
-      .b-cyan {
-        background: color-mix(in srgb, var(--cyan) 18%, transparent);
-        color: var(--cyan);
       }
       .b-lite {
         background: var(--bg2);
@@ -1123,16 +1084,6 @@
       }
       .kv dd {
         margin: 0;
-        color: var(--fg1);
-      }
-      .why {
-        margin-top: 12px;
-        background: var(--bg1);
-        border-radius: 9px;
-        padding: 10px 12px;
-        color: var(--fg0);
-      }
-      .why b {
         color: var(--fg1);
       }
       .step {
@@ -1152,27 +1103,6 @@
         margin-left: auto;
         font-size: 12px;
       }
-      .mini {
-        font:
-          11.5px/1.6 'Geist Mono',
-          ui-monospace,
-          monospace;
-        background: var(--bg1);
-        border-radius: 8px;
-        padding: 10px 12px;
-        color: var(--fg0);
-        white-space: pre;
-        overflow-x: auto;
-      }
-      .mini .a {
-        color: var(--green);
-      }
-      .mini .r {
-        color: var(--red);
-      }
-      .mini .c {
-        color: var(--dim);
-      }
 
       /* closing */
       .closing {
@@ -1187,9 +1117,6 @@
         letter-spacing: -0.04em;
         font-weight: 600;
         max-width: 14em;
-      }
-      .closing h2 span {
-        font-weight: 300;
       }
       .closing p {
         margin: 0 auto 36px;
@@ -1257,8 +1184,7 @@
           margin: 0 -4px 40px;
           scrollbar-width: none;
         }
-        .frail .lead,
-        .frail .illus {
+        .frail .lead {
           display: none;
         }
         .frail {
@@ -1849,7 +1775,8 @@
         outline-offset: 3px;
       }
       .pbtn em,
-      .chip em {
+      .chip em,
+      .sh-note em {
         font-style: normal;
         display: inline-grid;
         place-items: center;
@@ -1919,16 +1846,6 @@
       }
       .sh-note em {
         flex: none;
-        font-style: normal;
-        display: inline-grid;
-        place-items: center;
-        width: 17px;
-        height: 17px;
-        border-radius: 50%;
-        background: #4695f7;
-        color: #fff;
-        font-size: 10.5px;
-        font-weight: 700;
         margin-top: 1px;
       }
       .sh-note small {
@@ -2047,11 +1964,6 @@
         box-shadow: none;
         margin-top: 6px;
       }
-      .illus {
-        font-size: 12.5px;
-        color: var(--dim);
-        margin: 14px 0 0 14px;
-      }
 
       @media (max-width: 640px) {
         .er {
@@ -2094,9 +2006,7 @@
         <div class="wrap">
           <div class="hero-copy">
             <span class="kicker"><b>Open Source</b>Free, on Your Mac</span>
-            <div class="headline">
-              <h1>The control plane for modern product engineering.</h1>
-            </div>
+            <h1>The control plane for modern product engineering.</h1>
             <p class="byline">
               10db runs your coding agents with the right process, saved decisions, and evals.
               <b>When the work needs an expert,</b> you step in to make the calls, steer the code,
