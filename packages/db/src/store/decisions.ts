@@ -251,6 +251,8 @@ export interface DecidedQuestion {
   readonly decisionId: DecisionId;
   readonly decidedAt: string;
   readonly current: boolean;
+  /** Whether it names folders or files of the project, so that it speaks only for them. */
+  readonly namesParts: boolean;
   readonly sourceKind: SourceKind;
   readonly card: Pick<
     typeof schema.inboxItems.$inferSelect,
@@ -285,6 +287,7 @@ export function decidedQuestions(
       decisionId: d.id,
       decidedAt: d.createdAt,
       current: sql<boolean>`${currentDecisionSql}`.mapWith(Boolean),
+      namesParts: sql<boolean>`json_array_length(${d.tags}, '$.parts') > 0`.mapWith(Boolean),
       sourceKind: schema.sources.kind,
       card: {
         title: schema.inboxItems.title,
