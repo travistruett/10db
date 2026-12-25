@@ -134,43 +134,13 @@ export function inspectAgentSkill(home: string): {
   };
 }
 
-function linkOne(
-  home: string,
-  tool: AgentSkillTool,
-  path: string,
-): { link: AgentSkillLink; error: AgentSkillInstallError | null } {
-  try {
-    return { link: linkPath(home, tool, path), error: null };
-  } catch (error) {
-    const { state, target } = judgeLink(path, home);
-    return {
-      link: { tool, path, state, target, parentLink: symlinkedParent(path) },
-      error: new AgentSkillInstallError(`${path}: ${describeError(error)}`),
-    };
-  }
-}
-
-function linkPath(home: string, tool: AgentSkillTool, path: string): AgentSkillLink {
+/** Links the installed copy at `path` where nothing is, or where a link leads nowhere. */
+function linkPath(home: string, path: string): void {
   const judged = judgeLink(path, home);
-  if (judged.state === AgentSkillLinkState.Missing) {
-    if (judged.dangling) rmSync(path);
-    mkdirSync(dirname(path), { recursive: true });
-    symlinkSync(installedSkillDir(home), path);
-    return {
-      tool,
-      path,
-      state: AgentSkillLinkState.Linked,
-      target: null,
-      parentLink: symlinkedParent(path),
-    };
-  }
-  return {
-    tool,
-    path,
-    state: judged.state,
-    target: judged.target,
-    parentLink: symlinkedParent(path),
-  };
+  if (judged.state !== AgentSkillLinkState.Missing) return;
+  if (judged.dangling) rmSync(path);
+  mkdirSync(dirname(path), { recursive: true });
+  symlinkSync(installedSkillDir(home), path);
 }
 
 const LEFTOVER_PREFIX = `.${SKILL_NAME}-`;
@@ -215,12 +185,9 @@ function copySkill(home: string, shippedDir: string, version: string): void {
 /**
  * Makes the installed copy match the shipped one and links it where nothing of the builder's is: a link
  * of theirs, or a real folder or file, is left as it is. A copy that cannot be written throws; a link that
- * cannot be made is returned as `error` after the other is tried.
+ * cannot be made is returned after the other is tried.
  */
-export function installAgentSkill(
-  home: string,
-  shippedDir: string,
-): { installedVersion: string; links: AgentSkillLink[]; error: AgentSkillInstallError | null } {
+export function installAgentSkill(home: string, shippedDir: string): AgentSkillInstallError | null {
   const version = readSkillVersion(shippedDir);
   if (version === null)
     throw new AgentSkillInstallError(`the shipped skill in ${shippedDir} has no valid VERSION`);
@@ -230,12 +197,15 @@ export function installAgentSkill(
     throw new AgentSkillInstallError(describeError(error));
   }
   // Each link is tried even when the other failed; the first failure is kept.
-  const results = skillLinkPaths(home).map(({ tool, path }) => linkOne(home, tool, path));
-  return {
-    installedVersion: version,
-    links: results.map((r) => r.link),
-    error: results.find((r) => r.error !== null)?.error ?? null,
-  };
+  let failed: AgentSkillInstallError | null = null;
+  for (const { path } of skillLinkPaths(home)) {
+    try {
+      linkPath(home, path);
+    } catch (error) {
+      failed ??= new AgentSkillInstallError(`${path}: ${describeError(error)}`);
+    }
+  }
+  return failed;
 }
 
 /** Removes the links that resolve to 10db's copy, then the copy; what the builder put at a path stays. */

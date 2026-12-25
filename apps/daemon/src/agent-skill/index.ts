@@ -78,10 +78,9 @@ export function createAgentSkill(deps: {
             'The shipped skill changed on disk since 10db started; restart 10db to install it.';
           return;
         }
-        const result = installAgentSkill(home, placement.shippedDir);
-        lastError = result.error?.message ?? null;
-        if (result.error)
-          deps.logger.warn({ error: result.error.message }, 'agent skill link failed');
+        const failed = installAgentSkill(home, placement.shippedDir);
+        lastError = failed?.message ?? null;
+        if (failed) deps.logger.warn({ error: failed.message }, 'agent skill link failed');
       } else {
         uninstallAgentSkill(home);
         lastError = null;
