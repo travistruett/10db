@@ -349,7 +349,6 @@ export async function roadFlow(
   expect(connected.state).toBe(ReviewRouterState.Connected);
   expect(keychain.accounts()).toEqual(THREE_SECRETS);
   expect(await world.test(connection.test())).toMatchObject({
-    ok: true,
     failure: null,
     warnings: [],
   });
@@ -364,7 +363,6 @@ export async function roadFlow(
     KeychainLabel.ReviewDoorKey,
   );
   expect(await world.test(connection.test())).toMatchObject({
-    ok: false,
     failure: ReviewRoadFailure.DoorRefused,
   });
 

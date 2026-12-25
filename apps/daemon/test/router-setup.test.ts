@@ -262,7 +262,7 @@ describe('Set Up Review Links', () => {
     expect(connection.status()).toMatchObject({
       state: ReviewRouterState.Connected,
       domain: DOMAIN,
-      lastTest: { ok: true, warnings: [] },
+      lastTest: { failure: null, warnings: [] },
     });
     // The first key is refused, as while it spreads, and tried again; the revoke comes before the router hears anything.
     expect(calls.slice(calls.indexOf('secrets'), calls.indexOf('secrets') + 5)).toEqual([
