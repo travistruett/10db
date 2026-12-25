@@ -65,6 +65,7 @@ import {
   TITLE_MAX,
   OnboardingStopReason,
   BrowserState,
+  TERMINAL_STATES,
 } from '@10db/contracts';
 import {
   addStockHazardCommands,
@@ -3591,9 +3592,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       }
     } else if (
       event.type === EventType.WorkstreamChanged &&
-      [WorkstreamState.Done, WorkstreamState.Failed, WorkstreamState.Cancelled].some(
-        (ended) => ended === event.data['to'],
-      )
+      TERMINAL_STATES.some((ended) => ended === event.data['to'])
     ) {
       watcher?.resolveSettledStrays().catch((error: unknown) => {
         logger.warn({ err: error }, 'could not close the stray-write cards of an ended run');

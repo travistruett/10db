@@ -2696,12 +2696,7 @@ function endedAndCancelled(db: DbReader, id: TaskId): EndedTask | null {
     .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, id))
     .all();
-  const ended: readonly string[] = [
-    WorkstreamState.Cancelled,
-    WorkstreamState.Failed,
-    WorkstreamState.Done,
-  ];
-  if (!runs.every((run) => ended.includes(run.state))) return null;
+  if (!runs.every((run) => isTerminal(run.state))) return null;
   if (runs.every((run) => run.state === WorkstreamState.Cancelled)) return null;
   const onItsWay: readonly (string | null)[] = [
     BatchState.Cutting,
