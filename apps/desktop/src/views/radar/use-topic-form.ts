@@ -56,6 +56,23 @@ function sendable(values: BriefValues, server: BriefValues): BriefValues {
   };
 }
 
+/**
+ * Whether `sendable` sends a field's value whole. A rhythm that is not finished, a blank measure and an
+ * unfinished source stay with the form, so their edit is never spent.
+ */
+function whole<K extends BriefField>(
+  field: K,
+  value: BriefValues[K],
+  server: BriefValues,
+): boolean {
+  const typed: BriefValues = { ...server, [field]: value };
+  if (field === 'rhythm') return rhythmProblem(typed.rhythm) === null;
+  const sent = sendable(typed, server);
+  return (
+    sent.measures.length === typed.measures.length && sent.sources.length === typed.sources.length
+  );
+}
+
 function without(edits: Partial<BriefValues>, drop: readonly BriefField[]): Partial<BriefValues> {
   const rest: Partial<BriefValues> = {};
   for (const field of FIELDS)
@@ -233,7 +250,9 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
           (k) =>
             k in edits &&
             (same(edits[k], server[k]) ||
-              (work.hasLanded(k) && same(normalised(k, values[k], server), server[k]))),
+              (work.hasLanded(k) &&
+                whole(k, values[k], server) &&
+                same(normalised(k, values[k], server), server[k]))),
         ),
       ),
     );
@@ -275,6 +294,9 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   };
   const commitField = <K extends BriefField>(field: K, value: BriefValues[K]): void => {
     const clean = normalised(field, value, server);
+    // A value that is not whole and would send nothing stays in the form, to be finished.
+    const isWhole = whole(field, value, server);
+    if (!isWhole && same(clean, server[field])) return;
     // Enter and then the blur it causes name the same value once.
     if (!work.claim(field, JSON.stringify(clean))) return;
     // An edit the daemon would hold as it already is (trailing whitespace) is spent at once, so the assistant's
