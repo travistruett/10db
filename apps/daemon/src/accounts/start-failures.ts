@@ -1,7 +1,7 @@
 import type { AccountId, ProjectId } from '@10db/contracts';
 import { findOpenByFoldKey, listProjects, type AccountRow, type DbReader } from '@10db/db';
 import type { InboxService } from '../inbox';
-import { cardFields, START_FAILED_DETAIL, startFailedCard, startFailedFoldKey } from './cards';
+import { START_FAILED_DETAIL, startFailedCard, startFailedFoldKey } from './cards';
 
 /** The account's card for sessions that fail before their first prompt. */
 export interface StartFailures {
@@ -48,7 +48,7 @@ export function createStartFailures(deps: {
       // A raised tier is a new card: a refresh does not change the tier or urgency of the open one.
       if (existing !== undefined) deps.inbox.withdraw(existing.id);
       const card = startFailedCard(account, cause, asks, outage);
-      deps.inbox.flag({ projectId, workstreamId: null, ...cardFields(card) });
+      deps.inbox.flag({ projectId, workstreamId: null, ...card });
     },
     clean(account) {
       for (const project of listProjects(deps.db)) close(account.id, project.id);
