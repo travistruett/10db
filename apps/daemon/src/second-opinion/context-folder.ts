@@ -2,6 +2,7 @@ import { cpSync, existsSync, rmSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
+  ConflictError,
   ConversationItemKind,
   parseItemBody,
   SecondOpinionInclude,
@@ -21,6 +22,7 @@ import {
 } from '@10db/db';
 import { chatRoot } from '../chat';
 import { isSecretFileName } from '../guard';
+import type { Logger } from '../log';
 import { exportLayout, readRecordForExport } from '../plan-record';
 import { chatOfOpinion, readOpinion } from './store';
 
@@ -151,6 +153,7 @@ export async function writeContext(
   opinion: SecondOpinionBody,
   chat: ChatRow,
   dir: string,
+  log: Pick<Logger, 'warn'>,
 ): Promise<string[]> {
   const omitted: string[] = [];
   await rm(dir, { recursive: true, force: true });
@@ -224,8 +227,11 @@ export async function writeContext(
         omitted.push(
           `${String(left)} secret, protected or unchecked ${left === 1 ? 'file' : 'files'} in the diff`,
         );
-    } catch {
-      omitted.push('the diff: this session has no changes to read yet');
+    } catch (error) {
+      log.warn({ err: error }, "a second opinion was given no diff of the session's changes");
+      // A refusal's first clause is the builder's to read; what follows it, or any other error, is git's.
+      const why = error instanceof ConflictError ? error.message.split(/[:\n]/)[0] : null;
+      omitted.push(`the diff: ${why ?? 'it could not be read'}`);
     }
   }
   if (has(opinion, SecondOpinionInclude.Conversation)) {

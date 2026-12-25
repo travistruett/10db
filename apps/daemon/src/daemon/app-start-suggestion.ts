@@ -1,11 +1,11 @@
 import { SettingField, type SettingSuggestion } from '@10db/contracts';
+import { MAKEFILE_NAMES } from '../trust';
 import { conventionalCommands } from './command-conventions';
 
 // The app's start command the Workbench setup suggests: the repository's own make target or script that
 // brings the stack up, or the Compose file that defines it. Read from the base commit's files only;
 // nothing runs.
 
-const MAKEFILES = ['Makefile', 'makefile', 'GNUmakefile'] as const;
 const COMPOSE_FILES = [
   'compose.yaml',
   'compose.yml',
@@ -32,7 +32,7 @@ export async function suggestAppStart(
   files: readonly string[],
   read: (path: string) => Promise<string | null>,
 ): Promise<SettingSuggestion | null> {
-  const makefile = MAKEFILES.find((name) => files.includes(name));
+  const makefile = MAKEFILE_NAMES.find((name) => files.includes(name));
   const manifest = files.includes('package.json') ? await read('package.json') : null;
   const { appStartCommand } = conventionalCommands({
     makefile: makefile === undefined ? null : await read(makefile),

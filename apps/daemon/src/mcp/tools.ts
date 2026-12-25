@@ -85,6 +85,7 @@ import {
   getTask,
   getWorkstream,
   getWorkstreamRow,
+  listTaskAttachments,
   onboardingProjectOf,
   insertDecision,
   insertDeviation,
@@ -135,6 +136,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { z } from 'zod';
+import { placedAttachments } from '../attachments';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
   baseConflictFilingRefusal,
@@ -153,6 +155,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
+import { withPlacedPaths } from '../plan-record';
 import { projectScopedHazards, type SetupHandOver } from '../copy-setup';
 import type { onboardingTools } from '../onboarding';
 import type { DesignCheckDeps } from './design-check-tool';
@@ -909,9 +912,17 @@ export function createToolHandlers(
 
   return {
     ...createPlanToolHandlers(db, workstreamId),
-    get_context: () => {
+    get_context: async () => {
       const pack = buildContextPack(db, getWorkstream(db, workstreamId));
-      return Promise.resolve({ ...pack, pendingAnswer: quoteSlackAnswer(pack.pendingAnswer) });
+      // Read only: the daemon writes a lane's copy when a session starts, never at the agent's call.
+      const row = getWorkstreamRow(db, workstreamId);
+      const files = listTaskAttachments(db, row.taskId);
+      const placed = await placedAttachments(checkoutOf(db, row), files).catch(() => []);
+      return {
+        ...pack,
+        mockups: withPlacedPaths(pack.mockups, files, placed),
+        pendingAnswer: quoteSlackAnswer(pack.pendingAnswer),
+      };
     },
 
     find_knowledge: ({ query, limit, kind }) => {

@@ -8,7 +8,7 @@ import {
   type DbReader,
 } from '@10db/db';
 
-export { placeAttachments } from './materialize';
+export { placeAttachments, placedAttachments } from './materialize';
 export { addTaskAttachment } from './receive';
 export { refuseSecrets } from './secret-check';
 export { addTaskLink, linksForSession, removeTaskLink, taskLinks } from './links';

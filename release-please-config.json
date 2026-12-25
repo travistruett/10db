@@ -11,6 +11,7 @@
       "force-tag-creation": true,
       "pull-request-title-pattern": "chore(repo): release ${version}",
       "extra-files": [
+        { "type": "generic", "path": "apps/daemon/src/version.ts" },
         {
           "type": "json",
           "path": "apps/desktop/src-tauri/tauri.conf.json",

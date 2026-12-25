@@ -1,4 +1,4 @@
-import { touchedBy } from '../delivery';
+import { touchedBy, withoutColour } from '../delivery';
 import { namesWhole } from './check-targets';
 
 /** A path as a runner or linter prints one has an extension. */
@@ -43,9 +43,11 @@ export function namedGateFiles(input: {
   /** The checkout's absolute paths, which may lead a path in the output. */
   readonly roots: readonly string[];
 }): NamedGateFiles {
-  const foreign = named(input.output, input.foreign, input.roots).sort();
+  // A gate that prints in colour ends a path with an escape code.
+  const output = withoutColour(input.output);
+  const foreign = named(output, input.foreign, input.roots).sort();
   const ownNamed =
-    named(input.output, input.own, input.roots).length > 0 ||
+    named(output, input.own, input.roots).length > 0 ||
     !input.failingTestFiles.every((file) => touchedBy(file, input.foreign));
   return { foreign, ownNamed };
 }

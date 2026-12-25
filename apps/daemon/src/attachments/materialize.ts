@@ -124,6 +124,28 @@ async function placeCopy(from: string, to: string, dir: string): Promise<void> {
 }
 
 /**
+ * The files of `rows` already in the checkout's `.10db/attachments`, under the names placing gave them. It
+ * writes nothing, so a session may ask for it at any time.
+ */
+export async function placedAttachments(
+  checkout: string,
+  rows: readonly AttachmentToPlace[],
+): Promise<PlacedAttachment[]> {
+  const placed: PlacedAttachment[] = [];
+  for (const row of rows) {
+    for (const name of candidates(row.name)) {
+      const path = `${ATTACHMENTS_DIR}/${name}`;
+      // Placing takes the first free name, so nothing of this file's is past a name no entry holds.
+      if ((await entryAt(join(checkout, path))) === null) break;
+      if (!(await holds(checkout, name, row))) continue;
+      placed.push({ name, path, size: row.size, description: row.description });
+      break;
+    }
+  }
+  return placed;
+}
+
+/**
  * Places each file in the checkout's `.10db/attachments`, read-only, and answers where each is. A file
  * already there with the same size and hash is left as it is; a different file holding its name (another
  * task's, in a copy a batch shares) is never touched, and this one takes the next free name.

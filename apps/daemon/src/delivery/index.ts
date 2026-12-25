@@ -114,6 +114,7 @@ export {
   readStepLog,
   touchedBy,
   type GateStepFailure,
+  withoutColour,
 } from './gate-failures';
 export { failureSignature } from './gate-failure-action';
 export { withLoggedCrash } from './gate-crash-logs';

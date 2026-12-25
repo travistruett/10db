@@ -260,7 +260,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     if (existing === null || !existsSync(dir)) {
       let omitted: string[];
       try {
-        omitted = await writeContext(deps.context, opinion, chat, dir);
+        omitted = await writeContext(deps.context, opinion, chat, dir, deps.log);
       } finally {
         // A run that ended during the write may have had its folder deleted, and the write made it again.
         if (run.settled && !closed) drop(opinion.id);
@@ -273,7 +273,11 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     }
     const root = repositoryRootOf(state.db, chat, opinion, dir);
     const opening = firstMessage(opinion, dir, root);
-    const text = existing === null ? opening : againMessage(opening, followUp);
+    // Ask Again can meet no conversation, when the first run failed before it made one.
+    const text =
+      existing === null && (followUp === null || followUp.trim() === '')
+        ? opening
+        : againMessage(opening, followUp);
     const conversationId = state.write((ctx) => {
       const conv =
         existing === null

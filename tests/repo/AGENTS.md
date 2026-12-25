@@ -131,7 +131,8 @@ so it can't read a title or run commitlint. A Codex session learns of a bad titl
 
 - A test here that reads a package file as text lists its path in `READ_BY_REPO_TESTS` (a root file:
   `ROOT_READ_BY_REPO_TESTS`) in `scripts/check-changed.mjs`, or `make precheck` won't run it and the failure first
-  shows in CI.
+  shows in CI. A rule that scans all daemon source (`card-deciders`, `checkout-reads`, `card-changes-read`) is
+  left to CI instead.
 - Renaming or recounting required checks is a rollout (`decisions/2026-11-06-ci-splits-the-gate-into-required-jobs.md`):
   confirm `gh pr checks` shows exactly the new names; run `make github-settings` from the branch once it is current
   with main; merge at once; then push or edit the title of every open pull request, since a rerun replays the old

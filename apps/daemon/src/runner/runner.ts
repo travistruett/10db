@@ -1893,7 +1893,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           projectId: row.projectId,
           baseHead: row.baseHead ?? 'unknown',
           head: 'unknown',
-          commits: [],
+          commits: null,
+          reason: `The last answer could not carry this task on (${error instanceof Error ? error.message : String(error)}).`,
           evalLines: coverageLinesOf(ctx.tx, id),
         });
         patchWorkstream(ctx, id, null, {
@@ -5512,6 +5513,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               heldInlineBytes(listTaskFileRows(db, task.id), limits),
               limits,
               readsPictureFiles,
+              listTaskFileRows(db, task.id).filter((file) => file.inlineSent).length,
             );
     const digest =
       feedback === null || resumeId !== null
@@ -6998,7 +7000,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             break;
           case 'compacted': {
             st.compacted = true;
-            const pack = buildContextPack(db, getWorkstream(db, id));
+            const built = buildContextPack(db, getWorkstream(db, id));
+            // The lane's own paths for the pictures, as in its first brief.
+            const pack = {
+              ...built,
+              mockups: withPlacedPaths(built.mockups, attachmentRows, attachments?.placed ?? []),
+            };
             opts.state.write((ctx) => {
               const sourceId = insertSource(ctx, 'daemon', { sessionId: session.id });
               insertDeviation(ctx, {

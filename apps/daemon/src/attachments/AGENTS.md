@@ -31,7 +31,8 @@ it reads read-only at `.10db/attachments/<name>` in its copy.
   brief (`briefing/attachments-text.ts`, which takes each file's path and imports nothing from here), and the
   session still starts. One prompt and one path serve Claude and Codex: the copy is readable in both sandboxes
   with no grant. A task in Your folder places them in the builder's own checkout, ignored the same way. Files reach
-  a lane when a session starts; one attached while a session runs waits for the next.
+  a lane when a session starts; one attached while a session runs waits for the next. `get_context` only reads (`placedAttachments`):
+  nothing a lane can call writes its copy, since the lane can swap a folder for a link while the daemon writes.
 - Links (`links.ts`): a file or folder in the builder's home that 10db never copies; only its path is kept
   (`task_links`). `addTaskLink` refuses, saying why, a path outside the home or the home itself, one under
   Downloads, Desktop or Documents (macOS keeps them from the daemon), one that is gone, and one that is or holds a
