@@ -9395,9 +9395,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       why = out.note;
       next = 'Once that is sorted out, Retry this run.';
     } else {
-      const shown = held.paths.slice(0, 10).join(', ');
-      const more = held.paths.length > 10 ? ` and ${String(held.paths.length - 10)} more` : '';
-      const files = `${shown}${more}`;
+      const files = heldFiles(held, 10);
       switch (held.reason) {
         case 'conflict':
           why = `${base} conflicts with the branch in ${files}.`;
