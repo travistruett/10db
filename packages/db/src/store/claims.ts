@@ -211,19 +211,7 @@ export function acquireClaims(
 
 export function releaseClaims(ctx: WriteContext, workstreamId: WorkstreamId): number {
   const held = activeClaims(ctx.tx, workstreamId);
-  for (const claim of held) {
-    ctx.tx
-      .update(schema.claims)
-      .set({ releasedAt: ctx.now, updatedAt: ctx.now })
-      .where(eq(schema.claims.id, claim.id))
-      .run();
-    ctx.emit({
-      type: EventType.ClaimReleased,
-      entityType: 'claim',
-      entityId: claim.id,
-      data: { workstreamId, kind: claim.kind, name: claim.name },
-    });
-  }
+  for (const claim of held) releaseClaim(ctx, claim.id);
   return held.length;
 }
 
