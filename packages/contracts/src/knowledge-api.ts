@@ -306,9 +306,12 @@ export type ProposalListQuery = z.output<typeof ProposalListQuery>;
 /** The most records one question about tags asks of, and the most one save tags. */
 export const TAG_PAGE = 40;
 
+/** The most lost records one ask lists and one save files, asked about in questions of `TAG_PAGE`. */
+export const LOST_PAGE = 80;
+
 /**
- * `POST /projects/:projectId/tag-suggestions`: what to suggest tags for. Either the words of one record still being
- * written, or the newest current records of a kind that nobody has said the place of.
+ * `POST /projects/:projectId/tag-suggestions`: what to suggest tags for. The words of one record still being written,
+ * the newest current records of a kind that nobody has said the place of, or those of a kind whose area is gone.
  */
 export const TagSuggestionAsk = z.union([
   z.strictObject({
@@ -317,6 +320,7 @@ export const TagSuggestionAsk = z.union([
     ofProject: z.boolean(),
   }),
   z.strictObject({ untagged: z.enum(KnowledgeItemKind) }),
+  z.strictObject({ lost: z.enum(KnowledgeItemKind) }),
 ]);
 export type TagSuggestionAsk = z.infer<typeof TagSuggestionAsk>;
 
@@ -357,7 +361,7 @@ export const TagRecords = z.strictObject({
       ]),
     )
     .min(1)
-    .max(TAG_PAGE),
+    .max(LOST_PAGE),
   /** How many sure suggestions the builder was shown, and how many of those they saved as they were. */
   suggested: z.strictObject({ sure: z.int().nonnegative(), kept: z.int().nonnegative() }),
 });

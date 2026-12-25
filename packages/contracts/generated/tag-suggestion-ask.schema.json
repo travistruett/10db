@@ -34,6 +34,22 @@
         "untagged"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "lost": {
+          "type": "string",
+          "enum": [
+            "decision",
+            "principle"
+          ]
+        }
+      },
+      "required": [
+        "lost"
+      ],
+      "additionalProperties": false
     }
   ]
 }

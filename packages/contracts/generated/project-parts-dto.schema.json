@@ -106,6 +106,9 @@
           },
           "untagged": {
             "type": "boolean"
+          },
+          "lost": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -113,7 +116,8 @@
           "id",
           "tags",
           "areaParts",
-          "untagged"
+          "untagged",
+          "lost"
         ]
       }
     },

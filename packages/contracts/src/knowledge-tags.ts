@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AreaDef } from './entities';
 
 // What a record applies to within its scope: three optional questions. Several answers to one question
 // widen it, and answering more than one narrows it. No answer to a question is any.
@@ -91,6 +92,19 @@ export function partsOfArea(area: {
   );
 }
 
+/**
+ * An area's folders as a record's parts: `partsOfArea`, each kept only when `PartPath` takes it, tidied. None when it
+ * holds the whole repository, or more parts than a record can name.
+ */
+export function partsForArea(area: Pick<AreaDef, 'globs' | 'catchAll'>): PartPath[] {
+  const valid = partsOfArea(area).flatMap((path) => {
+    const part = PartPath.safeParse(path);
+    return part.success ? [part.data] : [];
+  });
+  const { parts } = tidyTags({ parts: valid, kinds: [], stages: [] });
+  return parts.length > MAX_TAGS ? [] : parts;
+}
+
 /** One part of a project's tree. */
 export const ProjectPart = z.object({
   path: z.string(),
@@ -110,6 +124,8 @@ export const TaggedRecord = z.object({
   areaParts: z.array(z.string()),
   /** Whether nobody has said yet what it applies to: no tags, no area, and no one who left it that way. */
   untagged: z.boolean(),
+  /** Whether its area is one the project no longer has, so that no session gets it. */
+  lost: z.boolean(),
 });
 export type TaggedRecord = z.infer<typeof TaggedRecord>;
 

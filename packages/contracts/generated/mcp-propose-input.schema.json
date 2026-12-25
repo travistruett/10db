@@ -122,6 +122,17 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]*$"
         },
+        "parts": {
+          "default": [],
+          "description": "Folders or files of the repository it applies to, each with everything under it. Only with scope \"project\".",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
         "quote": {
           "description": "The words this principle comes from, quoted exactly.",
           "type": "string",

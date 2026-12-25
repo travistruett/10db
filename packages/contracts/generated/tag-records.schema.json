@@ -4,7 +4,7 @@
   "properties": {
     "records": {
       "minItems": 1,
-      "maxItems": 40,
+      "maxItems": 80,
       "type": "array",
       "items": {
         "oneOf": [
