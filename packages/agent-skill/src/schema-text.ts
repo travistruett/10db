@@ -34,14 +34,24 @@ export interface Field {
   readonly schema: unknown;
 }
 
-/** The fields an object that fits the schema may have. One of a choice is required when every choice needs it. */
+/** Two schemas for one field as one that takes either, under the first one's words. */
+function either(a: unknown, b: unknown): unknown {
+  if (JSON.stringify(a) === JSON.stringify(b)) return a;
+  return { description: nodeOf(a).description, anyOf: [...(nodeOf(a).anyOf ?? [a]), b] };
+}
+
+/**
+ * The fields an object that fits the schema may have. One that a choice of shapes shares takes what any of them
+ * does, and is required when every one needs it.
+ */
 export function fieldsOf(schema: unknown): Field[] {
   const node = nodeOf(schema);
   const fields = new Map<string, Field>();
   const add = (field: Field) => {
     const held = fields.get(field.name);
     fields.set(field.name, {
-      ...(held ?? field),
+      name: field.name,
+      schema: held === undefined ? field.schema : either(held.schema, field.schema),
       required: field.required || held?.required === true,
     });
   };
