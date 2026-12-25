@@ -35,6 +35,7 @@ import {
   useStartRouterSetup,
 } from '../../daemon/router-setup-queries';
 import { openSignInPage } from '../../desktop/tauri';
+import { showPageNotOpened } from '../../shell/page-not-opened';
 import { refusalWords, STEPS_GUIDE, TestResult, useRoadTest } from './review-road-test';
 import { ModalActions } from '../../shell/modal-actions';
 
@@ -113,7 +114,11 @@ function Need({
           variant="default"
           size="xs"
           rightSection={<IconArrowUpRight size={14} aria-hidden />}
-          onClick={() => void openSignInPage(url)}
+          onClick={() => {
+            openSignInPage(url).catch(() => {
+              showPageNotOpened(url);
+            });
+          }}
         >
           {action}
         </Button>
@@ -292,7 +297,14 @@ function Waiting({
         <Button variant="default" loading={ending} onClick={onCancel}>
           Cancel
         </Button>
-        <Button variant="default" onClick={() => void openSignInPage(url)}>
+        <Button
+          variant="default"
+          onClick={() => {
+            openSignInPage(url).catch(() => {
+              showPageNotOpened();
+            });
+          }}
+        >
           Open the Page Again
         </Button>
       </ModalActions>
