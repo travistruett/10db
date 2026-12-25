@@ -10,7 +10,14 @@ import {
   type ProjectId,
   type TaggedRecord,
 } from '@10db/contracts';
-import { getProject, listDecisions, listPrinciples, untaggedIds, type DbReader } from '@10db/db';
+import {
+  getProject,
+  listDecisions,
+  listPrinciples,
+  lostIds,
+  untaggedIds,
+  type DbReader,
+} from '@10db/db';
 
 /** Refuses parts on a record of no single project, or of an area, which says where already. */
 export function checkTags(target: KnowledgeTarget, tags: KnowledgeTags | undefined): void {
@@ -31,6 +38,9 @@ export function taggedRecords(db: DbReader, projectId: ProjectId): TaggedRecord[
   const untagged = new Set(
     Object.values(KnowledgeItemKind).flatMap((kind) => untaggedIds(db, projectId, kind)),
   );
+  const lost = new Set(
+    Object.values(KnowledgeItemKind).flatMap((kind) => lostIds(db, projectId, kind)),
+  );
   const place = (r: {
     readonly id: string;
     readonly area: string | null;
@@ -38,6 +48,7 @@ export function taggedRecords(db: DbReader, projectId: ProjectId): TaggedRecord[
   }) => ({
     id: r.id,
     untagged: untagged.has(r.id),
+    lost: lost.has(r.id),
     tags: r.tags,
     areaParts: r.area === null ? [] : (areas.get(r.area) ?? []),
   });

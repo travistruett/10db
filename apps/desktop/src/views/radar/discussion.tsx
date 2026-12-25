@@ -5,7 +5,6 @@ import {
   type AccountId,
   type ChatId,
   type Effort,
-  type ConversationItemDto,
   type ProjectId,
 } from '@10db/contracts';
 import { ActionIcon, Anchor, Box, Button, Group, Splitter, Text, Tooltip } from '@mantine/core';
@@ -17,7 +16,7 @@ import {
   pendingAsks,
   useConversationCards,
 } from '../../conversation/permission-request';
-import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
+import { ConversationList, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { composerPhase } from '../../conversation/composer-phase';
 import {
@@ -27,14 +26,10 @@ import {
   type Draft,
   type DraftChange,
 } from '../../conversation/drafts';
-import { itemEntries } from '../../conversation/item-entries';
-import { streamingOf } from '../../conversation/live-items';
-import type { Streaming } from '../../conversation/working-line';
 import { useChat, usePatchChat, useReadChat } from '../../daemon/chat-queries';
 import {
   useConversation,
   useConversationItemsState,
-  useConversationLive,
   useSendConversationMessage,
   useStopConversation,
 } from '../../daemon/conversation-queries';
@@ -47,7 +42,8 @@ import { DockedModel } from './topic-conversation';
 import { useDiscussionHidden } from './discussion-hidden';
 import { DockedWorkChoice } from './docked-work-choice';
 import { RadarModelChip } from './radar-model-chip';
-import { visibleText, withSetup, type DiscussionAbout } from './discussion-setup';
+import { useDiscussionEntries, WORKING } from './discussion-entries';
+import { withSetup, type DiscussionAbout } from './discussion-setup';
 import classes from './discussion.module.css';
 
 // A finding's or a report's discussion lives where it is read: an "Ask about this …" box under it, which makes the
@@ -117,39 +113,15 @@ export function DiscussionThread({
   /** The report page's content column: the header, messages and working line share the report's width. */
   readonly column?: boolean;
 }) {
-  const conversation = useConversation(chat.conversationId).data ?? chat.conversation;
   const [, setHidden] = useDiscussionHidden(chat.id);
   const [accessError, setAccessError] = useState<string | null>(null);
-  const { items } = useConversationItemsState(chat.conversationId);
-  const live = useConversationLive(chat.conversationId);
-  const open = useConversationCards(chat.conversationId);
   const { open: openSession, notice } = useOpenSessionNotice();
-  const caps = conversation.capabilities;
-  const shown: ConversationItemDto[] = [];
-  for (const item of items) {
+  const { conversation, entries, working, streaming, tool } = useDiscussionEntries(chat, {
     // What an answer offers is drawn under it, where there is a foot to draw it in, and not as the call too.
-    if (foot !== null && item.kind === 'tool_call' && OFFERS.has(chatToolResult(item.call)?.kind))
-      continue;
-    if (item.kind !== 'message') shown.push(item);
-    else {
-      const text = visibleText(item.text);
-      if (text !== null) shown.push({ ...item, text });
-    }
-  }
-  // A finished item stays in the live store, so what is stored comes out of it: a hidden offer's
-  // call would else be drawn again, and a finished reply or call would read as still streaming.
-  const stored = new Set(items.map((item) => item.id));
-  const unfiled = new Map([...live].filter(([id]) => !stored.has(id)));
-  const entries = itemEntries(shown, unfiled, {
-    sendNow: () => undefined,
-    label: caps.label,
-    receipts: caps.receipts,
-    working: WORKING.has(conversation.state),
-    cards: open,
+    leaveOut: (item) =>
+      foot !== null && item.kind === 'tool_call' && OFFERS.has(chatToolResult(item.call)?.kind),
   });
-  const now = streamingOf(live, stored);
-  const streaming: Streaming = now.streaming;
-  const tool = now.call === null ? undefined : toolDoing(now.call);
+  const caps = conversation.capabilities;
   const body = (
     <Box className={classes['thread']} role="region" aria-label="Discussion">
       <Box className={classes['bar']} data-plain={hideable ? undefined : ''}>
@@ -216,7 +188,7 @@ export function DiscussionThread({
           highlight={null}
           agentLabel={caps.label}
           busy={streaming !== null}
-          working={WORKING.has(conversation.state)}
+          working={working}
         />
         <WorkingLine
           conversation={conversation}
@@ -238,16 +210,9 @@ const OFFERS: ReadonlySet<ChatToolResult['kind'] | undefined> = new Set([
   'task_criteria',
 ]);
 
-const WORKING: ReadonlySet<string> = new Set([
-  ConversationState.Starting,
-  ConversationState.Running,
-  ConversationState.WaitingCard,
-  ConversationState.Stopping,
-]);
-
 /**
- * The box under a finding, a report or a task: the first question makes the discussion's chat (`start`, which says
- * where) and carries the setup in front of it; later ones go to the same chat.
+ * The box under a finding, a report, a task or an Inbox card: the first question makes the discussion's chat
+ * (`start`, which says where) and carries the setup in front of it; later ones go to the same chat.
  */
 export function DiscussionAsk({
   about,

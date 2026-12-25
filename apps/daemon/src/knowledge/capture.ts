@@ -121,6 +121,7 @@ export function proposeStandingRules(
         kind: PrincipleKind.Policy,
         topicKey: topicKeyFrom(statement),
         scope: KnowledgeScope.Project,
+        parts: [],
         quote: statement,
       },
       sourceId,

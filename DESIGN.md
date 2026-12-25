@@ -65,8 +65,7 @@ favors legibility and calm over decoration.
     its Needs you panel and its project cards, and every page-level table or chart (Knowledge's lists, the
     Plan record's tables, each Settings table, Factory's Metrics tables). It takes the card tone
     (`--tendb-color-card`: `bg_1` in dark, `bg_0` in light) and the `lift` shadow (`--tendb-elevation-raised`),
-    and no border besides; a Board card wears an edge only while it asks or is open, and a filter tile (Evals' four counts) that is
-    selected takes a border in its own color.
+    and no border besides; a Board card wears an edge only while it asks or is open.
   - **2, overlay:** what floats above the page. Menus, popovers, hover cards, tooltips and a card in flight take the `float`
     shadow (`Popover`'s default in `theme.ts`, which they all render through); a drawer and the sidebar sheet
     cast the sheet's own shadow (see Surfaces), and a modal Mantine's.
@@ -283,7 +282,8 @@ favors legibility and calm over decoration.
   foot of the content, a hairline above (`card-actions.tsx`), so its answers stay in one place however long the card
   is: on the left the ways out as default buttons (View Task, which opens the task's drawer over the Inbox, Open
   Session, Open on GitHub, Full Diff), on the right the answers with one filled primary, and the answer's error on a
-  line over them. Send Back turns the bar into a composer: a required note grows up out of the bar, focused, with
+  line over them. Over the answers is one line to ask about the card (`card-ask.tsx`), which grows upward while it is
+  used; the question and its answer end the card's own text, as words alone, in the page's scroll. Send Back turns the bar into a composer: a required note grows up out of the bar, focused, with
   Cancel and Send It Back ⌘↵, and Esc cancels. 10db's own cards and a pass's pages keep their buttons in their
   flow. A field's label
   never says "(optional)": the placeholder says Optional.

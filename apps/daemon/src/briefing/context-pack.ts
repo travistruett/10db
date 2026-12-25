@@ -4,9 +4,6 @@ import {
   implementationReportFor,
   type ContextPack,
   type TaskId,
-  type DecisionId,
-  type PrincipleId,
-  type ProjectId,
   type SessionId,
   type WorkstreamDto,
   type WorkstreamId,
@@ -20,11 +17,7 @@ import {
   getInboxItem,
   getTask,
   latestHandoffForStep,
-  listDecisions,
-  listPrinciples,
   markTaskContextPacked,
-  searchDecisionIds,
-  searchPrincipleIds,
   type DbReader,
   type EmitInput,
   type WriteContext,
@@ -32,8 +25,7 @@ import {
 import {
   CONTEXT_PACK_BUDGET_TOKENS,
   decisionHit,
-  PACK_SEARCH_LIMIT,
-  packKnowledge,
+  packForTask,
   principleHit,
   workOf,
 } from '../knowledge';
@@ -44,31 +36,6 @@ import { renderPlanContext } from './plan-context-text';
 function answerer(db: DbReader, handle: string | undefined): string | null {
   if (handle === undefined) return null;
   return findPersonByHandle(db, handle)?.name ?? handle;
-}
-
-/**
- * The task's search hits among the principles and among the decisions, best first. An index the startup
- * check could not rebuild throws here; with no hits the pack falls back to its order without them (the
- * area's records, then the newest) instead of failing the session's briefing, so no caller needs to know
- * the index is broken.
- */
-function rankedForTask(
-  db: DbReader,
-  projectId: ProjectId,
-  query: string,
-): { readonly principles: PrincipleId[]; readonly decisions: DecisionId[] } {
-  const orNone = <T>(search: () => T[]): T[] => {
-    try {
-      return search();
-    } catch {
-      return [];
-    }
-  };
-  const q = { projectId, query, limit: PACK_SEARCH_LIMIT };
-  return {
-    principles: orNone(() => searchPrincipleIds(db, q)),
-    decisions: orNone(() => searchDecisionIds(db, q)),
-  };
 }
 
 /** The most prerequisites a pack lists, and the most of each title, to keep a brief's cost flat. */
@@ -105,16 +72,7 @@ export function buildContextPack(
       ? getHandoff(db, action.handoffId)
       : latestHandoffForStep(db, workstream);
   const answered = action.kind === 'answer' ? getInboxItem(db, action.inboxId) : null;
-  const { projectId } = workstream;
-  const ranked = rankedForTask(db, projectId, `${task.title} ${task.description}`);
-  const k = packKnowledge({
-    work: workOf(db, workstream),
-    principles: listPrinciples(db, { projectId }),
-    rankedPrinciples: ranked.principles,
-    decisions: listDecisions(db, { projectId }),
-    ranked: ranked.decisions,
-    budgetTokens,
-  });
+  const k = packForTask(db, workstream.projectId, workOf(db, workstream), budgetTokens);
   const shown = k.policies.length + k.heuristics.length + k.decisions.length;
   return {
     task: {

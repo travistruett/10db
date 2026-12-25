@@ -16,3 +16,32 @@
 main:has(.bar) {
   scroll-padding-bottom: 72px;
 }
+
+main:has(.ask) {
+  scroll-padding-bottom: 124px;
+}
+
+/* The box keeps the card's own column, so a question lines up with the text it is about. */
+.ask {
+  --discussion-ask-bleed: var(--mantine-spacing-md);
+  max-width: var(--tendb-width-reading);
+  margin-block: calc(-1 * var(--mantine-spacing-xs)) 4px;
+}
+
+.thread {
+  max-width: var(--tendb-width-reading);
+}
+
+/* Nothing asked yet takes no room, the column's gap included. */
+.thread:empty {
+  display: none;
+}
+
+.thread [data-question] {
+  scroll-margin-top: var(--shell-content-padding-block);
+}
+
+.exchange {
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding-top: var(--mantine-spacing-md);
+}

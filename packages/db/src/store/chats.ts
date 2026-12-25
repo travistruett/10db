@@ -18,12 +18,13 @@ import {
   type ChatParent,
   type ChatWork,
   type ConversationId,
+  type InboxItemId,
   type NestedKnows,
   type PassId,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
 import { insertItem, listItems } from './conversation-items';
 import { ofActiveProject } from './projects';
@@ -56,7 +57,7 @@ export interface ChatRowView {
 }
 
 /**
- * What each chat was started to discuss (a task, a Radar report or a finding), read from the columns that name it:
+ * What each chat was started to discuss (a task, an Inbox card, a Radar report or a finding), read from the columns that name it:
  * one query per table for the whole list. A chat started in Sessions has no entry. A finding's own discussion wins
  * over a report's.
  */
@@ -114,21 +115,44 @@ export function chatOrigins(
       taskId: about.taskId,
       title: about.title,
     });
+  for (const about of db
+    .select({
+      chatId: schema.chats.id,
+      cardId: schema.inboxItems.id,
+      title: schema.inboxItems.title,
+    })
+    .from(schema.chats)
+    .innerJoin(schema.inboxItems, eq(schema.inboxItems.id, schema.chats.aboutCardId))
+    .where(inArray(schema.chats.id, ids))
+    .all())
+    origins.set(about.chatId, {
+      kind: ChatOriginKind.InboxCard,
+      cardId: about.cardId,
+      title: about.title,
+    });
   return origins;
 }
 
+/** The chat the builder asks about the task in, from its drawer; null when none is open. */
+export const taskDiscussion = (db: DbReader, taskId: TaskId): ChatId | null =>
+  newestTaking(db, eq(schema.chats.aboutTaskId, taskId));
+
+/** The chat the builder asks about the Inbox card in, from under it; null when none is open. */
+export const cardDiscussion = (db: DbReader, cardId: InboxItemId): ChatId | null =>
+  newestTaking(db, eq(schema.chats.aboutCardId, cardId));
+
 /**
- * The chat the builder asks about the task in: the newest started from its drawer that still takes messages, or null.
- * An archived one takes none, nor does a sealed one, whose work was handed to a task.
+ * The newest chat about one thing that still takes messages, or null. An archived one takes none, nor does a sealed
+ * one, whose work was handed to a task.
  */
-export function taskDiscussion(db: DbReader, taskId: TaskId): ChatId | null {
+function newestTaking(db: DbReader, about: SQL): ChatId | null {
   const row = db
     .select({ id: schema.chats.id })
     .from(schema.chats)
     .innerJoin(schema.conversations, eq(schema.conversations.id, schema.chats.conversationId))
     .where(
       and(
-        eq(schema.chats.aboutTaskId, taskId),
+        about,
         isNull(schema.chats.archivedAt),
         ne(schema.conversations.state, ConversationState.Sealed),
       ),
@@ -337,6 +361,8 @@ export function insertChat(
     readonly parent?: { readonly chatId: ChatId; readonly knows: NestedKnows };
     /** The task it is started to ask about. */
     readonly aboutTaskId?: TaskId;
+    /** The Inbox card it is started to ask about. */
+    readonly aboutCardId?: InboxItemId;
   },
 ): ChatRow {
   const row: ChatRow = {
@@ -363,6 +389,7 @@ export function insertChat(
     parentKnows: input.parent?.knows ?? null,
     parentSeq: null,
     aboutTaskId: input.aboutTaskId ?? null,
+    aboutCardId: input.aboutCardId ?? null,
   };
   ctx.tx.insert(schema.chats).values(row).run();
   placeTab(ctx, row.id, input.tabPosition);

@@ -14,12 +14,13 @@ const JUDGED: string[] = [
 ];
 
 describe('the chat tool policy', () => {
-  it('names every builder tool, set_title, get_task, offer_task_actions, suggest_criteria, get_radar_finding, get_radar_report, the topic draft tools and the git tools, and nothing else', () => {
+  it('names every builder tool, set_title, get_task, get_inbox_card, offer_task_actions, suggest_criteria, get_radar_finding, get_radar_report, the topic draft tools and the git tools, and nothing else', () => {
     expect(new Set(Object.values(ChatToolName))).toEqual(
       new Set([
         ...Object.values(BuilderToolName),
         'set_title',
         'get_task',
+        'get_inbox_card',
         'offer_task_actions',
         'suggest_criteria',
         'get_radar_finding',
