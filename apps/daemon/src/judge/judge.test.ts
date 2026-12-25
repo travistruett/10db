@@ -662,6 +662,29 @@ describe('judge.choose falls back', () => {
     expect(logged()[0]).toMatchObject({ outcome: 'stopped' });
   });
 
+  // main.ts ends the daemon on an unhandled rejection.
+  it('takes the rejection of a key read that fails after the caller stopped', async () => {
+    const unhandled: unknown[] = [];
+    const record = (error: unknown): void => {
+      unhandled.push(error);
+    };
+    process.on('unhandledRejection', record);
+    try {
+      keyError = new Error('the Keychain is locked');
+      const controller = new AbortController();
+      controller.abort();
+      expect(await build().choose({ ...request, signal: controller.signal })).toMatchObject({
+        kind: 'fallback',
+        reason: 'stopped',
+      });
+      // Node reports an unhandled rejection once the microtasks that could have taken it have run.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
+
   it('still logs a timeout as a timeout when a signal was passed and not aborted', async () => {
     const controller = new AbortController();
     handler = (_seen, signal) =>
