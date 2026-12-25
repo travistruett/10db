@@ -966,7 +966,9 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/radar/topics/:id/conversation', (c) =>
       deps.radar
-        ? c.json(deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id'))))
+        ? c.json(
+            deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id')), askedBy(c)),
+          )
         : c.json({ error: 'not_implemented' }, 501),
     )
     .get('/radar/topics/:id', (c) =>
@@ -1592,6 +1594,7 @@ export function createApp(deps: ApiDeps) {
         const answer = await deps.services.chooseChatWork(
           ChatId.parse(c.req.param('chatId')),
           c.req.valid('json'),
+          askedBy(c),
         );
         return c.json(answer.work, answer.settled ? 200 : 409);
       },
@@ -1685,7 +1688,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): ShapeRehearseInput => ShapeRehearseInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.rehearseShape(ShapeId.parse(c.req.param('shapeId')), c.req.valid('json')),
+          deps.services.rehearseShape(
+            ShapeId.parse(c.req.param('shapeId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
           202,
         ),
     )
@@ -1718,6 +1725,7 @@ export function createApp(deps: ApiDeps) {
             ShapeId.parse(c.req.param('shapeId')),
             ShapeAttachmentId.parse(c.req.param('attachmentId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           202,
         ),
@@ -1734,7 +1742,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): ShapeRehearseInput => ShapeRehearseInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.reviewShape(ShapeId.parse(c.req.param('shapeId')), c.req.valid('json')),
+          deps.services.reviewShape(
+            ShapeId.parse(c.req.param('shapeId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
           202,
         ),
     )
@@ -1746,6 +1758,7 @@ export function createApp(deps: ApiDeps) {
           await deps.services.designReviewShape(
             ShapeId.parse(c.req.param('shapeId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           202,
         ),
@@ -1789,7 +1802,7 @@ export function createApp(deps: ApiDeps) {
       c.json(deps.services.getGoalShape(GoalId.parse(c.req.param('goalId')))),
     )
     .post('/goals/:goalId/discuss', (c) =>
-      c.json(deps.services.discussGoal(GoalId.parse(c.req.param('goalId')))),
+      c.json(deps.services.discussGoal(GoalId.parse(c.req.param('goalId')), askedBy(c))),
     )
     .get('/tasks/:taskId/discussion', (c) =>
       c.json(deps.services.taskDiscussion(TaskId.parse(c.req.param('taskId')))),
@@ -3010,6 +3023,7 @@ export function createApp(deps: ApiDeps) {
           await deps.services.importFromLinear(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json').issueIds,
+            askedBy(c),
           ),
         ),
     )

@@ -1634,6 +1634,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     onParkAnswer: parkAnswers,
     log: logger,
+    refuseAgentTurn: (conversationId) => {
+      exploreEngine.refuseAgent(conversationId, Answerer.Agent);
+    },
     onFeedbackAnswerInWrite: applyFeedbackAnswer,
     onFlagAnswerInWrite: (ctx, item, answer) => {
       const held = applyHeldAnswer(runner, ctx, item, answer, logger);
@@ -3208,8 +3211,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       folderHold,
       clock,
     }),
-    carryOn: (chatId, text, shown) => {
-      chat.carryOn(chatId, text, shown);
+    carryOn: (chatId, text, shown, by) => {
+      chat.carryOn(chatId, text, shown, by);
     },
     log: logger.child({ component: 'chat-work' }),
     now: () => clock.now(),

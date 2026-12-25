@@ -6,7 +6,7 @@ import {
 } from '@10db/contracts';
 import { deleteItem, lastItems, type ConversationItemRow } from '@10db/db';
 import type { InterruptReceipt } from '../sessions';
-import { wroteByAgent } from './agent-starters';
+import { askedByAgent } from './agent-starters';
 import type { EngineCore, Runtime, Session } from './explore-runtime';
 import type { ExploreTurns } from './explore-turns';
 
@@ -106,7 +106,7 @@ export function createStops(core: EngineCore, turns: ExploreTurns): ExploreStops
             (item) =>
               item.author === ConversationItemAuthor.Builder &&
               item.kind === ConversationItemKind.Message &&
-              wroteByAgent(item) === byAgent,
+              askedByAgent(item) === byAgent,
           ) ?? null;
       rt.redo = original?.id ?? null;
       core.reduce(rt, { type: 'stop' });

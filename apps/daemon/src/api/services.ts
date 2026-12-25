@@ -995,7 +995,7 @@ export interface ApiServices extends PlanRecordServices {
   getSmallProposalLimit(projectId: ProjectId): SmallProposalLimitDto;
   setSmallProposalLimit(projectId: ProjectId, input: SmallProposalLimitDto): SmallProposalLimitDto;
   /** Rehearse, and opening the Convert modal with an unrehearsed task (spec §7). */
-  rehearseShape(shapeId: ShapeId, input: ShapeRehearseInput): ShapeRehearseResult;
+  rehearseShape(shapeId: ShapeId, input: ShapeRehearseInput, by: Answerer): ShapeRehearseResult;
   /** The picture of a mock-up image of the plan. */
   shapeMockupImage(
     shapeId: ShapeId,
@@ -1012,13 +1012,18 @@ export interface ApiServices extends PlanRecordServices {
     shapeId: ShapeId,
     attachmentId: ShapeAttachmentId,
     input: FigmaPressInput,
+    by: Answerer,
   ): { status: 'started' | 'running' };
   /** Opens a mock-up's Figma frame in the builder's browser. */
   openFigmaFrame(shapeId: ShapeId, attachmentId: ShapeAttachmentId): Promise<void>;
   /** Plan review on the given rows (or all); `tasks` counts the goals and loose tasks it reads. */
-  reviewShape(shapeId: ShapeId, input: ShapeRehearseInput): ShapeRehearseResult;
+  reviewShape(shapeId: ShapeId, input: ShapeRehearseInput, by: Answerer): ShapeRehearseResult;
   /** Design review on the given rows (or all): answers once the pictures are taken and the turn is queued. */
-  designReviewShape(shapeId: ShapeId, input: ShapeRehearseInput): Promise<ShapeRehearseResult>;
+  designReviewShape(
+    shapeId: ShapeId,
+    input: ShapeRehearseInput,
+    by: Answerer,
+  ): Promise<ShapeRehearseResult>;
   /** The builder dismisses a finding or a rehearsal question. */
   dismissShapeFinding(shapeId: ShapeId, findingId: ShapeFindingId, input: ShapeDismissInput): void;
   /** Ship anyway (from OPEN) or Retry (from FAILED). */
@@ -1125,7 +1130,7 @@ export interface ApiServices extends PlanRecordServices {
   /** A new chat on the project's account; ConflictError, in words, on an account that runs none yet. */
   createChat(input: ChatCreateInput): ChatDto;
   /** Discuss a goal: a new Plan session in its project that starts from the goal; NotFoundError for an unknown goal. */
-  discussGoal(goalId: GoalId): ChatDto;
+  discussGoal(goalId: GoalId, by: Answerer): ChatDto;
   /** The chat the builder asks about a task in, from its drawer; null before the first question. */
   taskDiscussion(taskId: TaskId): DiscussionDto;
   /** The same chat, made when there is none open; NotFoundError for an unknown task. It starts no turn. */
@@ -1151,6 +1156,7 @@ export interface ApiServices extends PlanRecordServices {
   chooseChatWork(
     id: ChatId,
     choice: ChatWorkChoice,
+    by: Answerer,
   ): Promise<{ readonly settled: boolean; readonly work: ChatWork }>;
   /** The title row's Commit: the files given, in the session's own folder; answers the state after it. */
   chatCommit(
@@ -1493,7 +1499,11 @@ export interface ApiServices extends PlanRecordServices {
   /** The Slack workspace a project is bound to, and its Linear reporting. */
   projectIntegrations(projectId: ProjectId): ProjectIntegrationsDto;
   /** From Linear: a Plan session that imports issues through the project's account; ConflictError when the account has no Linear. */
-  importFromLinear(projectId: ProjectId, issueIds?: readonly string[]): Promise<ChatDto>;
+  importFromLinear(
+    projectId: ProjectId,
+    issueIds: readonly string[] | undefined,
+    by: Answerer,
+  ): Promise<ChatDto>;
   /** The open issues the project's key sees; ConflictError without a usable key. */
   listLinearIssues(projectId: ProjectId): Promise<LinearIssuesDto>;
   /** Imports the chosen issues as tasks, all or none, parked or on the board; nothing is written to Linear. */

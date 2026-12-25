@@ -48,7 +48,8 @@ export const INBOX_ACTIONS = {
   'POST /inbox/:id/answer': {
     name: 'inbox.answer',
     says: 'Answer an Inbox card',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: 'an answer that a session with Full access waits for',
     trims: SERVER_CONFIG,
     body: { kind: 'json', schema: InboxAnswer },
   },

@@ -22,7 +22,7 @@ import {
 } from '@10db/db';
 import { markModelUnusable } from '../catalogue';
 import { SessionEndReason } from '../sessions';
-import { ofOneTurn, refuseAgentsWithFullAccess, wroteByAgent } from './agent-starters';
+import { ofOneTurn, refuseAgentsWithFullAccess, askedByAgent } from './agent-starters';
 import { clientUuid } from './delivery-rules';
 import { CopiedAs } from './explore-hooks';
 import { openSession } from './explore-session';
@@ -367,7 +367,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     rt.session = self;
     rt.resuming = !fresh;
     rt.starters = items.map((item) => item.id);
-    rt.agentsTurn = items.some(wroteByAgent);
+    rt.agentsTurn = items.some(askedByAgent);
     rt.inTurn = true;
     core.beginTurn(rt);
     open.newTurn();

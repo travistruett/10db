@@ -1,4 +1,10 @@
-import { Answerer, ConflictError, LinearVia, type ChatDto, type ProjectId } from '@10db/contracts';
+import {
+  type Answerer,
+  ConflictError,
+  LinearVia,
+  type ChatDto,
+  type ProjectId,
+} from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
@@ -11,7 +17,11 @@ export interface LinearImport {
    * no Linear. With issue ids the daemon reads them with the project's key and opens the session with their text attached
    * as data, so the session needs no Linear tools.
    */
-  startImport(projectId: ProjectId, issueIds?: readonly string[]): Promise<ChatDto>;
+  startImport(
+    projectId: ProjectId,
+    issueIds: readonly string[] | undefined,
+    by: Answerer,
+  ): Promise<ChatDto>;
 }
 
 /**
@@ -44,7 +54,7 @@ export function createLinearImport(deps: {
   };
 
   return {
-    async startImport(projectId, issueIds) {
+    async startImport(projectId, issueIds, by) {
       if (issueIds !== undefined && issueIds.length > 0) {
         const read = await deps.issues.readForPlan(projectId, issueIds);
         const created = deps.chat.create({
@@ -67,8 +77,9 @@ export function createLinearImport(deps: {
             ].join('\n\n'),
             mentions: [],
             pictures: [],
+            ours: true,
           },
-          Answerer.Builder,
+          by,
         );
         return chat;
       }
@@ -81,8 +92,8 @@ export function createLinearImport(deps: {
       });
       deps.chat.send(
         chat.conversationId,
-        { text: IMPORT_BRIEF, mentions: [], pictures: [] },
-        Answerer.Builder,
+        { text: IMPORT_BRIEF, mentions: [], pictures: [], ours: true },
+        by,
       );
       return chat;
     },

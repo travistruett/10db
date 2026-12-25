@@ -15,7 +15,7 @@ import {
   updateItem,
   type ConversationItemRow,
 } from '@10db/db';
-import { ofOneTurn, refuseAgentsWithFullAccess, wroteByAgent } from './agent-starters';
+import { ofOneTurn, refuseAgentsWithFullAccess, askedByAgent } from './agent-starters';
 import { clientUuid } from './delivery-rules';
 import type { Outgoing } from './explore-hooks';
 import type { EngineCore, Runtime, Session } from './explore-runtime';
@@ -150,7 +150,7 @@ export function createTurns(core: EngineCore): ExploreTurns {
       }
       const starters = [...earlier, ...pushed];
       rt.starters = starters.map((item) => item.id);
-      rt.agentsTurn = starters.some(wroteByAgent);
+      rt.agentsTurn = starters.some(askedByAgent);
       rt.inTurn = true;
       core.beginTurn(rt);
       session.open.newTurn();

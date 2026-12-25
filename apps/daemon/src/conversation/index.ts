@@ -2,7 +2,6 @@
 // the checks a file or a pasted picture must pass and how a picture is kept, the delivery rules and
 // library, the builder-message intake, and the engine that runs every explore conversation's session.
 
-export { ONLY_BUILDER_WRITES } from './agent-starters';
 export { heldInlineBytes } from './block-pictures';
 export { createDelivery } from './delivery';
 export {

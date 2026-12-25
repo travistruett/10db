@@ -12,6 +12,8 @@ import {
   ConversationItemKind,
   DecisionRule,
   fromAgent,
+  InboxKind,
+  InboxState,
   JudgeDecision,
   KindDto,
   mintId,
@@ -19,18 +21,23 @@ import {
   PassOpenedDto,
   PlaybookDto,
   ProjectDto,
+  QuestionCategory,
   RadarSettingsDto,
   StepRole,
+  ShapeId,
   TaskDto,
   TaskMessageAuthor,
   type UndoAction,
+  Urgency,
 } from '@10db/contracts';
 import {
   getAccountRow,
+  getInboxItem,
   getPass,
   getProject,
   getTask,
   insertAccount,
+  insertInboxItem,
   insertSystemNotice,
   listItems,
   listTaskThread,
@@ -59,6 +66,8 @@ let agentToken: string;
 
 const AGENT = 'agent';
 const BUILDER = 'builder';
+
+const ONLY_YOU_WRITE = 'This session has Full access, so only you can write in it';
 
 const credentials = (as: string): Record<string, string> =>
   as === AGENT
@@ -538,8 +547,41 @@ describe('what an open action keeps for the builder', () => {
     for (const path of [messages, `/conversations/${chat.conversationId}/redo`]) {
       const kept = await write(AGENT, path, 'And run it');
       expect(kept.status, kept.text).toBe(403);
-      expect(kept.text).toContain('This session has Full access, so only you can write in it');
+      expect(kept.text).toContain(ONLY_YOU_WRITE);
+    }
+    // Nor by what has 10db write to it: a Plan's buttons, where it works, or a card it waits on.
+    const { planId } = ChatDto.parse((await send(BUILDER, 'POST', `/chats/${chat.id}/plan`)).json);
+    const plan = ShapeId.parse(planId);
+    const question = daemon.state.write((ctx) =>
+      insertInboxItem(ctx, {
+        projectId: project.id,
+        kind: InboxKind.Question,
+        title: 'Which header?',
+        body: 'Pick one.',
+        options: [{ label: 'The old one', description: 'As it is.' }],
+        recommendation: null,
+        category: QuestionCategory.Product,
+        urgency: Urgency.Normal,
+        detail: { conversationId: chat.conversationId },
+        foldKey: null,
+        targets: [],
+      }),
+    );
+    const roads: [path: string, body: object][] = [
+      [`/conversations/${chat.conversationId}/send-now`, {}],
+      [`/shapes/${plan}/rehearse`, {}],
+      [`/shapes/${plan}/review`, {}],
+      [`/shapes/${plan}/design-review`, {}],
+      [`/shapes/${plan}/attachments/${mintId('ShapeAttachment')}/figma`, { action: 'open' }],
+      [`/chats/${chat.id}/work`, { place: 'here' }],
+      [`/inbox/${question.id}/answer`, { choice: 'The old one' }],
+    ];
+    for (const [path, body] of roads) {
+      const kept = await send(AGENT, 'POST', path, body);
+      expect.soft(kept.status, `${path}: ${kept.text}`).toBe(403);
+      expect.soft(kept.text, path).toContain(ONLY_YOU_WRITE);
     }
     expect(texts()).toEqual([fromAgent('Look at the header')]);
+    expect(getInboxItem(db, question.id).state).toBe(InboxState.Open);
   });
 });

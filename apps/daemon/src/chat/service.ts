@@ -18,7 +18,6 @@ import {
   cutTitle,
   FolderAsker,
   FolderWhileHeld,
-  ForbiddenError,
   InvalidError,
   mintId,
   NESTED_LEVELS_MAX,
@@ -94,12 +93,7 @@ import {
   planOfChat,
   planWaitingOfChat,
 } from '@10db/db';
-import {
-  keepBuilderMessage,
-  ONLY_BUILDER_WRITES,
-  type ExploreEngine,
-  type PastedFile,
-} from '../conversation';
+import { keepBuilderMessage, type ExploreEngine, type PastedFile } from '../conversation';
 import type { StateStore } from '../events';
 import { chatWorktreePinKey } from '../git';
 import { withdrawCard } from '../inbox';
@@ -207,6 +201,8 @@ export interface ChatMessageInput {
   readonly pictures: readonly PastedFile[];
   /** The chat's dropped files the message is sent with; absent for none. */
   readonly fileIds?: readonly ConversationFileId[];
+  /** The words are 10db's own, whoever asked for them: kept with no agent's mark on them, only a note that one asked. */
+  readonly ours?: true;
 }
 
 export interface ChatService {
@@ -271,8 +267,9 @@ export interface ChatService {
   /**
    * The line that resumes a session after the builder chose where it works, as a system line in the thread (the
    * builder reads `shown`, the agent `text`), and the turn it asks for: held behind the checkout when this session works there and a Board task has it.
+   * `by` is who chose. An agent's isn't sent where the session has Full access by now, and the thread says so.
    */
-  carryOn(chatId: ChatId, text: string, shown: string): void;
+  carryOn(chatId: ChatId, text: string, shown: string, by: Answerer): void;
   /** Seals a chat a daemon stop left half-handed to a task: its session ends. */
   seal(chatId: ChatId): Promise<void>;
   /**
@@ -425,14 +422,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
   const accessPending = (chat: ChatRow): boolean => {
     const running = runningAccess(chat.conversationId);
     return running !== null && running !== chat.fullAccess;
-  };
-  // An agent never writes in a session whose next turn has Full access, or whose running one still has it. A
-  // session left open between turns is closed before a turn of other access starts.
-  const refuseAgent = (chatId: ChatId, by: Answerer): void => {
-    if (by === Answerer.Builder) return;
-    const chat = getChat(state.db, chatId);
-    const running = isBusy(chat.conversationId) && runningAccess(chat.conversationId) === true;
-    if (chat.fullAccess || running) throw new ForbiddenError(ONLY_BUILDER_WRITES);
   };
   const refuseFullAccessChange = (chat: ReturnType<typeof getChat>, on: boolean): void => {
     const conv = getConversation(state.db, chat.conversationId);
@@ -717,7 +706,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
 
     sendNow(conversationId, by) {
       const chat = requireChat(conversationId);
-      refuseAgent(chat.id, by);
+      engine.refuseAgent(conversationId, by);
       if (deps.folderHold.waiting(chat.id)) {
         stopWaiting(chat);
         return;
@@ -731,7 +720,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       const chat = requireChat(conversationId);
       refuseArchived(state.db, chat.projectId);
       // Before the stop, so a refused redo stops nothing.
-      refuseAgent(chat.id, by);
+      engine.refuseAgent(conversationId, by);
       if (chat.workPlace === WorkPlace.Moving) throw new ConflictError(MOVING_WORDS);
       deps.folderHold.cancelWait(chat.id);
       await engine.stop(conversationId);
@@ -747,13 +736,12 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       return edit;
     },
 
-    carryOn(chatId, text, shown) {
+    carryOn(chatId, text, shown, by) {
       const chat = getChat(state.db, chatId);
-      // 10db's own line: it says what the builder chose, whoever pressed for it.
       post(
         chat.conversationId,
-        { text, mentions: [], pictures: [] },
-        Answerer.Builder,
+        { text, mentions: [], pictures: [], ours: true },
+        by,
         'carry_on',
         shown,
       );
@@ -852,7 +840,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     if (getConversation(state.db, conversationId).state === ConversationState.Sealed)
       throw new ConflictError(SEALED_NO_MESSAGES);
     return keepBuilderMessage(
-      { ...input, by },
+      { ...input, by: input.ours === true ? Answerer.Builder : by },
       {
         limits: {
           maxChars: TASK_MESSAGE_MAX_CHARS,
@@ -862,7 +850,8 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
         filesDir: join(chatFolder(deps.dataDir, conversationId), 'pictures'),
         write: (body, files) =>
           state.write((ctx) => {
-            refuseAgent(chat.id, by);
+            // A choice already made is not refused its line: the engine leaves one it may not send unsent.
+            if (purpose === undefined) engine.refuseAgent(conversationId, by);
             const first = !hasItemOfKind(ctx.tx, conversationId, ConversationItemKind.Message);
             const attached = droppedFilesOf(ctx.tx, conversationId, input.fileIds ?? []);
             const row = insertItem(ctx, conversationId, {
@@ -874,6 +863,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
                 ...(attached.length === 0 ? {} : { attached }),
                 ...(purpose === undefined ? {} : { purpose }),
                 ...(shown === undefined ? {} : { shown }),
+                ...(input.ours === true && by === Answerer.Agent ? { askedBy: by } : {}),
               },
             });
             insertFiles(ctx, conversationId, row.id, files);

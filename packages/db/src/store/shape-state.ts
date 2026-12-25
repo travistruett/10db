@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ShapeId } from '@10db/contracts';
 import {
+  Answerer,
   ConversationItemKind,
   EventType,
   mintId,
@@ -99,9 +100,11 @@ export function insertShapeMessage(
     readonly prompt?: string;
     /** The tasks a Rehearse press lists, each at the hash it was proposed at. */
     readonly rehearsing?: readonly { readonly taskKey: string; readonly hash: string }[];
+    /** Who pressed; an agent's press is kept as one, which decides the turns it may take. */
+    readonly askedBy?: Answerer;
   },
 ): ShapeMessageDto {
-  const { prompt, rehearsing, ...message } = input;
+  const { prompt, rehearsing, askedBy, ...message } = input;
   const shape = getShape(ctx.tx, shapeId);
   const builderText =
     message.author === ShapeMessageAuthor.Builder && message.kind === ShapeMessageKind.Text;
@@ -118,6 +121,7 @@ export function insertShapeMessage(
           ...(rehearsing === undefined
             ? {}
             : { rehearsing: rehearsing.map((t) => ({ taskKey: t.taskKey, hash: t.hash })) }),
+          ...(askedBy === Answerer.Agent ? { askedBy } : {}),
         }
       : item.body;
   const row = insertItem(ctx, shapeConversation(ctx.tx, shapeId).id, {

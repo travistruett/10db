@@ -1,5 +1,6 @@
 import {
   AccountKind,
+  Answerer,
   JudgeKind,
   Provider,
   signInHarnessOf,
@@ -130,6 +131,9 @@ export function chatWorld(
   const inbox = createInboxService({
     state,
     onParkedAnswer: () => undefined,
+    refuseAgentTurn: (conversationId) => {
+      engine.refuseAgent(conversationId, Answerer.Agent);
+    },
     onFlagAnswerInWrite: (ctx, item, answer) =>
       workRef === null ? undefined : applyChatWorkAnswer(workRef, silentLogger, ctx, item, answer),
   });
@@ -200,8 +204,8 @@ export function chatWorld(
     firstStartAfterMove,
     move: opts.move === undefined ? NO_MOVE : opts.move({ state }),
     facts: opts.facts === undefined ? NO_FACTS : opts.facts({ state, folderHold, clock }),
-    carryOn: (chatId, text, shown) => {
-      chatService?.carryOn(chatId, text, shown);
+    carryOn: (chatId, text, shown, by) => {
+      chatService?.carryOn(chatId, text, shown, by);
     },
     log: silentLogger,
     now: () => clock.now(),

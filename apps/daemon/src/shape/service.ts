@@ -17,6 +17,7 @@ import {
   ShapeOrigin,
   ShapeProposalState,
   ShapeReviewer,
+  type Answerer,
   type AccountId,
   type AccountKind,
   type ConversationFileId,
@@ -256,7 +257,8 @@ export interface ShapeService {
   restoreProposal(shapeId: ShapeId, id: ShapeProposalId): void;
   dropProposal(shapeId: ShapeId, id: ShapeProposalId): void;
   /**
-   * Rehearse (spec §7): has the rehearsal reviewer read each proposed task that has no mark at its
+   * Rehearse (spec §7), and each button below that starts a turn, is refused an agent (ForbiddenError) where the
+   * plan's session has Full access. It has the rehearsal reviewer read each proposed task that has no mark at its
    * current hash, narrowed to `proposalIds` when given: a turn in which the session launches it, or, where
    * the account's sessions run no subagents, one reviewer session per task that 10db starts. Opening the
    * Convert modal asks for it too. `nothing` when every task has its mark; `running` while a rehearsal
@@ -264,7 +266,8 @@ export interface ShapeService {
    */
   rehearse(
     shapeId: ShapeId,
-    proposalIds?: readonly ShapeProposalId[],
+    proposalIds: readonly ShapeProposalId[] | undefined,
+    by: Answerer,
   ): { status: 'started' | 'running' | 'nothing'; tasks: number };
   /**
    * Plan review: has each goal and loose task (`proposalIds` when given, else every pending one) reviewed
@@ -274,7 +277,8 @@ export interface ShapeService {
    */
   review(
     shapeId: ShapeId,
-    proposalIds?: readonly ShapeProposalId[],
+    proposalIds: readonly ShapeProposalId[] | undefined,
+    by: Answerer,
   ): { status: 'started' | 'running' | 'nothing'; tasks: number };
   /**
    * Design review: for each pending task (`proposalIds` when given) that has a mock-up and a page area,
@@ -285,7 +289,8 @@ export interface ShapeService {
    */
   designReview(
     shapeId: ShapeId,
-    proposalIds?: readonly ShapeProposalId[],
+    proposalIds: readonly ShapeProposalId[] | undefined,
+    by: Answerer,
   ): Promise<{ status: 'started' | 'running' | 'nothing'; tasks: number }>;
   /** The picture of a mock-up image, as stored; NotFoundError when the row is no image of the plan. */
   mockupImage(
@@ -303,6 +308,7 @@ export interface ShapeService {
     shapeId: ShapeId,
     attachmentId: ShapeAttachmentId,
     input: FigmaPressInput,
+    by: Answerer,
   ): { status: 'started' | 'running' };
   /** Opens a mock-up's stored Figma frame in the builder's browser. Throws InvalidError when it has none. */
   openFigmaFrame(shapeId: ShapeId, attachmentId: ShapeAttachmentId): Promise<void>;
@@ -966,7 +972,8 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       });
     },
 
-    rehearse(shapeId, proposalIds) {
+    rehearse(shapeId, proposalIds, by) {
+      engine.refuseAgent(conversationOf(shapeId), by);
       if (getShape(state.db, shapeId).importedAt !== null) throw new InvalidError(IMPORTED);
       const tasks = unrehearsedTasks(state.db, shapeId, proposalIds);
       if (tasks.length === 0) return { status: 'nothing', tasks: 0 };
@@ -999,13 +1006,15 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           body: note,
           prompt: instruction,
           rehearsing: tasks.map((t) => ({ taskKey: t.taskKey, hash: t.hash })),
+          askedBy: by,
         }),
       );
       engine.queued(conversationOf(shapeId));
       return { status: 'started', tasks: tasks.length };
     },
 
-    review(shapeId, proposalIds) {
+    review(shapeId, proposalIds, by) {
+      engine.refuseAgent(conversationOf(shapeId), by);
       const rows = reviewEfforts(state.db, shapeId, proposalIds);
       if (rows.length === 0) return { status: 'nothing', tasks: 0 };
       const conversation = conversationOf(shapeId);
@@ -1045,6 +1054,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
             kind: ShapeMessageKind.Review,
             body: note,
             prompt: writeSpecsNote(missing),
+            askedBy: by,
           }),
         );
         specTurns.set(shapeId, {
@@ -1060,13 +1070,18 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           kind: ShapeMessageKind.Review,
           body: note,
           prompt: instruction,
+          askedBy: by,
         }),
       );
       engine.queued(conversationOf(shapeId));
       return { status: 'started', tasks: rows.length };
     },
 
-    async designReview(shapeId, proposalIds) {
+    async designReview(shapeId, proposalIds, by) {
+      const refuse = (): void => {
+        engine.refuseAgent(conversationOf(shapeId), by);
+      };
+      refuse();
       const { projectId } = getShape(state.db, shapeId);
       const project = getProject(state.db, projectId);
       const targets = designTargets(state.db, shapeId, project.areas, proposalIds);
@@ -1089,6 +1104,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           say(shapeId, ShapeMessageAuthor.Note, ShapeMessageKind.Notice, line);
         },
         separate,
+        { by, refuse },
       ).finally(() => {
         takingPictures.delete(shapeId);
       });
@@ -1097,7 +1113,8 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       return { status: 'started', tasks: targets.length };
     },
 
-    figma(shapeId, attachmentId, input) {
+    figma(shapeId, attachmentId, input, by) {
+      engine.refuseAgent(conversationOf(shapeId), by);
       const mockup = mockupOfPlan(shapeId, attachmentId);
       const { projectId } = getShape(state.db, shapeId);
       const kind =
@@ -1138,6 +1155,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           kind,
           body: press.note,
           prompt: press.instruction,
+          askedBy: by,
         }),
       );
       // The mark is what lets the session's Figma tool run, once; it ends with the turn that took the ask,

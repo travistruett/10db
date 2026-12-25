@@ -109,7 +109,8 @@ export const SESSIONS_ACTIONS = {
   'POST /chats/:chatId/work': {
     name: 'sessions.choose-workplace',
     says: "Choose whether a session works in the project's folder or a worktree",
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: 'the choice for a session that has Full access',
     body: { kind: 'json', schema: ChatWorkChoice },
   },
   'POST /chats/:chatId/commit': {

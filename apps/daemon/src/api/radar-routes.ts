@@ -1,4 +1,5 @@
 import type {
+  Answerer,
   FindingDecisionBody,
   FindingDiscussBody,
   FindingNotDoingBody,
@@ -53,7 +54,7 @@ export interface RadarRoutes {
   recommendations(project: ProjectId): Promise<TopicRecommendationsDto>;
   draftTopic(body: StartTopicDraftBody): ResearchTopicDto;
   /** Starts a draft's conversation, once; the topic comes back with its chat. */
-  startTopicConversation(id: ResearchTopicId): ResearchTopicDto;
+  startTopicConversation(id: ResearchTopicId, by: Answerer): ResearchTopicDto;
   patchTopic(id: ResearchTopicId, patch: ResearchTopicPatch): ResearchTopicDto;
   saveTopic(id: ResearchTopicId): ResearchTopicDto;
   pauseTopic(id: ResearchTopicId): ResearchTopicDto;

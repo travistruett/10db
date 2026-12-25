@@ -194,7 +194,7 @@ export function createStakeholderApiServices(deps: {
     },
 
     projectIntegrations: integrationsOf,
-    importFromLinear: (projectId, issueIds) => deps.linear.startImport(projectId, issueIds),
+    importFromLinear: (projectId, issueIds, by) => deps.linear.startImport(projectId, issueIds, by),
     listLinearIssues: (projectId) => deps.linearIssues.list(projectId),
     importLinearIssues: (projectId, request) => deps.linearIssues.importIssues(projectId, request),
     undoLinearImport: (projectId, taskIds) => deps.linearIssues.undo(projectId, taskIds),

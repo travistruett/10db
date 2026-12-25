@@ -4,12 +4,15 @@ import {
   ConversationState,
   FROM_AGENT,
   fromAgent,
+  InboxKind,
   isFromAgent,
   NestedKnows,
   parseItemBody,
+  QuestionCategory,
   type ChatDto,
+  Urgency,
 } from '@10db/contracts';
-import { listItems } from '@10db/db';
+import { insertInboxItem, listItems } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { chatWorld, type ChatWorld } from './chat-world';
 
@@ -142,6 +145,21 @@ describe('Full access and an agent', () => {
   it('refuses an agent a message, a redo and a send-now where it is on, or a turn still runs with it', async () => {
     w = chatWorld();
     const chat = w.open();
+    const asks = w.state.write((ctx) =>
+      insertInboxItem(ctx, {
+        projectId: w.project.id,
+        kind: InboxKind.Question,
+        title: 'Shall I go on?',
+        body: '',
+        options: [{ label: 'Yes', description: 'Go on.' }],
+        recommendation: null,
+        category: QuestionCategory.Product,
+        urgency: Urgency.Normal,
+        detail: { conversationId: chat.conversationId },
+        foldKey: null,
+        targets: [],
+      }),
+    );
     await w.chat.patch(chat.id, { fullAccess: true });
     const refusals = async () => {
       expect(() => agentSays(chat, 'let me in')).toThrow(ONLY_YOU);
@@ -151,6 +169,9 @@ describe('Full access and an agent', () => {
       expect(() => {
         w.chat.sendNow(chat.conversationId, Answerer.Agent);
       }).toThrow(ONLY_YOU);
+      for (const place of ['here', 'branch'] as const)
+        await expect(w.work.choose(chat.id, place, Answerer.Agent)).rejects.toThrow(ONLY_YOU);
+      expect(() => w.inbox.answer(asks.id, { choice: 'Yes' }, Answerer.Agent)).toThrow(ONLY_YOU);
     };
     await refusals();
     expect(messages(chat)).toEqual([]);
@@ -186,6 +207,24 @@ describe('Full access and an agent', () => {
     builderSays(chat, 'carry on');
     await idle(chat);
     expect(givenWithFullAccess().at(-1)).toContain('carry on');
+  });
+
+  it("takes a line of 10db's that an agent asked for as the agent's", async () => {
+    w = chatWorld();
+    const chat = w.open();
+    // It waits for a turn of its own behind the builder's, and is dropped when that turn would have Full access.
+    const turn = await runningTurn(chat);
+    w.chat.carryOn(chat.id, 'Go on with your work.', 'You chose your checkout.', Answerer.Agent);
+    await w.chat.patch(chat.id, { fullAccess: true });
+    turn.end();
+    await idle(chat);
+    expect(notices(chat)).toContain(NOT_SENT);
+    expect(givenWithFullAccess()).toEqual([]);
+    expect(given().join('\n')).not.toContain('Go on with your work.');
+
+    w.chat.carryOn(chat.id, 'Go on, says the builder.', 'You chose.', Answerer.Builder);
+    await idle(chat);
+    expect(givenWithFullAccess().at(-1)).toContain('Go on, says the builder.');
   });
 
   it('takes one that waits with no turn running out at once, and sends what the builder wrote beside it', async () => {
