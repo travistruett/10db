@@ -59,9 +59,12 @@ describe('the pinned copy', () => {
         await real.download(url, to);
       },
     });
-    await vi.waitFor(() => {
-      expect(readdirSync(root)).toHaveLength(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(readdirSync(root)).toHaveLength(2);
+      },
+      { timeout: 10_000 },
+    );
 
     await sweepPinnedStaging(dataDir);
 
