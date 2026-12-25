@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { migrateDatabase } from './index';
-import { migrationDatabase, migrationsBefore } from './migrations-test-support';
+import { migrationDatabase, migrationsBefore, seedOldProject } from './migrations-test-support';
 
 const AT = '2026-12-06T12:00:00.000Z';
 const MIGRATION = '0169_ci_fix_kind';
@@ -15,13 +15,7 @@ it('holds a root and head to one fix of each kind, and holds a fix stored withou
        VALUES ('acc_x', 'anthropic_api_key', 'gw', 'me', '{}', 2, ?, ?)`,
     )
     .run(AT, AT);
-  database.db.$client
-    .prepare(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'true', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-    )
-    .run(AT, AT);
+  seedOldProject(database.db, AT, 'true');
   database.db.$client
     .prepare(
       `INSERT INTO batches (id, project_id, title, state, base_branch, created_at, updated_at)

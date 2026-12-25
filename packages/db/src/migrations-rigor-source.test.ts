@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { migrateDatabase } from './index';
-import { migrationDatabase, migrationsBefore } from './migrations-test-support';
+import { migrationDatabase, migrationsBefore, seedOldProject } from './migrations-test-support';
 
 const AT = '2026-11-13T12:00:00.000Z';
 const MIGRATION = '0074_rigor_source_of_set_rigors';
@@ -16,13 +16,7 @@ it('reads a rigor stored before sources as the builder’s, and leaves a task wi
        VALUES ('acc_x', 'anthropic_api_key', 'gw', 'me', '{}', 2, ?, ?)`,
     )
     .run(AT, AT);
-  database.db.$client
-    .prepare(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'true', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-    )
-    .run(AT, AT);
+  seedOldProject(database.db, AT, 'true');
   for (const [id, rigor] of [
     ['tsk_set', 'careful'],
     ['tsk_none', null],

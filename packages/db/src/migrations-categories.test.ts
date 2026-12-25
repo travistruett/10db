@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { migrateDatabase } from './index';
-import { migrationDatabase, migrationsBefore } from './migrations-test-support';
+import { migrationDatabase, migrationsBefore, seedOldProject } from './migrations-test-support';
 
 const AT = '2026-11-12T12:00:00.000Z';
 const MIGRATION = '0065_question_category_access';
@@ -23,13 +23,7 @@ it('carries a stored environment card and route over to access, and leaves the r
     AT,
     AT,
   );
-  run(
-    `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-       handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-     VALUES ('prj_a', 'a', '/tmp/a', 'true', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-    AT,
-    AT,
-  );
+  seedOldProject(database.db, AT, 'true');
   for (const [id, category] of [
     ['inb_1', 'environment'],
     ['inb_2', 'product'],

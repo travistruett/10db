@@ -56,3 +56,24 @@ export function migrationDatabase(name: string) {
       z.array(schema).parse(db.$client.prepare(text).all(...values)),
   };
 }
+
+/** The one account a database from an older build holds, in raw SQL: the schema of today no longer fits it. */
+export function seedOldAccount(db: TendbDatabase, at: string): void {
+  db.$client
+    .prepare(
+      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
+       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
+    )
+    .run(at, at);
+}
+
+/** Project `prj_a` on account `acc_x`, for a database older than migration 0169 (`projects.provider`). */
+export function seedOldProject(db: TendbDatabase, at: string, gateCommand: string): void {
+  db.$client
+    .prepare(
+      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
+         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
+       VALUES ('prj_a', 'a', '/tmp/a', ?, '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
+    )
+    .run(gateCommand, at, at);
+}
