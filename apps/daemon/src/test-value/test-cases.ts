@@ -96,6 +96,10 @@ export function addedLines(diff: string): Set<number> {
 function newPathOf(line: string): string | null {
   const quoted = line.endsWith('"') ? line.lastIndexOf(' "b/') : -1;
   if (quoted !== -1) return unquotePath(line.slice(quoted + 1)).slice(2);
+  // A diff that pairs no renames names the path twice, `a/<path> b/<path>`, and the path may hold ` b/`.
+  const names = line.slice('diff --git '.length);
+  const path = names.slice(2, 2 + (names.length - 'a/ b/'.length) / 2);
+  if (names === `a/${path} b/${path}`) return path;
   const at = line.lastIndexOf(' b/');
   return at === -1 ? null : line.slice(at + 3);
 }
