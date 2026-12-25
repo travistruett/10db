@@ -7,7 +7,7 @@
 
 10db has no link to the builder's agent-os folder. The folder setting in Settings › Agent Skill, its routes,
 `TENDB_AGENT_OS_FOLDER`, the minute check, the Activity line about differences and the agent skill's
-`principleDifferences` are gone.
+`principleDifferences` are gone. The routes leave the API, so `PROTOCOL_VERSION` goes from 19 to 20.
 
 - **Principles already in Knowledge stay**, those taken from agent-os included, and are edited in Knowledge like
   any other.
