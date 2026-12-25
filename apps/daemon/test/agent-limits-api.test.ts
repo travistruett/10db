@@ -187,6 +187,40 @@ describe('what an open action keeps for the builder', () => {
     expect(stored().maxLanes).toBe(3);
   });
 
+  it('lets an agent add to a hazard, never take from one', async () => {
+    const path = `/projects/${project.id}`;
+    const deploy = {
+      name: 'deploy',
+      globs: ['infra/**', 'fly.toml'],
+      commands: ['fly deploy', 'fly scale'],
+      scope: 'project',
+    };
+    const kept = stored().hazards;
+    expect((await send(BUILDER, 'PATCH', path, { hazards: [...kept, deploy] })).status).toBe(200);
+    for (const less of [
+      [],
+      [{ ...deploy, name: 'release' }],
+      [{ ...deploy, globs: ['infra/**'] }],
+      [{ ...deploy, commands: ['fly deploy'] }],
+      [{ ...deploy, scope: 'copy' }],
+    ]) {
+      const refused = await send(AGENT, 'PATCH', path, { hazards: [...kept, ...less] });
+      expect(refused.status, `${JSON.stringify(less)}: ${refused.text}`).toBe(403);
+      expect(refused.text).toContain('hazards');
+    }
+    const more = [
+      { name: 'seeds', globs: ['seeds/**'], commands: [] },
+      { ...deploy, commands: ['fly ssh', ...deploy.commands] },
+      ...kept,
+    ];
+    const added = await send(AGENT, 'PATCH', path, { hazards: more });
+    expect(added.status, added.text).toBe(200);
+    expect(stored().hazards).toEqual(more);
+    const undo = `${path}/hazard-assessment/additions/none`;
+    expect((await send(AGENT, 'DELETE', undo)).status).toBe(403);
+    expect((await send(BUILDER, 'PATCH', path, { hazards: kept })).status).toBe(200);
+  });
+
   it('refuses an agent a new project with a limit of its own', async () => {
     const body = projectBody('new', other.path);
     for (const field of ['allowedCommands', 'sandboxDocker', 'appStartCommand', 'budgetCeiling']) {
@@ -316,6 +350,9 @@ describe('what an open action keeps for the builder', () => {
       { decisions: { [JudgeDecision.CrossesLimit]: { floor: 0.5 } } },
       { decisions: { [JudgeDecision.CrossesLimitSecond]: { floor: 0.5 } } },
       { accountId: id },
+      // With no judge the limits have nobody to ask.
+      { enabled: false },
+      { enabled: true },
     ])
       expect((await send(AGENT, 'PATCH', '/judge', patch)).status, JSON.stringify(patch)).toBe(403);
     const open = { decisions: { [JudgeDecision.TaskRigor]: { floor: 0.5 } } };

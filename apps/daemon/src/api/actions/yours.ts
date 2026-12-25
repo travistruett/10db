@@ -1,12 +1,15 @@
 import {
   Answerer,
   ForbiddenError,
+  HazardScope,
+  hazardScope,
   JudgeDecision,
   ProjectInput,
   ProjectLanding,
   signsInWithLogin,
   type AccountId,
   type AccountPatch,
+  type HazardDef,
   type JudgeConfigPatch,
   type NewTaskInput,
   type ProjectConfig,
@@ -89,6 +92,18 @@ function accountsYours(
   ];
 }
 
+/** Whether `asked` drops one of the stored hazards, or narrows what it covers. */
+const takesFromHazards = (asked: readonly HazardDef[], stored: readonly HazardDef[]): boolean =>
+  stored.some((now) => {
+    const next = asked.find((hazard) => hazard.name === now.name);
+    return (
+      next === undefined ||
+      now.globs.some((glob) => !next.globs.includes(glob)) ||
+      now.commands.some((command) => !next.commands.includes(command)) ||
+      (hazardScope(now) === HazardScope.Project && hazardScope(next) !== HazardScope.Project)
+    );
+  });
+
 export function projectPatchYours(
   patch: ProjectPatch,
   stored: ProjectDto,
@@ -98,6 +113,9 @@ export function projectPatchYours(
   return [
     ...PROJECT_FIELDS.filter((f) => patch[f] !== undefined && !same(patch[f], stored[f])),
     ...accountsYours(patch, stored, kindOf),
+    ...(patch.hazards !== undefined && takesFromHazards(patch.hazards, stored.hazards)
+      ? ['hazards']
+      : []),
     // Work held for the builder to merge would land by itself.
     ...(held && patch.landing !== undefined && patch.landing !== stored.landing ? ['landing'] : []),
     ...(held && patch.delivery !== undefined && patch.delivery !== stored.delivery
@@ -151,8 +169,12 @@ export const accountPatchYours = (patch: AccountPatch): string[] =>
 /** The decisions that say whether a call crosses a limit. */
 const LIMITS_DECISIONS = [JudgeDecision.CrossesLimit, JudgeDecision.CrossesLimitSecond] as const;
 
-/** Another account answers the limits decisions with a model of its own, so the account is the builder's too. */
+/**
+ * Another account answers the limits decisions with a model of its own, and a judge switched off answers none, so
+ * both are the builder's too.
+ */
 export const judgePatchYours = (patch: JudgeConfigPatch): string[] => [
+  ...(patch.enabled === undefined ? [] : ['enabled']),
   ...(patch.accountId === undefined ? [] : ['accountId']),
   ...LIMITS_DECISIONS.filter((decision) => patch.decisions?.[decision] !== undefined),
 ];
