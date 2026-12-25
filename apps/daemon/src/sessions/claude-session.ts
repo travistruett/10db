@@ -148,11 +148,8 @@ export type QueryFn = (params: {
  */
 const LANE_PERMISSION_MODE: LanePermissionMode = 'auto';
 
-function laneMode(
-  spec: LaneSessionSpec,
-  deps: Pick<QueryDeps, 'lanePermissionMode'>,
-): LanePermissionMode {
-  return deps.lanePermissionMode ?? spec.profile.lanePermissionMode ?? LANE_PERMISSION_MODE;
+function laneMode(spec: LaneSessionSpec): LanePermissionMode {
+  return spec.profile.lanePermissionMode ?? LANE_PERMISSION_MODE;
 }
 
 export const UNSANDBOXED_REFUSAL =
@@ -170,8 +167,6 @@ export interface QueryDeps {
   readonly recheckSettings: (what: string) => HookJSONOutput;
   /** True once the session has been refused after it started; every tool is denied from then on. */
   readonly isRefused: () => boolean;
-  /** The mode a sandboxed session runs in, over its spec's; `LANE_PERMISSION_MODE` when neither names one. */
-  readonly lanePermissionMode?: LanePermissionMode;
   /** Days Claude Code keeps the lane's transcript (`TENDB_LANE_TRANSCRIPT_DAYS`); absent leaves the builder's setting. */
   readonly transcriptDays?: number;
   /** The tool names the session has now, asked for a call to an MCP tool and handed to `canUseTool` with it. */
@@ -316,7 +311,7 @@ export function buildQueryOptions(spec: LaneSessionSpec, deps: QueryDeps): Optio
       kind: 'lane',
       allowedTools: spec.profile.allowedTools,
       disallowedTools: spec.profile.disallowedTools ?? [],
-      permissionMode: laneMode(spec, deps),
+      permissionMode: laneMode(spec),
       pluginDir: deps.pluginDir,
       autoMode: renderClaudeAutoMode(spec.policy),
       setup: claudeSetup(spec),
@@ -552,7 +547,6 @@ export type ClaudeSession =
       /** The injected harness plugin directory. */
       readonly pluginDir: string;
       /** The mode a sandboxed session runs in, over its spec's. */
-      readonly lanePermissionMode?: LanePermissionMode;
       /** Days Claude Code keeps the transcript, over the builder's own setting. */
       readonly transcriptDays?: number;
       /** Asks whether the account is signed in, when a start gets no account. */
@@ -1005,9 +999,6 @@ function startSession(
             calls,
             beforeCall,
             onDenied,
-            ...(session.lanePermissionMode === undefined
-              ? {}
-              : { lanePermissionMode: session.lanePermissionMode }),
             ...(session.transcriptDays === undefined
               ? {}
               : { transcriptDays: session.transcriptDays }),

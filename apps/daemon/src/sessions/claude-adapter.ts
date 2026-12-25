@@ -30,7 +30,6 @@ import {
   McpSignInUnsupportedError,
   type AccountProbeSpec,
   type CompletionSpec,
-  type LanePermissionMode,
   type AgentAdapter,
 } from './types';
 import { expiresAfter } from './login-stop';
@@ -41,11 +40,6 @@ const IDENTITY_PROBE_MS = 15_000;
 export interface ClaudeAdapterOptions extends ClaudeSessionDeps {
   /** The injected harness plugin directory. */
   readonly pluginDir: string;
-  /**
-   * The permission mode a sandboxed session runs in, over the one its spec carries. Only the live
-   * test sets it, to pin a mode whatever the app-wide setting says.
-   */
-  readonly lanePermissionMode?: LanePermissionMode;
   /** Days Claude Code keeps each lane's transcript (`TENDB_LANE_TRANSCRIPT_DAYS`); absent leaves the builder's setting. */
   readonly transcriptDays?: number;
   /**
@@ -243,9 +237,6 @@ export function createClaudeAdapter(opts: ClaudeAdapterOptions): AgentAdapter {
                   profile: 'lane',
                   spec: lane,
                   pluginDir: opts.pluginDir,
-                  ...(opts.lanePermissionMode === undefined
-                    ? {}
-                    : { lanePermissionMode: opts.lanePermissionMode }),
                   ...(opts.transcriptDays === undefined
                     ? {}
                     : { transcriptDays: opts.transcriptDays }),

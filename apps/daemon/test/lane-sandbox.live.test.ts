@@ -361,8 +361,6 @@ async function runLane(opts: {
     claudePath,
     pluginDir: HARNESS_PLUGIN_DIR,
     logger: logs.logger,
-    // Pinned either way: a block that does not ask for auto mode tests default mode.
-    lanePermissionMode: opts.autoMode ? ('auto' as const) : ('default' as const),
     ...(opts.connectors === true
       ? {
           connectorProbeRoot: connectorProbeRoot(opts.dataDir),
@@ -520,6 +518,8 @@ async function runLane(opts: {
       policy: testPolicy(),
       profile: {
         kind: 'lane',
+        // Pinned either way: a block that does not ask for auto mode tests default mode.
+        lanePermissionMode: opts.autoMode ? 'auto' : 'default',
         workstreamId: run.workstreamId,
         sequence: 1,
         allowedTools: [
