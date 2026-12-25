@@ -83,7 +83,6 @@ export const DEV_UI_READS: readonly string[] = [
   '/inbox/:id/compose',
   '/kinds',
   '/playbook',
-  '/playbook/move-report',
   '/projects/:projectId/playbook',
   '/judge',
   '/judge/calls/page',

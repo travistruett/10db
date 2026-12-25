@@ -230,7 +230,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/inbox/:id/compose': "A drafted message is for the builder's own window, not for a screen.",
   '/kinds': 'No screen draws a setting.',
   '/playbook': 'No screen draws a setting.',
-  '/playbook/move-report': 'No screen draws a setting.',
   '/projects/:projectId/playbook': 'No screen draws a setting.',
   '/judge': 'No screen draws a setting.',
   '/judge/calls/page': 'No screen draws a setting.',

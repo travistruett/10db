@@ -157,7 +157,6 @@ export function baseHandlers(
     http.get(daemonUrl('/projects/:projectId/playbook', base), () =>
       HttpResponse.json(playbookDto()),
     ),
-    http.get(daemonUrl('/playbook/move-report', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/kinds', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/personas', base), () => HttpResponse.json([])),
     http.get(daemonUrl('/models/picks', base), ({ request }) =>

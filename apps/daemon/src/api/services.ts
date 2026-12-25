@@ -66,7 +66,6 @@ import type {
   KindPatch,
   PlaybookDto,
   PlaybookInput,
-  PlaybookMoveEntry,
   Rigor,
   PlanDocumentRevisionDto,
   PlanRecordDto,
@@ -1612,9 +1611,6 @@ export interface ApiServices extends PlanRecordServices {
   getPlaybook(projectId: ProjectId | null): PlaybookDto;
   /** Applies a form to one scope's playbook and answers what that scope now sees. */
   setPlaybook(projectId: ProjectId | null, input: PlaybookInput, by: Answerer): PlaybookDto;
-  /** The settings the move to the playbook could not carry over; empty once dismissed. */
-  playbookMoveReport(): PlaybookMoveEntry[];
-  dismissPlaybookMoveReport(): void;
   listKinds(): KindDto[];
   /** Throws ConflictError for a key another kind has. */
   createKind(input: KindInput, by: Answerer): KindDto;

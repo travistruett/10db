@@ -268,17 +268,6 @@ export type KindInput = z.input<typeof KindInput>;
 export const KindPatch = z.strictObject({ ...KindFields }).partial();
 export type KindPatch = z.infer<typeof KindPatch>;
 
-/**
- * One setting the move to the playbook could not carry over: what it was, its value, and why it has no
- * place in the playbook. The entries of the global scope are kept as an app setting; a project's go on a card.
- */
-export const PlaybookMoveEntry = z.object({
-  setting: z.string().min(1),
-  value: z.string(),
-  why: z.string().min(1),
-});
-export type PlaybookMoveEntry = z.infer<typeof PlaybookMoveEntry>;
-
 /** Where a kind goes in the builder's order: 0 is first, and past the end is last. */
 export const KindOrderInput = z.strictObject({ kindId: KindId, position: z.int().min(0) });
 export type KindOrderInput = z.infer<typeof KindOrderInput>;

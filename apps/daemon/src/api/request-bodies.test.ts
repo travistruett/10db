@@ -125,7 +125,6 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'DELETE /slack/workspaces/:teamId': 'the path names the workspace',
   'POST /inbox/:id/take-back': 'the path names the card',
   'POST /inbox/:id/keep-waiting': 'the path names the card',
-  'DELETE /playbook/move-report': 'dismisses the one report',
   'DELETE /kinds/:kindId': 'the path names the kind',
   'DELETE /benchmarks/key': 'removes the one key',
   'POST /benchmarks/sync': 'syncs everything',

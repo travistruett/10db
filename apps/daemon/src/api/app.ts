@@ -3180,11 +3180,6 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .get('/playbook/move-report', (c) => c.json(deps.services.playbookMoveReport()))
-    .delete('/playbook/move-report', (c) => {
-      deps.services.dismissPlaybookMoveReport();
-      return c.body(null, 204);
-    })
     .get('/kinds', (c) => c.json(deps.services.listKinds()))
     .post(
       '/kinds',
