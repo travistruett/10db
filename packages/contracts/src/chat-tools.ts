@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { BuilderToolInputs, BuilderToolName } from './builder-mcp-tools';
 import { refuseProcessOnly } from './criterion-class';
 import { TaskPatchFields } from './entities';
-import { ResearchFindingId, ResearchRunId, TaskId } from './ids';
+import { InboxItemId, ResearchFindingId, ResearchRunId, TaskId } from './ids';
 import { TaskLanding } from './landing';
 import { DraftSecondOpinionInput } from './second-opinion';
 import { TopicDraftToolInputs, TopicDraftToolName } from './research-topics';
@@ -27,6 +27,8 @@ export const ChatToolName = {
   SetTitle: 'set_title',
   /** Reads one task whole: its words, its latest run, its reviews and what it asks. */
   GetTask: 'get_task',
+  /** Reads one Inbox card whole: what it says, the answers it offers and what it is about. */
+  GetInboxCard: 'get_inbox_card',
   /** Puts buttons for what the builder can do about the task under the answer; it does nothing itself. */
   OfferTaskActions: 'offer_task_actions',
   /** Puts a list of acceptance criteria under the answer for the builder to keep, change or drop; it writes none. */
@@ -132,6 +134,7 @@ export const ChatToolInputs = {
   [ChatToolName.ListProposals]: BuilderToolInputs.list_proposals.omit({ projectId: true }),
   [ChatToolName.SetTitle]: z.object({ title: z.string().trim().min(1).max(80) }),
   [ChatToolName.GetTask]: z.object({ taskId: TaskId }),
+  [ChatToolName.GetInboxCard]: z.object({ cardId: InboxItemId }),
   [ChatToolName.OfferTaskActions]: z.object({
     taskId: TaskId,
     actions: TaskOffers,
