@@ -59,6 +59,12 @@ export function SectionBody({
   const section = sectionByKey(sectionKey);
   // A page with its own controls, tabs or guide draws this header itself, with them in it.
   const heading = <SettingsPageHeader sectionKey={sectionKey} project={project} />;
+  const noProject = (
+    <>
+      {heading}
+      <NoProject />
+    </>
+  );
   switch (sectionKey) {
     case SettingsSectionKey.General:
       return <GeneralPage project={project} />;
@@ -98,32 +104,11 @@ export function SectionBody({
         </>
       );
     case SettingsSectionKey.BoardColumns:
-      return project ? (
-        <BoardColumnsSection key={project.id} project={project} />
-      ) : (
-        <>
-          {heading}
-          <NoProject />
-        </>
-      );
+      return project ? <BoardColumnsSection key={project.id} project={project} /> : noProject;
     case SettingsSectionKey.Areas:
-      return project ? (
-        <ProjectAreas key={project.id} project={project} />
-      ) : (
-        <>
-          {heading}
-          <NoProject />
-        </>
-      );
+      return project ? <ProjectAreas key={project.id} project={project} /> : noProject;
     case SettingsSectionKey.Watchpoints:
-      return project ? (
-        <WatchpointsSection key={project.id} project={project} />
-      ) : (
-        <>
-          {heading}
-          <NoProject />
-        </>
-      );
+      return project ? <WatchpointsSection key={project.id} project={project} /> : noProject;
     case SettingsSectionKey.AllWatchpoints:
       return <AllWatchpointsSection />;
     case SettingsSectionKey.NetworkHosts:
@@ -153,33 +138,14 @@ export function SectionBody({
     case SettingsSectionKey.RemoteAccess:
       return <RemoteAccessSection />;
     case SettingsSectionKey.Devices:
-      return (
-        <>
-          <DevicesSection />
-          <PlannedRemainder section={section} />
-        </>
-      );
+      return <DevicesSection />;
     case SettingsSectionKey.Host:
       // A browser build has no hosts, so the nav leaves Host out and a typed address shows nothing either.
       return hostsAvailable() ? <HostSection /> : null;
     case SettingsSectionKey.ProjectTrust:
-      return project ? (
-        <ProjectTrustSection key={project.id} project={project} />
-      ) : (
-        <>
-          {heading}
-          <NoProject />
-        </>
-      );
+      return project ? <ProjectTrustSection key={project.id} project={project} /> : noProject;
     case SettingsSectionKey.ProjectMcpServers:
-      return project ? (
-        <ProjectMcpServersSection key={project.id} project={project} />
-      ) : (
-        <>
-          {heading}
-          <NoProject />
-        </>
-      );
+      return project ? <ProjectMcpServersSection key={project.id} project={project} /> : noProject;
     case SettingsSectionKey.Trust:
       return <TrustSection />;
     case SettingsSectionKey.McpServers:
@@ -267,25 +233,8 @@ export function SectionBody({
     case SettingsSectionKey.Models:
       return <ModelsSection />;
     case SettingsSectionKey.Team:
-      return project ? (
-        <>
-          <ProjectPlaybook key={project.id} project={project} />
-          <PlannedRemainder section={section} />
-        </>
-      ) : (
-        <>
-          {heading}
-          <NoProject />
-        </>
-      );
+      return project ? <ProjectPlaybook key={project.id} project={project} /> : noProject;
     case SettingsSectionKey.RoutingRules:
-      return project ? (
-        <WhoAnswersSection key={project.id} project={project} />
-      ) : (
-        <>
-          {heading}
-          <NoProject />
-        </>
-      );
+      return project ? <WhoAnswersSection key={project.id} project={project} /> : noProject;
   }
 }
