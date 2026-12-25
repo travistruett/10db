@@ -117,16 +117,13 @@ export function TasksTab({
       render: (t) => {
         const row = states.get(t.taskId);
         // Factory leaves a cancelled task out, so it is said here; one the project no longer has is
-        // Removed.
+        // Removed, which only a list read in full can say.
         if (row === undefined) {
           const task = tasks.data?.find((d) => d.id === t.taskId);
+          const unread = task === undefined && (!tasks.isSuccess || tasks.isPlaceholderData);
           return (
             <Text size="sm" c="dimmed">
-              {tasks.isPending
-                ? ''
-                : task?.status === TaskStatus.Cancelled
-                  ? 'Cancelled'
-                  : 'Removed'}
+              {unread ? '' : task?.status === TaskStatus.Cancelled ? 'Cancelled' : 'Removed'}
             </Text>
           );
         }

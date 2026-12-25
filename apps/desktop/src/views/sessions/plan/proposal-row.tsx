@@ -128,9 +128,7 @@ export function ProposalRow({
   const mark = markText(row);
   // A converted task opens on the Board; a converted goal opens its own page.
   const openTask =
-    live === null || row.converted === null || row.kind !== 'task'
-      ? null
-      : (row.converted.taskIds[0] ?? null);
+    row.converted === null || row.kind !== 'task' ? null : (row.converted.taskIds[0] ?? null);
   const openGoal = row.kind === 'goal' ? (row.converted?.goalId ?? null) : null;
   const regionId = `shape-row-${row.id}`;
   const pinned = row.pinned.length > 0;
