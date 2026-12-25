@@ -318,6 +318,7 @@ import {
   WorkstreamChangesQuery,
 } from './request-schemas';
 import { serveApp } from './app-static';
+import { askFirst, type AskFirstDeps } from './ask-first';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
@@ -458,6 +459,8 @@ export interface ApiDeps {
   /** Radar's runs and findings; the routes answer 501 without it. */
   readonly radar?: RadarRoutes;
   readonly services: ApiServices;
+  /** What an agent is told before an action that asks first; without it no agent may call one. */
+  readonly askFirst?: AskFirstDeps;
   /** Removes tasks that haven't started; the route answers 501 without it. */
   readonly taskRemoval?: TaskRemovalServices;
   /** Times each request's synchronous part as a unit of the daemon's work; absent, none is. */
@@ -758,6 +761,7 @@ export function createApp(deps: ApiDeps) {
   // After the token check, before any route reads the body. A declared length over the limit is
   // refused unread; a body with none is read only up to the limit.
   base.use('*', limitBody);
+  askFirst(base, deps.askFirst, byBuilder);
   // The served app's files: only the share listener reaches them, the matrix answers 404 on the main one.
   const served = serveApp(deps.appDir ?? null);
   base.get('/app', served);

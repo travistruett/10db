@@ -1,7 +1,8 @@
 export { Because, Who } from './action';
+export { createConfirmations } from './confirmations';
 export { agentRefusal, agentRequestRefusal, isGlobalMiddleware, onlyYours } from './gate';
 export { getAction, listActions } from './listing';
-export { ACTIONS } from './table';
+export { ACTIONS, type AskFirstRoute, isAskFirst } from './table';
 export { trimmedForAgent } from './trims';
 export {
   accountPatchYours,

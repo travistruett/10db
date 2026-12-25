@@ -20,8 +20,10 @@ plain line, who may do it and, for the builder's, why. Who is one of:
 
 - **agent**: an agent may.
 - **partly**: an agent may, but the entry's `yours` names what it may not send, and a body that does is refused whole.
-- **ask first**: it takes something away that is hard to get back. An agent's first call answers what would go and a
-  code; the same call with the code does it.
+- **ask first**: it takes something away that is hard to get back. An agent's first call changes nothing and answers
+  409 with what would go and a code; the same call with the code in `x-10db-confirm` does it. A code is good for ten
+  minutes and once, for that method, path, query and body, and only while what would go is unchanged. It is spent
+  before the action starts, and codes live in memory, so a restart forgets them and the agent asks again.
 - **builder**: only the window's or a paired device's call, sent with `x-10db-answerer: builder`.
 - **window**: how the window works inside, which is no action at all.
 
@@ -45,5 +47,7 @@ Every account kind behaves the same: the table is about the caller, not the mode
 - One table replaces three lists that could disagree: what the skill may call, what it may not, and which settings only
   the builder changes.
 - A second list of names and schemas for agents to read would drift from the routes. This one is the gate, so it can't.
+- Turned down: asking the builder before a hard-to-undo action. A task that stops to wait on the builder is a bug; the
+  first call makes the agent read what it is about to lose, which is what such mistakes lack.
 - Turned down: opening everything and trusting the sandbox. An agent that can loosen its own limits, or approve its own
   plan, has none.

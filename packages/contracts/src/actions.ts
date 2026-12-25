@@ -66,3 +66,18 @@ export const ActionDto = ActionListItem.extend({
   query: JsonSchema.nullable(),
 });
 export type ActionDto = z.infer<typeof ActionDto>;
+
+/** The header that carries a `ConfirmFirstDto`'s code on the second call. */
+export const CONFIRM_HEADER = 'x-10db-confirm';
+
+/**
+ * The 409 an agent gets from an action that asks first. Nothing has changed: `goes` says what would, a thing or a
+ * count on each line, and the same call with `code` in `CONFIRM_HEADER` does it once.
+ */
+export const ConfirmFirstDto = z.strictObject({
+  error: z.literal('confirm'),
+  message: z.string(),
+  goes: z.array(z.string()).min(1),
+  code: z.string(),
+});
+export type ConfirmFirstDto = z.infer<typeof ConfirmFirstDto>;

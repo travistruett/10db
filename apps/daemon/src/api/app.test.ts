@@ -153,11 +153,17 @@ describe('who answered a card', () => {
       const open = who === Who.Agent || who === Who.Partly;
       for (const headers of NOT_THE_BUILDER) {
         const { status, text } = await answer(route, headers);
-        // The credential's own check may refuse it first, with a 401.
-        if (open ? status === 403 || status === 401 : status !== 401 && text !== refusal)
-          wrong.push(`${route} (${who}) -> ${String(status)} ${text}`);
+        // One that asks first isn't refused, and doesn't run either.
+        const wrongly =
+          who === Who.AskFirst
+            ? status < 400 || status === 401 || status === 403
+            : // The credential's own check may refuse it first, with a 401.
+              open
+              ? status === 403 || status === 401
+              : status !== 401 && text !== refusal;
+        if (wrongly) wrong.push(`${route} (${who}) -> ${String(status)} ${text}`);
       }
-      if (!open && (await answer(route, BUILDER)).text === refusal)
+      if (refusal !== 'null' && (await answer(route, BUILDER)).text === refusal)
         wrong.push(`${route}, the builder`);
     }
     expect(wrong).toEqual([]);

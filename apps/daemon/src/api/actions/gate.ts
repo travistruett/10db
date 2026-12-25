@@ -53,9 +53,9 @@ export function agentRefusal(route: string): Refusal | null {
       return NOT_AN_ACTION;
     case Who.Builder:
       return onlyYours(action.because ?? Because.Limit);
+    // An action that asks first is asked about after the gate (`ask-first.ts`), and a partly open one's own route
+    // refuses what stays the builder's.
     case Who.AskFirst:
-      return onlyYours(Because.Limit);
-    // A partly open action's own route refuses what stays the builder's.
     case Who.Partly:
     case Who.Agent:
       return null;

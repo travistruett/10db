@@ -843,6 +843,7 @@ import {
   sandboxesFor,
   type SandboxRootOptions,
 } from './sandbox-roots';
+import { createWhatGoes } from './what-goes';
 import { assertWorktreeRootAllowed, DEFAULT_WORKTREE_BASE, worktreeRootFor } from './worktree-root';
 
 /** How long one Slack call may take before it counts as unreachable. */
@@ -5710,6 +5711,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     token,
     agentSkillToken,
     services,
+    askFirst: {
+      whatGoes: createWhatGoes({
+        db,
+        git,
+        services,
+        radar: radar.routes,
+        selfUpdate: selfUpdateServices,
+      }),
+      now: () => clock.now(),
+    },
     taskRemoval: services,
     builderMcp: createBuilderMcpHandler({ services, log: logger }),
     screens: {

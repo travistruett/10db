@@ -1,5 +1,6 @@
 export {
   agentRefusal,
+  type AskFirstRoute,
   type KindOf,
   newProjectYours,
   newTaskYours,
@@ -10,6 +11,7 @@ export {
   taskPatchYours,
   undoYours,
 } from './actions';
+export type { AskedCall, WhatGoes } from './ask-first';
 export { createApp, type AppType, type PushRoutes } from './app';
 export type {
   ApiServices,

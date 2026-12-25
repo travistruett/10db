@@ -10,6 +10,9 @@
   its area's file, with the schema it parses its body and query with. A schema only a route reads lives in
   `request-schemas.ts`, since the table can't import `app.ts`. A caller without the builder's answerer header is an
   agent, the window's own token included, so a test that stands for the window sends it (`test/api-client.ts`).
+- An `ask_first` entry needs its lines in `daemon/what-goes.ts`, one per thing or count (the type check asks for them),
+  and nothing in its route: `ask-first.ts` holds every such route behind the code. The lines are read again on the second
+  call, so they hold nothing that moves by itself, such as a time. A count that can't be read is left out, never guessed.
 - A service that keeps words the builder can write takes who asked (`askedBy(c)`) and stores an agent's under its mark:
   a route that hands them on without it lets an agent speak as the builder.
 - A project patch that changes the account, backup or a harness needs both `expectedAccountId` and
