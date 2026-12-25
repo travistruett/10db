@@ -1,4 +1,4 @@
-import { hasChangeClassifier, WatchpointLoudness } from '@10db/contracts';
+import { hasChangeClassifier, WatchpointLoudness, withWatchpointEntry } from '@10db/contracts';
 import type { ProjectDto, ProjectWatchpointEntry, Watchpoint } from '@10db/contracts';
 import { Alert, Button, Stack, Text } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
@@ -31,7 +31,6 @@ import {
   keysInUse,
   projectRows,
   withChoice,
-  withItem,
   withoutKey,
   type ProjectRow,
 } from './watchpoint-lists';
@@ -143,14 +142,14 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
     if (row === undefined) return;
     if (row.yours === null) {
       if (level !== FaderLevel.Off)
-        void save(withItem(entries, { ...row.shown, loudness: level }), () => undefined);
+        void save(withWatchpointEntry(entries, { ...row.shown, loudness: level }), () => undefined);
       return;
     }
     void save(withChoice(entries, row, pickedChoice(row, level)), () => undefined);
   };
   const opened = edit.editing;
   const saveFromDrawer = (next: Watchpoint) => {
-    void save(withItem(entries, next), edit.close);
+    void save(withWatchpointEntry(entries, next), edit.close);
   };
   const add = () => {
     edit.request(null);
@@ -163,7 +162,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
         coverage={countFor}
         where="This Project"
         onAdd={(starter) => {
-          void save(withItem(entries, starter), () => {
+          void save(withWatchpointEntry(entries, starter), () => {
             added.mark(starter);
           });
         }}

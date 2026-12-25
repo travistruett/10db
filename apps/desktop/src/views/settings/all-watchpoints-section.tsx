@@ -5,6 +5,7 @@ import {
   WatchpointCoverageState,
   type Watchpoint,
   type WatchpointCoverage,
+  withWatchpointEntry,
 } from '@10db/contracts';
 import { Alert, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
@@ -24,7 +25,7 @@ import { SettingsPageHeader } from './settings-page';
 import { SplitButton, SplitButtonLoading } from './split-button';
 import { WatchpointDrawer } from './watchpoint-drawer';
 import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
-import { coverageLookup, withItem, withoutKey } from './watchpoint-lists';
+import { coverageLookup, withoutKey } from './watchpoint-lists';
 import { FaderLevel } from './watchpoint-fader';
 import {
   useSortByLoudness,
@@ -288,7 +289,7 @@ export function AllWatchpointsSection() {
             onLevel={(key, level) => {
               const row = list.find((w) => w.key === key);
               if (row !== undefined && level !== FaderLevel.Off)
-                void save(withItem(list, { ...row, loudness: level }), () => undefined);
+                void save(withWatchpointEntry(list, { ...row, loudness: level }), () => undefined);
             }}
           />
         </>
@@ -308,7 +309,7 @@ export function AllWatchpointsSection() {
           problem={removing === null ? edit.problem : null}
           onDirty={edit.setDirty}
           onSave={(next) => {
-            void save(withItem(list, next), edit.close);
+            void save(withWatchpointEntry(list, next), edit.close);
           }}
           offUnavailable={OFF_ALL_PROJECTS}
           onClose={edit.close}
