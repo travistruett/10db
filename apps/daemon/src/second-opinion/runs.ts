@@ -273,7 +273,11 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     }
     const root = repositoryRootOf(state.db, chat, opinion, dir);
     const opening = firstMessage(opinion, dir, root);
-    const text = existing === null ? opening : againMessage(opening, followUp);
+    // Ask Again can meet no conversation, when the first run failed before it made one.
+    const text =
+      existing === null && (followUp === null || followUp.trim() === '')
+        ? opening
+        : againMessage(opening, followUp);
     const conversationId = state.write((ctx) => {
       const conv =
         existing === null
