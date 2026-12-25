@@ -291,12 +291,42 @@ describe('the 10db-task skill against the real daemon', () => {
     const briefed = [...applies.applies, ...applies.might].map((r) => r.id).sort();
     expect(briefed).toEqual(items.map((i) => i.id).sort());
   });
+
+  it("finds an action, reads what it takes, and sets a record's places with it once tried", async () => {
+    await skill().run(
+      'principle',
+      project.id,
+      file('principle.json', { statement: 'Queues are durable.', kind: 'policy' }),
+    );
+    const records = async () =>
+      (await api.get(`/projects/${project.id}/knowledge?q=durable`, KnowledgeListDto)).items;
+    const [record] = await records();
+    if (!record) throw new Error('no record');
+
+    const found = skill();
+    await found.run('actions', 'places', 'tags');
+    expect(found.lines.join('\n')).toMatch(/^knowledge\.set-places /m);
+    const read = skill();
+    await read.run('action', 'knowledge.set-places');
+    expect(read.lines.join('\n')).toContain('Ids: projectId\nFields:\n  records ');
+
+    const places = file('places.json', {
+      projectId: project.id,
+      records: [{ kind: record.kind, id: record.id, tags: { parts: ['src'] } }],
+    });
+    const tried = skill();
+    await tried.run('do', 'knowledge.set-places', places, '--dry-run');
+    expect(JSON.parse(tried.lines.join('\n'))).toEqual({ dryRun: true, wouldTag: 1 });
+    expect(await records()).toMatchObject([{ tags: { parts: [] } }]);
+    await skill().run('do', 'knowledge.set-places', places);
+    expect(await records()).toMatchObject([{ tags: { parts: ['src'] } }]);
+  });
 });
 
 // Codex's workspace-write sandbox blocks every connect, loopback included, but lets the session write its temp
 // dir: the skill falls back to the daemon's file mailbox, which runs the same API, guards and token.
 describe('the 10db-task skill through the mailbox when the port is blocked', () => {
-  it('context and an attaching edit reach the daemon', async () => {
+  it('context, an attaching edit, and an action that sends and answers a picture reach the daemon', async () => {
     const { first } = await createTwoTasks();
     const s = skill(VERSION, { portBlocked: true });
     await s.run('context');
@@ -308,6 +338,19 @@ describe('the 10db-task skill through the mailbox when the port is blocked', () 
     expect(
       await api.get(`/tasks/${first.id}/attachments`, z.array(TaskAttachmentDto)),
     ).toMatchObject([{ name: 'spec.md', size: 14, description: 'Client spec' }]);
+
+    const icon = join(scratch.path, 'icon.png');
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    writeFileSync(icon, png);
+    const id = `projectId=${project.id}`;
+    const act = (...args: string[]) => skill(VERSION, { portBlocked: true }).run('do', ...args);
+    await act('projects.set-icon', '--id', id, '--file', icon);
+    const saved = join(scratch.path, 'saved.png');
+    await act('projects.get-icon', '--id', id, '--out', saved);
+    expect(readFileSync(saved).equals(png)).toBe(true);
   });
 
   it('refuses a request without the skill token, as the port does', async () => {

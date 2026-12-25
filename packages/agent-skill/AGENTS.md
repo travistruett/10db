@@ -27,10 +27,8 @@ API.
 - `goals` reads goals from the list route (`GET /projects/:id/goals`), never `/goals/:id/digest`: opening the
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
 - The CLI reads the agents' `agent-skill-token` (`AGENT_SKILL_TOKEN_FILE`), never `ui-token`, and never prints it.
-- A command that calls a route the skill has not called before adds it to `AGENT_SKILL_ALLOWED` in
-  `apps/daemon/src/api/agent-skill-access.ts`, naming the command, in the same pull request: the daemon refuses the
-  skill's token every route not named there
-  (`docs/architecture/decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md`).
+- Which routes a command may call is the table's to say (`apps/daemon/src/api/actions/`): the daemon refuses the
+  skill's token every one the table keeps for the builder.
 - `httpApi` calls the port, and only when that connect fails sends the call through the daemon's file mailbox
   (`src/mailbox-fetch.ts`, named by `daemon.json`'s `mailbox`)
   (`docs/architecture/decisions/2026-12-14-the-skill-reaches-10db-through-a-file-mailbox-when-the-port-is-blocked.md`).
@@ -112,8 +110,7 @@ API.
   `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
   `--task` reads that one task's areas (`readOwnTask`) into the same preview, and every refusal of its two
   reads is fixed words: no server text, and nothing of a task or another project.
-- `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`, the only picture route the
-  skill's token reaches (`apps/daemon/src/api/agent-skill-access.ts`). It takes one exact `TaskId`, calls
+- `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`. It takes one exact `TaskId`, calls
   `deps.api` itself rather than `call` (which echoes zod messages and server bodies), and prints only what the
   strict `TaskPictureSummary` contract parses for the task asked about. Every refusal is fixed words by HTTP
   status; only `AppUnreachableError`'s own words (what the skill read on this Mac) pass through.

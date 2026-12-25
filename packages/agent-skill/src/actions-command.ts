@@ -1,4 +1,10 @@
-import { ActionListView, ActionView, ActionWho, type ActionItemView } from './api-views';
+import {
+  ActionBodyKind,
+  ActionDto,
+  ActionListDto,
+  ActionWho,
+  type ActionListItem,
+} from '@10db/contracts';
 import { read } from './checked-call';
 import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
@@ -25,7 +31,7 @@ const olderApp = (error: unknown): boolean =>
 async function actionsMatching(deps: CommandDeps, words: readonly string[]) {
   const query = words.length === 0 ? '' : `?${String(new URLSearchParams({ q: words.join(' ') }))}`;
   try {
-    return await read(deps, `/actions${query}`, ActionListView);
+    return await read(deps, `/actions${query}`, ActionListDto);
   } catch (error) {
     if (olderApp(error))
       throw new TendbError('This 10db is older than this skill: restart 10db', 404);
@@ -36,9 +42,9 @@ async function actionsMatching(deps: CommandDeps, words: readonly string[]) {
 const areaOf = (name: string): string => name.split('.')[0] ?? name;
 
 /** The action with exactly this name; a name the app doesn't have is answered with its area's names. */
-export async function actionNamed(deps: CommandDeps, name: string): Promise<ActionView> {
+export async function actionNamed(deps: CommandDeps, name: string): Promise<ActionDto> {
   try {
-    return await read(deps, `/actions/${encodeURIComponent(name)}`, ActionView);
+    return await read(deps, `/actions/${encodeURIComponent(name)}`, ActionDto);
   } catch (error) {
     if (!olderApp(error)) throw error;
   }
@@ -70,7 +76,7 @@ const print = (deps: CommandDeps, value: unknown): void => {
   deps.out(JSON.stringify(value, null, 2));
 };
 
-function itemLine(action: ActionItemView, width: number): string {
+function itemLine(action: ActionListItem, width: number): string {
   const yours = action.who === ActionWho.Builder ? '  (only you)' : '';
   return `${action.name.padEnd(width)}  ${action.says}${yours}`;
 }
@@ -112,7 +118,7 @@ function fieldRows(schema: unknown, without: readonly string[] = []): string[] {
 }
 
 /** What an action does to whoever calls it, one line each. */
-function standing(action: ActionView): string[] {
+function standing(action: ActionDto): string[] {
   const lines = [action.reads ? 'It only reads.' : 'It can change something.'];
   if (action.who === ActionWho.Builder)
     lines.push(`Only you can do this, in the 10db app: ${action.because ?? 'it is yours'}`);
@@ -126,14 +132,15 @@ function standing(action: ActionView): string[] {
 }
 
 /** Whether the action asks for the name of the file that is its whole body, which `do` fills in. */
-export const namesFile = (action: ActionView): boolean =>
-  action.body?.kind === 'file' && fieldsOf(action.query).some((field) => field.name === 'name');
+export const namesFile = (action: ActionDto): boolean =>
+  action.body?.kind === ActionBodyKind.File &&
+  fieldsOf(action.query).some((field) => field.name === 'name');
 
 /** The body's part of the text: its fields, and what to do when they can't be told from the ids. */
-function bodyLines(action: ActionView): string[] {
+function bodyLines(action: ActionDto): string[] {
   const { body, params } = action;
   if (body === null) return [];
-  if (body.kind === 'file')
+  if (body.kind === ActionBodyKind.File)
     return [
       `The body is a file: --file <path>${namesFile(action) ? ". `name` is the file's unless you give one" : ''}`,
     ];
@@ -153,7 +160,7 @@ function bodyLines(action: ActionView): string[] {
 }
 
 /** A command line that runs it, with a name in brackets for each value to fill in. */
-function exampleOf(action: ActionView): string {
+function exampleOf(action: ActionDto): string {
   const { body } = action;
   const own = fieldsOf(body?.schema);
   const query = fieldsOf(action.query).filter((f) => !(namesFile(action) && f.name === 'name'));
@@ -162,7 +169,7 @@ function exampleOf(action: ActionView): string {
     `node tendb.mjs do ${action.name}`,
     ...action.params.map((param) => `--id ${param}=<${param}>`),
     ...(needed ? ['<input.json>'] : own.length > 0 ? ['[<input.json>]'] : []),
-    ...(body?.kind === 'file' ? ['--file <path>'] : []),
+    ...(body?.kind === ActionBodyKind.File ? ['--file <path>'] : []),
   ].join(' ');
 }
 

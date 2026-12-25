@@ -362,7 +362,9 @@ export const TagRecords = z.strictObject({
     .min(1)
     .max(LOST_PAGE),
   /** How many sure suggestions the builder was shown, and how many of those they saved as they were. */
-  suggested: z.strictObject({ sure: z.int().nonnegative(), kept: z.int().nonnegative() }),
+  suggested: z
+    .strictObject({ sure: z.int().nonnegative(), kept: z.int().nonnegative() })
+    .default({ sure: 0, kept: 0 }),
   dryRun: DryRun,
 });
 export type TagRecords = z.infer<typeof TagRecords>;

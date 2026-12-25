@@ -207,7 +207,7 @@ is empty, except for lost records: those are all listed, the ones with no answer
 
 `PATCH /projects/:projectId/tags` sets the tags of up to 80 current records in
 place, with no new version: `records` (each a `kind`, `id` and `tags`) and `suggested`, how many `sure` suggestions were
-shown and how many were `kept` as they were. A lost record given here also moves to scope `project`. It answers
+shown and how many were `kept` as they were (left out: none). A lost record given here also moves to scope `project`. It answers
 `{ "tagged": 36 }`; a record replaced or withdrawn meanwhile is passed over, and so is
 one given parts whose area exists again. With `"dryRun": true` it writes nothing and answers
 `{ "dryRun": true, "wouldTag": 36 }`, or the refusal the write would meet.

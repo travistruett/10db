@@ -50,6 +50,7 @@ export const KNOWLEDGE_ACTIONS = {
     says: 'Set the places and tags of decisions and principles',
     who: Who.Agent,
     body: { kind: 'json', schema: TagRecords },
+    dryRun: true,
   },
   'POST /projects/:projectId/decisions': {
     name: 'knowledge.record-decision',

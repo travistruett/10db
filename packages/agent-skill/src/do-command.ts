@@ -1,7 +1,7 @@
 import { basename, dirname, resolve } from 'node:path';
+import { ActionBodyKind, type ActionDto } from '@10db/contracts';
 import { z } from 'zod';
 import { actionNamed, namesFile } from './actions-command';
-import type { ActionView } from './api-views';
 import type { CommandDeps } from './commands';
 import { FileBody, FormBody, succeeded, textOf, type Answered } from './connection';
 import { TendbError } from './errors';
@@ -87,7 +87,7 @@ function textParts(name: string, value: unknown): string[] {
 }
 
 /** The path with each id in its place. An id of dots alone would name another address. */
-function pathOf(action: ActionView, ids: ReadonlyMap<string, string>): string {
+function pathOf(action: ActionDto, ids: ReadonlyMap<string, string>): string {
   const wrong = action.params.filter((param) => /^\.{0,2}$/.test(ids.get(param) ?? ''));
   if (wrong.length > 0)
     throw new TendbError(
@@ -100,9 +100,9 @@ function pathOf(action: ActionView, ids: ReadonlyMap<string, string>): string {
 }
 
 /** The files the line sends, as the action's body takes them: each a file that can be read. */
-function filesOf(action: ActionView, line: Line, deps: CommandDeps) {
-  const fields = action.body?.kind === 'form' ? action.body.files : [];
-  const takesOne = action.body?.kind === 'file';
+function filesOf(action: ActionDto, line: Line, deps: CommandDeps) {
+  const fields = action.body?.kind === ActionBodyKind.Form ? action.body.files : [];
+  const takesOne = action.body?.kind === ActionBodyKind.File;
   if (line.files.length > 0 && !takesOne && fields.length === 0)
     throw new TendbError(`${action.name} takes no file.`);
   if (takesOne && line.files.length !== 1)
@@ -124,25 +124,28 @@ function filesOf(action: ActionView, line: Line, deps: CommandDeps) {
 
 /** The body: what is left of the input once its ids and query fields are taken, or the file. */
 function bodyOf(
-  action: ActionView,
+  action: ActionDto,
   fields: ReadonlyMap<string, unknown>,
   whole: unknown,
   files: ReturnType<typeof filesOf>,
 ): unknown {
   const extra = [...fields.keys()];
   const kind = action.body?.kind;
-  if (extra.length > 0 && (whole !== undefined || kind === undefined || kind === 'file'))
+  if (
+    extra.length > 0 &&
+    (whole !== undefined || kind === undefined || kind === ActionBodyKind.File)
+  )
     throw new TendbError(
       `${action.name} doesn't take ${extra.join(', ')}${whole === undefined ? '' : ' beside `body`'}. ` +
         `See action ${action.name}`,
     );
-  if (kind === undefined || kind === 'file') {
+  if (kind === undefined || kind === ActionBodyKind.File) {
     if (whole !== undefined) throw new TendbError(`${action.name} takes no fields in a body.`);
     const [file] = files;
     return file === undefined ? undefined : new FileBody(file.path);
   }
   const body = whole === undefined ? Object.fromEntries(fields) : whole;
-  if (kind === 'json') return body;
+  if (kind === ActionBodyKind.Json) return body;
   if (!isFields(body)) throw new TendbError(`${action.name} takes its fields as an object.`);
   const text = Object.entries(body).flatMap(([name, value]) =>
     textParts(name, value).map((part) => [name, part] as const),
@@ -151,7 +154,7 @@ function bodyOf(
 }
 
 /** The request an input object makes: its ids go in the path, its query fields after it, the rest in the body. */
-function requestOf(action: ActionView, line: Line, deps: CommandDeps) {
+function requestOf(action: ActionDto, line: Line, deps: CommandDeps) {
   const given = inputOf(line, deps);
   const fields = new Map(isFields(given) ? Object.entries(given) : []);
   const inBody = new Set(fieldsOf(action.body?.schema).map((field) => field.name));
@@ -270,7 +273,7 @@ function refusal(args: readonly string[], line: Line, answered: Answered): Tendb
 const inKB = (bytes: number): string => `${String(Math.ceil(bytes / 1024))} KB`;
 
 /** Prints an answer that is JSON, cut when it is long. An answer of other bytes is only told of. */
-function printAnswer(deps: CommandDeps, action: ActionView, bytes: Uint8Array): void {
+function printAnswer(deps: CommandDeps, action: ActionDto, bytes: Uint8Array): void {
   // An answer to a change can't be had by sending the change again.
   const again = action.reads
     ? 'Run it again with --out <path>'
