@@ -44,6 +44,8 @@ export function InboxSearchField({
     const onKey = (event: KeyboardEvent): void => {
       if (!event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== 'f') return;
+      // A modal owns the keyboard while it is open.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]') !== null) return;
       event.preventDefault();
       showPanel();
       wantsFocus.current = true;
