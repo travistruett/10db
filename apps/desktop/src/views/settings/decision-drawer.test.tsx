@@ -28,13 +28,12 @@ function Harness() {
 
 it('says what the decision asks and what 10db does', async () => {
   const base = judgeStatusDto();
-  serveJudge({
-    status: judgeStatusDto({
+  serveJudge(
+    judgeStatusDto({
       config: { ...base.config, accountId: work.id },
       account: { id: work.id, label: work.label, secretSet: true, secretState: 'set' },
     }),
-    accounts: [work],
-  });
+  );
   await renderWithDaemonAndRouter(<Harness />);
   const dialog = await screen.findByRole('dialog', { name: 'Who a Question Goes To' });
   expect(within(dialog).getByText(/Which of the project’s routes a question/)).toBeTruthy();

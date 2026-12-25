@@ -7,7 +7,7 @@ import { serveJudge } from '../../test/judge-fixtures';
 
 describe('Settings › Decisions', () => {
   it('says what the page is for, and its guide points to Knowledge for recorded decisions', async () => {
-    serveJudge({});
+    serveJudge();
     server.use(http.get(daemonUrl('/accounts'), () => HttpResponse.json([DEFAULT_ACCOUNT])));
     renderApp('/settings/decisions');
     expect(await screen.findByText(/Small calls 10db makes many times a day/)).toBeTruthy();

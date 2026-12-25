@@ -14,8 +14,6 @@ import {
   StepRole,
   SystemCheckDto,
 } from '@10db/contracts';
-import { CodeHighlightAdapterProvider } from '@mantine/code-highlight';
-import { MantineProvider } from '@mantine/core';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -28,13 +26,11 @@ import { delay, http, HttpResponse, ws, type HttpHandler, type WebSocketHandler 
 import { setupServer } from 'msw/node';
 import type { ReactElement, ReactNode } from 'react';
 import { App } from '../app';
-import { shikiAdapter } from '../conversation/shiki';
 import type { ConnectionResolver, DaemonConnection } from '../daemon/connection';
 import { DaemonProvider, type DaemonIntervals } from '../daemon/provider';
 import { DaemonQueryClient } from '../daemon/query-client';
 import { createAppRouter, type AppRouter } from '../router';
 import type { ShellStartupReader } from '../startup/startup-steps';
-import { cssVariablesResolver, theme } from '../theme';
 import { DEFAULT_ACCOUNT } from './account-fixtures';
 import { folderDto } from './folder-fixtures';
 import { githubStatusDto } from './github-fixtures';
@@ -42,6 +38,7 @@ import { modelMeasuresDto, rolePickDto, rolePicksDto } from './model-fixtures';
 import { playbookDto } from './playbook-fixtures';
 import { projectViewDto } from './fixtures';
 import { BUILDER_PERSON, slackConnection } from './people-fixtures';
+import { Themed } from './theme';
 
 /** The daemon every UI test talks to, through MSW. */
 export const TEST_CONNECTION: DaemonConnection = {
@@ -349,23 +346,17 @@ export function renderWithDaemon(
 ): { queryClient: QueryClient; rerender: (ui: ReactElement) => void } {
   const queryClient = testQueryClient();
   const wrapper = ({ children }: { readonly children: ReactNode }) => (
-    <MantineProvider
-      theme={theme}
-      cssVariablesResolver={cssVariablesResolver}
-      defaultColorScheme="dark"
-    >
-      <CodeHighlightAdapterProvider adapter={shikiAdapter}>
-        <QueryClientProvider client={queryClient}>
-          <DaemonProvider
-            resolve={opts.resolve ?? resolveTest}
-            {...(opts.intervals ? { intervals: opts.intervals } : {})}
-            {...(opts.readShell ? { readShell: opts.readShell } : {})}
-          >
-            {children}
-          </DaemonProvider>
-        </QueryClientProvider>
-      </CodeHighlightAdapterProvider>
-    </MantineProvider>
+    <Themed>
+      <QueryClientProvider client={queryClient}>
+        <DaemonProvider
+          resolve={opts.resolve ?? resolveTest}
+          {...(opts.intervals ? { intervals: opts.intervals } : {})}
+          {...(opts.readShell ? { readShell: opts.readShell } : {})}
+        >
+          {children}
+        </DaemonProvider>
+      </QueryClientProvider>
+    </Themed>
   );
   const { rerender } = render(ui, { wrapper });
   return { queryClient, rerender };

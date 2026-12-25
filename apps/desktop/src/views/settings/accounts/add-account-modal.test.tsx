@@ -15,13 +15,12 @@ import { judgeStatusDto, serveJudge } from '../../../test/judge-fixtures';
 function serve(): unknown[] {
   const posts: unknown[] = [];
   const live: AccountDto[] = [DEFAULT_ACCOUNT];
-  serveJudge({
-    status: judgeStatusDto({
+  serveJudge(
+    judgeStatusDto({
       config: { ...judgeStatusDto().config, accountId: null },
       account: null,
     }),
-    accounts: live,
-  });
+  );
   server.use(
     http.get(daemonUrl('/accounts'), () => HttpResponse.json(live)),
     http.post(daemonUrl('/accounts'), async ({ request }) => {

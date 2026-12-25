@@ -39,7 +39,7 @@ describe('MCP approval card', () => {
       http.get(daemonUrl('/inbox'), () => HttpResponse.json([card])),
       ...baseHandlers(),
     );
-    serveOpenRows(() => [card]);
+    serveOpenRows(card);
     renderApp('/inbox');
     expect(await findText('Run the repo\'s MCP server "mantine"?')).toBeTruthy();
     expect(getText('Runs: npx -y @mantine/mcp-server@9.7.2')).toBeTruthy();
