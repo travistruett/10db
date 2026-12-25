@@ -1822,6 +1822,36 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await page.getByRole('tab', { name: 'Decisions' }).click();
   await tree.getByText('All Decisions', { exact: true }).click();
 
+  // An area's records move to its folders when the area is removed, so no save loses one.
+  const headers = { Authorization: `Bearer ${E2E_TOKEN}` };
+  const project = `${daemonUrl}/projects/${loopProjectId}`;
+  const Projects = z.array(z.looseObject({ id: z.string(), areas: z.array(z.unknown()) }));
+  const listed = Projects.parse(
+    await (await page.request.get(`${daemonUrl}/projects`, { headers })).json(),
+  );
+  const areas = listed.find(({ id }) => id === loopProjectId)?.areas ?? [];
+  const added = await page.request.patch(project, {
+    headers,
+    data: { areas: [...areas, { name: 'gate-checks', globs: ['evals/**'] }] },
+  });
+  expect(added.ok()).toBe(true);
+  const filed = await page.request.post(`${project}/decisions`, {
+    headers,
+    data: {
+      scope: 'area',
+      area: 'gate-checks',
+      question: 'Who sets the eval bar?',
+      choice: 'The builder',
+      rationale: 'It is what a change is held to',
+    },
+  });
+  expect(filed.ok()).toBe(true);
+  const removed = await page.request.patch(project, { headers, data: { areas } });
+  expect(removed.ok()).toBe(true);
+  await tree.getByTitle('evals', { exact: true }).click();
+  await expect(decisions.getByRole('row', { name: /Who sets the eval bar.*Evals/ })).toBeVisible();
+  await tree.getByText('All Decisions', { exact: true }).click();
+
   // Reopening the window loses nothing: every record, its state and its history.
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Knowledge', level: 1 })).toBeVisible();

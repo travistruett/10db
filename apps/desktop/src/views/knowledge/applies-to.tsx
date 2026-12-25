@@ -102,6 +102,8 @@ export function AppliesTo({
   const parts = useProjectParts(projectId).data?.parts ?? [];
   const kinds = useKinds().data ?? [];
   const places = placesOf(record, parts, areas);
+  const gone =
+    record.scope === KnowledgeScope.Area && !areas.some(({ name }) => name === record.area);
   const shown = all ? places : places.slice(0, PARTS_SHOWN);
   const work = workText(record.tags, kinds);
   return (
@@ -124,6 +126,11 @@ export function AppliesTo({
           ) : null}
         </Group>
       )}
+      {gone ? (
+        <Text size="xs" c="dimmed">
+          gone
+        </Text>
+      ) : null}
       {work === '' ? null : (
         <Text size="xs" c="dimmed">
           {work}

@@ -59,6 +59,10 @@ no fields, because an empty body is a 400. Times are ISO 8601 strings. Ids are `
 A record's target is its `scope` plus `projectId` (null for `you`) and `area` (null unless scope is `area`). A write
 names the place with `scope` and `area`; the project comes from the URL (a create) or from the record replaced.
 
+A project change (`PATCH /projects/:id`) that removes or renames an area moves that area's current and proposed records
+to scope `project`, with the area's folders as `tags.parts` (none, so the whole project, where they can't be named). A
+record still under an area the project lacks is **lost**: no session gets it.
+
 ## Errors
 
 Every refusal is JSON.
@@ -179,7 +183,8 @@ on every page together, and `page` the page answered; ask for the next while `pa
 `GET /projects/:projectId/parts` (**Refused to agent-skill-token (403)**) answers the project's tree of parts, as the
 Knowledge page draws it: `parts` (`path`, `name`, `parent`, and `changes`, the indexes of the recent changes that touched
 it), `recentChanges`, `records` (each current record's `tags` and the parts its area covers) and `gone`, the parts a
-record names that the repository no longer has. A record's `untagged` is true while nobody has said what it applies to.
+record names that the repository no longer has. A record's `untagged` is true while nobody has said what it applies to,
+and `lost` while its area is one the project no longer has.
 
 `GET /projects/:projectId/paths` (**Refused to agent-skill-token (403)**) answers the repository's folders and files that
 are not parts of that tree. With `within=<folder>` it lists the folder's direct children, at most 500; with `q=<text>` the
@@ -195,14 +200,16 @@ a path the repository doesn't have.
 
 `POST /projects/:projectId/tag-suggestions` (**Refused to agent-skill-token (403)**) asks a model on the project's account
 what records are about, and writes nothing. The body is `{ "text": "…", "ofProject": true }` for one being written, or
-`{ "untagged": "principle" }` (or `"decision"`) for the newest 40 that nobody has said the place of. Each of
-`suggestions` has its `record` (null for a text), `tags`, and `sure`, false for a guess. When the account can't answer,
-`unavailable` says why and the list is empty.
+`{ "untagged": "principle" }` (or `"decision"`) for the newest 40 that nobody has said the place of, or
+`{ "lost": "decision" }` (or `"principle"`) for the newest 80 lost ones. Each of `suggestions` has its `record` (null
+for a text), `tags`, and `sure`, false for a guess. When the account can't answer, `unavailable` says why and the list
+is empty, except for lost records: those are all listed, the ones with no answer unsure and with only their own
+`kinds` and `stages`.
 
-`PATCH /projects/:projectId/tags` (**Refused to agent-skill-token (403)**) sets the tags of up to 40 current records in
+`PATCH /projects/:projectId/tags` (**Refused to agent-skill-token (403)**) sets the tags of up to 80 current records in
 place, with no new version: `records` (each a `kind`, `id` and `tags`) and `suggested`, how many `sure` suggestions were
-shown and how many were `kept` as they were. It answers `{ "tagged": 36 }`; a record replaced or withdrawn meanwhile is
-passed over.
+shown and how many were `kept` as they were. A lost record given here also moves to scope `project`. It answers
+`{ "tagged": 36 }`; a record replaced or withdrawn meanwhile, or whose area exists again, is passed over.
 
 **Search can be unavailable.** If a search index was damaged and the daemon could not rebuild it at start,
 `search` is `{ "available": false, "message": "Search is unavailable: …" }` and a request with `q` answers an
@@ -348,7 +355,8 @@ A managed session or 10db's answer detector can **propose** a principle. It wait
 - `GET /projects/:projectId/proposals?status=pending` (`pending` default, `accepted`, `rejected`) → an array of
   proposals: `{ id, projectId, kind: "principle", title, body, status, rationale, principle, sourceId, createdAt,
   updatedAt }`, where `principle` is the proposed principle (a `PrincipleDto`: `kind` there is `policy`,
-  `heuristic` or `belief`). Other proposal kinds are answered in the Inbox and are left out.
+  `heuristic` or `belief`). A proposal can name folders, in `principle.tags.parts`. Other proposal kinds are answered
+  in the Inbox and are left out.
 - `POST /proposals/:id/accept` → **200** with the proposal, now `accepted`, and its principle `confirmed`. Every
   field is optional, so send `{}` to accept as proposed. A field given replaces the proposal's before it is
   confirmed: `scope`, `area`, `tags`, `statement`, `kind`, `topicKey`. Also `note` (≤ 4000), `source` and `dryRun`. As on

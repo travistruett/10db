@@ -1,9 +1,12 @@
-import { KnowledgeScope, type KnowledgeTarget, type ProjectId } from '@10db/contracts';
+import { KnowledgeScope, type KnowledgeTarget, type ProjectViewDto } from '@10db/contracts';
 
-/** The target a stored record has, in the selected project. */
+/**
+ * The target a form starts a stored record at, in the selected project. A record of an area the project no longer has
+ * starts at the whole project, since a save can't name that area.
+ */
 export function recordTarget(
   record: { readonly scope: KnowledgeScope; readonly area: string | null },
-  projectId: ProjectId,
+  { id: projectId, areas }: Pick<ProjectViewDto, 'id' | 'areas'>,
 ): KnowledgeTarget {
   switch (record.scope) {
     case KnowledgeScope.You:
@@ -11,9 +14,9 @@ export function recordTarget(
     case KnowledgeScope.Project:
       return { scope: KnowledgeScope.Project, projectId };
     case KnowledgeScope.Area:
-      return record.area === null
-        ? { scope: KnowledgeScope.Project, projectId }
-        : { scope: KnowledgeScope.Area, projectId, area: record.area };
+      return areas.some(({ name }) => name === record.area) && record.area !== null
+        ? { scope: KnowledgeScope.Area, projectId, area: record.area }
+        : { scope: KnowledgeScope.Project, projectId };
   }
 }
 
