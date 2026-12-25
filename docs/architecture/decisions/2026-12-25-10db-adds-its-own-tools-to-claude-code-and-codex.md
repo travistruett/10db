@@ -17,8 +17,10 @@ builder's own Claude Code and Codex settings. Turning the switch off takes it ou
 - An entry is 10db's when it is just as `mcp add` writes it, with a command that ends
   `10db.app/Contents/MacOS/tendb-node` and one argument that ends `daemon/builder-mcp.mjs`, a hand registration
   included. 10db rewrites it when its app has moved. Any other entry of that name is the builder's and is left as it is,
-  on or off: a server of theirs, or 10db's with anything added, such as a variable, a time limit, `enabled = false` or a
-  tool they told Codex to always allow, which Codex keeps in the entry.
+  on or off: a server of theirs, or 10db's with anything added, such as a variable, a time limit or `enabled = false`.
+- A tool the builder tells Codex to always allow is no such change, though Codex keeps it in the entry
+  (`tools.<name>.approval_mode = "approve"`): the entry is still 10db's. An entry rewritten for a moved app loses it, so
+  Codex asks once more. Any other `approval_mode` is written by hand and is the builder's change.
 - A tool with no settings on this Mac (no `.claude.json`, no Codex folder) counts as not installed and is skipped. A
   command that fails is given up, and tried again at the next launch.
 - A command that takes over 20 seconds is told to end and given five more, and a 10db that closes waits up to five

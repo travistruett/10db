@@ -51,7 +51,8 @@ const APP_SCRIPT = '/daemon/builder-mcp.mjs';
 const TRANSLOCATED = '/AppTranslocation/';
 
 /**
- * An entry just as a tool's own `mcp add` writes 10db's: Codex the first two keys, Claude Code all four. Anything
+ * An entry just as a tool's own `mcp add` writes 10db's: Codex the first two keys, Claude Code all four. `tools` is
+ * where Codex keeps each tool the builder told it to always allow, which changes nothing of what 10db added. Anything
  * more in it is a change the builder made.
  */
 const AsAdded = z.strictObject({
@@ -59,6 +60,7 @@ const AsAdded = z.strictObject({
   args: z.tuple([z.string()]),
   type: z.literal('stdio').optional(),
   env: z.strictObject({}).optional(),
+  tools: z.record(z.string(), z.strictObject({ approval_mode: z.literal('approve') })).optional(),
 });
 type AsAdded = z.infer<typeof AsAdded>;
 

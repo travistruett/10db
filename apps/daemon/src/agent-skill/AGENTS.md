@@ -10,7 +10,7 @@ Installs the `10db-task` skill the app ships into `<builderHome>/.10db/skills/10
 - `mcp-registration.ts` keeps 10db's MCP server `10db-builder` in Claude Code's and Codex's own settings while the
   same switch is on (`docs/architecture/decisions/2026-12-25-10db-adds-its-own-tools-to-claude-code-and-codex.md`):
   - It changes them only through `mcp add` and `mcp remove`, and only an entry that is just as `mcp add` writes it
-    (`AsAdded`). A CLI release whose `mcp add` writes another key makes 10db's own entries read as the builder's: add the
+    (`AsAdded`), the tools Codex was told to always allow aside. A CLI release whose `mcp add` writes another key makes 10db's own entries read as the builder's: add the
     key there.
   - Both files are read, never written. `claude mcp get` starts the server to check on it, `codex mcp get` leaves out part
     of an entry, and `codex mcp add` replaces one of the same name without a word.

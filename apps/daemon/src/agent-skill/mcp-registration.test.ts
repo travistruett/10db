@@ -29,6 +29,10 @@ const moved = {
   command: '/Users/me/Downloads/10db.app/Contents/MacOS/tendb-node',
   args: ['/Users/me/Downloads/10db.app/Contents/Resources/daemon/builder-mcp.mjs'],
 };
+/** What Codex writes in an entry when the builder tells it to always allow a tool. */
+const approvals = { tendb_run: { approval_mode: 'approve' } };
+const allowed = { ...ours, tools: approvals };
+const allowedMoved = { ...moved, tools: approvals };
 const theirs = { command: '/Users/me/bin/10db-builder', args: ['--mine'] };
 
 /**
@@ -156,10 +160,14 @@ describe("10db's MCP server in the builder's agent tools", () => {
     { found: 'nothing', entry: null, enabled: false, state: NotAdded, left: null },
     { found: 'its own', entry: moved, enabled: false, state: NotAdded, left: null },
     { found: "another's", entry: theirs, enabled: false, state: LeftAsIs, left: theirs },
+    { found: 'its own, allowed', entry: allowed, enabled: true, state: Added, left: allowed },
+    { found: 'a moved one, allowed', entry: allowedMoved, enabled: true, state: Added, left: ours },
+    { found: 'its own, allowed', entry: allowed, enabled: false, state: NotAdded, left: null },
     ...[
       { env: { A: 'b' } },
       { enabled: false },
-      { tools: { tendb_run: { approval_mode: 'approve' } } },
+      { tools: { ...approvals, tendb_read: { approval_mode: 'prompt' } } },
+      { tools: { ...approvals, tendb_read: { output_token_limit: 9 } } },
     ].flatMap((change) =>
       [true, false].map((enabled) => {
         const changed = { ...moved, ...change };
