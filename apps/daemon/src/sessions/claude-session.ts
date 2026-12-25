@@ -546,7 +546,6 @@ export type ClaudeSession =
       readonly spec: LaneSessionSpec;
       /** The injected harness plugin directory. */
       readonly pluginDir: string;
-      /** The mode a sandboxed session runs in, over its spec's. */
       /** Days Claude Code keeps the transcript, over the builder's own setting. */
       readonly transcriptDays?: number;
       /** Asks whether the account is signed in, when a start gets no account. */

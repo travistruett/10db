@@ -14,6 +14,7 @@ export function changedLines(patch: string): { lines: string[]; cut: boolean; hu
   return {
     lines: texts.map((text) => text.slice(0, MAX_LINE_CHARS)),
     cut: texts.some((text) => text.length > MAX_LINE_CHARS),
-    hunk: /^@@/m.test(patch),
+    // Split on newlines alone: a multiline `^` also matches after a lone carriage return or U+2028 in a file's name.
+    hunk: patch.split('\n').some((line) => line.startsWith('@@')),
   };
 }

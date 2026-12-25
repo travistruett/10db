@@ -149,11 +149,16 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
     return body;
   }
 
-  /** Throws for a status that says the call failed, with the wait Slack asked for on a rate limit. */
+  /**
+   * Throws for a status that says the call failed, with the wait Slack asked for on a rate limit. The body is
+   * dropped unread, so the connection is freed.
+   */
   function refuseBadStatus(method: string, response: Response): void {
+    if (response.ok) return;
+    response.body?.cancel().catch(() => undefined);
     if (response.status === 429)
       throw new SlackError(method, 'ratelimited', retryAfter(response.headers.get('Retry-After')));
-    if (!response.ok) throw new SlackError(method, `http_${String(response.status)}`);
+    throw new SlackError(method, `http_${String(response.status)}`);
   }
 
   /** Runs `work` bounded by the injected clock: past `timeoutMs` its signal aborts and it fails as `timeout`. */
