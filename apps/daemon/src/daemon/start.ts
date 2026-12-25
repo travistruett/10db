@@ -2907,32 +2907,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       },
     };
   };
-  // Plan's and a chat's sessions run commands only in a read-only lane sandbox; with none they run none.
-  const conversationPrepare =
-    laneSandbox === null
-      ? undefined
-      : createShapePreparer({
-          state,
-          inbox,
-          git,
-          logger: logger.child({ component: 'shape' }),
-          laneSandbox,
-          protectedPaths: guarded,
-          projectEnv: () => launcher.projectEnv(),
-          exportAwsCredentials,
-          builderHome,
-          laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-          worktreeBase: worktreeRoot,
-          codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
-          listDirectory: directoryListings,
-        });
-  // A Full access chat's session: no sandbox of its own, so it needs none to start.
-  const conversationPrepareFullAccess = createFullAccessPreparer({
+  // What every chat, takeover and reporter session reads to set itself up.
+  const sessionReadDeps = {
     state,
     inbox,
     git,
-    logger: logger.child({ component: 'shape' }),
-    laneSandbox,
     protectedPaths: guarded,
     projectEnv: () => launcher.projectEnv(),
     exportAwsCredentials,
@@ -2940,6 +2919,22 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
     worktreeBase: worktreeRoot,
     codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
+  };
+  // Plan's and a chat's sessions run commands only in a read-only lane sandbox; with none they run none.
+  const conversationPrepare =
+    laneSandbox === null
+      ? undefined
+      : createShapePreparer({
+          ...sessionReadDeps,
+          logger: logger.child({ component: 'shape' }),
+          laneSandbox,
+          listDirectory: directoryListings,
+        });
+  // A Full access chat's session: no sandbox of its own, so it needs none to start.
+  const conversationPrepareFullAccess = createFullAccessPreparer({
+    ...sessionReadDeps,
+    logger: logger.child({ component: 'shape' }),
+    laneSandbox,
     listDirectory: directoryListings,
   });
   // The chat's open sessions: the shape service takes a session's owed planning rules from them.
@@ -3100,18 +3095,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     laneSandbox === null
       ? null
       : createTakeoverPreparer({
-          state,
-          inbox,
-          git,
+          ...sessionReadDeps,
           logger: logger.child({ component: 'takeover' }),
           laneSandbox,
-          protectedPaths: guarded,
-          projectEnv: () => launcher.projectEnv(),
-          exportAwsCredentials,
-          builderHome,
-          laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-          worktreeBase: worktreeRoot,
-          codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
         });
   const NO_SANDBOX_NOTE =
     "The sandbox is unavailable, so this terminal has none of the chat's MCP servers or setup.";
@@ -4670,18 +4656,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       launch: createReporterLaunch({ db, launcher }),
       prepare: createReporterPreparer({
         linearKeys: linearReads,
-        state,
-        inbox,
-        git,
+        ...sessionReadDeps,
         logger: logger.child({ component: 'linear-reporter' }),
         laneSandbox,
-        protectedPaths: guarded,
-        projectEnv: () => launcher.projectEnv(),
-        exportAwsCredentials,
-        builderHome,
-        laneWritableRoots: [worktreeRoot, ...allSandboxRoots],
-        worktreeBase: worktreeRoot,
-        codexLaneTempRoot: (sandboxRoots ?? namedSandboxRoots({}, homedir())).codexLanes,
       }),
     }),
   );
