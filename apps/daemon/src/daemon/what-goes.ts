@@ -23,6 +23,7 @@ import {
   TaskId,
   TrustGrantId,
   WorkstreamState,
+  hookWithoutKeys,
 } from '@10db/contracts';
 import {
   countTasksInColumn,
@@ -271,7 +272,10 @@ export function createWhatGoes(deps: WhatGoesDeps): WhatGoes {
       const hook = approvedHooks.find((one) => one.hash === hash);
       if (hook === undefined) throw new NotFoundError('approved hook', hash);
       const on = hook.matcher === '' ? hook.event : `${hook.event} (${hook.matcher})`;
-      return [`A ${on} hook that runs in "${projectName(projectId)}"`, hook.summary];
+      return [
+        `A ${on} hook that runs in "${projectName(projectId)}"`,
+        hookWithoutKeys(hook.summary),
+      ];
     },
     'DELETE /projects/:projectId/network-hosts/:host': ({ params }) => {
       const projectId = ProjectId.parse(params['projectId']);

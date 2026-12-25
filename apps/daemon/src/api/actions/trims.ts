@@ -1,4 +1,10 @@
 import {
+  addressWithoutKeys,
+  HIDDEN_VALUE,
+  HOOK_APPROVAL_DETAIL,
+  HookApprovalDetail,
+  type HookReview,
+  hookWithoutKeys,
   LinearReadsDto,
   MCP_APPROVAL_DETAIL,
   parseClaudeHarnessSettings,
@@ -14,8 +20,6 @@ import type { ACTIONS } from './table';
 
 type Trim = (answer: unknown) => unknown;
 
-const HIDDEN = '(hidden)';
-
 /** A trim of an object, or of each object in a list. */
 const each =
   <T>(shape: z.ZodType<T>, trim: (found: T) => unknown): Trim =>
@@ -27,7 +31,7 @@ function withoutEnvValues(text: string): string {
   const settings = parseClaudeHarnessSettings(text);
   const env = z.record(z.string(), z.unknown()).safeParse(settings['env']);
   if (!env.success) return text;
-  const names = Object.fromEntries(Object.keys(env.data).map((name) => [name, HIDDEN]));
+  const names = Object.fromEntries(Object.keys(env.data).map((name) => [name, HIDDEN_VALUE]));
   return JSON.stringify({ ...settings, env: names }, null, 2);
 }
 
@@ -41,20 +45,13 @@ const project = each(
 
 const Values = z.array(z.looseObject({ name: z.string() }));
 const namesOnly = (entries: z.infer<typeof Values>) =>
-  entries.map((entry) => ({ ...entry, value: HIDDEN }));
-
-/** An address without what can carry a key: its user, its query and its fragment. */
-function withoutKeys(address: string): string {
-  if (!URL.canParse(address)) return HIDDEN;
-  const { origin, protocol, host, pathname } = new URL(address);
-  return `${origin === 'null' ? `${protocol}//${host}` : origin}${pathname}`;
-}
+  entries.map((entry) => ({ ...entry, value: HIDDEN_VALUE }));
 
 const Server = z.looseObject({ args: z.array(z.string()), url: z.string().nullable() });
 const server = ({ args, url, ...rest }: z.infer<typeof Server>) => ({
   ...rest,
-  args: args.map(() => HIDDEN),
-  url: url === null ? null : withoutKeys(url),
+  args: args.map(() => HIDDEN_VALUE),
+  url: url === null ? null : addressWithoutKeys(url),
 });
 
 /** One of the builder's own MCP servers. */
@@ -80,18 +77,60 @@ const withoutConfigLines = (text: string): string =>
     .filter((line) => !CONFIG_LINE.test(line))
     .join('\n');
 
-/** The card that asks about a repo's MCP server shows its whole config; every other card is as it is. */
+const hookReview = (review: HookReview): HookReview => ({
+  ...review,
+  shown: hookWithoutKeys(review.shown),
+});
+
+/** A line of a hook card that spells out one hook: its event, its matcher and the whole hook. */
+const HOOK_LINE = /^(\W*\w+(?: \(.*\))?: )(\{.*\})$/;
+const withoutHookKeys = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) =>
+      line.replace(HOOK_LINE, (_, where: string, hook: string) => where + hookWithoutKeys(hook)),
+    )
+    .join('\n');
+
+/** The card about a repo's MCP server shows its whole config, and the one about its hooks each hook whole. */
 const card = each(
   z.looseObject({ body: z.string(), detail: z.record(z.string(), z.unknown()).nullable() }),
   (item) => {
     const config = item.detail?.[MCP_APPROVAL_DETAIL];
-    if (config === undefined) return item;
+    if (config !== undefined)
+      return {
+        ...item,
+        body: withoutConfigLines(item.body),
+        detail: { ...item.detail, [MCP_APPROVAL_DETAIL]: repoServer(RepoServer.parse(config)) },
+      };
+    const hooks = item.detail?.[HOOK_APPROVAL_DETAIL];
+    if (hooks === undefined) return item;
+    const { pending, leftOut } = HookApprovalDetail.parse(hooks);
     return {
       ...item,
-      body: withoutConfigLines(item.body),
-      detail: { ...item.detail, [MCP_APPROVAL_DETAIL]: repoServer(RepoServer.parse(config)) },
+      body: withoutHookKeys(item.body),
+      detail: {
+        ...item.detail,
+        [HOOK_APPROVAL_DETAIL]: {
+          pending: pending.map(hookReview),
+          leftOut: leftOut.map(hookReview),
+        },
+      },
     };
   },
+);
+
+/** What comes along into a project's sessions, with the hooks the builder approved or keeps off. */
+const Hooks = z.array(z.looseObject({ summary: z.string() }));
+const hookSummaries = (hooks: z.infer<typeof Hooks>) =>
+  hooks.map((hook) => ({ ...hook, summary: hookWithoutKeys(hook.summary) }));
+const projectTrust = each(
+  z.looseObject({ approvedHooks: Hooks, keptOffHooks: Hooks }),
+  ({ approvedHooks, keptOffHooks, ...rest }) => ({
+    ...rest,
+    approvedHooks: hookSummaries(approvedHooks),
+    keptOffHooks: hookSummaries(keptOffHooks),
+  }),
 );
 
 /** The label is the part of a link's address that a row keeps. */
@@ -126,6 +165,9 @@ const TRIMS: Partial<Record<keyof typeof ACTIONS, Trim>> = {
     z.looseObject({ mcpServers: z.array(YourServer) }),
     ({ mcpServers, ...rest }) => ({ ...rest, mcpServers: mcpServers.map(yourServer) }),
   ),
+  'GET /projects/:projectId/trust': projectTrust,
+  'DELETE /projects/:projectId/hook-approvals/:hash': projectTrust,
+  'DELETE /projects/:projectId/kept-off-hooks/:hash': projectTrust,
   'GET /projects/:projectId/repo-mcp-servers': each(
     z.looseObject({ servers: z.array(RepoServer.extend({ body: z.string() })) }),
     ({ servers, ...rest }) => ({
@@ -144,7 +186,7 @@ const TRIMS: Partial<Record<keyof typeof ACTIONS, Trim>> = {
   })),
   'GET /inbox/:id/compose': each(z.looseObject({ text: z.string() }), ({ text, ...rest }) => ({
     ...rest,
-    text: withoutConfigLines(text),
+    text: withoutHookKeys(withoutConfigLines(text)),
   })),
   'POST /inbox/:id/answer': card,
   'POST /inbox/:id/take-back': card,

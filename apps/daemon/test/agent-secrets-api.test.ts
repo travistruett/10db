@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
@@ -8,8 +9,11 @@ import {
   Answerer,
   AppCommandIntent,
   ChatDto,
+  CONFIRM_HEADER,
+  ConfirmFirstDto,
   DevicePlatform,
   GuestAdapter,
+  type HookReview,
   InboxItemId,
   mintId,
   PassOpenedDto,
@@ -31,7 +35,9 @@ import { z } from 'zod';
 import { ACTIONS, Who } from '../src/api/actions';
 import type { RunningDaemon } from '../src/daemon';
 import type { Keychain } from '../src/environment';
+import { createInboxService, requestHookApproval } from '../src/inbox';
 import { silentLogger } from '../src/log';
+import { approveHooks, keepHooksOff } from '../src/permissions';
 import { createCommandRecorder } from '../src/pictures';
 import { FakeAdapter } from '../src/sessions';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -55,6 +61,8 @@ let agentToken: string;
 let params: Readonly<Record<string, string>>;
 /** The query of each read that takes one. */
 let queries: Readonly<Record<string, string>>;
+/** The card that asks about a hook of the repo's. */
+let hookCard: InboxItemId;
 
 /** Every item holds a mark of its own, so an answer that reads one names it. */
 const keychain: Keychain = {
@@ -78,6 +86,22 @@ const mcpServer = (place: string) => ({
   args: ['tool', '--key', secret(`${place}_args`)],
   env: { TOOL_KEY: secret(`${place}_env`) },
 });
+
+/** A hook of the repo's that calls an address, a key in each place it takes one. */
+const httpHook = (place: string): HookReview => ({
+  hash: createHash('sha256').update(place).digest('hex'),
+  event: 'PostToolUse',
+  matcher: 'Bash',
+  type: 'http',
+  shown: JSON.stringify({
+    headers: { Authorization: `Bearer ${secret(`${place}_header`)}` },
+    type: 'http',
+    url: `https://me:${secret(`${place}_user`)}@hooks.example/done?key=${secret(`${place}_query`)}#${secret(`${place}_fragment`)}`,
+  }),
+  owned: false,
+});
+const APPROVED_HOOK = httpHook('approved_hook');
+const KEPT_OFF_HOOK = httpHook('kept_off_hook');
 
 const call = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
   fetch(`${daemon.url}${path}`, {
@@ -161,6 +185,12 @@ beforeAll(async () => {
     .array(z.object({ id: InboxItemId }))
     .parse(await asBuilder('GET', '/inbox?state=OPEN'));
   if (card === undefined) throw new Error('no card for the repo server');
+  daemon.state.write((ctx) => {
+    approveHooks(ctx, project.id, [APPROVED_HOOK]);
+    keepHooksOff(ctx, project.id, [KEPT_OFF_HOOK]);
+  });
+  const inbox = createInboxService({ state: daemon.state, onParkedAnswer: () => undefined });
+  hookCard = requestHookApproval(inbox, project.id, [httpHook('waiting_hook')], []).id;
   const { pass } = PassOpenedDto.parse(
     await asBuilder('POST', `/projects/${project.id}/passes`, {
       name: 'Polish',
@@ -272,6 +302,7 @@ const SEEDED = [
   'GET /projects',
   'GET /accounts',
   'GET /settings/trust',
+  'GET /projects/:projectId/trust',
   'GET /projects/:projectId/repo-mcp-servers',
   'GET /projects/:projectId/commands',
   'GET /inbox',
@@ -309,5 +340,35 @@ describe('what an agent is shown', () => {
     }
     expect(SEEDED.filter((route) => !answered.has(route))).toEqual([]);
     expect(shown).toEqual([]);
+  });
+
+  it('never holds one in what an action answers', async () => {
+    const project = `/projects/${params['projectId'] ?? ''}`;
+    const agent = { Authorization: `Bearer ${agentToken}` };
+    const answers: string[] = [];
+    const answered = async (method: string, path: string, body?: unknown, code?: string) => {
+      const res = await call(
+        code === undefined ? agent : { ...agent, [CONFIRM_HEADER]: code },
+        method,
+        path,
+        body,
+      );
+      const text = await res.text();
+      answers.push(`${method} ${path}: ${String(res.status)} ${text}`);
+      return { status: res.status, text };
+    };
+    expect((await answered('GET', `/inbox/${hookCard}/compose`)).status).toBe(200);
+    expect(
+      (await answered('DELETE', `${project}/kept-off-hooks/${KEPT_OFF_HOOK.hash}`)).status,
+    ).toBe(200);
+    const revoke = ['DELETE', `${project}/hook-approvals/${APPROVED_HOOK.hash}`] as const;
+    const asked = await answered(...revoke);
+    expect(asked.status, asked.text).toBe(409);
+    // What goes still says which hook it is.
+    expect(asked.text).toContain('https://hooks.example/done');
+    const { code } = ConfirmFirstDto.parse(JSON.parse(asked.text));
+    expect((await answered(...revoke, undefined, code)).status).toBe(200);
+
+    expect(answers.filter((answer) => answer.includes('m4rkedsecret'))).toEqual([]);
   });
 });
