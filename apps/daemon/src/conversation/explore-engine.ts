@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConflictError,
   EventType,
   ConversationOwnerKind,
@@ -6,6 +7,7 @@ import {
   ConversationItemKind,
   ConversationProfile,
   ConversationState,
+  ForbiddenError,
   ModelSwitch,
   TurnMarker,
   type ConversationDto,
@@ -31,7 +33,7 @@ import {
   type ConversationRow,
 } from '@10db/db';
 import { projectAgentOf } from '../environment';
-import { AGENT_MESSAGE_NOT_SENT, wroteByAgent } from './agent-starters';
+import { AGENT_MESSAGE_NOT_SENT, askedByAgent, ONLY_BUILDER_WRITES } from './agent-starters';
 import { pushedAgainAfter } from './delivery-rules';
 import type { ExploreLaunch, ExploreOwnerHooks } from './explore-hooks';
 import { settleRestart } from './explore-recovery';
@@ -134,6 +136,12 @@ export interface ExploreEngine {
   openLaunch(id: ConversationId): ExploreLaunch | null;
   /** The Full access the owner gave the conversation's starting turn; null where it gave none. */
   turnAccess(id: ConversationId): boolean | null;
+  /**
+   * Refuses an agent what would start or go on with a turn that has Full access: the next one, or the one that runs.
+   * Called in the write that stores what it asks. A session left open between turns is closed before a turn of other
+   * access starts, so it doesn't count. Throws ForbiddenError.
+   */
+  refuseAgent(id: ConversationId, by: Answerer): void;
   live(id: ConversationId): ConversationLiveDto;
   /**
    * Conversations `starting`, `running`, `waiting_card` or `stopping`: what an update drain waits for. A
@@ -268,7 +276,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const withdrawAgents = (rt: Runtime): boolean => {
     const conv = conversation(rt.id);
     if (hooksOf(conv).fullAccess?.(conv) !== true) return false;
-    const waiting = unpushed(rt).filter(wroteByAgent);
+    const waiting = unpushed(rt).filter(askedByAgent);
     if (waiting.length === 0) return false;
     state.write((ctx) => {
       for (const item of waiting) {
@@ -583,7 +591,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         const session = rt.session;
         if (session === null) return;
         for (const item of unpushed(rt))
-          if (wroteByAgent(item) === rt.agentsTurn) turns.handTo(rt, session, [item]);
+          if (askedByAgent(item) === rt.agentsTurn) turns.handTo(rt, session, [item]);
         return;
       }
       case E.CancelStart: {
@@ -905,6 +913,18 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
     turnAccess(id) {
       const conv = conversation(id);
       return hooksOf(conv).turnAccess?.(conv) ?? null;
+    },
+    refuseAgent(id, by) {
+      if (by === Answerer.Builder) return;
+      const rt = runtimeOf(id);
+      const conv = conversation(id);
+      const hooks = hooksOf(conv);
+      // The open session says what the turn runs with; before one opens, what the turn was given as it started.
+      const launch = rt.session?.open.launch;
+      const running =
+        launch === undefined ? hooks.turnAccess?.(conv) === true : launch.fullAccess === true;
+      if (hooks.fullAccess?.(conv) === true || (BUSY.has(rt.state) && running))
+        throw new ForbiddenError(ONLY_BUILDER_WRITES);
     },
     view(id) {
       const rt = runtimeOf(id);

@@ -156,7 +156,8 @@ export const SETTINGS_ACTIONS = {
     name: 'settings.export-data',
     says: "Write 10db's data to a file in a folder",
     did: "wrote 10db's data to a file in a folder",
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: "a folder in a checkout, a git tree, a worktree or 10db's own folders",
     body: { kind: 'json', schema: ExportInput },
   },
   'POST /settings/restore': {

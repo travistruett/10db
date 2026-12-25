@@ -378,7 +378,6 @@ import type {
   ProposalVerdictAccept,
   ProposalVerdictReject,
   ProvenanceDto,
-  RigorSource,
   PassOpenInEditorRequest,
   PassTurnFileDiffDto,
 } from '@10db/contracts';
@@ -570,17 +569,11 @@ export interface ApiServices extends PlanRecordServices {
   getTask(taskId: TaskId): TaskDto;
   /**
    * Throws InvalidError when the task's landing names a branch origin does not have, so the
-   * answer may come after asking origin. A rigor in `input` is pinned as `rigorSource` says: the builder's
-   * when left out, which is how the builder's own sessions (the Board, the API and the builder MCP) set it; a proposal's is the agent's.
+   * answer may come after asking origin. A rigor or a kind in `input` is pinned as set by whoever `by` says asked.
    * Each method that takes `by` throws ForbiddenError when it is an agent's and sets what stays the builder's
    * (`api/actions/yours.ts`).
    */
-  createTask(
-    projectId: ProjectId,
-    input: NewTaskInput,
-    by: Answerer,
-    rigorSource?: RigorSource,
-  ): TaskDto | Promise<TaskDto>;
+  createTask(projectId: ProjectId, input: NewTaskInput, by: Answerer): TaskDto | Promise<TaskDto>;
   /**
    * Resolves when the sizing in flight for these tasks has ended, or after a short wait, whichever is
    * first; never rejects. A start from the Board, the API or the builder's MCP awaits it before it reads
@@ -720,14 +713,15 @@ export interface ApiServices extends PlanRecordServices {
    * Close Pass, confirmed: stops every agent of the pass, and closes in the background only when the
    * lists are still the ones the token names; otherwise answers them again with what changed.
    * Refused (409) while the pass is not open or Your folder is off its branch, and for choices the
-   * lists do not allow.
+   * lists do not allow. Throws ForbiddenError for an agent's that signs a page off, or that lands the
+   * pass where the project holds its work for the builder to merge.
    */
-  closePass(passId: PassId, input: PassCloseRequest): Promise<PassCloseAnswerDto>;
+  closePass(passId: PassId, input: PassCloseRequest, by: Answerer): Promise<PassCloseAnswerDto>;
   /**
    * Continue Close: the close of a closing pass whose job stopped goes on from its recorded step.
-   * Refused (409) for a pass that is not closing.
+   * Refused (409) for a pass that is not closing, and to an agent where `closePass` is.
    */
-  continueClose(passId: PassId): PassCloseContinueDto;
+  continueClose(passId: PassId, by: Answerer): Promise<PassCloseContinueDto>;
   /** Whether Open Pull Request is offered for the pass (spec §8.3), why not, and what it would do. */
   passPullRequest(passId: PassId): Promise<PassPullRequestPreviewDto>;
   /**
@@ -892,7 +886,7 @@ export interface ApiServices extends PlanRecordServices {
    * saying why, for a path that can't be linked (outside the home, under Downloads, Desktop or Documents,
    * gone, or one no session may read).
    */
-  addTaskLink(taskId: TaskId, path: string): TaskLinkDto;
+  addTaskLink(taskId: TaskId, path: string, by: Answerer): TaskLinkDto;
   /** Takes a link off a task. NotFoundError when the task holds no such link. */
   removeTaskLink(taskId: TaskId, linkId: TaskLinkId): void;
   /**
@@ -1013,7 +1007,7 @@ export interface ApiServices extends PlanRecordServices {
   getSmallProposalLimit(projectId: ProjectId): SmallProposalLimitDto;
   setSmallProposalLimit(projectId: ProjectId, input: SmallProposalLimitDto): SmallProposalLimitDto;
   /** Rehearse, and opening the Convert modal with an unrehearsed task (spec §7). */
-  rehearseShape(shapeId: ShapeId, input: ShapeRehearseInput): ShapeRehearseResult;
+  rehearseShape(shapeId: ShapeId, input: ShapeRehearseInput, by: Answerer): ShapeRehearseResult;
   /** The picture of a mock-up image of the plan. */
   shapeMockupImage(
     shapeId: ShapeId,
@@ -1030,17 +1024,25 @@ export interface ApiServices extends PlanRecordServices {
     shapeId: ShapeId,
     attachmentId: ShapeAttachmentId,
     input: FigmaPressInput,
+    by: Answerer,
   ): { status: 'started' | 'running' };
   /** Opens a mock-up's Figma frame in the builder's browser. */
   openFigmaFrame(shapeId: ShapeId, attachmentId: ShapeAttachmentId): Promise<void>;
   /** Plan review on the given rows (or all); `tasks` counts the goals and loose tasks it reads. */
-  reviewShape(shapeId: ShapeId, input: ShapeRehearseInput): ShapeRehearseResult;
+  reviewShape(shapeId: ShapeId, input: ShapeRehearseInput, by: Answerer): ShapeRehearseResult;
   /** Design review on the given rows (or all): answers once the pictures are taken and the turn is queued. */
-  designReviewShape(shapeId: ShapeId, input: ShapeRehearseInput): Promise<ShapeRehearseResult>;
+  designReviewShape(
+    shapeId: ShapeId,
+    input: ShapeRehearseInput,
+    by: Answerer,
+  ): Promise<ShapeRehearseResult>;
   /** The builder dismisses a finding or a rehearsal question. */
   dismissShapeFinding(shapeId: ShapeId, findingId: ShapeFindingId, input: ShapeDismissInput): void;
-  /** Ship anyway (from OPEN) or Retry (from FAILED). */
-  shipBatch(id: BatchId): BatchDto;
+  /**
+   * Ship anyway (from OPEN) or Retry (from FAILED). Throws ForbiddenError for an agent's in a local project that
+   * holds its work for the builder; a held pull request is shipped and left for the builder to merge.
+   */
+  shipBatch(id: BatchId, by: Answerer): BatchDto;
   /** `answerer` is who asked, as `retryWorkstream` takes it. */
   abandonBatch(id: BatchId, answerer?: Answerer): BatchDto;
   /**
@@ -1150,7 +1152,7 @@ export interface ApiServices extends PlanRecordServices {
   /** A new chat on the project's account; ConflictError, in words, on an account that runs none yet. */
   createChat(input: ChatCreateInput): ChatDto;
   /** Discuss a goal: a new Plan session in its project that starts from the goal; NotFoundError for an unknown goal. */
-  discussGoal(goalId: GoalId): ChatDto;
+  discussGoal(goalId: GoalId, by: Answerer): ChatDto;
   /** The chat the builder asks about a task in, from its drawer; null before the first question. */
   taskDiscussion(taskId: TaskId): DiscussionDto;
   /** The same chat, made when there is none open; NotFoundError for an unknown task. It starts no turn. */
@@ -1176,6 +1178,7 @@ export interface ApiServices extends PlanRecordServices {
   chooseChatWork(
     id: ChatId,
     choice: ChatWorkChoice,
+    by: Answerer,
   ): Promise<{ readonly settled: boolean; readonly work: ChatWork }>;
   /** The title row's Commit: the files given, in the session's own folder; answers the state after it. */
   chatCommit(
@@ -1244,7 +1247,7 @@ export interface ApiServices extends PlanRecordServices {
   keepAwake(): KeepAwakeStatus;
   setKeepAwake(mode: KeepAwakeMode): KeepAwakeStatus;
   /** Export data: writes one export file into the folder `dir`. */
-  exportData(dir: string): Promise<ExportResultDto>;
+  exportData(dir: string, by: Answerer): Promise<ExportResultDto>;
   /** Restore From Export: stages the file and restarts into it; asks first where there are projects. */
   restoreData(input: RestoreInput): RestoreResultDto;
   /** The active projects whose repository is not at the path 10db has for it. */
@@ -1518,7 +1521,11 @@ export interface ApiServices extends PlanRecordServices {
   /** The Slack workspace a project is bound to, and its Linear reporting. */
   projectIntegrations(projectId: ProjectId): ProjectIntegrationsDto;
   /** From Linear: a Plan session that imports issues through the project's account; ConflictError when the account has no Linear. */
-  importFromLinear(projectId: ProjectId, issueIds?: readonly string[]): Promise<ChatDto>;
+  importFromLinear(
+    projectId: ProjectId,
+    issueIds: readonly string[] | undefined,
+    by: Answerer,
+  ): Promise<ChatDto>;
   /** The open issues the project's key sees; ConflictError without a usable key. */
   listLinearIssues(projectId: ProjectId): Promise<LinearIssuesDto>;
   /** Imports the chosen issues as tasks, all or none, parked or on the board; nothing is written to Linear. */
@@ -1611,9 +1618,9 @@ export interface ApiServices extends PlanRecordServices {
   dismissPlaybookMoveReport(): void;
   listKinds(): KindDto[];
   /** Throws ConflictError for a key another kind has. */
-  createKind(input: KindInput): KindDto;
-  patchKind(id: KindId, patch: KindPatch): KindDto;
-  deleteKind(id: KindId): void;
+  createKind(input: KindInput, by: Answerer): KindDto;
+  patchKind(id: KindId, patch: KindPatch, by: Answerer): KindDto;
+  deleteKind(id: KindId, by: Answerer): void;
   /** Puts a kind at a place in the list and answers the list. */
   moveKind(input: KindOrderInput): KindDto[];
   /** What each account offers, with its launch ID and its own price. */
@@ -1638,13 +1645,8 @@ export interface ApiServices extends PlanRecordServices {
   ): ProjectDto | Promise<ProjectDto>;
   listRoutingRules(projectId: ProjectId): RoutingRuleDto[];
   setRoutingRules(projectId: ProjectId, input: RoutingRulesInput): RoutingRuleDto[];
-  /** A rigor in `patch` is pinned as `rigorSource` says: the builder's when left out. */
-  patchTask(
-    id: TaskId,
-    patch: TaskPatch,
-    by: Answerer,
-    rigorSource?: RigorSource,
-  ): TaskDto | Promise<TaskDto>;
+  /** A rigor or a kind `patch` sets is pinned as set by whoever `by` says asked; one it leaves as it was keeps its own. */
+  patchTask(id: TaskId, patch: TaskPatch, by: Answerer): TaskDto | Promise<TaskDto>;
   /** Places a task in a column between new neighbours; throws ConflictError for a stale or locked move. */
   moveTask(id: TaskId, move: TaskMove): TaskDto;
   listBoardColumns(projectId: ProjectId): BoardColumnDto[];

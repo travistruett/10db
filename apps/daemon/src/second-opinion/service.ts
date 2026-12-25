@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConflictError,
   ConversationState,
   ShapeFindingState,
@@ -217,7 +218,7 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       state.write((ctx) => {
         insertOpinion(ctx, chat.conversationId, draft);
       });
-      deps.chat.carryOn(chat.id, FILL_REQUEST, FILL_SHOWN);
+      deps.chat.carryOn(chat.id, FILL_REQUEST, FILL_SHOWN, Answerer.Builder);
       return draft;
     },
 

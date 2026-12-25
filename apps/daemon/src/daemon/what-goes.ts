@@ -23,6 +23,7 @@ import {
   TaskId,
   TrustGrantId,
   WorkstreamState,
+  hookWithoutKeys,
 } from '@10db/contracts';
 import {
   countTasksInColumn,
@@ -46,6 +47,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import {
+  refuseHeldMerge,
   refuseYours,
   type ApiServices,
   type AskedCall,
@@ -59,6 +61,7 @@ import { readEvalManifest } from '../evals';
 import { GitError, type Git } from '../git';
 import { keptRef, pagesAbandoned, readKeptRef } from '../pass';
 import { listNetworkHosts } from '../permissions';
+import { approvalSettings, refuseEndedApprovals } from './kept-approvals';
 
 export interface WhatGoesDeps {
   readonly db: DbReader;
@@ -126,6 +129,12 @@ export function createWhatGoes(deps: WhatGoesDeps): WhatGoes {
     },
     'DELETE /kinds/:kindId': ({ params }) => {
       const kind = getKind(db, KindId.parse(params['kindId']));
+      const now = approvalSettings(db, null);
+      refuseEndedApprovals(
+        Answerer.Agent,
+        now,
+        now.map((s) => ({ ...s, kinds: s.kinds.filter((k) => k.id !== kind.id) })),
+      );
       const tasks = countTasksOfKind(db, kind.key);
       return [
         `The kind "${kind.label}"`,
@@ -223,9 +232,11 @@ export function createWhatGoes(deps: WhatGoesDeps): WhatGoes {
     },
     'POST /chats/:chatId/merge': async ({ params, signal }) => {
       const chat = getChat(db, ChatId.parse(params['chatId']));
+      const project = getProject(db, chat.projectId);
+      refuseHeldMerge(Answerer.Agent, project);
       const work = await services.chatWorkState(chat.id, signal);
       const title = chat.title ?? CHAT_DEFAULT_TITLE;
-      const into = work.baseBranch ?? getProject(db, chat.projectId).baseBranch;
+      const into = work.baseBranch ?? project.baseBranch;
       const what =
         work.next === ChatGitStep.Merge && work.pullRequest !== null
           ? `Pull request #${String(work.pullRequest.number)} of "${title}", into ${into}`
@@ -264,7 +275,10 @@ export function createWhatGoes(deps: WhatGoesDeps): WhatGoes {
       const hook = approvedHooks.find((one) => one.hash === hash);
       if (hook === undefined) throw new NotFoundError('approved hook', hash);
       const on = hook.matcher === '' ? hook.event : `${hook.event} (${hook.matcher})`;
-      return [`A ${on} hook that runs in "${projectName(projectId)}"`, hook.summary];
+      return [
+        `A ${on} hook that runs in "${projectName(projectId)}"`,
+        hookWithoutKeys(hook.summary),
+      ];
     },
     'DELETE /projects/:projectId/network-hosts/:host': ({ params }) => {
       const projectId = ProjectId.parse(params['projectId']);

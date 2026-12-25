@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { InvalidError, TaskLinkKind, type TaskId } from '@10db/contracts';
+import { Answerer, InvalidError, TaskLinkKind, type TaskId } from '@10db/contracts';
 import { createTestStore, insertTask, listTaskLinks, seedProject } from '@10db/db';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
@@ -37,7 +37,8 @@ afterEach(() => {
   temp.cleanup();
 });
 
-const link = (path: string) => addTaskLink({ state, home, dataDir }, taskId, path);
+const link = (path: string) =>
+  addTaskLink({ state, home, dataDir }, taskId, path, Answerer.Builder);
 const forSession = () => linksForSession({ home, dataDir }, state.db, taskId);
 
 it('opens a linked file in place while it is there, and names it gone once it is not', () => {

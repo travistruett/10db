@@ -283,6 +283,7 @@ import {
   radarSettingsYours,
   refuseYours,
   trimmedForAgent,
+  UntrimmedAnswerError,
 } from './actions';
 import { ProjectPatchRequest } from './project-patch-route';
 import {
@@ -967,7 +968,9 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/radar/topics/:id/conversation', (c) =>
       deps.radar
-        ? c.json(deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id'))))
+        ? c.json(
+            deps.radar.startTopicConversation(ResearchTopicId.parse(c.req.param('id')), askedBy(c)),
+          )
         : c.json({ error: 'not_implemented' }, 501),
     )
     .get('/radar/topics/:id', (c) =>
@@ -1593,6 +1596,7 @@ export function createApp(deps: ApiDeps) {
         const answer = await deps.services.chooseChatWork(
           ChatId.parse(c.req.param('chatId')),
           c.req.valid('json'),
+          askedBy(c),
         );
         return c.json(answer.work, answer.settled ? 200 : 409);
       },
@@ -1686,7 +1690,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): ShapeRehearseInput => ShapeRehearseInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.rehearseShape(ShapeId.parse(c.req.param('shapeId')), c.req.valid('json')),
+          deps.services.rehearseShape(
+            ShapeId.parse(c.req.param('shapeId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
           202,
         ),
     )
@@ -1719,6 +1727,7 @@ export function createApp(deps: ApiDeps) {
             ShapeId.parse(c.req.param('shapeId')),
             ShapeAttachmentId.parse(c.req.param('attachmentId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           202,
         ),
@@ -1735,7 +1744,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): ShapeRehearseInput => ShapeRehearseInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.reviewShape(ShapeId.parse(c.req.param('shapeId')), c.req.valid('json')),
+          deps.services.reviewShape(
+            ShapeId.parse(c.req.param('shapeId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
           202,
         ),
     )
@@ -1747,6 +1760,7 @@ export function createApp(deps: ApiDeps) {
           await deps.services.designReviewShape(
             ShapeId.parse(c.req.param('shapeId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           202,
         ),
@@ -1790,7 +1804,7 @@ export function createApp(deps: ApiDeps) {
       c.json(deps.services.getGoalShape(GoalId.parse(c.req.param('goalId')))),
     )
     .post('/goals/:goalId/discuss', (c) =>
-      c.json(deps.services.discussGoal(GoalId.parse(c.req.param('goalId')))),
+      c.json(deps.services.discussGoal(GoalId.parse(c.req.param('goalId')), askedBy(c))),
     )
     .get('/tasks/:taskId/discussion', (c) =>
       c.json(deps.services.taskDiscussion(TaskId.parse(c.req.param('taskId')))),
@@ -2480,11 +2494,18 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): PassCloseRequest => PassCloseRequest.parse(value)),
       async (c) =>
         c.json(
-          await deps.services.closePass(PassId.parse(c.req.param('passId')), c.req.valid('json')),
+          await deps.services.closePass(
+            PassId.parse(c.req.param('passId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
         ),
     )
-    .post('/passes/:passId/close/continue', (c) =>
-      c.json(deps.services.continueClose(PassId.parse(c.req.param('passId'))), 202),
+    .post('/passes/:passId/close/continue', async (c) =>
+      c.json(
+        await deps.services.continueClose(PassId.parse(c.req.param('passId')), askedBy(c)),
+        202,
+      ),
     )
     .post('/passes/:passId/tasks/:taskId/sign-off', (c) =>
       c.json(
@@ -2528,7 +2549,7 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/batches/:batchId/ship', (c) =>
-      c.json(deps.services.shipBatch(BatchId.parse(c.req.param('batchId')))),
+      c.json(deps.services.shipBatch(BatchId.parse(c.req.param('batchId')), askedBy(c))),
     )
     .post('/batches/:batchId/abandon', (c) =>
       c.json(
@@ -3012,6 +3033,7 @@ export function createApp(deps: ApiDeps) {
           await deps.services.importFromLinear(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json').issueIds,
+            askedBy(c),
           ),
         ),
     )
@@ -3177,7 +3199,7 @@ export function createApp(deps: ApiDeps) {
     .post(
       '/kinds',
       validator('json', (value): KindInput => KindInput.parse(value)),
-      (c) => c.json(deps.services.createKind(c.req.valid('json')), 201),
+      (c) => c.json(deps.services.createKind(c.req.valid('json'), askedBy(c)), 201),
     )
     .put(
       '/kinds/order',
@@ -3188,10 +3210,16 @@ export function createApp(deps: ApiDeps) {
       '/kinds/:kindId',
       validator('json', (value): KindPatch => KindPatch.parse(value)),
       (c) =>
-        c.json(deps.services.patchKind(KindId.parse(c.req.param('kindId')), c.req.valid('json'))),
+        c.json(
+          deps.services.patchKind(
+            KindId.parse(c.req.param('kindId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
+        ),
     )
     .delete('/kinds/:kindId', (c) => {
-      deps.services.deleteKind(KindId.parse(c.req.param('kindId')));
+      deps.services.deleteKind(KindId.parse(c.req.param('kindId')), askedBy(c));
       return c.body(null, 204);
     })
     .get('/judge', async (c) => c.json(await deps.services.judgeStatus()))
@@ -3389,7 +3417,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): TaskLinkInput => TaskLinkInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.addTaskLink(TaskId.parse(c.req.param('taskId')), c.req.valid('json').path),
+          deps.services.addTaskLink(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('json').path,
+            askedBy(c),
+          ),
           201,
         ),
     )
@@ -3971,7 +4003,7 @@ export function createApp(deps: ApiDeps) {
     .post(
       '/settings/export',
       validator('json', (value): ExportInput => ExportInput.parse(value)),
-      async (c) => c.json(await deps.services.exportData(c.req.valid('json').dir)),
+      async (c) => c.json(await deps.services.exportData(c.req.valid('json').dir, askedBy(c))),
     )
     .post(
       '/settings/restore',
@@ -4164,6 +4196,8 @@ export function createApp(deps: ApiDeps) {
     if (error instanceof SyntaxError)
       return c.json({ error: 'invalid', message: 'The body is not valid JSON' }, 400);
     deps.onUnexpectedError(error);
+    if (error instanceof UntrimmedAnswerError)
+      return c.json({ error: 'internal', message: error.message }, 500);
     return c.json({ error: 'internal' }, 500);
   });
   return app;

@@ -1,22 +1,22 @@
 import {
   Answerer,
   ForbiddenError,
+  HazardScope,
+  hazardScope,
   JudgeDecision,
   ProjectInput,
   ProjectLanding,
   signsInWithLogin,
-  StepRole,
   type AccountId,
   type AccountPatch,
+  type HazardDef,
   type JudgeConfigPatch,
   type NewTaskInput,
-  type PlaybookDto,
   type ProjectConfig,
   type ProjectDto,
   type ProjectId,
   type ProjectPatch,
   type RadarSettingsDto,
-  type Rigor,
   type SupportedAccountKind,
   type TaskDto,
   type TaskPatch,
@@ -37,6 +37,12 @@ export function refuseYours(by: Answerer, fields: readonly string[]): void {
 /** Refuses an agent's call that would approve something as the builder. */
 export function refuseApproval(by: Answerer): void {
   if (by === Answerer.Agent) throw new ForbiddenError(onlyYours(Because.Approval).message);
+}
+
+/** Refuses an agent's call that would merge into the base of a project whose work waits for the builder to merge. */
+export function refuseHeldMerge(by: Answerer, project: Pick<ProjectDto, 'landing'>): void {
+  if (by === Answerer.Builder || project.landing !== ProjectLanding.Hold) return;
+  throw new ForbiddenError(onlyYours('the project holds its work for you to merge').message);
 }
 
 /** The project fields that widen what agents may run, reach or spend, or answer for the builder. */
@@ -92,6 +98,18 @@ function accountsYours(
   ];
 }
 
+/** Whether `asked` drops one of the stored hazards, or narrows what it covers. */
+const takesFromHazards = (asked: readonly HazardDef[], stored: readonly HazardDef[]): boolean =>
+  stored.some((now) => {
+    const next = asked.find((hazard) => hazard.name === now.name);
+    return (
+      next === undefined ||
+      now.globs.some((glob) => !next.globs.includes(glob)) ||
+      now.commands.some((command) => !next.commands.includes(command)) ||
+      (hazardScope(now) === HazardScope.Project && hazardScope(next) !== HazardScope.Project)
+    );
+  });
+
 export function projectPatchYours(
   patch: ProjectPatch,
   stored: ProjectDto,
@@ -101,6 +119,9 @@ export function projectPatchYours(
   return [
     ...PROJECT_FIELDS.filter((f) => patch[f] !== undefined && !same(patch[f], stored[f])),
     ...accountsYours(patch, stored, kindOf),
+    ...(patch.hazards !== undefined && takesFromHazards(patch.hazards, stored.hazards)
+      ? ['hazards']
+      : []),
     // Work held for the builder to merge would land by itself.
     ...(held && patch.landing !== undefined && patch.landing !== stored.landing ? ['landing'] : []),
     ...(held && patch.delivery !== undefined && patch.delivery !== stored.delivery
@@ -154,8 +175,12 @@ export const accountPatchYours = (patch: AccountPatch): string[] =>
 /** The decisions that say whether a call crosses a limit. */
 const LIMITS_DECISIONS = [JudgeDecision.CrossesLimit, JudgeDecision.CrossesLimitSecond] as const;
 
-/** Another account answers the limits decisions with a model of its own, so the account is the builder's too. */
+/**
+ * Another account answers the limits decisions with a model of its own, and a judge switched off answers none, so
+ * both are the builder's too.
+ */
 export const judgePatchYours = (patch: JudgeConfigPatch): string[] => [
+  ...(patch.enabled === undefined ? [] : ['enabled']),
   ...(patch.accountId === undefined ? [] : ['accountId']),
   ...LIMITS_DECISIONS.filter((decision) => patch.decisions?.[decision] !== undefined),
 ];
@@ -167,12 +192,6 @@ const RADAR_FIELDS = [
 
 export const radarSettingsYours = (asked: RadarSettingsDto, stored: RadarSettingsDto): string[] =>
   RADAR_FIELDS.filter((field) => asked[field] !== stored[field]);
-
-/** The rigors whose plan waits for the builder's approval, as a scope's playbook stands. */
-export const rigorsWithPlanApproval = (playbook: Pick<PlaybookDto, 'rows'>): Rigor[] =>
-  playbook.rows
-    .filter((row) => row.approvesPlan.value && row.steps.value.includes(StepRole.Plan))
-    .map((row) => row.rigor);
 
 /** What an undo is judged by. */
 export interface UndoReads {

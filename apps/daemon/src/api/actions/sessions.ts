@@ -117,7 +117,8 @@ export const SESSIONS_ACTIONS = {
     name: 'sessions.choose-workplace',
     says: "Choose whether a session works in the project's folder or a worktree",
     did: 'chose where a session works',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: 'the choice for a session that has Full access',
     body: { kind: 'json', schema: ChatWorkChoice },
   },
   'POST /chats/:chatId/commit': {
@@ -138,6 +139,7 @@ export const SESSIONS_ACTIONS = {
     says: "Merge a session's pull request, or its branch where there is no pull request",
     did: "merged a session's work",
     who: Who.AskFirst,
+    yours: 'any merge where the project holds its work for you to merge',
   },
   'GET /projects/:projectId/chat-models': {
     name: 'sessions.list-models',

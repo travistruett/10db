@@ -1,20 +1,20 @@
-import { Answerer, PlaybookMoveEntry } from '@10db/contracts';
+import { PlaybookMoveEntry } from '@10db/contracts';
 import {
   deleteKind,
   getAppSetting,
   getProject,
   insertKind,
   listKinds,
-  listProjects,
   moveKind,
   patchKind,
   setAppSetting,
   setPlaybook,
 } from '@10db/db';
-import { refuseYours, rigorsWithPlanApproval, type ApiServices } from '../api';
+import type { ApiServices } from '../api';
 import type { StateStore } from '../events';
 import { playbookView } from '../routing';
 import { PLAYBOOK_MOVE_REPORT_KEY, playbookInputs } from '../team';
+import { keepingApprovals } from './kept-approvals';
 
 /** The playbook, the kinds and the move's report as the HTTP API reads and writes them. */
 export type PlaybookApiServices = Pick<
@@ -39,24 +39,9 @@ export function createPlaybookServices(state: StateStore): PlaybookApiServices {
     },
     setPlaybook: (projectId, input, by) =>
       state.write((ctx) => {
-        // A global row reaches every project that sets none of its own, an archived one included.
-        const scopes =
-          projectId === null ? [null, ...listProjects(ctx.tx).map((p) => p.id)] : [projectId];
-        const approved = () =>
-          scopes.map((scope) =>
-            rigorsWithPlanApproval(playbookView(playbookInputs(ctx.tx, scope).playbook)),
-          );
-        const before = by === Answerer.Agent ? approved() : [];
-        setPlaybook(ctx, projectId, input);
-        if (by === Answerer.Agent) {
-          const after = approved();
-          const ended = before.flatMap((rigors, i) => rigors.filter((r) => !after[i]?.includes(r)));
-          // The write rolls back.
-          refuseYours(
-            by,
-            [...new Set(ended)].map((rigor) => `the approval of ${rigor} plans`),
-          );
-        }
+        keepingApprovals(ctx, projectId, by, () => {
+          setPlaybook(ctx, projectId, input);
+        });
         return playbookView(playbookInputs(ctx.tx, projectId).playbook);
       }),
     playbookMoveReport: () =>
@@ -68,11 +53,15 @@ export function createPlaybookServices(state: StateStore): PlaybookApiServices {
       });
     },
     listKinds: () => listKinds(state.db),
-    createKind: (input) => state.write((ctx) => insertKind(ctx, input)),
-    patchKind: (id, patch) => state.write((ctx) => patchKind(ctx, id, patch)),
-    deleteKind(id) {
+    createKind: (input, by) =>
+      state.write((ctx) => keepingApprovals(ctx, null, by, () => insertKind(ctx, input))),
+    patchKind: (id, patch, by) =>
+      state.write((ctx) => keepingApprovals(ctx, null, by, () => patchKind(ctx, id, patch))),
+    deleteKind(id, by) {
       state.write((ctx) => {
-        deleteKind(ctx, id);
+        keepingApprovals(ctx, null, by, () => {
+          deleteKind(ctx, id);
+        });
       });
     },
     moveKind: (input) => state.write((ctx) => moveKind(ctx, input.kindId, input.position)),

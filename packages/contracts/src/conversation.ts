@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Answerer } from './entities';
 import { InvalidError } from './errors';
 import { ConversationFileId, InboxItemId, TaskId } from './ids';
 import { ReviewNoteId } from './review';
@@ -123,6 +124,12 @@ export function noticeText(body: { text: string } | ModelChangeNotice | HandedTo
   return `Now on ${body.label} · ${body.model}`;
 }
 
+/**
+ * Set on a line 10db worded that an agent asked for. It takes its turns as an agent's own message does: never one of
+ * the builder's, and never one with Full access.
+ */
+const AskedBy = z.literal(Answerer.Agent).optional();
+
 /** Each item kind's body, as it is stored in `conversation_items.body`. */
 export const ConversationItemBody = {
   /** A builder's message, with the paths its `@` mentions name (the `@path` stays in the text). */
@@ -140,6 +147,7 @@ export const ConversationItemBody = {
     purpose: z.enum(['brief', 'carry_on']).optional(),
     /** What the builder reads in the thread in place of `text`, for a line 10db wrote to the agent. */
     shown: z.string().optional(),
+    askedBy: AskedBy,
   }),
   agent_message: TextBody,
   reasoning: TextBody,
@@ -159,6 +167,7 @@ export const ConversationItemBody = {
     prompt: z.string().optional(),
     /** The tasks a Rehearse turn rehearses, each with the hash it was proposed at. */
     rehearsing: z.array(z.object({ taskKey: z.string(), hash: z.string() })).optional(),
+    askedBy: AskedBy,
   }),
   turn_marker: z.object({ marker: z.enum(TurnMarker), resolvedAt: Timestamp.nullable() }),
   second_opinion: SecondOpinionBody,

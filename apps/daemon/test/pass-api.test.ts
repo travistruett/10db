@@ -5,6 +5,7 @@ import {
   AccountCreatedDto,
   Answerer,
   ANSWERER_HEADER,
+  fromTenDb,
   mintId,
   PASS_SIGN_OFF_CHOICE,
   PassAbandonedDto,
@@ -382,8 +383,8 @@ describe('POST /projects/:projectId/passes', () => {
     expect(opened.pass).toMatchObject({ state: 'OPEN', returnBranch: 'main' });
     // Your folder is not switched: the pass has its own copy.
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    // A task with a description starts from it; one without has nothing to start from.
-    expect(firstMessages(settings)).toEqual(['Tidy the form']);
+    // A task with a description starts from it, not in the builder's name; one without has nothing to start from.
+    expect(firstMessages(settings)).toEqual([fromTenDb('Tidy the form')]);
     expect(firstMessages(people)).toEqual([]);
     const view = await viewOf(opened.pass.id);
     expect(view.pass.id).toBe(opened.pass.id);

@@ -39,9 +39,9 @@ function BuilderMessage({ entry }: { readonly entry: Entry<'builder'> }) {
       px={12}
       style={{ borderRadius: 'var(--mantine-radius-md)' }}
     >
-      {entry.agents === true && (
+      {entry.sender !== undefined && (
         <Text size="xs" fw={600} c="dimmed">
-          An agent
+          {entry.sender}
         </Text>
       )}
       <Text size="sm" c="bright" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>

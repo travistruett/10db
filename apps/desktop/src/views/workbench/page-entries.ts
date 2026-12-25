@@ -1,6 +1,5 @@
 import {
   agentWordsOf,
-  isFromAgent,
   type ConversationFileDto,
   type ConversationItemDto,
   type NoticeOffer,
@@ -9,7 +8,7 @@ import {
 } from '@10db/contracts';
 import type { ReactNode } from 'react';
 import type { ConversationEntry } from '../../conversation';
-import { itemEntry, liveEntries, thoughtMs } from '../../conversation/item-entries';
+import { itemEntry, liveEntries, senderOf, thoughtMs } from '../../conversation/item-entries';
 import type { LiveItems } from '../../conversation/live-items';
 import { parseSentMessage, type SentMessage } from './sent-message';
 
@@ -60,7 +59,7 @@ export function pageEntries(
         kind: 'builder',
         id: item.id,
         text: sent === null ? words : sent.words,
-        agents: isFromAgent(item.text),
+        sender: senderOf(item.text),
         extra:
           sent !== null
             ? rows.sent(sent, files, words)

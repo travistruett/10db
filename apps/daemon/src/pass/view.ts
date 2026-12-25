@@ -2,7 +2,6 @@ import {
   AreaRole,
   InboxKind,
   InboxState,
-  isFromAgent,
   passHeldAreas,
   PassSignOff,
   SessionActivityData,
@@ -117,11 +116,9 @@ function pageView(
   const areaName = area?.name ?? task.areas[0] ?? '';
   const run = task.workstreamId === null ? null : getWorkstream(db, task.workstreamId);
   const turn = turns.filter((t) => t.taskId === task.id).at(-1);
+  // Any message starts the page's first turn, whoever sent it.
   const spokenTo = listTaskThreadRows(db, task.id).some(
-    (m) =>
-      m.author === TaskMessageAuthor.Builder &&
-      m.createdAt >= pass.openedAt &&
-      !isFromAgent(m.body),
+    (m) => m.author === TaskMessageAuthor.Builder && m.createdAt >= pass.openedAt,
   );
   return {
     taskId: task.id,

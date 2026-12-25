@@ -16,6 +16,7 @@ import {
 import { type Actions, Because, Who } from './action';
 
 /** What an MCP server keeps out of an agent's answer. */
+const HOOK_KEYS = "the header values of a project's hooks, and the keys in their addresses";
 const SERVER_CONFIG = 'the arguments, and the values it sets or sends: their names stay';
 
 export const LIMITS_ACTIONS = {
@@ -43,6 +44,7 @@ export const LIMITS_ACTIONS = {
     name: 'limits.get-project-trust',
     says: "See what comes along into a project's sessions",
     who: Who.Agent,
+    trims: HOOK_KEYS,
   },
   'PUT /projects/:projectId/trust': {
     name: 'limits.set-project-trust',
@@ -56,12 +58,14 @@ export const LIMITS_ACTIONS = {
     says: "Stop allowing one of a project's own hooks in its sessions",
     did: "stopped allowing one of a project's own hooks in its sessions",
     who: Who.AskFirst,
+    trims: HOOK_KEYS,
   },
   'DELETE /projects/:projectId/kept-off-hooks/:hash': {
     name: 'limits.ask-again-about-hook',
     says: 'Have 10db ask again about a hook that was kept off',
     did: 'had 10db ask again about a hook that was kept off',
     who: Who.Agent,
+    trims: HOOK_KEYS,
   },
   'GET /projects/:projectId/trust-grants': {
     name: 'limits.list-grants',

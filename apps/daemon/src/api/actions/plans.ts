@@ -14,6 +14,9 @@ import {
 } from '@10db/contracts';
 import { type Actions, Because, Who } from './action';
 
+/** What an agent may not press on a Plan. */
+const FULL_ACCESS_PLAN = 'a Plan whose session has Full access';
+
 export const PLANS_ACTIONS = {
   'GET /projects/:projectId/shapes': {
     name: 'plans.list',
@@ -96,21 +99,24 @@ export const PLANS_ACTIONS = {
     name: 'plans.rehearse',
     says: "Have an agent read a Plan's tasks as if it were about to build them",
     did: "had an agent read a Plan's tasks as if it were about to build them",
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: FULL_ACCESS_PLAN,
     body: { kind: 'json', schema: ShapeRehearseInput },
   },
   'POST /shapes/:shapeId/review': {
     name: 'plans.review',
     says: 'Have a Plan reviewed for problems',
     did: 'had a Plan reviewed for problems',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: FULL_ACCESS_PLAN,
     body: { kind: 'json', schema: ShapeRehearseInput },
   },
   'POST /shapes/:shapeId/design-review': {
     name: 'plans.review-design',
     says: "Have a Plan's look reviewed from pictures of the app",
     did: "had a Plan's look reviewed from pictures of the app",
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: FULL_ACCESS_PLAN,
     body: { kind: 'json', schema: ShapeRehearseInput },
   },
   'POST /shapes/:shapeId/findings/:findingId/dismiss': {
@@ -175,7 +181,8 @@ export const PLANS_ACTIONS = {
     name: 'plans.send-mockup-to-figma',
     says: 'Copy a mock-up to Figma, or bring it back',
     did: 'copied a mock-up to Figma, or brought it back',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: FULL_ACCESS_PLAN,
     body: { kind: 'json', schema: FigmaPressInput },
   },
   'POST /shapes/:shapeId/attachments/:attachmentId/figma/open': {
