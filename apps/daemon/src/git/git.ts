@@ -2216,7 +2216,7 @@ export function createGit(opts: GitOptions = {}): Git {
   ): { config: string[]; flags: string[] } {
     const last = (key: string): string | null | undefined =>
       trustedValues(configRoots(c), entries, key).at(-1);
-    if (!isTrue(last('commit.gpgsign') ?? 'false')) return { config: [], flags: [] };
+    if (!isTrue(last('commit.gpgsign'))) return { config: [], flags: [] };
     // Every program signing could run comes from the builder's config or git's default, never
     // from a file a lane could have written.
     const pinnedKeys: [string, string][] = [
@@ -4089,11 +4089,11 @@ export function createGit(opts: GitOptions = {}): Git {
       network.config,
       ['ls-remote', '--heads', '--', url, pattern],
       net,
-      { bin, env: { ...c.env, ...network.env } },
+      { bin, env: { ...c.env, ...network.env }, wholeStdout: true },
     );
     const heads = new Map<string, string>();
     // Each answer line is `<sha>\t<ref>`; the pattern may match other refs, so `keep` checks the name.
-    for (const line of run.output.split('\n')) {
+    for (const line of (run.stdout ?? '').split('\n')) {
       const [sha = '', ref = ''] = line.trim().split('\t');
       const name = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null;
       if (name !== null && OBJECT_ID.test(sha) && keep(name)) heads.set(name, sha);
