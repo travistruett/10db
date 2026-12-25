@@ -133,21 +133,13 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
       // The failure's own message can repeat the request, headers included.
       throw new SlackError(method, 'unreachable');
     }
+    refuseBadStatus(method, response);
     let body: unknown;
     try {
       body = await response.json();
     } catch {
-      if (response.status === 429)
-        throw new SlackError(
-          method,
-          'ratelimited',
-          retryAfter(response.headers.get('Retry-After')),
-        );
-      throw new SlackError(method, response.ok ? 'bad_reply' : `http_${String(response.status)}`);
+      throw new SlackError(method, 'bad_reply');
     }
-    if (response.status === 429)
-      throw new SlackError(method, 'ratelimited', retryAfter(response.headers.get('Retry-After')));
-    if (!response.ok) throw new SlackError(method, `http_${String(response.status)}`);
     const envelope = SlackEnvelope.safeParse(body);
     if (!envelope.success) throw new SlackError(method, 'bad_reply');
     if (!envelope.data.ok) {
@@ -155,6 +147,13 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
       throw new SlackError(method, code.success ? code.data : 'bad_reply');
     }
     return body;
+  }
+
+  /** Throws for a status that says the call failed, with the wait Slack asked for on a rate limit. */
+  function refuseBadStatus(method: string, response: Response): void {
+    if (response.status === 429)
+      throw new SlackError(method, 'ratelimited', retryAfter(response.headers.get('Retry-After')));
+    if (!response.ok) throw new SlackError(method, `http_${String(response.status)}`);
   }
 
   /** Runs `work` bounded by the injected clock: past `timeoutMs` its signal aborts and it fails as `timeout`. */
@@ -205,13 +204,7 @@ export function createSlackClient(deps: SlackClientDeps): SlackClient {
       } catch {
         throw new SlackError(method, 'unreachable');
       }
-      if (response.status === 429)
-        throw new SlackError(
-          method,
-          'ratelimited',
-          retryAfter(response.headers.get('Retry-After')),
-        );
-      if (!response.ok) throw new SlackError(method, `http_${String(response.status)}`);
+      refuseBadStatus(method, response);
     });
   }
 
