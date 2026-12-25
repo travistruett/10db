@@ -82,8 +82,10 @@ export function Failure({
           onClick={() => {
             actions.openAsTask.mutate(undefined, {
               onSuccess: ({ taskId }) => {
-                void navigate({ to: '/board', search: { task: taskId } });
+                // The holder closes first: the first run goes to a bare Board as it does, and the
+                // task's address has to be the one that stands.
                 onOpened?.();
+                void navigate({ to: '/board', search: { task: taskId } });
               },
             });
           }}

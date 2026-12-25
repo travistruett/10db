@@ -9,6 +9,7 @@ import {
   type Notice,
 } from '@10db/contracts';
 import type { RunWithSteps } from '../../daemon/run-steps';
+import { STEP_LABEL } from './step-names';
 import { shippedAtLimitLine, taskHistory, taskNotices } from './task-state';
 
 /** What kind of thing happened, which picks the mark a line wears. */
@@ -53,15 +54,7 @@ const PASSED: Readonly<Record<StepRole, string>> = {
   [StepRole.PlanReview]: 'Plan approved',
   [StepRole.Implement]: 'Built',
   [StepRole.Review]: 'Review passed',
-  [StepRole.Qa]: 'Testing passed',
-};
-
-const FOUND: Readonly<Record<StepRole, string>> = {
-  [StepRole.Plan]: 'Plan',
-  [StepRole.PlanReview]: 'Plan review',
-  [StepRole.Implement]: 'Build',
-  [StepRole.Review]: 'Review',
-  [StepRole.Qa]: 'Testing',
+  [StepRole.Qa]: 'QA passed',
 };
 
 /** A run is made when it is put in line, and may wait there before its first step. */
@@ -90,7 +83,7 @@ function runEvents(run: RunWithSteps): TaskEvent[] {
     return event(
       key,
       TaskEventKind.SentBack,
-      `${FOUND[round.role]} ${problems}`,
+      `${STEP_LABEL[round.role]} ${problems}`,
       at,
       found.map((finding) => finding.text).join('\n\n'),
     );
