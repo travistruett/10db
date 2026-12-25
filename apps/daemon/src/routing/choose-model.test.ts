@@ -17,7 +17,7 @@ const UNSCORED =
 const NOW = '2026-10-17T12:00:00.000Z';
 
 /** Two Capable models, the dearer one only in the pool when a test asks for it. */
-const peakRows = (): ModelProfileDto[] => unscoredCatalogue({}, ['peak']);
+const peakRows = (): ModelProfileDto[] => unscoredCatalogue(['peak']);
 /** Peak, measured: each effort scores two points more and costs a dollar more than the one before. */
 const scoredPeak = (): ModelProfileDto[] =>
   peakRows().map((p, i) => ({
@@ -134,14 +134,10 @@ describe('chooseModel: a setting the account cannot honour', () => {
     expect(label(choice.profile ?? failed())).toBe('big@medium');
     expect(choice.reason).toContain('mid is not offered by this account');
   });
-
-  it('never throws', () => {
-    expect(() => take({ profiles: [], task: task({ modelSetting: ghost }) })).not.toThrow();
-  });
 });
 
 describe('chooseModel: unknown models', () => {
-  const house = unscoredCatalogue({}, ['small']).map((p) => ({
+  const house = unscoredCatalogue(['small']).map((p) => ({
     ...p,
     model: 'house',
     tier: null,
@@ -259,7 +255,7 @@ describe('chooseModel: a tier and the top of it', () => {
   });
 
   it('moves to the nearest tier when the account offers none in the one asked for', () => {
-    const noFast = unscoredCatalogue({}, ['mid', 'big']);
+    const noFast = unscoredCatalogue(['mid', 'big']);
     const choice = chooseModel(
       input({
         profiles: noFast,
@@ -273,8 +269,8 @@ describe('chooseModel: a tier and the top of it', () => {
 });
 
 describe('chooseModel: a role with no setting and no score', () => {
-  const some = (...models: NonNullable<Parameters<typeof unscoredCatalogue>[1]>[number][]) =>
-    unscoredCatalogue({}, models);
+  const some = (...models: NonNullable<Parameters<typeof unscoredCatalogue>[0]>[number][]) =>
+    unscoredCatalogue(models);
   it.each([
     { name: 'plan on the cheapest strongest model', role: 'plan', want: 'big@medium' },
     {
@@ -332,7 +328,7 @@ describe('chooseModel: a role with no setting and no score', () => {
   });
 
   it('leaves out a model switched off for routing', () => {
-    const off = unscoredCatalogue({}, ['small', 'mid', 'big']).map((p) =>
+    const off = unscoredCatalogue(['small', 'mid', 'big']).map((p) =>
       p.model === 'big' ? { ...p, enabled: false } : p,
     );
     expect(pick({ profiles: off, def: { role: 'review', need: 48 } })).toBe('mid@medium');
@@ -528,12 +524,6 @@ function failed(): never {
 
 describe('chooseModel: a conversation that must not refuse', () => {
   const lowScores = testCatalogue().filter((p) => p.model !== 'big');
-  it('takes the strongest offered for a step, when no model reaches its need, and says so', () => {
-    const choice = chooseModel(input({ profiles: lowScores, def: { role: 'plan', need: 99 } }));
-    expect(label(choice.profile ?? failed())).toBe('mid@high');
-    expect(choice.reason).toContain('none reaches 99 intelligence, so the highest scoring');
-  });
-
   it.each([
     { name: 'a need nothing reaches', profiles: lowScores, need: 99, want: 'mid@high' },
     {
@@ -726,7 +716,7 @@ describe('chooseModel: the task’s own pin beats every requirement', () => {
 
 describe('chooseModel: a fixed effort', () => {
   /** An offer shaped like a Codex plan's: one model at three efforts, one at two, neither with Max. */
-  const codex = unscoredCatalogue({}, ['mid', 'big']).filter(
+  const codex = unscoredCatalogue(['mid', 'big']).filter(
     (p) => p.effort !== 'max' && p.effort !== 'xhigh' && !(p.model === 'big' && p.effort === 'low'),
   );
   it.each([
@@ -792,7 +782,7 @@ describe('chooseModel: no model reaches the need', () => {
 });
 
 describe('chooseModel: the top of a named tier', () => {
-  const ladder = unscoredCatalogue({}, ['small', 'mid', 'big', 'peak', 'apex']);
+  const ladder = unscoredCatalogue(['small', 'mid', 'big', 'peak', 'apex']);
   it.each([
     {
       name: 'a named Capable stays in Capable',

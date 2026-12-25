@@ -41,15 +41,6 @@ function modelOffered(
   return accountModels.some((m) => m.model === model && !m.unusable);
 }
 
-/** Whether the account can run the step's model at the step's effort now. */
-function offered(
-  step: WorkstreamStep,
-  profiles: readonly ModelProfileDto[],
-  accountModels: readonly AccountModelDto[],
-): boolean {
-  return modelOffered(step.model, step.effort, profiles, accountModels);
-}
-
 /**
  * Whether an account can run what a task's model setting names: a model is checked against what the account
  * offers, at any effort. A tier or Automatic setting always resolves to something on offer, so it can run.
@@ -94,7 +85,7 @@ export function resolveStep(
   accountModels: readonly AccountModelDto[],
   context: StepContext,
 ): WorkstreamStep {
-  if (offered(step, profiles, accountModels)) return step;
+  if (modelOffered(step.model, step.effort, profiles, accountModels)) return step;
   const refused = accountModels.some((m) => m.model === step.model && m.unusable);
   const startOverTier = refused ? context.plannedTier : undefined;
   // The setting the step was planned with stands for what the playbook asked: it is applied again. A default

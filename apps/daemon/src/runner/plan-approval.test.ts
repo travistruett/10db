@@ -46,6 +46,11 @@ const implement = (opId: string) => [
 const ws = (id: Parameters<typeof getWorkstreamRow>[1]) => getWorkstreamRow(engine.store.db, id);
 const planCards = () => listInbox(engine.store.db, {}).filter((i) => i.kind === 'plan');
 const openPlanCards = () => planCards().filter((i) => i.state === 'OPEN');
+const openPlanCard = () => {
+  const [card] = openPlanCards();
+  if (!card) throw new Error('no open plan card');
+  return card;
+};
 
 /** Runs the lane until the workstream stops queueing: it waits, or it is done or failed. */
 async function runWhileQueued(id: Parameters<typeof ws>[0]): Promise<void> {
@@ -287,12 +292,6 @@ describe('Approve after a restart', () => {
 });
 
 describe('answering the plan card', () => {
-  const openPlanCard = () => {
-    const [card] = openPlanCards();
-    if (!card) throw new Error('no open plan card');
-    return card;
-  };
-
   it('refuses an answer once the task was cancelled, and starts nothing', async () => {
     engine = await createTestEngine({
       Alpha: [
@@ -312,11 +311,6 @@ describe('answering the plan card', () => {
 
 describe('sending the plan back', () => {
   const note = 'Cover the empty state too';
-  const parked = () => {
-    const [card] = openPlanCards();
-    if (!card) throw new Error('no open plan card');
-    return card;
-  };
   /** One more round of planning, as the scripts run it: a plan, then Plan Review's approval. */
   const round = (n: number) => [
     [planResult(`op-plan-1${String(n)}1`, `PLAN ${String(n)}`), turn],
@@ -327,7 +321,7 @@ describe('sending the plan back', () => {
     engine = await createTestEngine({ Alpha: [...round(1), ...round(2)] });
     const { workstream } = critical(true);
     await runWhileQueued(workstream.id);
-    const first = parked();
+    const first = openPlanCard();
     engine.inbox.answer(first.id, { choice: 'send_back', note });
     expect(ws(workstream.id)).toMatchObject({
       state: 'QUEUED',

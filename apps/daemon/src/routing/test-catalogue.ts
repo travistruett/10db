@@ -46,9 +46,7 @@ const ROWS = [
   ['big', 'max', 56, 6, 30],
 ] as const;
 
-export function testCatalogue(
-  overrides: Readonly<Record<string, Partial<ModelProfileDto>>> = {},
-): ModelProfileDto[] {
+export function testCatalogue(): ModelProfileDto[] {
   return ROWS.map(([model, effort, intelligence, cost, tps]) => ({
     ...base,
     ...describe(model),
@@ -61,7 +59,6 @@ export function testCatalogue(
     outputTokensPerSecond: tps,
     indexVersion: 'test',
     measuredAt: NOW,
-    ...overrides[`${model}@${effort}`],
   }));
 }
 
@@ -69,7 +66,6 @@ export const label = (p: Pick<ModelProfileDto, 'model' | 'effort'>) => `${p.mode
 
 /** The models at every effort with nothing measured: what an account sees before an AA sync. */
 export function unscoredCatalogue(
-  overrides: Readonly<Record<string, Partial<ModelProfileDto>>> = {},
   models: readonly TestModel[] = ['small', 'mid', 'big'],
 ): ModelProfileDto[] {
   return models.flatMap((model) =>
@@ -85,7 +81,6 @@ export function unscoredCatalogue(
       outputTokensPerSecond: null,
       indexVersion: null,
       measuredAt: null,
-      ...overrides[`${model}@${effort}`],
     })),
   );
 }
