@@ -55,6 +55,7 @@ export function outgoingMessage(
   spent: number,
   limits: PictureLimits,
   readsPictureFiles = false,
+  held = 0,
 ): OutgoingMessage {
   return deliveryOutgoing(
     message,
@@ -63,6 +64,7 @@ export function outgoingMessage(
     readsPictureFiles,
     builderMessageText,
     randomUUID,
+    held,
   );
 }
 

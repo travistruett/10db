@@ -5513,6 +5513,7 @@ export function createRunner(opts: RunnerOptions): Runner {
               heldInlineBytes(listTaskFileRows(db, task.id), limits),
               limits,
               readsPictureFiles,
+              listTaskFileRows(db, task.id).filter((file) => file.inlineSent).length,
             );
     const digest =
       feedback === null || resumeId !== null
