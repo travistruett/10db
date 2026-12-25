@@ -840,7 +840,7 @@ export function ImportLinearModal({
         }
         summary={summary}
         error={
-          step.kind === 'list' && planOf.isError
+          step.kind !== 'done' && planOf.isError
             ? planOf.error.message
             : importIssues.isError
               ? importIssues.error.message
