@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { readPluginManifest } from '@10db/harness';
+import { HARNESS_PLUGIN_DIR } from '@10db/harness';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
 import { readFrontmatter } from './frontmatter';
@@ -159,7 +159,8 @@ describe('keepSetup and createSetupDir', () => {
 
   it('leaves out a skill, plugin or project file it may not open, naming why, and keeps the rest', () => {
     // The harness plugin's own name is one of those reserved below.
-    expect(readPluginManifest().name).toBe('10db-harness');
+    const manifest = join(HARNESS_PLUGIN_DIR, '.claude-plugin/plugin.json');
+    expect(JSON.parse(readFileSync(manifest, 'utf8'))).toMatchObject({ name: '10db-harness' });
     const rows: Row[] = [
       {
         name: 'a skill linked to a hidden folder of the home',
