@@ -18,11 +18,13 @@ export const RUNS_ACTIONS = {
     name: 'runs.cancel',
     says: 'Cancel a run',
     who: Who.Agent,
+    quiet: true,
   },
   'POST /workstreams/:id/retry': {
     name: 'runs.retry',
     says: 'Run a failed run again, with a note if it helps',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: RetryInput },
   },
   'GET /workstreams/:id/changes': {
@@ -58,16 +60,19 @@ export const RUNS_ACTIONS = {
     name: 'runs.start-batch',
     says: 'Start several tasks together',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: BatchStartInput },
   },
   'POST /batches/:batchId/ship': {
     name: 'runs.ship-batch',
     says: 'Ship a batch now, or try a failed one again',
     who: Who.Agent,
+    quiet: true,
   },
   'POST /batches/:batchId/abandon': {
     name: 'runs.abandon-batch',
     says: 'Abandon a batch without landing it',
     who: Who.Agent,
+    quiet: true,
   },
 } as const satisfies Actions;

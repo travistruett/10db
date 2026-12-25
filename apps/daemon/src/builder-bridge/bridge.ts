@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   callSkillTool,
+  clientFromMcp,
   connectionFrom,
   httpExchange,
   isSkillTool,
+  sentFrom,
   skillToolList,
   SkillVersionState,
   type SkillTool,
@@ -81,15 +83,17 @@ async function runCommandTool(
   dataDir: string,
   tool: SkillTool,
   input: unknown,
+  clientName: string | undefined,
 ): Promise<CallToolResult> {
   if (runningDaemon(dataDir, () => '') === null) throw failure(NOT_RUNNING);
   // The token is read at the first call of the API, so help needs none.
-  const exchange: SkillToolContext['exchange'] = (call) =>
+  const exchange: SkillToolContext['exchange'] = sentFrom(clientFromMcp(clientName), (call) =>
     httpExchange(
       connectionFrom(dataDir, (file) => readFileSync(file, 'utf8')),
       NO_SKILL.version,
       outboundFetch,
-    )(call);
+    )(call),
+  );
   const { text, isError } = await callSkillTool(tool, input, { exchange, version: NO_SKILL });
   return { content: [{ type: 'text', text }], isError };
 }
@@ -114,7 +118,8 @@ export function createBuilderBridge(options: BuilderBridgeOptions): McpServer {
   }));
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
     const { name, arguments: input } = request.params;
-    if (isSkillTool(name)) return runCommandTool(options.dataDir, name, input);
+    if (isSkillTool(name))
+      return runCommandTool(options.dataDir, name, input, mcp.server.getClientVersion()?.name);
     const daemon = runningDaemon(options.dataDir, readAgentToken);
     if (daemon === null) throw failure(NOT_RUNNING);
     let response: Response;

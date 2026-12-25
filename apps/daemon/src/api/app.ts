@@ -331,6 +331,7 @@ import { PairingRefusedError, SharingNotReadyError, type DeviceService } from '.
 import { credentialMiddleware, type CredentialDeps } from './credential';
 import type { SocketRegistry, Tickets } from '../devices';
 import { Listener, listenerOf } from '../listeners';
+import { runAgentCall } from './agent-changes';
 import { answererOfRequest, isBuilderCall } from './answerer';
 import { ticketScopeOf } from './principal';
 import type { ApiEnv } from './request-context';
@@ -726,7 +727,9 @@ export function createApp(deps: ApiDeps) {
     // Everyone else is an agent, the window's own token without the builder's header included: the table says
     // what one may do.
     const refusal = agentRequestRefusal(matchedRoutes(c));
-    return refusal === null ? next() : c.json(refusal, 403);
+    return refusal === null
+      ? runAgentCall(c, next, deps.services.tellAgentChange)
+      : c.json(refusal, 403);
   });
   base.use('*', async (c, next) => {
     const shipped = deps.skillVersion ?? null;

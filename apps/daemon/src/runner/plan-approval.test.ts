@@ -1,4 +1,4 @@
-import { mintId } from '@10db/contracts';
+import { decidingRule, mintId } from '@10db/contracts';
 import { createDeliveryJobs } from '../delivery';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
@@ -237,7 +237,7 @@ describe('a row with Plan and no Plan Review', () => {
     expect(ws(workstream.id).state).toBe('DONE');
     expect(listInbox(engine.store.db, {}).filter((i) => i.state === 'OPEN')).toEqual([]);
     const rows = pageActivity(engine.store.db, { pageSize: 50 }).rows;
-    expect(rows.filter((r) => r.decision?.rule === 'plan-review-step')).toHaveLength(1);
+    expect(rows.filter((r) => decidingRule(r.decision) === 'plan-review-step')).toHaveLength(1);
   });
 });
 

@@ -1,4 +1,5 @@
 import type {
+  AgentClient,
   OnboardingRunDto,
   OnboardingAllowHostsBody,
   OnboardingCommitBody,
@@ -490,6 +491,19 @@ export interface TaskLookupServices {
   getTask(taskId: TaskId): TaskDto;
   /** One run by id, without listing the rest. Throws NotFoundError for an unknown run. */
   getWorkstream(id: WorkstreamId): WorkstreamDto;
+}
+
+/** A change an agent is about to make over the API. */
+export interface AgentCall {
+  /** The action's name and its line, as the table has them. */
+  readonly action: string;
+  readonly says: string;
+  /** What the path holds, by the name of each parameter. */
+  readonly params: Readonly<Record<string, string>>;
+  /** The project whose settings it changes; null for any other action. */
+  readonly settingsOf: ProjectId | null;
+  /** The tool the agent says it runs in; null when it doesn't say. */
+  readonly client: AgentClient | null;
 }
 
 /** What the HTTP layer needs from the daemon. Implemented in the daemon module. */
@@ -1065,6 +1079,13 @@ export interface ApiServices extends PlanRecordServices {
   markActivitySeen(): void;
   /** What each rule decided, had undone and sent up in the last 30 days, in one project or every active one. */
   ruleStats(query: RuleStatsQuery): RuleStatsListDto;
+  /**
+   * Has Activity say what an agent's call changed. It is called before the call runs, while what it touches can
+   * still be named, and answers what to call once the call has gone through.
+   */
+  tellAgentChange: (
+    call: AgentCall,
+  ) => (sent: { readonly body: unknown; readonly answer: unknown }) => void;
   /** Takes back the decision an Activity row reports, where it can be; a 404 or 409 says why not. */
   undoActivity(seq: number): Promise<void>;
   /** Sets the row's rule to ask in its project (or back to deciding), so its next occurrence is a card. */

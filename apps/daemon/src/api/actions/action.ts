@@ -45,7 +45,10 @@ export interface Action {
   readonly query?: z.ZodType;
   /** Its body takes `dryRun`. */
   readonly dryRun?: true;
-  /** It leaves its own line in Activity already. */
+  /**
+   * An agent's call of it leaves no line in Activity: it posts its own, a task's, run's, card's or conversation's
+   * own history shows it, or it changes nothing that lasts.
+   */
   readonly quiet?: true;
 }
 

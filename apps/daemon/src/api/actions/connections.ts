@@ -98,6 +98,7 @@ export const CONNECTIONS_ACTIONS = {
     name: 'connections.read-linear-convention',
     says: "Read a project's docs for how it uses Linear's statuses",
     who: Who.Agent,
+    quiet: true,
   },
   'POST /projects/:projectId/integrations/linear/import': {
     name: 'connections.plan-linear-issues',

@@ -3,6 +3,8 @@ export * from './harnesses';
 export * from './acceptance';
 export * from './actions';
 export * from './activity';
+export * from './agent-client';
+export * from './project-settings';
 export * from './allowed-commands';
 export * from './app-commands';
 export * from './app-verdict';

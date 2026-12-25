@@ -11,6 +11,7 @@ import {
   BuilderOwns,
   CardDecider,
   decisionDetail,
+  DELEGATED_ANSWER_KEY,
   EventType,
   isBuilderCard,
   isWaitingCard,
@@ -685,7 +686,7 @@ function postDelegatedAnswerNotice(
   postNotice(ctx, {
     projectId: item.projectId,
     taskId,
-    key: `delegated-answer:${item.id}`,
+    key: `${DELEGATED_ANSWER_KEY}${item.id}`,
     tone: 'info',
     line: `An agent answered for you: ${item.title}: ${answer.choice}`,
     body: [

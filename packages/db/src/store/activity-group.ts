@@ -1,4 +1,11 @@
-import { ACTIVITY_GROUP_WINDOW_MS, type ActivityRow, type NoticePostedData } from '@10db/contracts';
+import {
+  ACTIVITY_GROUP_WINDOW_MS,
+  AGENT_GROUP_WINDOW_MS,
+  NOTICE_BODY_MAX,
+  NoticeDecider,
+  type ActivityRow,
+  type NoticePostedData,
+} from '@10db/contracts';
 
 export interface PostedNotice {
   readonly seq: number;
@@ -12,10 +19,20 @@ interface OpenRow {
   newestMs: number;
 }
 
+const byAgent = (notice: NoticePostedData): boolean => notice.decision?.by === NoticeDecider.Agent;
+
+/** A row's lines with an earlier notice's under them, but for those it has already. */
+function linesOfBoth(row: string, earlier: string): string {
+  const lines = row === '' ? [] : row.split('\n');
+  const more = earlier.split('\n').filter((line) => line !== '' && !lines.includes(line));
+  return [...lines, ...more].join('\n').slice(0, NOTICE_BODY_MAX);
+}
+
 /**
  * Folds notices, newest first, into Activity rows: a notice joins the open row with the same key,
- * project and task when it is within the window of that row's newest notice. The walk stops before
- * a notice that would start a row past `pageSize`.
+ * project and task when it is within the window of that row's newest notice. An agent's changes join
+ * within a shorter one, and their row keeps the lines of each, since each touched something else. The
+ * walk stops before a notice that would start a row past `pageSize`.
  */
 export function groupNotices(
   notices: readonly PostedNotice[],
@@ -30,10 +47,13 @@ export function groupNotices(
         o.row.key === notice.data.key &&
         o.row.projectId === notice.data.projectId &&
         o.row.taskId === notice.data.taskId &&
-        o.newestMs - ms <= ACTIVITY_GROUP_WINDOW_MS,
+        o.newestMs - ms <=
+          (byAgent(notice.data) ? AGENT_GROUP_WINDOW_MS : ACTIVITY_GROUP_WINDOW_MS),
     );
     if (target) {
-      target.row = { ...target.row, count: target.row.count + 1, firstAt: notice.at };
+      const { row } = target;
+      const body = byAgent(notice.data) ? linesOfBoth(row.body, notice.data.body) : row.body;
+      target.row = { ...row, body, count: row.count + 1, firstAt: notice.at };
     } else {
       if (open.length === pageSize) return { rows: open.map((o) => o.row), consumed, full: true };
       open.push({

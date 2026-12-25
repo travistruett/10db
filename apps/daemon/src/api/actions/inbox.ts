@@ -39,11 +39,13 @@ export const INBOX_ACTIONS = {
     name: 'inbox.discuss',
     says: 'Open a session to discuss an Inbox card, or find the one there is',
     who: Who.Agent,
+    quiet: true,
   },
   'POST /inbox/:id/answer': {
     name: 'inbox.answer',
     says: 'Answer an Inbox card',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: InboxAnswer },
   },
   'GET /inbox/:id/compose': {
@@ -77,11 +79,13 @@ export const INBOX_ACTIONS = {
     name: 'inbox.take-back',
     says: 'Take back a question sent to someone, so it waits in the Inbox again',
     who: Who.Agent,
+    quiet: true,
   },
   'POST /inbox/:id/keep-waiting': {
     name: 'inbox.keep-waiting',
     says: "Go on waiting for someone's answer to a card",
     who: Who.Agent,
+    quiet: true,
   },
   'GET /updates': {
     name: 'inbox.list-updates',
@@ -98,6 +102,7 @@ export const INBOX_ACTIONS = {
     name: 'inbox.file-fix',
     says: 'File a task to fix what a run changed in a watched file',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: UpdateFixInput },
   },
   'GET /activity/page': {
@@ -120,6 +125,7 @@ export const INBOX_ACTIONS = {
     name: 'inbox.undo-activity',
     says: 'Undo what a line in Activity reports',
     who: Who.Partly,
+    quiet: true,
     yours: 'undoing a move off an account billed by use',
   },
   'PUT /activity/:seq/ask-next-time': {

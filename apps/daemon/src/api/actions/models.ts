@@ -44,6 +44,7 @@ export const MODELS_ACTIONS = {
     name: 'models.refresh',
     says: 'Fetch the list of models again',
     who: Who.Agent,
+    quiet: true,
   },
   'GET /playbook': {
     name: 'models.get-playbook',
@@ -88,6 +89,7 @@ export const MODELS_ACTIONS = {
     name: 'models.sync-benchmarks',
     says: 'Fetch model benchmarks again',
     who: Who.Agent,
+    quiet: true,
   },
   'PUT /benchmarks/key': {
     name: 'models.set-benchmark-key',

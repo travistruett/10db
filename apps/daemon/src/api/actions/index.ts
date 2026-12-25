@@ -1,5 +1,6 @@
 export { type Action, Because, Who } from './action';
 export {
+  agentChangeOf,
   agentRefusal,
   agentRequestRefusal,
   isGlobalMiddleware,

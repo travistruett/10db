@@ -43,6 +43,7 @@ export const KNOWLEDGE_ACTIONS = {
     name: 'knowledge.suggest-places',
     says: 'Have a model suggest places and tags for records, saving nothing',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: TagSuggestionAsk },
   },
   'PATCH /projects/:projectId/tags': {

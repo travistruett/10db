@@ -58,6 +58,7 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     markActivitySeen: none,
     ruleStats: () => ({ since: new Date(0).toISOString(), rules: [] }),
     undoActivity: none,
+    tellAgentChange: () => () => undefined,
     askNextTime: none,
     inboxCardContext: track('inboxCardContext'),
     answerInbox: none,

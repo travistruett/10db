@@ -43,6 +43,7 @@ export const ACCOUNTS_ACTIONS = {
     name: 'accounts.test',
     says: 'Test an account with one tiny question',
     who: Who.Agent,
+    quiet: true,
   },
   'GET /accounts/:accountId/usage': {
     name: 'accounts.get-usage',

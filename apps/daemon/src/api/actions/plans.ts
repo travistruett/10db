@@ -47,6 +47,7 @@ export const PLANS_ACTIONS = {
     name: 'plans.export',
     says: "Write a Plan's record as Markdown into a folder",
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: PlanExportInput },
   },
   'GET /shapes/:shapeId/record': {
@@ -175,6 +176,7 @@ export const PLANS_ACTIONS = {
     name: 'plans.open-figma',
     says: "Open a mock-up's Figma frame in the browser on this Mac",
     who: Who.Agent,
+    quiet: true,
   },
   'GET /shapes/:shapeId/screens/:name': {
     name: 'plans.get-screenshot',

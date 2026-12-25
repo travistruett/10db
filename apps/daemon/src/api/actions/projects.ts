@@ -174,17 +174,20 @@ export const PROJECTS_ACTIONS = {
     name: 'projects.inspect-folder',
     says: 'Read a folder to see what a new project there would start with',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: FolderInspectInput },
   },
   'POST /folders/propose-areas': {
     name: 'projects.propose-areas',
     says: 'Have a model propose areas for a repository, saving nothing',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: AreaProposalInput },
   },
   'POST /projects/:projectId/workbench-setup': {
     name: 'projects.propose-workbench-setup',
     says: "Work out a project's pages and Workbench settings from its repository, saving nothing",
     who: Who.Agent,
+    quiet: true,
   },
 } as const satisfies Actions;

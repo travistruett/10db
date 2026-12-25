@@ -23,6 +23,7 @@ import {
   type CommandDeps,
 } from '@10db/agent-skill';
 import {
+  ActivityPageDto,
   Answerer,
   AppliesDto,
   KnowledgeListDto,
@@ -320,6 +321,26 @@ describe('the 10db-task skill against the real daemon', () => {
     expect(await records()).toMatchObject([{ tags: { parts: [] } }]);
     await skill().run('do', 'knowledge.set-places', places);
     expect(await records()).toMatchObject([{ tags: { parts: ['src'] } }]);
+  });
+
+  it('leaves the old and new value of a setting in Activity, and Undo keeps what the builder set since', async () => {
+    const hazard = (name: string) => ({ name, globs: [`${name}/**`], commands: [] });
+    const hazards = [...project.hazards, hazard('schema')];
+    const change = file('settings.json', { projectId: project.id, hazards });
+    await skill().run('do', 'projects.change-settings', change);
+    const page = await api.get(`/activity/page?project=${project.id}&agents=true`, ActivityPageDto);
+    expect(page.rows).toMatchObject([
+      { line: 'An agent changed Hazards: added schema (schema/**)', undone: false },
+    ]);
+
+    await api.patch(`/projects/${project.id}`, ProjectDto, { hazards: [hazard('builder')] });
+    await expect(
+      api.post(`/activity/${String(page.rows[0]?.seq)}/undo`, z.unknown()),
+    ).rejects.toThrow(
+      '409: {"error":"conflict","message":"Nothing was put back. Changed since: Hazards"}',
+    );
+    const [now] = await api.get('/projects', z.array(ProjectDto));
+    expect(now?.hazards).toEqual([hazard('builder')]);
   });
 });
 

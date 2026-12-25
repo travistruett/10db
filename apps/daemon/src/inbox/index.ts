@@ -48,6 +48,8 @@ export {
   isGuardrailStrayCard,
 } from './guardrail-card';
 export { createActivityActions } from './activity-actions';
+export { createAgentChanges } from './agent-changes';
+export { patchBack, refuseChangedSince } from './project-fields';
 export { raiseAppStartCard } from './app-start-card';
 export {
   clearOnboardingCard,

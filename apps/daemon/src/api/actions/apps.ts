@@ -17,6 +17,7 @@ export const APPS_ACTIONS = {
     name: 'apps.open-project-app',
     says: "Start a project's app in a scratch copy and get its address",
     who: Who.Partly,
+    quiet: true,
     yours: 'the sign-in link: the answer has the plain address',
     body: { kind: 'json', schema: TaskPreviewOpenBody },
   },
@@ -30,6 +31,7 @@ export const APPS_ACTIONS = {
     name: 'apps.open-task-preview',
     says: "Start a task's own copy of the app and get its address",
     who: Who.Partly,
+    quiet: true,
     yours: 'the sign-in link: the answer has the plain address',
     body: { kind: 'json', schema: TaskPreviewOpenBody },
   },
@@ -37,11 +39,13 @@ export const APPS_ACTIONS = {
     name: 'apps.stop-task-preview',
     says: "Stop a task's own copy of the app",
     who: Who.Agent,
+    quiet: true,
   },
   'POST /projects/:projectId/preview/restart': {
     name: 'apps.restart-preview',
     says: "Restart a project's preview command",
     who: Who.Agent,
+    quiet: true,
   },
   'POST /projects/:projectId/preview/sign-in': {
     name: 'apps.sign-in-preview',
@@ -65,6 +69,7 @@ export const APPS_ACTIONS = {
     name: 'apps.stop-running',
     says: 'Stop an app that is running in a copy',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: AppStopBody },
   },
   'POST /app-runtime/seen': {
@@ -87,6 +92,7 @@ export const APPS_ACTIONS = {
     name: 'apps.test-commands',
     says: "Test a project's app commands in a copy",
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: AppAnswerBody },
   },
   'GET /projects/:projectId/pictures': {
@@ -98,5 +104,6 @@ export const APPS_ACTIONS = {
     name: 'apps.check-sign-in',
     says: "Check that the dev login of a project's app works",
     who: Who.Agent,
+    quiet: true,
   },
 } as const satisfies Actions;

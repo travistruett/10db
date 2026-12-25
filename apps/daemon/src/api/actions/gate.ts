@@ -49,6 +49,40 @@ function actionOf(route: string): Action | undefined {
   return Object.hasOwn(table, route) ? table[route] : undefined;
 }
 
+function decoded(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    // Not an escape after all: the route reads it the same way.
+    return part;
+  }
+}
+
+/** An action a request runs, with what its path holds by the name of each parameter. */
+export interface AgentChange {
+  /** `<METHOD> <path as registered>`. */
+  readonly route: string;
+  readonly action: Action;
+  readonly params: Readonly<Record<string, string>>;
+}
+
+/**
+ * What an agent's request changes, for Activity to tell: null for a read, for an action that leaves its own line
+ * and for a route that is no action. The first route Hono matched is the one that answers.
+ */
+export function agentChangeOf(matched: readonly MatchedRoute[], path: string): AgentChange | null {
+  const first = matched.find((each) => !isGlobalMiddleware(each));
+  if (first === undefined || first.method === 'GET' || first.method === 'HEAD') return null;
+  const route = `${first.method} ${first.path}`;
+  const action = actionOf(route);
+  if (action === undefined || action.quiet === true) return null;
+  const given = path.split('/');
+  const params: Record<string, string> = {};
+  for (const [at, part] of first.path.split('/').entries())
+    if (part.startsWith(':')) params[part.slice(1)] = decoded(given[at] ?? '');
+  return { route, action, params };
+}
+
 /** Why an agent may not call a route, named `<METHOD> <path as registered>`; null when it may. */
 export function agentRefusal(route: string): Refusal | null {
   if (Object.hasOwn(ENDPOINTS, route)) return ENDPOINTS[route] === true ? null : NOT_AN_ACTION;

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { clientFromEnv, sentFrom } from './agent-client';
 import { appDirIn, connectionFrom, httpExchange, jsonApi, type Exchange } from './connection';
 import { runCommand } from './commands';
 import { discover } from './discovery';
@@ -12,11 +13,12 @@ try {
   const argv = process.argv.slice(2);
   const version = skillVersionIn(() => readFileSync(join(import.meta.dirname, 'VERSION'), 'utf8'));
   // The connection is read per call, as the first call is the first need of it.
-  const exchange: Exchange = (call) =>
+  const exchange: Exchange = sentFrom(clientFromEnv(process.env), (call) =>
     httpExchange(
       connectionFrom(appDirIn(homedir()), (path) => readFileSync(path, 'utf8')),
       version.version,
-    )(call);
+    )(call),
+  );
   // Help and the version are answered before anything can reach the app, git or a file of the builder's.
   const about = discover(argv, version);
   if (about !== null) console.log(about);

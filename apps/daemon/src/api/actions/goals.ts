@@ -39,6 +39,7 @@ export const GOALS_ACTIONS = {
     name: 'goals.discuss',
     says: 'Open a planning session that starts from a goal',
     who: Who.Agent,
+    quiet: true,
   },
   'GET /goals/:goalId/shape': {
     name: 'goals.get-plan',

@@ -285,6 +285,9 @@ import {
   clearOnboardingCard,
   clearUnprovenSignInCard,
   createActivityActions,
+  createAgentChanges,
+  patchBack,
+  refuseChangedSince,
   earlierMcpApproval,
   openFailedCardFor,
   postWaitingSettledNotice,
@@ -907,6 +910,59 @@ export function createServices(deps: {
       'new tasks',
     );
   }
+  /** Saves a project's settings. `mayWrite` sees the project as the write is about to change it, and throws to stop it. */
+  async function saveProject(
+    id: ProjectId,
+    patch: ProjectPatch,
+    mayWrite?: (project: ProjectDto) => void,
+  ): Promise<ProjectDto> {
+    const { workbenchRevision, ...projectPatch } = patch;
+    // A page loaded at 10db's own port would reach its API with the dev session.
+    const port = deps.daemonPort();
+    if (projectPatch.appUrl != null && port !== null && isDaemonAddress(projectPatch.appUrl, port))
+      throw new InvalidError(APP_URL_IS_DAEMON);
+    await refuseMissingDefaultBranch(getProject(db, id), projectPatch);
+    const setupApply =
+      workbenchRevision === undefined
+        ? null
+        : {
+            revision: workbenchRevision,
+            source: await readWorkbenchSetupSource(db, deps.git, id),
+          };
+    mayWrite?.(getProject(db, id));
+    // Areas the builder saved stand as saved: no label is guessed onto them after.
+    const saved =
+      projectPatch.accountId === undefined
+        ? deps.state.write((ctx) => {
+            if (setupApply !== null)
+              requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
+            const project = patchProject(ctx, id, projectPatch);
+            if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
+            return project;
+          })
+        : // The account through the move, with the other fields in the same write.
+          deps.moves.move(
+            id,
+            projectPatch.accountId,
+            { cause: MoveCause.Builder },
+            {
+              patch: projectPatch,
+              // In the move's write, so the saved areas and the drop stand or fall together.
+              inWrite: (ctx) => {
+                if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
+              },
+            },
+          );
+    // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
+    reconcileRefusedPairs(deps.state, saved, deps.log);
+    // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
+    if (
+      saved.autoStart &&
+      (projectPatch.autoStart !== undefined || projectPatch.autoStartPerDay !== undefined)
+    )
+      deps.scheduler.requestTick();
+    return saved;
+  }
   const activityActions = createActivityActions({
     state: deps.state,
     // Undo puts a project back on the account 10db moved it from, as the builder's own move does.
@@ -923,6 +979,15 @@ export function createServices(deps: {
       // Undo makes a removed hand-made worktree again from its branch and copies its saved files back.
       restoreWorktree: (action) =>
         undoHandMadeRemoval({ state: deps.state, git: deps.git }, action),
+      // The same save as Settings makes, so it checks what a save checks.
+      restoreProjectFields: async (action) => {
+        const project = getProject(db, action.projectId);
+        const unchanged = (now: ProjectDto) => {
+          refuseChangedSince(db, now, action.fields);
+        };
+        unchanged(project);
+        await saveProject(project.id, patchBack(action, project), unchanged);
+      },
     },
   });
   /** What was found of a project's evals, with where 10db's own assessment of them stands. */
@@ -1554,6 +1619,7 @@ export function createServices(deps: {
       const since = new Date(now.getTime() - RULE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
       return { since, rules: ruleStats(db, { projectId: query.project ?? null, now }) };
     },
+    tellAgentChange: createAgentChanges({ state: deps.state, log: deps.log }),
     undoActivity: (seq) => activityActions.undo(seq),
     askNextTime: (seq, asking) => {
       activityActions.askNextTime(seq, asking);
@@ -2023,57 +2089,7 @@ export function createServices(deps: {
       await deps.refreshModels({ force: true });
       return catalogueStatus();
     },
-    async patchProject(id, patch) {
-      const { workbenchRevision, ...projectPatch } = patch;
-      // A page loaded at 10db's own port would reach its API with the dev session.
-      const port = deps.daemonPort();
-      if (
-        projectPatch.appUrl != null &&
-        port !== null &&
-        isDaemonAddress(projectPatch.appUrl, port)
-      )
-        throw new InvalidError(APP_URL_IS_DAEMON);
-      await refuseMissingDefaultBranch(getProject(db, id), projectPatch);
-      const setupApply =
-        workbenchRevision === undefined
-          ? null
-          : {
-              revision: workbenchRevision,
-              source: await readWorkbenchSetupSource(db, deps.git, id),
-            };
-      // Areas the builder saved stand as saved: no label is guessed onto them after.
-      const saved =
-        projectPatch.accountId === undefined
-          ? deps.state.write((ctx) => {
-              if (setupApply !== null)
-                requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
-              const project = patchProject(ctx, id, projectPatch);
-              if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
-              return project;
-            })
-          : // The account through the move, with the other fields in the same write.
-            deps.moves.move(
-              id,
-              projectPatch.accountId,
-              { cause: MoveCause.Builder },
-              {
-                patch: projectPatch,
-                // In the move's write, so the saved areas and the drop stand or fall together.
-                inWrite: (ctx) => {
-                  if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
-                },
-              },
-            );
-      // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
-      reconcileRefusedPairs(deps.state, saved, deps.log);
-      // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
-      if (
-        saved.autoStart &&
-        (projectPatch.autoStart !== undefined || projectPatch.autoStartPerDay !== undefined)
-      )
-        deps.scheduler.requestTick();
-      return saved;
-    },
+    patchProject: (id, patch) => saveProject(id, patch),
     listAccounts: () =>
       deps.accounts.list().map((account) => {
         // A kind no harness runs has no sign-in to open and no agent to name, so it carries neither.

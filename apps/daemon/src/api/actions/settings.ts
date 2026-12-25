@@ -155,6 +155,7 @@ export const SETTINGS_ACTIONS = {
     name: 'settings.export-data',
     says: "Write 10db's data to a file in a folder",
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: ExportInput },
   },
   'POST /settings/restore': {

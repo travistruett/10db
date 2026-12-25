@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { AgentClient } from './agent-client';
 import { CardDecider } from './card-decider';
 import { Notice } from './entities';
 import { AccountId, ProjectId, TaskId, WorkstreamId } from './ids';
+import { isProjectSetting, type ProjectSetting } from './project-settings';
 
 /** Rows on one Activity page when the query names no size. */
 export const ACTIVITY_PAGE_SIZE = 50;
@@ -9,6 +11,11 @@ export const ACTIVITY_PAGE_SIZE = 50;
 export const ACTIVITY_PAGE_SIZE_MAX = 100;
 /** Identical notices with one key inside this window show as one Activity row with a count. */
 export const ACTIVITY_GROUP_WINDOW_MS = 10 * 60_000;
+/** The same for what an agent changed, whose row keeps what each change touched. */
+export const AGENT_GROUP_WINDOW_MS = 60_000;
+
+/** What the key of a notice starts with when an agent answered a card the builder let agents answer; its card's id follows. */
+export const DELEGATED_ANSWER_KEY = 'delegated-answer:';
 
 /** The entity a notice.posted event is filed under: its task, else its project, else the app. */
 export const NoticeEntity = { Task: 'task', Project: 'project', App: 'app' } as const;
@@ -52,6 +59,14 @@ export const DECISION_RULE_NAMES: Record<DecisionRule, string> = {
   [DecisionRule.IceboxRetired]: 'Tasks 10db filed that nobody touched, removed from the Icebox',
 };
 
+/** One field an agent changed: what it held before, and what the agent set. */
+const ChangedField = z.strictObject({
+  field: z.custom<ProjectSetting>((field) => typeof field === 'string' && isProjectSetting(field)),
+  was: z.json(),
+  set: z.json(),
+});
+export type ChangedField = z.infer<typeof ChangedField>;
+
 /** A move 10db can take back, with what the daemon needs to do it. */
 export const UndoAction = z.discriminatedUnion('kind', [
   /** Moves a project to an account: the one it was on before 10db moved it. */
@@ -87,28 +102,59 @@ export const UndoAction = z.discriminatedUnion('kind', [
     projectId: ProjectId,
     taskIds: z.array(TaskId).min(1),
   }),
+  /** Puts back the project settings an agent changed, while each still holds what the agent set. */
+  z.strictObject({
+    kind: z.literal('restore_project_fields'),
+    projectId: ProjectId,
+    fields: z.array(ChangedField).min(1),
+  }),
 ]);
 export type UndoAction = z.infer<typeof UndoAction>;
 
-/**
- * Who made a decision a notice reports, and whether it can be taken back. A decision that changed nothing, or
- * whose effect can't be reversed, is `final` and says why.
- */
-export const NoticeDecision = z.strictObject({
-  by: z.enum([CardDecider.Rule, CardDecider.Judge]),
+/** Who did what a notice reports: a rule or the judge, deciding for the builder, or an agent over the API. */
+export const NoticeDecider = {
+  Rule: CardDecider.Rule,
+  Judge: CardDecider.Judge,
+  Agent: 'agent',
+} as const;
+export type NoticeDecider = (typeof NoticeDecider)[keyof typeof NoticeDecider];
+
+/** Whether it can be taken back. What changed nothing, or can't be reversed, is `final` and says why. */
+const NoticeUndo = z.discriminatedUnion('state', [
+  z.strictObject({ state: z.literal('undoable'), action: UndoAction }),
+  z.strictObject({ state: z.literal('final'), reason: z.string().min(1).max(200) }),
+]);
+
+/** A decision 10db made for the builder. */
+export const DecisionForYou = z.strictObject({
+  by: z.enum([NoticeDecider.Rule, NoticeDecider.Judge]),
   rule: z.enum(DecisionRule),
   /** The judge's confidence, 0 to 1; null for a rule. */
   confidence: z.number().min(0).max(1).nullable(),
-  undo: z.discriminatedUnion('state', [
-    z.strictObject({ state: z.literal('undoable'), action: UndoAction }),
-    z.strictObject({ state: z.literal('final'), reason: z.string().min(1).max(200) }),
-  ]),
+  undo: NoticeUndo,
 });
+export type DecisionForYou = z.infer<typeof DecisionForYou>;
+
+/** What an agent changed over the API, by its own choice and never for the builder. */
+export const AgentChange = z.strictObject({
+  by: z.literal(NoticeDecider.Agent),
+  /** The tool the agent said it runs in; null when it didn't say. */
+  client: z.enum(AgentClient).nullable(),
+  undo: NoticeUndo,
+});
+export type AgentChange = z.infer<typeof AgentChange>;
+
+/** Who did what a notice reports, and how it can be taken back. */
+export const NoticeDecision = z.discriminatedUnion('by', [DecisionForYou, AgentChange]);
 export type NoticeDecision = z.infer<typeof NoticeDecision>;
+
+/** The rule a notice names; null for an agent's change, and for a notice that reports no decision. */
+export const decidingRule = (decision: NoticeDecision | undefined): DecisionRule | null =>
+  decision === undefined || decision.by === NoticeDecider.Agent ? null : decision.rule;
 
 /**
  * What a notice.posted event holds: a notice that asks the builder nothing, and where it was posted. A notice
- * that reports a decision 10db made for the builder carries it.
+ * that reports a decision 10db made for the builder, or an agent's change, carries it.
  */
 export const NoticePostedData = z.strictObject({
   projectId: ProjectId.nullable(),
@@ -130,6 +176,8 @@ export const ActivityPageQuery = z
     q: z.string().trim().min(1).max(200).optional(),
     /** `true` keeps only what 10db decided for the builder, leaving out plain notices. */
     decided: z.literal('true').optional(),
+    /** `true` keeps only what agents changed, and the cards they answered for the builder. */
+    agents: z.literal('true').optional(),
     /** The previous page's `next`: only events with a lower seq are returned. */
     after: z.coerce.number().int().positive().optional(),
     pageSize: z.coerce

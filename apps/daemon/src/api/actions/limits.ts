@@ -141,6 +141,7 @@ export const LIMITS_ACTIONS = {
     name: 'limits.scan-network-hosts',
     says: "Find the network hosts a project's files name, allowing none",
     who: Who.Agent,
+    quiet: true,
   },
   'GET /settings/watchpoints': {
     name: 'limits.get-watchpoints',
