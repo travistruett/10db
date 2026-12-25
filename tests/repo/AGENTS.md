@@ -64,7 +64,7 @@ exceptions and judgments:
   `-N`),
   still asks, as does a push after a subshell, backtick substitution or `&` that follows a `cd`. This
   is separate from the discard exception above, which follows only `cd <dir> &&` and never `-C`. A
-  push that names `HEAD` asks only when the directory is known to be on main.
+  push that names `HEAD` asks in the same places as a bare one.
 - A commit with no pathspec takes the whole index, so the Claude guard denies it unless this same
   command's `git add` named everything staged. A merge that stopped on conflicts is the exception:
   git refuses a pathspec commit then, so
