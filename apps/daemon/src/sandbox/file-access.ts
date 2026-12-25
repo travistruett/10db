@@ -108,11 +108,6 @@ export type WriteAccess =
   | 'sandbox-temp'
   | 'unresolvable';
 
-/** A file-tool judgment that could not be made; the judge refuses the call. */
-export class FileAccessError extends Error {
-  override readonly name = 'FileAccessError';
-}
-
 const CLAUDE_PROTECTED_IN_CHECKOUT = [
   '.claude/settings.json',
   '.claude/settings.local.json',
@@ -565,8 +560,8 @@ export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
           if (access === 'outside-copy') return { refuse: outsideCopyRefusal(path, ctx) };
         }
         return 'ok';
-      } catch (error) {
-        return { refuse: refusalFor(path, error) };
+      } catch {
+        return { refuse: refusalFor(path) };
       }
     },
     readAsk(toolName, input, cwd) {
@@ -617,14 +612,14 @@ export function fileAccessJudge(ctx: FileAccessContext): FileAccessJudge {
           return { refuse: `Edit ${result.realPath} by its own path, not through a link.` };
         }
         return 'ok';
-      } catch (error) {
-        return { refuse: refusalFor(path, error) };
+      } catch {
+        return { refuse: refusalFor(path) };
       }
     },
   };
 }
 
 /** An unexpected failure while judging is a refusal, never an error thrown into the hook. */
-function refusalFor(path: string, cause: unknown): string {
-  return new FileAccessError(`${path} could not be judged; 10db refuses it.`, { cause }).message;
+function refusalFor(path: string): string {
+  return `${path} could not be judged; 10db refuses it.`;
 }
