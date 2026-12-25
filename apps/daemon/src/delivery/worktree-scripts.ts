@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { isPlainObject } from '@10db/contracts';
 import { parse } from 'yaml';
 import { readRepoConfigFileIn } from '../sessions';
 
@@ -34,9 +35,6 @@ function readData(root: string, relativePath: string): unknown {
 function readInside(root: string, file: string): unknown {
   return readData(root, relative(root, resolve(root, file)));
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** `name` from `name`, `name@1.2.3` or `@scope/name@1.2.3`. */
 function nameOf(entry: string): string {
@@ -86,15 +84,15 @@ export function buildPolicy(root: string, legacy = false): BuildPolicy {
   // there came with pnpm 10, so under legacy they are read from package.json's `pnpm` field only.
   // (Unverified against pnpm 9's source: no pnpm 9 was available to check.)
   const workspace = legacy ? undefined : readData(root, 'pnpm-workspace.yaml');
-  if (isRecord(workspace)) {
+  if (isPlainObject(workspace)) {
     sources.push(workspace);
     const allow = workspace['allowBuilds'];
-    if (isRecord(allow))
+    if (isPlainObject(allow))
       for (const [name, value] of Object.entries(allow))
         if (value === true) allowed.add(nameOf(name));
         else if (value === false) denied.add(nameOf(name));
   }
-  if (isRecord(manifest) && isRecord(manifest['pnpm'])) sources.push(manifest['pnpm']);
+  if (isPlainObject(manifest) && isPlainObject(manifest['pnpm'])) sources.push(manifest['pnpm']);
   for (const source of sources) {
     if (!legacy && source['dangerouslyAllowAllBuilds'] === true) all = true;
     namesIn(source['onlyBuiltDependencies'], allowed);
@@ -152,10 +150,10 @@ interface Unbuilt {
 
 /** The names of the programs `manifest` installs; a package that lists one as a string names it after itself. */
 function binsOf(manifest: unknown, name: string): string[] {
-  if (!isRecord(manifest)) return [];
+  if (!isPlainObject(manifest)) return [];
   const bin = manifest['bin'];
   if (typeof bin === 'string') return [name.slice(name.lastIndexOf('/') + 1)];
-  return isRecord(bin) ? Object.keys(bin) : [];
+  return isPlainObject(bin) ? Object.keys(bin) : [];
 }
 
 /**
@@ -165,7 +163,7 @@ function binsOf(manifest: unknown, name: string): string[] {
  * least one beside it. Such a package's install script only checks the program, so it works unbuilt.
  */
 function shipsItsProgram(root: string, entry: string, manifest: unknown): boolean {
-  if (!isRecord(manifest) || !isRecord(manifest['optionalDependencies'])) return false;
+  if (!isPlainObject(manifest) || !isPlainObject(manifest['optionalDependencies'])) return false;
   return Object.keys(manifest['optionalDependencies']).some((optional) => {
     if (!PACKAGE_NAME.test(optional)) return false;
     try {
@@ -187,7 +185,7 @@ function unbuiltAt(root: string, entry: string, name: string): Unbuilt | undefin
   const dir = join(entry, 'node_modules', name);
   const manifest = readData(root, join(dir, 'package.json'));
   let needs = false;
-  if (isRecord(manifest) && isRecord(manifest['scripts'])) {
+  if (isPlainObject(manifest) && isPlainObject(manifest['scripts'])) {
     const scripts = manifest['scripts'];
     needs = INSTALL_SCRIPTS.some((script) => typeof scripts[script] === 'string');
   }
@@ -208,7 +206,8 @@ function unbuiltAt(root: string, entry: string, name: string): Unbuilt | undefin
  */
 function scriptsRunning(root: string, words: readonly string[]): string[] {
   const manifest = readData(root, 'package.json');
-  if (words.length === 0 || !isRecord(manifest) || !isRecord(manifest['scripts'])) return [];
+  if (words.length === 0 || !isPlainObject(manifest) || !isPlainObject(manifest['scripts']))
+    return [];
   const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const uses = new RegExp(`(?:^|[\\s&|;"'/])(?:${escaped.join('|')})(?=$|[\\s&|;"'])`);
   return Object.entries(manifest['scripts'])

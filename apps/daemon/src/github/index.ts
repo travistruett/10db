@@ -37,5 +37,5 @@ export { createGithubBudget, type GithubBudget } from './rate-budget';
 export { createConditionalGet } from './conditional-get';
 export { createGithubLogin, type GhLoginSpawn } from './login';
 export { spawnGhLogin } from './spawn-login';
-export { githubRepoOf } from './repo-name';
+export { githubOf, githubRepoOf } from './repo-name';
 export { resolveGh } from './resolve-gh';

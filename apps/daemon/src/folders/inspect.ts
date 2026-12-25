@@ -9,7 +9,7 @@ import {
   type ProjectDto,
 } from '@10db/contracts';
 import { comparablePath, equalOrUnder, samePath, type Git } from '../git';
-import { githubRepoOf } from '../github';
+import { githubOf } from '../github';
 import { gateCandidates, type FolderFiles } from './gate-candidates';
 
 /** A file bigger than this counts as absent: a gate is named by a small file. */
@@ -101,16 +101,6 @@ export async function readFolderFiles(root: string): Promise<FolderFiles> {
     cargoToml: await isRegularFile(root, 'Cargo.toml'),
     goMod: await isRegularFile(root, 'go.mod'),
   };
-}
-
-/** `owner/name` of a github.com origin; a URL the parser can't read is not one. */
-function githubOf(url: string | null): string | null {
-  if (url === null) return null;
-  try {
-    return githubRepoOf(url);
-  } catch {
-    return null;
-  }
 }
 
 /** The refusal a registered project gives `root`, if any. */
