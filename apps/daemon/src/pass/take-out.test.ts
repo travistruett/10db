@@ -149,8 +149,12 @@ describe('takeOut', () => {
           within: TakeOutWithin.Alone,
         });
         expect.soft(result, label).toEqual({
+          taskId: w.settings.id,
+          passId: w.opened.pass.id,
           tookOut: true,
+          keptSha: w.git$('rev-parse', keptRef(w.settings.id)),
           stillChanging: [],
+          left: [],
         });
         expect.soft(stopped, label).toEqual([w.runOf(w.settings)]);
         expectTakenOut(w, label);
@@ -412,6 +416,7 @@ describe('takeOut', () => {
     expect(result).toMatchObject({
       tookOut: false,
       stillChanging: ['src/settings/page.tsx'],
+      left: [],
     });
     expect(getTask(w.h.store.db, w.settings.id).passId).toBe(w.opened.pass.id);
     expect(lastTakeOut(w.h.store.db, w.settings.id)).toBeUndefined();
@@ -430,8 +435,8 @@ describe('takeOut', () => {
     expect(inside).toMatchObject({
       tookOut: true,
       stillChanging: ['src/settings/page.tsx'],
+      left: ['src/settings/page.tsx'],
     });
-    expect(lastTakeOut(w.h.store.db, w.settings.id)?.left).toEqual(['src/settings/page.tsx']);
     expect(read(w, 'src/settings/page.tsx')).toMatch(/^written again/);
     expect(read(w, 'src/settings/old.tsx')).toBe('old\n');
     expect(getTask(w.h.store.db, w.settings.id).passId).toBeNull();

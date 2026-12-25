@@ -66,9 +66,18 @@ export const ProposedArea = AreaDef.extend({
 });
 export type ProposedArea = z.infer<typeof ProposedArea>;
 
+export const AreaProposalSource = {
+  /** A model named and merged the candidates. */
+  Model: 'model',
+  /** The candidates as the repository's structure and history gave them: no model answered. */
+  Structure: 'structure',
+} as const;
+export type AreaProposalSource = (typeof AreaProposalSource)[keyof typeof AreaProposalSource];
+
 export const AreaProposal = z.object({
   /** The rest of the repository's files are the `catchAll` area's; a file added later falls in it. */
   areas: z.array(ProposedArea).min(1).refine(atMostOneCatchAll, { error: ONE_CATCH_ALL }),
+  namedBy: z.enum(AreaProposalSource),
 });
 export type AreaProposal = z.infer<typeof AreaProposal>;
 

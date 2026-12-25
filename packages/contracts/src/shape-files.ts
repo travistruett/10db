@@ -4,6 +4,8 @@ import { ProjectId, ConversationFileId } from './ids';
 // Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §5.4, §5.6. The files a
 // builder drops into a conversation, and the text a terminal session hands over with start_shape.
 
+const Timestamp = z.iso.datetime();
+
 /** The types a dropped file is stored as: what its bytes are, and Markdown for a name that says so. */
 export const ShapeFileKind = {
   Markdown: 'text/markdown',
@@ -70,7 +72,11 @@ export function shapeFileRefusal(file: {
 export const ShapeFileDto = z.object({
   id: ConversationFileId,
   name: z.string(),
+  mediaType: z.string(),
   size: z.int().min(0),
+  /** Where the daemon keeps it; the session reads it with `Read`. */
+  storedPath: z.string(),
+  createdAt: Timestamp,
 });
 export type ShapeFileDto = z.infer<typeof ShapeFileDto>;
 

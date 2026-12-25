@@ -34,6 +34,7 @@ import {
   listShapeMessages,
   listShapeProposals,
   shapeConversation,
+  shapeTokens,
   type DbReader,
   type ShapeFileRow,
   type ShapeFindingRow,
@@ -52,11 +53,14 @@ import { acceptPreview } from './undo';
 // typed body, and what Convert made of the accepted ones.
 
 /** A dropped file as the screen sees it; whether Claude has been told of it stays in the daemon. */
-export function fileDtoOf(row: Pick<ShapeFileRow, 'id' | 'name' | 'size'>): ShapeFileDto {
+export function fileDtoOf(row: Omit<ShapeFileRow, 'shapeId'>): ShapeFileDto {
   return {
     id: row.id,
     name: row.name,
+    mediaType: row.mediaType,
     size: row.size,
+    storedPath: row.storedPath,
+    createdAt: row.createdAt,
   };
 }
 
@@ -236,6 +240,10 @@ const findingOf = (row: ShapeFindingRow): ShapeFindingDto => ({
   severity: row.severity,
   text: row.text,
   state: row.state,
+  how: row.how,
+  round: row.round,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
 });
 
 function lastAcceptOf(db: DbReader, shapeId: ShapeId): ShapeViewDto['lastAccept'] {
@@ -277,6 +285,7 @@ export function buildShapeView(
     })),
     preview: buildPreview(db, shapeId, now),
     attachments: attachmentsOf(db, shapeId, world.figmaPending),
+    tokens: shapeTokens(db, shapeId),
     lastAccept: lastAcceptOf(db, shapeId),
   };
 }

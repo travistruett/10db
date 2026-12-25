@@ -887,7 +887,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
 
     expect(res.status).toBe(200);
     const result = TakeOutResultDto.parse(res.body);
-    expect(result).toMatchObject({ tookOut: true, stillChanging: [] });
+    expect(result).toMatchObject({ tookOut: true, stillChanging: [], left: [] });
     expect(rawGit('show', `refs/10db/kept/${task.id}:${PAGE_FILE}`)).toBe('half');
     expect(existsSync(inCopy(PAGE_FILE))).toBe(false);
     expect(latestPassTurn(daemon.state.db, task.id)?.ending).toBe('stopped');
