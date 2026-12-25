@@ -514,6 +514,20 @@ describe('worktreeIgnoredFiles', () => {
   });
 });
 
+describe('restoreCopy', () => {
+  it('stops before moving HEAD when git cannot say whether the branch is a symbolic ref', async () => {
+    const start = await add('r');
+    gitIn(at('r'), 'checkout', '--detach', '-q');
+    writeFileSync(join(main(), '.git', 'refs', 'heads', '10db', 'r'), 'garbage\n');
+
+    await expect(git.restoreCopy(at('r'), '10db/r', start, [])).rejects.toMatchObject({
+      name: 'GitError',
+      exitCode: 128,
+    });
+    expect(gitIn(at('r'), 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+  });
+});
+
 describe('deleteBranchIfAt', () => {
   /** The local config keys of branch `name`'s section, sorted. */
   const branchKeys = (name: string) =>
@@ -536,6 +550,9 @@ describe('deleteBranchIfAt', () => {
     const first = gitIn(main(), 'rev-parse', 'HEAD');
     pushedBranch('10db/t', first);
     await expect(git.trackingTip(main(), '10db/t')).resolves.toBe(first);
+    await expect(git.trackingTip(main(), '10db/none')).resolves.toBeNull();
+    // A local branch can spell a remote ref's whole name: it is not that ref.
+    gitIn(main(), 'update-ref', 'refs/heads/refs/remotes/origin/10db/none', first);
     await expect(git.trackingTip(main(), '10db/none')).resolves.toBeNull();
 
     gitIn(main(), 'branch', 'gone');

@@ -207,8 +207,14 @@ export function createTunnel(deps: {
 
   async function writeLedger(record: z.infer<typeof LedgerRecord>): Promise<void> {
     const next = `${ledger}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(next, JSON.stringify(record), { mode: 0o600 });
-    await rename(next, ledger);
+    try {
+      await writeFile(next, JSON.stringify(record), { mode: 0o600 });
+      await rename(next, ledger);
+    } catch (error) {
+      // The first error is the one to report.
+      await rm(next, { force: true }).catch(() => undefined);
+      throw error;
+    }
   }
 
   /** Removes the token file and any token a write left half done. */

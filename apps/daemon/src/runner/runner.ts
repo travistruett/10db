@@ -123,7 +123,6 @@ import {
   type KeepAnswer,
   projectHarness,
   signInHarnessOf,
-  firstFew,
 } from '@10db/contracts';
 import {
   approvedLines,
@@ -9396,7 +9395,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       why = out.note;
       next = 'Once that is sorted out, Retry this run.';
     } else {
-      const files = firstFew(held.paths, 10);
+      const files = heldFiles(held, 10);
       switch (held.reason) {
         case 'conflict':
           why = `${base} conflicts with the branch in ${files}.`;
