@@ -9,7 +9,12 @@ import {
   SKILL_VERSION_HEADER,
 } from '@10db/contracts';
 import { AppUnreachableError, TendbError } from './errors';
-import { MailboxNotWritableError, sendThroughMailbox, type MailboxCall } from './mailbox-fetch';
+import {
+  MailboxMayHaveRunError,
+  MailboxNotWritableError,
+  sendThroughMailbox,
+  type MailboxCall,
+} from './mailbox-fetch';
 
 export interface Connection {
   base: string;
@@ -91,6 +96,14 @@ export function connectionFrom(appDir: string, readFile: (path: string) => strin
   };
 }
 
+/** A call that reached the daemon and got no answer: sending it again could run it twice. */
+function mayHaveRun(conn: Connection, method: string, path: string): TendbError {
+  return new TendbError(
+    `The connection to 10db at ${conn.base} failed during ${method} ${path}. The call may have run: ` +
+      'run `context` to check before retrying.',
+  );
+}
+
 /**
  * The port failed; the mailbox is the way in from a sandbox that blocks it but lets the session write its temp
  * dir, as Codex's workspace-write mode does. Each failure says what the skill tried, in words.
@@ -104,6 +117,7 @@ async function throughMailbox(conn: Connection, call: MailboxCall): Promise<Resp
   try {
     return await sendThroughMailbox(mailbox, conn.token, call);
   } catch (error) {
+    if (error instanceof MailboxMayHaveRunError) throw mayHaveRun(conn, call.method, call.path);
     if (error instanceof MailboxNotWritableError)
       throw new AppUnreachableError(
         `Couldn't reach 10db at ${conn.base}, and this session's sandbox can't write 10db's mailbox folder at ` +
@@ -173,11 +187,7 @@ export function httpApi(
         ...fetchBody(body),
       });
     } catch (error) {
-      if (!neverConnected(error))
-        throw new TendbError(
-          `The connection to 10db at ${conn.base} failed during ${method} ${path}. The call may have run: ` +
-            'run `context` to check before retrying.',
-        );
+      if (!neverConnected(error)) throw mayHaveRun(conn, method, path);
       res = await throughMailbox(conn, { method, path, headers, body: mailboxBody(body) });
     }
     const text = await res.text();

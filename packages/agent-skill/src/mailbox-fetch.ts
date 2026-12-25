@@ -20,9 +20,14 @@ export class MailboxNotWritableError extends Error {
   override readonly name = 'MailboxNotWritableError';
 }
 
-/** The daemon never read the request, or never answered it. */
+/** The request never reached the daemon. */
 export class MailboxNoAnswerError extends Error {
   override readonly name = 'MailboxNoAnswerError';
+}
+
+/** The daemon read the request, so the call may have run, and no answer it wrote can be read. */
+export class MailboxMayHaveRunError extends Error {
+  override readonly name = 'MailboxMayHaveRunError';
 }
 
 export interface MailboxCall {
@@ -125,7 +130,7 @@ export async function sendThroughMailbox(
       rmSync(at(SkillMailboxFile.Response), { force: true });
       const answer = SkillMailboxResponse.safeParse(parseJson(raw));
       if (!answer.success || answer.data.status < 200)
-        throw new MailboxNoAnswerError('the answer is not one 10db writes');
+        throw new MailboxMayHaveRunError('the answer is not one 10db writes');
       const { status } = answer.data;
       // A Response with one of these statuses must have no body at all.
       const bodyless = status === 204 || status === 205 || status === 304;
@@ -135,7 +140,8 @@ export async function sendThroughMailbox(
     const waited = clock.now() - started;
     if (waited > (pickedUp ? ANSWER_MS : PICKUP_MS)) {
       cleanUp();
-      throw new MailboxNoAnswerError(pickedUp ? 'no answer' : 'nobody read the request');
+      if (pickedUp) throw new MailboxMayHaveRunError('no answer');
+      throw new MailboxNoAnswerError('nobody read the request');
     }
     await clock.wait(poll);
     poll = Math.min(poll * 2, LAST_POLL_MS);
