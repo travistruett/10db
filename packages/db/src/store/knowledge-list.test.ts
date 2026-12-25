@@ -14,7 +14,7 @@ import { insertDecision } from './decisions';
 import { insertSource } from './knowledge';
 import { pageKnowledge } from './knowledge-list';
 import type { Store } from './store';
-import { insertPrinciple, supersedePrinciple } from './principles';
+import { getPrinciple, insertPrinciple, supersedePrinciple } from './principles';
 import { searchDecisions, searchPrinciples } from './knowledge-search';
 import { lostIds, suggestionsKept, tagRecords, untaggedIds } from './tagging';
 import { patchProject } from './projects';
@@ -213,22 +213,33 @@ it('keeps what an area recorded when a save removes the area, and both rules of 
       sourceId,
     }),
   );
-  const rule = (target: typeof area | typeof here, statement: string) =>
+  const rule = (
+    target: typeof area | typeof here,
+    statement: string,
+    topicKey = 'ui.tables',
+    status:
+      | typeof PrincipleStatus.Proposed
+      | typeof PrincipleStatus.Confirmed = PrincipleStatus.Confirmed,
+  ) =>
     store.write((ctx) =>
       insertPrinciple(ctx, {
         target,
         statement,
         kind: PrincipleKind.Policy,
-        topicKey: 'ui.tables',
-        status: PrincipleStatus.Confirmed,
+        topicKey,
+        status,
         sourceId,
         sourceQuote: null,
         speaker: 'builder',
-        confirmedBy: 'builder',
+        confirmedBy: status === PrincipleStatus.Confirmed ? 'builder' : null,
       }),
-    );
+    ).value.id;
   rule(here, 'project tables');
   rule(area, 'desk tables');
+  // Two proposals: one replaces its area's rule, the other has none there but shares a key with the project's.
+  const replacing = rule(area, 'new desk tables', 'ui.tables', PrincipleStatus.Proposed);
+  rule(here, 'project lists', 'ui.lists');
+  const apart = rule(area, 'desk lists', 'ui.lists', PrincipleStatus.Proposed);
 
   const moved = store.write((ctx) =>
     patchProject(ctx, project.id, { areas: [{ name: 'docs', globs: ['docs/**'] }] }),
@@ -245,6 +256,10 @@ it('keeps what an area recorded when a save removes the area, and both rules of 
       .map((p) => p.topicKey)
       .sort(),
   ).toEqual(['ui.tables', 'ui.tables-2']);
+  expect([replacing, apart].map((id) => getPrinciple(store.db, id).topicKey)).toEqual([
+    'ui.tables-2',
+    'ui.lists-2',
+  ]);
 });
 
 it('files a lost record at the project, passes over one whose area is back, and logs where it was', () => {

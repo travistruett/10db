@@ -240,6 +240,12 @@ const PARK_WORDS = /^park (this|the) task$/i;
 /** A choice's label that says picking it creates a prerequisite. */
 const CREATES_PREREQUISITE = /^(create|file|add)\b.*\bprerequisite\b/i;
 
+/** A refused field's message behind its path, so that "Too big" says of what; some messages name theirs already. */
+function fieldMessage({ path, message }: z.core.$ZodIssue): string {
+  const field = path.join('.');
+  return field === '' || message.startsWith(`${field}: `) ? message : `${field}: ${message}`;
+}
+
 /** What a lane is told once its prerequisite is a task: it waits on it, rather than asking anyone. */
 function waitOnNote(task: Pick<TaskDto, 'id' | 'title'>): string {
   return `It is the task "${task.title}" (${task.id}). Call wait_on_prerequisite with taskId ${task.id}, commit what you have, write the handoff naming what is left, and end your turn; don't ask the builder about it.`;
@@ -1189,7 +1195,7 @@ export function createToolHandlers(
           throw new InvalidError(
             input.principle === undefined
               ? 'A principle proposal needs the principle field, or a body of at most 500 characters to use as its statement.'
-              : parsed.error.issues.map((issue) => issue.message).join('; '),
+              : parsed.error.issues.map(fieldMessage).join('; '),
           );
         draft = parsed.data;
         requireParts(draft.parts);

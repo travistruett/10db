@@ -1,5 +1,6 @@
 import {
   KnowledgeScope,
+  KnowledgeState,
   WorkStage,
   type AreaDef,
   type KindDto,
@@ -16,6 +17,7 @@ interface Applying {
   readonly scope: KnowledgeScope;
   readonly area: string | null;
   readonly tags: KnowledgeTags;
+  readonly state?: KnowledgeState;
 }
 
 export const STAGE_LABELS: Readonly<Record<WorkStage, string>> = {
@@ -101,16 +103,21 @@ export function AppliesTo({
 }) {
   const parts = useProjectParts(projectId).data?.parts ?? [];
   const kinds = useKinds().data ?? [];
-  const places = placesOf(record, parts, areas);
   const gone =
     record.scope === KnowledgeScope.Area && !areas.some(({ name }) => name === record.area);
+  // A proposal whose area is gone is accepted at the project, so it doesn't name that area as where it applies.
+  const landsElsewhere = gone && record.state === KnowledgeState.Proposed;
+  const shownAt = landsElsewhere
+    ? { ...record, scope: KnowledgeScope.Project, area: null }
+    : record;
+  const places = placesOf(shownAt, parts, areas);
   const shown = all ? places : places.slice(0, PARTS_SHOWN);
   const work = workText(record.tags, kinds);
   return (
     <Stack gap={4}>
       {places.length === 0 ? (
         <Text size="sm">
-          {record.scope === KnowledgeScope.You ? SCOPE_ALL_PROJECTS : SCOPE_THIS_PROJECT}
+          {shownAt.scope === KnowledgeScope.You ? SCOPE_ALL_PROJECTS : SCOPE_THIS_PROJECT}
         </Text>
       ) : (
         <Group gap={4} title={record.tags.parts.join('\n') || undefined}>
@@ -128,7 +135,7 @@ export function AppliesTo({
       )}
       {gone ? (
         <Text size="xs" c="dimmed">
-          gone
+          {landsElsewhere ? 'its area is gone' : 'gone'}
         </Text>
       ) : null}
       {work === '' ? null : (

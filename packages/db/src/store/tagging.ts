@@ -176,13 +176,14 @@ export function moveAreaRecords(
     const key = move(KnowledgeItemKind.Principle, record);
     if (key !== undefined) keys.set(JSON.stringify([record.area, record.topicKey]), key);
   }
-  // A proposal replaces its area's rule when it is accepted, so it takes the key that rule now has.
+  // A proposal replaces its area's rule when it is accepted, so it takes the key that rule now has. One with no rule
+  // there gets a free key, or accepting it would replace a project rule it was never proposed against.
   const proposed = sql`p.status = ${PrincipleStatus.Proposed} AND p.withdrawn_at IS NULL`;
   for (const record of held(row, from, sql`p.topic_key`, proposed))
     move(
       KnowledgeItemKind.Principle,
       record,
-      keys.get(JSON.stringify([record.area, record.topicKey])) ?? record.topicKey ?? undefined,
+      keys.get(JSON.stringify([record.area, record.topicKey])),
     );
   emitMoved(ctx, projectId, moved);
 }

@@ -275,9 +275,11 @@ export function confirmPrinciple(
   const topicKey = composed(input.topicKey ?? current.topicKey);
   const previous = currentPrincipleFor(ctx.tx, topicKey, input.target);
   const at = targetColumns(input.target);
-  // The places the proposal named stand when the accept names none; only a project's record holds them.
+  // The places the proposal named stand when the accept names none; they are folders of its own project only.
   const proposed =
-    at.scope === KnowledgeScope.Project ? current.tags : { ...current.tags, parts: [] };
+    at.scope === KnowledgeScope.Project && at.projectId === current.projectId
+      ? current.tags
+      : { ...current.tags, parts: [] };
   const tags = input.tags ?? (hasTags(proposed) ? proposed : undefined);
   ctx.tx
     .update(schema.principles)
