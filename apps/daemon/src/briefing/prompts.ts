@@ -904,15 +904,20 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
     group.categories.push(route.category);
     byPeople.set(names, group);
   }
-  if (byPeople.size === 0) return [];
-  const who = [...byPeople.values()];
-  const goes = who.map((g) => `${listed(g.categories)} go to ${g.names}`).join('; ');
+  const goes = [...byPeople.values()]
+    .map((g) => `${listed(g.categories)} go to ${g.names}`)
+    .join('; ');
   const topics = new Map<string, string[]>();
   for (const route of named) {
     if (route.topic === null) continue;
     const names = listed(route.people.map((p) => p.name));
     topics.set(names, [...(topics.get(names) ?? []), route.topic]);
   }
+  if (byPeople.size === 0 && topics.size === 0) return [];
+  const subject =
+    byPeople.size === 0
+      ? 'Some questions about this task go to people'
+      : `Questions about this task: ${goes},`;
   const topicLine =
     topics.size === 0
       ? []
@@ -927,10 +932,12 @@ function renderQuestionRoutes(routes: readonly QuestionRouteDto[], attended: boo
     '',
     [
       attended
-        ? `Questions about this task: ${goes}, who read them in Slack and may take hours to answer.`
-        : `Questions about this task: ${goes}, who read them in Slack. You never wait for them: the go-ahead option you name stands until they answer.`,
+        ? `${subject} who read them in Slack and may take hours to answer.`
+        : `${subject} who read them in Slack. You never wait for them: the go-ahead option you name stands until they answer.`,
       'Write those for someone who has not seen the code: say what it is about in one sentence, give 2 to 4 options in plain words, recommend one, and say what happens if each is picked.',
-      'Every other category goes to the builder.',
+      byPeople.size === 0
+        ? 'Every other question goes to the builder.'
+        : 'Every other category goes to the builder.',
       ...topicLine,
       'Use `find_knowledge` first; a question already decided is not asked again.',
     ].join(' '),
