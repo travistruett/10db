@@ -907,29 +907,22 @@ describe('recoverOnStartup for a project without a gate command', () => {
   const checkCards = () => listInbox(state.db, {}).filter((i) => i.kind === 'check');
 
   /** A workstream of a gate-less project held on its branch on a check card in `cardState`. */
-  function waitingForCheck(
-    cardState: 'OPEN' | 'ANSWERED' | 'CANCELLED' | null,
-    nextAction: NextAction = { kind: 'start' },
-    existing?: ProjectDto,
-  ) {
-    const project = existing ?? seedProject(base, { repoPath: repo.path, gateCommand: null });
+  function waitingForCheck(cardState: 'OPEN' | 'ANSWERED' | 'CANCELLED') {
+    const project = seedProject(base, { repoPath: repo.path, gateCommand: null });
     const seeded = seedWorkstream(base, { project, title: mintId('Task') });
     const id = seeded.workstream.id;
     const card = state.write((ctx) => {
       for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'HELD'] as const)
         transitionWorkstream(ctx, id, { to, fence: null });
-      const item =
-        cardState === null
-          ? null
-          : raiseBuilderCheck(ctx, {
-              workstreamId: id,
-              projectId: project.id,
-              evalLines: [],
-              baseHead: 'a'.repeat(40),
-              head: 'b'.repeat(40),
-              commits: ['b'.repeat(40)],
-            });
-      if (item && cardState !== null && cardState !== 'OPEN')
+      const item = raiseBuilderCheck(ctx, {
+        workstreamId: id,
+        projectId: project.id,
+        evalLines: [],
+        baseHead: 'a'.repeat(40),
+        head: 'b'.repeat(40),
+        commits: ['b'.repeat(40)],
+      });
+      if (cardState !== 'OPEN')
         updateInboxItem(ctx, item.id, {
           state: cardState,
           ...(cardState === 'ANSWERED'
@@ -937,7 +930,7 @@ describe('recoverOnStartup for a project without a gate command', () => {
             : {}),
         });
       patchWorkstream(ctx, id, null, {
-        nextAction: item ? { kind: 'builder_review', inboxId: item.id } : nextAction,
+        nextAction: { kind: 'builder_review', inboxId: item.id },
       });
       return item;
     });
@@ -954,9 +947,9 @@ describe('recoverOnStartup for a project without a gate command', () => {
       expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
         state: 'HELD',
         currentSessionId: null,
-        nextAction: { kind: 'builder_review', inboxId: ws.card?.id },
+        nextAction: { kind: 'builder_review', inboxId: ws.card.id },
       });
-      expect(checkCards().map((c) => c.id)).toEqual([ws.card?.id]);
+      expect(checkCards().map((c) => c.id)).toEqual([ws.card.id]);
     }
     expect(reads).toEqual([]);
     expect(parked).toEqual([]);
@@ -966,10 +959,10 @@ describe('recoverOnStartup for a project without a gate command', () => {
     const ws = waitingForCheck('ANSWERED');
     const first = await recover();
     expect(first.parked).toEqual([ws.workstream.id]);
-    expect(first.redelivered).toEqual([ws.card?.id]);
+    expect(first.redelivered).toEqual([ws.card.id]);
     expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
       state: 'HELD',
-      nextAction: { kind: 'builder_review', inboxId: ws.card?.id },
+      nextAction: { kind: 'builder_review', inboxId: ws.card.id },
     });
     expect(checkCards().map((c) => c.state)).toEqual(['RESOLVED']);
     // The card is closed and the work still waits, so the next restart asks again, once.
