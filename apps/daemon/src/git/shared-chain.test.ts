@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, type TempDir, gitIn, hashText } from '../../test/fixtures';
+import { createTempRepo, type TempDir, gitIn, hashText, writeIn } from '../../test/fixtures';
 import { createGit, KeptRefMovedError, PassFolderOffBranchError } from './index';
 
 // Workbench spec §7.2: a shared hold's record is an unsigned commit of the folder's content, and the
@@ -27,11 +27,7 @@ afterEach(() => {
 
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-function write(rel: string, text: string): void {
-  const file = join(repo.path, rel);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
+const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
 
 const hash = (text: string) => hashText(repo.path, text);
 

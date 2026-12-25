@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   TRUST_DEFAULTS,
   type ProjectDto,
@@ -59,6 +59,14 @@ export function tempDir(prefix: string): TempDir {
       rmSync(path, { recursive: true, force: true });
     },
   };
+}
+
+/** Writes `text` at `rel` under `dir`, making its folders, and answers the file's path. */
+export function writeIn(dir: string, rel: string, text: string): string {
+  const path = join(dir, rel);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  return path;
 }
 
 /** A directory owned by the current test, including any work its afterEach hooks finish. */

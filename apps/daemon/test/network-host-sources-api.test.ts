@@ -1,5 +1,3 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import {
   ANSWERER_HEADER,
   Answerer,
@@ -17,7 +15,7 @@ import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, tempDir } from './fixtures';
+import { createTempRepo, tempDir, writeIn } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
 let data: { path: string; cleanup(): void };
@@ -58,11 +56,7 @@ async function send(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unkn
   return { status: res.status, body: z.unknown().parse(await res.json()) };
 }
 
-function writeInRepo(name: string, text: string): void {
-  const path = join(repo.path, name);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text);
-}
+const writeInRepo = (name: string, text: string) => writeIn(repo.path, name, text);
 
 const CRATES = 'source = "registry+https://github.com/rust-lang/crates.io-index"\n';
 

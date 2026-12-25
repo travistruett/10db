@@ -44,6 +44,7 @@ import type { PassWorkDeps, SignOffDeps } from '../src/pass';
 import { createDeliveryHarness, type DeliveryHarness } from './delivery-harness';
 import { copyFolderOf, openPassInCopy as openPass, QUIET_COPY_DEPS } from './open-pass-in-copy';
 import { SetupPhase, timedSetup } from './setup-timing';
+import { writeIn } from './fixtures';
 
 // A Workbench pass in its own copy of a real repository, with a real database: two pages, Settings and
 // People, a shared `src` area and a `deps` hazard, for the tests of a pass's work in its copy.
@@ -193,11 +194,7 @@ function bindWorld(
   const copy = copyFolderOf(h.ctx, opened);
   const branch = getBatch(h.store.db, opened.batch.id).branch;
   if (branch === null) throw new Error('the pass copy has no branch');
-  const write = (path: string, content: string): void => {
-    const file = join(copy, path);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, content);
-  };
+  const write = (rel: string, text: string) => writeIn(copy, rel, text);
   const reopened: (() => void)[] = [];
   const committed: PassId[] = [];
   const record = (passId: PassId): void => {

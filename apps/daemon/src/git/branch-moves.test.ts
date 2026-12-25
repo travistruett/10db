@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, type TempDir, gitIn } from '../../test/fixtures';
+import { createTempRepo, isolatedGitEnv, type TempDir, gitIn, writeIn } from '../../test/fixtures';
 import { createGit } from './index';
 
 // Workbench spec §5.3, §5.4 (D8, D22): a closed pass's return branch is moved by compare-and-swap
@@ -31,11 +31,7 @@ afterEach(() => {
 
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-function write(rel: string, text: string): void {
-  const file = join(repo.path, rel);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
+const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
 
 describe('moveCheckedOutBranch', () => {
   /** The base as a squash merge left it: the pass's change fixed by CI, and another pull request's file. */

@@ -1,5 +1,3 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import {
   PASS_RETARGET_CHOICE,
   PassNoticeKind,
@@ -29,6 +27,7 @@ import {
 } from './index';
 import { passPrBase } from './pass-pr';
 import { settleClosedPass } from './pass-settle';
+import { writeIn } from '../../test/fixtures';
 
 // Workbench spec §5.3, D24: a pass opened on a closed one stacks on it, its pull request based on the
 // closed pass's branch. When the lower pass merges, the stacked pass's pull request is retargeted and
@@ -48,12 +47,6 @@ afterEach(async () => {
 async function world(project: Partial<ProjectInput> = {}): Promise<void> {
   w = await openPassWorld({ project });
   unsubscribe = subscribePassSettles(w.h.bus, w.h.ctx);
-}
-
-function writeAt(folder: string, path: string, content: string): void {
-  const file = join(folder, path);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content);
 }
 
 /**
@@ -88,7 +81,7 @@ async function stacked(a: Awaited<ReturnType<typeof closedPass>>) {
   );
   const folder = copyFolderOf(w.h.ctx, opened);
   const branch = opened.batch.branch ?? '';
-  writeAt(folder, 'src/people/page.tsx', 'people, more\n');
+  writeIn(folder, 'src/people/page.tsx', 'people, more\n');
   w.h.gitAt(folder, 'add', 'src/people/page.tsx');
   w.h.gitAt(folder, 'commit', '-q', '-m', 'people');
   const tip = w.h.gitAt(folder, 'rev-parse', 'HEAD');

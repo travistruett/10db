@@ -1,8 +1,8 @@
 import { readAppPreviewHealth } from '../app-preview-health';
 import { createHash } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   EventType,
   EvidenceKind,
@@ -63,7 +63,7 @@ import { createGateRunner } from '../verify';
 import { createSlackClient } from '../slack';
 import { ManualClock } from '../clock';
 import { pageScreensOf, picturePlan, postedImages } from './pr-pictures';
-import { SANDBOXED, waitFor } from '../../test/fixtures';
+import { SANDBOXED, waitFor, writeIn } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
 import { recoverBatches, type PutBackKeptWork } from './index';
 import { createPassChecks } from './pass-checks';
@@ -148,11 +148,7 @@ function setup(
 /** The folder of the open pass's copy, where its pages are worked and signed off. */
 let copy = '';
 
-function write(path: string, content: string): void {
-  const file = join(copy, path);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content);
-}
+const write = (rel: string, text: string) => writeIn(copy, rel, text);
 
 async function openedPass(): Promise<{ passId: PassId; settings: TaskDto; people: TaskDto }> {
   const settings = h.addTask('Settings page', { areas: ['settings'] });

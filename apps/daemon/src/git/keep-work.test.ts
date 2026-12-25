@@ -1,17 +1,8 @@
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, type TempDir, gitIn } from '../../test/fixtures';
+import { createTempRepo, type TempDir, gitIn, writeIn } from '../../test/fixtures';
 import { createGit, KeptRefMovedError, PassFolderOffBranchError } from './index';
 
 // Workbench spec §9.1: a turn's work is kept as an unsigned commit at a ref, built from the pass's
@@ -40,11 +31,7 @@ afterEach(() => {
 
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-function write(rel: string, text: string): void {
-  const file = join(repo.path, rel);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
+const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
 
 const keep = (paths: readonly string[], parent: string | null, turn = 'ptn_1') =>
   git.keepWork({

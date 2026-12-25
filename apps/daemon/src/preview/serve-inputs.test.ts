@@ -1,8 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { createTempRepoWithOrigin, isolatedGitEnv } from '../../test/fixtures';
+import { createTempRepoWithOrigin, isolatedGitEnv, writeIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { PackageManager } from './serve-command';
 import { readServePackages } from './serve-inputs';
@@ -13,10 +11,7 @@ it('reads packages and their managers at the commit, never the working tree', as
   try {
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', repo.path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' });
-    const write = (path: string, text: string) => {
-      mkdirSync(join(repo.path, path, '..'), { recursive: true });
-      writeFileSync(join(repo.path, path), text);
-    };
+    const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
     write('pnpm-lock.yaml', '');
     write('package.json', '{"scripts":{"dev":"vite"}}');
     write('apps/web/package.json', '{"scripts":{"dev":"next dev"}}');

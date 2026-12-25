@@ -1,5 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTempRepoWithOrigin,
@@ -8,6 +8,7 @@ import {
   TEST_REPO_CONFIG,
   type TempDir,
   gitIn,
+  writeIn,
 } from '../../test/fixtures';
 import { writeHook } from '../../test/git-hooks';
 import { createGit } from './index';
@@ -40,11 +41,7 @@ const caught = (act: Promise<unknown>) =>
 
 const rg = (...args: string[]) => gitIn(repo, ...args);
 
-function write(rel: string, text: string, root = repo): void {
-  const file = join(root, rel);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
-}
+const write = (rel: string, text: string, root = repo) => writeIn(root, rel, text);
 
 /** A hook program that leaves a marker file, written for every hook git might run in a commit or a switch. */
 function plantHooks(): string {
