@@ -400,7 +400,6 @@ import {
   type Keychain,
   type GhLoginProbe,
   type ResolvedTools,
-  projectAgentOf,
   type AccountAgent,
   toolReadyOn,
 } from '../environment';
@@ -2972,12 +2971,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     shapesDir,
     log: logger.child({ component: 'chat-service' }),
     modelsOf: conversationModels,
-    webSearchOf: (projectId) => {
-      const project = getProject(db, projectId);
-      return webReach(
-        adapter.capabilities(projectAgentOf(project, getAccountRow(db, project.accountId)), null),
-      );
-    },
     dropContexts: async (row) => {
       // A Running opinion's reviewer still reads its folder; its run deletes it when it ends.
       for (const opinion of opinionsOf(db, row.conversationId).filter(

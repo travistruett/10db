@@ -292,8 +292,6 @@ export interface ChatServiceDeps {
     projectId: ProjectId,
     accountId?: AccountId,
   ): { default: string | null; offered: readonly ShapeModelOption[] };
-  /** Whether the agent of the project's account searches the web (`capabilities.webSearch`). */
-  webSearchOf(projectId: ProjectId): boolean;
   /** Removes what the chat's second opinions read from; run when the chat is archived. */
   readonly dropContexts?: (chat: ChatRow) => Promise<void>;
   /** The takeover service, read when a chat is archived (it is made after this service). */
@@ -602,7 +600,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       return {
         default: models.default,
         offered: [...models.offered],
-        webSearch: deps.webSearchOf(projectId),
       };
     },
 

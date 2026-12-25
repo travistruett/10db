@@ -56,7 +56,6 @@ function setup() {
           { model: 'm1', tier: null },
           { model: 'm2', tier: null },
         ],
-        webSearch: false,
       }),
       carryOn: () => undefined,
     },
