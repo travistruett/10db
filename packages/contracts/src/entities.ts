@@ -86,19 +86,14 @@ export const Title = z
 /** The longest task why: one sentence. */
 export const WHY_MAX = 200;
 
-/** One line of at most `max` characters, empty allowed; each refusal names the field. */
-function oneLine(field: string, max: number) {
-  return z
-    .string()
-    .max(max, `The ${field} is at most ${String(max)} characters`)
-    .refine(
-      (t) => !CONTROL_CHARACTER.test(t),
-      `The ${field} is one line, with no control characters such as newlines or tabs`,
-    );
-}
-
 /** Why a task matters, in one sentence; empty means none. */
-export const Why = oneLine('why', WHY_MAX);
+export const Why = z
+  .string()
+  .max(WHY_MAX, `The why is at most ${String(WHY_MAX)} characters`)
+  .refine(
+    (t) => !CONTROL_CHARACTER.test(t),
+    'The why is one line, with no control characters such as newlines or tabs',
+  );
 
 const GlobbedDef = z.object({ name: Name, globs: z.array(z.string().min(1)).min(1) });
 
