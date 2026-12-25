@@ -56,6 +56,23 @@ function sendable(values: BriefValues, server: BriefValues): BriefValues {
   };
 }
 
+/**
+ * Whether `sendable` sends a field's value whole. A rhythm that is not finished, a blank measure and an
+ * unfinished source stay with the form, so their edit is never spent.
+ */
+function whole<K extends BriefField>(
+  field: K,
+  value: BriefValues[K],
+  server: BriefValues,
+): boolean {
+  const typed: BriefValues = { ...server, [field]: value };
+  if (field === 'rhythm') return rhythmProblem(typed.rhythm) === null;
+  const sent = sendable(typed, server);
+  return (
+    sent.measures.length === typed.measures.length && sent.sources.length === typed.sources.length
+  );
+}
+
 function without(edits: Partial<BriefValues>, drop: readonly BriefField[]): Partial<BriefValues> {
   const rest: Partial<BriefValues> = {};
   for (const field of FIELDS)
@@ -149,6 +166,11 @@ class FormWork {
     return field in this.newest;
   }
 
+  /** `value` was saved or spent: a blur has nothing left to send, unless a newer value was remembered since. */
+  settle(field: BriefField, value: Partial<BriefValues>[BriefField]): void {
+    if (this.newest[field] === value) Reflect.deleteProperty(this.newest, field);
+  }
+
   forget(): void {
     for (const key of Object.keys(this.newest)) Reflect.deleteProperty(this.newest, key);
   }
@@ -233,7 +255,9 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
           (k) =>
             k in edits &&
             (same(edits[k], server[k]) ||
-              (work.hasLanded(k) && same(normalised(k, values[k], server), server[k]))),
+              (work.hasLanded(k) &&
+                whole(k, values[k], server) &&
+                same(normalised(k, values[k], server), server[k]))),
         ),
       ),
     );
@@ -255,10 +279,12 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   const send = (next: ResearchTopicPatch): Promise<unknown> => {
     const fields = Object.keys(next);
     const sentFields = FIELDS.filter((f) => fields.includes(f));
+    const held = sentFields.map((field) => [field, work.recall(field)] as const);
     return work.queue(async () => {
       try {
         await patch.mutateAsync(next);
         work.saved(sentFields);
+        for (const [field, value] of held) work.settle(field, value);
         setProblems((now) =>
           Object.fromEntries(Object.entries(now).filter(([k]) => !fields.includes(k))),
         );
@@ -275,12 +301,16 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   };
   const commitField = <K extends BriefField>(field: K, value: BriefValues[K]): void => {
     const clean = normalised(field, value, server);
+    // A value that is not whole and would send nothing stays in the form, to be finished.
+    const isWhole = whole(field, value, server);
+    if (!isWhole && same(clean, server[field])) return;
     // Enter and then the blur it causes name the same value once.
     if (!work.claim(field, JSON.stringify(clean))) return;
     // An edit the daemon would hold as it already is (trailing whitespace) is spent at once, so the assistant's
     // later write to the field shows and Save Topic never writes the old text back.
     if (same(clean, server[field])) {
       setEdits((now) => without(now, [field]));
+      work.settle(field, value);
       return;
     }
     const next = patchBetween(server, { ...server, [field]: clean });

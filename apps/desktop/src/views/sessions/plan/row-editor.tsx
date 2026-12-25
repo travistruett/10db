@@ -1,13 +1,15 @@
 import type { ShapeProposalDto } from '@10db/contracts';
 import { Button, Group, NativeSelect, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { changedFields, editableFields, filledValues } from './row-editing';
 import { OWNS_ESCAPE_ATTRIBUTE } from '../../../conversation/escape';
 
 export interface RowEditorProps {
   readonly row: ShapeProposalDto;
-  /** Saves the fields that changed; each becomes the builder's and is pinned. */
-  readonly onSave: (fields: Record<string, string>) => void;
+  /** Saves the fields that changed, each becoming the builder's and pinned; answers whether it did. */
+  readonly onSave: (fields: Record<string, string>) => Promise<boolean>;
+  /** The save landed while the editor was still open. */
+  readonly onSaved: () => void;
   readonly onCancel: () => void;
 }
 
@@ -15,7 +17,7 @@ export interface RowEditorProps {
  * Edits a row in place. Only what changed is sent, and the daemon pins it, so the next round
  * leaves it alone. Esc cancels; Save is disabled until something changed.
  */
-export function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
+export function RowEditor({ row, onSave, onSaved, onCancel }: RowEditorProps) {
   const fields = editableFields(row);
   const [values, setValues] = useState<Record<string, string>>(() => filledValues(row));
   // The row as the editor opened on it: the builder's edits are measured against it, and a round that
@@ -24,6 +26,26 @@ export function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
   const agentChanged = row.round !== opened.round;
   const changed = changedFields(row, values, opened.values);
   const dirty = Object.keys(changed).length > 0;
+
+  const [saving, setSaving] = useState(false);
+  // An answer that lands after the editor closed must not move the panel.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  // The editor keeps what was typed until the daemon takes it.
+  const save = (): void => {
+    if (!dirty || saving) return;
+    setSaving(true);
+    void onSave(changed).then((saved) => {
+      if (!shown.current) return;
+      setSaving(false);
+      if (saved) onSaved();
+    });
+  };
 
   const set = (name: string, value: string): void => {
     setValues((v) => ({ ...v, [name]: value }));
@@ -35,7 +57,7 @@ export function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
       onCancel();
     } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && dirty) {
       event.preventDefault();
-      onSave(changed);
+      save();
     }
   };
 
@@ -45,7 +67,7 @@ export function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
       {...{ [OWNS_ESCAPE_ATTRIBUTE]: '' }}
       onSubmit={(event) => {
         event.preventDefault();
-        if (dirty) onSave(changed);
+        save();
       }}
     >
       <Stack gap="xs">
@@ -106,7 +128,13 @@ export function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
             <Button variant="default" size="xs" onClick={onCancel} onKeyDown={onKeyDown}>
               Cancel
             </Button>
-            <Button size="xs" type="submit" disabled={!dirty} onKeyDown={onKeyDown}>
+            <Button
+              size="xs"
+              type="submit"
+              disabled={!dirty}
+              loading={saving}
+              onKeyDown={onKeyDown}
+            >
               Save
             </Button>
           </Group>

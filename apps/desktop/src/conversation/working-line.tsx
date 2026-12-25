@@ -7,8 +7,8 @@ import {
 } from '@10db/contracts';
 import { Box, Group, Text } from '@mantine/core';
 import { IconPlayerPause } from '@tabler/icons-react';
-import dayjs from 'dayjs';
 import { useEffect, useState, type ReactNode } from 'react';
+import { clockTime } from '../shell/relative';
 import { webPage } from './tool-words';
 import classes from './working-line.module.css';
 
@@ -139,7 +139,7 @@ function lineOf(
         words:
           conversation.pausedUntil === null
             ? 'Paused: the account’s monthly limit'
-            : `Paused: usage limit, resumes ${dayjs(conversation.pausedUntil).format('HH:mm')}`,
+            : `Paused: usage limit, resumes ${clockTime(conversation.pausedUntil)}`,
         mark: 'pause',
         stoppable: false,
       };

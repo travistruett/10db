@@ -12,7 +12,6 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { IconEye, IconPlayerPause } from '@tabler/icons-react';
-import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { toolDoing } from '../../conversation';
 import {
@@ -21,7 +20,7 @@ import {
   useConversationLive,
 } from '../../daemon/conversation-queries';
 import { SKELETON_ON_PANEL } from '../../shell/page-loading';
-import { useNow } from '../../shell/relative';
+import { clockTime, useNow } from '../../shell/relative';
 import { WhatYouAsked } from './what-you-asked';
 
 /**
@@ -98,7 +97,7 @@ function statusOf(
         title:
           conversation.pausedUntil === null
             ? 'Paused: the account’s monthly limit'
-            : `Paused: usage limit, resumes ${dayjs(conversation.pausedUntil).format('HH:mm')}`,
+            : `Paused: usage limit, resumes ${clockTime(conversation.pausedUntil)}`,
         icon: (
           <IconPlayerPause
             size={14}
@@ -176,12 +175,9 @@ function RunWorking({
  */
 export function ReportRunning({
   run,
-  queuedReason,
   onWatch,
 }: {
   readonly run: ResearchRunDto;
-  /** Why a queued run waits, in the queue's own words. */
-  readonly queuedReason: string | null;
   /** Opens the run's work; absent where there's no room to show it. */
   readonly onWatch?: () => void;
 }) {
@@ -191,8 +187,7 @@ export function ReportRunning({
       <WhatYouAsked input={run.input} />
       {queued ? (
         <Text size="sm" c="dimmed">
-          {queuedReason ??
-            'Waiting: 10db’s own work is at today’s ceiling. It starts by itself when there’s room.'}
+          Waiting to start.
         </Text>
       ) : (
         <Paper

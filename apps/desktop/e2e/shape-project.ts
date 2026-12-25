@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
@@ -17,6 +17,9 @@ export function createRepository(
   files: Readonly<Record<string, string>>,
   published = false,
 ): void {
+  // A retry runs this again, and only the worker's own folder is cleared between attempts.
+  rmSync(repo, { recursive: true, force: true });
+  rmSync(`${repo}-origin.git`, { recursive: true, force: true });
   mkdirSync(repo, { recursive: true });
   const globalConfig = join(E2E_DIR, 'shape-gitconfig');
   writeFileSync(globalConfig, '');
