@@ -142,24 +142,7 @@ export function ghCall(ctx: NetworkContext, signal: AbortSignal): GhCall {
 }
 
 function flagOf(projectId: ProjectId, card: Card) {
-  return {
-    projectId,
-    workstreamId: null,
-    title: card.title,
-    body: card.body,
-    ...(card.foldKey ? { foldKey: card.foldKey } : {}),
-    ...(card.refresh ? { refresh: true } : {}),
-    ...(card.sentUp ? { sentUp: card.sentUp } : {}),
-    tier: card.tier,
-    urgency: card.urgency,
-    closesWhen: card.closesWhen,
-    decision: card.decision,
-    ...(card.escalation ? { escalation: card.escalation } : {}),
-    ...(card.detail ? { detail: card.detail } : {}),
-    ...(card.options ? { options: card.options } : {}),
-    ...(card.brief ? { brief: card.brief } : {}),
-    ...(card.waits ? { waits: true } : {}),
-  };
+  return { ...card, projectId, workstreamId: null };
 }
 
 /**

@@ -205,14 +205,10 @@ export function lockfileImporters(root: string, packageDir: string = ROOT_PACKAG
 }
 
 /**
- * Whether the copy's packages are installed: for every workspace package the lockfile names, each
- * direct dependency must resolve from that package (its `node_modules` or one above it, inside the
- * copy, as Node looks) (`existsSync` follows the link,
- * so one that points into a pruned `.pnpm` fails). This is what the gate's tools need to start: the
- * run of 2026-11-03 left `.pnpm` with a fifth of its packages and `tsx` could not be found. It reads
- * the lockfile and the file system only; no program from the repository runs. An importer path
- * that leaves the copy is not looked at, since a lockfile is something a lane can write. `root` is
- * the copy's root and `packageDir` the pnpm package in it, so the lockfile is opened under the root.
+ * Whether the copy's packages are installed: each direct dependency of each workspace package the
+ * lockfile names must resolve from that package. A link into a pruned `.pnpm` fails, since
+ * `existsSync` follows it. It reads the lockfile and the file system only; no program from the
+ * repository runs. `root` is the copy's root and `packageDir` the pnpm package in it.
  */
 export function checkInstall(root: string, packageDir: string = ROOT_PACKAGE): InstallHealth {
   const path = join(root, packageDir);

@@ -38,9 +38,6 @@ import { worktreeLockReason } from './worktree-cut';
 import { withTeardownLock } from './worktree-lock';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 
-/** The ref that keeps a copy's teardown commit reachable (see `copy-refs.ts`). */
-export { teardownRef };
-
 /** The fold key of the card for a copy whose retirement failed at its teardown or after it. */
 export const teardownFoldKey = (batchId: BatchId): string => `copy-teardown:${batchId}`;
 
