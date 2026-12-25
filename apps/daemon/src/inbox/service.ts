@@ -4,13 +4,14 @@ import {
   agentWordsOf,
   fromAgent,
   visibleLine,
-  type ConversationId,
+  ConversationId,
   type DecisionRule,
   capCardBody,
   CARD_CLOSES_ITSELF,
   BuilderOwns,
   CardDecider,
   decisionDetail,
+  DELEGATED_ANSWER_KEY,
   EventType,
   isBuilderCard,
   isWaitingCard,
@@ -685,7 +686,7 @@ function postDelegatedAnswerNotice(
   postNotice(ctx, {
     projectId: item.projectId,
     taskId,
-    key: `delegated-answer:${item.id}`,
+    key: `${DELEGATED_ANSWER_KEY}${item.id}`,
     tone: 'info',
     line: `An agent answered for you: ${item.title}: ${answer.choice}`,
     body: [
@@ -964,6 +965,11 @@ export function createInboxService(deps: {
   ): (() => void) | undefined;
   /** Acts on an open plan card's answer as `onCheckAnswer` does a check card's, and closes the card the same way. */
   onPlanAnswer?(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): () => void;
+  /**
+   * Refuses an agent an answer that a conversation's session waits on, inside the write that records it. The session
+   * may be one whose turns only the builder starts or goes on with.
+   */
+  refuseAgentTurn?(conversationId: ConversationId): void;
   /**
    * Runs inside the answer's write for a flag whose choice writes rows of its own (Run these now): a
    * throw refuses the answer and keeps the flag open. What it answers runs once the write committed.
@@ -1397,6 +1403,8 @@ export function createInboxService(deps: {
         if (item.state !== InboxState.Open && !(flagActed && item.kind === InboxKind.Flag)) {
           throw new ConflictError(`Inbox item ${id} is already ${item.state}`);
         }
+        const asker = ConversationId.safeParse(item.detail?.[CONVERSATION_CARD_KEY]);
+        if (answerer === Answerer.Agent && asker.success) deps.refuseAgentTurn?.(asker.data);
         assertKnownChoice(item, answer);
         if (item.kind === InboxKind.Check) afterCommit = deps.onCheckAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Plan) afterCommit = deps.onPlanAnswer?.(ctx, item, answer);

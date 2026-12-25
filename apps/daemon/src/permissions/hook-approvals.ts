@@ -2,13 +2,15 @@ import { HookHash, type HookReview, type ProjectId } from '@10db/contracts';
 import {
   getAppSetting,
   setAppSetting,
+  SettingPrefix,
   type DbReader,
   type Json,
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
 
-const hookApprovalsSetting = (projectId: ProjectId): string => `trust.hook-approvals.${projectId}`;
+const hookApprovalsSetting = (projectId: ProjectId): string =>
+  `${SettingPrefix.HookApprovals}${projectId}`;
 
 /** What the builder approved, kept so Settings can name it after the repo's file changes. */
 const ApprovedHook = z.object({ event: z.string(), matcher: z.string(), summary: z.string() });
@@ -109,7 +111,8 @@ export function revokeHook(ctx: WriteContext, projectId: ProjectId, hash: HookHa
   return true;
 }
 
-const hookRefusalsSetting = (projectId: ProjectId): string => `trust.hook-refusals.${projectId}`;
+const hookRefusalsSetting = (projectId: ProjectId): string =>
+  `${SettingPrefix.HookRefusals}${projectId}`;
 
 /**
  * The hooks the builder chose to keep off in a project until they change, by hash, with what the card showed.

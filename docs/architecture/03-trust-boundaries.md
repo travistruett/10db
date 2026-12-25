@@ -132,9 +132,10 @@ were made.
   in `daemon.json`. No file, variable or log holds that token
   ([the decision](decisions/2026-12-25-the-windows-token-is-never-on-the-disk.md)); the `ui-token` file of the installed
   app holds the agents'. The 10db-task skill and the builder bridge read `agent-skill-token`, which the daemon holds as an agent's, never the builder's
-  ([the decision](decisions/2026-12-01-the-agent-skill-has-its-own-token.md)). That token reaches only the routes
-  the skill's commands and the builder tools stand for, and of a project's settings only its hazards; every other route answers 403 to it
-  ([the decision](decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md)).
+  ([the decision](decisions/2026-12-01-the-agent-skill-has-its-own-token.md)). That token reaches every
+  route but those that handle a secret, decide who can reach this Mac, loosen agents' limits or approve for the builder;
+  each of those answers 403 to it (`apps/daemon/src/api/actions/`,
+  [the decision](decisions/2026-12-25-agents-reach-every-action-but-four-groups.md)).
 - It shows text lanes wrote: cards, handoffs, evidence and proposals. The factory spec (§7) renders untrusted
   text as data, never as instructions.
 - The takeover PTY runs the builder's own `claude`, unsandboxed, in the lane's checkout. If it loaded the repo's

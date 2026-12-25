@@ -33,7 +33,7 @@ import {
 } from '@10db/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { AGENT_SKILL_REFUSAL } from '../src/api/agent-skill-access';
+import { agentRefusal } from '../src/api';
 import type { RunningDaemon } from '../src/daemon';
 import { freePort } from '../src/preview';
 import type { apiClient } from './api-client';
@@ -388,19 +388,12 @@ describe('10db-task pictures, bundled, against the real daemon', () => {
     }
   });
 
-  it('refuses the skill every raw picture route and answers bad IDs in fixed words', async () => {
+  it("refuses the skill a picture's bytes and answers bad IDs in fixed words", async () => {
     const project = await createProject('refusals', APP);
     const task = await createTask(project, 'pictured');
     const shot = screen(task.id, ScreenKind.After);
-    const refusal = JSON.stringify(AGENT_SKILL_REFUSAL);
-    for (const path of [
-      `/tasks/${task.id}/screens`,
-      '/tasks/not-an-id/screens',
-      `/screens/${shot}`,
-      '/screens/bogus',
-      `/tasks/${task.id}/design-checks`,
-      `/projects/${project.id}/pictures`,
-    ])
+    const refusal = JSON.stringify(agentRefusal('GET /screens/:screenId'));
+    for (const path of [`/screens/${shot}`, '/screens/bogus'])
       expect(await asSkill(path), path).toEqual({ status: 403, text: refusal });
 
     expect(await asSkill(`/tasks/${PRIVATE}/picture-summary`)).toEqual({

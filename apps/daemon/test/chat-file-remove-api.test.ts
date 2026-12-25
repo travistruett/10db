@@ -1,5 +1,12 @@
 import { existsSync } from 'node:fs';
-import { ChatDto, ProjectDto, SHAPE_FILES_MAX, ShapeFileDto } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  ChatDto,
+  ProjectDto,
+  SHAPE_FILES_MAX,
+  ShapeFileDto,
+} from '@10db/contracts';
 import { getFile } from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { apiClient } from './api-client';
@@ -24,6 +31,7 @@ const send = (method: string, path: string, body?: string) =>
     method,
     headers: {
       Authorization: `Bearer ${app.daemon.token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
       'content-type': 'application/json',
     },
     ...(body === undefined ? {} : { body }),

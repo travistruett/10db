@@ -219,7 +219,7 @@ export class FakeAdapter implements AgentAdapter {
     if (this.openIds.has(id)) throw new FakeSessionClashError(id);
     return onProfile(spec, {
       lane: (lane) => this.openLane(lane, id),
-      explore: (explore) => this.openExplore(explore, id),
+      explore: (explore) => this.recorded(explore, this.openExplore(explore, id)),
     });
   }
 
@@ -308,8 +308,8 @@ export class FakeAdapter implements AgentAdapter {
     return read;
   }
 
-  /** What each Shape session started here ran with. */
-  readonly shapeSessions: { readonly spec: ExploreSessionSpec }[] = [];
+  /** What each Shape session started here ran with, and what it was sent after its first message. */
+  readonly shapeSessions: { readonly spec: ExploreSessionSpec; readonly sent: string[] }[] = [];
   /** How a Shape session answers a message; the default writes a short reply. */
   shapeBehaviour: FakeShapeBehaviour = () => Promise.resolve({ text: 'Understood.' });
   /**
@@ -347,6 +347,19 @@ export class FakeAdapter implements AgentAdapter {
     );
   }
 
+  /** The session, with what it is sent kept in `shapeSessions`. */
+  private recorded(spec: ExploreSessionSpec, session: SessionHandle): SessionHandle {
+    const sent: string[] = [];
+    this.shapeSessions.push({ spec, sent });
+    return {
+      ...session,
+      send: (text, ...rest) => {
+        sent.push(text);
+        session.send(text, ...rest);
+      },
+    };
+  }
+
   private openExplore(spec: ExploreSessionSpec, providerSessionId: string): SessionHandle {
     const resumed =
       spec.resumeProviderSessionId === null
@@ -356,7 +369,6 @@ export class FakeAdapter implements AgentAdapter {
     if (chat !== null) return this.openScriptedChat(spec, providerSessionId, chat);
     const refusal = checkAccount(spec.account, expectedSeen(spec.account));
     const failure = refusal === null ? this.shapeStartFailure(spec) : null;
-    this.shapeSessions.push({ spec });
     if (refusal)
       return endedSession({
         type: 'ended',
@@ -382,7 +394,6 @@ export class FakeAdapter implements AgentAdapter {
     const sequence = (this.chatSessions.get(key) ?? 0) + 1;
     this.chatSessions.set(key, sequence);
     this.chatKeyOfSession.set(providerSessionId, key);
-    this.shapeSessions.push({ spec });
     return runFakeLaneSession(
       { ...spec, profile: { sequence, allowedTools: spec.profile.allowedTools } },
       this.scriptContext(providerSessionId, key, this.book[key]?.[sequence - 1], undefined),

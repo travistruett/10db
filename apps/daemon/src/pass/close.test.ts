@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  Answerer,
   CloseStep,
   ConflictError,
   Delivery,
@@ -330,6 +331,7 @@ describe('Finish', () => {
           w.h.ctx,
           w.opened.pass.id,
           { pages: [], taskIds: [w.people.id], firstMessage: null },
+          Answerer.Builder,
           { leaseMs: 60_000, putBack: (input) => putBackKeptWork(w.deps, input) },
         );
         expect(read('src/people/page.tsx'), name).toBe('People: UI work work\n');

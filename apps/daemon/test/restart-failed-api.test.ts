@@ -1,4 +1,6 @@
 import {
+  ANSWERER_HEADER,
+  Answerer,
   BatchDto,
   ProjectDto,
   TaskDto,
@@ -179,7 +181,7 @@ describe('POST /tasks/:id/start on a task whose failed lane run kept its claims'
     // The scheduler may launch the new run; cancel it so no lane outlives the daemon.
     await fetch(`${daemon.url}/workstreams/${started.id}/cancel`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
   });
 });

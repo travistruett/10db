@@ -1,4 +1,4 @@
-import { ProjectDto, TaskDto } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, ProjectDto, TaskDto } from '@10db/contracts';
 import type { z } from 'zod';
 
 /**
@@ -16,6 +16,7 @@ export function apiClient(url: string, token: string) {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         ...headers,
       },

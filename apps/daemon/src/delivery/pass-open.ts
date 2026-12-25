@@ -1,8 +1,11 @@
 import {
   ACTIVE_STATES,
+  Answerer,
   AreaRole,
   ClaimKind,
   ConflictError,
+  fromAgent,
+  fromTenDb,
   InvalidError,
   mintId,
   PASS_PAGE_CAP_DEFAULT,
@@ -76,10 +79,12 @@ export interface PassOpenInput {
   readonly effort?: Effort | null;
   /**
    * Each page's first turn starts from a message, written with the pass: `firstMessage`, else the task's
-   * description. A page the open made a task for from a page name has none, so it waits for the builder's
-   * first word. Absent, nothing is sent.
+   * description, sent as 10db's whoever opened the pass, since nobody said it there and an agent may have
+   * written it. A page the open made a task for from a page name has none, so it waits for the builder's
+   * first word. A first message goes under the agents' mark when an agent opened the pass. Absent, nothing
+   * is sent.
    */
-  readonly send?: { readonly firstMessage: string | undefined };
+  readonly send?: { readonly firstMessage: string | undefined; readonly by: Answerer };
 }
 
 /** What a put-back of a task's saved work did: the files it wrote, and those it left and named. */
@@ -300,7 +305,7 @@ export async function openPass(
       stackOn(w, id, target);
       const leaseExpiresAt = new Date(ctx.clock.now().getTime() + deps.leaseMs).toISOString();
       const waiting = startPassTasks(w, project, id, inserted.batch.id, pageTasks, leaseExpiresAt);
-      if (input.send) sendFirstMessages(w, id, input.send.firstMessage);
+      if (input.send) sendFirstMessages(w, id, input.send);
       return { ...inserted, waiting };
     });
     ctx.logger.info(
@@ -319,10 +324,15 @@ export async function openPass(
 function sendFirstMessages(
   w: WriteContext,
   passId: PassId,
-  firstMessage: string | undefined,
+  send: NonNullable<PassOpenInput['send']>,
 ): void {
   for (const task of listPassTasks(w.tx, passId)) {
-    const body = firstMessage ?? task.description;
+    const body =
+      send.firstMessage === undefined
+        ? fromTenDb(task.description)
+        : send.by === Answerer.Agent
+          ? fromAgent(send.firstMessage)
+          : send.firstMessage;
     if (body.trim() !== '') insertBuilderMessage(w, task.id, { body, files: [] });
   }
 }

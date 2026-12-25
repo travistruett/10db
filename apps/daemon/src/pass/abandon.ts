@@ -83,6 +83,11 @@ function signedOff(db: DbReader, task: TaskDto): boolean {
   );
 }
 
+/** The pages an Abandon takes out, their unlanded work with them: every one that isn't signed off. */
+export function pagesAbandoned(db: DbReader, passId: PassId): TaskDto[] {
+  return listPassTasks(db, passId).filter((task) => !signedOff(db, task));
+}
+
 /**
  * What the pass's discarding take-outs put back and left, read from their rows. A page whose own
  * take-out kept its work is not named: the confirm names only the pages an Abandon deletes.

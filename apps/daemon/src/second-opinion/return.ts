@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConversationState,
   SecondOpinionState,
   TASK_MESSAGE_MAX_CHARS,
@@ -103,6 +104,8 @@ export function createSecondOpinionReturn(deps: SecondOpinionReturnDeps): Second
           chat.id,
           weighMessage(settled, account?.label ?? 'another account'),
           'A second opinion came back',
+          // Only the builder asks for one.
+          Answerer.Builder,
         );
       } catch (error) {
         deps.log.warn({ err: error, opinionId: id }, 'a second opinion was not sent to be weighed');

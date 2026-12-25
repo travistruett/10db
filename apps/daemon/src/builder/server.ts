@@ -10,7 +10,7 @@ import {
   refusalText,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { AGENT_SKILL_ALLOWED, AGENT_SKILL_REFUSAL } from '../api';
+import { agentRefusal } from '../api';
 import type { Logger } from '../log';
 import { measureWork, WorkKind } from '../slow-work';
 import { createBuilderTools, type BuilderServices } from './tools';
@@ -23,8 +23,8 @@ export interface BuilderMcpDeps {
 const ToolName = z.enum(BuilderToolName);
 
 /**
- * The API routes each tool stands for, as registered: an agent gets a tool only while its token reaches every
- * one of them, so no tool is a way round the list. Starting a Shape has no route but the endpoint's own.
+ * The API routes each tool stands for, as registered: an agent gets a tool only while the table of
+ * actions opens every one of them to it, so no tool is a way round the table. Starting a Shape has no route but the endpoint's own.
  */
 const TOOL_ROUTES: Readonly<Record<BuilderToolName, readonly string[]>> = {
   [BuilderToolName.ListProjects]: ['GET /projects'],
@@ -56,8 +56,14 @@ const TOOL_ROUTES: Readonly<Record<BuilderToolName, readonly string[]>> = {
   [BuilderToolName.ListProposals]: ['GET /projects/:projectId/proposals'],
 };
 
-const agentMayUse = (tool: BuilderToolName): boolean =>
-  TOOL_ROUTES[tool].every((route) => Object.hasOwn(AGENT_SKILL_ALLOWED, route));
+/** Why an agent may not use a tool, in words; null when it may. */
+function agentToolRefusal(tool: BuilderToolName): string | null {
+  for (const route of TOOL_ROUTES[tool]) {
+    const refusal = agentRefusal(route);
+    if (refusal !== null) return refusal.message;
+  }
+  return null;
+}
 
 function errorText(error: unknown, deps: BuilderMcpDeps, tool: string): string {
   if (error instanceof DomainError) return error.message;
@@ -90,11 +96,9 @@ export function createBuilderMcpHandler(
           isError: true,
           content: [{ type: 'text' as const, text: `Unknown tool: ${name}` }],
         };
-      if (by === Answerer.Agent && !agentMayUse(tool.data))
-        return {
-          isError: true,
-          content: [{ type: 'text' as const, text: AGENT_SKILL_REFUSAL.message }],
-        };
+      const refused = by === Answerer.Agent ? agentToolRefusal(tool.data) : null;
+      if (refused !== null)
+        return { isError: true, content: [{ type: 'text' as const, text: refused }] };
       try {
         // Creating or editing a task checks the landing branch on origin, so a handler may be async.
         const output: unknown = await measureWork(WorkKind.Mcp, `mcp builder ${name}`, () =>

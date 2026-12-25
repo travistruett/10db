@@ -40,6 +40,7 @@ async function fetchActivity(
         ...(list.task === undefined ? {} : { task: list.task }),
         ...(list.q === undefined ? {} : { q: list.q }),
         ...(list.decided === undefined ? {} : { decided: list.decided }),
+        ...(list.agents === undefined ? {} : { agents: list.agents }),
         ...(paging.after == null ? {} : { after: paging.after }),
       },
     }),

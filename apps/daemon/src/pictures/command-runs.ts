@@ -10,7 +10,7 @@ import {
   type ProjectDto,
   type ProjectId,
 } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type TendbDatabase } from '@10db/db';
+import { getAppSetting, setAppSetting, SettingPrefix, type TendbDatabase } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -39,7 +39,7 @@ export type CommandRecorder = (
 const Stored = CommandRunDto.extend({ commandHash: z.string() });
 
 const keyOf = (projectId: ProjectId, intent: AppCommandIntent): string =>
-  `command-run:${projectId}:${intent}`;
+  `${SettingPrefix.CommandRun}${projectId}:${intent}`;
 /**
  * What a run vouches for: the command's text, and for the app and the sign-in the address they ran against,
  * since a pass at one address says nothing of another.

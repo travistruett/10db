@@ -1,3 +1,4 @@
+import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
 import { getTaskKeptWork, insertBatch, setTaskKeptWork } from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { seedProject, seedTask } from './api-client';
@@ -26,7 +27,11 @@ describe('POST /tasks/:id/remove', () => {
 
     const res = await fetch(`${app.daemon.url}/tasks/${saved.id}/remove`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${app.daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${app.daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ discardSavedWork: true }),
     });
 

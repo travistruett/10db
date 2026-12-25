@@ -1291,7 +1291,7 @@ export const TaskDto = z.object({
   effectiveRigorSource: z.enum(EffectiveRigorSource),
   /** Why the effective rigor is what it is, as a sentence; the reason given, or what the rules or default did. */
   effectiveRigorReason: z.string().nullable(),
-  /** Keys of kinds the builder took off the task, which no rule, judge or agent puts back. */
+  /** Keys of kinds taken off the task by hand, which no rule or judge puts back. */
   kindsOff: z.array(z.string()),
   /**
    * True while no judge answer has been applied to the task: sizing was by rules alone, because there is
@@ -1352,7 +1352,7 @@ export const TaskPatchFields = z.object({
   acceptanceCriteria: z.array(z.string().min(1)).min(1),
   rigor: z.enum(Rigor).nullable(),
   kinds: z.array(TaskKind),
-  /** Keys of kinds the builder took off the task. */
+  /** Keys of kinds taken off the task by hand. */
   kindsOff: z.array(HyphenatedKey),
   effortPin: z.enum(Effort).nullable(),
   /** Replaces the task's areas; only while none of its runs holds a claim, and only with the project's own. */

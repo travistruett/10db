@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   callSkillTool,
+  clientFromMcp,
   connectionFrom,
-  httpApi,
+  httpExchange,
   isSkillTool,
+  sentFrom,
   skillToolList,
   SkillVersionState,
   type SkillTool,
@@ -62,6 +64,7 @@ const MAY_HAVE_COMPLETED =
 const COMMAND_INSTRUCTIONS = [
   "10db's commands (tendb_read, tendb_run): they cover what the tools above don't, such as project settings, hazards, plan import, goals, Inbox answers, runs and batches.",
   '- Where the 10db-task skill says `node $T <command>`, call one of these tools with that command instead.',
+  "- For anything else the app does, run actions with a word or two to find the action, action with its name to see its input, then do with that name and the object `input`. One marked only you is the builder's: tell them, and don't look for a way round it.",
   '- Use start, retry, eval-run, ship, abandon, remove, close and answer only when the builder asks.',
 ].join('\n');
 
@@ -80,16 +83,18 @@ async function runCommandTool(
   dataDir: string,
   tool: SkillTool,
   input: unknown,
+  clientName: string | undefined,
 ): Promise<CallToolResult> {
   if (runningDaemon(dataDir, () => '') === null) throw failure(NOT_RUNNING);
   // The token is read at the first call of the API, so help needs none.
-  const api: SkillToolContext['api'] = (method, path, body) =>
-    httpApi(
+  const exchange: SkillToolContext['exchange'] = sentFrom(clientFromMcp(clientName), (call) =>
+    httpExchange(
       connectionFrom(dataDir, (file) => readFileSync(file, 'utf8')),
       NO_SKILL.version,
       outboundFetch,
-    )(method, path, body);
-  const { text, isError } = await callSkillTool(tool, input, { api, version: NO_SKILL });
+    )(call),
+  );
+  const { text, isError } = await callSkillTool(tool, input, { exchange, version: NO_SKILL });
   return { content: [{ type: 'text', text }], isError };
 }
 
@@ -113,7 +118,8 @@ export function createBuilderBridge(options: BuilderBridgeOptions): McpServer {
   }));
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
     const { name, arguments: input } = request.params;
-    if (isSkillTool(name)) return runCommandTool(options.dataDir, name, input);
+    if (isSkillTool(name))
+      return runCommandTool(options.dataDir, name, input, mcp.server.getClientVersion()?.name);
     const daemon = runningDaemon(options.dataDir, readAgentToken);
     if (daemon === null) throw failure(NOT_RUNNING);
     let response: Response;

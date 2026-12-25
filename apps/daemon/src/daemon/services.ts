@@ -38,6 +38,7 @@ import {
   APP_URL_IS_DAEMON,
   type McpServerStatusDto,
   ProjectInput,
+  PassClosePageChoice,
   PassState,
   SharedChoiceKind,
   ProjectLanding,
@@ -122,7 +123,9 @@ import {
   watchpointCost,
   rigorFigures,
   acceptanceFigures,
+  defaultAccountId,
   findAccountRow,
+  getPostedNotice,
   getJudgeConfig,
   latestWorkstreamOf,
   openGoalDigest,
@@ -157,6 +160,7 @@ import {
   listProjectViews,
   answeredAssumptionsSince,
   listRoutingRules,
+  listPassTasks,
   listTasks,
   countTaskAttachments,
   listTaskWindowPlaces,
@@ -231,7 +235,22 @@ import { createTaskAreaPicker } from './task-area-pick';
 import type { Judge } from '../judge';
 import type { DecisionReplay } from '../decision-replay';
 import type { Logger } from '../log';
-import type { ApiServices, TaskLookupServices, TaskRemovalServices, TaskStarted } from '../api';
+import {
+  type AgentCaller,
+  type ApiServices,
+  type KindOf,
+  newProjectYours,
+  newTaskYours,
+  projectPatchYours,
+  refuseApproval,
+  refuseHeldMerge,
+  refuseYours,
+  taskPatchYours,
+  undoYours,
+  type TaskLookupServices,
+  type TaskRemovalServices,
+  type TaskStarted,
+} from '../api';
 import {
   createFailedRestarts,
   readCleanupReport,
@@ -285,6 +304,9 @@ import {
   clearOnboardingCard,
   clearUnprovenSignInCard,
   createActivityActions,
+  createAgentChanges,
+  patchBack,
+  refuseChangedSince,
   earlierMcpApproval,
   openFailedCardFor,
   postWaitingSettledNotice,
@@ -300,6 +322,7 @@ import type { SlackConnections } from '../stakeholders';
 import {
   createTurnFiles,
   goalPassPages,
+  landsAtClose,
   openTurn,
   openFailure,
   passStartPreview,
@@ -408,7 +431,7 @@ function liveAccount(db: DbReader, id: AccountId): AccountDto {
 }
 
 /**
- * The keys the builder has taken off the task once it has `kinds`: those it held and no longer does join
+ * The keys taken off the task by hand once it has `kinds`: those it held and no longer does join
  * `kindsOff`, and one it has put back leaves it.
  */
 function kindsOffAfter(task: TaskDto, kinds: readonly TaskKind[]): string[] {
@@ -612,7 +635,7 @@ export function createServices(deps: {
   /** Try Again on a pass's copy: queues it again from the step that failed, answers its ask or checks it again. */
   readonly retryPassCopy: (passId: PassId, answer?: AppAnswer) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
-  readonly joinPass: (passId: PassId, input: PassJoinRequest) => Promise<PassJoined>;
+  readonly joinPass: (passId: PassId, input: PassJoinRequest, by: Answerer) => Promise<PassJoined>;
   /** Discards a task's saved Workbench work in its project's delivery queue. */
   readonly discardKeptWork: (taskId: TaskId) => Promise<void>;
   /** As `discardKeptWork`, with a write run in the same transaction: a refusal keeps the work. */
@@ -778,14 +801,24 @@ export function createServices(deps: {
     return { ...given, areas };
   }
 
-  async function makeTask(projectId: ProjectId, given: NewTaskInput): Promise<TaskDto> {
+  const kindOfAccount: KindOf = (id) => findAccountRow(db, id)?.kind;
+
+  async function makeTask(
+    projectId: ProjectId,
+    given: NewTaskInput,
+    by: Answerer,
+  ): Promise<TaskDto> {
     refuseArchived(db, projectId);
     await refuseMissingLandingBranch(getProject(db, projectId), given.landing);
     // The judge is asked after the refusals that don't need areas; the kind and rigor checks run inside the write.
     const input = await withAreas(projectId, given);
     const task = deps.state.write((ctx) => {
+      refuseYours(by, newTaskYours(input, getProject(ctx.tx, projectId)));
       const known = listKinds(ctx.tx);
-      const kinds = input.kinds ?? [];
+      const byBuilder = by === Answerer.Builder;
+      const kinds = byBuilder
+        ? (input.kinds ?? [])
+        : (input.kinds ?? []).map(({ key }) => ({ key, source: TaskKindSource.Agent }));
       refuseRigorBelowKinds({ rigor: input.rigor ?? null, taskKinds: kinds, kinds: known });
       return insertTask(
         ctx,
@@ -796,10 +829,20 @@ export function createServices(deps: {
           kinds: kindsOfTask(kinds, known),
           workspaceMode: input.workspaceMode,
         }),
+        byBuilder ? RigorSource.Builder : RigorSource.Agent,
       );
     });
     deps.scheduler.requestTick();
     return task;
+  }
+
+  /** A close that lands the pass itself, with no pull request to leave for the builder, is a merge. */
+  async function refuseHeldClose(passId: PassId, by: Answerer): Promise<void> {
+    const pass = getPass(db, passId);
+    if (!(await landsAtClose(deps, pass))) return;
+    // A pass's batch never merges by itself, so whether work is held is asked of its tasks.
+    const held = listPassTasks(db, passId).some((task) => task.landing.kind === 'hold');
+    refuseHeldMerge(by, getProject(db, pass.projectId), held);
   }
 
   /**
@@ -843,13 +886,14 @@ export function createServices(deps: {
     const named = new Set(
       request.where.flatMap((path) => classifyPath(path, project.areas, []).areas),
     );
-    return makeTask(projectId, {
+    const task = {
       title: draft.title,
       why: draft.why,
       description: draft.description,
       acceptanceCriteria: [...draft.acceptanceCriteria],
       areas: named.size > 0 ? [...named] : fallbackAreas(project),
-    });
+    };
+    return makeTask(projectId, task, Answerer.Agent);
   }
 
   async function fileSwitchTask(
@@ -865,13 +909,14 @@ export function createServices(deps: {
         (glob) => classifyPath(glob.split(/[*?[{]/u)[0] ?? '', project.areas, []).areas,
       ),
     );
-    return makeTask(projectId, {
+    const task = {
       title: draft.title,
       why: draft.why,
       description: draft.description,
       acceptanceCriteria: [...draft.acceptanceCriteria],
       areas: named.size > 0 ? [...named] : fallbackAreas(project),
-    });
+    };
+    return makeTask(projectId, task, Answerer.Agent);
   }
 
   async function refuseMissingLandingBranch(
@@ -901,6 +946,73 @@ export function createServices(deps: {
       'new tasks',
     );
   }
+  /** Saves a project's settings as the one who asked may. */
+  async function saveProject(
+    id: ProjectId,
+    patch: ProjectPatch,
+    {
+      by,
+      agent = null,
+      mayWrite,
+    }: {
+      readonly by: Answerer;
+      /** The agent whose change Activity tells in the same write; null when nothing is to be told. */
+      readonly agent?: AgentCaller | null;
+      /** Sees the project as the write is about to change it, and throws to stop it. */
+      readonly mayWrite?: (project: ProjectDto) => void;
+    },
+  ): Promise<ProjectDto> {
+    const { workbenchRevision, ...projectPatch } = patch;
+    // A page loaded at 10db's own port would reach its API with the dev session.
+    const port = deps.daemonPort();
+    if (projectPatch.appUrl != null && port !== null && isDaemonAddress(projectPatch.appUrl, port))
+      throw new InvalidError(APP_URL_IS_DAEMON);
+    await refuseMissingDefaultBranch(getProject(db, id), projectPatch);
+    const setupApply =
+      workbenchRevision === undefined
+        ? null
+        : {
+            revision: workbenchRevision,
+            source: await readWorkbenchSetupSource(db, deps.git, id),
+          };
+    // Read after the last wait, so the write below changes the project this was judged against.
+    const before = getProject(db, id);
+    refuseYours(by, projectPatchYours(projectPatch, before, kindOfAccount));
+    mayWrite?.(before);
+    const tell = (ctx: WriteContext) => {
+      if (agent !== null) agentChanges.tellSettings(ctx, before, Object.keys(patch), agent);
+    };
+    const saved =
+      projectPatch.accountId === undefined
+        ? deps.state.write((ctx) => {
+            if (setupApply !== null)
+              requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
+            const project = patchProject(ctx, id, projectPatch);
+            tell(ctx);
+            return project;
+          })
+        : // The account through the move, with the other fields in the same write.
+          deps.moves.move(
+            id,
+            projectPatch.accountId,
+            { cause: MoveCause.Builder },
+            {
+              patch: projectPatch,
+              // In the move's write, so the change and its line stand or fall together.
+              inWrite: tell,
+            },
+          );
+    // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
+    reconcileRefusedPairs(deps.state, saved, deps.log);
+    // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
+    if (
+      saved.autoStart &&
+      (projectPatch.autoStart !== undefined || projectPatch.autoStartPerDay !== undefined)
+    )
+      deps.scheduler.requestTick();
+    return saved;
+  }
+  const agentChanges = createAgentChanges({ state: deps.state, log: deps.log });
   const activityActions = createActivityActions({
     state: deps.state,
     // Undo puts a project back on the account 10db moved it from, as the builder's own move does.
@@ -917,6 +1029,15 @@ export function createServices(deps: {
       // Undo makes a removed hand-made worktree again from its branch and copies its saved files back.
       restoreWorktree: (action) =>
         undoHandMadeRemoval({ state: deps.state, git: deps.git }, action),
+      // The same save as Settings makes, so it checks what a save checks.
+      restoreProjectFields: async (action, by) => {
+        const project = getProject(db, action.projectId);
+        const unchanged = (now: ProjectDto) => {
+          refuseChangedSince(db, now, action.fields);
+        };
+        unchanged(project);
+        await saveProject(project.id, patchBack(action, project), { by, mayWrite: unchanged });
+      },
     },
   });
   /** What was found of a project's evals, with where 10db's own assessment of them stands. */
@@ -996,12 +1117,13 @@ export function createServices(deps: {
         (project.delivery === Delivery.Local && project.workspaceMode === WorkspaceMode.Worktree
           ? unfit(taskId)
           : null);
-      if (input.dryRun === true) return openTasksToMove(db, projectId, skip);
+      if (input.dryRun === true) return { dryRun: true, ...openTasksToMove(db, projectId, skip) };
       return deps.state.write((ctx) => moveOpenTasks(ctx, projectId, skip));
     },
     projectIcon: (projectId) => deps.projectIcons.read(projectId),
-    async createProject(input) {
+    async createProject(input, by) {
       const asked = ProjectInput.parse(input);
+      refuseYours(by, newProjectYours(asked, defaultAccountId(db), kindOfAccount));
       if (!existsSync(join(asked.repoPath, '.git'))) {
         throw new InvalidError(`${asked.repoPath} is not a git repository`);
       }
@@ -1168,7 +1290,7 @@ export function createServices(deps: {
         reach,
       ).map(deps.landingProtections.withBatch);
     },
-    async openPass(projectId, input) {
+    async openPass(projectId, input, by) {
       refuseArchived(db, projectId);
       let opened: PassOpenedDto;
       try {
@@ -1181,7 +1303,7 @@ export function createServices(deps: {
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
           ...(input.model === undefined ? {} : { model: input.model }),
           ...(input.effort === undefined ? {} : { effort: input.effort }),
-          send: { firstMessage: input.firstMessage },
+          send: { firstMessage: input.firstMessage, by },
         });
       } catch (error) {
         throw openFailure(error);
@@ -1257,8 +1379,8 @@ export function createServices(deps: {
         },
         projectId,
       ),
-    async addPassPages(passId, input) {
-      await deps.joinPass(passId, input);
+    async addPassPages(passId, input, by) {
+      await deps.joinPass(passId, input, by);
       deps.scheduler.requestTick();
       return passView(db, passId, waitOf, setupActionOf);
     },
@@ -1340,8 +1462,16 @@ export function createServices(deps: {
       return areaOverlaps(await readTrackedFiles(project.repoPath), project);
     },
     passClosePreview: (passId) => deps.closes.preview(passId),
-    closePass: (passId, input) => deps.closes.close(passId, input),
-    continueClose: (passId) => deps.closes.continueClose(passId),
+    async closePass(passId, input, by) {
+      if (input.pages.some((page) => page.choice === PassClosePageChoice.SignOff))
+        refuseApproval(by);
+      await refuseHeldClose(passId, by);
+      return deps.closes.close(passId, input);
+    },
+    async continueClose(passId, by) {
+      await refuseHeldClose(passId, by);
+      return deps.closes.continueClose(passId);
+    },
     signOffPage: (passId, taskId) => {
       deps.signOff(passId, taskId);
     },
@@ -1350,7 +1480,7 @@ export function createServices(deps: {
     },
     passPullRequest: (passId) => deps.passPullRequests.preview(passId),
     openPassPullRequest: (passId, input) => deps.passPullRequests.open(passId, input),
-    async sendToAgent(taskId, noticeId) {
+    async sendToAgent(taskId, noticeId, by) {
       const task = getTask(db, taskId);
       const message = TaskMessageId.safeParse(noticeId);
       const onThread =
@@ -1372,12 +1502,14 @@ export function createServices(deps: {
       const offered = message.success && onThread !== null ? message.data : null;
       // A go-ahead names a call of this pass's page; with no open pass there is nothing to approve.
       const allowThis = offered !== null && isAllowThisOffer(db, offered);
+      if (allowThis) refuseApproval(by);
       if (allowThis && pass?.state !== PassState.Open)
         throw new ConflictError('That go-ahead can only go to a page of an open pass');
       if (offered !== null && deps.state.write((ctx) => takeOffer(ctx, offered)) === null)
         throw new ConflictError('That notice was sent to the agent already');
       try {
-        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] });
+        // Sent by whoever pressed: an agent's press asks for nothing in the builder's name.
+        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] }, by);
       } catch (error) {
         if (offered !== null)
           deps.state.write((ctx) => {
@@ -1441,7 +1573,12 @@ export function createServices(deps: {
     },
     // The view mark advances in the same transaction that reads the window it closes.
     openGoalDigest: (goalId) => deps.state.write((ctx) => openGoalDigest(ctx, goalId)),
-    shipBatch: (id) => deps.shipper.ship(id),
+    shipBatch(id, by) {
+      const batch = getBatch(db, id);
+      const project = getProject(db, batch.projectId);
+      if (project.delivery === Delivery.Local) refuseHeldMerge(by, project, !batch.autoMerge);
+      return deps.shipper.ship(id);
+    },
     abandonBatch(id, answerer) {
       const waiting = findOpenByFoldKey(db, getBatch(db, id).projectId, shipFailureFoldKey(id));
       const batch = deps.shipper.abandon(id);
@@ -1545,7 +1682,20 @@ export function createServices(deps: {
       const since = new Date(now.getTime() - RULE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
       return { since, rules: ruleStats(db, { projectId: query.project ?? null, now }) };
     },
-    undoActivity: (seq) => activityActions.undo(seq),
+    tellAgentChange: agentChanges.tell,
+    undoActivity(seq, by) {
+      const undo = getPostedNotice(db, seq)?.data.decision?.undo;
+      if (undo?.state === 'undoable')
+        refuseYours(
+          by,
+          undoYours(undo.action, {
+            project: (id) => getProject(db, id),
+            patchBack,
+            kindOf: kindOfAccount,
+          }),
+        );
+      return activityActions.undo(seq, by);
+    },
     askNextTime: (seq, asking) => {
       activityActions.askNextTime(seq, asking);
     },
@@ -1606,7 +1756,7 @@ export function createServices(deps: {
     bandTrial: () => deps.bandTrial.view(db),
     keepAwake: () => deps.keepAwake.status(),
     setKeepAwake: (mode) => deps.keepAwake.setMode(mode),
-    exportData: (dir) => deps.dataTransfer.exportData(dir),
+    exportData: (dir, by) => deps.dataTransfer.exportData(dir, by),
     restoreData: (input) => deps.dataTransfer.restoreData(input),
     missingRepos: () => deps.dataTransfer.missingRepos(),
     setRepoPath: (projectId, repoPath) => deps.dataTransfer.setRepoPath(projectId, repoPath),
@@ -2012,48 +2162,8 @@ export function createServices(deps: {
       await deps.refreshModels({ force: true });
       return catalogueStatus();
     },
-    async patchProject(id, patch) {
-      const { workbenchRevision, ...projectPatch } = patch;
-      // A page loaded at 10db's own port would reach its API with the dev session.
-      const port = deps.daemonPort();
-      if (
-        projectPatch.appUrl != null &&
-        port !== null &&
-        isDaemonAddress(projectPatch.appUrl, port)
-      )
-        throw new InvalidError(APP_URL_IS_DAEMON);
-      await refuseMissingDefaultBranch(getProject(db, id), projectPatch);
-      const setupApply =
-        workbenchRevision === undefined
-          ? null
-          : {
-              revision: workbenchRevision,
-              source: await readWorkbenchSetupSource(db, deps.git, id),
-            };
-      const saved =
-        projectPatch.accountId === undefined
-          ? deps.state.write((ctx) => {
-              if (setupApply !== null)
-                requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
-              return patchProject(ctx, id, projectPatch);
-            })
-          : // The account through the move, with the other fields in the same write.
-            deps.moves.move(
-              id,
-              projectPatch.accountId,
-              { cause: MoveCause.Builder },
-              { patch: projectPatch },
-            );
-      // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
-      reconcileRefusedPairs(deps.state, saved, deps.log);
-      // The lane pull runs after a tick, so Auto-start turned on or given more room starts at once.
-      if (
-        saved.autoStart &&
-        (projectPatch.autoStart !== undefined || projectPatch.autoStartPerDay !== undefined)
-      )
-        deps.scheduler.requestTick();
-      return saved;
-    },
+    patchProject: (id, patch, by, client = null) =>
+      saveProject(id, patch, { by, agent: by === Answerer.Agent ? { client } : null }),
     listAccounts: () =>
       deps.accounts.list().map((account) => {
         // A kind no harness runs has no sign-in to open and no agent to name, so it carries neither.
@@ -2120,7 +2230,7 @@ export function createServices(deps: {
       return closed;
     },
     reopenTask: (id) => deps.state.write((ctx) => reopenTask(ctx, id)),
-    async patchTask(id, patch) {
+    async patchTask(id, patch, by) {
       await refuseMissingLandingBranch(getProject(db, getTask(db, id).projectId), patch.landing);
       // The store refuses a task whose run holds its claims; a join still pending has not written yet.
       if (patch.workspaceMode !== undefined || patch.areas !== undefined)
@@ -2129,15 +2239,16 @@ export function createServices(deps: {
       // copy only if it hasn't started and the builder hasn't placed it.
       return deps.state.write((ctx) => {
         const task = getTask(ctx.tx, id);
+        refuseYours(by, taskPatchYours(patch, task));
         const known = listKinds(ctx.tx);
-        // A kind the builder adds is theirs, whatever source the form carried; one the task holds keeps its own.
+        const byBuilder = by === Answerer.Builder;
+        // An added kind is whoever's asked, whatever source the call carried; one the task holds keeps its own.
+        const added = byBuilder ? TaskKindSource.Builder : TaskKindSource.Agent;
         const patched = patch.kinds?.map(
-          (k) =>
-            task.kinds.find((held) => held.key === k.key) ?? {
-              key: k.key,
-              source: TaskKindSource.Builder,
-            },
+          ({ key }) => task.kinds.find((held) => held.key === key) ?? { key, source: added },
         );
+        // Nor does an agent that sends the builder's own rigor back take their pin.
+        const pinned = task.rigorSource === RigorSource.Builder && patch.rigor === task.rigor;
         const kinds = patched ?? task.kinds;
         // A rigor or kinds the patch leaves out are the task's own, so the pair is checked as it will stand.
         if (patch.rigor !== undefined || patch.kinds !== undefined)
@@ -2158,7 +2269,7 @@ export function createServices(deps: {
               });
         // A join still pending has not written yet, so a move the rule would make would collide with it.
         if (placementRuleMoves(task, proposed)) deps.starter.refuseIfJoining(id);
-        recordOverrides(ctx, task, patch.rigor, patched);
+        if (byBuilder) recordOverrides(ctx, task, patch.rigor, patched);
         const kindsOff =
           patched !== undefined && patch.kindsOff === undefined
             ? kindsOffAfter(task, patched)
@@ -2172,6 +2283,7 @@ export function createServices(deps: {
             ...(kindsOff === undefined ? {} : { kindsOff }),
           },
           proposed,
+          byBuilder || pinned ? RigorSource.Builder : RigorSource.Agent,
         );
         // A copy lands only after a review, and the playbook (resolved here, not in the store) says
         // whether the task's process runs one; the write rolls back when it doesn't.

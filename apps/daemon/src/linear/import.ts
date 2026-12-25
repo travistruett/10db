@@ -1,4 +1,10 @@
-import { ConflictError, LinearVia, type ChatDto, type ProjectId } from '@10db/contracts';
+import {
+  type Answerer,
+  ConflictError,
+  LinearVia,
+  type ChatDto,
+  type ProjectId,
+} from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
@@ -11,7 +17,11 @@ export interface LinearImport {
    * no Linear. With issue ids the daemon reads them with the project's key and opens the session with their text attached
    * as data, so the session needs no Linear tools.
    */
-  startImport(projectId: ProjectId, issueIds?: readonly string[]): Promise<ChatDto>;
+  startImport(
+    projectId: ProjectId,
+    issueIds: readonly string[] | undefined,
+    by: Answerer,
+  ): Promise<ChatDto>;
 }
 
 /**
@@ -44,7 +54,7 @@ export function createLinearImport(deps: {
   };
 
   return {
-    async startImport(projectId, issueIds) {
+    async startImport(projectId, issueIds, by) {
       if (issueIds !== undefined && issueIds.length > 0) {
         const read = await deps.issues.readForPlan(projectId, issueIds);
         const created = deps.chat.create({
@@ -57,15 +67,20 @@ export function createLinearImport(deps: {
         const name = `Plan ${String(n)} Linear issue${n === 1 ? '' : 's'}`;
         // A failed rename leaves the session's own title; the plan is not worth failing for it.
         const chat = await deps.chat.patch(created.id, { title: name }).catch(() => created);
-        deps.chat.send(chat.conversationId, {
-          text: [
-            `${name}.`,
-            PLAN_WITH_ISSUES_BRIEF,
-            `<linear-issues>\n${read.text}\n</linear-issues>`,
-          ].join('\n\n'),
-          mentions: [],
-          pictures: [],
-        });
+        deps.chat.send(
+          chat.conversationId,
+          {
+            text: [
+              `${name}.`,
+              PLAN_WITH_ISSUES_BRIEF,
+              `<linear-issues>\n${read.text}\n</linear-issues>`,
+            ].join('\n\n'),
+            mentions: [],
+            pictures: [],
+            ours: true,
+          },
+          by,
+        );
         return chat;
       }
       await refuseSignedOut(projectId);
@@ -75,7 +90,11 @@ export function createLinearImport(deps: {
         tabPosition: deps.chat.open().length,
         plan: true,
       });
-      deps.chat.send(chat.conversationId, { text: IMPORT_BRIEF, mentions: [], pictures: [] });
+      deps.chat.send(
+        chat.conversationId,
+        { text: IMPORT_BRIEF, mentions: [], pictures: [], ours: true },
+        by,
+      );
       return chat;
     },
   };

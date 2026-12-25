@@ -9,3 +9,8 @@ import { fromBuilder, type Principal } from './principal';
 export function answererOfRequest(header: string | undefined, principal: Principal): Answerer {
   return header === Answerer.Builder && fromBuilder(principal) ? Answerer.Builder : Answerer.Agent;
 }
+
+/** Whether a call is the builder's own: their window's or a paired device's, saying it is the builder. */
+export function isBuilderCall(header: string | undefined, principal: Principal): boolean {
+  return answererOfRequest(header, principal) === Answerer.Builder;
+}

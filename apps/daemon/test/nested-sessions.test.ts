@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConversationItemAuthor,
   ConversationItemKind,
   NestedKnows,
@@ -21,7 +22,7 @@ afterEach(async () => {
 });
 
 const say = async (chat: ChatDto, text: string): Promise<void> => {
-  w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] });
+  w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] }, Answerer.Builder);
   await w.engine.settled(chat.conversationId);
 };
 const nest = (parent: ChatDto, knows: NestedKnows = NestedKnows.Conversation): ChatDto =>
@@ -63,7 +64,11 @@ describe('a nested session', () => {
         return { text: 'Refactored.' };
       };
     });
-    w.chat.send(parent.conversationId, { text: 'Refactor it all.', mentions: [], pictures: [] });
+    w.chat.send(
+      parent.conversationId,
+      { text: 'Refactor it all.', mentions: [], pictures: [] },
+      Answerer.Builder,
+    );
     await held;
     w.adapter.shapeBehaviour = () => Promise.resolve({ text: 'Marmalade.' });
     const child = nest(parent);
