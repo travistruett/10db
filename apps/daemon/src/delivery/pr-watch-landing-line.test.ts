@@ -1,11 +1,12 @@
 import { LandingProtection, type BatchId, type ProjectId } from '@10db/contracts';
-import { getBatch, insertBatch, transitionBatch } from '@10db/db';
+import { getBatch } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createDeliveryHarness,
   type DeliveryHarness,
   quietLanding,
 } from '../../test/delivery-harness';
+import { shippedBatch } from '../../test/shipped-batch';
 import { ManualClock } from '../clock';
 import { PrState, type RequiredChecks } from '../github';
 import { insertPlannedWorkstream, planForStart } from '../team';
@@ -49,23 +50,7 @@ function shipped(
   head: string,
 ): { id: BatchId; prUrl: string } {
   const prUrl = h.gh.openPr(`10db/${title}`, PrState.Open, 'main');
-  const id = h.state.write((ctx) =>
-    insertBatch(ctx, {
-      projectId,
-      title,
-      baseBranch: 'main',
-      autoMerge: true,
-      worktreePath: `/tmp/wt/${title}`,
-    }),
-  ).id;
-  for (const to of ['OPEN', 'SHIPPING'] as const)
-    h.state.write((ctx) => transitionBatch(ctx, id, { to }));
-  h.state.write((ctx) =>
-    transitionBatch(ctx, id, {
-      to: 'SHIPPED',
-      patch: { repo: 'acme/widgets', prUrl, branch: `10db/${title}` },
-    }),
-  );
+  const { id } = shippedBatch(h, { projectId, title, prUrl });
   h.gh.setHead(prUrl, head);
   h.gh.behindBy.set(prUrl, 3);
   h.gh.setRequiredChecks(prUrl, requiredOf('passing'));
