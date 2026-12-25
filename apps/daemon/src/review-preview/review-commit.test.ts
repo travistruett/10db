@@ -1,11 +1,10 @@
 import { mintId, WorkstreamState, type TaskDto } from '@10db/contracts';
-import { getWorkstreamRow, openHolds } from '@10db/db';
+import { getWorkstreamRow } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import {
   grantSharedHold,
   keepCommitToolPaths,
-  keepHold,
   keepTurnWork,
   startSignOff,
   takeOutSteps,
@@ -23,21 +22,6 @@ let w: PassWorld;
 afterEach(() => {
   w.close();
 });
-
-/** `task` takes a turn in which `edit` writes; holding `src` when `shared`, kept at the turn's end. */
-async function turn(task: TaskDto, edit: () => void, shared = false): Promise<void> {
-  const open = w.startTurn(task);
-  const ws = w.runOf(task);
-  if (shared) {
-    const granted = await grantSharedHold(w.deps, { workstreamId: ws, area: 'src' });
-    if (!granted?.ok) throw new Error('src was not granted');
-  }
-  edit();
-  for (const hold of openHolds(w.h.store.db, w.opened.pass.id))
-    if (hold.taskId === task.id) await keepHold(w.deps, { claimId: hold.claimId });
-  w.endTurn(open);
-  await keepTurnWork(w.deps, { workstreamId: ws, turnId: open.id });
-}
 
 const review = (task: TaskDto, generation: number) =>
   makeReviewCommit(w.deps, { linkId: LINK, generation, taskId: task.id });
@@ -57,7 +41,7 @@ describe('makeReviewCommit', () => {
     expect(treeOf(first.sha)).toBe(treeOf(w.branch));
 
     // Open and unsigned: a page file and an unlanded shared change, on a tip that moved since the keep.
-    await turn(
+    await w.turn(
       w.settings,
       () => {
         w.write('src/shared.ts', 'shared\nsettings\n');
@@ -65,7 +49,7 @@ describe('makeReviewCommit', () => {
       },
       true,
     );
-    await turn(w.people, () => {
+    await w.turn(w.people, () => {
       w.write('src/people/page.tsx', 'people page\n');
     });
     w.commit('README.md', 'landed meanwhile\n');

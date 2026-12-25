@@ -26,6 +26,7 @@ import {
   insertPassTurn,
   listPassTasks,
   openDatabase,
+  openHolds,
   openPassTurn,
   transitionWorkstream,
 } from '@10db/db';
@@ -40,7 +41,13 @@ import { createEventBus, createStateStore } from '../src/events';
 import { createGit } from '../src/git';
 import { createInboxService } from '../src/inbox';
 import { silentLogger } from '../src/log';
-import type { PassWorkDeps, SignOffDeps } from '../src/pass';
+import {
+  grantSharedHold,
+  keepHold,
+  keepTurnWork,
+  type PassWorkDeps,
+  type SignOffDeps,
+} from '../src/pass';
 import { createDeliveryHarness, type DeliveryHarness } from './delivery-harness';
 import { copyFolderOf, openPassInCopy as openPass, QUIET_COPY_DEPS } from './open-pass-in-copy';
 import { SetupPhase, timedSetup } from './setup-timing';
@@ -122,6 +129,10 @@ export interface PassWorld {
   startTurn(task: TaskDto): PassTurnDto;
   /** Ends the turn as Ready. */
   endTurn(turn: PassTurnDto): void;
+  /** `task` takes a turn in which `edit` writes; holding `src` when `shared`, kept at the turn's end. */
+  turn(task: TaskDto, edit: () => void, shared?: boolean): Promise<void>;
+  /** The subjects of the commits the pass's branch has since its start, oldest first. */
+  landed(): string[];
   /** The page's run waits on the builder with an open `check` item, as a Ready page does. */
   ready(task: TaskDto): void;
   /**
@@ -205,22 +216,37 @@ function bindWorld(
     if (id === null) throw new Error(`${task.title} has no run`);
     return id;
   };
+  const startTurn = (task: TaskDto): PassTurnDto =>
+    h.state.write(
+      (c) =>
+        openPassTurn(c.tx, task.id) ??
+        insertPassTurn(c, {
+          taskId: task.id,
+          workstreamId: runOf(task),
+          sessionId: null,
+          messageId: null,
+        }),
+    );
+  const endTurn = (turn: PassTurnDto): void => {
+    h.state.write((c) => endPassTurn(c, turn.id, { ending: 'ready', replyBody: null }));
+  };
+  const deps: WorldDeps = {
+    state: h.state,
+    git: h.git,
+    inbox: h.inbox,
+    jobs: h.jobs,
+    logger: silentLogger,
+    clock: h.ctx.clock,
+    describePage: undescribed,
+    committed: record,
+  };
   return {
     h,
     opened,
     branch,
     copy,
     copies,
-    deps: {
-      state: h.state,
-      git: h.git,
-      inbox: h.inbox,
-      jobs: h.jobs,
-      logger: silentLogger,
-      clock: h.ctx.clock,
-      describePage: undescribed,
-      committed: record,
-    },
+    deps,
     committed,
     write,
     arrange: (run) => h.git.operation(run),
@@ -232,20 +258,26 @@ function bindWorld(
       return h.gitAt(copy, 'rev-parse', 'HEAD');
     },
     runOf,
-    startTurn: (task) =>
-      h.state.write(
-        (c) =>
-          openPassTurn(c.tx, task.id) ??
-          insertPassTurn(c, {
-            taskId: task.id,
-            workstreamId: runOf(task),
-            sessionId: null,
-            messageId: null,
-          }),
-      ),
-    endTurn: (turn) => {
-      h.state.write((c) => endPassTurn(c, turn.id, { ending: 'ready', replyBody: null }));
+    startTurn,
+    endTurn,
+    async turn(task, edit, shared = false) {
+      const open = startTurn(task);
+      const ws = runOf(task);
+      if (shared) {
+        const granted = await grantSharedHold(deps, { workstreamId: ws, area: 'src' });
+        if (!granted?.ok) throw new Error('src was not granted');
+      }
+      edit();
+      for (const hold of openHolds(h.store.db, opened.pass.id))
+        if (hold.taskId === task.id) await keepHold(deps, { claimId: hold.claimId });
+      endTurn(open);
+      await keepTurnWork(deps, { workstreamId: ws, turnId: open.id });
     },
+    landed: () =>
+      h
+        .git$('log', '--reverse', '--format=%s', `${opened.pass.startSha}..${branch}`)
+        .split('\n')
+        .filter(Boolean),
     ready: (task) => {
       const ws = runOf(task);
       h.state.write((ctx) => {
