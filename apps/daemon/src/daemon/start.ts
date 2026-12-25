@@ -1092,11 +1092,8 @@ export interface DaemonOptions {
     ) => Promise<readonly string[]>;
     readonly installer?: ScriptInstaller;
   };
-  /** What reads the load and the busy processes, and how much and how long counts as overloaded; tests replace them. */
-  readonly load?: Pick<
-    LoadMonitorOptions,
-    'read' | 'processes' | 'sampleMs' | 'overloadFactor' | 'sustainedMs' | 'clearFactor'
-  >;
+  /** What reads the load and how often; tests replace them. */
+  readonly load?: Pick<LoadMonitorOptions, 'read' | 'sampleMs'>;
 }
 
 export interface RunningDaemon {

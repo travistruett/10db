@@ -107,11 +107,11 @@ function errorText(error: unknown): string {
  * the hold clears; a card a run before this one left open is withdrawn when the hold is made.
  */
 export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
-  let latest: {
-    pressure: number | null;
-    engineFreeBytes: number | null;
-    engineTotalBytes: number | null;
-  } = { pressure: null, engineFreeBytes: null, engineTotalBytes: null };
+  let latest: Omit<MemoryReading, 'floorBytes'> = {
+    pressure: null,
+    engineFreeBytes: null,
+    engineTotalBytes: null,
+  };
   let held = false;
   let idleSince: number | null = null;
   let card: { readonly id: InboxItemId; body: string } | null = null;
