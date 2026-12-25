@@ -7,8 +7,7 @@ import {
   type WatchpointCoverage,
   withWatchpointEntry,
 } from '@10db/contracts';
-import { Alert, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
-import { IconEye } from '@tabler/icons-react';
+import { Alert, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { useState } from 'react';
 import {
   useSetYourWatchpoints,
@@ -17,14 +16,13 @@ import {
   useYourWatchpoints,
 } from '../../daemon/watchpoint-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { EmptyState } from '../../shell/empty-state';
 import { usePageGuide } from '../../shell/page-guide';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { SplitButton, SplitButtonLoading } from './split-button';
 import { WatchpointDrawer } from './watchpoint-drawer';
-import { refusal, useJustAdded, useRowEditing } from './watchpoint-editing';
+import { NothingWatched, useJustAdded, useRowEditing } from './watchpoint-editing';
 import { coverageLookup, withoutKey } from './watchpoint-lists';
 import { FaderLevel } from './watchpoint-fader';
 import {
@@ -214,15 +212,7 @@ export function AllWatchpointsSection() {
       </Stack>
     );
   const list = yours.data;
-  const save = async (next: Watchpoint[], done: () => void) => {
-    edit.setProblem(null);
-    try {
-      await set.mutateAsync(next);
-      done();
-    } catch (error) {
-      edit.setProblem(refusal(error));
-    }
-  };
+  const save = edit.saver(set.mutateAsync);
   const rows = list.map((w): WatchpointTableRow => ({
     key: w.key,
     label: w.label,
@@ -261,20 +251,7 @@ export function AllWatchpointsSection() {
         {...(list.length === 0 ? {} : { guide: guide.opener, actions: addButton })}
       />
       {list.length === 0 ? (
-        <EmptyState
-          icon={IconEye}
-          title="Nothing watched yet"
-          extra={
-            <>
-              {addButton}
-              <Button variant="default" onClick={guide.opener.onOpen}>
-                {WATCHPOINTS_GUIDE}
-              </Button>
-            </>
-          }
-        >
-          Name the files you want to judge yourself, and 10db shows you every change to them.
-        </EmptyState>
+        <NothingWatched addButton={addButton} onGuide={guide.opener.onOpen} />
       ) : (
         <>
           {added.note}

@@ -1,6 +1,9 @@
-import { Text } from '@mantine/core';
-import { useEffect, useState } from 'react';
+import { Button, Text } from '@mantine/core';
+import { IconEye } from '@tabler/icons-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ConfirmModal } from '../../shell/confirm-modal';
+import { EmptyState } from '../../shell/empty-state';
+import { WATCHPOINTS_GUIDE } from './watchpoints-guide';
 
 /**
  * Which row a page's drawer has open, or a new one, and the daemon's refusal of the last save. Asking for
@@ -57,12 +60,50 @@ export function useRowEditing<T>({
       {`Discard your changes to ${editing === null ? `the new ${noun}` : name(editing)}?`}
     </ConfirmModal>
   );
-  return { editing, opened, request, close, setDirty, problem, setProblem, discardModal };
+  /** A page's save through `write`: `done` once it lands, and a refusal is kept in `problem`. */
+  const saver =
+    <N,>(write: (next: N) => Promise<unknown>) =>
+    async (next: N, done: () => void) => {
+      setProblem(null);
+      try {
+        await write(next);
+        done();
+      } catch (error) {
+        setProblem(refusal(error));
+      }
+    };
+  return { editing, opened, request, close, setDirty, problem, setProblem, saver, discardModal };
 }
 
 /** The daemon's refusal as words for the page. */
-export function refusal(error: unknown): string {
+function refusal(error: unknown): string {
   return error instanceof Error ? error.message : 'The daemon refused the change.';
+}
+
+/** A list with nothing in it: the add, and the way to the guide. */
+export function NothingWatched({
+  addButton,
+  onGuide,
+}: {
+  readonly addButton: ReactNode;
+  readonly onGuide: () => void;
+}) {
+  return (
+    <EmptyState
+      icon={IconEye}
+      title="Nothing watched yet"
+      extra={
+        <>
+          {addButton}
+          <Button variant="default" onClick={onGuide}>
+            {WATCHPOINTS_GUIDE}
+          </Button>
+        </>
+      }
+    >
+      Name the files you want to judge yourself, and 10db shows you every change to them.
+    </EmptyState>
+  );
 }
 
 /** How long a starter just added stays marked in its list. */
