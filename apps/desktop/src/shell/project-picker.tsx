@@ -12,10 +12,7 @@ export const tildePath = (path: string) => path.replace(/^\/Users\/[^/]+/u, '~')
 /** All projects' mark: a project tile's size, so every name in the dropdown lines up. */
 const ROW_TILE = 24;
 
-/**
- * A row's tick. With `onToggle` a press on it adds or drops the row without picking it alone, and the dropdown
- * stays open; without, it only shows the row's state and a press goes to the row.
- */
+/** A row's tick: a press on it adds or drops the row without picking it alone, and the dropdown stays open. */
 function Tick({
   checked,
   label,
