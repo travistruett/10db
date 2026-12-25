@@ -375,7 +375,14 @@ export async function takeOutSteps(
               `The page's files kept changing while it was being taken out, so it stays in the pass:\n${listed(changing)}`,
             );
           });
-          return { tookOut: false, stillChanging: changing };
+          return {
+            taskId: task.id,
+            passId: pass.id,
+            tookOut: false,
+            keptSha: kept.keptSha,
+            stillChanging: changing,
+            left: [],
+          };
         }
         row = advance({ step: TakeOutStep.Checked, left: stillChanging });
         break;
@@ -512,7 +519,14 @@ export async function takeOutSteps(
     });
     row = { ...row, step: TakeOutStep.Done };
   }
-  return { tookOut: true, stillChanging };
+  return {
+    taskId: task.id,
+    passId: pass.id,
+    tookOut: true,
+    keptSha: row.keptSha,
+    stillChanging,
+    left: [...row.left],
+  };
 }
 
 /**

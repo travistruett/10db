@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BatchDto } from './batches';
+import { BatchDto, FailingCheckDto } from './batches';
 import { PassCopyWait } from './app-resources';
 import { AppVerdict } from './app-verdict';
 import { AppUrl, NextActionKind, Title } from './entities';
@@ -325,9 +325,13 @@ export type PassSignOff = (typeof PassSignOff)[keyof typeof PassSignOff];
 export const PassPreview = { Clean: 'clean', Broken: 'broken' } as const;
 export type PassPreview = (typeof PassPreview)[keyof typeof PassPreview];
 
-/** The preview a page broke (spec §8.2): its route. */
+/** The preview a page broke (spec §8.2): its route, what the error overlay said, since when, and on how many turns running. */
 export const PassPagePreview = z.object({
   route: PageRoute,
+  /** The dev server's error overlay's text; null when the document itself failed to load. */
+  overlay: z.string().nullable(),
+  since: Timestamp,
+  turns: z.int().min(1),
 });
 export type PassPagePreview = z.infer<typeof PassPagePreview>;
 
@@ -473,6 +477,7 @@ export const PassPullRequestView = z.object({
   url: z.string(),
   draft: z.boolean().nullable(),
   state: z.enum(PullRequestState).nullable(),
+  failingChecks: z.array(FailingCheckDto),
 });
 export type PassPullRequestView = z.infer<typeof PassPullRequestView>;
 
@@ -485,9 +490,11 @@ export const PassGateState = {
 } as const;
 export type PassGateState = (typeof PassGateState)[keyof typeof PassGateState];
 
-/** The check of what the pass's pull request holds (spec §8.3, D21): its gate. */
+/** The checks of what the pass's pull request holds (spec §8.3, D21): its gate and its one review. */
 export const PassChecksView = z.object({
-  gate: z.object({ state: z.enum(PassGateState) }),
+  gate: z.object({ state: z.enum(PassGateState), logPath: z.string().nullable() }),
+  /** The tip the review last read; a review of an unchanged tip is not run again. */
+  review: z.object({ reviewedSha: GitObjectName.nullable() }),
 });
 export type PassChecksView = z.infer<typeof PassChecksView>;
 
@@ -567,12 +574,18 @@ export type PassOpenedDto = z.infer<typeof PassOpenedDto>;
 
 /** What a take-out did (spec §5.4). */
 export const TakeOutResultDto = z.object({
+  taskId: TaskId,
+  passId: PassId,
   /**
    * False when a take-out asked for alone stopped because the page's files kept changing: the task
    * stays in the pass, and `stillChanging` names the files.
    */
   tookOut: z.boolean(),
+  /** The task's kept commit, now at its kept ref; null when it never changed a page file. */
+  keptSha: GitObjectName.nullable(),
   stillChanging: z.array(z.string()),
+  /** The files the put-back left as they are, because they changed after they were checked. */
+  left: z.array(z.string()),
 });
 export type TakeOutResultDto = z.infer<typeof TakeOutResultDto>;
 
@@ -587,6 +600,8 @@ export const PassAbandonedDto = z.object({
   stays: z.array(TaskId),
   /** Files left as they are because they kept changing, each with its page. */
   left: z.array(z.object({ path: z.string(), page: z.string() })),
+  /** Shared changes that had not landed and were dropped, newest first. */
+  droppedShared: z.array(z.object({ seq: z.int().min(0), paths: z.array(z.string()) })),
   /** The pass's pull request, which stays open and is no longer watched; null when it had none. */
   pullRequestLeftOpen: z.string().nullable(),
 });

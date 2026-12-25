@@ -1,4 +1,5 @@
 import {
+  AreaProposalSource,
   type ProjectDto,
   WHOLE_REPOSITORY_GLOBS,
   type AreaProposalResult,
@@ -55,12 +56,13 @@ async function named(
   namer: AreaNamer | null,
   candidates: Parameters<typeof namingPrompt>[0],
   caller: AbortSignal | undefined,
-): Promise<ProposedArea[]> {
+): Promise<{ areas: ProposedArea[]; source: AreaProposalSource }> {
   // A model that is unavailable or slow costs the builder the names, not the proposal.
   const text =
     namer === null ? null : await askWithin(namer, namingPrompt(candidates), NAMING_MS, caller);
   const areas = text === null ? null : areasFromModel(text, candidates);
-  return areas ?? areasFromStructure(candidates);
+  if (areas !== null) return { areas, source: AreaProposalSource.Model };
+  return { areas: areasFromStructure(candidates), source: AreaProposalSource.Structure };
 }
 
 /**
@@ -112,7 +114,8 @@ export async function proposeAreas(
 
   const candidates = mergeCoupledCandidates(deriveAreaCandidates(survey.files), survey.commits);
   // A repository with nothing committed yet has no seam to find: one area holds whatever comes.
-  if (candidates.length === 0) return { ok: true, proposal: { areas: [EVERYTHING] } };
-  const areas = await named(deps.namer, candidates, signal);
-  return { ok: true, proposal: { areas: splitBroad(areas, survey.files) } };
+  if (candidates.length === 0)
+    return { ok: true, proposal: { areas: [EVERYTHING], namedBy: AreaProposalSource.Structure } };
+  const { areas, source } = await named(deps.namer, candidates, signal);
+  return { ok: true, proposal: { areas: splitBroad(areas, survey.files), namedBy: source } };
 }
