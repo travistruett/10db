@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { foldPathCase } from '../guard';
+import { foldPathCase, isDirectory, sortedNames } from '../guard';
 import { readFrontmatter, writeFrontmatter } from './frontmatter';
 
 /**
@@ -124,25 +124,9 @@ function change(changes: DefinitionChanges, relative: string, stripped: Stripped
   changes.notes.push({ where: relative, why: stripped.notes.join(', ') });
 }
 
-function entriesOf(dir: string): string[] {
-  try {
-    return readdirSync(dir).sort();
-  } catch {
-    return [];
-  }
-}
-
-function isFolder(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /** The entry of `dir` that Claude Code's read of `name` opens, as the file system folds names. */
 function entryNamed(dir: string, name: string): string | null {
-  return entriesOf(dir).find((entry) => foldPathCase(entry) === foldPathCase(name)) ?? null;
+  return sortedNames(dir).find((entry) => foldPathCase(entry) === foldPathCase(name)) ?? null;
 }
 
 /** A builder's skill folder: its `SKILL.md`, re-emitted when it holds a stripped key. */
@@ -168,11 +152,11 @@ export function pluginChanges(
   // wrapper links it under each; a loop or a nesting past the cap leaves the plugin out.
   const walk = (relative: string, depth: number): boolean => {
     if (depth > MAX_DEPTH) return false;
-    for (const entry of entriesOf(join(installPath, relative))) {
+    for (const entry of sortedNames(join(installPath, relative))) {
       budget.left -= 1;
       if (budget.left < 0) return false;
       const inner = `${relative}/${entry}`;
-      if (isFolder(join(installPath, inner))) {
+      if (isDirectory(join(installPath, inner))) {
         if (!walk(inner, depth + 1)) return false;
       } else if (entry.toLowerCase().endsWith('.md')) {
         change(changes, inner, readDefinition(join(installPath, inner)));
@@ -185,11 +169,11 @@ export function pluginChanges(
       if (!walk(entry, 0)) return null;
       continue;
     }
-    for (const skill of entriesOf(join(installPath, entry))) {
+    for (const skill of sortedNames(join(installPath, entry))) {
       budget.left -= 1;
       if (budget.left < 0) return null;
       const folder = join(installPath, entry, skill);
-      if (!isFolder(folder)) continue;
+      if (!isDirectory(folder)) continue;
       const file = entryNamed(folder, 'SKILL.md');
       if (file !== null)
         change(changes, `${entry}/${skill}/${file}`, readDefinition(join(folder, file)));

@@ -1,4 +1,4 @@
-import { lstatSync, statSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import {
@@ -11,6 +11,7 @@ import {
   type JudgeKind,
   type LimitName,
 } from '@10db/contracts';
+import { isDirectory } from './path-probes';
 import { isOwnFile, isOwnToolResult, pathRefusal, type ProtectedPath } from './account-rules';
 import { commandForms, runCommandStarts, startsWithWords } from './command-forms';
 import { editPathOf, isEditTool } from './edit-path';
@@ -331,14 +332,6 @@ function holdsGit(directory: string): boolean {
   try {
     lstatSync(join(directory, '.git'));
     return true;
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
   } catch {
     return false;
   }

@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { TaskScreenId } from '@10db/contracts';
+import { realPathOrNull } from '../guard';
 import { readAccess } from '../sandbox';
 import { LinkInPathError, openInRoot } from '../sessions';
 import type { LaneBrowserSession, UploadFile } from '../lane-browser';
@@ -85,14 +86,6 @@ class OutsideUploadRoots extends Error {
   override readonly name = 'OutsideUploadRoots';
 }
 
-function realOrNull(path: string): string | null {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Opens `resolved` for an upload by `openInRoot`, under the real path of the root its folder's real path
  * lies in: the lane's copy, its temp dir or a setup folder it reads. The open refuses a link at the file
@@ -102,7 +95,7 @@ function openUpload(resolved: string, session: UploadSession): number {
   const folder = realpathSync.native(dirname(resolved));
   const roots = [session.copy, session.tempDir, ...(session.fileAccess.setupReads ?? [])];
   for (const root of roots) {
-    const real = realOrNull(root);
+    const real = realPathOrNull(root);
     if (real === null || !isAtOrUnder(folder, real)) continue;
     return openInRoot(real, join(relative(real, folder), basename(resolved)));
   }

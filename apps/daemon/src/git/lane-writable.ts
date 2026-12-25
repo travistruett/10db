@@ -1,4 +1,3 @@
-import { lstatSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { foldPathCase, realPathOf } from '../guard';
 
@@ -42,15 +41,6 @@ export function surelyInside(path: string, root: string): boolean {
   try {
     const real = realPathOf(root);
     return [realPathOf(path), realPathOf(resolve(path))].every((p) => equalOrUnder(p, real));
-  } catch {
-    return false;
-  }
-}
-
-/** True when `path` is a directory itself, not a link to one. */
-export function isPlainDirectory(path: string): boolean {
-  try {
-    return lstatSync(path).isDirectory();
   } catch {
     return false;
   }

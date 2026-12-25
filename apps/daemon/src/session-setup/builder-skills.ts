@@ -1,7 +1,7 @@
-import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { installedSkillDir } from '../agent-skill';
-import { foldPathCase } from '../guard';
+import { foldPathCase, sortedNames } from '../guard';
 import { OWN_SKILL_REASON, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
 import { SYNCED_SKILLS_FOLDER } from './skill-listing';
 
@@ -18,14 +18,6 @@ const SKILL_DIRS = [
   ['.claude', 'skills'],
   ['.agents', 'skills'],
 ] as const;
-
-function entries(dir: string): string[] {
-  try {
-    return readdirSync(dir).sort();
-  } catch {
-    return [];
-  }
-}
 
 type Found = { readonly skillFile: string } | { readonly refused: string };
 
@@ -73,7 +65,7 @@ export function findBuilderSkills(
   const off = new Set<string>();
   const own = realPathOrNull(installedSkillDir(home));
   for (const [top, skills] of SKILL_DIRS) {
-    for (const name of entries(join(home, top, skills))) {
+    for (const name of sortedNames(join(home, top, skills))) {
       // Claude Code keeps the skills it syncs from claude.ai in one folder, which is no skill itself.
       if (name.startsWith('.') || (top === '.claude' && name === SYNCED_SKILLS_FOLDER)) continue;
       const shown = `~/${top}/${skills}/${name}`;

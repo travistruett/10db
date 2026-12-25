@@ -1,6 +1,7 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { posix } from 'node:path';
 import { z } from 'zod';
+import { isLink, isRealDirectory, jsRealPathOrNull } from '../guard';
 import { ENV_NAME_DENIES, OpenReadsScope, withRealSpellings, type OpenReads } from './open-reads';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
 import { parseReadPattern, readPatternReaches } from './read-patterns';
@@ -295,15 +296,6 @@ function spellings(path: string): string[] {
   }
 }
 
-/** A directory itself, not a link to one: a `.env*` link is listed beside the real path it leads to. */
-function isDirectory(path: string): boolean {
-  try {
-    return lstatSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * A setup secret that holds what every lane command needs would leave a lane whose commands fail with
  * no reason given, so the session is refused, naming it.
@@ -341,7 +333,7 @@ function refuseSecretsOverNeeds(
         'secretFiles',
         `a .env* link in the checkout leads to ${secret}, which holds ${held} that every lane command needs; remove the link or point it at a file`,
       );
-    if (!isDirectory(secret)) continue;
+    if (!isRealDirectory(secret)) continue;
     const inside = rootSpellings.find((root) => isEqualOrUnder(secret, root));
     if (inside !== undefined)
       throw new SandboxProfileError(
@@ -440,15 +432,6 @@ function grantSpellings(path: string): string[] {
   return process.platform === 'darwin' && isLink(path) ? [path] : spellings(path);
 }
 
-/** Whether `path` is itself a symbolic link. */
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The toolchain secrets some grant reaches: one that is, or lies under, an opened path, or that is a
  * listed dir or a child of one, by its written or real spelling. The rest lie outside every grant,
@@ -468,14 +451,6 @@ function toolchainSecretsInReach(
         listed.some((dir) => pathsEqual(spelling, dir) || pathsEqual(posix.dirname(spelling), dir)),
     ),
   );
-}
-
-function realOrNull(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -500,9 +475,9 @@ function writtenAsSrtResolves(path: string, real: string): boolean {
  * Codex's narrowing.
  */
 function denyWritesOnce(denyWrites: readonly string[], writable: readonly string[]): string[] {
-  const realWritable = writable.flatMap((path) => realOrNull(path) ?? []);
+  const realWritable = writable.flatMap((path) => jsRealPathOrNull(path) ?? []);
   const covering = denyWrites.flatMap((path) => {
-    const real = isLink(path) ? null : realOrNull(path);
+    const real = isLink(path) ? null : jsRealPathOrNull(path);
     return real === null ||
       !writtenAsSrtResolves(path, real) ||
       realWritable.some((root) => isEqualOrUnder(root, real) || isEqualOrUnder(real, root))
@@ -510,7 +485,7 @@ function denyWritesOnce(denyWrites: readonly string[], writable: readonly string
       : [{ path, real }];
   });
   return denyWrites.filter((path) => {
-    if (isLink(path) || realOrNull(path) === null) return true;
+    if (isLink(path) || jsRealPathOrNull(path) === null) return true;
     const own = posix.join(realOrSelf(posix.dirname(path)), posix.basename(path));
     return !covering.some(
       (cover) =>

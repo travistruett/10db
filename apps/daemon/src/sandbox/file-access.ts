@@ -8,6 +8,7 @@ import {
   realPathOf,
   stringField,
   type FileAccessJudge,
+  resolvedOrNull,
 } from '../guard';
 import { globPatternBases } from './glob-bases';
 import { isOpenBaseSecretName, type OpenReads } from './open-reads';
@@ -142,15 +143,6 @@ export function claudeProtectedPaths(checkout: string): { files: string[]; direc
   };
 }
 
-/** The real path of `p`, or null when a component cannot be examined. */
-function tryRealPath(p: string): string | null {
-  try {
-    return realPathOf(p);
-  } catch {
-    return null;
-  }
-}
-
 /** `path` with a leading `~` made `home`, as Claude Code's file tools read it. */
 export function expandHome(path: string, home: string): string {
   if (path === '~') return home;
@@ -202,7 +194,7 @@ function candidates(path: string, ctx: FileAccessContext): string[] {
 
 /** Both spellings of a root: as given and with its links resolved. */
 function spellings(root: string): string[] {
-  const real = tryRealPath(root);
+  const real = resolvedOrNull(root);
   return real === null || real === root ? [root] : [root, real];
 }
 
@@ -478,7 +470,7 @@ export function readPathsOf(toolName: string, input: unknown): string[] {
 
 /** Where a plain path would land if no link redirected it, with the checkout's own links resolved. */
 function withoutLinks(plain: string, ctx: FileAccessContext): string {
-  const realCheckout = tryRealPath(ctx.checkout);
+  const realCheckout = resolvedOrNull(ctx.checkout);
   const rel = relative(ctx.checkout, plain);
   const inside = rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
   return realCheckout !== null && inside ? join(realCheckout, rel) : plain;

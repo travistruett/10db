@@ -1,5 +1,6 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { isLink } from '../guard';
 import { isSandboxPath } from './profile';
 import { realOrSelf } from './real-or-self';
 
@@ -43,14 +44,6 @@ function withRealPath(path: string): string[] {
     return real === path ? [path] : [path, real];
   } catch {
     return [path];
-  }
-}
-
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
   }
 }
 

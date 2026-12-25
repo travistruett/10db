@@ -42,3 +42,13 @@ export { firstUnread } from './unread-commands';
 export { unreadableHazard } from './unread-hazards';
 export { isProtected, passGitCall, type PassGitCall } from './pass-git';
 export { answerUnattended } from './unattended';
+export {
+  directoryEntries,
+  isDirectory,
+  isLink,
+  isRealDirectory,
+  jsRealPathOrNull,
+  realPathOrNull,
+  resolvedOrNull,
+  sortedNames,
+} from './path-probes';

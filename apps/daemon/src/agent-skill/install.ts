@@ -15,6 +15,8 @@ import { dirname, join } from 'node:path';
 import { AgentSkillLinkState, AgentSkillTool, type AgentSkillLink } from '@10db/contracts';
 import { z } from 'zod';
 
+import { realPathOrNull } from '../guard';
+
 const SKILL_NAME = '10db-task';
 
 export class AgentSkillInstallError extends Error {
@@ -48,14 +50,6 @@ export function readSkillVersion(dir: string): string | null {
   try {
     const parsed = VersionText.safeParse(readFileSync(join(dir, 'VERSION'), 'utf8'));
     return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-}
-
-function realOrNull(path: string): string | null {
-  try {
-    return realpathSync.native(path);
   } catch {
     return null;
   }
@@ -105,7 +99,7 @@ function judgeLink(
   const resolved = resolveLink(path);
   if (resolved === 'dangling')
     return { state: AgentSkillLinkState.Missing, target: null, dangling: true };
-  if (typeof resolved === 'object' && resolved.real === realOrNull(installedSkillDir(home)))
+  if (typeof resolved === 'object' && resolved.real === realPathOrNull(installedSkillDir(home)))
     return { state: AgentSkillLinkState.Linked, target: null, dangling: false };
   return { state: AgentSkillLinkState.PointsElsewhere, target: found.text, dangling: false };
 }
