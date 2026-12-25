@@ -790,10 +790,19 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const commit: OnboardingCommit | null = unchanged
       ? { kind: OnboardingCommitKind.Folder, url: null, sha: head, at: ended, merged: true }
       : held;
+    // A row that already started keeps its start, so the fixed step's time holds the session's own; the rows
+    // after it, which waited, take the proof's.
     const proved = rows.reduce<RecordRow[]>(
       (all, update) =>
         all.map((row) =>
-          row.step === update.step ? { ...row, state: update.state, lastLine: '' } : row,
+          row.step === update.step
+            ? {
+                ...row,
+                state: update.state,
+                startedAt: row.startedAt ?? update.startedAt ?? null,
+                lastLine: '',
+              }
+            : row,
         ),
       latest.rows.map((row) =>
         row.state === OnboardingRowState.Fixing
