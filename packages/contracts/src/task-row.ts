@@ -152,7 +152,26 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
       placementReason: null,
       boardColumnId: null,
     };
-  // The row's own bookkeeping is no part of a task. `shared` goes last, so its defaults win.
-  const { criteriaCount: _count, settled: _settled, ...live } = row;
-  return { ...live, ...shared };
+  return {
+    ...shared,
+    criteriaCount: row.criteriaCount,
+    status: row.status,
+    boardStatus: row.boardStatus,
+    areas: row.areas,
+    rigor: row.rigor,
+    effectiveRigor: row.effectiveRigor,
+    kinds: row.kinds,
+    landing: row.landing,
+    workspaceMode: row.workspaceMode,
+    placementReason: row.placementReason,
+    boardColumnId: row.boardColumnId,
+    ...(row.keptWork === undefined ? {} : { keptWork: row.keptWork }),
+    ...(row.criteriaOwed === true ? { criteriaOwed: true as const } : {}),
+    ...(row.linearUnlinked === true ? { linearUnlinked: true as const } : {}),
+    ...(row.attachmentCount === undefined ? {} : { attachmentCount: row.attachmentCount }),
+    ...(row.prerequisiteDepth === undefined ? {} : { prerequisiteDepth: row.prerequisiteDepth }),
+    ...(row.autoStartHold === undefined ? {} : { autoStartHold: row.autoStartHold }),
+    ...(row.blocked === undefined ? {} : { blocked: row.blocked }),
+    ...(row.unmetDependencies === undefined ? {} : { unmetDependencies: row.unmetDependencies }),
+  };
 }
