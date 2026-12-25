@@ -281,22 +281,14 @@ function runGroup(
     const text = errScrub === null ? chunk : errScrub.push(chunk);
     if (text !== '') onData(text);
   };
-  if (outScrub === null) {
-    child.stdout.on('data', onData);
-  } else {
-    child.stdout.on('data', (chunk: string) => {
-      const text = outScrub.push(chunk);
-      if (text !== '') onData(text);
-    });
-  }
-  if (filter === null) {
-    child.stderr.on('data', onErr);
-  } else {
-    child.stderr.on('data', (chunk: string) => {
-      const kept = filter.push(chunk);
-      if (kept !== '') onErr(kept);
-    });
-  }
+  child.stdout.on('data', (chunk: string) => {
+    const text = outScrub?.push(chunk) ?? chunk;
+    if (text !== '') onData(text);
+  });
+  child.stderr.on('data', (chunk: string) => {
+    const kept = filter?.push(chunk) ?? chunk;
+    if (kept !== '') onErr(kept);
+  });
   const stopGroup = (): void => {
     killGroup(child.pid);
   };

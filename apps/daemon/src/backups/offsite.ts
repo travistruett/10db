@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { copyFile, cp, lstat, mkdir, realpath, rename, stat } from 'node:fs/promises';
 import { isAbsolute, join, sep } from 'node:path';
 import {
@@ -15,6 +15,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { z } from 'zod';
+import { isDirectory } from '../guard';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -159,14 +160,8 @@ export function createOffsiteBackup(deps: {
 
   const refuseUnless = (chosen: string): void => {
     if (!isAbsolute(chosen)) throw new OffsiteFolderRefused(`${chosen} is not a full path.`);
-    const isDir = ((): boolean => {
-      try {
-        return statSync(chosen).isDirectory();
-      } catch {
-        return false;
-      }
-    })();
-    if (!isDir) throw new OffsiteFolderRefused(`${chosen} is not a folder on this Mac.`);
+    if (!isDirectory(chosen))
+      throw new OffsiteFolderRefused(`${chosen} is not a folder on this Mac.`);
     const real = realpathOrSelf(chosen);
     if (!findGoogleDriveFolders(deps.builderHome).some((f) => realpathOrSelf(f.path) === real))
       throw new OffsiteFolderRefused(`${chosen} is not a Google Drive folder found on this Mac.`);

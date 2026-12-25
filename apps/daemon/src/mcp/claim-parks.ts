@@ -1,12 +1,5 @@
 import { ClaimKind, WorkstreamId } from '@10db/contracts';
-import {
-  readAppSetting,
-  deleteAppSetting,
-  setAppSetting,
-  type DbReader,
-  type WriteContext,
-  runHasEnded,
-} from '@10db/db';
+import { type DbReader, type WriteContext, runHasEnded, listSetting } from '@10db/db';
 import { z } from 'zod';
 
 /** The app setting that holds each claim a run was parked on: it holds no session while it waits. */
@@ -35,22 +28,7 @@ interface ClaimRef {
   readonly name: string;
 }
 
-/** Unset or unreadable reads as no parks. */
-function readParks(db: DbReader): ClaimPark[] {
-  return readAppSetting(db, CLAIM_PARKS_KEY, z.array(ClaimPark), []);
-}
-
-function writeParks(w: WriteContext, parks: readonly ClaimPark[]): void {
-  if (parks.length === 0) {
-    deleteAppSetting(w, CLAIM_PARKS_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    CLAIM_PARKS_KEY,
-    parks.map((park) => ({ ...park })),
-  );
-}
+const { read: readParks, write: writeParks } = listSetting(CLAIM_PARKS_KEY, ClaimPark);
 
 const isPark = (park: ClaimPark, id: WorkstreamId, claim: ClaimRef): boolean =>
   park.workstreamId === id && park.kind === claim.kind && park.name === claim.name;

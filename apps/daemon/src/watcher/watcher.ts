@@ -56,6 +56,7 @@ import {
   type WorkstreamPlace,
   setAppSetting,
 } from '@10db/db';
+import { isRealDirectory } from '../guard';
 import type { Clock, Timer } from '../clock';
 import { checkoutOf, pathsLanesCommitted } from '../delivery';
 import type { EventBus, StateStore } from '../events';
@@ -270,14 +271,6 @@ const isStrayCard = (card: Parameters<typeof isCardType>[0]): boolean =>
 /** A stray-write card for one path, which names it in its detail; a bulk card lists paths and counts them. */
 const isSingleStrayCard = (card: InboxItemDto): boolean =>
   isStrayCard(card) && typeof card.detail?.['path'] === 'string';
-
-function isRealDirectory(path: string): boolean {
-  try {
-    return lstatSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 export function createWatcher(deps: {
   readonly state: StateStore;

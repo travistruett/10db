@@ -1,17 +1,10 @@
-import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import { jsRealPathOrNull } from '../guard';
+
 /** Husky points `core.hooksPath` at its generated shims, in a folder under the one holding the hooks. */
 const HUSKY_SHIMS = /(^|\/)\.husky\/_$/;
-
-function realpathOrNull(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The folders of a checkout that its `core.hooksPath` value names, as repository-relative paths with `/`
@@ -29,7 +22,7 @@ export function hooksFoldersOf(
   const written = resolve(worktree, value.startsWith('~/') ? join(home, value.slice(2)) : value);
   const roots = [worktree, ...(basename(commonDir) === '.git' ? [dirname(commonDir)] : [])];
   const folders = new Set<string>();
-  for (const target of [written, realpathOrNull(written)]) {
+  for (const target of [written, jsRealPathOrNull(written)]) {
     if (target === null) continue;
     for (const root of roots) {
       const rel = relative(root, target);

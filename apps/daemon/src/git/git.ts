@@ -14,7 +14,7 @@ import { isUtf8 } from 'node:buffer';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, posix, resolve, sep } from 'node:path';
 import { InvalidError } from '@10db/contracts';
-import { foldPathCase, realPathOf, resolveInRepo } from '../guard';
+import { foldPathCase, realPathOf, resolveInRepo, isRealDirectory } from '../guard';
 import { readRepoFileBytesIn, RepoConfigFileError } from '../sessions';
 import { createChatGit, type ChatGit } from './chat-git';
 import { bookkeepingEntryAt, leftOutOfCommits } from './claude-code-bookkeeping';
@@ -33,7 +33,7 @@ import {
 import { parseScopedConfig, type ConfigEntry } from './config-trust';
 import { hasConflictMarkers, resolveAddedLines } from './conflict-text';
 import { hooksFoldersOf } from './hooks-path';
-import { equalOrUnder, insideAny, isPlainDirectory, samePath, surelyInside } from './lane-writable';
+import { equalOrUnder, insideAny, samePath, surelyInside } from './lane-writable';
 import {
   branchOfRef,
   HISTORY_COMMIT_FORMAT,
@@ -4625,7 +4625,7 @@ export function createGit(opts: GitOptions = {}): Git {
     for (const dir of new Set([dirs.gitDir, dirs.commonDir])) {
       if (kept.includes(dir)) continue;
       if (samePath(dir, join(real, '.git'))) continue;
-      if (dotGits.some((dotGit) => isPlainDirectory(dotGit) && surelyInside(dir, dotGit))) continue;
+      if (dotGits.some((dotGit) => isRealDirectory(dotGit) && surelyInside(dir, dotGit))) continue;
       if (insideAny(dir, laneWritableRoots(real))) return dir;
     }
     return null;
@@ -5147,7 +5147,7 @@ export function createGit(opts: GitOptions = {}): Git {
     const root = scope.root;
     if (!root) throw new WorktreeNotOursError(path, 'no worktree root is configured');
     const target = withRealParent(path);
-    if (!isPlainDirectory(target))
+    if (!isRealDirectory(target))
       throw new WorktreeNotOursError(path, 'it is not a worktree directory');
     if (!surelyInside(target, root) || samePath(target, realisticPath(root)))
       throw new WorktreeNotOursError(path, `it is not under ${scope.rootName}`);

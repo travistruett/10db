@@ -689,11 +689,6 @@ Under the lane sandbox (**built**), the design column holds for a lane's Bash:
     each by its exact name and its own kind, never following or removing a link, and leaves the process ledgers for
     the reap that stops what they name. It then marks the root with its pid (`10db-daemon-<pid>`), and a daemon with
     another data dir that finds a live mark sweeps nothing, since that daemon's sessions may be running.
-  - **The system temp dirs.** Separately, the sweep of `/private/tmp` and `/private/var/tmp` removes what a daemon
-    that kept its files there left (§4.13): before any session or gate, it unlinks 10db's sealed files and ledgers
-    there unread (`sweepSystemTempFiles`); once the daemon listens, it removes its lane temp dirs there (`10db-` and six
-    characters) off the event loop (`sweepSystemTempDirs`). It marks nothing there, and a mark there counts only while
-    its pid runs a 10db daemon.
 - **Residuals:** an approved variable reaches the server and can leave through its tool results (§7) or to
   the hosts its approval names; a wildcard over a public suffix (`*.github.io`) opens every site under it; srt's
   proxy token is in the server's env, so a lane that rewrites the server's code can have a tool return it and,

@@ -684,9 +684,6 @@ import {
   reapLaneProcessLedgers,
   secretFilesIn,
   dockerAccess,
-  sweepSystemTempDirs,
-  sweepSystemTempFiles,
-  type SweepReport,
   socketComposeEngine,
   socketCopyStacks,
   socketParkEngine,
@@ -857,7 +854,7 @@ export interface DaemonOptions {
    * machine's: `tmpRoot` the temp dirs of Claude lanes, gates and MCP servers (`laneTempRoot()`),
    * `codexLaneTempRoot` a ChatGPT lane's (`~/.10db/lanes`), `filesRoot` the sealed files, env files
    * and process ledgers (`~/.10db/run`), and `systemTempRoots` the system temp dirs every ChatGPT
-   * lane writes (`SYSTEM_TEMP_ROOTS`), swept once the daemon listens. `runtime` (tests) replaces srt,
+   * lane writes (`SYSTEM_TEMP_ROOTS`). `runtime` (tests) replaces srt,
    * which runs the gate. Required,
    * so no caller can forget it: null runs lanes and gates unsandboxed, which only fake sessions and
    * tests ask for, and the Claude adapter refuses such a session.
@@ -1196,14 +1193,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The sandbox's roots, made private before anything is put there. A refused one refuses every lane
   // session and gate, as a temp dir the sandbox can't make does.
   const sandboxRoots = opts.sandbox ? openSandboxRoots(opts.sandbox, homedir()) : null;
-  /** Logs what a sweep of the system temp dirs removed, or which daemon's mark kept it. */
-  const logSweep = (report: SweepReport, what: string): void => {
-    if (report.removed === 0 && report.failed === 0 && report.sharedWith === null) return;
-    logger.info(
-      { removed: report.removed, failed: report.failed, sharedWith: report.sharedWith },
-      `swept ${what} from the system temp dirs`,
-    );
-  };
   // The roots lanes write: Claude lanes', ChatGPT lanes', and the system temp dirs, which Codex's base
   // policy opens to every ChatGPT lane. With no sandbox no lane runs, so none is.
   const laneWrittenRoots = sandboxRoots === null ? [] : laneWrittenRootsOf(sandboxRoots);
@@ -2071,11 +2060,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           clock,
           logger: logger.child({ component: 'lane-browser' }),
         });
-  // After the reap, before any lane session or gate can start: a sealed file of 10db's in a system
-  // temp dir is readable to every ChatGPT lane, and a ledger there could be one a lane wrote.
-  if (sandboxRoots !== null) {
-    logSweep(sweepSystemTempFiles(sandboxRoots.systemTemps), "10db's files");
-  }
   // Every command a separate copy runs is told the copy's name beside its id. A command test's copy
   // has no row; its name comes from the test, made further on.
   const copyName = (copyId: CopyId) =>
@@ -5840,18 +5824,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     opts.uiTokenHandedOver === true ? agentSkillToken : token,
     agentSkillToken,
   );
-  // Once the daemon listens, off the event loop, which a lane can fill with names; `stop()` ends it.
-  const systemTempAbort = new AbortController();
-  const systemTempSwept = (
-    sandboxRoots === null
-      ? Promise.resolve()
-      : sweepSystemTempDirs(sandboxRoots.systemTemps, systemTempAbort.signal).then((report) => {
-          logSweep(report, "10db's temp dirs");
-        })
-  ).catch((error: unknown) => {
-    logger.warn({ err: error }, "could not sweep 10db's temp dirs from the system temp dirs");
-  });
-
   // Every project's folders are listed once in the background, at launch and when one is added, so a chat's
   // start checks timestamps instead of reading each tree. One project at a time, to keep the disk free.
   const openReadsAbort = new AbortController();
@@ -6059,8 +6031,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await Promise.all([replyWatches.stop(), timerWatch.stop()]);
       retiredLandingsAbort.abort();
       await retiredLandings;
-      systemTempAbort.abort();
-      await systemTempSwept;
       backupsAbort.abort();
       await rootsKeptOutOfBackups;
       // A pass's gate and review on its pushed tip run outside the delivery jobs, as its turn checks do.

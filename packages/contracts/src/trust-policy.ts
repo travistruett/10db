@@ -46,6 +46,24 @@ export const TrustPolicy = z.strictObject({
 });
 export type TrustPolicy = z.infer<typeof TrustPolicy>;
 
+/**
+ * One line: no control, format, line-separator (Zl, U+2028 only) or paragraph-separator (Zp, U+2029 only)
+ * character, the same class `GrantTarget` refuses.
+ */
+const ONE_LINE = /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u;
+/** A run of the characters `ONE_LINE` refuses. */
+const NOT_ONE_LINE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
+
+/** A required, trimmed, one-line string of at most `max` characters, never naming `$defaults`. */
+const oneLineRule = (noun: string, max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max, { error: `${noun} is at most ${String(max)} characters` })
+    .regex(ONE_LINE, { error: `${noun} is one line, with no control or format characters` })
+    .refine((s) => !s.includes('$defaults'), { error: `${noun} cannot name $defaults` });
+
 export const LIVE_SYSTEM_MAX_CHARS = 200;
 export const LIVE_SYSTEMS_MAX = 50;
 
@@ -53,17 +71,7 @@ export const LIVE_SYSTEMS_MAX = 50;
  * A host, cloud profile or namespace the judge treats as live. One line: no control, format (a
  * right-to-left override, a zero-width space) or line-separator character, and never `$defaults`, which would splice Claude Code's own rules into a rendered list.
  */
-export const LiveSystem = z
-  .string()
-  .trim()
-  .min(1)
-  .max(LIVE_SYSTEM_MAX_CHARS, {
-    error: `A live system is at most ${String(LIVE_SYSTEM_MAX_CHARS)} characters`,
-  })
-  .regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]+$/u, {
-    error: 'A live system is one line, with no control or format characters',
-  })
-  .refine((s) => !s.includes('$defaults'), { error: 'A live system cannot name $defaults' });
+export const LiveSystem = oneLineRule('A live system', LIVE_SYSTEM_MAX_CHARS);
 export type LiveSystem = z.infer<typeof LiveSystem>;
 
 /** `GET|PUT /projects/:projectId/live-systems`. */
@@ -164,42 +172,14 @@ export const PRECEDENT_EXAMPLES_MAX = 5;
 export const PROGRAM_KEY_MAX = 300;
 
 /**
- * One line: no control, format, line-separator (Zl, U+2028 only) or paragraph-separator (Zp, U+2029 only)
- * character, the same class `GrantTarget` refuses.
- */
-const ONE_LINE = /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u;
-/** A run of the characters `ONE_LINE` refuses. */
-const NOT_ONE_LINE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu;
-
-/**
  * What a precedent covers, as one line every judge reads: the builder's words. One line as a grant, and never
  * `$defaults`.
  */
-export const PrecedentKind = z
-  .string()
-  .trim()
-  .min(1)
-  .max(PRECEDENT_KIND_MAX, {
-    error: `A kind is at most ${String(PRECEDENT_KIND_MAX)} characters`,
-  })
-  .regex(ONE_LINE, {
-    error: 'A kind is one line, with no control or format characters',
-  })
-  .refine((s) => !s.includes('$defaults'), { error: 'A kind cannot name $defaults' });
+export const PrecedentKind = oneLineRule('A kind', PRECEDENT_KIND_MAX);
 export type PrecedentKind = z.infer<typeof PrecedentKind>;
 
 /** A call the builder saw when approving a precedent: the agent's text, one line, shown and never run. */
-export const PrecedentExample = z
-  .string()
-  .trim()
-  .min(1)
-  .max(PRECEDENT_EXAMPLE_MAX, {
-    error: `An example is at most ${String(PRECEDENT_EXAMPLE_MAX)} characters`,
-  })
-  .regex(ONE_LINE, {
-    error: 'An example is one line, with no control or format characters',
-  })
-  .refine((s) => !s.includes('$defaults'), { error: 'An example cannot name $defaults' });
+export const PrecedentExample = oneLineRule('An example', PRECEDENT_EXAMPLE_MAX);
 export type PrecedentExample = z.infer<typeof PrecedentExample>;
 
 /**
@@ -223,17 +203,7 @@ export function fitPrecedentExamples(raw: readonly string[]): string[] {
 }
 
 /** A program key: the program a shell call runs, as `trust/program-key.ts` names it. */
-export const ProgramKey = z
-  .string()
-  .trim()
-  .min(1)
-  .max(PROGRAM_KEY_MAX, {
-    error: `A program key is at most ${String(PROGRAM_KEY_MAX)} characters`,
-  })
-  .regex(ONE_LINE, {
-    error: 'A program key is one line, with no control or format characters',
-  })
-  .refine((s) => !s.includes('$defaults'), { error: 'A program key cannot name $defaults' });
+export const ProgramKey = oneLineRule('A program key', PROGRAM_KEY_MAX);
 export type ProgramKey = z.infer<typeof ProgramKey>;
 
 /** A standing approval of a kind of command in a project, which every judge weighs and none reads as a limit's clearance. */

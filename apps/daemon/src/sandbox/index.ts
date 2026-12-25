@@ -49,14 +49,7 @@ export {
 } from './copy-stack';
 export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';
 export { createLaneEnvFile, removeLaneEnvFile } from './env-file';
-export {
-  claimSandboxRoots,
-  claimSandboxTempRoot,
-  processAlive,
-  sweepSystemTempDirs,
-  sweepSystemTempFiles,
-  type SweepReport,
-} from './stale-files';
+export { claimSandboxRoots, claimSandboxTempRoot, processAlive } from './stale-files';
 export {
   createLaneProcessWatch,
   createLedgerSweep,

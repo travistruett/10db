@@ -1,5 +1,6 @@
-import { readdirSync, realpathSync, type Dirent } from 'node:fs';
+import { readdirSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
+import { realPathOrNull } from '../guard';
 import { RepoConfigFileError } from '../sessions';
 import { readCheckoutFile } from './checkout-file';
 import { cleanDefinition, DefinitionKind } from './definition-frontmatter';
@@ -42,14 +43,6 @@ type Read =
   | { readonly files: DefinitionFile[]; readonly notes: LeftOut[] }
   | { readonly refused: string }
   | { readonly overCap: true };
-
-function realOrNull(path: string): string | null {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return null;
-  }
-}
 
 function sortedEntries(dir: string): Dirent[] {
   return readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
@@ -170,7 +163,7 @@ function readSkill(checkout: string, name: string, budget: Budget): Read {
 /** A definition dir under `.claude`, or why it can't be read: it must be the folder its spelling names. */
 function definitionDir(checkout: string, kind: string): { entries: Dirent[] } | LeftOut | null {
   const spelled = join(checkout, '.claude', kind);
-  const real = realOrNull(spelled);
+  const real = realPathOrNull(spelled);
   if (real === null) return null;
   if (real !== spelled) return { what: `.claude/${kind}`, why: 'it is a link' };
   try {
@@ -231,7 +224,7 @@ export function readProjectDefinitions(checkout: string): {
   files: DefinitionFile[];
   leftOut: LeftOut[];
 } {
-  const real = realOrNull(checkout);
+  const real = realPathOrNull(checkout);
   if (real === null) return { files: [], leftOut: [] };
   const files: DefinitionFile[] = [];
   const leftOut: LeftOut[] = [];

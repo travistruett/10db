@@ -34,17 +34,8 @@ export function claudeCodeTmpPath(dir: string): string {
  */
 const LANE_TEMP_DIR = /^[A-Za-z0-9]{6}$/;
 
-/**
- * What a daemon that made its lane temp dirs in a system temp dir named one, beside other software's
- * names there; only the sweep of those dirs looks for it.
- */
-const SYSTEM_TEMP_DIR = /^10db-[A-Za-z0-9]{6}$/;
-
 /** Whether `name` is one `createLaneTempDir` gives a temp dir in a sandbox root. */
 export const isLaneTempDirName = (name: string): boolean => LANE_TEMP_DIR.test(name);
-
-/** Whether `name` is one a lane temp dir had in a system temp dir. */
-export const isSystemTempDirName = (name: string): boolean => SYSTEM_TEMP_DIR.test(name);
 
 /** A sandbox root is this user's alone. */
 const ROOT_MODE = 0o700;
@@ -77,7 +68,7 @@ export function sandboxFilesRoot(home: string): string {
 
 /**
  * The system temp dirs Codex's base policy lets every ChatGPT lane read and write: lane-writable to
- * 10db, which makes nothing there and sweeps its own names from them at start.
+ * 10db, which makes nothing there.
  */
 export const SYSTEM_TEMP_ROOTS: readonly string[] = ['/private/tmp', '/private/var/tmp'];
 
@@ -235,15 +226,13 @@ function removalSteps(dir: string): readonly (readonly [string, readonly string[
 }
 
 function checkLaneTempDir(dir: string, root: string): void {
-  const name = basename(dir);
-  if (dirname(dir) !== root || !(isLaneTempDirName(name) || isSystemTempDirName(name))) {
+  if (dirname(dir) !== root || !isLaneTempDirName(basename(dir))) {
     throw new SandboxTempDirError('Not a lane temp directory');
   }
 }
 
 /**
- * Removes a directory made by `createLaneTempDir`, or one named as a lane temp dir in a system temp
- * dir was; refuses any other path. A lane can leave
+ * Removes a directory made by `createLaneTempDir`; refuses any other path. A lane can leave
  * directories it made unreadable or read-only, and a lane process may still be running and swap
  * a directory for a link mid-removal, so the daemon never walks the tree itself: `chmod -R` and
  * `rm -rf` walk it by directory descriptor and never follow a link.

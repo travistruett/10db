@@ -1,6 +1,8 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { isRealDirectory } from '../guard';
+
 interface BookkeepingEntry {
   /** Repo-relative path with `/`. */
   readonly path: string;
@@ -99,14 +101,6 @@ export function leftOutOfCommits(root: string, rel: string): readonly Bookkeepin
   }
   const file = ignoredBookkeepingWrite(root, rel);
   return file ? [file] : [];
-}
-
-function isRealDirectory(path: string): boolean {
-  try {
-    return lstatSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 /**

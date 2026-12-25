@@ -43,20 +43,7 @@ export function listPermissionRules(
   projectId: ProjectId,
   workstreamId: WorkstreamId | null,
 ): PermissionRuleDto[] {
-  const projectWide = isNull(schema.permissionRules.workstreamId);
-  return db
-    .select()
-    .from(schema.permissionRules)
-    .where(
-      and(
-        eq(schema.permissionRules.projectId, projectId),
-        workstreamId === null
-          ? projectWide
-          : or(projectWide, eq(schema.permissionRules.workstreamId, workstreamId)),
-      ),
-    )
-    .orderBy(asc(schema.permissionRules.createdAt), asc(schema.permissionRules.id))
-    .all();
+  return listLanePermissionRules(db, projectId, workstreamId === null ? [] : [workstreamId]);
 }
 
 /** The project's own rules and those of each of the workstreams, in one query. */

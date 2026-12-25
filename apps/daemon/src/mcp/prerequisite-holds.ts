@@ -7,15 +7,7 @@ import {
   type ProjectId,
   orNull,
 } from '@10db/contracts';
-import {
-  readAppSetting,
-  deleteAppSetting,
-  getInboxItem,
-  getTask,
-  setAppSetting,
-  type DbReader,
-  type WriteContext,
-} from '@10db/db';
+import { getInboxItem, getTask, type DbReader, type WriteContext, listSetting } from '@10db/db';
 import { z } from 'zod';
 import { openReadCardNaming } from '../inbox';
 import { expandHome } from '../sandbox';
@@ -31,22 +23,10 @@ export const PREREQUISITE_HOLDS_KEY = 'prerequisite_holds';
 const PrerequisiteHold = z.object({ taskId: TaskId, inboxId: InboxItemId });
 type PrerequisiteHold = z.infer<typeof PrerequisiteHold>;
 
-/** Unset or unreadable reads as no holds. */
-function readHolds(db: DbReader): PrerequisiteHold[] {
-  return readAppSetting(db, PREREQUISITE_HOLDS_KEY, z.array(PrerequisiteHold), []);
-}
-
-function writeHolds(w: WriteContext, holds: readonly PrerequisiteHold[]): void {
-  if (holds.length === 0) {
-    deleteAppSetting(w, PREREQUISITE_HOLDS_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    PREREQUISITE_HOLDS_KEY,
-    holds.map((hold) => ({ ...hold })),
-  );
-}
+const { read: readHolds, write: writeHolds } = listSetting(
+  PREREQUISITE_HOLDS_KEY,
+  PrerequisiteHold,
+);
 
 /** The open Read card the text of a task depends on, by the absolute or home-relative folders it names. */
 export function readCardTextDependsOn(
