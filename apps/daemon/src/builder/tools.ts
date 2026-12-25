@@ -1,5 +1,5 @@
 import {
-  type Answerer,
+  Answerer,
   AuthoredTaskPatch,
   BoardStatus,
   BUILDER_MCP_VIA,
@@ -10,6 +10,7 @@ import {
   DecisionWrite,
   DomainError,
   endedOnBranch,
+  fromAgent,
   InboxState,
   KnowledgeListQuery,
   KnowledgeReason,
@@ -306,10 +307,14 @@ export function createBuilderTools(
       const { workstream, waitingOn } = services.runNext(taskId);
       return { taskId, workstreamId: workstream.id, state: workstream.state, waitingOn };
     },
-    // A brainstorm from a terminal session moves into Shape (spec §5.6): the summary is the builder's
-    // first message and the files are inline text. It starts no turn; the app lists the conversation.
-    [BuilderToolName.StartShape]: (args) => {
-      const shape = services.startShape(BuilderToolInputs.start_shape.parse(args));
+    // A brainstorm from a terminal session moves into Shape (spec §5.6): the summary is the conversation's
+    // first message, marked when an agent wrote it, and the files are inline text. It starts no turn; the app
+    // lists the conversation.
+    [BuilderToolName.StartShape]: (args, by) => {
+      const input = BuilderToolInputs.start_shape.parse(args);
+      const shape = services.startShape(
+        by === Answerer.Agent ? { ...input, summary: fromAgent(input.summary) } : input,
+      );
       return { id: shape.id, title: shape.title };
     },
     // A planning effort hands over through the same service as POST /projects/:id/plans/import,
