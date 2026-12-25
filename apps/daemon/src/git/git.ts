@@ -55,7 +55,7 @@ import {
 import { removeFolder } from './remove-folder';
 import { localRemotePath, parseRemoteUrl } from './remote-url';
 import { parseGrepOutput, type GrepMatch } from './grep-output';
-import { GitError, runGit, runGitCapped, type RunOptions } from './run';
+import { GitError, runGit, runGitBytes, type RunOptions } from './run';
 import { listedSecrets, SecretHandling, secretRefusal, secretsAmong } from './secret-paths';
 import { GitTrustError, GitTrustFailure, type GitTrustDetail } from './trust-error';
 import { embeddedRepository, GitMode, isGitComponent } from './worktree-files';
@@ -1183,18 +1183,6 @@ export interface Git extends ChatGit {
   rewindBranch(repo: string, branch: string, from: string, to: string): Promise<void>;
   // Branch moves of a closed Workbench pass (spec §5.3, §5.4: D8, D22, D24).
   /**
-   * Moves local branch `branch` to commit `to` by compare-and-swap, under the repo lock: `moved` when
-   * it was at `expect`, `already` when it is at `to` (a rerun), `raced` when it is anywhere else or
-   * gone, and then nothing changes. A branch checked out in any worktree moves only to a commit whose
-   * tree is its tip's, so no file and no index entry goes stale; any other such move is refused.
-   */
-  moveBranchCas(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly to: string;
-    readonly expect: string;
-  }): Promise<'moved' | 'already' | 'raced'>;
-  /**
    * D22's Move: moves `branch`, which HEAD names at `from`, to commit `to`, its files following
    * through `read-tree -m -u` as the built switch writes them, under the repo lock. Uncommitted changes
    * the move does not write stay; one where it writes (`dirty`), or a file git does not track in the
@@ -1220,11 +1208,6 @@ export interface Git extends ChatGit {
     readonly theirs: string;
     readonly message: string;
   }): Promise<{ readonly kind: 'merged' | 'already'; readonly sha: string }>;
-  /**
-   * Where `branch` is in use in a worktree of `repo` other than `repo` itself: checked out there, or
-   * being rebased or bisected there. Null when none is.
-   */
-  branchInUseElsewhere(repo: string, branch: string): Promise<string | null>;
   /**
    * The commits `tip` has since `base` that are its own: first parents only, merges left out,
    * newest first. A merge of the base into the branch adds none, and neither do the commits it brought in.
@@ -1880,7 +1863,7 @@ export function createGit(opts: GitOptions = {}): Git {
     capBytes: number,
     run: Omit<RunOptions, 'bin'> = {},
   ): Promise<Buffer> {
-    return runGitCapped(
+    return runGitBytes(
       site.real,
       args,
       {
@@ -4928,48 +4911,6 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function moveBranchCas(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly to: string;
-    readonly expect: string;
-  }): Promise<'moved' | 'already' | 'raced'> {
-    if (!OBJECT_ID.test(input.to) || !OBJECT_ID.test(input.expect))
-      throw new InvalidError('A branch is moved between two commit ids');
-    return withRepoLock(realpathSync(input.repo), async () => {
-      const c = await pinned(input.repo);
-      const ref = `refs/heads/${input.branch}`;
-      if (await isSymbolic(c, ref))
-        throw new InvalidError(`${ref} points at another branch, so 10db moves nothing there`);
-      const tip = await revParse(c, `${ref}^{commit}`);
-      if (tip === input.to) return 'already';
-      if (tip === null || tip !== input.expect) return 'raced';
-      const holder = await branchInUse(c, input.branch);
-      if (
-        holder !== null &&
-        (await revParse(c, `${input.to}^{tree}`)) !== (await revParse(c, `${tip}^{tree}`))
-      )
-        throw new InvalidError(
-          `Branch ${input.branch} is checked out at ${holder}, so it moves only to a commit with the same files`,
-        );
-      try {
-        await git(c, [
-          'update-ref',
-          '--no-deref',
-          '-m',
-          `10db: move to ${input.to}`,
-          ref,
-          input.to,
-          input.expect,
-        ]);
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
-        return 'raced';
-      }
-      return 'moved';
-    });
-  }
-
   /** The last step of `moveCheckedOutBranch`: the branch moves by compare-and-swap. */
   async function moveRefOnly(
     c: Pinned,
@@ -6142,12 +6083,8 @@ export function createGit(opts: GitOptions = {}): Git {
     addWorktree,
     fastForwardBranch,
     rewindBranch,
-    moveBranchCas,
     moveCheckedOutBranch,
     mergeKeepingTree,
-    async branchInUseElsewhere(repo, branch) {
-      return branchInUseElsewhere(await pinned(repo), branch);
-    },
     async ownCommitsSince(repo, base, tip) {
       return (
         await git(await pinned(repo), [
@@ -6645,14 +6582,14 @@ export function createGit(opts: GitOptions = {}): Git {
       if (listed.kind !== 'blob' || listed.bytes > IGNORE_FILE_MAX_BYTES) return [];
       const c = await pinned(repo);
       const tree = await git(c, ['ls-tree', '-r', '-z', '--long', '--full-tree', commit, '--']);
-      // The commit's `.worktreeinclude` and every ignore file in it, as regular files of a sane size.
+      // Every ignore file in the commit, as regular files of a sane size.
       const committed = tree
         .split('\0')
         .map((record) => LS_TREE_ENTRY.exec(record))
         .flatMap((entry) => {
           if (!entry) return [];
           const [, mode = '', type, oid = '', size = '', path = ''] = entry;
-          const wanted = path === WORKTREE_INCLUDE || basename(path) === '.gitignore';
+          const wanted = basename(path) === '.gitignore';
           const regular = type === 'blob' && REGULAR_FILE_MODES.includes(mode);
           const parts = path.split('/');
           const plain = parts.every((part) => part !== '' && part !== '.' && part !== '..');
@@ -6660,12 +6597,10 @@ export function createGit(opts: GitOptions = {}): Git {
             ? [{ path, oid }]
             : [];
         });
-      const include = committed.find((file) => file.path === WORKTREE_INCLUDE);
-      if (include === undefined) return [];
       const dir = mkdtempSync(join(tmpdir(), '10db-include-'));
       try {
         const patterns = join(dir, 'include');
-        writeFileSync(patterns, await git(c, ['cat-file', 'blob', include.oid]));
+        writeFileSync(patterns, await git(c, ['cat-file', 'blob', listed.oid]));
         // No `--directory`: it names a wholly matched folder (`secrets/`) in place of its files, and
         // every untracked folder above a match, and only files are copied.
         const named = (
@@ -6679,7 +6614,6 @@ export function createGit(opts: GitOptions = {}): Git {
         const rules = join(dir, 'rules');
         mkdirSync(rules);
         for (const file of committed) {
-          if (file.path === WORKTREE_INCLUDE) continue;
           mkdirSync(join(rules, dirname(file.path)), { recursive: true });
           writeFileSync(join(rules, file.path), await git(c, ['cat-file', 'blob', file.oid]));
         }

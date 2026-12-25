@@ -118,8 +118,3 @@ export function parseScopedConfig(text: string): ConfigEntry[] {
   }
   return entries;
 }
-
-/** Parses `--name-only -z` output: one NUL-ended name per entry. */
-export function parseConfigNames(text: string): string[] {
-  return text.split('\0').filter((name) => name !== '');
-}

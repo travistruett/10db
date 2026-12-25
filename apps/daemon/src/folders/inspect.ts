@@ -1,6 +1,6 @@
-import { constants, realpathSync, type Stats } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import { lstat, open, stat } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   FolderRefusalReason,
   type FoundHostDto,
@@ -8,7 +8,7 @@ import {
   type FolderInspection,
   type ProjectDto,
 } from '@10db/contracts';
-import { equalOrUnder, samePath, type Git } from '../git';
+import { comparablePath, equalOrUnder, samePath, type Git } from '../git';
 import { githubRepoOf } from '../github';
 import { gateCandidates, type FolderFiles } from './gate-candidates';
 
@@ -45,15 +45,6 @@ const GIT_MESSAGES = {
   not_a_repository: "This folder isn't a git repository.",
   bare_repository: 'This is a bare repository; choose a checkout.',
 } as const;
-
-/** The real path of `path`, or its absolute form when it can't be resolved. */
-function realOrResolved(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
-}
 
 /**
  * The text of `name` in `dir`, or null when it is absent, is not a regular file (a link counts as
@@ -129,7 +120,7 @@ function projectRefusal(
   containing: boolean,
 ): FolderInspectResult | null {
   for (const project of projects) {
-    const checkout = realOrResolved(project.repoPath);
+    const checkout = comparablePath(project.repoPath);
     if (samePath(root, checkout))
       return refuse(
         FolderRefusalReason.AlreadyAProject,
@@ -174,8 +165,8 @@ export async function inspectFolder(
 
   // Git reads the folder's own files, so the folders 10db keeps and the projects it runs lanes in
   // are refused before git is asked anything about them.
-  const given = realOrResolved(path);
-  if (deps.protectedRoots.some((p) => equalOrUnder(given, realOrResolved(p))))
+  const given = comparablePath(path);
+  if (deps.protectedRoots.some((p) => equalOrUnder(given, comparablePath(p))))
     return refuse(FolderRefusalReason.ProtectedPath, PROTECTED_MESSAGE);
   const insideProject = projectRefusal(given, deps.projects, true);
   if (insideProject) return insideProject;
@@ -187,7 +178,7 @@ export async function inspectFolder(
   }
 
   const root = facts.root;
-  if (deps.protectedRoots.some((p) => equalOrUnder(root, realOrResolved(p))))
+  if (deps.protectedRoots.some((p) => equalOrUnder(root, comparablePath(p))))
     return refuse(FolderRefusalReason.ProtectedPath, PROTECTED_MESSAGE);
   const projectRefused = projectRefusal(root, deps.projects, true);
   if (projectRefused) return projectRefused;

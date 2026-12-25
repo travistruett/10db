@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTrustedKey, parseConfigNames, parseScopedConfig } from './config-trust';
+import { isTrustedKey, parseScopedConfig } from './config-trust';
 import { withDaemonGitConfig } from './daemon-config';
 
 describe('isTrustedKey', () => {
@@ -45,7 +45,7 @@ describe('isTrustedKey', () => {
 });
 
 describe('config list parsing', () => {
-  it('reads scope, origin, name and value, and names', () => {
+  it('reads scope, origin, name and value', () => {
     expect(
       parseScopedConfig(
         'local\0file:.git/config\0core.bare\nfalse\0global\0file:/h/.gitconfig\0user.name\nA B\0local\0file:.git/config\0core.flag\0',
@@ -54,10 +54,6 @@ describe('config list parsing', () => {
       { scope: 'local', origin: 'file:.git/config', name: 'core.bare', value: 'false' },
       { scope: 'global', origin: 'file:/h/.gitconfig', name: 'user.name', value: 'A B' },
       { scope: 'local', origin: 'file:.git/config', name: 'core.flag', value: null },
-    ]);
-    expect(parseConfigNames('core.bare\0filter.x.clean\0')).toEqual([
-      'core.bare',
-      'filter.x.clean',
     ]);
   });
 });
