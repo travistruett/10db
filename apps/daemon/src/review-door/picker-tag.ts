@@ -15,6 +15,8 @@ const PICKER_SRC = '/__10db/picker.js';
 /** Whether a source allows any script of `origin`: `'self'`, `*`, its scheme, or its host. */
 function allowsOrigin(source: string, origin: URL): boolean {
   if (source === "'self'" || source === '*' || source === origin.protocol) return true;
+  // A browser lets an `http:` source load over https too.
+  if (source === 'http:' && origin.protocol === 'https:') return true;
   // A source with a path allows only what is under it, so it is not read as allowing the picker.
   const match = /^(?:(https?):\/\/)?(\*\.)?([a-z0-9.-]+)(?::(\d+|\*))?\/?$/.exec(source);
   if (match === null) return false;
