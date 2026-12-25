@@ -97,6 +97,16 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+const CHAT_PROFILE = {
+  kind: 'explore',
+  judge: JudgeKind.Tendb,
+  systemPrompt: 'You are a chat.',
+  tools: [],
+  allowedTools: [],
+  disallowedTools: [],
+  agents: {},
+} as const;
+
 function specOf(over: Partial<LaneSessionSpec> = {}): LaneSessionSpec {
   return {
     sessionId: mintId('Session'),
@@ -160,15 +170,7 @@ describe('a Codex session', () => {
     const handle = startCodexSession(
       {
         ...specOf({ sandbox: null }),
-        profile: {
-          kind: 'explore',
-          judge: JudgeKind.Tendb,
-          systemPrompt: 'You are a chat.',
-          tools: [],
-          allowedTools: [],
-          disallowedTools: [],
-          agents: {},
-        },
+        profile: CHAT_PROFILE,
       },
       depsOf(server),
     );
@@ -255,15 +257,6 @@ describe('a Codex session', () => {
       },
     };
     const COMMAND = 'touch /Users/builder/outside.txt';
-    const CHAT_PROFILE = {
-      kind: 'explore',
-      judge: JudgeKind.Tendb,
-      systemPrompt: 'You are a chat.',
-      tools: [],
-      allowedTools: [],
-      disallowedTools: [],
-      agents: {},
-    } as const;
     const chatSandbox: LaneSandboxSpec = {
       ...sandbox,
       settings: { ...sandbox.settings, allowUnsandboxedCommands: true },
@@ -466,15 +459,7 @@ describe('a Codex session', () => {
     const fullAccessSpec = (): AgentSessionSpec => ({
       ...keyedSpec(),
       sandbox: null,
-      profile: {
-        kind: 'explore',
-        judge: JudgeKind.Tendb,
-        systemPrompt: 'You are a chat.',
-        tools: [],
-        allowedTools: [],
-        disallowedTools: [],
-        agents: {},
-      },
+      profile: CHAT_PROFILE,
       fullAccess: {
         permissionMode: 'default',
         apiKeyHelper: null,

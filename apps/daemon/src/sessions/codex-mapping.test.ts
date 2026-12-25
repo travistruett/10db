@@ -1,3 +1,4 @@
+import { MAX_STEP_SUMMARY } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { codexMcpResult } from './codex-tool-calls';
 import type { SessionEvent } from './types';
@@ -567,9 +568,7 @@ describe('mapCodexNotification', () => {
       state,
     );
     const [event] = mapCodexNotification(turnCompleted({ status: 'completed' }), state);
-    expect(event?.type === 'turn_complete' ? event.text?.length : 0).toBeGreaterThan(0);
-    expect(event?.type === 'turn_complete' ? event.text?.length : 0).toBeLessThan(20_000);
-    expect(event?.type === 'turn_complete' ? event.text?.startsWith('x') : false).toBe(true);
+    expect(event).toMatchObject({ type: 'turn_complete', text: 'x'.repeat(MAX_STEP_SUMMARY) });
   });
 
   it.each([

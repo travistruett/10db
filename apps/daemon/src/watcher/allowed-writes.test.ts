@@ -154,6 +154,19 @@ describe('stampOrReason', () => {
     expect(await writeStamp(root, 'a.txt')).toBe(result.stamp);
   });
 
+  const isLink = (): boolean => lstatSync(join(root, 'sub')).isSymbolicLink();
+  /** A flip of `sub` to a link to `target`, the directory kept aside for `toDir`. */
+  const linkTo = (target: string) => (): void => {
+    if (isLink()) return;
+    renameSync(join(root, 'sub'), join(root, 'sub.orig'));
+    symlinkSync(join(root, target), join(root, 'sub'));
+  };
+  function toDir(): void {
+    if (!isLink()) return;
+    rmSync(join(root, 'sub'));
+    renameSync(join(root, 'sub.orig'), join(root, 'sub'));
+  }
+
   describe('stampMatchesExpected', () => {
     const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -491,17 +504,7 @@ describe('stampOrReason', () => {
       race.path = join(root, 'sub/file.txt');
     });
 
-    const isLink = (): boolean => lstatSync(join(root, 'sub')).isSymbolicLink();
-    function toLink(): void {
-      if (isLink()) return;
-      renameSync(join(root, 'sub'), join(root, 'sub.orig'));
-      symlinkSync(join(root, target), join(root, 'sub'));
-    }
-    function toDir(): void {
-      if (!isLink()) return;
-      rmSync(join(root, 'sub'));
-      renameSync(join(root, 'sub.orig'), join(root, 'sub'));
-    }
+    const toLink = linkTo(target);
 
     it('gives no deletion stamp when the link is left in place', async () => {
       race.beforeOpen = toLink;
@@ -607,17 +610,7 @@ describe('stampOrReason', () => {
       race.path = join(root, 'sub/file.txt');
     });
 
-    const isLink = (): boolean => lstatSync(join(root, 'sub')).isSymbolicLink();
-    function toLink(): void {
-      if (isLink()) return;
-      renameSync(join(root, 'sub'), join(root, 'sub.orig'));
-      symlinkSync(join(root, 'real'), join(root, 'sub'));
-    }
-    function toDir(): void {
-      if (!isLink()) return;
-      rmSync(join(root, 'sub'));
-      renameSync(join(root, 'sub.orig'), join(root, 'sub'));
-    }
+    const toLink = linkTo('real');
 
     it('gives no stamp when the directory is a link again at the lstat of the path', async () => {
       race.beforeOpen = toLink;

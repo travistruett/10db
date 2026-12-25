@@ -180,6 +180,20 @@ function running(title = 'Alpha', areas = ['api']): { task: TaskDto; workstream:
   return seeded;
 }
 
+/** Claims the task's areas for a workstream that is not running. */
+function idleHolder(title: string, areas: string[]) {
+  const idle = seedWorkstream(base, { project, title, areas });
+  state.write((ctx) => {
+    acquireClaims(ctx, {
+      projectId: project.id,
+      workstreamId: idle.workstream.id,
+      requests: claimRequestsForTask(idle.task, project),
+      leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+    });
+  });
+  return idle;
+}
+
 const openFlags = (): InboxItemDto[] =>
   listInbox(base.db, { states: ['OPEN'] }).filter((i) => i.kind === 'flag');
 // A stamped card ends its body with the short stamp of the version it shows; most tests are about the rest.
@@ -407,11 +421,7 @@ describe('watcher', () => {
     expect(noticedPaths()).toEqual([]);
 
     // One of the writes is committed within the wait, which settles it.
-    execFileSync('git', ['add', 'docs/settled.md'], { cwd: repo.path, env: isolatedGitEnv() });
-    execFileSync('git', ['commit', '-q', '-m', 'Add settled.md'], {
-      cwd: repo.path,
-      env: isolatedGitEnv(),
-    });
+    commitAll('docs/settled.md', 'x');
     // The production wait is three minutes from the batch that first saw the write.
     clock.advance(3 * 60_000 - 1_000);
     await watcher.flush();
@@ -506,19 +516,12 @@ describe('watcher', () => {
       });
       expect(flags()).toHaveLength(1);
     };
-    const commit = (rel: string) => {
-      execFileSync('git', ['add', rel], { cwd: repo.path, env: isolatedGitEnv() });
-      execFileSync('git', ['commit', '-q', '-m', `Add ${rel}`], {
-        cwd: repo.path,
-        env: isolatedGitEnv(),
-      });
-    };
 
     it('closes once its path is committed and clean or no unfinished task could own it, but not while a lane could', async () => {
       const { task, workstream } = running();
       raiseStray('docs/stray.md', workstream.id);
       expect(await watcher.resolveSettledStrays()).toBe(0);
-      commit('docs/stray.md');
+      commitAll('docs/stray.md', 'x');
       expect(await watcher.resolveSettledStrays()).toBe(1);
       expect(flags()).toEqual([]);
 
@@ -538,7 +541,7 @@ describe('watcher', () => {
     it('stays open for a guardrail path, committed or not, until the builder answers', async () => {
       const { workstream } = running();
       raiseStray('docs/AGENTS.md', workstream.id);
-      commit('docs/AGENTS.md');
+      commitAll('docs/AGENTS.md', 'x');
       expect(await watcher.resolveSettledStrays()).toBe(0);
       expect(flags()).toHaveLength(1);
     });
@@ -618,22 +621,12 @@ describe('watcher', () => {
   });
 
   describe('a sensitive file a commit brought in', () => {
-    /** Commits `rel` as a lane's commit-tool call does: the file arrives tracked, and the worktree equals HEAD. */
-    const commitFile = (rel: string) => {
-      touch(rel);
-      execFileSync('git', ['add', rel], { cwd: repo.path, env: isolatedGitEnv() });
-      execFileSync('git', ['commit', '-q', '-m', `Add ${rel}`], {
-        cwd: repo.path,
-        env: isolatedGitEnv(),
-      });
-    };
-
     it.each(['apps/daemon/.env.local', '.mcp.json', '.claude/settings.json'])(
       'still flags %s that a lane commits before its batch runs, since no base brought it',
       async (rel) => {
         running();
         watcher.sync();
-        commitFile(rel);
+        commitAll(rel, 'x');
         emit(rel);
         await watcher.flush();
         expect(flags().map((f) => f.body.split('\n')[0])).toEqual([rel]);
@@ -642,7 +635,7 @@ describe('watcher', () => {
 
     it('still flags that file once a lane edits it', async () => {
       running();
-      commitFile('apps/daemon/.env.local');
+      commitAll('apps/daemon/.env.local', 'x');
       watcher.sync();
       writeFileSync(join(repo.path, 'apps/daemon/.env.local'), 'KEY=lane');
       emit('apps/daemon/.env.local');
@@ -652,7 +645,7 @@ describe('watcher', () => {
 
     it('still flags a lane that deletes it', async () => {
       running();
-      commitFile('apps/daemon/.env.local');
+      commitAll('apps/daemon/.env.local', 'x');
       watcher.sync();
       rmSync(join(repo.path, 'apps/daemon/.env.local'));
       emit('apps/daemon/.env.local');
@@ -728,15 +721,7 @@ describe('watcher', () => {
   // 29 Keep It cards were once raised in 24 hours.
   it('tells a write inside the claim of a workstream that is not running as a notice, but cards a guardrail path', async () => {
     const a = running('Alpha', ['api']);
-    const idle = seedWorkstream(base, { project, title: 'Beta', areas: ['ui'] });
-    state.write((ctx) => {
-      acquireClaims(ctx, {
-        projectId: project.id,
-        workstreamId: idle.workstream.id,
-        requests: claimRequestsForTask(idle.task, project),
-        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
-      });
-    });
+    const idle = idleHolder('Beta', ['ui']);
     watcher.sync();
     touch('src/ui/b.tsx');
     touch('src/ui/AGENTS.md');
@@ -770,18 +755,6 @@ describe('watcher', () => {
         transitionWorkstream(ctx, id, { to: WorkstreamState.Verifying, fence: null });
         transitionWorkstream(ctx, id, { to: WorkstreamState.Queued, fence: null });
       });
-    };
-    const idleHolder = (title: string, areas: string[]) => {
-      const idle = seedWorkstream(base, { project, title, areas });
-      state.write((ctx) => {
-        acquireClaims(ctx, {
-          projectId: project.id,
-          workstreamId: idle.workstream.id,
-          requests: claimRequestsForTask(idle.task, project),
-          leaseExpiresAt: '2999-01-01T00:00:00.000Z',
-        });
-      });
-      return idle;
     };
 
     it('does not card a lane for a write in its own claim that it left running before the batch', async () => {
@@ -984,13 +957,7 @@ describe('worktree checkouts', () => {
   });
 
   /** A real git worktree of the project's checkout, its OPEN batch and one workstream claiming `claim`. */
-  function inWorktree(
-    title: string,
-    claim: string,
-    workstreamState: WorkstreamState = WorkstreamState.Running,
-    /** False launches it holding nothing, as the scheduler launches a task with no areas. */
-    claimed = true,
-  ) {
+  function inWorktree(title: string, claim: string) {
     const dir = tempDir('worktree');
     dirs.push(dir);
     const path = join(dir.path, 'wt');
@@ -1009,16 +976,10 @@ describe('worktree checkouts', () => {
       patchBatch(ctx, b.id, { branch: `b-${title}`, baseSha: 'a'.repeat(40) });
       return b;
     });
-    return { path, batch, ...launchIn(batch, title, claim, workstreamState, claimed) };
+    return { path, batch, ...launchIn(batch, title, claim) };
   }
   /** A workstream of a new task in `batch`, launched as the scheduler launches one: its claims and STARTING in one write. */
-  function launchIn(
-    batch: { readonly id: BatchId },
-    title: string,
-    claim: string,
-    workstreamState: WorkstreamState = WorkstreamState.Running,
-    claimed = true,
-  ) {
+  function launchIn(batch: { readonly id: BatchId }, title: string, claim: string) {
     const task = state.write((ctx) =>
       insertTask(ctx, project.id, { title, acceptanceCriteria: ['x'], areas: [claim] }),
     );
@@ -1032,15 +993,13 @@ describe('worktree checkouts', () => {
       acquireClaims(ctx, {
         projectId: project.id,
         workstreamId: workstream.id,
-        requests: claimed ? claimRequestsForTask(task, project) : [],
+        requests: claimRequestsForTask(task, project),
         leaseExpiresAt: '2999-01-01T00:00:00.000Z',
         areaScope: batch.id,
         copyHazards: copyHazardNames(project),
       });
       transitionWorkstream(ctx, workstream.id, { to: WorkstreamState.Starting, fence: null });
       transitionWorkstream(ctx, workstream.id, { to: WorkstreamState.Running, fence: null });
-      if (workstreamState !== WorkstreamState.Running)
-        transitionWorkstream(ctx, workstream.id, { to: workstreamState, fence: null });
     });
     return { task, workstream };
   }
@@ -1315,7 +1274,7 @@ describe('stray writes in .git', () => {
     expect(trustedWrites(base.db, project.id)).toEqual([]);
     const open = flags();
     expect(open).toHaveLength(1);
-    expect(open[0]?.options.map((o) => o.label) ?? []).not.toContain('Trust This Version');
+    expect(open[0]?.options.map((o) => o.label)).toEqual(['Dismiss']);
   });
 
   it('refuses an answer to a card whose file has since been rewritten and re-carded', async () => {
