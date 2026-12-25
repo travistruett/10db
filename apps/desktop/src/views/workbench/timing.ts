@@ -1,4 +1,4 @@
-import { PASS_PAGE_CAP_MAX, type PassTurnTimingDto } from '@10db/contracts';
+import { PASS_PAGE_CAP_MAX, type PassTurnTimingDto, median } from '@10db/contracts';
 import { PageStatus } from './page-status';
 import type { QueueEntry } from './queue-order';
 
@@ -12,14 +12,6 @@ export const WAITED_WINDOW_MIN = 10;
 export const WAITED_HINT_MIN = 5;
 /** A Ready page waiting longer than this is said to have been ready for long. */
 export const READY_LONG_MIN = 10;
-
-function median(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const upper = sorted[mid] ?? 0;
-  return sorted.length % 2 === 1 ? upper : ((sorted[mid - 1] ?? 0) + upper) / 2;
-}
 
 const ms = (at: string): number => Date.parse(at);
 

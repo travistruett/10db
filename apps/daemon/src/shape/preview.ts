@@ -15,6 +15,7 @@ import {
   type ShapeStartCountsDto,
   type ShapePreviewLandings,
   type TaskId,
+  median,
 } from '@10db/contracts';
 import {
   getProject,
@@ -33,7 +34,7 @@ import {
 import { taskFinished } from '../delivery';
 import { proposePlacement } from '../placement';
 import { simulateFactory, type ScheduleItem } from './preview-schedule';
-import { bucketHours, buildSizes, median } from './sizing';
+import { bucketHours, buildSizes } from './sizing';
 import { START_CAP, startCounts, type StartCountTask } from './start-counts';
 
 // Shape spec §10.2. What the factory would do with the draft: the project's running and queued work
@@ -218,7 +219,7 @@ function scheduleDraft(
   const finished = listFinishedLaneTimes(db, projectId).map((t) => t.minutes / 60);
   // With nothing finished there is no median: the project's M bucket stands in.
   const medianHours =
-    finished.length === 0 ? bucketHours(db, projectId)[TaskSize.M] : median(finished);
+    finished.length === 0 ? bucketHours(db, projectId)[TaskSize.M] : (median(finished) ?? 0);
   const existing = existingItems(db, projectId, medianHours, now);
   const draft = draftItems(
     db,
@@ -235,7 +236,7 @@ function scheduleDraft(
 export function buildPreview(db: DbReader, shapeId: ShapeId, now: Date): ShapePreviewDto {
   const { project, draft, schedule, draftKeys } = scheduleDraft(db, shapeId, now);
   const nonLane = listFinishedNonLaneMinutes(db, project.id);
-  const nonLaneHoursPerTask = nonLane.length === 0 ? null : median(nonLane) / 60;
+  const nonLaneHoursPerTask = nonLane.length === 0 ? null : (median(nonLane) ?? 0) / 60;
   const pathTasks = schedule.criticalPath.filter((key) => draftKeys.has(key)).length;
   return {
     lanes: schedule.lanes.map((l) => ({ items: [...l.items] })),

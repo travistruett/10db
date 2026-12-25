@@ -90,6 +90,7 @@ export * from './judge-replay';
 export * from './pictures-need';
 export * from './model-sources';
 export * from './knowledge';
+export * from './median';
 export * from './knowledge-api';
 export * from './knowledge-applies';
 export * from './knowledge-search';
