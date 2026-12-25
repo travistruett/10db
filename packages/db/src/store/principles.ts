@@ -10,6 +10,8 @@ import {
   PrincipleStatus,
   ProposalStatus,
   targetColumns,
+  TOPIC_KEY_MAX,
+  hasTags,
   type KnowledgeTags,
   type KnowledgeTarget,
   type PrincipleId,
@@ -162,6 +164,18 @@ export function currentPrincipleFor(
   )[0];
 }
 
+/** `topicKey`, or it with the first free number after it (`-2`, `-3`), cut to fit TOPIC_KEY_MAX and still a TopicKey. */
+export function freeKey(db: DbReader, projectId: ProjectId, topicKey: string): string {
+  const target = { scope: KnowledgeScope.Project, projectId };
+  let key = topicKey;
+  for (let n = 2; currentPrincipleFor(db, key, target) !== undefined; n += 1) {
+    const suffix = `-${String(n)}`;
+    // A cut that ends on a joiner would leave two in a row.
+    key = `${topicKey.slice(0, TOPIC_KEY_MAX - suffix.length).replace(/[.-]+$/, '')}${suffix}`;
+  }
+  return key;
+}
+
 export interface NewPrinciple {
   readonly target: KnowledgeTarget;
   /** What it applies to inside its scope; absent keeps the tags of the principle it replaces. */
@@ -261,12 +275,16 @@ export function confirmPrinciple(
   const topicKey = composed(input.topicKey ?? current.topicKey);
   const previous = currentPrincipleFor(ctx.tx, topicKey, input.target);
   const at = targetColumns(input.target);
+  // The places the proposal named stand when the accept names none; only a project's record holds them.
+  const proposed =
+    at.scope === KnowledgeScope.Project ? current.tags : { ...current.tags, parts: [] };
+  const tags = input.tags ?? (hasTags(proposed) ? proposed : undefined);
   ctx.tx
     .update(schema.principles)
     .set({
       ...at,
-      tags: tagsFor(at, input.tags, previous),
-      tagsCheckedAt: checkedAt(ctx, at, input.tags, previous && placeRow(ctx.tx, previous.id)),
+      tags: tagsFor(at, tags, previous),
+      tagsCheckedAt: checkedAt(ctx, at, tags, previous && placeRow(ctx.tx, previous.id)),
       statement: composed(input.statement ?? current.statement),
       kind: input.kind ?? current.kind,
       topicKey,

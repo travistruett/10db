@@ -36,10 +36,10 @@ export interface KnowledgePageQuery {
    */
   readonly within?: { readonly parts: readonly string[]; readonly areas: readonly string[] } | null;
   /**
-   * Only the records of no part. An area's records count when the area is the whole project: `placed` are
-   * the areas that are not. Null is any record.
+   * Only the records of no part. An area's records count when the area is the whole project: `whole` are
+   * the project's areas that are, so one whose area is gone does not count. Null is any record.
    */
-  readonly everywhere?: { readonly placed: readonly string[] } | null;
+  readonly everywhere?: { readonly whole: readonly string[] } | null;
   /** Whether decisions are listed. */
   readonly decisions: boolean;
   /** The kinds of principle listed; none lists no principle. */
@@ -138,10 +138,11 @@ function leg(kind: KnowledgeItemKind, q: KnowledgePageQuery): SQL | null {
   if (scopeMatch) where.push(scopeMatch);
   if (q.within && q.within.parts.length > 0) where.push(withinSql(column, q.within));
   if (q.everywhere) {
+    const notArea = sql`${column('scope')} <> ${KnowledgeScope.Area}`;
     const unplaced =
-      q.everywhere.placed.length === 0
-        ? sql`1`
-        : sql`(${column('scope')} <> ${KnowledgeScope.Area} OR ${column('area')} NOT IN (${inList(q.everywhere.placed)}))`;
+      q.everywhere.whole.length === 0
+        ? notArea
+        : sql`(${notArea} OR ${column('area')} IN (${inList(q.everywhere.whole)}))`;
     where.push(sql`(json_array_length(${column('tags')}, '$.parts') = 0 AND ${unplaced})`);
   }
   if (!decision && !PRINCIPLE_KIND_ORDER.every((k) => q.principleKinds.includes(k)))

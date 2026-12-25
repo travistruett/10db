@@ -15,8 +15,9 @@ import { insertSource } from './knowledge';
 import { pageKnowledge } from './knowledge-list';
 import type { Store } from './store';
 import { insertPrinciple, supersedePrinciple } from './principles';
-import { searchPrinciples } from './knowledge-search';
-import { suggestionsKept, tagRecords, untaggedIds } from './tagging';
+import { searchDecisions, searchPrinciples } from './knowledge-search';
+import { lostIds, suggestionsKept, tagRecords, untaggedIds } from './tagging';
+import { patchProject } from './projects';
 import { createTestStore, seedProject } from './test-support';
 
 let store: Store;
@@ -118,7 +119,7 @@ it('keeps a record’s tags through an edit and a restated key, and lists the re
   expect(within('apps/desktop')).toEqual(['menus', 'whole app']);
   expect(within('apps/desktop/src/shell')).toEqual(['menus', 'whole app']);
   expect(within('apps/desktop/e2e')).toEqual(['whole app']);
-  expect(list(project.id, { everywhere: { placed: [] } })).toEqual(['tables']);
+  expect(list(project.id, { everywhere: { whole: [] } })).toEqual(['tables']);
 });
 
 it('tags records in place, passes over a replaced one, and asks about each only once', () => {
@@ -191,4 +192,94 @@ it('tags records in place, passes over a replaced one, and asks about each only 
     ),
   ).toThrow(/names no part/);
   expect(untagged()).toEqual([everyProject, renewed]);
+});
+
+it('keeps what an area recorded when a save removes the area, and both rules of a shared key', () => {
+  const project = seedProject(store, {
+    areas: [{ name: 'desk', globs: ['apps/desktop/**', './apps/x/**'] }],
+  });
+  const sourceId = store.write((ctx) => insertSource(ctx, SourceKind.Daemon, {})).value;
+  const area = { scope: KnowledgeScope.Area, projectId: project.id, area: 'desk' } as const;
+  const here = { scope: KnowledgeScope.Project, projectId: project.id } as const;
+  store.write((ctx) =>
+    insertDecision(ctx, {
+      projectId: project.id,
+      question: 'Which table library?',
+      choice: 'The house one',
+      rationale: 'One look',
+      decidedBy: 'builder',
+      scope: area.scope,
+      area: area.area,
+      sourceId,
+    }),
+  );
+  const rule = (target: typeof area | typeof here, statement: string) =>
+    store.write((ctx) =>
+      insertPrinciple(ctx, {
+        target,
+        statement,
+        kind: PrincipleKind.Policy,
+        topicKey: 'ui.tables',
+        status: PrincipleStatus.Confirmed,
+        sourceId,
+        sourceQuote: null,
+        speaker: 'builder',
+        confirmedBy: 'builder',
+      }),
+    );
+  rule(here, 'project tables');
+  rule(area, 'desk tables');
+
+  const moved = store.write((ctx) =>
+    patchProject(ctx, project.id, { areas: [{ name: 'docs', globs: ['docs/**'] }] }),
+  );
+
+  expect(moved.events.map((e) => e.type)).toContain('knowledge.moved');
+  const inFolder = { within: { parts: ['apps/desktop'], areas: [] } };
+  expect(list(project.id, inFolder)).toEqual(['Which table library?', 'desk tables']);
+  expect(searchDecisions(store.db, project.id, 'table library', 5)).toMatchObject([
+    { question: 'Which table library?', choice: 'The house one', rationale: 'One look' },
+  ]);
+  expect(
+    searchPrinciples(store.db, project.id, 'tables', 5)
+      .map((p) => p.topicKey)
+      .sort(),
+  ).toEqual(['ui.tables', 'ui.tables-2']);
+});
+
+it('files a lost record at the project, passes over one whose area is back, and logs where it was', () => {
+  const project = seedProject(store);
+  const sourceId = store.write((ctx) => insertSource(ctx, SourceKind.Daemon, {})).value;
+  const decision = (question: string, area: string) =>
+    store.write((ctx) =>
+      insertDecision(ctx, {
+        projectId: project.id,
+        question,
+        choice: 'c',
+        rationale: 'r',
+        decidedBy: 'builder',
+        scope: KnowledgeScope.Area,
+        area,
+        sourceId,
+      }),
+    ).value;
+  const lost = decision('lost', 'gone');
+  const back = decision('back', 'api');
+  expect(lostIds(store.db, project.id, KnowledgeItemKind.Decision)).toEqual([lost]);
+  const tags = { parts: ['apps/desktop'], kinds: [], stages: [] };
+
+  const saved = store.write((ctx) =>
+    tagRecords(ctx, project.id, {
+      records: [back, lost].map((id) => ({ kind: KnowledgeItemKind.Decision, id, tags })),
+      suggested: { sure: 0, kept: 0 },
+    }),
+  );
+
+  expect(saved.value).toBe(1);
+  expect(saved.events.find((e) => e.type === 'knowledge.moved')?.data).toEqual({
+    records: [{ kind: 'decision', id: lost, area: 'gone' }],
+  });
+  expect(list(project.id, { within: { parts: ['apps/desktop'], areas: [] } })).toEqual(['lost']);
+  expect(list(project.id, { areas: ['api'] })).toEqual(['back']);
+  expect(lostIds(store.db, project.id, KnowledgeItemKind.Decision)).toEqual([]);
 });
