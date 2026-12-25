@@ -194,6 +194,7 @@ import {
   insertSystemNotice,
   listTaskThread,
   offerAllowThis,
+  deleteGateFailureRun,
   deleteSignOffWait,
   lastTakeOut,
   listAccountModels,
@@ -346,6 +347,7 @@ import type { GateCrashWait, GateFilesWait, GateFixWait } from '../scheduler';
 import {
   afterTurnHeldAgain,
   afterTurnPassed,
+  fixesBase,
   allCheckouts,
   baseVerdictOf,
   batchCardFields,
@@ -357,6 +359,7 @@ import {
   holdOnBase,
   judgeGateFailure,
   recordBaseVerdict,
+  recordFailedGate,
   syncBaseRedCards,
   diffOfRanges,
   filesOfCommits,
@@ -8859,6 +8862,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             }).catch(() => null);
       const basePassed = (ctx: WriteContext, evidenceId: EvidenceId): void => {
         recordBaseVerdict(ctx, green, evidenceId);
+        deleteGateFailureRun(ctx, id);
         if (turnCard !== null && gatedBase !== null)
           afterTurnPassed(ctx, project.id, gatedBase.branch);
       };
@@ -8979,6 +8983,16 @@ export function createRunner(opts: RunnerOptions): Runner {
     }
     // Sorted against the base's records before this gate writes one (§4): a failure the base already has
     // holds the run on the branch's card with no attempt counted, and the run lets go of its claims.
+    const failedRun = { workstreamId: id, taskId: row.taskId, batchId: row.batchId, head };
+    const recordFailed = (ctx: WriteContext, evidenceId: EvidenceId): void => {
+      recordBaseVerdict(ctx, red, evidenceId);
+      if (gatedBase !== null && judged !== null)
+        recordFailedGate(
+          ctx,
+          { projectId: project.id, gateCommand, base: gatedBase, run: failedRun, judged },
+          evidenceId,
+        );
+    };
     const judged =
       gatedBase === null || result.timedOut
         ? null
@@ -8989,6 +9003,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             gateCommand,
             checkout,
             base: gatedBase,
+            run: failedRun,
             tail: result.tail,
             exitCode: result.exitCode,
             ownCommits: commitShas,
@@ -9000,7 +9015,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             );
             return null;
           });
-    const hold = judged?.verdict.kind === GateFailureClass.Hold ? judged.verdict : null;
+    // The task filed to fix the base is never held on it: nothing else would.
+    const hold =
+      judged?.verdict.kind === GateFailureClass.Hold &&
+      (gatedBase === null || !fixesBase(db, project.id, gatedBase.branch, row.taskId))
+        ? judged.verdict
+        : null;
     const red =
       gatedBase === null || judged === null
         ? null
@@ -9017,7 +9037,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           }).catch(() => null);
     if (hold !== null && gatedBase !== null) {
       const inboxId = opts.state.write((ctx) => {
-        recordBaseVerdict(ctx, red, insertEvidence(ctx, evidence).id);
+        recordFailed(ctx, insertEvidence(ctx, evidence).id);
         const card = holdOnBase(ctx, row, ctl.fence, {
           branch: gatedBase.branch,
           commit: gatedBase.tip,
@@ -9110,7 +9130,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         ctx,
         ownTry ? { ...evidence, summary: `${OWN_TRY_NOTE}\n\n${evidence.summary}` } : evidence,
       ).id;
-      recordBaseVerdict(ctx, red, stored);
+      recordFailed(ctx, stored);
       return stored;
     });
     const askBuilder = verdict === StepFailureAnswer.AskBuilder;
@@ -10508,16 +10528,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
-      if (attempt > opts.limits.maxFixAttempts) {
-        // The builder keeps sending the same run back with nothing changing: the failure card takes over.
-        // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
-        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
-        failIn(ctx, id, null, row, { kind: WorkstreamFailure.RetryLimit, reason, notOurs: true });
-        return () => {
-          flagFailed(row, reason, undefined, undefined, true);
-          opts.onLaneFreed();
-        };
-      }
       const evidence = insertEvidence(ctx, {
         workstreamId: id,
         kind: 'builder',
@@ -10527,6 +10537,24 @@ export function createRunner(opts: RunnerOptions): Runner {
         logPath: null,
         commitShas: checkedCommits(ctx.tx, id),
       });
+      if (attempt > opts.limits.maxFixAttempts) {
+        // The builder keeps sending the same run back with nothing changing: the failure card takes over.
+        // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
+        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
+        failIn(
+          ctx,
+          id,
+          null,
+          row,
+          { kind: WorkstreamFailure.RetryLimit, reason, notOurs: true },
+          // A retry starts from the note.
+          { nextAction: { kind: 'fix', evidenceId: evidence.id, providerSessionId: null } },
+        );
+        return () => {
+          flagFailed(row, reason, undefined, undefined, true);
+          opts.onLaneFreed();
+        };
+      }
       // Counted against the fix attempts like any send back, in place or in the carried run.
       return requeueHeld(
         heldDeps,

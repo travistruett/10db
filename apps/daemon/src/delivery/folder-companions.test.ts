@@ -32,6 +32,13 @@ const CASES: readonly (readonly [string, string, string, readonly string[], read
       ['src/parts/index.ts'],
     ],
     [
+      'a parenthesized Python import across lines, with comments',
+      'pkg/a.py',
+      'from . import (\n    constants,  # the limits (all)\n    errors,\n)\n',
+      ['pkg/constants.py', 'pkg/errors.py', 'pkg/other.py'],
+      ['pkg/constants.py', 'pkg/errors.py'],
+    ],
+    [
       'an alias import by path suffix',
       'src/use.ts',
       "import x from '@/lib/thing';\n",

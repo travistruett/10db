@@ -1,21 +1,22 @@
 import { touchedBy } from '../delivery';
+import { namesWhole } from './check-targets';
 
-/** A word of gate output shaped like a file path: no spaces, an extension, an optional `:line:col`. */
-const PATH_TOKEN = /[\w@.+-]+(?:\/[\w@.+-]+)*\.[A-Za-z][\w]*(?=[:\s,)'"\]]|$)/g;
+/** A path as a runner or linter prints one has an extension. */
+const HAS_EXTENSION = /\.[A-Za-z]\w*$/;
 
-/** The path-like tokens of `output`, each as a runner prints a path (a leading `./` dropped). */
-function pathTokens(output: string): string[] {
-  const found = new Set<string>();
-  for (const match of output.matchAll(PATH_TOKEN)) {
-    const token = match[0].replace(/^(?:\.\/)+/, '');
-    if (token !== '' && !token.startsWith('/')) found.add(token);
-  }
-  return [...found];
-}
-
-/** The `paths` the tokens name, as a test runner or linter prints them. */
-function named(tokens: readonly string[], paths: readonly string[]): string[] {
-  return paths.filter((path) => tokens.some((token) => touchedBy(token, [path])));
+/**
+ * The `paths` the output names: each whole, as printed from the repository or under one of its `roots`,
+ * or by its end as printed from inside its own package.
+ */
+function named(output: string, paths: readonly string[], roots: readonly string[]): string[] {
+  return paths.filter((path) => {
+    if (!HAS_EXTENSION.test(path)) return false;
+    const segments = path.split('/');
+    // Only the whole path can stand under a root: its end there would be another file.
+    return segments.some((_, from) =>
+      namesWhole(output, segments.slice(from).join('/'), from === 0 ? roots : []),
+    );
+  });
 }
 
 /** What a failed gate's output names among the files another task wrote, and whether it names the run's own. */
@@ -39,11 +40,12 @@ export function namedGateFiles(input: {
   readonly failingTestFiles: readonly string[];
   readonly foreign: readonly string[];
   readonly own: readonly string[];
+  /** The checkout's absolute paths, which may lead a path in the output. */
+  readonly roots: readonly string[];
 }): NamedGateFiles {
-  const tokens = pathTokens(input.output);
-  const foreign = named(tokens, input.foreign).sort();
+  const foreign = named(input.output, input.foreign, input.roots).sort();
   const ownNamed =
-    named(tokens, input.own).length > 0 ||
+    named(input.output, input.own, input.roots).length > 0 ||
     !input.failingTestFiles.every((file) => touchedBy(file, input.foreign));
   return { foreign, ownNamed };
 }

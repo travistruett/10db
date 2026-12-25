@@ -89,6 +89,7 @@ import {
 } from '../src/events';
 import { createLiveRegistry, type LiveRegistry } from '../src/conversation';
 import {
+  applyBaseRedAnswer,
   applySkippedChoice,
   createDeliveryJobs,
   createKeptWorkGate,
@@ -533,8 +534,10 @@ export async function createTestEngine(
   const inbox = createInboxService({
     state,
     judgeOff: triageJudge.off,
-    onFlagAnswerInWrite: (ctx, item, answer) =>
-      applySkippedChoice(ctx, item, answer) ? startFollowUps : undefined,
+    onFlagAnswerInWrite: (ctx, item, answer) => {
+      applyBaseRedAnswer(ctx, item, answer);
+      return applySkippedChoice(ctx, item, answer) ? startFollowUps : undefined;
+    },
     parkWaiting: (id) => {
       runner?.parkFor(id);
     },

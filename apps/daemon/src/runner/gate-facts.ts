@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import { EvidenceKind, type WorkstreamId } from '@10db/contracts';
 import {
   getWorkstreamRow,
@@ -82,6 +83,7 @@ export async function gateFacts(
     failingTestFiles: input.steps.flatMap((s) => s.tests.map((t) => t.file)),
     foreign: candidates,
     own: input.ownFiles,
+    roots: [input.checkout, await realpath(input.checkout).catch(() => input.checkout)],
   });
   const writer = writerCheck(deps, input, head, new Set(uncommitted));
   const named: GateFileFacts[] = [];
