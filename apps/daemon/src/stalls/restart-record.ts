@@ -1,11 +1,11 @@
-import { isTerminal, NotFoundError, TaskId, WorkstreamId, WorkstreamState } from '@10db/contracts';
+import { TaskId, WorkstreamId, WorkstreamState } from '@10db/contracts';
 import {
   deleteAppSetting,
   getAppSetting,
-  getWorkstreamRow,
   setAppSetting,
   type DbReader,
   type WriteContext,
+  runHasEnded,
 } from '@10db/db';
 import { z } from 'zod';
 
@@ -40,16 +40,6 @@ function writeAll(w: WriteContext, records: readonly StallRestart[]): void {
     STALL_RESTARTS_KEY,
     records.map((record) => ({ ...record })),
   );
-}
-
-/** A run whose row is gone, with its deleted project, has ended too. */
-function ended(db: DbReader, id: WorkstreamId): boolean {
-  try {
-    return isTerminal(getWorkstreamRow(db, id).state);
-  } catch (error) {
-    if (error instanceof NotFoundError) return true;
-    throw error;
-  }
 }
 
 export function readRestart(db: DbReader, id: WorkstreamId): StallRestart | null {
@@ -109,6 +99,6 @@ export function clearRestart(w: WriteContext, id: WorkstreamId): void {
 /** Drops the records of runs that have ended. */
 export function forgetEndedRestarts(w: WriteContext): void {
   const records = readAll(w.tx);
-  const live = records.filter((r) => !ended(w.tx, r.workstreamId));
+  const live = records.filter((r) => !runHasEnded(w.tx, r.workstreamId));
   if (live.length !== records.length) writeAll(w, live);
 }

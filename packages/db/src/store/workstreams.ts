@@ -7,6 +7,7 @@ import {
   drawArm,
   EvidenceKind,
   HandoffArm,
+  isTerminal,
   LANE_STATES,
   lastRevertTold,
   learnsBand,
@@ -107,6 +108,16 @@ export function getWorkstreamRow(db: DbReader, id: WorkstreamId): WorkstreamRow 
   const row = db.select().from(schema.workstreams).where(eq(schema.workstreams.id, id)).get();
   if (!row) throw new NotFoundError('workstream', id);
   return row;
+}
+
+/** A run whose row is gone, with its deleted project, has ended too. */
+export function runHasEnded(db: DbReader, id: WorkstreamId): boolean {
+  try {
+    return isTerminal(getWorkstreamRow(db, id).state);
+  } catch (error) {
+    if (error instanceof NotFoundError) return true;
+    throw error;
+  }
 }
 
 /**
