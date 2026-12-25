@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildClaudeTarball, pinForTarball, servingTarball } from '../../test/pinned-tarball';
 import { tempDir } from '../../test/fixtures';
 import {
@@ -9,6 +9,7 @@ import {
   pinnedToolsRoot,
   PinnedToolError,
   removePinned,
+  sweepPinnedStaging,
   verifyPinned,
 } from './pinned-install';
 
@@ -39,6 +40,35 @@ describe('the pinned copy', () => {
     expect(() => {
       writeFileSync(join(pinnedDir(dataDir, pin), 'extra'), 'x');
     }).toThrow(/EACCES/);
+  });
+
+  it('sweeps a staging folder an exit left, and leaves one being installed into', async () => {
+    const tarball = buildTarball('sweep', '1.2.3');
+    const pin = await pinFor(tarball);
+    const root = pinnedToolsRoot(dataDir);
+    const left = join(root, '.staging-0a1b2c3d4e5f', 'copy');
+    mkdirSync(left, { recursive: true });
+    writeFileSync(join(left, 'claude'), 'part', { mode: 0o444 });
+    chmodSync(left, 0o555);
+    const release = Promise.withResolvers<undefined>();
+    const real = serving(tarball);
+    const installing = ensurePinned(dataDir, pin, {
+      ...real,
+      download: async (url, to) => {
+        await release.promise;
+        await real.download(url, to);
+      },
+    });
+    await vi.waitFor(() => {
+      expect(readdirSync(root)).toHaveLength(2);
+    });
+
+    await sweepPinnedStaging(dataDir);
+
+    expect(readdirSync(root)).toHaveLength(1);
+    expect(existsSync(join(root, '.staging-0a1b2c3d4e5f'))).toBe(false);
+    release.resolve(undefined);
+    await expect(installing).resolves.toContain('claude');
   });
 
   it('refuses a download whose checksum is not the recorded one, and installs nothing', async () => {

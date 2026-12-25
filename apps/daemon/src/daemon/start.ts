@@ -401,6 +401,7 @@ import {
   exportAwsCredentials,
   downloadFile,
   ensurePinned,
+  sweepPinnedStaging,
   extractZipWithTar,
   REQUIRED_TOOLS,
   slackBotAccount,
@@ -1202,6 +1203,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A probe that a crash cut off leaves its scratch folders; none is ever reused.
   await sweepConnectorProbeRoot(connectorProbeRoot(opts.dataDir)).catch((error: unknown) => {
     logger.warn({ err: error }, 'could not empty the connector probe folder');
+  });
+  // As does a download of a pinned tool that an exit cut off.
+  await sweepPinnedStaging(opts.dataDir).catch((error: unknown) => {
+    logger.warn({ err: error }, 'could not remove a cut-off download');
   });
 
   bootSteps.reached('Opening the database');

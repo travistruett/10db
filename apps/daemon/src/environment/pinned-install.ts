@@ -228,6 +228,25 @@ export interface InstallDeps {
   readonly extract: Extract;
 }
 
+/** What a staging folder's name starts with; one an exit left behind is swept at the next start. */
+const STAGING_PREFIX = '.staging-';
+
+/** The staging folders this process is installing into, which the sweep leaves alone. */
+const installing = new Set<string>();
+
+/**
+ * Removes the staging folders an exit left behind, each as large as a release. Only the daemon calls it,
+ * once it holds its data dir, so no other process installs into it.
+ */
+export async function sweepPinnedStaging(dataDir: string): Promise<void> {
+  const root = pinnedToolsRoot(dataDir);
+  if (!(await exists(root))) return;
+  for (const name of await readdir(root)) {
+    const path = join(root, name);
+    if (name.startsWith(STAGING_PREFIX) && !installing.has(path)) await removePinned(path);
+  }
+}
+
 /**
  * Downloads the pin's tarball, refuses it unless it hashes to the recorded checksum, unpacks the part
  * 10db runs, records what was installed, makes it read-only and moves it into place in one rename.
@@ -239,10 +258,11 @@ export async function installPinned(
 ): Promise<void> {
   const root = pinnedToolsRoot(dataDir);
   await mkdir(root, { recursive: true, mode: 0o755 });
-  const staging = join(root, `.staging-${randomBytes(6).toString('hex')}`);
+  const staging = join(root, `${STAGING_PREFIX}${randomBytes(6).toString('hex')}`);
   const unpacked = join(staging, 'copy');
-  await mkdir(unpacked, { recursive: true });
+  installing.add(staging);
   try {
+    await mkdir(unpacked, { recursive: true });
     const tarball = join(staging, 'download.tgz');
     try {
       await deps.download(pin.tarballUrl, tarball);
@@ -284,6 +304,7 @@ export async function installPinned(
     }
   } finally {
     await removePinned(staging);
+    installing.delete(staging);
   }
 }
 
