@@ -1,4 +1,4 @@
-import type { ProjectDto } from '@10db/contracts';
+import { JudgeDecision, type ProjectDto } from '@10db/contracts';
 import { Alert, ActionIcon, Button, Group, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { IconPencil, IconRoute, IconTrash, IconUsers } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
@@ -49,7 +49,8 @@ export function WhoAnswersSection({ project }: { readonly project: ProjectDto })
     judge.data !== undefined &&
     !judge.data.off &&
     judge.data.account?.secretState === 'set' &&
-    judge.data.config.enabled;
+    judge.data.config.enabled &&
+    judge.data.config.decisions[JudgeDecision.QuestionRoute].enabled;
 
   const subjectWords = (scope: RouteScope, subject: string): string => {
     if (scope === RouteScope.Task)
