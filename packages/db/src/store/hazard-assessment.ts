@@ -12,7 +12,7 @@ import {
 import { z } from 'zod';
 import type { Json } from '../json';
 import { getProject, patchProject } from './projects';
-import { getAppSetting, setAppSetting } from './settings';
+import { readAppSetting, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 
 const key = (projectId: ProjectId): string => `hazard-assessment:${projectId}`;
@@ -47,8 +47,7 @@ const EMPTY: HazardAssessmentState = {
 
 /** What was last assessed for a project, and what 10db added and was told to leave out. */
 export function readHazardAssessment(db: DbReader, projectId: ProjectId): HazardAssessmentState {
-  const stored = State.safeParse(getAppSetting(db, key(projectId)));
-  return stored.success ? stored.data : EMPTY;
+  return readAppSetting(db, key(projectId), State, EMPTY);
 }
 
 function write(ctx: WriteContext, projectId: ProjectId, state: HazardAssessmentState): void {

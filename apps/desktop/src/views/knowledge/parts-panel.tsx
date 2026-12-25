@@ -149,17 +149,13 @@ export function PartsPanel({
     ],
     [read, records, place, what, below],
   );
-  const counts = useMemo(
-    () =>
-      new Map(
-        [ALL_RECORDS, EVERYWHERE, ...read.gone, ...read.parts.map((p) => p.path)].map((at) => [
-          at,
-          countAt(at, records),
-        ]),
-      ),
-    [read, records],
+  const counts = new Map(
+    [ALL_RECORDS, EVERYWHERE, ...read.gone, ...read.parts.map((p) => p.path)].map((at) => [
+      at,
+      countAt(at, records),
+    ]),
   );
-  const byPath = useMemo(() => new Map(read.parts.map((p) => [p.path, p])), [read]);
+  const byPath = new Map(read.parts.map((p) => [p.path, p]));
   const searching = query.trim() !== '';
   const data = useMemo(
     () => (searching ? filterTreeData(all, query, finds) : all),

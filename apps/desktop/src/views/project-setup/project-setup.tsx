@@ -52,11 +52,7 @@ interface Prefilled {
 }
 
 /** The state, fields and submit for adding a project; the first run and the New Project modal share it. */
-export function useProjectSetup(
-  onCreated: (project: ProjectDto) => void,
-  options: { readonly proposalMs?: number } = {},
-): ProjectSetup {
-  const proposalMs = options.proposalMs ?? PROPOSAL_MS;
+export function useProjectSetup(onCreated: (project: ProjectDto) => void): ProjectSetup {
   const inspect = useInspectFolder();
   const propose = useProposeAreas();
   const create = useCreateProject();
@@ -122,8 +118,8 @@ export function useProjectSetup(
     const timer = window.setTimeout(() => {
       if (inFlight.current?.abort !== abort) return;
       stopProposal();
-      wholeRepository(`the proposal took longer than ${String(proposalMs / 1000)} s.`);
-    }, proposalMs);
+      wholeRepository(`the proposal took longer than ${String(PROPOSAL_MS / 1000)} s.`);
+    }, PROPOSAL_MS);
     inFlight.current = { abort, timer };
     // Settled answers are used only while this request is still the one in flight.
     const current = () => inFlight.current?.abort === abort;

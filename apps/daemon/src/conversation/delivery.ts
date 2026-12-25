@@ -44,8 +44,6 @@ export interface Delivery {
    * session is told names one message, and the event marks it delivered once read.
    */
   interrupt(): Promise<void>;
-  /** The builder messages this session was handed that no turn has taken, in order. */
-  untaken(): ConversationItemId[];
   /**
    * Hands back to 10db's queue the messages among the uuids the session dropped without a turn taking
    * them: they are no longer pushed, keep their uuids, and the session no longer holds them.
@@ -130,14 +128,6 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       const handed = state.write((ctx) => markItemsHandedBack(ctx, conversation, ids));
       for (const [uuid, id] of [...sentUnder]) if (handed.includes(id)) sentUnder.delete(uuid);
       return handed;
-    },
-    untaken() {
-      const conversation = deps.conversation();
-      if (conversation === null) return [];
-      const handed = new Set(sentUnder.values());
-      return listUndeliveredMessages(state.db, conversation)
-        .filter((m) => handed.has(m.id))
-        .map((m) => m.id);
     },
     async interrupt() {
       const receipt = await handle.interrupt();

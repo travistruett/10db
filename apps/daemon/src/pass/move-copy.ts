@@ -1,6 +1,6 @@
 import {
+  ANSWERED_STATES,
   BuilderOwns,
-  InboxState,
   PASS_MOVE_TO_COPY_CHOICE,
   PASS_NOT_NOW_CHOICE,
   PassMoveToCopyDetail,
@@ -43,7 +43,7 @@ const moveToCopyKey = (taskId: TaskId): string => `pass-move-copy:${taskId}`;
 function notNowAnswered(db: DbReader, pass: PassDto, taskId: TaskId): InboxItemDto | undefined {
   return listInbox(db, {
     projectId: pass.projectId,
-    states: [InboxState.Answered, InboxState.Delivering, InboxState.Resolved],
+    states: [...ANSWERED_STATES],
   }).find((item) => {
     const detail = PassMoveToCopyDetail.safeParse(item.detail);
     return (

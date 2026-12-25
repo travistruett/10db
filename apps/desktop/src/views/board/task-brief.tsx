@@ -172,8 +172,7 @@ export interface TaskBriefProps {
   readonly gateCommand: string | null;
   /** The project delivers in a local copy, not by pull request. */
   readonly localCopy: boolean;
-  readonly offersPlanSession: boolean;
-  readonly onOpenWorkbench: (() => void) | undefined;
+  readonly onOpenWorkbench: () => void;
   readonly suggested: SuggestedCriteria;
   /** Asks the task's chat for acceptance criteria. */
   readonly onSuggest: () => void;
@@ -198,7 +197,6 @@ export function TaskBrief({
   workstreams,
   gateCommand,
   localCopy,
-  offersPlanSession,
   onOpenWorkbench,
   suggested,
   onSuggest,
@@ -334,7 +332,7 @@ export function TaskBrief({
             <PlanContextDisclosure taskId={task.id} />
           </div>
           <Group gap="sm">
-            {offersPlanSession ? <OpenPlanSession target={{ taskId: task.id }} /> : null}
+            <OpenPlanSession target={{ taskId: task.id }} />
             <OpenTaskLink taskId={task.id} projectId={task.projectId} />
             {run !== undefined && !isTerminal(run.state) ? <RunningApps /> : null}
           </Group>

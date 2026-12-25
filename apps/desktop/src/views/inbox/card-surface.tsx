@@ -1,3 +1,4 @@
+import type { InboxItemDto } from '@10db/contracts';
 import { Box, Paper } from '@mantine/core';
 import { createContext, useContext, type ReactNode } from 'react';
 import { SELECTED_CARD_ATTRIBUTE } from './use-inbox-keys';
@@ -7,6 +8,23 @@ import { SELECTED_CARD_ATTRIBUTE } from './use-inbox-keys';
  * title is the drawer's headline, and its buttons start where the text does.
  */
 export const CardInTask = createContext(false);
+
+/** What a card answered with a Send Back note takes. */
+export interface SendBackCardProps {
+  readonly item: InboxItemDto;
+  /** The kind badge and title, laid out as on every other expanded card. */
+  readonly header: ReactNode;
+  /** The Send Back note, kept by the Inbox so deselecting the card does not lose it. */
+  readonly note: string;
+  readonly onNote: (note: string) => void;
+  /**
+   * Called when the card turned out to be answered elsewhere. The Inbox shows the notice itself, since the
+   * card goes with its row; without it the card says so on its own.
+   */
+  readonly onAnsweredElsewhere?: () => void;
+  /** Whether the card draws its own border; false where the Inbox's content area already frames it. */
+  readonly framed?: boolean;
+}
 
 /**
  * What a card draws on: its own bordered paper where a card stands alone, or the plain content area where

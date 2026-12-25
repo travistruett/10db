@@ -1,9 +1,4 @@
-export {
-  DockerWhy,
-  dockerNeededFoldKey,
-  raiseDockerMayBeNeededNote,
-  postDockerOnNotice,
-} from './docker-card';
+export { dockerNeededFoldKey, raiseDockerMayBeNeededNote, postDockerOnNotice } from './docker-card';
 export { answerFromRecord } from './answered-from-record';
 export { createCreditsCard } from './credits-card';
 export { readDelegation, setDelegation } from './delegation';
@@ -140,6 +135,7 @@ export {
   flagCard,
   ParkedError,
   postWaitingSettledNotice,
+  resolveCard,
   rewordCard,
   withdrawCard,
   type FlagInput,
@@ -163,7 +159,6 @@ export {
 export { blockedBySetup, failureCauseLine } from './failure-cause';
 export { CauseChoice, causeSymptomsOf, storedBody, WHOLE_BODY } from './cause-detail';
 export {
-  closeEndedPrerequisiteCard,
   ENDED_PREREQUISITE_KEY_PREFIX,
   endedPrerequisiteKey,
   endedPrerequisiteOf,

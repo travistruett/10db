@@ -1,6 +1,12 @@
 import { posix } from 'node:path';
 import { AreaRoute } from '@10db/contracts';
-import { importBindings, isSourceFile, resolveImport, type PathAliases } from './import-graph';
+import {
+  importBindings,
+  isSourceFile,
+  resolveImport,
+  stringEnd,
+  type PathAliases,
+} from './import-graph';
 import { isNavFile, routeKey, routeLabelsOf } from './route-labels';
 
 // Workbench setup: an app with no file routes (a Vite or Tauri UI) names its pages in code, in route
@@ -80,20 +86,6 @@ export function areaNameOf(folderName: string): string {
     .replace(/[^a-z0-9]+/gu, '-')
     .replace(/^-+|-+$/gu, '');
   return /^[a-z]/u.test(words) ? words : `page-${words === '' ? 'x' : words}`;
-}
-
-/**
- * The index just past the string literal that opens at `start`, looking no further than `limit`. A
- * `'` or `"` string ends at a line's end too, so an apostrophe in JSX text hides nothing after it.
- */
-function stringEnd(text: string, start: number, limit = text.length): number {
-  const quote = text[start];
-  let i = start + 1;
-  while (i < limit && text[i] !== quote) {
-    if (text[i] === '\n' && quote !== '`') return i;
-    i += text[i] === '\\' ? 2 : 1;
-  }
-  return Math.min(i + 1, limit);
 }
 
 const isQuote = (ch: string | undefined) => ch === '"' || ch === "'" || ch === '`';

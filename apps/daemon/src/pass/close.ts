@@ -47,7 +47,14 @@ import {
   transitionBatch,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, PASS_GATE_NOTICE, passCheckout, signedOffTasks } from '../delivery';
+import {
+  jobKey,
+  JobQueue,
+  PASS_GATE_NOTICE,
+  passCheckout,
+  signedOffTasks,
+  type PassShipDeps,
+} from '../delivery';
 import { GitNetworkError, GitTrustError, PassFolderOffBranchError } from '../git';
 import { postNotice } from '../inbox';
 import {
@@ -85,32 +92,8 @@ import { unfinishedPages } from './unowned';
 // only while the pass is closing, so an Abandon that took the pass over stops the close at its next
 // write. A failed gate puts the pass back to OPEN with as little undone as the order allows.
 
-/**
- * What a close needs of its pull request and its gate (7b's `PassShipDeps`, injected by the
- * composition root, since `pass/` reaches delivery's ship only through this seam).
- */
-export interface CloseShip {
-  gatePassTip(i: {
-    passId: PassId;
-    sha: string;
-    where: 'scratch' | 'copy';
-    signal: AbortSignal;
-  }): Promise<{
-    passed: boolean;
-    aborted: boolean;
-    logPath: string;
-    /** The end of the gate's log; empty when it did not run. */
-    tail: string;
-    dirtyNamed: readonly string[];
-  }>;
-  pushPassBranch(passId: PassId, signal: AbortSignal): Promise<'pushed' | 'no_origin'>;
-  ensurePassPr(
-    i: { passId: PassId; ready: boolean },
-    signal: AbortSignal,
-  ): Promise<{ url: string } | null>;
-  stopPassChecks(passId: PassId): Promise<void>;
-  openFollowOnPr(passId: PassId, signal: AbortSignal): Promise<{ url: string } | null>;
-}
+/** The pull request and gate steps of a pass, which the composition root hands the close. */
+export type CloseShip = PassShipDeps;
 
 /** What a close needs: a take-out's, the ship's seam, and where the project gates a pass. */
 export type CloseDeps = TakeOutDeps & {

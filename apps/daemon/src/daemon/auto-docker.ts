@@ -2,7 +2,6 @@ import type { ProjectDto } from '@10db/contracts';
 import { autoEnableDocker, getProject, hasAnsweredByFoldKey } from '@10db/db';
 import type { StateStore } from '../events';
 import {
-  DockerWhy,
   dockerNeededFoldKey,
   raiseDockerMayBeNeededNote,
   postDockerOnNotice,
@@ -42,11 +41,11 @@ export interface AutoDockerDeps {
  */
 export function autoDocker(inner: GateRunner, deps: AutoDockerDeps): GateRunner {
   /** Turns the switch on and says so; false when it was on already or the builder turned it off. */
-  function turnOn(project: ProjectDto, why: DockerWhy): boolean {
+  function turnOn(project: ProjectDto): boolean {
     const enabled = deps.state.write((ctx) => autoEnableDocker(ctx, project.id));
     if (enabled === null) return false;
-    deps.logger.info({ projectId: project.id, why }, 'turned Docker on for a project');
-    postDockerOnNotice(deps, { project: { id: project.id, name: project.name }, why });
+    deps.logger.info({ projectId: project.id, why: 'called' }, 'turned Docker on for a project');
+    postDockerOnNotice(deps, { project: { id: project.id, name: project.name } });
     return true;
   }
 
@@ -93,7 +92,7 @@ export function autoDocker(inner: GateRunner, deps: AutoDockerDeps): GateRunner 
       let on = project.sandboxDocker;
       // Free to turn on: the builder has not turned it off, and nothing has yet.
       if (!on && !project.sandboxDockerOptOut && (await seenToCallDocker(project, request.command)))
-        on = turnOn(project, DockerWhy.Called);
+        on = turnOn(project);
       const result = await inner.run(withSwitch(request, on));
       const failedOnRefusal =
         result.exitCode !== 0 &&

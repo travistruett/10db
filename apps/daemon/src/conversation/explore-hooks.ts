@@ -96,14 +96,6 @@ export interface ExploreModel {
   readonly effort: Effort;
 }
 
-/** The owner's words for what the engine tells the builder; the engine's own where none are given. */
-export interface ExploreWords {
-  /** The notice that the next start is fresh, past the context limit. */
-  readonly freshSession: string;
-  /** The notice of a start that could not open a session, from why. */
-  startFailed(reason: string): string;
-}
-
 /** How a first start was given its source: its agent session copied, what was said as a digest, or nothing said yet. */
 export const CopiedAs = { Copy: 'copy', Digest: 'digest', Nothing: 'nothing' } as const;
 export type CopiedAs = (typeof CopiedAs)[keyof typeof CopiedAs];
@@ -180,7 +172,6 @@ export interface ExploreOwnerHooks {
     conv: ConversationRow,
     given: { readonly seq: number; readonly as: CopiedAs },
   ): void;
-  readonly words?: Partial<ExploreWords>;
   /**
    * Asked just before the engine reduces a builder message from a state outside a turn, when a starter waits
    * and no update hold parks it: the owner takes what the turn needs and says whether the turn writes. Not

@@ -370,6 +370,14 @@ const firstMessages = (task: TaskDto) =>
     .filter((m) => m.author === 'builder')
     .map((m) => m.body);
 
+/** The pass as the list of live passes reads it. */
+async function viewOf(passId: string): Promise<PassViewDto> {
+  const views = await api().get('/passes?live=true', z.array(PassViewDto));
+  const view = views.find((v) => v.pass.id === passId);
+  if (!view) throw new Error(`no live pass ${passId}`);
+  return view;
+}
+
 describe('POST /projects/:projectId/passes', () => {
   it("opens a pass on the folder with each page's first message, and the pass reads back", async () => {
     const project = await projectWith(PAGES);
@@ -387,7 +395,7 @@ describe('POST /projects/:projectId/passes', () => {
     // A task with a description starts from it; one without has nothing to start from.
     expect(firstMessages(settings)).toEqual(['Tidy the form']);
     expect(firstMessages(people)).toEqual([]);
-    const view = await api().get(`/passes/${opened.pass.id}`, PassViewDto);
+    const view = await viewOf(opened.pass.id);
     expect(view.pass.id).toBe(opened.pass.id);
     expect(view.pages.map((p) => [p.taskId, p.area])).toEqual([
       [settings.id, 'settings'],
@@ -804,7 +812,7 @@ describe("a page's failed turn over HTTP", () => {
 
   it('shows why on the page, and Retry Turn queues the failed message and withdraws the flag', async () => {
     const { task, pass, flag } = await failedPage();
-    const view = await api().get(`/passes/${pass.id}`, PassViewDto);
+    const view = await viewOf(pass.id);
     expect(view.pages[0]?.failure).toEqual({ failureKind: 'session_failed', retryItemId: flag.id });
 
     const res = await post(`/inbox/${flag.id}/answer`, { choice: 'retry_turn' });

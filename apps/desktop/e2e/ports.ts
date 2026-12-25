@@ -29,7 +29,7 @@ function portOf(server: Server): number {
 }
 
 /** Ports the OS reports free; all are held until all are known, so they differ. */
-async function freePorts(count: number): Promise<number[]> {
+export async function freePorts(count: number): Promise<number[]> {
   const servers = await Promise.all(Array.from({ length: count }, listenOnFreePort));
   const ports = servers.map(portOf);
   await Promise.all(servers.map((s) => new Promise((resolve) => s.close(resolve))));

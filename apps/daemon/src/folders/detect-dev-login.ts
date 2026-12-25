@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { z } from 'zod';
 import { modelJson } from './area-naming';
+import { jsonOrNull } from '../json-or-null';
 
 // Workbench setup: the command that prints a sign-in address for pictures, written by a model from
 // the repository's own invocation lines and checked before it is shown to the builder.
@@ -41,14 +42,6 @@ const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
 const PackageScripts = z.looseObject({ scripts: z.record(z.string(), z.string()).optional() });
 
-function jsonOf(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The dev login commands among the tracked `files` and the scripts of the `package.json` texts given
  * (by path): a file or script named `dev_login`, `dev-login`, `devlogin`, `login_as` or the like.
@@ -65,7 +58,7 @@ export function findDevLogins(
     if (NAMED.test(name) && RUNNABLE.has(ext)) found.push({ name, path });
   }
   for (const [path, text] of packageJsons) {
-    const parsed = PackageScripts.safeParse(jsonOf(text));
+    const parsed = PackageScripts.safeParse(jsonOrNull(text));
     if (!parsed.success) continue;
     for (const [name, script] of Object.entries(parsed.data.scripts ?? {}))
       if (NAMED.test(name)) found.push({ name, path, script });

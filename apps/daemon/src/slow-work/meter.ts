@@ -31,7 +31,6 @@ export interface WorkMeterOptions {
   /** A monotonic count of the statements run so far. */
   readonly queries: () => number;
   readonly report: (work: SlowWork) => void;
-  readonly budget?: { readonly ms: number; readonly queries: number };
 }
 
 export interface WorkMeter {
@@ -49,14 +48,13 @@ export interface WorkMeter {
 }
 
 export function createWorkMeter(options: WorkMeterOptions): WorkMeter {
-  const budget = options.budget ?? { ms: SLOW_WORK_MS, queries: SLOW_WORK_QUERIES };
   const begin: WorkMeter['begin'] = (kind, unit) => {
     const startedAt = options.now();
     const startedQueries = options.queries();
     return () => {
       const ms = options.now() - startedAt;
       const queries = options.queries() - startedQueries;
-      if (ms > budget.ms || queries > budget.queries) {
+      if (ms > SLOW_WORK_MS || queries > SLOW_WORK_QUERIES) {
         options.report({
           kind,
           unit: typeof unit === 'string' ? unit : unit(),

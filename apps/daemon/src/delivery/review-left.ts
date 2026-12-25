@@ -1,7 +1,7 @@
 import type { PassId } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   setAppSetting,
   type DbReader,
   type WriteContext,
@@ -29,8 +29,7 @@ export type ReviewLeft = z.infer<typeof ReviewLeft>;
 
 /** What the pass's reviews have left unread, or null when they read all of it. */
 export function reviewLeft(db: DbReader, passId: PassId): ReviewLeft | null {
-  const stored = ReviewLeft.safeParse(getAppSetting(db, key(passId)));
-  return stored.success ? stored.data : null;
+  return readAppSetting(db, key(passId), ReviewLeft, null);
 }
 
 /** Whether a review of the pass still has files to read, at the same tip too. */

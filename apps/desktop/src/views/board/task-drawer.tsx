@@ -88,29 +88,26 @@ export interface TaskDrawerProps {
   /** The batch the workstream ships in; its branch, pull request and actions show in the drawer. */
   readonly batch?: BatchDto;
   /** A pass left the task with a cancelled run the drawer doesn't show: Close marks it Done. */
-  readonly closeFinishes?: boolean;
+  readonly closeFinishes: boolean;
   /** Every batch of the project: a CI fix batch finds the root that holds the required checks. */
-  readonly batches?: readonly BatchDto[];
+  readonly batches: readonly BatchDto[];
   /** Every workstream, so the batch knows its members; used for Ship anyway and fix tasks. */
-  readonly workstreams?: readonly WorkstreamSummaryDto[];
-  /**
-   * Whether the project delivers by pull request, the only delivery where a task can run in a
-   * separate copy; the placement control shows only then, and only while the placement is open.
-   */
-  readonly placementEditable?: boolean;
+  readonly workstreams: readonly WorkstreamSummaryDto[];
+  /** Whether a task here can run in a separate copy; the control shows only while the placement is open. */
+  readonly placementEditable: boolean;
   /** The project's gate command, named beside a failed gate's exit code. */
-  readonly gateCommand?: string | null;
-  /** The project's account, whose models the task's own model setting offers; the field shows only with it. */
-  readonly accountId?: AccountId;
-  readonly autoStart?: boolean;
+  readonly gateCommand: string | null;
+  /** The project's account, whose models the task's own model setting offers. */
+  readonly accountId: AccountId;
+  readonly autoStart: boolean;
   /** The eval suites the task's change touched, as its card has them. */
   readonly evals?: readonly EvalMarkerDto[];
   /** Starts the task afresh, where the view that holds the drawer can say how the start went. */
   readonly onStart?: () => void;
   /** What a Start asked for has come to, in place of the task's own line. */
-  readonly startNote?: StartNote | null;
+  readonly startNote: StartNote | null;
   /** Cancels the task's run once the builder confirms; the board holds the confirm. */
-  readonly onCancelRun?: (workstream: WorkstreamSummaryDto) => void;
+  readonly onCancelRun: (workstream: WorkstreamSummaryDto) => void;
   /** A queued task's place in line, counting from 1. */
   readonly place?: number;
   /**
@@ -119,14 +116,12 @@ export interface TaskDrawerProps {
    */
   readonly pullRequestBase?: string;
   /**
-   * The project's areas, which give the task's pages their labels. With them, an open task that isn't
-   * running can have its areas changed here; without them, or while it runs, they are only shown.
+   * The project's areas, which give the task's pages their labels. An open task that isn't running can
+   * have its areas changed here; while it runs, they are only shown.
    */
-  readonly projectAreas?: readonly AreaDef[];
-  /** Offers Open Session when a plan's session made the task; without it (a drawer outside the router), nothing. */
-  readonly offersPlanSession?: boolean;
+  readonly projectAreas: readonly AreaDef[];
   /** Opens the Workbench, from a task waiting for the pass that holds Your folder. */
-  readonly onOpenWorkbench?: () => void;
+  readonly onOpenWorkbench: () => void;
   /** Opens the task on the Board, for the drawer opened over another view. */
   readonly onOpenBoard?: () => void;
   readonly onClose: () => void;
@@ -143,21 +138,20 @@ export function TaskDrawer({
   peers,
   workstream: listedRun,
   batch,
-  closeFinishes = false,
-  batches = [],
-  workstreams = [],
-  placementEditable = false,
-  gateCommand = null,
+  closeFinishes,
+  batches,
+  workstreams,
+  placementEditable,
+  gateCommand,
   accountId,
-  autoStart = false,
+  autoStart,
   evals = [],
   onStart,
-  startNote = null,
+  startNote,
   onCancelRun,
   place,
   pullRequestBase,
   projectAreas,
-  offersPlanSession = false,
   onOpenWorkbench,
   onOpenBoard,
   onClose,
@@ -184,10 +178,7 @@ export function TaskDrawer({
   const scope: TaskEditScope = {
     // Areas are the claims each launch takes, so they change between lanes; the daemon refuses while a
     // run still holds them.
-    areas:
-      projectAreas !== undefined &&
-      task.status === TaskStatus.Open &&
-      task.boardStatus !== BoardStatus.InProgress,
+    areas: task.status === TaskStatus.Open && task.boardStatus !== BoardStatus.InProgress,
     // Once the task has run its batch decides where its pull request lands.
     landing: pullRequestBase !== undefined && task.workstreamId === null,
   };
@@ -403,7 +394,6 @@ export function TaskDrawer({
           gateCommand={gateCommand}
           // Only a pull-request project is given its base, so a batch with a worktree and none is a local copy.
           localCopy={pullRequestBase === undefined}
-          offersPlanSession={offersPlanSession}
           onOpenWorkbench={onOpenWorkbench}
           suggested={suggested}
           onSuggest={() => {

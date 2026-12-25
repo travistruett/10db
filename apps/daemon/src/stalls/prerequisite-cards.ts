@@ -1,18 +1,17 @@
 import type { ProjectId, WorkstreamId } from '@10db/contracts';
 import {
   endedPrerequisites,
-  getInboxItem,
   getWorkstreamRow,
   listOpenByFoldKeyPrefix,
   type EndedPrerequisite,
 } from '@10db/db';
 import type { StateStore } from '../events';
 import {
-  closeEndedPrerequisiteCard,
   ENDED_PREREQUISITE_KEY_PREFIX,
   endedPrerequisiteKey,
   openFailedCardFor,
   raiseEndedPrerequisiteCard,
+  resolveCard,
 } from '../inbox';
 import { isStopDue } from '../team';
 
@@ -51,12 +50,7 @@ export function settlePrerequisiteCards(
   if (own.length === 0 && stale.length === 0) return listed;
   state.write((ctx) => {
     for (const ended of own) raiseEndedPrerequisiteCard(ctx, { projectId, ended });
-    for (const card of stale)
-      closeEndedPrerequisiteCard(
-        ctx,
-        getInboxItem(ctx.tx, card.id),
-        ENDED_PREREQUISITE_RESOLVED_REASON,
-      );
+    for (const card of stale) resolveCard(ctx, card.id, ENDED_PREREQUISITE_RESOLVED_REASON);
   });
   return listed;
 }

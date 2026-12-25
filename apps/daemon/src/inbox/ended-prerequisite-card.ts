@@ -27,7 +27,7 @@ import {
 } from './cause-detail';
 import { fitSentence, fitTitle } from './card-words';
 import { FAILED_CARD_KEY_PREFIX } from './failed-card-choices';
-import { flagCard, resolveCard } from './service';
+import { flagCard } from './service';
 
 export const ENDED_PREREQUISITE_KEY_PREFIX = 'prerequisite-ended:';
 
@@ -139,15 +139,6 @@ export function raiseEndedPrerequisiteCard(
     detail,
     foldKey: key,
   });
-}
-
-/** Closes the card in the caller's write as resolved by 10db: nothing waits on its prerequisite any more. */
-export function closeEndedPrerequisiteCard(
-  ctx: WriteContext,
-  card: Pick<InboxItemDto, 'id'>,
-  reason: string,
-): void {
-  resolveCard(ctx, card.id, reason);
 }
 
 /** Whether an open card, the failure card or the ended-prerequisite card, speaks for what waits on the task. */

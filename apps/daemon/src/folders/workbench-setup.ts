@@ -17,7 +17,7 @@ import {
   type AreaCandidate,
 } from './area-candidates';
 import { areasFromStructure } from './area-naming';
-import { broadAreaSplit } from './broad-areas';
+import { broadAreaSplit, parentOf } from './broad-areas';
 import { areaNameOf, codeRoutes, navFiles, routerFiles, type CodePage } from './code-routes';
 import { isSourceFile, readPathAliases } from './import-graph';
 import { literalGlob } from './literal-glob';
@@ -65,11 +65,6 @@ export type SetupProject = Pick<ProjectDto, 'repoPath' | 'areas' | 'hazards'>;
 
 const under = (path: string, folder: string): boolean =>
   folder === '' || path.startsWith(`${folder}/`);
-
-const parentOf = (path: string): string => {
-  const dir = posix.dirname(path);
-  return dir === '.' ? '' : dir;
-};
 
 /** Each folder holding a `package.json`: the app units a router can live in. */
 const packageUnits = (files: readonly string[]): string[] =>

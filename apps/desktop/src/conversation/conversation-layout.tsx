@@ -15,10 +15,6 @@ export interface ConversationLayoutProps {
   readonly children: ReactNode;
   /** Under the list, in the column: the working line, what waits on the builder, and the composer. */
   readonly footer: ReactNode;
-  /** Under the composer: what a new conversation offers (Plan's recent conversations). */
-  readonly after?: ReactNode;
-  /** A parent that is not a flex column gives its height this way. */
-  readonly h?: string;
   /** Rules a hairline under the bar, as the Workbench's page bar has. */
   readonly ruled?: boolean;
 }
@@ -34,12 +30,10 @@ export function ConversationLayout({
   header,
   children,
   footer,
-  after,
-  h,
   ruled = false,
 }: ConversationLayoutProps) {
   return (
-    <Box component="section" aria-label={label} h={h} className={classes['layout']}>
+    <Box component="section" aria-label={label} className={classes['layout']}>
       {header === undefined ? null : (
         <Box className={classes['header']} data-ruled={ruled || undefined}>
           {header}
@@ -53,7 +47,6 @@ export function ConversationLayout({
             their height: another box between them would make the list's height a nested flex's. */}
         {children}
         {footer}
-        {after}
       </Box>
     </Box>
   );

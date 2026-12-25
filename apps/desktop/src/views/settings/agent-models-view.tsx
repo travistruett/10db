@@ -1,5 +1,5 @@
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
-import { RIGORS, Rigor, type AccountDto, type ModelRowDto, type StepRole } from '@10db/contracts';
+import { RIGORS, Rigor, type AccountDto, type ModelRowDto } from '@10db/contracts';
 import { Button, Group, SegmentedControl, Select, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useModelOffers, useModelPicks, useModels } from '../../daemon/model-queries';
@@ -19,11 +19,11 @@ import {
   type ModelSort,
 } from './model-order';
 import { ModelsTable } from './models-table';
-import { rigorLabel } from './rigor-labels';
+import { isRigor, rigorLabel } from './rigor-labels';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { RightsizingChart } from './rightsizing-chart';
 import { DotsMode, rightsizingSeries } from './rightsizing-series';
-import { ROLES } from './role-labels';
+import { roleLabel } from './role-labels';
 import { SectionHeading } from './section-heading';
 
 const NO_FILTER: ModelFilter = { query: '', tiers: [], accountId: null };
@@ -36,10 +36,6 @@ const DOTS_LABELS = [
 const isDotsMode = (value: string): value is DotsMode =>
   Object.values(DotsMode).some((mode) => mode === value);
 
-const isRigor = (value: string): value is Rigor => RIGORS.some((r) => r === value);
-
-const roleLabel = (role: StepRole): string => ROLES.find((r) => r.role === role)?.label ?? role;
-
 /**
  * Models › Language Models: Intelligence against cost per task on one account with the picks of one rigor drawn
  * on it, then every model the account runs. A model's detail is in the drawer.
@@ -50,7 +46,7 @@ export function AgentModelsView({ account }: { readonly account: AccountDto }) {
   const models = useModels(accountId);
   // The chart's rings follow one rigor; Standard is the one most work gets.
   const [rigor, setRigor] = useState<Rigor>(Rigor.Standard);
-  const picks = useModelPicks(accountId, rigor, null);
+  const picks = useModelPicks(accountId, rigor);
   const playbook = usePlaybook(null);
   const offers = useModelOffers();
   const [filter, setFilter] = useState<ModelFilter>(NO_FILTER);
@@ -101,7 +97,7 @@ export function AgentModelsView({ account }: { readonly account: AccountDto }) {
   const drawnPicks = settling
     ? []
     : (picks.data?.picks ?? []).filter((p) => runs === null || runs.includes(p.role));
-  const result = rightsizingSeries({ rows: accountRows, picks: drawnPicks, role: null, dots });
+  const result = rightsizingSeries({ rows: accountRows, picks: drawnPicks, dots });
   const usedBy = new Map<string, string[]>();
   for (const pick of drawnPicks)
     if (pick.model !== null)

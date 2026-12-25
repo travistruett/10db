@@ -31,7 +31,8 @@ export type AgentCopyState = (typeof AgentCopyState)[keyof typeof AgentCopyState
  * (`lastUpdatedAt` says when). A copy that is fetching can't start a session yet; a refused one failed
  * its checksum or its download, and `problem` says why. `newerRelease` is upstream's newest release of
  * the same major when it is later than `running`; `newerMajor` is a new major, which only a reviewed
- * 10db update brings. `setAside` is a release that failed its checks or kept crashing sessions.
+ * 10db update brings. `setAside` is a release that failed its checks or kept crashing sessions, and is
+ * not tried again on its own.
  */
 export const AgentCopy = z.object({
   tool: z.enum([ToolName.Claude, ToolName.Codex]),

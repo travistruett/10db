@@ -15,7 +15,7 @@ import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
-import { createHazardAssessor } from './assess';
+import { createHazardAssessor, SCHEDULE_MS } from './assess';
 import { readRepoText } from './repo-text';
 
 describe('scheduled hazard assessment', () => {
@@ -52,7 +52,6 @@ describe('scheduled hazard assessment', () => {
       },
       logger: silentLogger,
       clock,
-      scheduleMs: 0,
     });
 
     try {
@@ -60,13 +59,13 @@ describe('scheduled hazard assessment', () => {
       await waitFor(() => asks === 1);
       const head = commit('{"scripts":{"db:migrate":"tool"},"private":true}\n', 'revise package');
       assessor.schedule(project.id);
-      clock.advance(0);
+      clock.advance(SCHEDULE_MS);
       answers[0]?.('{"additions":[],"removals":[]}');
 
       await waitFor(() => asks === 2);
       expect(await manual).toMatchObject({ ok: false });
       assessor.schedule(project.id);
-      clock.advance(0);
+      clock.advance(SCHEDULE_MS);
       const trailing = assessor.assess(project.id);
       answers[1]?.(
         '{"additions":[{"hazard":"deps","kind":"command","value":"npm run db:migrate","reason":"Updates dependencies.","file":"package.json","line":1}],"removals":[]}',

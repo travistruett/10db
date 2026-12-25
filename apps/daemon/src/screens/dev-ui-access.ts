@@ -66,7 +66,6 @@ export const DEV_UI_READS: readonly string[] = [
   '/tasks/:taskId/open-checks',
   '/tasks/:taskId/ship-together',
   '/passes',
-  '/passes/:passId',
   '/pass-turns/:turnId/activity',
   '/shape-measures',
   '/accounts',

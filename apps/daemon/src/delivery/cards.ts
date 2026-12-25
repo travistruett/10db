@@ -635,6 +635,17 @@ export const startCards = {
     body: `${detailOf(error)}\n\nStart the task again once "${batch.title}" is open for more tasks, or after it ships.`,
     detail: { batchId: batch.id },
   }),
+  folderElsewhere: (batch: BatchDto, current: string | null, repoPath: string): CardText => {
+    const on = current ?? 'a detached HEAD';
+    const branch = batch.branch ?? '(not cut)';
+    return {
+      cause: StartRefusalCause.NotJoined,
+      title: "Task not started: the project's folder is on another branch",
+      happened: `The project's folder is on ${on}, and the work's branch is ${batch.branch ?? 'not cut yet'}.`,
+      body: `The project's folder is on ${on}, and the work's branch is ${branch}. Start the task again once the project's folder is on ${branch} (git switch ${shellWord(branch)} in ${repoPath}).`,
+      detail: { batchId: batch.id },
+    };
+  },
   joinInterrupted: (batch: BatchDto): CardText => ({
     cause: StartRefusalCause.JoinInterrupted,
     title: 'Tasks not started: 10db stopped first',
@@ -1138,7 +1149,7 @@ function deferredAsk(card: Card, escalates: boolean): Card {
 }
 
 /** Where a wrong-branch card comes from, which decides what it tells the builder to do. */
-export type WrongBranchOutcome = 'waits' | 'failed' | 'not_joined' | 'not_shipped';
+export type WrongBranchOutcome = 'waits' | 'failed' | 'not_shipped';
 
 /** The spec's wrong-branch card: "checkout is on X, the batch branch is Y". */
 export function wrongBranchCard(
@@ -1209,22 +1220,6 @@ export function wrongBranchCard(
         foldKey: shipFailureFoldKey(batch.id),
         // Retry ship and Abandon, as every other ship failure offers.
         detail: answers(batch),
-      };
-    case 'not_joined':
-      return {
-        tier: CardTier.Ask,
-        urgency: Urgency.High,
-        // forTasks sets the closer
-        closesWhen: BY_ANSWER,
-        decision: decidedByBuilder(BuilderOwns.YourHands),
-        brief: askBrief(
-          "The project's folder is on another branch, so the task didn't start.",
-          'The folder is yours, so 10db never switches it while you might be using it.',
-          'The task stays unstarted until you start it again.',
-        ),
-        title: "Task not started: the project's folder is on another branch",
-        body: `${where} Start the task again once the project's folder is on ${branch} (git switch ${shellWord(branch)} in ${repoPath}).`,
-        detail,
       };
   }
 }
@@ -2119,88 +2114,51 @@ export const prCards = {
     const prUrl = batch.prUrl ?? '(no pull request)';
     const base = batch.baseBranch;
     const resolveOnGitHub = `Resolve it on GitHub (Update branch, then Resolve conflicts), or merge ${base} into ${batch.branch ?? 'the branch'} yourself and push it. 10db merges the pull request once GitHub says it can be merged.`;
-    switch (stop.kind) {
-      case 'conflict':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `A pull request conflicts with ${targetWords(base)}`,
-          body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-      case 'resolve':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `A pull request conflicts with ${targetWords(base)}`,
-          body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\nWhat 10db tried: it started a session to merge origin/${base} into ${batch.branch ?? 'the branch'}, resolve the conflicts keeping what both sides intended, run the related typecheck and tests, and push the result. It did not finish: ${stop.why}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-      case 'held':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `A pull request conflicts with ${targetWords(base)}`,
-          body: `${prUrl}\n\n${stop.paths.length === 0 ? '' : `${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\n`}${stop.why}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-      case 'gate':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `A pull request wasn't updated: ${stop.name === 'gate' ? 'checks' : 'the pre-check'} failed after the merge`,
-          body: `${prUrl}\n\nThe pull request conflicted with ${base}. 10db merged ${base} into its branch, and ${stop.name === 'gate' ? 'the checks' : `the ${stop.name}`} failed on the result, so it pushed nothing.${stop.logPath === null ? '' : ` The log: ${stop.logPath}`}${stop.settled && stop.settled.length > 0 ? `\n\n10db settled these files itself in the merge, so look there first:\n${listPaths(stop.settled)}` : ''}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-      case 'other':
-        return {
-          tier: CardTier.Status,
-          urgency: Urgency.High,
-          closesWhen: {
-            by: 'withdrawn',
-            when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
-          },
-          decision: decidedByRule(),
-          title: `10db couldn't bring ${targetWords(base)} into a conflicting pull request`,
-          body: `${prUrl}\n\n${stop.why}\n\n${resolveOnGitHub}`,
-          foldKey: prCardKey.catchUp(batch.id),
-          refresh: true,
-          escalation: catchUpEscalation,
-          detail: prDetail(batch, prUrl),
-        };
-    }
+    const words = (): { title: string; body: string } => {
+      switch (stop.kind) {
+        case 'conflict':
+          return {
+            title: `A pull request conflicts with ${targetWords(base)}`,
+            body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes, and 10db couldn't settle them itself:\n${listPaths(stop.paths)}${stop.reasons ? `\n\n${stop.reasons}` : ''}\n\n${resolveOnGitHub}`,
+          };
+        case 'resolve':
+          return {
+            title: `A pull request conflicts with ${targetWords(base)}`,
+            body: `${prUrl}\n\n${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\nWhat 10db tried: it started a session to merge origin/${base} into ${batch.branch ?? 'the branch'}, resolve the conflicts keeping what both sides intended, run the related typecheck and tests, and push the result. It did not finish: ${stop.why}\n\n${resolveOnGitHub}`,
+          };
+        case 'held':
+          return {
+            title: `A pull request conflicts with ${targetWords(base)}`,
+            body: `${prUrl}\n\n${stop.paths.length === 0 ? '' : `${base} changed these files in ways that conflict with this work's own changes:\n${listPaths(stop.paths)}\n\n`}${stop.why}\n\n${resolveOnGitHub}`,
+          };
+        case 'gate':
+          return {
+            title: `A pull request wasn't updated: ${stop.name === 'gate' ? 'checks' : 'the pre-check'} failed after the merge`,
+            body: `${prUrl}\n\nThe pull request conflicted with ${base}. 10db merged ${base} into its branch, and ${stop.name === 'gate' ? 'the checks' : `the ${stop.name}`} failed on the result, so it pushed nothing.${stop.logPath === null ? '' : ` The log: ${stop.logPath}`}${stop.settled && stop.settled.length > 0 ? `\n\n10db settled these files itself in the merge, so look there first:\n${listPaths(stop.settled)}` : ''}\n\n${resolveOnGitHub}`,
+          };
+        case 'other':
+          return {
+            title: `10db couldn't bring ${targetWords(base)} into a conflicting pull request`,
+            body: `${prUrl}\n\n${stop.why}\n\n${resolveOnGitHub}`,
+          };
+      }
+    };
+    const { title, body } = words();
+    return {
+      tier: CardTier.Status,
+      urgency: Urgency.High,
+      closesWhen: {
+        by: 'withdrawn',
+        when: 'GitHub reads the pull request as mergeable (pr-watch, ship)',
+      },
+      decision: decidedByRule(),
+      title,
+      body,
+      foldKey: prCardKey.catchUp(batch.id),
+      refresh: true,
+      escalation: catchUpEscalation,
+      detail: prDetail(batch, prUrl),
+    };
   },
 
   /**

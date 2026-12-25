@@ -6,6 +6,7 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DIR } from './paths';
 import { test } from './routed-test';
 import { auth, createRepository } from './shape-project';
+import { selectProject } from './select-project';
 
 // A lane on a ChatGPT plan account: the account is added and confirmed over the API, a project is set to
 // it, and one task runs to Done. The fake adapter serves every provider. A run's own views name no account,
@@ -71,9 +72,7 @@ test('a task on a ChatGPT plan account runs to Done and is billed to that accoun
   expect(Started.parse(await started.json()).model).toMatch(/^gpt-/);
 
   await claudeIsInstalled(page);
-  await page.addInitScript((id: string) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/board');
 

@@ -4,12 +4,13 @@ import {
   AgentSkillTool,
   type AgentSkillStatus,
 } from '@10db/contracts';
-import { Alert, Badge, Box, Group, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Box, Group, Stack, Switch, Text } from '@mantine/core';
 import { IconAdjustments, IconBulb, IconListCheck } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { useAgentSkill, useSetAgentSkill } from '../../daemon/queries';
 import { HelpText } from './help-hint';
 import { SettingRow, SettingsCard } from './setting-row';
+import { StateBadge } from './table-cells';
 
 const LABEL = 'Agents in any repo can use 10db';
 const DESCRIPTION = 'Links the 10db-task skill into Claude Code and Codex.';
@@ -82,19 +83,6 @@ function installBadge(status: AgentSkillStatus): {
   return status.installedVersion === status.version
     ? { label: 'Current', color: 'teal' }
     : { label: 'Out of Date', color: 'yellow' };
-}
-
-function StateBadge({ label, color }: { readonly label: string; readonly color: string }) {
-  return (
-    <Badge
-      variant="light"
-      color={color}
-      style={{ minWidth: 'max-content' }}
-      styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}
-    >
-      {label}
-    </Badge>
-  );
 }
 
 /** What an agent can ask of 10db once the skill is linked, in the words a builder would type. */

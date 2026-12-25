@@ -7,7 +7,7 @@ const route = '/a`**bold**` [link](relative)`';
 describe('picture text', () => {
   it('keeps a route with a backtick inside one code span', () => {
     const lines = noteLines({
-      same: [{ title: 'Page', route }],
+      same: [{ route }],
       afterOnly: [],
       loading: [],
       stepsFailed: [],
@@ -58,10 +58,10 @@ describe('picture text', () => {
       postedImages([pair]),
       picturesSection('o/r', 'sha', [pair]),
       noteLines({
-        same: [{ title: 'People', route: sensitive }],
-        afterOnly: [{ title: 'People', route: sensitive, why: 'no before was taken' }],
-        loading: [{ title: 'People', route: sensitive, reason: 'still changing' }],
-        stepsFailed: [{ title: 'People', route: sensitive, failedStep: 1, why: 'stopped' }],
+        same: [{ route: sensitive }],
+        afterOnly: [{ route: sensitive, why: 'no before was taken' }],
+        loading: [{ route: sensitive, reason: 'still changing' }],
+        stepsFailed: [{ route: sensitive, failedStep: 1, why: 'stopped' }],
       }),
     ]);
 
@@ -71,7 +71,7 @@ describe('picture text', () => {
   it('keeps an ordinary product route even though the outbound scanner recognizes a path', () => {
     const ordinary = '/people/42';
     const lines = noteLines({
-      same: [{ title: 'People', route: ordinary }],
+      same: [{ route: ordinary }],
       afterOnly: [],
       loading: [],
       stepsFailed: [],

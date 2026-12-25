@@ -86,15 +86,8 @@ Follow these steps in order on a new computer. Each one says how to check it wor
     tasks; the dev window only previews your checkout.
 
     **Hot-reload the UI over your real 10db.** `pnpm dev:factory` serves your checkout's UI with
-    live reload against the installed app's projects and Inbox:
-
-    | When                             | Run                                                              |
-    | -------------------------------- | ---------------------------------------------------------------- |
-    | Once, and after each Mac restart | `pnpm dev:factory:enable`, then quit 10db (⌘Q) and open it again |
-    | Every time                       | `pnpm dev:factory`, then open http://localhost:1420              |
-    | To turn it off                   | `pnpm dev:factory:disable`, then quit and reopen 10db            |
-
-    The gotchas and the desktop-window variant are in
+    live reload against the installed app's projects and Inbox. How to turn it on and off, the
+    gotchas and the desktop-window variant are in
     [Hot-reload the UI over your real 10db](docs/development.md#hot-reload-the-ui-over-your-real-10db).
 
 12. **Optional tools.** [Claude Code](https://claude.com/claude-code) and the

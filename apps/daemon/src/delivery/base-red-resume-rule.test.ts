@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  onTurnHeldAgain,
-  onTurnPassed,
-  pickTurn,
-  resumeDecision,
-  type HeldRun,
-} from './base-red-resume-rule';
+import { onTurnHeldAgain, pickTurn, resumeDecision, type HeldRun } from './base-red-resume-rule';
 
 // Value: protects=which held run gates when the base moves and who it releases; fails_when=a run
 // gates beside another, a red base marks a run that no key covers, or the oldest last gate is skipped;
@@ -52,9 +46,8 @@ describe('resuming runs held on a red base (spec §9, second table)', () => {
     expect(pickTurn([])).toBeNull();
   });
 
-  it('a pass releases every other run, and a re-hold moves the runs its keys cover', () => {
+  it('a re-hold moves the runs its keys cover', () => {
     const others = [run('a', '1', ['k1']), run('b', '2', ['k1', 'k2']), run('c', '3', ['k3'])];
-    expect(onTurnPassed(others).map((r) => r.id)).toEqual(['a', 'b', 'c']);
     expect(onTurnHeldAgain(others, ['k1', 'k2']).map((r) => r.id)).toEqual(['a', 'b']);
   });
 });

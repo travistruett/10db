@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import {
   FigmaFile,
   FigmaFrame,
@@ -14,7 +13,7 @@ import {
   type ShapeId,
 } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   insertShapeAttachment,
   listShapeAttachments,
   setAppSetting,
@@ -61,14 +60,12 @@ const SubmitAnswer = z.looseObject({
 
 /** A mock-up's stored frame, or null when it has none or the stored value is malformed. */
 export function frameOf(db: DbReader, attachmentId: ShapeAttachmentId): FigmaFrame | null {
-  const parsed = FigmaFrame.safeParse(getAppSetting(db, figmaFrameKey(attachmentId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, figmaFrameKey(attachmentId), FigmaFrame, null);
 }
 
 /** A project's stored draft file, or null. */
 export function fileOf(db: DbReader, projectId: ProjectId): FigmaFile | null {
-  const parsed = FigmaFile.safeParse(getAppSetting(db, figmaFileKey(projectId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, figmaFileKey(projectId), FigmaFile, null);
 }
 
 /** Whether a link is a Figma design on `www.figma.com`, the only kind 10db opens. */
@@ -108,16 +105,6 @@ function checkedSubmitUrl(raw: string): string {
       `submitUrl must be the address html_to_figma returned (https://${SUBMIT_HOST}/mcp/html_to_figma/<id>/submit)`,
     );
   return url.href;
-}
-
-/** Opens a page in the builder's browser with `/usr/bin/open`. */
-export function openWithSystem(url: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile('/usr/bin/open', [url], (error) => {
-      if (error === null) resolve();
-      else reject(error instanceof Error ? error : new Error('open failed'));
-    });
-  });
 }
 
 /**

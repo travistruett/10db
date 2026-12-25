@@ -3,6 +3,7 @@ import { Alert, Stack, Table, Text, Title } from '@mantine/core';
 import { useHumanTouch } from '../../daemon/human-touch-queries';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { RaisedPanel } from '../../shell/raised-panel';
+import { figure } from './rigor-panel';
 
 /** "Nov 3" for a `YYYY-MM-DD` UTC day, the way the daemon cut it. */
 function dayLabel(day: string): string {
@@ -11,11 +12,6 @@ function dayLabel(day: string): string {
     day: 'numeric',
     timeZone: 'UTC',
   });
-}
-
-/** One decimal, none when whole; a dash for a day no task ran. */
-function perTask(value: number | null): string {
-  return value === null ? '–' : String(Number(value.toFixed(1)));
 }
 
 /** The table's scroll width, kept by its placeholder. */
@@ -57,7 +53,7 @@ function DayRow({ day }: { readonly day: HumanTouchDayDto }) {
       <Table.Td>{day.acceptance}</Table.Td>
       <Table.Td>{day.watchpoint}</Table.Td>
       <Table.Td>{day.cards}</Table.Td>
-      <Table.Td>{perTask(day.cardsPerTask)}</Table.Td>
+      <Table.Td>{figure(day.cardsPerTask)}</Table.Td>
       <Table.Td>{day.fromRecords}</Table.Td>
       <Table.Td>{`${String(Math.round(day.waitingMinutes))} min`}</Table.Td>
       <Table.Td>{`${String(Math.round(day.failedMinutes))} min`}</Table.Td>
@@ -71,7 +67,7 @@ function DayRow({ day }: { readonly day: HumanTouchDayDto }) {
  * work waited on an answer, and the minutes a failed run waited for a retry (apart, so each figure says
  * one thing). Days are UTC days, today first.
  */
-export function HumanTouchPanel({ projectId }: { readonly projectId: ProjectId | null }) {
+export function HumanTouchPanel({ projectId }: { readonly projectId: ProjectId }) {
   const touch = useHumanTouch(projectId);
   return (
     <Stack gap="xs">

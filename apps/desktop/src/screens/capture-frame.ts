@@ -25,20 +25,14 @@ function isOneColour(canvas: HTMLCanvasElement): boolean {
   return pixels.every((pixel) => pixel === pixels[0]);
 }
 
-/** What draws a document to a canvas: html-to-image; a test hands in its own. */
-export interface Drawing {
-  readonly toCanvas: typeof toCanvas;
-}
-
 /** The frame as a PNG, or as a JPEG when the PNG is too big to keep; throws when it has no picture. */
 export async function captureFrame(
   frame: HTMLIFrameElement,
   size: { readonly width: number; readonly height: number },
-  drawing: Drawing = { toCanvas },
 ): Promise<DrawnScreen> {
   const root = frame.contentDocument?.documentElement;
   if (root === undefined) throw new Error('the frame holds no document to draw');
-  const canvas = await drawing.toCanvas(root, { ...size, pixelRatio: 1, cacheBust: false });
+  const canvas = await toCanvas(root, { ...size, pixelRatio: 1, cacheBust: false });
   if (isOneColour(canvas)) throw new Error('the drawing came out one colour, so it shows nothing');
 
   const png = encoded(canvas, ScreenMediaType.Png);

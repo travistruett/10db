@@ -188,10 +188,12 @@ export function useRecentChats(projectId: ProjectId | null) {
   return query.data ?? NO_CHATS;
 }
 
-/** What a chat in the project may run on, or the words saying why it runs none yet. */
-export function useChatModels(projectId: ProjectId | null, accountId: AccountId | null = null) {
-  const { client } = useDaemon();
-  return useQuery({
+function chatModelsQuery(
+  client: DaemonClient,
+  projectId: ProjectId | null,
+  accountId: AccountId | null,
+) {
+  return {
     queryKey: projectId === null ? ['chat-models', 'none'] : chatKeys.models(projectId, accountId),
     queryFn: async () =>
       projectId === null
@@ -204,7 +206,13 @@ export function useChatModels(projectId: ProjectId | null, accountId: AccountId 
             ChatModelsDto,
           ),
     enabled: projectId !== null,
-  });
+  };
+}
+
+/** What a chat in the project may run on, or the words saying why it runs none yet. */
+export function useChatModels(projectId: ProjectId | null, accountId: AccountId | null = null) {
+  const { client } = useDaemon();
+  return useQuery(chatModelsQuery(client, projectId, accountId));
 }
 
 /** What a chat in the project may run on under each account, in the order given; one entry per account. */
@@ -214,21 +222,7 @@ export function useAccountsChatModels(
 ) {
   const { client } = useDaemon();
   return useQueries({
-    queries: accountIds.map((accountId) => ({
-      queryKey:
-        projectId === null ? ['chat-models', 'none'] : chatKeys.models(projectId, accountId),
-      queryFn: async () =>
-        projectId === null
-          ? Promise.reject(new Error('No project'))
-          : readJson(
-              await client.projects[':projectId']['chat-models'].$get({
-                param: { projectId },
-                query: { account: accountId },
-              }),
-              ChatModelsDto,
-            ),
-      enabled: projectId !== null,
-    })),
+    queries: accountIds.map((accountId) => chatModelsQuery(client, projectId, accountId)),
   });
 }
 

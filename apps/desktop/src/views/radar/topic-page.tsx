@@ -7,10 +7,8 @@ import {
 } from '@10db/contracts';
 import {
   ActionIcon,
-  Alert,
   Badge,
   Button,
-  Container,
   Group,
   Menu,
   Paper,
@@ -18,10 +16,9 @@ import {
   Stack,
   Text,
 } from '@mantine/core';
-import { IconDots, IconPlayerPause, IconPlayerPlay, IconRadar2 } from '@tabler/icons-react';
+import { IconDots, IconPlayerPause, IconPlayerPlay } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
-import { DaemonRequestError } from '../../daemon/client';
 import {
   useDeleteTopic,
   useResearchTopic,
@@ -29,39 +26,18 @@ import {
   useSetTopicPaused,
 } from '../../daemon/radar-topic-queries';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { ContentWidth } from '../../shell/content-width';
-import { EmptyState } from '../../shell/empty-state';
 import { PageIntro, PageTabs } from '../../shell/page-intro';
-import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { fromNow, useNow } from '../../shell/relative';
 import { useReportUnsaved } from '../../shell/unsaved-guard';
 import { TitleRow } from '../../shell/title-row';
 import { PinnedBarPage } from './pinned-bar-page';
+import { RadarPageState } from './radar-page-state';
 import { SavedBar } from './topic-form-bar';
 import { TopicFormFields } from './topic-form';
 import { TopicReports } from './topic-reports';
 import { actedOnWords, lastReportWords, nextWords, topicName } from './topic-words';
 import { useTopicForm } from './use-topic-form';
 import type { ResearchTopicId } from '@10db/contracts';
-
-function Gone() {
-  const navigate = useNavigate();
-  return (
-    <Container size={ContentWidth.Reading} w="100%">
-      <TitleRow title="Topic" />
-      <EmptyState
-        icon={IconRadar2}
-        title="This topic is gone."
-        action={{
-          label: 'All Reports',
-          onClick: () => {
-            void navigate({ to: '/radar' });
-          },
-        }}
-      />
-    </Container>
-  );
-}
 
 /** A saved topic: its status and facts, its reports, and its settings form. */
 export function TopicPage({
@@ -72,24 +48,8 @@ export function TopicPage({
   readonly projects: readonly ProjectViewDto[];
 }): ReactNode {
   const detail = useResearchTopic(topicId);
-  if (detail.isError)
-    return detail.error instanceof DaemonRequestError && detail.error.status === 404 ? (
-      <Gone />
-    ) : (
-      <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Topic" />
-        <Alert color="red" title="Couldn't load the topic">
-          {detail.error.message}
-        </Alert>
-      </Container>
-    );
-  if (detail.data === undefined || detail.data === null)
-    return (
-      <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Topic" />
-        <PageLoading shape={PageLoadingShape.Cards} rows={3} label="Loading the topic" />
-      </Container>
-    );
+  if (detail.isError || detail.data === undefined)
+    return <RadarPageState noun="Topic" error={detail.error} />;
   return <Loaded detail={detail.data} projects={projects} />;
 }
 
@@ -138,7 +98,7 @@ function Loaded({
   const remove = useDeleteTopic(topic.id);
   const [tab, setTab] = useState<Tab>(Tab.Reports);
   const form = useTopicForm(topic, false);
-  useReportUnsaved(form.unsaved.length > 0, 'the topic’s settings');
+  useReportUnsaved(form.unsaved.length > 0);
   const [deleting, setDeleting] = useState(false);
   const paused = topic.state === TopicState.Paused;
   const onRelease = topic.rhythm?.every === TopicEvery.OnRelease;

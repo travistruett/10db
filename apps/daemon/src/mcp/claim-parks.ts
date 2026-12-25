@@ -1,7 +1,7 @@
 import { ClaimKind, WorkstreamId } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   setAppSetting,
   type DbReader,
   type WriteContext,
@@ -37,8 +37,7 @@ interface ClaimRef {
 
 /** Unset or unreadable reads as no parks. */
 function readParks(db: DbReader): ClaimPark[] {
-  const parsed = z.array(ClaimPark).safeParse(getAppSetting(db, CLAIM_PARKS_KEY));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, CLAIM_PARKS_KEY, z.array(ClaimPark), []);
 }
 
 function writeParks(w: WriteContext, parks: readonly ClaimPark[]): void {

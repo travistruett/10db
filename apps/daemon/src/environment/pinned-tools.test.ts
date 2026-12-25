@@ -1,3 +1,4 @@
+import { AgentCopyState } from '@10db/contracts';
 import { copyFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +9,6 @@ import { AGENT_PINS } from './agent-pins';
 import { readUpdates } from './agent-updates';
 import { extractWithTar, pinnedToolsRoot, removePinned, tarballIntegrity } from './pinned-install';
 import {
-  AgentState,
   CopyVerdict,
   CRASHED_SESSIONS,
   CRASHES_BEFORE_ROLLBACK,
@@ -67,7 +67,7 @@ describe('a pinned tool whose --version probe fails', () => {
       );
     });
     expect(waits).toEqual([10, 20]);
-    expect(claude(tools)?.state).toBe(AgentState.Ready);
+    expect(claude(tools)?.state).toBe(AgentCopyState.Ready);
   });
 
   it('is refused with the reason the probe gave, then checked again on its own until it runs', async () => {
@@ -80,11 +80,11 @@ describe('a pinned tool whose --version probe fails', () => {
           : { ok: true, version: '1.2.3 (Claude Code)' },
       );
     });
-    expect(claude(tools)?.state).toBe(AgentState.Refused);
+    expect(claude(tools)?.state).toBe(AgentCopyState.Refused);
     expect(claude(tools)?.problem).toContain('--version failed: timed out after 20 ms');
     await vi.waitFor(
       () => {
-        expect(claude(tools)?.state).toBe(AgentState.Ready);
+        expect(claude(tools)?.state).toBe(AgentCopyState.Ready);
       },
       { timeout: 20_000 },
     );
@@ -242,7 +242,7 @@ describe('a newer Claude Code release of the same major', () => {
       await tools.connect({ autoUpdate: always, trial });
       await tools.settled();
       expect(claude(tools)?.running).toBe('1.2.3');
-      expect(claude(tools)?.state).toBe(AgentState.Ready);
+      expect(claude(tools)?.state).toBe(AgentCopyState.Ready);
       expect(claude(tools)?.path).toContain('claude-1.2.3-darwin-arm64');
       expect(claude(tools)?.setAside?.version).toBe('1.2.4');
       expect(claude(tools)?.setAside?.reason).toContain(reason);
@@ -291,7 +291,7 @@ describe('a newer Claude Code release of the same major', () => {
       await tools.connect({ autoUpdate: always, trial });
       await tools.settled();
       expect(claude(tools)?.running).toBe('1.2.3');
-      expect(claude(tools)?.state).toBe(AgentState.Ready);
+      expect(claude(tools)?.state).toBe(AgentCopyState.Ready);
       expect(claude(tools)?.setAside).toBeNull();
       expect(claude(tools)?.newerRelease).toBe('1.2.4');
       expect(readUpdates(dataDir).claude?.setAside ?? null).toBeNull();

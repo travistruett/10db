@@ -27,45 +27,11 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
     />
+    <link rel="stylesheet" href="/site.css" />
     <style>
-      /* Selenized light, as on the home page. */
+      /* A hue the diagrams use beside the shared ones. */
       :root {
-        --bg0: #fbf3db;
-        --bg1: #ece3cc;
-        --bg2: #d5cdb6;
-        --dim: #909995;
-        --fg0: #53676d;
-        --fg1: #3a4d53;
-        --red: #d2212d;
-        --green: #489100;
-        --yellow: #ad8900;
-        --blue: #0072d4;
-        --cyan: #009c8f;
         --orange: #c25d1e;
-        --violet: #8762c6;
-        color-scheme: light;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg0);
-        color: var(--fg0);
-        font:
-          16px/1.6 Geist,
-          ui-sans-serif,
-          system-ui,
-          -apple-system,
-          sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      a {
-        color: var(--blue);
-        text-decoration: none;
-      }
-      a:hover {
-        text-decoration: underline;
       }
       p,
       li,
@@ -76,42 +42,9 @@
         font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 0.92em;
       }
-      .wrap {
-        max-width: 1240px;
-        margin: 0 auto;
-        padding-left: max(28px, env(safe-area-inset-left, 0px));
-        padding-right: max(28px, env(safe-area-inset-right, 0px));
-      }
 
-      header .wrap {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 72px;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-      }
-      .brand svg {
-        display: block;
-        height: 27px;
-        width: auto;
-      }
-      nav.top {
-        display: flex;
-        gap: 24px;
-        font-size: 15px;
-      }
-      nav.top a {
-        color: var(--fg0);
-      }
       nav.top .on {
         color: var(--fg1);
-      }
-      nav.top .gh {
-        color: var(--fg1);
-        font-weight: 600;
       }
 
       h1,
@@ -1080,25 +1013,6 @@
         font-size: 15px;
       }
 
-      footer .wrap {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px 24px;
-        justify-content: space-between;
-        padding-block: 28px 44px;
-        font-size: 14px;
-        color: var(--dim);
-        box-shadow: inset 0 1px 0 var(--bg1);
-      }
-      footer nav {
-        display: flex;
-        gap: 22px;
-      }
-      footer nav a {
-        color: var(--dim);
-      }
-
-      /* Mid widths: evals move under the stack as a band, and the analogies give way to the text. */
       /* Section rhythm: a numbered eyebrow, a contents row, alternating bands and one soft lift.
          A lifted card has no ring (a ring over a shadow blurs the edge) and sits a shade
          lighter than the page, so its edge stays crisp. */
@@ -1753,6 +1667,7 @@
         display: none;
       }
 
+      /* Mid widths: evals move under the stack as a band, and the analogies give way to the text. */
       @media (max-width: 1080px) {
         .mcp {
           grid-template-columns: minmax(0, 1fr);
@@ -1957,18 +1872,6 @@
     </header>
 
     <nav class="rail" aria-label="Sections">
-      <a href="#stack"><span>01</span><em>The stack</em></a>
-      <a href="#history"><span>02</span><em>How we got here</em></a>
-      <a href="#decide"><span>03</span><em>Two kinds of model</em></a>
-      <a href="#context"><span>04</span><em>What the model sees</em></a>
-      <a href="#knowledge"><span>05</span><em>Where knowledge lives</em></a>
-      <a href="#tools"><span>06</span><em>Tools and MCP</em></a>
-      <a href="#run"><span>07</span><em>Where agents run</em></a>
-      <a href="#cost"><span>08</span><em>What it costs</em></a>
-      <a href="#evals"><span>09</span><em>Evals</em></a>
-      <a href="#trust"><span>10</span><em>How much to hand over</em></a>
-      <a href="#need"><span>11</span><em>Which you need</em></a>
-      <a href="#terms"><span>12</span><em>Jargon</em></a>
       <i class="rail-line"><i></i></i>
     </nav>
     <main>
@@ -2493,7 +2396,7 @@
             </div>
             <div>
               <b>The session</b><em class="always">Every request</em
-              ><em class="short">Until it ends or compacts</em>
+              ><em>Until it ends or compacts</em>
               <p>What this task needs: the files read, the commands run, your answers.</p>
             </div>
             <div>
@@ -3445,6 +3348,15 @@
 
         // Section rail: where you are, and how far through.
         const rail = $('.rail');
+        // The rail repeats the contents list, its labels in <em> to show on hover.
+        const railLine = $('.rail-line', rail);
+        $$('.toc a').forEach((item) => {
+          const link = item.cloneNode(true);
+          const label = document.createElement('em');
+          label.append(...[...link.childNodes].slice(1));
+          link.append(label);
+          railLine.before(link);
+        });
         const links = $$('a', rail);
         const parts = links.map((a) => document.getElementById(a.hash.slice(1)));
         const onScroll = () => {

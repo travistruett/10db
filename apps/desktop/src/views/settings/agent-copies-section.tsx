@@ -1,5 +1,5 @@
 import { AGENT_UPDATE_SWITCH, AgentCopyState, ToolName, type AgentCopy } from '@10db/contracts';
-import { Alert, Badge, Box, Button, Group, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Box, Button, Group, Stack, Switch, Text } from '@mantine/core';
 import { useId } from 'react';
 import { useFetchAgentAgain, useSetAgentUpdates, useSystemCheck } from '../../daemon/queries';
 import { fromNow, useNow } from '../../shell/relative';
@@ -7,6 +7,7 @@ import { HelpText } from './help-hint';
 import { SettingRow, SettingsCard } from './setting-row';
 import { SectionHeading } from './section-heading';
 import { useDraft } from './settings-drafts';
+import { StateBadge } from './table-cells';
 
 const TITLE = 'Harnesses';
 
@@ -50,19 +51,6 @@ function versionBadge(agent: AgentCopy): { readonly label: string; readonly colo
   if (agent.setAside !== null)
     return { label: `Set Aside: ${agent.setAside.version}`, color: 'yellow' };
   return { label: 'Up to Date', color: 'teal' };
-}
-
-function VersionBadge({ label, color }: { readonly label: string; readonly color: string }) {
-  return (
-    <Badge
-      variant="light"
-      color={color}
-      style={{ minWidth: 'max-content' }}
-      styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}
-    >
-      {label}
-    </Badge>
-  );
 }
 
 /**
@@ -150,7 +138,7 @@ export function AgentCopiesSection() {
                   <Text size="sm" ff="monospace" lh={1}>
                     {agent.running}
                   </Text>
-                  <VersionBadge {...versionBadge(agent)} />
+                  <StateBadge {...versionBadge(agent)} />
                 </Group>
               </Group>
               {notes.length === 0 ? null : (

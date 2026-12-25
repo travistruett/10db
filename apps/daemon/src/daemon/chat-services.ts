@@ -5,7 +5,6 @@ import type { ApiServices } from '../api';
 import {
   patchSessionsSettings,
   sessionsSettings,
-  setSessionsSettings,
   ChatArchiveWarning,
   ChatWorkConflict,
   type ChatService,
@@ -53,7 +52,6 @@ export type ChatApiServices = Pick<
   | 'againSecondOpinion'
   | 'fullAccessPreview'
   | 'sessionsSettings'
-  | 'setSessionsSettings'
   | 'patchSessionsSettings'
   | 'openTakeover'
   | 'takeoverCommand'
@@ -142,7 +140,6 @@ export function createChatApiServices(deps: {
     againSecondOpinion: (id, question) => deps.secondOpinions.again(id, question),
     fullAccessPreview: (id) => chat.fullAccessPreview(id),
     sessionsSettings: () => sessionsSettings(state.db),
-    setSessionsSettings: (input) => setSessionsSettings(state, input),
     patchSessionsSettings: (input) => patchSessionsSettings(state, input),
     openTakeover: (id, ask) => deps.takeover.open(id, ask),
     takeoverCommand: (id) => deps.takeover.command(id),

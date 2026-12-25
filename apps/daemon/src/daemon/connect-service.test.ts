@@ -6,12 +6,13 @@ import {
   YourMcpServerState,
   type StartMcpSignIn,
   type YourMcpServerDto,
+  AgentCopyState,
 } from '@10db/contracts';
 import { createTestStore, seedAccount, seedProject } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
 import { z } from 'zod';
 import { systemClock } from '../clock';
-import { AgentState, AgentTool } from '../environment';
+import { AgentTool } from '../environment';
 import { createEventBus, createStateStore } from '../events';
 import { createPrecedentService } from '../inbox';
 import { silentLogger } from '../log';
@@ -106,7 +107,7 @@ function world(opts: { readonly codex: boolean; readonly servers: Record<string,
           label: 'Agent',
           pinned: '0',
           running: '0',
-          state: AgentState.Ready,
+          state: AgentCopyState.Ready,
           path: '/pinned/agent',
           version: '0',
           problem: null,

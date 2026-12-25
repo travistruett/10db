@@ -50,7 +50,8 @@ const GLOB_SYNTAX = /[*?[\]{}()!]/u;
 
 const under = (path: string, folder: string): boolean => path.startsWith(`${folder}/`);
 
-const parentOf = (path: string): string => {
+/** The folder that holds `path`, '' at the root. */
+export const parentOf = (path: string): string => {
   const dir = posix.dirname(path);
   return dir === '.' ? '' : dir;
 };

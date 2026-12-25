@@ -1,13 +1,11 @@
-import { TaskMessageKind, type TaskId } from '@10db/contracts';
+import type { TaskId } from '@10db/contracts';
+import { getTask, getWorkstreamRow, patchTask, unstartedChangeTasks } from '@10db/db';
 import {
-  getTask,
-  getWorkstreamRow,
-  insertSystemNotice,
-  listTaskThread,
-  patchTask,
-  unstartedChangeTasks,
-} from '@10db/db';
-import { changeTaskStart, type FollowUpStarts, type SkipFollowUpDeps } from '../delivery';
+  changeTaskStart,
+  sayWhyItWaits,
+  type FollowUpStarts,
+  type SkipFollowUpDeps,
+} from '../delivery';
 import { fileEndedOverrides } from './answer';
 
 // A change task an overriding answer filed starts where its source lets it, as a follow-up of Run
@@ -60,12 +58,4 @@ function startFrom(
 ): void {
   if (kind === 'join' && batchId !== null) starts.join(projectId, taskId, batchId);
   else starts.base(taskId);
-}
-
-/** Tells the change task why it waits, once: a pass again with the same reason writes nothing. */
-function sayWhyItWaits(deps: SkipFollowUpDeps, taskId: TaskId, reason: string): void {
-  deps.state.write((ctx) => {
-    const said = listTaskThread(ctx.tx, taskId).findLast((m) => m.kind === TaskMessageKind.Notice);
-    if (said?.body !== reason) insertSystemNotice(ctx, taskId, reason);
-  });
 }

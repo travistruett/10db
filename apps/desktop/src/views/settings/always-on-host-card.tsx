@@ -4,9 +4,8 @@ import {
   type GithubStatusDto,
   type SharingStatusDto,
 } from '@10db/contracts';
-import { Anchor, Box, Group, Stack, Text } from '@mantine/core';
+import { Box, Group, Stack, Text } from '@mantine/core';
 import { IconCheck, IconQuestionMark, IconX } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import { useAccounts } from '../../daemon/account-queries';
 import { useAdmission } from '../../daemon/admission-queries';
 import { useGithubStatus } from '../../daemon/github-queries';
@@ -16,6 +15,7 @@ import { AccountStatus, accountStatus } from './accounts/account-status';
 import { useOpenAtLogin } from './host-power-cards';
 import { SettingsSectionKey } from './sections';
 import { SettingsCard } from './setting-row';
+import { SettingsLink } from './settings-link';
 
 const UNREADABLE = "10db couldn't read this.";
 /** The daemon's disk floor is in decimal gigabytes. */
@@ -48,15 +48,9 @@ function Mark({ check }: { readonly check: Check }) {
 
 function FixLink({ fix }: { readonly fix: NonNullable<HostRow['fix']> }) {
   return (
-    <Anchor
-      size="sm"
-      style={{ flexShrink: 0 }}
-      renderRoot={(props) => (
-        <Link {...props} to="/settings/$section" params={{ section: fix.section }} />
-      )}
-    >
+    <SettingsLink section={fix.section} style={{ flexShrink: 0 }}>
       {fix.label}
-    </Anchor>
+    </SettingsLink>
   );
 }
 

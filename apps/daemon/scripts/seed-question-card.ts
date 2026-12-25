@@ -20,18 +20,17 @@ import {
   Urgency,
 } from '@10db/contracts';
 import {
-  createStore,
   getProject,
   insertInboxItem,
   insertPerson,
   insertTask,
-  openDatabase,
   setAppSetting,
   type Json,
 } from '@10db/db';
 import { z } from 'zod';
 import { PRODUCT_CALL_OPTIONS } from '../src/acceptance';
 import { answerFromRecord, stampFile } from '../src/inbox';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds one open question card for the stakeholder-questions end-to-end check. A lane would raise it
@@ -74,15 +73,12 @@ const Seed = z.object({
   repeated: z.boolean().default(false),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-question-card.ts <database> <json>');
-const parsed = Seed.parse(JSON.parse(json));
+const { seed: parsed, store } = openSeed('seed-question-card.ts', Seed);
 // A product call carries the answers the daemon writes for one, so the check reads the real card.
 const seed = {
   ...parsed,
   options: parsed.productCall ? [...PRODUCT_CALL_OPTIONS] : parsed.options,
 };
-const store = createStore(openDatabase(databasePath));
 const strayDetail = (stray: NonNullable<typeof seed.stray>): Record<string, Json> => ({
   ...cardType(CardType.GuardrailStray),
   path: stray.path,

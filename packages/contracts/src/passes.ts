@@ -499,7 +499,7 @@ export const PassChecksView = z.object({
 export type PassChecksView = z.infer<typeof PassChecksView>;
 
 /**
- * `GET /passes/:passId`: the pass, a row per page it holds, every turn of the pass, and what its close
+ * A pass as `GET /passes?live=true` lists it: the pass, a row per page it holds, every turn of the pass, and what its close
  * reads: its open shared holds, its shared chain, its waiting sign-offs, its pull request and checks,
  * the close's last step, the pass it is stacked on and its header's notices.
  */

@@ -34,11 +34,7 @@ import { RecordView } from './views/sessions/plan/record/record-view';
 import { SessionsView } from './views/sessions/sessions-view';
 import { sessionsSearch } from './views/sessions/sessions-search';
 import { settingsSearch } from './views/settings/focus-target';
-import {
-  isSettingsSectionKey,
-  sectionForAddress,
-  SettingsSectionKey,
-} from './views/settings/sections';
+import { isSettingsSectionKey, SettingsSectionKey } from './views/settings/sections';
 import { SettingsView } from './views/settings/settings-view';
 import { workbenchSearch } from './views/workbench/workbench-search';
 import { WorkbenchView } from './views/workbench/workbench-view';
@@ -254,12 +250,6 @@ const sessionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sessions',
   validateSearch: sessionsSearch,
-  // A task's tab is gone: an old link to one lands on the task in the Board.
-  beforeLoad: ({ search }) => {
-    // TanStack Router's redirect is thrown by design.
-    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
-    if (search.task !== undefined) throw redirect({ to: '/board', search: { task: search.task } });
-  },
   component: SessionsPage,
 });
 const knowledgeRoute = createRoute({
@@ -394,7 +384,7 @@ const settingsRoute = createRoute({
       // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
       throw redirect({
         to: '/settings/$section',
-        params: { section: sectionForAddress(params.section) },
+        params: { section: SettingsSectionKey.General },
       });
   },
   component: SettingsPage,

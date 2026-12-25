@@ -8,10 +8,11 @@ import {
   WaitRunView,
   WorkstreamView,
 } from './api-views';
+import { call } from './checked-call';
 import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
 import { workstreamId, type CommandDeps } from './commands';
-import { AppUnreachableError, TendbError } from './errors';
+import { fixedRefusal, TendbError } from './errors';
 import { clean } from './local-paths';
 import { machineOf, readHolds } from './machine-status';
 import { onlyProjectByRef } from './project-ref';
@@ -19,22 +20,6 @@ import { latestReview, REVIEW_LIMITS, reviewOf } from './run-review';
 import { send, sentUnread } from './sent-action';
 
 const GB = 1024 ** 3;
-
-async function call<S extends z.ZodType>(
-  deps: CommandDeps,
-  method: string,
-  path: string,
-  schema: S,
-  body?: unknown,
-): Promise<z.output<S>> {
-  const parsed = schema.safeParse(await deps.api(method, path, body));
-  if (!parsed.success) {
-    throw new TendbError(
-      `${method} ${path} answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  }
-  return parsed.data;
-}
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
@@ -121,25 +106,11 @@ function refuseOtherRun(run: { readonly id: string }, id: string): void {
     );
 }
 
-/** Fixed words for each way the app can turn a run read down: a server's words are never shown. */
-function runRefusal(e: TendbError): TendbError {
-  if (e instanceof AppUnreachableError) return e;
-  switch (e.status) {
-    case 401:
-      return e;
-    case 404:
-      return new TendbError('No run has that ID.', 404);
-    case 409:
-      return new TendbError(
-        "This 10db-task skill isn't the one this 10db app ships. Restart 10db to update it.",
-        409,
-      );
-    case null:
-      return new TendbError(UNREADABLE_RUN);
-    default:
-      return new TendbError('The 10db app could not answer the run read.', e.status);
-  }
-}
+const RUN_REFUSALS = {
+  unreadable: UNREADABLE_RUN,
+  failed: 'The 10db app could not answer the run read.',
+  byStatus: { 404: 'No run has that ID.' },
+};
 
 /**
  * The one read behind a view with its own format: the run asked for, parsed whole, or an error in fixed
@@ -154,7 +125,7 @@ async function readRun<S extends z.ZodType<{ readonly id: string }>>(
   try {
     raw = await deps.api('GET', `/workstreams/${id}`);
   } catch (e) {
-    if (e instanceof TendbError) throw runRefusal(e);
+    if (e instanceof TendbError) throw fixedRefusal(e, RUN_REFUSALS);
     throw e;
   }
   const parsed = view.safeParse(raw);

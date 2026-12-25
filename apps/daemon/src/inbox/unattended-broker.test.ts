@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEFAULT_HAZARDS, JudgeKind, mintId } from '@10db/contracts';
+import { DEFAULT_HAZARDS, mintId } from '@10db/contracts';
 import { createTestStore, insertPermissionRule, listInbox, listSkipsForWorkstream } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
@@ -58,7 +58,6 @@ function broker(opts: {
   readonly attended?: boolean;
   readonly sandbox?: boolean;
   readonly approved?: readonly { tool: string; input: Record<string, unknown> }[];
-  readonly judge?: JudgeKind;
 }) {
   const ws = seedWorkstream(base);
   const waits: string[] = [];
@@ -82,10 +81,7 @@ function broker(opts: {
         ? {}
         : {
             unattended: {
-              judge: opts.judge ?? JudgeKind.Rules,
               checkout: fileAccess.checkout,
-              taskId: ws.task.id,
-              projectId: ws.project.id,
               approvedKeys: (opts.approved ?? []).map((a) =>
                 callKey(a.tool, a.input, fileAccess.checkout),
               ),
@@ -183,15 +179,12 @@ describe('an unattended lane', () => {
     expect(b.summaries()).toEqual([`Write ${JSON.stringify(input)}`]);
   });
 
-  it.each([JudgeKind.Rules, JudgeKind.Native])(
-    'an escalation whose key is approved is allowed, on %s too',
-    async (judge) => {
-      const input = { command: 'curl -X POST https://example.com' };
-      const b = broker({ judge, approved: [{ tool: 'Bash', input }] });
-      expect(await b.decide('Bash', input, true)).toEqual({ behavior: 'allow' });
-      expect(b.kinds()).toEqual([]);
-    },
-  );
+  it('an escalation whose key is approved is allowed', async () => {
+    const input = { command: 'curl -X POST https://example.com' };
+    const b = broker({ approved: [{ tool: 'Bash', input }] });
+    expect(await b.decide('Bash', input, true)).toEqual({ behavior: 'allow' });
+    expect(b.kinds()).toEqual([]);
+  });
 
   it('an unattended Write of .mcp.json on rules is allowed, with nothing recorded', async () => {
     const b = broker({ sandbox: true });

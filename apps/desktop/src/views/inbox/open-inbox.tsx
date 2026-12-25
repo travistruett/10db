@@ -290,7 +290,6 @@ export function OpenInbox({
       onScrollTop={(scrollTop) => {
         rememberScroll(InboxTab.Decisions, scrollTop);
       }}
-      focusOnArrival
       onPick={(row) => {
         selection.select(row.key);
         // Where the panel is a sheet the pick has been made: show the card it chose.
@@ -307,7 +306,6 @@ export function OpenInbox({
       renderAction={(row) => (
         <InboxRowDismiss
           row={row}
-          state={InboxListState.Open}
           pending={
             row.kind === OpenRowKind.Inbox && row.row.items.some((item) => item.id === pendingId)
           }

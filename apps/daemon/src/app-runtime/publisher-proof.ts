@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  appPortOf,
   composeProjectFor,
   type AppUrl,
   type CopyId,
@@ -154,8 +155,7 @@ export async function capturePublisher(
       if (input.profile !== null) return { kind: 'refused' };
       // An action can print an address on a different port. A Compose service there is
       // never the assigned publisher, even when the assigned port itself is empty.
-      const origin = new URL(input.appUrl);
-      const port = Number(origin.port || (origin.protocol === 'https:' ? '443' : '80'));
+      const port = appPortOf(input.appUrl);
       if (port !== input.port && (await onPortOf(stacks, port)).length > 0)
         return { kind: 'refused' };
       return { kind: 'none' };

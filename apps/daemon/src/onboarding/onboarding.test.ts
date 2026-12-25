@@ -7,6 +7,7 @@ import {
   ProjectFileActions,
   RunHostReason,
   type TaskId,
+  AgentCopyState,
 } from '@10db/contracts';
 import {
   getAppSetting,
@@ -21,7 +22,7 @@ import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
 import { tempDir } from '../../test/fixtures';
-import { AgentState, AgentTool, toolReadyOn } from '../environment';
+import { AgentTool, toolReadyOn } from '../environment';
 import { createFolderHold } from '../folder-hold';
 import {
   allowHostsForBuilder,
@@ -140,7 +141,7 @@ const repairWithoutClaude = () =>
     accounts: { pauseOf: () => null },
     toolReady: (harness) =>
       toolReadyOn(
-        { statuses: () => [{ tool: AgentTool.Claude, state: AgentState.Refused, path: null }] },
+        { statuses: () => [{ tool: AgentTool.Claude, state: AgentCopyState.Refused, path: null }] },
         harness,
       ),
     waitOf: () => undefined,

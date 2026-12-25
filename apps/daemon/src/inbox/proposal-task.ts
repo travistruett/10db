@@ -296,7 +296,7 @@ export function declaredKinds(
     const parsed = KeyList.safeParse(held);
     return parsed.success ? parsed.data : [];
   });
-  return withKindsNamed([], keys, known, 'agent');
+  return withKindsNamed(keys, known);
 }
 
 /** The declared keys that name a kind asking for a card, each once, in the order declared. */
@@ -469,7 +469,7 @@ export function prerequisiteKinds(proposal: {
   readonly known: readonly KnownKind[];
 }): TaskKind[] {
   const keys = [...(proposal.kinds ?? []), ...undeclaredRisksNamed(proposal)];
-  return withKindsNamed([], [...new Set(keys)], proposal.known, 'agent');
+  return withKindsNamed(keys, proposal.known);
 }
 
 /** The risks the proposal's text names, for kinds that ask for a card, that its lane did not declare, once each. */

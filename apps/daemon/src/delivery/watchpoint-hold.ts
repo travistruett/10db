@@ -50,8 +50,6 @@ import { closeHeldPullRequest, type GuardrailHoldArming } from './guardrail-hold
 export interface WaitingTask {
   readonly workstreamId: WorkstreamId;
   readonly taskTitle: string;
-  /** The labels of the watchpoints holding the pull request for this task. */
-  readonly labels: string[];
   /** Whether the task's Look card is open and says it holds the pull request. */
   readonly cardOpen: boolean;
   /** The pull request URL that card carries; null when it carries none. */
@@ -116,7 +114,6 @@ export function watchpointHoldOf(
       waiting.push({
         workstreamId: member.id,
         taskTitle: getTask(db, member.taskId).title,
-        labels: hits.map((hit) => hit.watchpoint.label),
         cardOpen: card !== null,
         cardPrUrl: card?.prUrl ?? null,
         detail,

@@ -45,14 +45,6 @@ export function needsYou(state: TabState): boolean {
   return state === TabState.NeedsYou || state === TabState.Error;
 }
 
-export interface TabWords {
-  readonly spoken: string;
-  readonly mark: 'dot_blue' | 'dot_yellow' | 'alert_red' | 'pause_orange' | 'terminal_dim' | null;
-  readonly ring: 'yellow' | 'red' | null;
-  readonly bold: boolean;
-  readonly dim: boolean;
-}
-
 export interface TabDetail {
   /** The title of the card the session waits on. */
   readonly cardTitle?: string;
@@ -60,49 +52,24 @@ export interface TabDetail {
   readonly resumes?: string;
 }
 
-/** How a state looks and what it says: no state is told by color alone. */
-export function tabWords(state: TabState, detail: TabDetail = {}): TabWords {
+/** What a state says, so none is told by color alone; an idle one says nothing. */
+export function tabWords(state: TabState, detail: TabDetail = {}): string {
   switch (state) {
     case TabState.NeedsYou:
-      return {
-        spoken: detail.cardTitle === undefined ? 'needs you' : `needs you: ${detail.cardTitle}`,
-        mark: 'dot_yellow',
-        ring: 'yellow',
-        bold: false,
-        dim: false,
-      };
+      return detail.cardTitle === undefined ? 'needs you' : `needs you: ${detail.cardTitle}`;
     case TabState.Error:
-      return {
-        spoken: 'needs you: stopped by an error',
-        mark: 'alert_red',
-        ring: 'red',
-        bold: false,
-        dim: false,
-      };
+      return 'needs you: stopped by an error';
     case TabState.Paused:
-      return {
-        spoken:
-          detail.resumes === undefined
-            ? 'paused: usage limit'
-            : `paused: usage limit, resumes ${detail.resumes}`,
-        mark: 'pause_orange',
-        ring: null,
-        bold: false,
-        dim: false,
-      };
+      return detail.resumes === undefined
+        ? 'paused: usage limit'
+        : `paused: usage limit, resumes ${detail.resumes}`;
     case TabState.Working:
-      return { spoken: 'working', mark: 'dot_blue', ring: null, bold: false, dim: false };
+      return 'working';
     case TabState.InTerminal:
-      return {
-        spoken: 'in your terminal',
-        mark: 'terminal_dim',
-        ring: null,
-        bold: false,
-        dim: true,
-      };
+      return 'in your terminal';
     case TabState.NewReply:
-      return { spoken: 'new reply', mark: null, ring: null, bold: true, dim: false };
+      return 'new reply';
     case TabState.Idle:
-      return { spoken: '', mark: null, ring: null, bold: false, dim: false };
+      return '';
   }
 }

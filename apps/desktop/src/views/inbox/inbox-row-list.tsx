@@ -32,11 +32,6 @@ export interface InboxRowListProps<T extends ListedRow> {
   readonly initialScroll?: number;
   /** The list's scroll position after the builder scrolls it. */
   readonly onScrollTop?: (scrollTop: number) => void;
-  /**
-   * Whether the selected row takes focus when the list is first drawn and focus is not in the page's content, so
-   * `j` and `k` work at once. Focus already on a row follows the selection either way.
-   */
-  readonly focusOnArrival?: boolean;
   readonly onPick?: (row: T) => void;
   /** The row's two lines; the list draws the row around them. */
   readonly renderRow: (row: T, selected: boolean) => ReactNode;
@@ -63,7 +58,6 @@ export function InboxRowList<T extends ListedRow>({
   onNearEnd,
   initialScroll = 0,
   onScrollTop,
-  focusOnArrival = false,
   onPick,
   renderRow,
   renderAction,
@@ -122,12 +116,12 @@ export function InboxRowList<T extends ListedRow>({
     const inList = (active !== null && el.contains(active)) || lostWithRow;
     const unplaced =
       active === null || active === document.body || active.closest('[data-rail-item]') !== null;
-    if (!inList && !(focusOnArrival && !arrived.current && unplaced)) return;
+    if (!inList && (arrived.current || !unplaced)) return;
     const option = el.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
     if (option === null) return;
     arrived.current = true;
     option.focus({ preventScroll: true });
-  }, [selectedIndex, selected, focusOnArrival, rows.length]);
+  }, [selectedIndex, selected, rows.length]);
 
   // The row whose action shows: the one under the pointer. The selected row's card has its own, and focus
   // follows the selection, so a focused row does not show it; the control shows while it has focus itself.

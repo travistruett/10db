@@ -1,8 +1,8 @@
 import { CardDecider, DecisionRule, mintId, ProjectId } from '@10db/contracts';
-import { createStore, openDatabase } from '@10db/db';
 import { z } from 'zod';
 import { postNotice } from '../src/inbox';
 import { recordBreak } from '../src/mcp/claim-deadlock-pairs';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds one decision of the claim-deadlock rule, with the pair record its Undo forgets, for the Activity and
@@ -12,12 +12,7 @@ import { recordBreak } from '../src/mcp/claim-deadlock-pairs';
  */
 const Seed = z.object({ projectId: ProjectId, line: z.string().min(1) });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) {
-  throw new Error('usage: seed-claim-deadlock-decision.ts <database> <json>');
-}
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-claim-deadlock-decision.ts', Seed);
 store.write((ctx) => {
   const a = mintId('Workstream');
   const b = mintId('Workstream');
