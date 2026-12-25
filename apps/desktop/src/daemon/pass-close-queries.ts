@@ -18,7 +18,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { readJson } from './client';
-import { passKeys } from './pass-queries';
+import { passKeys, useRefetchAfter } from './pass-queries';
 import { useDaemon } from './provider';
 import { queryKeys } from './queries';
 import { conversationKeys } from './conversation-queries';
@@ -35,13 +35,7 @@ export interface PassPage {
 
 /** A mutation that reads the passes, the Inbox and the tasks again once it lands. */
 function useRefetchPasses() {
-  const queryClient = useQueryClient();
-  return () =>
-    Promise.all(
-      [passKeys.all, queryKeys.inbox, ['tasks']].map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey }),
-      ),
-    );
+  return useRefetchAfter(queryKeys.inbox, ['tasks']);
 }
 
 /** What Take Out asks about first: the page's shared changes that have not landed. */
