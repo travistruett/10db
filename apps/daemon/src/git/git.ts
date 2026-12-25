@@ -365,6 +365,12 @@ const IGNORE_FILE_MAX_BYTES = 1024 * 1024;
 /** A commit id, whole or abbreviated. */
 const COMMIT_ID_PREFIX = /^[0-9a-f]{7,64}$/i;
 
+/** Refuses a ref outside the ones 10db keeps. */
+function checkKeptRef(ref: string): void {
+  if (!ref.startsWith(KEPT_REF_PREFIX))
+    throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+}
+
 /** Where `keepReview` keeps a review link's commits. */
 const REVIEW_REF_PREFIX = 'refs/10db/review/';
 
@@ -2998,8 +3004,7 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   async function mergedCommit(input: MergedCommitInput): Promise<string | null> {
-    if (!input.ref.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${input.ref} is not under ${KEPT_REF_PREFIX}`);
+    checkKeptRef(input.ref);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
       const ours = await revParse(c, `${input.ours}^{commit}`);
@@ -3031,8 +3036,7 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   async function keepWork(input: KeepWorkInput): Promise<KeptCommit> {
-    if (!input.ref.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${input.ref} is not under ${KEPT_REF_PREFIX}`);
+    checkKeptRef(input.ref);
     // Kept work is swept, never named by a session: a secret file is left out and logged, not refused.
     const root = realpathSync(input.repo);
     const secrets = { files: await listedSecrets(root), handling: SecretHandling.LeaveOut };
@@ -3313,8 +3317,7 @@ export function createGit(opts: GitOptions = {}): Git {
   }
 
   async function chainCommit(input: ChainCommitInput): Promise<ChainCommit> {
-    if (!input.ref.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${input.ref} is not under ${KEPT_REF_PREFIX}`);
+    checkKeptRef(input.ref);
     const named = [...new Set(input.paths.map(checkPathName))].sort();
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3859,9 +3862,7 @@ export function createGit(opts: GitOptions = {}): Git {
     to: string,
     earlier?: KeptRefEarlier,
   ): Promise<string | null> {
-    for (const ref of [from, to])
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+    for (const ref of [from, to]) checkKeptRef(ref);
     return withRepoLock(realpathSync(repo), async () => {
       const c = await pinned(repo);
       const sha = await revParse(c, `${from}^{commit}`);
@@ -3906,8 +3907,7 @@ export function createGit(opts: GitOptions = {}): Git {
     kept: { readonly sha: string; readonly base: string },
     paths: readonly string[],
   ): Promise<string> {
-    if (!ref.startsWith(KEPT_REF_PREFIX))
-      throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+    checkKeptRef(ref);
     const named = paths.map(checkPathName);
     return withRepoLock(realpathSync(repo), async () => {
       const c = await pinned(repo);
@@ -5808,22 +5808,19 @@ export function createGit(opts: GitOptions = {}): Git {
       return found;
     },
     async keepNote(repo, ref, text) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       const oid = (await git(c, ['hash-object', '-w', '--stdin'], { input: text })).trim();
       await git(c, ['update-ref', '--no-deref', '-m', '10db: kept note', ref, oid]);
     },
     async keptNote(repo, ref) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       if ((await git(c, ['cat-file', '-t', ref]).catch(() => '')).trim() !== 'blob') return null;
       return git(c, ['cat-file', 'blob', ref]);
     },
     async keptRefs(repo, prefix, holding) {
-      if (!prefix.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${prefix} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(prefix);
       if (holding !== undefined && !COMMIT_ID_PREFIX.test(holding))
         throw new InvalidError(`${holding} is not a commit id`);
       const only = holding === undefined ? [] : [`--contains=${holding}`];
@@ -5831,8 +5828,7 @@ export function createGit(opts: GitOptions = {}): Git {
       return (await git(await pinned(repo), args)).split('\n').filter(Boolean).sort();
     },
     async deleteKeptRef(repo, ref) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       if ((await revParse(c, ref)) === null) return;
       await git(c, ['update-ref', '--no-deref', '-d', ref]);
@@ -5907,16 +5903,14 @@ export function createGit(opts: GitOptions = {}): Git {
       });
     },
     async keepRef(repo, ref, sha) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       const commit = await revParse(c, `${sha}^{commit}`);
       if (commit === null) throw new InvalidError(`${sha} names no commit`);
       await git(c, ['update-ref', '--no-deref', '-m', '10db: kept ref', ref, commit]);
     },
     async keepRefIfAbsent(repo, ref, sha) {
-      if (!ref.startsWith(KEPT_REF_PREFIX))
-        throw new InvalidError(`${ref} is not under ${KEPT_REF_PREFIX}`);
+      checkKeptRef(ref);
       const c = await pinned(repo);
       const commit = await revParse(c, `${sha}^{commit}`);
       if (commit === null) throw new InvalidError(`${sha} names no commit`);
