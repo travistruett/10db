@@ -25,6 +25,7 @@ import {
 import { browserTools } from '../src/mcp/browser-tools';
 import { createLedgerSweep, systemProcessTable } from '../src/sandbox';
 import { silentLogger } from '../src/log';
+import { laneBrowserSession } from './lane-browser-session';
 import { createTestStore } from '@10db/db';
 
 const STARTED = 'Thu Oct 30 12:00:00 2026';
@@ -179,30 +180,9 @@ function startBrowsers(
 
   const { store, close } = createTestStore(() => new Date());
   closeStore = close;
-  const session: LaneBrowserSession = {
-    sessionId: mintId('Session'),
-    projectId: mintId('Project'),
-    taskId: mintId('Task'),
-    workstreamId: mintId('Workstream'),
-    copy: root,
-    tempDir: root,
-    fileAccess: {
-      checkout: root,
-      home: root,
-      protectedReads: [],
-      readList: [],
-      configDir: root,
-      providerSessionId: null,
-      sandboxTemp: { roots: [root], own: root },
-    },
-    registeredCheckouts: [],
-    loopback: true,
-    docker: false,
-    builderApp: null,
-    runtimeApp: null,
-    copySignIn: null,
+  const session = laneBrowserSession(root, {
     members: () => [{ pid: LANE_PID, startedAt: STARTED, pgid: LANE_PID }],
-  };
+  });
   const openFor = (lane: LaneBrowserSession) => {
     const tools = browserTools({
       state: createStateStore(store, createEventBus()),
