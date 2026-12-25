@@ -455,10 +455,9 @@ interface Flight {
   runPickAt: string | null;
   /** Where the run's own conversation items begin: its closing message names the comment ids. */
   readonly afterSeq: number;
-  /** A snapshot run's wait: what the lane's start is waiting on, and where the run's own items begin. */
+  /** A snapshot run's wait: what the lane's start is waiting on. */
   readonly snapshot: {
     readonly resolve: (result: LinearSnapshot) => void;
-    readonly afterSeq: number;
     /**
      * A match run: the brief that says what to look for, and the text of every Linear answer the run read, which
      * is what its answer is checked against. It resolves with the session's raw last message. A start check is a
@@ -984,12 +983,15 @@ export function createLinearReporter(
       return missing('A Linear update for this task was still running.');
     if (halted()) return missing('10db is shutting down.');
     if (flights.has(taskId)) return missing('A Linear update for this task was running.');
-    const conversationId = deps.conversations.reporterOf(taskId, task.projectId);
-    const afterSeq = lastItems(state.db, conversationId, 1)[0]?.seq ?? -1;
     return await new Promise<LinearSnapshot>((resolve) => {
-      trigger(taskId, task.projectId, [], { resolve, afterSeq, match }, on, signIns);
+      trigger(taskId, task.projectId, [], { resolve, match }, on, signIns);
     });
   };
+
+  const agentTexts = (flight: Flight): string[] =>
+    listItems(state.db, flight.conversationId, { afterSeq: flight.afterSeq })
+      .filter((item) => item.kind === ConversationItemKind.AgentMessage)
+      .map((item) => parseItemBody(ConversationItemKind.AgentMessage, item.body).text);
 
   /** What a snapshot run made: the last thing its session said when its turn completed, else why not. */
   const snapshotOf = (
@@ -1000,9 +1002,8 @@ export function createLinearReporter(
   ): LinearSnapshot => {
     if (complete) {
       try {
-        const said = listItems(state.db, flight.conversationId, { afterSeq: snapshot.afterSeq })
-          .filter((item) => item.kind === ConversationItemKind.AgentMessage)
-          .map((item) => parseItemBody(ConversationItemKind.AgentMessage, item.body).text.trim())
+        const said = agentTexts(flight)
+          .map((text) => text.trim())
           .filter((text) => text !== '');
         const text = said.at(-1);
         // A match run's answer is read by `readMatchAnswer`, against what Linear showed the run.
@@ -1021,11 +1022,7 @@ export function createLinearReporter(
 
   /** The agent's own closing message says Linear answered that it is not signed in (`SIGNED_OUT_LINE`). */
   const saidSignedOut = (flight: Flight): boolean =>
-    listItems(state.db, flight.conversationId, { afterSeq: flight.afterSeq })
-      .filter((item) => item.kind === ConversationItemKind.AgentMessage)
-      .some((item) =>
-        saysSignedOut(parseItemBody(ConversationItemKind.AgentMessage, item.body).text),
-      );
+    agentTexts(flight).some((text) => saysSignedOut(text));
 
   /**
    * What the run's closing message says of the comments the guard let out: the id Linear gave each, which is
@@ -1036,9 +1033,7 @@ export function createLinearReporter(
   const settleWritten = (flight: Flight): void => {
     // 10db's own writes name their ids from Linear's answer; only the agent's carry a closing message.
     if (flight.written.size === 0 || flight.guard?.direct === true) return;
-    const said = listItems(state.db, flight.conversationId, { afterSeq: flight.afterSeq })
-      .filter((item) => item.kind === ConversationItemKind.AgentMessage)
-      .map((item) => parseItemBody(ConversationItemKind.AgentMessage, item.body).text);
+    const said = agentTexts(flight);
     const lines = said.flatMap(parseWrittenLines).filter((l) => flight.written.has(l.postId));
     state.write((ctx) => {
       for (const line of lines) {
