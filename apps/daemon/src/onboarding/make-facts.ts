@@ -115,6 +115,26 @@ export function scriptsRun(text: string, files: ReadonlySet<string>, from = ''):
   return [...new Set(named.filter((path) => files.has(path)))];
 }
 
+/** A shell line that reads another script into this one. */
+const SOURCED = /^[ \t]*(?:source|\.)[ \t]+(.+?)[ \t]*$/gm;
+/** The folder of the script itself, as a shell script writes it. */
+const OWN_FOLDER =
+  /\$\(dirname (?:--[ ])?["']?\$(?:\{BASH_SOURCE(?:\[0\])?\}|BASH_SOURCE|0)["']?\)/;
+
+/** Each line of the script at `path` that sources a file of `files`, with that file's path. */
+export function sourcedScripts(
+  path: string,
+  text: string,
+  files: ReadonlySet<string>,
+): { line: string; path: string }[] {
+  const folder = posix.dirname(path);
+  return [...text.matchAll(SOURCED)].flatMap((m) => {
+    const named = (m[1] ?? '').replace(OWN_FOLDER, folder).replace(/["']/g, '');
+    const found = [posix.normalize(named), posix.join(folder, named)].find((p) => files.has(p));
+    return found === undefined || found === path ? [] : [{ line: m[0], path: found }];
+  });
+}
+
 /** The target `make <words>` builds first: the first word that is no flag and no assignment. */
 export function makeTargetOf(command: string): string | null {
   const words = command.trim().split(/\s+/);

@@ -43,6 +43,7 @@ export interface ProveInput {
   readonly profile: CopyProfile | null;
   readonly variant: StartVariant | null;
   readonly fixedComposeName: string | null;
+  readonly teardownRisk: string | null;
   readonly onRow: (row: RowUpdate) => void;
   readonly onWait: (wait: OnboardingRunDto['wait']) => void;
   /** The live log of the setup action or the start, while one runs. */
@@ -339,11 +340,15 @@ export function createProver(deps: ProverDeps): Prover {
     });
 
     say(OnboardingStep.Copy, OnboardingRowState.Running);
-    if (input.fixedComposeName !== null) {
+    const refusal =
+      input.fixedComposeName !== null
+        ? fixedNameSentence(input.fixedComposeName)
+        : input.teardownRisk;
+    if (refusal !== null) {
       say(OnboardingStep.Copy, OnboardingRowState.Failed);
       for (const step of STEPS.slice(STEPS.indexOf(OnboardingStep.Setup)))
         say(step, OnboardingRowState.Skipped);
-      return failed(OnboardingStep.Copy, fixedNameSentence(input.fixedComposeName), '', null);
+      return failed(OnboardingStep.Copy, refusal, '', null);
     }
 
     // No copy of an earlier try stands in for this one.
