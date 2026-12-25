@@ -97,9 +97,9 @@ export function tokenWords(tokens: number): string {
     : `${String(tokens)} tokens`;
 }
 
-/** "Mon Dec 8, 7:04". */
+/** "Mon Dec 8, 19:04". */
 export function runWhen(at: string): string {
-  return dayjs(at).format('ddd MMM D, h:mm');
+  return dayjs(at).format('ddd MMM D, HH:mm');
 }
 
 /** "Dec 8". */
