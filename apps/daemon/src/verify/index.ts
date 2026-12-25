@@ -1,6 +1,7 @@
 export { BlockedRun } from './blocked-hosts';
 export {
   createGateRunner,
+  stoppedGate,
   type GateRequest,
   type GateResult,
   type GateRunner,

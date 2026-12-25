@@ -149,10 +149,7 @@ function sendCookies(kept: Map<string, string>): string | null {
 }
 
 function keepCookies(kept: Map<string, string>, values: readonly string[]): void {
-  for (const value of values) {
-    const cookie = hostOnly(value);
-    kept.set(cookie.split('=')[0] ?? '', cookie);
-  }
+  for (const value of values) kept.set(value.split('=')[0] ?? '', value);
 }
 
 export type SelectedRouteHealth = { readonly ok: true } | { readonly ok: false; why: string };
@@ -227,14 +224,6 @@ export function cookieOf(setCookie: string): { name: string; value: string } | n
   const at = pair.indexOf('=');
   if (at < 1) return null;
   return { name: pair.slice(0, at).trim(), value: pair.slice(at + 1).trim() };
-}
-
-/** A `Set-Cookie` value without its `Domain` attribute, so the door sets it on the link's own host. */
-export function hostOnly(setCookie: string): string {
-  return setCookie
-    .split(';')
-    .filter((part, index) => index === 0 || !/^\s*domain\s*=/i.test(part))
-    .join(';');
 }
 
 export type SessionCookies =

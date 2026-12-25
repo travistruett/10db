@@ -15,7 +15,7 @@ import {
   builderMessageText,
   createDelivery,
   outgoingMessage as deliveryOutgoing,
-  type OutgoingMessage as DeliveryOutgoingMessage,
+  type OutgoingMessage,
   type PictureLimits,
 } from '../conversation';
 import type { StateStore } from '../events';
@@ -42,9 +42,6 @@ export function untakenMessages(reader: DbReader, taskId: TaskId): TaskMessageId
     .map((m) => m.id);
 }
 
-/** A builder message as a session takes it: its text, its pictures that go as blocks, its uuid. */
-export type OutgoingMessage = DeliveryOutgoingMessage;
-
 /**
  * The message as the session is sent it, in the thread's words: each picture that fits as a block
  * after `spent` bytes the session already holds goes as one, and the others are named by their paths
@@ -68,35 +65,7 @@ export function outgoingMessage(
   );
 }
 
-export interface LaneMessages {
-  /**
-   * Hands a builder message to the session, with its pictures, and marks it pushed; `lead` goes
-   * ahead of the message's text, as a note on the builder's hand edits does.
-   */
-  push(message: TaskMessageRow, lead?: string | null): void;
-  /**
-   * Hands the session, oldest first, every builder message of the task no turn has taken that it
-   * was not handed yet; `lead` goes ahead of the first.
-   */
-  pushUntaken(lead?: string | null): void;
-  /** Marks delivered this task's messages among the uuids a turn took; answers those marked now. */
-  consumed(uuids: readonly string[]): TaskMessageId[];
-  /**
-   * Interrupts the running turn, then pushes again each message the interrupt may have lost. A turn
-   * may have taken one whose `consumed` event the runner has not read yet when the receipt comes:
-   * that message is pushed again, which at-least-once delivery allows, since it goes under its
-   * message id, which the session is told names one message, and the event marks it delivered once read.
-   */
-  interrupt(): Promise<void>;
-  /** The builder messages this session was handed that no turn has taken, oldest first. */
-  untaken(): TaskMessageId[];
-  /**
-   * Hands back to 10db's queue the messages among the uuids the session dropped without a turn
-   * taking them: they are no longer pushed, keep their uuids, and the session is no longer counted
-   * as holding them. Answers those handed back.
-   */
-  handBack(uuids: readonly string[]): TaskMessageId[];
-}
+export type LaneMessages = ReturnType<typeof createDelivery>;
 
 export interface LaneMessagesDeps {
   readonly state: StateStore;

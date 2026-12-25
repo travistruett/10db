@@ -344,7 +344,7 @@ import {
 } from '../accounts';
 import { cacheReadPriceOf, clearModelMark, markModelUnusable } from '../catalogue';
 import { pause, type Clock, type Timer } from '../clock';
-import type { GateCrashWait, GateFilesWait, GateFixWait } from '../scheduler';
+import type { QueueWaits } from '../scheduler';
 import {
   afterTurnHeldAgain,
   afterTurnPassed,
@@ -582,6 +582,7 @@ import {
   type YourSessionServer,
 } from '../sessions';
 import {
+  insertBuilderNote,
   actionEntering,
   advanceSteps,
   builderNotesOf,
@@ -615,6 +616,7 @@ import { foreignOwner, type GateHoldOf } from './gate-foreign-owner';
 import { gateReadGitState } from './gate-git-state';
 import { judgeNewTests, testValueBrief, type TestValueFlag } from '../test-value';
 import {
+  stoppedGate,
   BlockedRun,
   gateLogDir,
   gateTimeoutFor,
@@ -625,7 +627,6 @@ import {
   type GateRunner,
   type GateSlotFacts,
   type Hold,
-  type HoldReason,
 } from '../verify';
 import { startHoldFor, waitOutHold } from './hold-wait';
 import type { AppRuntime } from '../app-runtime';
@@ -810,15 +811,10 @@ export interface RunnerOptions {
    * Told while a verifying run's gate waits for a gate slot or its batch's gate turn, and when that
    * wait is over: the run shows the wait, and the stall sweep does not count it as idle.
    */
-  readonly gateWaits?: {
-    gateSlot(id: WorkstreamId, ahead: number): void;
-    gateTurn(id: WorkstreamId): void;
-    gateFiles(id: WorkstreamId, input: GateFilesWait): void;
-    gateFix(id: WorkstreamId, input: GateFixWait): void;
-    gateCrash(id: WorkstreamId, input: GateCrashWait): void;
-    gateUncommitted(id: WorkstreamId, paths: readonly string[]): void;
-    endGate(id: WorkstreamId): void;
-  };
+  readonly gateWaits?: Pick<
+    QueueWaits,
+    'gateSlot' | 'gateTurn' | 'gateFiles' | 'gateFix' | 'gateCrash' | 'gateUncommitted' | 'endGate'
+  >;
   /** Brings a batch's base as origin has it now into its branch before each of its gates. */
   readonly baseUpdates: BaseUpdates;
   /**
@@ -929,13 +925,9 @@ export interface RunnerOptions {
    * Told which hold a lane waits at, and since when, while `hold` makes its next session or gate wait,
    * and when that wait is over: the run shows it, and the stall sweep does not count it as idle.
    */
-  readonly holdWaits?: {
-    held(id: WorkstreamId, hold: HoldReason): void;
-    endHeld(id: WorkstreamId): void;
-    /** The lane's first session waits for its before picture; `endPictureBefore` says it no longer does. */
-    pictureBefore?(id: WorkstreamId): void;
-    endPictureBefore?(id: WorkstreamId): void;
-  };
+  readonly holdWaits?: Pick<QueueWaits, 'held' | 'endHeld'> &
+    /** A lane's first session waits for its before picture; `endPictureBefore` says it no longer does. */
+    Partial<Pick<QueueWaits, 'pictureBefore' | 'endPictureBefore'>>;
   /**
    * Told each lane session's temp dir while it runs and when it is gone, so the load guard can name
    * the lane a busy process left in it belongs to.
@@ -1743,19 +1735,6 @@ function lanePairOf(
 /** Reads the stop reason afresh: a stop can land at any await, which narrowing cannot see. */
 function stopRequested(ctl: { readonly stopReason: StopReason | null }): StopReason | null {
   return ctl.stopReason;
-}
-
-/** A gate stopped before it started, while it waited for its batch's turn. */
-function stoppedWaiting(logPath: string): GateResult {
-  return {
-    exitCode: 130,
-    durationMs: 0,
-    tail: '',
-    logPath,
-    timedOut: false,
-    aborted: true,
-    blockedHosts: [],
-  };
 }
 
 /** The most of a gate's output its evidence keeps, a note on its base included. */
@@ -3375,15 +3354,11 @@ export function createRunner(opts: RunnerOptions): Runner {
     planStep: WorkstreamStep,
     reason: string,
   ): void {
-    const evidence = insertEvidence(ctx, {
-      workstreamId: id,
-      kind: EvidenceKind.Builder,
-      command: null,
-      exitCode: null,
-      summary: `10db's plan check, not the builder, found this: ${reason}. Plan it again, and say in your result which calls are the builder's, or that there are none.`,
-      logPath: null,
-      commitShas: [],
-    });
+    const evidence = insertBuilderNote(
+      ctx,
+      id,
+      `10db's plan check, not the builder, found this: ${reason}. Plan it again, and say in your result which calls are the builder's, or that there are none.`,
+    );
     patchWorkstream(ctx, id, ctl.fence, {
       steps: sendBackSteps(
         stepsAdvanced(ctx, row, -1),
@@ -8610,7 +8585,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         ctl.parked = false;
       }
       // One gate of a batch at a time: its gates share the batch's checkout.
-      result = (await inTurn(request)) ?? stoppedWaiting(logPath);
+      result = (await inTurn(request)) ?? stoppedGate(logPath);
     } while (wasHeldAgain());
     // Read while the step logs are this run's: everything after reads a crash from the output.
     if (result.exitCode !== 0 && !result.timedOut && !result.aborted)
@@ -9928,18 +9903,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         if (row.state !== S.Starting && row.state !== S.Running && row.state !== S.Verifying)
           return 'not_active';
         const text = note?.trim() ?? '';
-        const evidence =
-          text === ''
-            ? null
-            : insertEvidence(ctx, {
-                workstreamId: id,
-                kind: EvidenceKind.Builder,
-                command: null,
-                exitCode: null,
-                summary: text,
-                logPath: null,
-                commitShas: [],
-              });
+        const evidence = text === '' ? null : insertBuilderNote(ctx, id, text);
         const verifying = row.state === S.Verifying || row.nextAction.kind === 'verify';
         const resumed = freshAction(ctx.tx, id);
         const nextAction: NextAction = evidence
@@ -10399,15 +10363,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         );
       handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
-      const evidence = insertEvidence(ctx, {
-        workstreamId: id,
-        kind: 'builder',
-        command: null,
-        exitCode: null,
-        summary: note,
-        logPath: null,
-        commitShas: [],
-      });
+      const evidence = insertBuilderNote(ctx, id, note);
       const targetIndex = row.steps.findLastIndex(
         (s, i) => i <= row.stepIndex && s.role === StepRole.Plan,
       );
@@ -10524,15 +10480,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       }
       handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
-      const evidence = insertEvidence(ctx, {
-        workstreamId: id,
-        kind: 'builder',
-        command: null,
-        exitCode: null,
-        summary: how.note,
-        logPath: null,
-        commitShas: checkedCommits(ctx.tx, id),
-      });
+      const evidence = insertBuilderNote(ctx, id, how.note, checkedCommits(ctx.tx, id));
       if (attempt > opts.limits.maxFixAttempts) {
         // The builder keeps sending the same run back with nothing changing: the failure card takes over.
         // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
@@ -10571,15 +10519,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         throw new ConflictError(`Workstream ${id} is not waiting for the builder's check`);
       handOverStoppedRun(ctx, id);
       const attempt = row.attempt + 1;
-      const evidence = insertEvidence(ctx, {
-        workstreamId: id,
-        kind: 'builder',
-        command: null,
-        exitCode: null,
-        summary: note,
-        logPath: null,
-        commitShas: checkedCommits(ctx.tx, id),
-      });
+      const evidence = insertBuilderNote(ctx, id, note, checkedCommits(ctx.tx, id));
       // The step that did the work fixes it, as when a reviewer rejects: the check is raised from the
       // last step, which may be a read-only review.
       const targetIndex = row.steps.length > 0 ? sendBackTarget(row.steps, row.stepIndex) : null;

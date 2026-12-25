@@ -43,6 +43,7 @@ import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
 import { CHECK_FAILED, checkNoticeLine, checkOffer, checkTargets } from './check-targets';
 import { CHECK_IDLE, step, type CheckQueueState, type TurnAsk } from './turn-check-queue';
+import { UNSTARTED_EXIT } from '../verify';
 
 // Workbench spec §8.1, W16, D19: after a page's turn ends Ready, the project's changed-files check
 // runs in the folder as advice, through the one gate runner and its slots. It is coalesced per pass
@@ -57,9 +58,6 @@ const LOG_TAIL_BYTES = 64 * 1024;
 
 /** The header's one notice of the pass's turn check. */
 const TURN_CHECK_NOTICE = 'turn-check';
-
-/** The exit code of a gate whose sandbox could not start (`verify/gate-runner.ts`). */
-const UNSTARTED_EXIT = 126;
 
 export interface TurnChecks {
   /** A page's turn ended Ready: coalesced per pass, run through the one gate slot. */

@@ -152,22 +152,3 @@ export interface FallbackRung {
   readonly top: boolean;
   readonly effort: Effort;
 }
-
-type RoleRungs = Readonly<Partial<Record<StepRole, FallbackRung>>>;
-
-function rungsOf(rigor: Rigor): RoleRungs {
-  const rungs: Partial<Record<StepRole, FallbackRung>> = {};
-  for (const role of Object.values(StepRole)) {
-    const pick = DEFAULT_PICKS[rigor][role];
-    if (pick !== undefined) rungs[role] = { tier: pick.tier, top: false, effort: pick.effort };
-  }
-  return rungs;
-}
-
-/** The fallback rung of each cell in `DEFAULT_CELLS`: its default pick's tier and effort. */
-export const FALLBACK_RUNG: Readonly<Record<Rigor, RoleRungs>> = {
-  [Rigor.Light]: rungsOf(Rigor.Light),
-  [Rigor.Standard]: rungsOf(Rigor.Standard),
-  [Rigor.Careful]: rungsOf(Rigor.Careful),
-  [Rigor.Critical]: rungsOf(Rigor.Critical),
-};

@@ -6,6 +6,7 @@ export { SEEDED_KINDS } from './seed-kinds';
 export { seedTeam } from './seed';
 export {
   actionEntering,
+  insertBuilderNote,
   insertJoinedWorkstream,
   insertPlannedWorkstream,
   neverRetried,
