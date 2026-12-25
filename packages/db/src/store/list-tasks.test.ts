@@ -24,6 +24,7 @@ import {
   insertFollowUpTask,
   insertTask,
   listOwnLinearTaskIds,
+  listOpenTasks,
   listTasks,
   listTaskWindowPlaces,
   readTaskWindow,
@@ -171,6 +172,9 @@ describe('listTasks', () => {
       const listed = listTasks(store.db, project.id);
       expect(listed.map((t) => t.id).sort()).toEqual(tasks.slice().sort());
       expect(listed).toEqual(listed.map((t) => getTask(store.db, t.id)));
+      expect(listOpenTasks(store.db, project.id)).toEqual(
+        listed.filter((t) => t.status === TaskStatus.Open),
+      );
       return listed;
     };
 

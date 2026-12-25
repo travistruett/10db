@@ -130,6 +130,8 @@ export async function rereadLoopRuns(deps: RereadLoopDeps): Promise<RereadLoopRe
   let waiting = 0;
   const stopping = () => deps.signal.aborted;
   for (const id of deps.ids) {
+    // Most runs need no read and end without a real wait, so the loop gives the event loop its own turns.
+    await new Promise((resolve) => setImmediate(resolve));
     if (stopping()) break;
     try {
       const kept = stateOf(deps.state.db, id);

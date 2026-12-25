@@ -354,6 +354,33 @@ export function listInPlaceDoneWorkstreamIdsSince(db: DbReader, sinceIso: string
     .map((r) => r.id);
 }
 
+/** The ids of the runs with evidence recorded, or whose task changed, at or after `sinceIso`. */
+export function listWorkstreamIdsTouchedSince(db: DbReader, sinceIso: string): WorkstreamId[] {
+  return db
+    .select({ id: schema.workstreams.id })
+    .from(schema.workstreams)
+    .where(
+      or(
+        inArray(
+          schema.workstreams.id,
+          db
+            .select({ id: schema.evidence.workstreamId })
+            .from(schema.evidence)
+            .where(gte(schema.evidence.createdAt, sinceIso)),
+        ),
+        inArray(
+          schema.workstreams.taskId,
+          db
+            .select({ id: schema.tasks.id })
+            .from(schema.tasks)
+            .where(gte(schema.tasks.updatedAt, sinceIso)),
+        ),
+      ),
+    )
+    .all()
+    .map((r) => r.id);
+}
+
 /** How many runs are in any of `states`: one count, no rows read. */
 export function countWorkstreams(db: DbReader, states: readonly WorkstreamState[]): number {
   return (

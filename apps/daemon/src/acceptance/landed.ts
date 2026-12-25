@@ -40,7 +40,9 @@ import {
   listEvidence,
   listInPlaceDoneWorkstreamIdsSince,
   listShippedBatchIdsSince,
+  listUnprovenFollowUpSources,
   listWorkstreamIdsInBatches,
+  listWorkstreamIdsTouchedSince,
   newestEvidenceOfKind,
   setUnprovenFollowUp,
   sourceRunOfFixTask,
@@ -62,6 +64,9 @@ export const MAX_FIX_ROUNDS = 3;
 
 /** How long after its batch shipped a change is still looked at by the sweep. */
 export const LANDED_WINDOW_MS = 30 * 24 * 60 * 60_000;
+
+/** How long after a run landed or was last touched the hourly pass looks at it again. */
+const HOURLY_LANDED_WINDOW_MS = 24 * 60 * 60_000;
 
 export interface LandedDeps {
   readonly state: {
@@ -441,12 +446,36 @@ export function settleFixTaskSource(deps: LandedDeps, taskId: TaskId): Settled {
  * The runs that landed within the window, for the sweeps at start and every hour: the runs of the batches that
  * shipped, and the runs delivered in place that finished, so a sweep missed at a run's end is made up.
  */
-export function recentlyLandedRuns(db: DbReader, nowMs: number): WorkstreamId[] {
-  const since = new Date(nowMs - LANDED_WINDOW_MS).toISOString();
+export function recentlyLandedRuns(
+  db: DbReader,
+  nowMs: number,
+  windowMs: number = LANDED_WINDOW_MS,
+): WorkstreamId[] {
+  const since = new Date(nowMs - windowMs).toISOString();
   return [
     ...listWorkstreamIdsInBatches(db, listShippedBatchIdsSince(db, since)),
     ...listInPlaceDoneWorkstreamIdsSince(db, since),
   ];
+}
+
+/**
+ * Which of `landed` the hourly pass still has a reason to look at. Within `HOURLY_LANDED_WINDOW_MS`: a run that
+ * landed, whose own landing's sweep may have been missed, and one whose evidence or task changed, since a landing
+ * recorded late and an edited task settle nothing by themselves. At any age: a run a fix task was filed for, since
+ * a fix that fails with nothing built settles nothing either. Every other run was settled when it landed, and the
+ * pass at the next start looks at the whole window again.
+ */
+export function landedRunsDueHourly(
+  db: DbReader,
+  landed: readonly WorkstreamId[],
+  nowMs: number,
+): WorkstreamId[] {
+  const due = new Set([
+    ...recentlyLandedRuns(db, nowMs, HOURLY_LANDED_WINDOW_MS),
+    ...listWorkstreamIdsTouchedSince(db, new Date(nowMs - HOURLY_LANDED_WINDOW_MS).toISOString()),
+    ...listUnprovenFollowUpSources(db),
+  ]);
+  return landed.filter((id) => due.has(id));
 }
 
 /** The moves the Out of moves card's answers make for a landed run's unproven checks. */
