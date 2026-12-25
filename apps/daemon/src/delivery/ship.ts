@@ -1817,21 +1817,17 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (!load) return run.note;
       return run.note === null ? overloadNote(load) : `${run.note}\n\n${overloadNote(load)}`;
     };
-    const first = await gateOnce();
-    if (first === null) return false;
-    if (first.gate.timedOut) {
+    // Fails the batch with its card when the run ran out of time.
+    const timedOut = (run: NonNullable<Awaited<ReturnType<typeof gateOnce>>>): boolean => {
+      if (!run.gate.timedOut) return false;
       fail(
         batch,
-        shipCards.gateTimedOut(
-          batch,
-          first.gate.timeoutMs,
-          first.gate.logPath,
-          cardNote(first),
-          name,
-        ),
+        shipCards.gateTimedOut(batch, run.gate.timeoutMs, run.gate.logPath, cardNote(run), name),
       );
-      return false;
-    }
+      return true;
+    };
+    const first = await gateOnce();
+    if (first === null || timedOut(first)) return false;
     // A check that failed only in tests is run again on just the failing files, once, before any
     // card. A pass lets the batch ship with the flakes on record; a fail is the failure it was.
     let flakesPassed = false;
@@ -1917,23 +1913,17 @@ export function createShipper(deps: ShipperDeps): Shipper {
         // The gate runs once more after a hold or a crash, and the table is read afresh. A crash's
         // rerun is not the base's: a crash followed by a failure outside the batch still gets the
         // base's own rerun.
-        const runAgain = async (reranNow: boolean, crashRerunNow: boolean): Promise<boolean> => {
+        const runAgain = async (
+          reranNow: boolean,
+          crashRerunNow: boolean,
+          onPass?: () => void,
+        ): Promise<boolean> => {
           const next = await gateOnce();
-          if (next === null) return false;
-          if (next.gate.timedOut) {
-            fail(
-              batch,
-              shipCards.gateTimedOut(
-                batch,
-                next.gate.timeoutMs,
-                next.gate.logPath,
-                cardNote(next),
-                name,
-              ),
-            );
-            return false;
+          if (next === null || timedOut(next)) return false;
+          if (next.gate.exitCode === 0) {
+            onPass?.();
+            return true;
           }
-          if (next.gate.exitCode === 0) return true;
           return decide(
             next,
             await readGateFailures(checkout, next.gate.tail),
@@ -2002,31 +1992,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
               { batchId, tests: steps.flatMap((s) => s.tests).length },
               'ship gate failed only in tests the batch did not change; running it again',
             );
-            const second = await gateOnce();
-            if (second === null) return false;
-            if (second.gate.timedOut) {
-              fail(
-                batch,
-                shipCards.gateTimedOut(
-                  batch,
-                  second.gate.timeoutMs,
-                  second.gate.logPath,
-                  cardNote(second),
-                  name,
-                ),
-              );
-              return false;
-            }
-            if (second.gate.exitCode === 0) {
+            return runAgain(true, crashRerun, () => {
               showNotice(deps.state, batchId, gateNotices.rerunPassed(steps));
-              return true;
-            }
-            return decide(
-              second,
-              await readGateFailures(checkout, second.gate.tail),
-              true,
-              crashRerun,
-            );
+            });
           }
           case 'fix':
             await sendToFix(batch, steps, run.gate, signature, name, cardNote(run), reran);
