@@ -260,7 +260,7 @@ export function createSecondOpinionRuns(deps: SecondOpinionRunsDeps): SecondOpin
     if (existing === null || !existsSync(dir)) {
       let omitted: string[];
       try {
-        omitted = await writeContext(deps.context, opinion, chat, dir);
+        omitted = await writeContext(deps.context, opinion, chat, dir, deps.log);
       } finally {
         // A run that ended during the write may have had its folder deleted, and the write made it again.
         if (run.settled && !closed) drop(opinion.id);
