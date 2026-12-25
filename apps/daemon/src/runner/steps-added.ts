@@ -5,8 +5,8 @@ import { postNotice } from '../inbox';
 /** How a step is named where the builder reads why the run gained it. */
 const STEP_NAME: Readonly<Record<StepRole, string>> = {
   [StepRole.Plan]: 'Plan',
-  [StepRole.PlanReview]: 'Plan review',
-  [StepRole.Implement]: 'Implement',
+  [StepRole.PlanReview]: 'Plan Review',
+  [StepRole.Implement]: 'Build',
   [StepRole.Review]: 'Review',
   [StepRole.Qa]: 'QA',
 };
