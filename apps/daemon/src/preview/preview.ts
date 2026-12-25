@@ -301,7 +301,8 @@ export function startPreview(deps: PreviewDeps): Preview {
       return;
     }
     const run = runs.get(projectId);
-    if (run?.command === command) return;
+    // The command reads its port from the app address, so a new address is a new run too.
+    if (run?.command === command && run.appUrl === appUrl) return;
     if (run) await end(projectId);
     if (gaveUp.has(projectId)) {
       if (gaveUp.get(projectId) === command) return;
