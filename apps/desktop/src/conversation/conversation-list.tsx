@@ -194,6 +194,41 @@ export function ConversationList({
   );
 }
 
+/**
+ * The same messages drawn whole, in the scroll of the page they are part of: for a short exchange under what it is
+ * about. Each question carries `data-question`, so its page can bring it into view.
+ */
+export function ConversationFlow({
+  entries,
+  agentLabel,
+  busy,
+}: Pick<ConversationListProps, 'entries' | 'agentLabel'> & { readonly busy: boolean }) {
+  const articles = conversationArticles(conversationRows(entries));
+  return (
+    <RowStateProvider>
+      <Box role="group" aria-label="Messages" aria-busy={busy}>
+        {articles.map((article, index) => (
+          <Box
+            key={article.id}
+            pt={index === 0 ? 0 : article.speaker === 'builder' ? 'lg' : 'sm'}
+            {...(article.speaker === 'builder' ? { 'data-question': true } : {})}
+          >
+            <Article
+              article={article}
+              marked={NONE_MARKED}
+              loadFull={undefined}
+              onAllow={undefined}
+              agentLabel={agentLabel}
+            />
+          </Box>
+        ))}
+      </Box>
+    </RowStateProvider>
+  );
+}
+
+const NONE_MARKED: ReadonlySet<string> = new Set();
+
 interface WindowedArticlesProps {
   readonly articles: readonly ConversationArticle[];
   /** Grows with every new entry, which may join the last article rather than start one. */
