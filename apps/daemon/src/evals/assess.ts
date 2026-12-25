@@ -7,14 +7,15 @@ import {
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { StateStore } from '../events';
-import { askWithin, type AreaNamer } from '../folders';
+import type { AreaNamer } from '../folders';
 import type { Git } from '../git';
 import type { Logger } from '../log';
 import { CompletionError, NO_DEFAULT_ACCOUNT } from '../sessions';
 import { parseAssessAnswer } from './assess-answer';
 import { readEvalManifest } from './manifest-store';
 import { evalAssessmentPrompt, type AssessFile } from './assess-prompt';
-import { readWithinBudget } from './bounded-texts';
+import { askKeepingError } from './ask-model';
+import { assessFilesOf, readWithinBudget } from './bounded-texts';
 import { STOCK_CALL_PATTERNS, findCallSites } from './call-sites';
 import { findEvalMarkers } from './markers';
 import { findEvalSkills } from './new-eval-task';
@@ -68,9 +69,6 @@ const refuse = (message: string, unavailable = false): EvalAssessOutcome => ({
   message,
 });
 
-const cut = (line: string): string =>
-  line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS - 1)}…` : line;
-
 /** The paths the model reads, most telling first: eval definitions and skills, then code that calls a model. */
 async function pickFiles(
   git: EvalsAssessorDeps['git'],
@@ -106,12 +104,9 @@ async function pickFiles(
     maxTotalBytes: MAX_TOTAL_BYTES,
   });
   if (read.refused !== null) return null;
-  const files = wanted.flatMap((path): AssessFile[] => {
-    const text = read.texts.get(path);
-    if (text === undefined) return [];
-    const lines = text.split('\n');
-    if (lines.at(-1) === '') lines.pop();
-    return [{ path, lines: lines.slice(0, MAX_LINES).map(cut) }];
+  const files = assessFilesOf(wanted, read.texts, {
+    maxLines: MAX_LINES,
+    maxLineChars: MAX_LINE_CHARS,
   });
   return { files, definitions: [...markers.definitions], callSites: siteLines };
 }
@@ -164,18 +159,8 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
     }
     const picked = await pickFiles(deps.git, project.repoPath, commit, survey.files);
     if (picked === null) return refuse("10db couldn't read this project's files.");
-    let asked: unknown = null;
-    const asker = deps.asker;
-    const capture: AreaNamer = async (prompt, signal2, on) => {
-      try {
-        return await asker(prompt, signal2, on);
-      } catch (error) {
-        asked = error;
-        throw error;
-      }
-    };
-    const reply = await askWithin(
-      capture,
+    const { reply, failure } = await askKeepingError(
+      deps.asker,
       evalAssessmentPrompt({
         files: picked.files,
         patterns: STOCK_CALL_PATTERNS,
@@ -186,10 +171,10 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
       signal,
       project,
     );
-    if (asked instanceof CompletionError) {
+    if (failure instanceof CompletionError) {
       // Only a model that can't be asked at all is final; a limit or a stopped model is tried again.
-      const final = asked.message === NO_DEFAULT_ACCOUNT;
-      return refuse(final ? `${asked.message} Nothing changed.` : asked.message, final);
+      const final = failure.message === NO_DEFAULT_ACCOUNT;
+      return refuse(final ? `${failure.message} Nothing changed.` : failure.message, final);
     }
     if (reply === null) return refuse('The model was not available in time, so nothing changed.');
     const answer = parseAssessAnswer(reply);
