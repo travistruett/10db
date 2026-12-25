@@ -1,10 +1,17 @@
-import { clampKnowledgeSearch, KNOWLEDGE_SEARCH_MAX_LENGTH } from '@10db/contracts';
-import { SegmentedControl, Stack, TextInput, TreeSelect, type TreeNodeData } from '@mantine/core';
+import {
+  clampKnowledgeSearch,
+  KNOWLEDGE_SEARCH_MAX_LENGTH,
+  type ProjectPartsDto,
+  type ProjectViewDto,
+  type TaggedRecord,
+} from '@10db/contracts';
+import { SegmentedControl, Stack, TextInput } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
 import type { DataTableColumn } from 'mantine-datatable';
 import type { ReactNode } from 'react';
-import { ALL_RECORDS, GONE, partMatches } from './knowledge-places';
+import { ALL_RECORDS } from './knowledge-places';
 import { isShelf, KnowledgeShelf, SHELF_LABELS } from './knowledge-shelf';
+import { PlaceSelect } from './place-select';
 
 export interface FilterState {
   /** The chosen node of the tree of parts (`knowledge-places.ts`). */
@@ -35,7 +42,11 @@ export interface ListControls {
   /** What else reaches work at the chosen place, said with the list; null when nothing does. */
   readonly also: ReactNode;
   /** The places to offer in the filter; null while the tree beside the list offers them. */
-  readonly places: { readonly projectName: string; readonly nodes: TreeNodeData[] } | null;
+  readonly places: {
+    readonly project: ProjectViewDto;
+    readonly tree: ProjectPartsDto;
+    readonly records: readonly TaggedRecord[];
+  } | null;
   /** The filter's popover, which stays open while a shelf swaps one list for another. */
   readonly filterOpened: boolean;
   readonly onFilterOpened: (next: boolean) => void;
@@ -107,24 +118,16 @@ function ListFilter({ controls }: { readonly controls: ListControls }) {
         }}
       />
       {places === null ? null : (
-        <TreeSelect
-          aria-label={`Part of ${places.projectName}`}
-          placeholder={`Any part of ${places.projectName}`}
+        <PlaceSelect
+          {...places}
+          aria-label={`Part of ${places.project.name}`}
+          placeholder={`Any part of ${places.project.name}`}
           size="xs"
-          searchable
-          clearable
-          clearButtonProps={{ 'aria-label': 'Clear the part' }}
-          filter={partMatches}
-          nothingFoundMessage="No part by that name"
-          defaultExpandedValues={[GONE]}
-          maxDropdownHeight={280}
           // Inside the popover, or a click on a part would count as one outside it and close it.
           comboboxProps={{ withinPortal: false }}
-          data={places.nodes}
-          value={filters.place === ALL_RECORDS ? null : filters.place}
-          onChange={(next) => {
-            // The heading over the parts that are gone is no place of its own.
-            if (next !== GONE) onFilters({ ...filters, place: next ?? ALL_RECORDS });
+          place={filters.place}
+          onPlace={(place) => {
+            onFilters({ ...filters, place });
           }}
         />
       )}
