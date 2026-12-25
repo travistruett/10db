@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { ConversationId, TerminalAppSchema } from '@10db/contracts';
 import { z } from 'zod';
 import { capNote } from './note-cap';
+import { isMissing } from '../error-code';
 
 // Sessions spec §7.5: the folder a chat's takeover files live in, `<data dir>/takeovers/<conversation id>/`,
 // outside the chat's own files, which its session may read and its sandbox lists.
@@ -46,9 +47,6 @@ export type TakeoverRecord = z.infer<typeof TakeoverRecord>;
 
 export const takeoverFolderOf = (dataDir: string, conversationId: ConversationId): string =>
   join(dataDir, TAKEOVERS, ConversationId.parse(conversationId));
-
-const isMissing = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 /** Whether `path` is a real directory, not a link to one; null when it isn't there. */
 function realDirectory(path: string): boolean | null {

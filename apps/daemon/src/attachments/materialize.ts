@@ -4,6 +4,7 @@ import { chmod, copyFile, lstat, mkdir, rename, rm, writeFile } from 'node:fs/pr
 import { dirname, extname, join } from 'node:path';
 import type { NewTaskAttachment } from '@10db/db';
 import { readRepoBytesIn, RepoConfigFileError } from '../sessions';
+import { isMissing } from '../error-code';
 
 // A task's attached files in a lane's copy: `.10db/attachments/<name>`, read-only, beside a `.gitignore`
 // of `*` that ignores itself and every file, so git status, `git add -A` and every commit pass them by and
@@ -38,9 +39,6 @@ export class AttachmentsPathTakenError extends Error {
     );
   }
 }
-
-const isMissing = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 // A lane writes its copy and the daemon runs outside the sandbox, so every entry here is read as the entry it
 // is, never as what a link points at: a link is told by `lstat`, and a file is opened by `openInRoot`, which

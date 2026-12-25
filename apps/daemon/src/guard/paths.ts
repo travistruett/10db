@@ -1,6 +1,7 @@
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, matchesGlob, parse, relative, resolve, sep } from 'node:path';
 import { areaGlobCovers, hasGitPartIn, type AreaDef, type HazardDef } from '@10db/contracts';
+import { isMissing } from '../error-code';
 
 const MAX_LINK_HOPS = 40;
 const MAX_PATH_LENGTH = 4096;
@@ -17,10 +18,6 @@ export function isOverLongPath(p: string): boolean {
 
 /** Whether the file system folds case, so `PACKAGE.JSON` and `package.json` are the same file. */
 const CASE_INSENSITIVE = process.platform === 'darwin' || process.platform === 'win32';
-
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
 
 /** A path cannot be resolved the way the kernel would: a link loop, or `..` past a missing part. */
 export class PathResolutionError extends Error {
