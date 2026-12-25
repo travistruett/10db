@@ -138,7 +138,12 @@ export function SectionBody({
     case SettingsSectionKey.RemoteAccess:
       return <RemoteAccessSection />;
     case SettingsSectionKey.Devices:
-      return <DevicesSection />;
+      return (
+        <>
+          <DevicesSection />
+          <PlannedRemainder section={section} />
+        </>
+      );
     case SettingsSectionKey.Host:
       // A browser build has no hosts, so the nav leaves Host out and a typed address shows nothing either.
       return hostsAvailable() ? <HostSection /> : null;
@@ -233,7 +238,14 @@ export function SectionBody({
     case SettingsSectionKey.Models:
       return <ModelsSection />;
     case SettingsSectionKey.Team:
-      return project ? <ProjectPlaybook key={project.id} project={project} /> : noProject;
+      return project ? (
+        <>
+          <ProjectPlaybook key={project.id} project={project} />
+          <PlannedRemainder section={section} />
+        </>
+      ) : (
+        noProject
+      );
     case SettingsSectionKey.RoutingRules:
       return project ? <WhoAnswersSection key={project.id} project={project} /> : noProject;
   }
