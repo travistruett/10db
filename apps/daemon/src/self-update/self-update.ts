@@ -19,7 +19,6 @@ import { GhError, GhFailure, SIGN_IN_IN_SETTINGS } from '../github';
 import { cardsResolvedByEvent, resolveStaleCards, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import type { StatusService } from '../status';
-import { GATE_TIMEOUT_CAP_MS } from '../verify';
 import {
   CardTier,
   decidedByBuilder,
@@ -56,11 +55,6 @@ export const SHAPE_HOLD_ALERT_MS = 5 * 60_000;
  * start.
  */
 const DRAIN_LIMIT_MS = 10 * 60_000;
-/**
- * How long past the drain limit a running gate may hold the install: a gate is stopped by its own
- * timeout, which never exceeds this, so the wait is bounded even when a gate row is left behind.
- */
-const GATE_WAIT_MAX_MS = GATE_TIMEOUT_CAP_MS;
 /**
  * How long after a stage found no build to install before another one looks. A stage asks GitHub
  * several things, and a build takes far longer than a check, so each check asking again would spend
@@ -692,16 +686,12 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
 
   /**
    * Whether a running gate keeps the install from starting past the drain limit, and, if so, the
-   * status line says what it waits for. A gate that outlives its own timeout stops holding.
+   * status line says what it waits for.
    */
   function gateHoldsInstall(): boolean {
     holdDrainLine();
-    const since = drainingSince;
     const gates = deps.gates();
-    const expired =
-      since !== null &&
-      deps.clock.now().getTime() - since.getTime() >= DRAIN_LIMIT_MS + GATE_WAIT_MAX_MS;
-    if (gates.length === 0 || expired) {
+    if (gates.length === 0) {
       releaseGateHold();
       return false;
     }
