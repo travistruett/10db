@@ -254,6 +254,7 @@ import type {
   AppliesDto,
   AppliesQuery,
   TagRecords,
+  TagRecordsDryRunDto,
   TagRecordsDto,
   TagSuggestionAsk,
   TagSuggestionsDto,
@@ -1669,8 +1670,8 @@ export interface ApiServices extends PlanRecordServices {
     ask: TagSuggestionAsk,
     signal?: AbortSignal,
   ): Promise<TagSuggestionsDto>;
-  /** Tags several current records in one write, in place. */
-  tagRecords(projectId: ProjectId, body: TagRecords): TagRecordsDto;
+  /** Tags several current records in one write, in place; with `dryRun` writes nothing and says how many it would. */
+  tagRecords(projectId: ProjectId, body: TagRecords): TagRecordsDto | TagRecordsDryRunDto;
   /** Records a decision as made by `by`; with `dryRun` writes nothing and says what would be written. */
   recordDecision(
     projectId: ProjectId,
