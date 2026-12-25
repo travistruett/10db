@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   linkSync,
@@ -22,7 +21,7 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn } from '../../test/fixtures';
 import { jobKey, JobQueue, seedAndInstall } from './index';
 
 // Per-task placement, T2 (~/Agents/notes/10db/specs/2026-10-29-10db-task-placement-design.md, P6, P8,
@@ -159,12 +158,6 @@ function mainCheckout() {
     files: filesOfMain(),
   };
 }
-
-/** git in a directory, as a builder's terminal would run it. */
-const gitIn = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 
 /** A pnpm project, pushed to origin, with an ignored node_modules the builder installed. */
 function withInstalledProject(): void {

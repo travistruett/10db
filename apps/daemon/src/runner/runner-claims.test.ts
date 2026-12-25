@@ -6,7 +6,6 @@ import {
   taskChangedFiles,
   workstreamChanges,
 } from '../delivery';
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -45,7 +44,7 @@ import { createGit } from '../git';
 import { silentLogger } from '../log';
 import { EMPTY_SETUP, type LaneSandbox, type LaneSession } from '../sandbox';
 import type { FakeScriptBook, LaneSessionSpec } from '../sessions';
-import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
+import { tempDir, waitFor, gitIn } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { noticesPosted } from '../../test/notices-posted';
 import { write, commit, turn, runnerScenario } from '../../test/runner-scenario';
@@ -150,11 +149,7 @@ describe('a step that ends with changes in its claims', () => {
       kind: 'uncommitted',
       paths: ['src/api/builder.txt'],
     });
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     const head = repoGit('rev-parse', 'HEAD');
     const own = repoGit('rev-parse', `10db/lane/${workstream.id.slice(-8)}`);
 
@@ -198,11 +193,7 @@ describe('a step that ends with changes in its claims', () => {
         [turn],
       ],
     });
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     const inFolder = (path: string): boolean => existsSync(join(engine.repoPath, path));
     // A Retry as the scheduler starts it: the run launches once its kept-work gate lets it. While it
     // waits for its lane and claims its saved work stays out of Your folder, where another lane's
@@ -350,11 +341,7 @@ describe('a step that ends with changes in its claims', () => {
         ],
       ],
     });
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     // Alpha's task first runs on a clean folder, so nothing in it later is the task's start dirt.
     const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
     engine.launch(alpha.id);
@@ -422,11 +409,7 @@ describe('a step that ends with changes in its claims', () => {
         ],
       ],
     });
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     // Alpha's task first runs on a clean folder, so nothing in it later is the task's start dirt.
     const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
     engine.launch(alpha.id);
@@ -479,11 +462,7 @@ describe('a step that ends with changes in its claims', () => {
       ],
       Beta: [[write('src/api/new.txt'), commit('op-hold-0002', ['src/api/new.txt']), turn]],
     });
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
     const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
     // Your folder's git work is busy when Alpha fails, so its take-out waits its turn.
@@ -547,11 +526,7 @@ describe('a step that ends with changes in its claims', () => {
         ],
       ],
     });
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     mkdirSync(join(engine.repoPath, 'src/api'), { recursive: true });
     writeFileSync(join(engine.repoPath, 'src/api/f.txt'), 'a\nb\nc\n');
     repoGit('add', 'src/api/f.txt');

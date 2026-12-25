@@ -16,7 +16,7 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
+import { isolatedGitEnv, tempDir, waitFor, gitIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
@@ -49,12 +49,7 @@ describe('runs held on a red base branch', () => {
       { gateCommand: GATE },
     );
     const e = engine;
-    const git = (...args: string[]): string =>
-      execFileSync('git', args, {
-        cwd: e.repoPath,
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
     writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
     git('add', 'BROKEN');
     git('commit', '-q', '-m', 'break the base');
@@ -183,12 +178,7 @@ describe('runs held on a red base branch', () => {
       },
     );
     const e = engine;
-    const git = (...args: string[]): string =>
-      execFileSync('git', args, {
-        cwd: e.repoPath,
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
     writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
     git('add', 'BROKEN');
     git('commit', '-q', '-m', 'break the base');
@@ -237,9 +227,7 @@ describe('runs held on a red base branch', () => {
       { gateCommand: GATE },
     );
     const e = engine;
-    const git = (...args: string[]): void => {
-      execFileSync('git', args, { cwd: e.repoPath, env: isolatedGitEnv() });
-    };
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
     writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
     git('add', 'BROKEN');
     git('commit', '-q', '-m', 'break the base');

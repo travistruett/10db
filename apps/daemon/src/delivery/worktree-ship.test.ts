@@ -1,6 +1,5 @@
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { readAppPreviewHealth } from '../app-preview-health';
-import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -51,7 +50,7 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { branchOf, commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { FakeCamera } from '../../test/fake-camera';
 import { fakeSlack } from '../../test/fake-slack';
-import { isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { waitFor, gitIn } from '../../test/fixtures';
 import { noisePng } from '../../test/png';
 import { ManualClock } from '../clock';
 import { createGit, parseWorktreeList, type GitTrustError } from '../git';
@@ -103,21 +102,11 @@ function gate(check: string): void {
   );
 }
 
-/** git in a directory, as a builder's terminal would run it. */
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-}
-
 /** Every worktree git lists for the main checkout, as real paths, the main checkout first. */
 function worktreePaths(): string[] {
-  return parseWorktreeList(
-    execFileSync('git', ['-C', h.repo, 'worktree', 'list', '--porcelain', '-z'], {
-      env: isolatedGitEnv(),
-      stdio: 'pipe',
-    }).toString(),
-  ).map((e) => (existsSync(e.path) ? realpathSync(e.path) : e.path));
+  return parseWorktreeList(h.git$('worktree', 'list', '--porcelain', '-z')).map((e) =>
+    existsSync(e.path) ? realpathSync(e.path) : e.path,
+  );
 }
 
 /**

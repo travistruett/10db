@@ -21,7 +21,7 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
+import { isolatedGitEnv, tempDir, waitFor, gitIn } from '../../test/fixtures';
 import { createDeliveryJobs, heldLeftOutNotices } from '../delivery';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
@@ -89,11 +89,7 @@ async function blockedLane(extra: readonly FakeStep[], commits = true) {
   const { task, workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
   engine.launch(workstream.id);
   await engine.runner.idle();
-  const tip = () =>
-    execFileSync('git', ['-C', path, 'rev-parse', 'HEAD'], {
-      env: isolatedGitEnv(),
-      encoding: 'utf8',
-    }).trim();
+  const tip = () => gitIn(path, 'rev-parse', 'HEAD');
   return { id: workstream.id, taskId: task.id, tip };
 }
 

@@ -57,7 +57,7 @@ import { DEFAULT_RUNNER_LIMITS } from '../runner';
 import { createGit, type Git } from '../git';
 import { silentLogger } from '../log';
 import type { FakeScriptBook } from '../sessions';
-import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { handoffArgs, isolatedGitEnv, waitFor, gitIn } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { bundleJson, inlineBodies, parseBundle } from '../../test/plan-bundle-fixture';
 import { importBundle, planImportChanges } from '../plan-record';
@@ -812,11 +812,7 @@ describe("a Light task's review safety net", () => {
         ],
       ],
     });
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
     engine.launch(workstream.id);
     // The builder commits a migration on the shared branch between the task's two commits.
@@ -894,11 +890,7 @@ describe("a Light task's review safety net", () => {
   // tip; why_new=git landing (lane landings); no_claim=a base that keeps moving through every retry.
   it("lands a passed run's work from the new tip when the builder commits on the base during the landing", async () => {
     const real = createGit();
-    const repoGit = (...args: string[]): string =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     let raced = 0;
     const git: Git = {
       ...real,
@@ -1451,11 +1443,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       // Pull-request work in Your Folder runs in a batch whose branch is checked out there.
       let batchId: BatchId | undefined;
       if (delivery === Delivery.PullRequest) {
-        const git = (...args: string[]) =>
-          execFileSync('git', ['-C', engine.repoPath, ...args], {
-            env: isolatedGitEnv(),
-            encoding: 'utf8',
-          }).trim();
+        const git = (...args: string[]) => gitIn(engine.repoPath, ...args);
         git('checkout', '-q', '-b', 'batch/one');
         batchId = engine.state.write((ctx) => {
           const inserted = insertBatch(ctx, {

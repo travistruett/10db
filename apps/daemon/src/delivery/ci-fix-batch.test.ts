@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -40,7 +39,7 @@ import {
   pathOf,
   shipped,
 } from '../../test/delivery-worlds';
-import { createTempClone, isolatedGitEnv } from '../../test/fixtures';
+import { createTempClone, gitIn } from '../../test/fixtures';
 import { GhError, PrState } from '../github';
 import { createInboxService, type InboxService } from '../inbox';
 import { CI_LOGS_IN_COPY, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
@@ -61,12 +60,6 @@ beforeEach(() => {
 afterEach(() => {
   h.close();
 });
-
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-}
 
 /** The SHA of local branch `branch`, or null when there is none. */
 function local(branch: string): string | null {

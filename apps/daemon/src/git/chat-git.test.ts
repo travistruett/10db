@@ -1,14 +1,13 @@
-import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTempRepoWithOrigin,
-  isolatedGitEnv,
   NETWORK_ENV,
   tempDir,
   TEST_REPO_CONFIG,
   type TempDir,
+  gitIn,
 } from '../../test/fixtures';
 import { writeHook } from '../../test/git-hooks';
 import { createGit } from './index';
@@ -39,11 +38,7 @@ const caught = (act: Promise<unknown>) =>
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   );
 
-const raw = (cwd: string, ...args: string[]) =>
-  execFileSync('git', ['-C', cwd, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-const rg = (...args: string[]) => raw(repo, ...args);
+const rg = (...args: string[]) => gitIn(repo, ...args);
 
 function write(rel: string, text: string, root = repo): void {
   const file = join(root, rel);
@@ -353,13 +348,13 @@ describe('a nested repository the agent controls', () => {
     const marker = (name: string) => join(scratch.path, `${name}-ran`);
     const sub = join(repo, 'sub');
     mkdirSync(sub);
-    raw(sub, 'init', '-q');
-    raw(sub, 'config', 'user.email', 'a@b.invalid');
-    raw(sub, 'config', 'user.name', 'a');
-    raw(sub, 'config', 'commit.gpgsign', 'false');
+    gitIn(sub, 'init', '-q');
+    gitIn(sub, 'config', 'user.email', 'a@b.invalid');
+    gitIn(sub, 'config', 'user.name', 'a');
+    gitIn(sub, 'config', 'commit.gpgsign', 'false');
     write('f.txt', 'one\n', sub);
-    raw(sub, 'add', '-A');
-    raw(sub, 'commit', '-q', '-m', 'one');
+    gitIn(sub, 'add', '-A');
+    gitIn(sub, 'commit', '-q', '-m', 'one');
     write('.gitmodules', '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n');
     rg('add', 'sub', '.gitmodules');
     rg('commit', '-q', '-m', 'Add the gitlink');
@@ -369,14 +364,14 @@ describe('a nested repository the agent controls', () => {
       chmodSync(file, 0o755);
       return file;
     };
-    raw(sub, 'config', 'core.fsmonitor', script('fsmonitor', ''));
+    gitIn(sub, 'config', 'core.fsmonitor', script('fsmonitor', ''));
     const hooks = join(scratch.path, 'hooks');
     mkdirSync(hooks);
     const hook = script('hook', '');
     writeFileSync(join(hooks, 'post-index-change'), readFileSync(hook));
     chmodSync(join(hooks, 'post-index-change'), 0o755);
-    raw(sub, 'config', 'core.hooksPath', hooks);
-    raw(sub, 'config', 'filter.x.clean', script('filter', 'cat\n'));
+    gitIn(sub, 'config', 'core.hooksPath', hooks);
+    gitIn(sub, 'config', 'filter.x.clean', script('filter', 'cat\n'));
     write('.gitattributes', '* filter=x\n', sub);
     write('f.txt', 'two\n', sub);
     return { fsmonitor: marker('fsmonitor'), hook: marker('hook'), filter: marker('filter') };
@@ -459,27 +454,27 @@ describe('switchBranch', () => {
   it('leaves a submodule where it is even when the builder’s config recurses', async () => {
     const sub = join(scratch.path, 'sub');
     mkdirSync(sub);
-    raw(sub, 'init', '-q', '-b', 'main');
-    for (const [key, value] of Object.entries(TEST_REPO_CONFIG)) raw(sub, 'config', key, value);
-    raw(sub, 'config', 'user.name', 'sub');
-    raw(sub, 'config', 'user.email', 'sub@10db.invalid');
+    gitIn(sub, 'init', '-q', '-b', 'main');
+    for (const [key, value] of Object.entries(TEST_REPO_CONFIG)) gitIn(sub, 'config', key, value);
+    gitIn(sub, 'config', 'user.name', 'sub');
+    gitIn(sub, 'config', 'user.email', 'sub@10db.invalid');
     write('a', '1\n', sub);
-    raw(sub, 'add', '-A');
-    raw(sub, 'commit', '-q', '-m', 'one');
+    gitIn(sub, 'add', '-A');
+    gitIn(sub, 'commit', '-q', '-m', 'one');
     rg('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', sub, 'vendor');
     rg('commit', '-q', '-m', 'Add vendor');
     rg('switch', '-q', '-c', 'moves');
     write('a', '2\n', sub);
-    raw(sub, 'commit', '-q', '-am', 'two');
+    gitIn(sub, 'commit', '-q', '-am', 'two');
     rg('-c', 'protocol.file.allow=always', 'submodule', 'update', '--remote', '-q');
     rg('add', 'vendor');
     rg('commit', '-q', '-m', 'Move vendor');
     rg('switch', '-q', 'main');
     rg('config', 'submodule.recurse', 'true');
-    const at = raw(join(repo, 'vendor'), 'rev-parse', 'HEAD');
+    const at = gitIn(join(repo, 'vendor'), 'rev-parse', 'HEAD');
     await git.switchBranch(repo, 'moves');
     expect(rg('branch', '--show-current')).toBe('moves');
-    expect(raw(join(repo, 'vendor'), 'rev-parse', 'HEAD')).toBe(at);
+    expect(gitIn(join(repo, 'vendor'), 'rev-parse', 'HEAD')).toBe(at);
   });
 });
 
@@ -488,18 +483,19 @@ describe('pullFastForward', () => {
   function advanceOrigin(count: number, file = 'remote.txt'): void {
     const clone = join(scratch.path, 'clone');
     if (!existsSync(clone)) {
-      raw(scratch.path, 'clone', '-q', pair.origin.path, clone);
-      raw(clone, 'config', 'user.name', 'someone');
-      raw(clone, 'config', 'user.email', 'someone@10db.invalid');
-      for (const [key, value] of Object.entries(TEST_REPO_CONFIG)) raw(clone, 'config', key, value);
-      raw(clone, 'switch', '-q', 'feature');
+      gitIn(scratch.path, 'clone', '-q', pair.origin.path, clone);
+      gitIn(clone, 'config', 'user.name', 'someone');
+      gitIn(clone, 'config', 'user.email', 'someone@10db.invalid');
+      for (const [key, value] of Object.entries(TEST_REPO_CONFIG))
+        gitIn(clone, 'config', key, value);
+      gitIn(clone, 'switch', '-q', 'feature');
     }
     for (let i = 0; i < count; i += 1) {
       write(file, `remote ${String(i)}\n`, clone);
-      raw(clone, 'add', '-A');
-      raw(clone, 'commit', '-q', '-m', `Remote ${String(i)}`);
+      gitIn(clone, 'add', '-A');
+      gitIn(clone, 'commit', '-q', '-m', `Remote ${String(i)}`);
     }
-    raw(clone, 'push', '-q', 'origin', 'feature');
+    gitIn(clone, 'push', '-q', 'origin', 'feature');
   }
 
   beforeEach(() => {
@@ -551,9 +547,9 @@ describe('pullFastForward', () => {
     const clone = join(scratch.path, 'clone');
     advanceOrigin(1);
     write('.gitattributes', '*.bin filter=lfs\n', clone);
-    raw(clone, 'add', '-A');
-    raw(clone, 'commit', '-q', '-m', 'Filter');
-    raw(clone, 'push', '-q', 'origin', 'feature');
+    gitIn(clone, 'add', '-A');
+    gitIn(clone, 'commit', '-q', '-m', 'Filter');
+    gitIn(clone, 'push', '-q', 'origin', 'feature');
     await expect(git.pullFastForward(repo, NET)).rejects.toThrow('filter');
   });
 });

@@ -49,6 +49,7 @@ import {
   seedWorkstream,
   tempDir,
   waitFor,
+  gitIn,
 } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
 import { createEventBus, createStateStore, type StateStore } from '../events';
@@ -486,10 +487,7 @@ describe('recoverOnStartup', () => {
         env,
         stdio: 'pipe',
       });
-      const wtGit = (...args: string[]) =>
-        execFileSync('git', ['-C', worktree, ...args], { env, stdio: 'pipe' })
-          .toString()
-          .trim();
+      const wtGit = (...args: string[]) => gitIn(worktree, ...args);
       wtGit(
         '-c',
         'user.name=t',

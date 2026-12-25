@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -12,7 +11,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
+import { createTempRepo, tempDir, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit } from './index';
 
 // Workbench spec §5.4: a take-out puts a page's files back, each hashed again just before it is
@@ -37,13 +36,7 @@ afterEach(() => {
   repo.cleanup();
 });
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
 function write(rel: string, text: string): void {
   const file = join(repo.path, rel);

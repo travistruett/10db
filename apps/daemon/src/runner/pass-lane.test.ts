@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { createEventBus } from '../events';
 import { createFolderHold } from '../folder-hold';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -71,7 +70,7 @@ import {
 } from '../pass';
 import { THREAD_UNREAD_NOTICE } from './read-back';
 import { DEFAULT_RUNNER_LIMITS } from './runner';
-import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { handoffArgs, waitFor, gitIn } from '../../test/fixtures';
 import { ConversationUnreadError, type FakeScriptBook } from '../sessions';
 
 type FakeStep = FakeScriptBook[string][number][number];
@@ -92,12 +91,7 @@ afterEach(async () => {
 });
 
 function git(...args: string[]): string {
-  return execFileSync('git', ['-C', engine.repoPath, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+  return gitIn(engine.repoPath, ...args);
 }
 
 /** A turn of the fake agent: it takes the messages, writes the page and says what it did. */

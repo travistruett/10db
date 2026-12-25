@@ -1,11 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getBatch } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { checkoutOf, commitIn, opened as openedWorld } from '../../test/delivery-worlds';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn } from '../../test/fixtures';
 import { baseConflictFilingRefusal, createBaseUpdates, createMigrationsBase } from './index';
 import { MERGE_ROUTE } from './migrations-base';
 
@@ -17,12 +16,6 @@ afterEach(() => {
 const signal = new AbortController().signal;
 const DRIZZLE = 'packages/db/drizzle';
 const JOURNAL = `${DRIZZLE}/meta/_journal.json`;
-
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-}
 
 /** A drizzle journal holding `tags`, numbered in order as drizzle-kit writes it. */
 function journal(...tags: string[]): string {

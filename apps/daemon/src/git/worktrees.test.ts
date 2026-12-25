@@ -12,12 +12,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { InvalidError } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  createTempRepo,
-  createTempRepoWithOrigin,
-  isolatedGitEnv,
-  tempDir,
-} from '../../test/fixtures';
+import { createTempRepo, createTempRepoWithOrigin, tempDir, gitIn } from '../../test/fixtures';
 import type { TempDir } from '../../test/fixtures';
 import { gitWrapper } from '../../test/git-wrapper';
 import {
@@ -37,17 +32,13 @@ let pins: ReturnType<typeof memoryPinStore>;
 let git: Git;
 let before: string;
 
-const raw = (cwd: string, ...args: string[]) =>
-  execFileSync('git', ['-C', cwd, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 const main = () => fixture.repo.path;
 const mainState = () =>
   [
-    raw(main(), 'rev-parse', 'HEAD'),
-    raw(main(), 'symbolic-ref', 'HEAD'),
-    raw(main(), 'ls-files', '-s'),
-    raw(main(), 'status', '--porcelain'),
+    gitIn(main(), 'rev-parse', 'HEAD'),
+    gitIn(main(), 'symbolic-ref', 'HEAD'),
+    gitIn(main(), 'ls-files', '-s'),
+    gitIn(main(), 'status', '--porcelain'),
   ].join('\n');
 const at = (name: string) => join(root.path, name);
 /** `path` with its parent read through links; the leaf may be gone. */
@@ -111,7 +102,7 @@ describe('addWorktree', () => {
     const marker = join(root.path, '.metadata_never_index');
     expect(existsSync(marker)).toBe(false);
     const head = await add('a', '10db/a-1');
-    expect(head).toBe(raw(main(), 'rev-parse', 'main'));
+    expect(head).toBe(gitIn(main(), 'rev-parse', 'main'));
     const entry = (await git.listWorktrees(main())).find((e) => e.path === real(at('a')));
     expect(entry?.locked).toBe('10db bat_0a1');
     expect(entry?.branch).toBe('10db/a-1');
@@ -126,9 +117,9 @@ describe('addWorktree', () => {
     // Spotlight's marker sits in the root, not in the worktree, and git status sees nothing of it.
     expect(existsSync(marker)).toBe(true);
     expect(existsSync(join(at('a'), '.metadata_never_index'))).toBe(false);
-    expect(raw(at('a'), 'status', '--porcelain', '--ignored')).toBe('');
+    expect(gitIn(at('a'), 'status', '--porcelain', '--ignored')).toBe('');
 
-    raw(main(), 'branch', 'feat');
+    gitIn(main(), 'branch', 'feat');
     await add('b', 'feat', null);
     expect(await git.currentBranch(at('b'))).toBe('feat');
     expect(existsSync(join(at('b'), 'README.md'))).toBe(true);
@@ -143,7 +134,7 @@ describe('addWorktree', () => {
   });
 
   it('refuses a taken branch, a missing one with no start point, a path that exists and one outside the root, making nothing', async () => {
-    raw(main(), 'branch', 'dup');
+    gitIn(main(), 'branch', 'dup');
     mkdirSync(at('taken'));
     const rows: readonly {
       name: string;
@@ -190,7 +181,7 @@ describe('addWorktree', () => {
       expect.soft(await caught(act()), name).toBeInstanceOf(InvalidError);
       if (path) expect.soft(existsSync(path), `nothing made: ${name}`).toBe(false);
       if (branch)
-        expect.soft(raw(main(), 'branch', '--list', branch), `no branch: ${name}`).toBe('');
+        expect.soft(gitIn(main(), 'branch', '--list', branch), `no branch: ${name}`).toBe('');
     }
     expect(await listed()).toEqual([real(main())]);
   });
@@ -210,12 +201,12 @@ describe('addWorktree', () => {
     expect(existsSync(at('a'))).toBe(false);
     expect(existsSync(join(main(), '.git', 'worktrees', 'a'))).toBe(false);
     expect(pins.get(real(at('a')))).toBeUndefined();
-    expect(raw(main(), 'branch', '--list', '10db/a-1')).toBe('');
+    expect(gitIn(main(), 'branch', '--list', '10db/a-1')).toBe('');
   });
 
   it('writes an absolute gitfile when the repository asks git for relative ones', async () => {
     // Git 2.48 and later write a relative gitfile under this setting; an older git ignores it.
-    raw(main(), 'config', 'worktree.useRelativePaths', 'true');
+    gitIn(main(), 'config', 'worktree.useRelativePaths', 'true');
     await add('a');
     expect(readFileSync(join(at('a'), '.git'), 'utf8')).toMatch(/^gitdir: \//);
     expect(await git.currentBranch(at('a'))).toBe('10db/a');
@@ -224,7 +215,7 @@ describe('addWorktree', () => {
 
 describe('a path under the worktree root', () => {
   it('is refused when it has no pin, and as moved when its gitfile is swapped for another worktree', async () => {
-    raw(main(), 'worktree', 'add', '-q', '-b', 'foreign', join(root.path, 'foreign'));
+    gitIn(main(), 'worktree', 'add', '-q', '-b', 'foreign', join(root.path, 'foreign'));
     const error = await git.currentBranch(join(root.path, 'foreign')).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(GitTrustError);
     expect(error).toMatchObject({ detail: { kind: GitTrustFailure.Unpinned } });
@@ -273,15 +264,15 @@ describe('removeWorktree', () => {
     await add('held');
     await add('alone');
     await add('gone');
-    for (const name of ['held', 'alone', 'gone']) raw(at(name), 'checkout', '-q', '--detach');
+    for (const name of ['held', 'alone', 'gone']) gitIn(at(name), 'checkout', '-q', '--detach');
     for (const name of ['alone', 'gone'])
-      raw(at(name), 'commit', '-q', '--allow-empty', '-m', `by hand in ${name}`);
-    const made = ['alone', 'gone'].map((name) => raw(at(name), 'rev-parse', 'HEAD'));
+      gitIn(at(name), 'commit', '-q', '--allow-empty', '-m', `by hand in ${name}`);
+    const made = ['alone', 'gone'].map((name) => gitIn(at(name), 'rev-parse', 'HEAD'));
     rmSync(at('gone'), { recursive: true, force: true });
 
     for (const name of ['held', 'alone', 'gone']) await git.removeWorktree(main(), at(name));
 
-    const kept = raw(main(), 'for-each-ref', '--format=%(objectname)', 'refs/10db/');
+    const kept = gitIn(main(), 'for-each-ref', '--format=%(objectname)', 'refs/10db/');
     expect(kept.split('\n').sort()).toEqual([...made].sort());
   });
 
@@ -303,14 +294,14 @@ describe('removeWorktree', () => {
         name: 'a path outside the root',
         make: () => {
           const path = join(elsewhere.path, 'theirs');
-          raw(main(), 'worktree', 'add', '-q', '-b', 'theirs', path);
+          gitIn(main(), 'worktree', 'add', '-q', '-b', 'theirs', path);
           return Promise.resolve({ path, listed: real(path) });
         },
       },
       {
         name: "a worktree under the root that 10db didn't lock",
         make: () => {
-          raw(main(), 'worktree', 'add', '-q', '-b', 'foreign', at('foreign'));
+          gitIn(main(), 'worktree', 'add', '-q', '-b', 'foreign', at('foreign'));
           return Promise.resolve({ path: at('foreign'), listed: real(at('foreign')) });
         },
       },
@@ -329,7 +320,7 @@ describe('removeWorktree', () => {
       {
         name: "a lock that isn't a 10db batch's",
         make: () => {
-          raw(
+          gitIn(
             main(),
             'worktree',
             'add',
@@ -347,7 +338,7 @@ describe('removeWorktree', () => {
       {
         name: 'a lock that names neither a batch nor a chat',
         make: () => {
-          raw(
+          gitIn(
             main(),
             'worktree',
             'add',
@@ -374,7 +365,7 @@ describe('removeWorktree', () => {
         name: 'the root itself, a locked worktree named by its real path',
         make: () => {
           fresh('the rows before the root');
-          raw(
+          gitIn(
             main(),
             'worktree',
             'add',
@@ -429,7 +420,7 @@ describe('worktreeChanges', () => {
       {
         name: "a worktree 10db didn't lock",
         make: () => {
-          raw(main(), 'worktree', 'add', '-q', '-b', 'foreign', at('foreign'));
+          gitIn(main(), 'worktree', 'add', '-q', '-b', 'foreign', at('foreign'));
           return Promise.resolve(at('foreign'));
         },
       },
@@ -516,7 +507,7 @@ describe('worktreeIgnoredFiles', () => {
   });
 
   it("refuses a worktree 10db didn't lock", async () => {
-    raw(main(), 'worktree', 'add', '-q', '-b', 'foreign', at('foreign'));
+    gitIn(main(), 'worktree', 'add', '-q', '-b', 'foreign', at('foreign'));
     await expect(git.worktreeIgnoredFiles(main(), at('foreign'))).rejects.toBeInstanceOf(
       WorktreeNotOursError,
     );
@@ -526,7 +517,7 @@ describe('worktreeIgnoredFiles', () => {
 describe('deleteBranchIfAt', () => {
   /** The local config keys of branch `name`'s section, sorted. */
   const branchKeys = (name: string) =>
-    raw(main(), 'config', '--local', '--name-only', '--list')
+    gitIn(main(), 'config', '--local', '--name-only', '--list')
       .split('\n')
       .filter(
         (key) => key.startsWith(`branch.${name}.`) && !key.slice(name.length + 8).includes('.'),
@@ -535,63 +526,63 @@ describe('deleteBranchIfAt', () => {
 
   /** A branch as 10db's push leaves it: head, remote-tracking ref and upstream config. */
   const pushedBranch = (name: string, sha: string) => {
-    raw(main(), 'update-ref', `refs/heads/${name}`, sha);
-    raw(main(), 'update-ref', `refs/remotes/origin/${name}`, sha);
-    raw(main(), 'config', `branch.${name}.remote`, 'origin');
-    raw(main(), 'config', `branch.${name}.merge`, `refs/heads/${name}`);
+    gitIn(main(), 'update-ref', `refs/heads/${name}`, sha);
+    gitIn(main(), 'update-ref', `refs/remotes/origin/${name}`, sha);
+    gitIn(main(), 'config', `branch.${name}.remote`, 'origin');
+    gitIn(main(), 'config', `branch.${name}.merge`, `refs/heads/${name}`);
   };
 
   it('deletes a branch at that sha and keeps one that moved, and reads the remote-tracking tip', async () => {
-    const first = raw(main(), 'rev-parse', 'HEAD');
+    const first = gitIn(main(), 'rev-parse', 'HEAD');
     pushedBranch('10db/t', first);
     await expect(git.trackingTip(main(), '10db/t')).resolves.toBe(first);
     await expect(git.trackingTip(main(), '10db/none')).resolves.toBeNull();
 
-    raw(main(), 'branch', 'gone');
+    gitIn(main(), 'branch', 'gone');
     await expect(git.deleteBranchIfAt(main(), 'gone', first)).resolves.toBe(true);
-    expect(raw(main(), 'branch', '--list', 'gone')).toBe('');
+    expect(gitIn(main(), 'branch', '--list', 'gone')).toBe('');
 
-    raw(main(), 'branch', 'moved');
-    raw(main(), 'commit', '-q', '--allow-empty', '-m', 'second');
-    const second = raw(main(), 'rev-parse', 'HEAD');
-    raw(main(), 'update-ref', 'refs/heads/moved', second);
+    gitIn(main(), 'branch', 'moved');
+    gitIn(main(), 'commit', '-q', '--allow-empty', '-m', 'second');
+    const second = gitIn(main(), 'rev-parse', 'HEAD');
+    gitIn(main(), 'update-ref', 'refs/heads/moved', second);
     await expect(git.deleteBranchIfAt(main(), 'moved', first)).resolves.toBe(false);
-    expect(raw(main(), 'rev-parse', 'moved')).toBe(second);
+    expect(gitIn(main(), 'rev-parse', 'moved')).toBe(second);
     await expect(git.deleteBranchIfAt(main(), 'never-was', first)).resolves.toBe(false);
     before = mainState();
   });
 
   it('deletes the remote-tracking ref and the config with the branch, but no neighbour, and nothing when that ref moved', async () => {
-    const first = raw(main(), 'rev-parse', 'HEAD');
+    const first = gitIn(main(), 'rev-parse', 'HEAD');
     pushedBranch('10db/a.b', first);
     pushedBranch('10db/a.bc', first);
     pushedBranch('10db/a.b.c', first);
     await expect(git.deleteBranchIfAt(main(), '10db/a.b', first, first)).resolves.toBe(true);
-    expect(raw(main(), 'for-each-ref', '--format=%(refname)', 'refs/heads/10db/a.b')).toBe('');
-    expect(raw(main(), 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/10db/a.b')).toBe(
-      '',
-    );
+    expect(gitIn(main(), 'for-each-ref', '--format=%(refname)', 'refs/heads/10db/a.b')).toBe('');
+    expect(
+      gitIn(main(), 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/10db/a.b'),
+    ).toBe('');
     expect(branchKeys('10db/a.b')).toEqual([]);
     expect(branchKeys('10db/a.bc')).toEqual(['branch.10db/a.bc.merge', 'branch.10db/a.bc.remote']);
     expect(branchKeys('10db/a.b.c')).toEqual([
       'branch.10db/a.b.c.merge',
       'branch.10db/a.b.c.remote',
     ]);
-    expect(raw(main(), 'rev-parse', 'refs/remotes/origin/10db/a.bc')).toBe(first);
+    expect(gitIn(main(), 'rev-parse', 'refs/remotes/origin/10db/a.bc')).toBe(first);
 
     // The remote-tracking ref moved: nothing changes, and a call that names no tip leaves it.
     pushedBranch('10db/x', first);
-    raw(main(), 'commit', '-q', '--allow-empty', '-m', 'second');
-    const second = raw(main(), 'rev-parse', 'HEAD');
-    raw(main(), 'update-ref', 'refs/remotes/origin/10db/x', second);
+    gitIn(main(), 'commit', '-q', '--allow-empty', '-m', 'second');
+    const second = gitIn(main(), 'rev-parse', 'HEAD');
+    gitIn(main(), 'update-ref', 'refs/remotes/origin/10db/x', second);
     await expect(git.deleteBranchIfAt(main(), '10db/x', first, first)).resolves.toBe(false);
-    expect(raw(main(), 'rev-parse', 'refs/heads/10db/x')).toBe(first);
-    expect(raw(main(), 'rev-parse', 'refs/remotes/origin/10db/x')).toBe(second);
+    expect(gitIn(main(), 'rev-parse', 'refs/heads/10db/x')).toBe(first);
+    expect(gitIn(main(), 'rev-parse', 'refs/remotes/origin/10db/x')).toBe(second);
     expect(branchKeys('10db/x')).toEqual(['branch.10db/x.merge', 'branch.10db/x.remote']);
 
     await expect(git.deleteBranchIfAt(main(), '10db/x', first, null)).resolves.toBe(true);
-    expect(raw(main(), 'for-each-ref', '--format=%(refname)', 'refs/heads/10db/x')).toBe('');
-    expect(raw(main(), 'rev-parse', 'refs/remotes/origin/10db/x')).toBe(second);
+    expect(gitIn(main(), 'for-each-ref', '--format=%(refname)', 'refs/heads/10db/x')).toBe('');
+    expect(gitIn(main(), 'rev-parse', 'refs/remotes/origin/10db/x')).toBe(second);
     expect(branchKeys('10db/x')).toEqual([]);
     before = mainState();
   });
@@ -599,41 +590,43 @@ describe('deleteBranchIfAt', () => {
 
 describe('branchInUse', () => {
   it('names the checkout or worktree that has the branch out, a rebasing one too, and null for a free branch', async () => {
-    raw(main(), 'branch', '10db/free');
+    gitIn(main(), 'branch', '10db/free');
     await expect(git.branchInUse(main(), '10db/free')).resolves.toBeNull();
     await expect(git.branchInUse(main(), 'main')).resolves.toBe(realpathSync(main()));
 
-    raw(main(), 'branch', '10db/out');
+    gitIn(main(), 'branch', '10db/out');
     const out = join(elsewhere.path, 'out');
-    raw(main(), 'worktree', 'add', '-q', out, '10db/out');
+    gitIn(main(), 'worktree', 'add', '-q', out, '10db/out');
     await expect(git.branchInUse(main(), '10db/out')).resolves.toBe(realpathSync(out));
 
-    raw(main(), 'branch', '10db/rebasing');
+    gitIn(main(), 'branch', '10db/rebasing');
     const rebasing = join(elsewhere.path, 'rebasing');
-    raw(main(), 'worktree', 'add', '-q', rebasing, '10db/rebasing');
-    raw(rebasing, 'commit', '-q', '--allow-empty', '-m', 'on the branch');
+    gitIn(main(), 'worktree', 'add', '-q', rebasing, '10db/rebasing');
+    gitIn(rebasing, 'commit', '-q', '--allow-empty', '-m', 'on the branch');
     // A rebase that stops after its first pick leaves the worktree detached, mid-rebase.
-    expect(() => raw(rebasing, 'rebase', '-q', '--exec', 'false', 'HEAD~1')).toThrow();
-    expect(raw(rebasing, 'branch', '--show-current')).toBe('');
+    expect(() => gitIn(rebasing, 'rebase', '-q', '--exec', 'false', 'HEAD~1')).toThrow();
+    expect(gitIn(rebasing, 'branch', '--show-current')).toBe('');
     await expect(git.branchInUse(main(), '10db/rebasing')).resolves.toBe(realpathSync(rebasing));
   });
 });
 
 describe('localBranches', () => {
   it('lists the local branches under a prefix with their tips, sorted, and answers one tip or null', async () => {
-    const first = raw(main(), 'rev-parse', 'HEAD');
-    raw(main(), 'branch', '10db/b');
-    raw(main(), 'branch', '10db/a');
-    raw(main(), 'branch', 'feature/10db/x');
-    raw(main(), 'branch', '10dbx');
-    raw(main(), 'commit', '-q', '--allow-empty', '-m', 'second');
-    raw(main(), 'update-ref', 'refs/heads/10db/b', raw(main(), 'rev-parse', 'HEAD'));
+    const first = gitIn(main(), 'rev-parse', 'HEAD');
+    gitIn(main(), 'branch', '10db/b');
+    gitIn(main(), 'branch', '10db/a');
+    gitIn(main(), 'branch', 'feature/10db/x');
+    gitIn(main(), 'branch', '10dbx');
+    gitIn(main(), 'commit', '-q', '--allow-empty', '-m', 'second');
+    gitIn(main(), 'update-ref', 'refs/heads/10db/b', gitIn(main(), 'rev-parse', 'HEAD'));
     await expect(git.localBranches(main(), '10db/')).resolves.toEqual([
       { name: '10db/a', sha: first },
-      { name: '10db/b', sha: raw(main(), 'rev-parse', 'HEAD') },
+      { name: '10db/b', sha: gitIn(main(), 'rev-parse', 'HEAD') },
     ]);
     await expect(git.localBranches(main(), 'nothing/')).resolves.toEqual([]);
-    await expect(git.branchTip(main(), '10db/a')).resolves.toBe(raw(main(), 'rev-parse', '10db/a'));
+    await expect(git.branchTip(main(), '10db/a')).resolves.toBe(
+      gitIn(main(), 'rev-parse', '10db/a'),
+    );
     await expect(git.branchTip(main(), '10db/none')).resolves.toBeNull();
     before = mainState();
   });
@@ -647,22 +640,22 @@ describe('ignoredDirectories', () => {
     mkdirSync(join(main(), 'apps', 'web', 'node_modules'), { recursive: true });
     writeFileSync(join(main(), 'apps', 'web', 'node_modules', 'f'), 'f');
     writeFileSync(join(main(), 'apps', 'web', 'x'), 'x');
-    raw(main(), 'add', '.gitignore', 'apps/web/x');
-    raw(main(), 'commit', '-q', '-m', 'ignore');
+    gitIn(main(), 'add', '.gitignore', 'apps/web/x');
+    gitIn(main(), 'commit', '-q', '-m', 'ignore');
     before = mainState();
     expect(await git.ignoredDirectories(main())).toEqual(['apps/web/node_modules', 'node_modules']);
   });
 });
 
 describe('worktreeIncludeFiles', () => {
-  const head = () => raw(main(), 'rev-parse', 'HEAD');
+  const head = () => gitIn(main(), 'rev-parse', 'HEAD');
 
   it("lists the git-ignored files the commit's .worktreeinclude names, and nothing tracked, unignored or named only in the checkout", async () => {
     writeFileSync(join(main(), '.gitignore'), '.env\nsecrets/\nbuild/\n');
     writeFileSync(join(main(), 'config.local'), 'tracked');
     writeFileSync(join(main(), '.worktreeinclude'), '.env\nsecrets/\nconfig.local\nnotes.txt\n');
-    raw(main(), 'add', '.gitignore', 'config.local', '.worktreeinclude');
-    raw(main(), 'commit', '-q', '-m', 'ignore');
+    gitIn(main(), 'add', '.gitignore', 'config.local', '.worktreeinclude');
+    gitIn(main(), 'commit', '-q', '-m', 'ignore');
     writeFileSync(join(main(), '.env'), 'KEY=1');
     mkdirSync(join(main(), 'apps', 'web'), { recursive: true });
     writeFileSync(join(main(), 'apps', 'web', '.env'), 'KEY=2');
@@ -684,8 +677,8 @@ describe('worktreeIncludeFiles', () => {
 
   it('lists nothing when the commit has no .worktreeinclude, or has a link there', async () => {
     writeFileSync(join(main(), '.gitignore'), '.env\n');
-    raw(main(), 'add', '.gitignore');
-    raw(main(), 'commit', '-q', '-m', 'ignore');
+    gitIn(main(), 'add', '.gitignore');
+    gitIn(main(), 'commit', '-q', '-m', 'ignore');
     writeFileSync(join(main(), '.env'), 'KEY=1');
     writeFileSync(join(main(), '.worktreeinclude'), '.env\n');
     before = mainState();
@@ -693,8 +686,8 @@ describe('worktreeIncludeFiles', () => {
     rmSync(join(main(), '.worktreeinclude'));
     writeFileSync(join(elsewhere.path, 'include'), '.env\n');
     symlinkSync(join(elsewhere.path, 'include'), join(main(), '.worktreeinclude'));
-    raw(main(), 'add', '.worktreeinclude');
-    raw(main(), 'commit', '-q', '-m', 'a link');
+    gitIn(main(), 'add', '.worktreeinclude');
+    gitIn(main(), 'commit', '-q', '-m', 'a link');
     before = mainState();
     expect(await git.worktreeIncludeFiles(main(), head())).toEqual([]);
   });
@@ -704,7 +697,7 @@ describe('pruneWorktrees', () => {
   it('drops an unlocked entry whose directory is gone and keeps a locked one', async () => {
     await add('a');
     const path = join(elsewhere.path, 'theirs');
-    raw(main(), 'worktree', 'add', '-q', '-b', 'theirs', path);
+    gitIn(main(), 'worktree', 'add', '-q', '-b', 'theirs', path);
     rmSync(at('a'), { recursive: true, force: true });
     rmSync(path, { recursive: true, force: true });
     await git.pruneWorktrees(main());

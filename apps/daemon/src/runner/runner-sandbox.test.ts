@@ -75,6 +75,7 @@ import {
   tempDir,
   waitFor,
   type TempDir,
+  gitIn,
 } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { captureLogs } from '../../test/log-capture';
@@ -258,11 +259,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         mkdirSync(dirname(join(engine.repoPath, path)), { recursive: true });
         writeFileSync(join(engine.repoPath, path), text);
       }
-      const repoGit = (...args: string[]) =>
-        execFileSync('git', ['-C', engine.repoPath, ...args], {
-          env: isolatedGitEnv(),
-          stdio: 'pipe',
-        });
+      const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
       repoGit('add', '--', ...Object.keys(files));
       repoGit('commit', '-q', '-m', 'setup');
     };

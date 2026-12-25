@@ -1,9 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { mintId } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
+import { createTempRepo, tempDir, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit, type Git } from './index';
 
 // Review loop spec §3.3: a link builds the review commit, the pass branch's tip with a page's kept files
@@ -26,13 +25,7 @@ afterEach(() => {
   root.cleanup();
 });
 
-const raw = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const raw = (...args: string[]) => gitIn(repo.path, ...args);
 
 function write(rel: string, text: string): void {
   const file = join(repo.path, rel);

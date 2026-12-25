@@ -1,9 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { InvalidError } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit } from './index';
 
 const git = createGit();
@@ -18,13 +17,7 @@ afterEach(() => {
   repo.cleanup();
 });
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
 /** Commits `files` on the checked-out branch with the builder's own git; returns the SHA. */
 function commitFiles(files: Record<string, string>, message: string): string {

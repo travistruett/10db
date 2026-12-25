@@ -66,7 +66,7 @@ import type { RunningDaemon } from '../src/daemon';
 import { createEventBus, createStateStore } from '../src/events';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, isolatedGitEnv, tempDir, waitFor } from './fixtures';
+import { createTempRepo, isolatedGitEnv, tempDir, waitFor, gitIn } from './fixtures';
 import { alive, orphanGateGroup } from './orphan-gate';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
@@ -157,13 +157,7 @@ afterEach(async () => {
 });
 
 const api = () => apiClient(daemon.url, daemon.token);
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
 async function post(path: string, body: unknown) {
   const res = await fetch(`${daemon.url}${path}`, {

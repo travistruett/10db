@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -25,7 +24,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf } from '../../test/delivery-worlds';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn } from '../../test/fixtures';
 import { hangingSsh } from '../../test/hanging-ssh';
 import { parseWorktreeList, type WorktreeEntry } from '../git';
 import { allowFoundHosts, removeNetworkHost } from '../permissions';
@@ -44,23 +43,12 @@ afterEach(() => {
 
 /** Every worktree git lists for the main checkout, the main checkout first. */
 function worktrees(): WorktreeEntry[] {
-  return parseWorktreeList(
-    execFileSync('git', ['-C', h.repo, 'worktree', 'list', '--porcelain', '-z'], {
-      env: isolatedGitEnv(),
-      stdio: 'pipe',
-    }).toString(),
-  );
+  return parseWorktreeList(h.git$('worktree', 'list', '--porcelain', '-z'));
 }
 
 /** The worktrees 10db locked as a batch's. */
 function locked(): WorktreeEntry[] {
   return worktrees().filter((e) => e.locked?.startsWith('10db bat_') === true);
-}
-
-function gitIn(path: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 }
 
 function branches10db(): string[] {

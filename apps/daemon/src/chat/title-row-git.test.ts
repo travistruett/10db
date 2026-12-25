@@ -1,11 +1,10 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ChatDto } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { chatWorld, type ChatWorld } from '../../test/chat-world';
 import { FakeGh } from '../../test/fake-gh';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { secretFilesIn } from '../sandbox';
 import { createChatWorkStateReader } from './work-state';
@@ -21,11 +20,6 @@ afterEach(async () => {
   await w.close();
   repo.cleanup();
 });
-
-const gitIn = (dir: string, ...args: string[]): string =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 
 function write(dir: string, rel: string, text: string): void {
   const file = join(dir, rel);

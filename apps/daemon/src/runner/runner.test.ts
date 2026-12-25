@@ -63,7 +63,7 @@ import {
 } from '../verify';
 import { listNetworkHosts } from '../permissions';
 import type { FakeScriptBook, SessionHandle } from '../sessions';
-import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { handoffArgs, isolatedGitEnv, waitFor, gitIn } from '../../test/fixtures';
 import { createTestEngine, waitOnQuestion, type TestEngine } from '../../test/engine';
 import { failedRepoCheck } from '../../test/fixtures';
 import { captureLogs } from '../../test/log-capture';
@@ -1006,11 +1006,7 @@ describe('runner', () => {
       { gate: { run: () => Promise.resolve(blocked) } },
     );
     // The default branch, as origin holds it, commits a Cargo.lock; no reading was ever kept.
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        stdio: 'pipe',
-      });
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     mkdirSync(join(engine.repoPath, 'apps/desktop/src-tauri'), { recursive: true });
     writeFileSync(
       join(engine.repoPath, 'apps/desktop/src-tauri/Cargo.lock'),
@@ -2459,11 +2455,7 @@ describe('runner', () => {
       {},
       { claims: { sliceMs: 200, pollMs: 10 } },
     );
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     const inFolder = (path: string): boolean => existsSync(join(engine.repoPath, path));
     const alpha = engine.addTask('Alpha', ['api']);
     const beta = engine.addTask('Beta', ['ui']);

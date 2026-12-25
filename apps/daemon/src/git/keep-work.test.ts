@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   mkdirSync,
@@ -12,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit, KeptRefMovedError, PassFolderOffBranchError } from './index';
 
 // Workbench spec §9.1: a turn's work is kept as an unsigned commit at a ref, built from the pass's
@@ -39,13 +38,7 @@ afterEach(() => {
   repo.cleanup();
 });
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
 function write(rel: string, text: string): void {
   const file = join(repo.path, rel);

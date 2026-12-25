@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,10 +13,8 @@ import {
   isolatedGitEnv,
   tempDir,
   type TempDir,
+  gitIn,
 } from './fixtures';
-
-const gitIn = (repo: string, ...args: string[]) =>
-  execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: isolatedGitEnv() }).trim();
 
 /** A clone of a fresh origin; its cleanup removes both. */
 function cloneOfFreshOrigin(): TempDir {

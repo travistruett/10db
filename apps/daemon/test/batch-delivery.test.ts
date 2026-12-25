@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   BatchDto,
   ProjectDto,
@@ -15,10 +14,10 @@ import { FakeGh } from './fake-gh';
 import {
   createTempRepoWithOrigin,
   githubOrigin,
-  isolatedGitEnv,
   NETWORK_ENV,
   tempDir,
   waitForAsync,
+  gitIn,
 } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
@@ -63,11 +62,6 @@ afterEach(async () => {
   network.cleanup();
   data.cleanup();
 });
-
-const git = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv() })
-    .toString()
-    .trim();
 
 /** Starts a daemon on the test's data dir; a second call after `daemon.stop()` is a restart. */
 async function boot(systemCheck?: () => Promise<SystemCheck>, prWatchIntervalMs?: number) {
@@ -137,16 +131,16 @@ describe('batch delivery through the daemon', () => {
         title: 'feat(app): greetings for everyone',
       },
     ]);
-    expect(git(remote.origin.path, 'rev-parse', `refs/heads/${shipped.branch ?? ''}`)).toBe(
-      git(remote.repo.path, 'rev-parse', 'HEAD'),
+    expect(gitIn(remote.origin.path, 'rev-parse', `refs/heads/${shipped.branch ?? ''}`)).toBe(
+      gitIn(remote.repo.path, 'rev-parse', 'HEAD'),
     );
     expect(
-      git(remote.repo.path, 'log', '--format=%s', `${shipped.baseSha ?? ''}..HEAD`)
+      gitIn(remote.repo.path, 'log', '--format=%s', `${shipped.baseSha ?? ''}..HEAD`)
         .split('\n')
         .sort(),
     ).toEqual(['Add src/api/alpha.txt', 'Add src/ui/beta.txt']);
     expect(gh.body(shipped.prUrl ?? '')).toContain(`Shipped by 10db, batch ${shipped.id}`);
-    expect(git(remote.origin.path, 'rev-parse', 'main')).toBe(shipped.baseSha);
+    expect(gitIn(remote.origin.path, 'rev-parse', 'main')).toBe(shipped.baseSha);
   });
 
   it('answers 202 with the batch when a task starts, and gives two racing starts one batch and one branch', async () => {
@@ -169,7 +163,7 @@ describe('batch delivery through the daemon', () => {
         : undefined;
     }, 30_000);
     expect(
-      git(remote.repo.path, 'branch', '--list', '10db/*').split('\n').filter(Boolean),
+      gitIn(remote.repo.path, 'branch', '--list', '10db/*').split('\n').filter(Boolean),
     ).toHaveLength(1);
   });
 });

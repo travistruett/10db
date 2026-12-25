@@ -27,6 +27,7 @@ import {
   TEST_REPO_CONFIG,
   tempDir,
   type TempDir,
+  gitIn,
 } from '../../test/fixtures';
 import { writeHook } from '../../test/git-hooks';
 import { gitWrapper, realGit } from '../../test/git-wrapper';
@@ -54,13 +55,6 @@ afterEach(() => {
   scratch.cleanup();
 });
 
-const gitIn = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 const write = (rel: string, text: string) => {
   mkdirSync(join(repo.path, rel, '..'), { recursive: true });

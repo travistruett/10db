@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -38,7 +37,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
-import { isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
+import { tempDir, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit, parseWorktreeList, type Git } from '../git';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
@@ -78,13 +77,6 @@ function addAlone(title: string, opts: { readonly landing?: TaskLanding } = {}):
   const { id } = h.addTask(title, opts);
   h.state.write((w) => patchTask(w, id, { rigor: 'careful' }));
   return id;
-}
-
-/** git in a directory, as a builder's terminal would run it. */
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 }
 
 /** A path as the file system names it, or as text when nothing is there. */

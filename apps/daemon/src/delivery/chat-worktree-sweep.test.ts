@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -22,7 +21,7 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn } from '../../test/fixtures';
 import { chatWorktreePinKey } from '../git';
 import { PrState } from '../github';
 import { silentLogger } from '../log';
@@ -36,11 +35,6 @@ let h: DeliveryHarness;
 afterEach(() => {
   h.close();
 });
-
-const gitIn = (dir: string, ...args: string[]): string =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 
 interface MadeChat {
   readonly id: ChatId;

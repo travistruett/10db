@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -24,10 +23,10 @@ import { FakeGh } from '../../test/fake-gh';
 import {
   FAKE_SRT,
   homeOutsideTemp,
-  isolatedGitEnv,
   tempDir,
   waitFor,
   type TempDir,
+  gitIn,
 } from '../../test/fixtures';
 import { ShotOutcome } from '../pictures';
 import type { AppHeld, AppRuntime } from '../app-runtime';
@@ -111,9 +110,6 @@ function runtimeFor(
   };
 }
 
-const git$ = (cwd: string, ...args: string[]): string =>
-  execFileSync('git', ['-C', cwd, ...args], { env: isolatedGitEnv(), encoding: 'utf8' }).trim();
-
 describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
   'a repair session over the real runner',
   () => {
@@ -182,8 +178,8 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
         JSON.stringify({ actions: { app: { name: 'Start the app', command: 'make up' } } }),
       );
       writeFileSync(join(live.repoPath, 'Makefile'), 'up:\n\t@echo http://127.0.0.1:$$PORT\n');
-      git$(live.repoPath, 'add', '10db.json', 'Makefile');
-      git$(live.repoPath, 'commit', '-q', '-m', 'add the app');
+      gitIn(live.repoPath, 'add', '10db.json', 'Makefile');
+      gitIn(live.repoPath, 'commit', '-q', '-m', 'add the app');
 
       const dev = {
         actions: {
@@ -262,7 +258,7 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
       // No gate ran for the session.
       while (
         openOnboardingTasks(live.store.db, live.project.id).length > 0 ||
-        git$(live.repoPath, 'worktree', 'list', '--porcelain').includes('work-out-app')
+        gitIn(live.repoPath, 'worktree', 'list', '--porcelain').includes('work-out-app')
       ) {
         if (Date.now() > deadline + 10_000) throw new Error('the session did not end');
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -277,12 +273,12 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
       const record = readRecord(live.store.db, live.project.id);
       expect(record?.branchChanges).toEqual(['10db.json', 'Makefile']);
       expect(record?.draft.signIn?.command).toBe('make dev-login');
-      expect(git$(live.repoPath, 'show', `${onboardingRef(live.project.id)}:Makefile`)).toContain(
+      expect(gitIn(live.repoPath, 'show', `${onboardingRef(live.project.id)}:Makefile`)).toContain(
         'dev-login:',
       );
       // The session's worktree is gone and its branch stays, at the commit that was proved.
-      expect(git$(live.repoPath, 'worktree', 'list', '--porcelain')).not.toContain('work-out-app');
-      expect(git$(live.repoPath, 'rev-parse', '10db/work-out-app')).toBe(record?.tip);
+      expect(gitIn(live.repoPath, 'worktree', 'list', '--porcelain')).not.toContain('work-out-app');
+      expect(gitIn(live.repoPath, 'rev-parse', '10db/work-out-app')).toBe(record?.tip);
       await onboarding.stop();
     });
   },
@@ -334,7 +330,7 @@ describe('a repair session that ends without a tool', () => {
         headline: null,
         decide: null,
       },
-      sha: git$(live.repoPath, 'rev-parse', 'HEAD'),
+      sha: gitIn(live.repoPath, 'rev-parse', 'HEAD'),
       draft: { app: { name: 'Start the app', command: 'make up' } },
     });
     const run = await waitFor(() => {

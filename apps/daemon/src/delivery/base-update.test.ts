@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -29,7 +28,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { decidedByBuilder } from '../inbox';
 import { opened, pathOf } from '../../test/delivery-worlds';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { gitIn } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
 import type { DeliveryContext } from './context';
 import {
@@ -61,12 +60,6 @@ const noticesKeyed = (batchId: BatchId, key: string) =>
 
 /** The one `base-regenerate` notice on the batch: what 10db says when it can't regenerate files. */
 const regenerateNotice = (batchId: BatchId) => h.only(noticesKeyed(batchId, 'base-regenerate'));
-
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-}
 
 /** Writes and commits a file on the batch branch where its work is, as the commit tool does. */
 async function commitOnBatch(

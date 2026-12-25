@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   BatchDto,
   ConversationOwnerKind,
@@ -22,10 +21,10 @@ import { FakeGh } from './fake-gh';
 import {
   createTempRepoWithOrigin,
   githubOrigin,
-  isolatedGitEnv,
   NETWORK_ENV,
   tempDir,
   waitForAsync,
+  gitIn,
 } from './fixtures';
 
 // Sessions spec §7.5: a chat in the builder's terminal holds Your folder across 10db's quit and restart, and
@@ -64,10 +63,7 @@ afterEach(async () => {
   data.cleanup();
 });
 
-const git = (...args: string[]): string =>
-  execFileSync('git', ['-C', remote.repo.path, ...args], { env: isolatedGitEnv() })
-    .toString()
-    .trim();
+const git = (...args: string[]) => gitIn(remote.repo.path, ...args);
 
 /** Starts a daemon on the test's data dir; a call after `daemon.stop()` is a restart. */
 async function boot(): Promise<RunningDaemon> {

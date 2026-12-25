@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, isolatedGitEnv, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit } from './index';
 
 // Workbench spec §5.3, §5.4 (D8, D22): a closed pass's return branch is moved by compare-and-swap
@@ -29,13 +29,7 @@ afterEach(() => {
   repo.cleanup();
 });
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
 function write(rel: string, text: string): void {
   const file = join(repo.path, rel);
@@ -124,16 +118,13 @@ describe('mergeKeepingTree', () => {
 
 describe('branchInUse', () => {
   /** Runs git in the other worktree; `fails` when the command is meant to stop part way. */
-  const gitIn = (path: string, args: string[], fails = false): void => {
+  const runIn = (path: string, args: string[], fails = false): void => {
     const run = () =>
       execFileSync('git', ['-C', path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' });
     if (fails) expect(run).toThrow();
     else run();
   };
-  const currentIn = (path: string): string =>
-    execFileSync('git', ['-C', path, 'branch', '--show-current'], { env: isolatedGitEnv() })
-      .toString()
-      .trim();
+  const currentIn = (path: string): string => gitIn(path, 'branch', '--show-current');
 
   it('names a worktree that has the branch checked out, being rebased or bisected, and passes over the checkout itself', async () => {
     const rows: readonly {
@@ -146,7 +137,7 @@ describe('branchInUse', () => {
         // A rebase stopped after its first pick leaves the worktree detached: only its git dir names the branch.
         name: 'being rebased there',
         busy: (path: string) => {
-          gitIn(path, ['rebase', '-q', '--exec', 'false', 'HEAD~2'], true);
+          runIn(path, ['rebase', '-q', '--exec', 'false', 'HEAD~2'], true);
         },
         detached: true,
       },
@@ -154,7 +145,7 @@ describe('branchInUse', () => {
         // A bisect checks out a commit between its ends: only BISECT_START names the branch.
         name: 'being bisected there',
         busy: (path: string, branch: string) => {
-          gitIn(path, ['bisect', 'start', branch, start]);
+          runIn(path, ['bisect', 'start', branch, start]);
         },
         detached: true,
       },

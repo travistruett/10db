@@ -22,6 +22,7 @@ import {
   NETWORK_ENV,
   tempDir,
   waitFor,
+  gitIn,
 } from '../../test/fixtures';
 import type { TempDir } from '../../test/fixtures';
 import { alive } from '../../test/orphan-gate';
@@ -46,13 +47,7 @@ afterEach(() => {
 const write = (rel: string, text: string) => {
   writeFileSync(join(repo.path, rel), text);
 };
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 const commitCount = () => Number(rawGit('rev-list', '--count', 'HEAD'));
 /** A new repository, for the next row of a folded table. */
 const fresh = () => {
@@ -1190,22 +1185,13 @@ describe('network calls', () => {
   });
 
   const net = { env: NETWORK_ENV, timeoutMs: 10_000 };
-  const local = (...args: string[]) =>
-    execFileSync('git', ['-C', remote.repo.path, ...args], { env: isolatedGitEnv() })
-      .toString()
-      .trim();
-  const origin = (...args: string[]) =>
-    execFileSync('git', ['-C', remote.origin.path, ...args], { env: isolatedGitEnv() })
-      .toString()
-      .trim();
+  const local = (...args: string[]) => gitIn(remote.repo.path, ...args);
+  const origin = (...args: string[]) => gitIn(remote.origin.path, ...args);
   /** Another clone adds a commit to `branch` on origin, as a teammate would. */
   function pushFromElsewhere(branch: string, file: string): string {
     const other = createTempClone(remote.origin.path);
     try {
-      const g = (...args: string[]) =>
-        execFileSync('git', ['-C', other.path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-          .toString()
-          .trim();
+      const g = (...args: string[]) => gitIn(other.path, ...args);
       if (branch !== 'main') g('switch', '-q', '-c', branch);
       writeFileSync(join(other.path, file), file);
       g('add', file);
@@ -1781,13 +1767,7 @@ describe('diffSince', () => {
   it('runs no program a submodule names when diff.submodule asks for the submodule diff', async () => {
     const mark = join(repo.path, '..', `submodule-diff-ran-${String(process.pid)}`);
     mkdirSync(join(repo.path, 'sub'));
-    const inSub = (...args: string[]) =>
-      execFileSync('git', ['-C', join(repo.path, 'sub'), ...args], {
-        env: isolatedGitEnv(),
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
-        .toString()
-        .trim();
+    const inSub = (...args: string[]) => gitIn(join(repo.path, 'sub'), ...args);
     inSub('init', '-q');
     inSub('config', 'user.name', 'T');
     inSub('config', 'user.email', 't@example.com');

@@ -154,6 +154,23 @@ export function isolatedGitEnv(): NodeJS.ProcessEnv {
   };
 }
 
+/** Runs git in `dir` under `isolatedGitEnv` and returns its trimmed output. */
+export function gitIn(dir: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
+    .toString()
+    .trim();
+}
+
+/** The blob id git gives `text` in the repository at `dir`, writing nothing. */
+export function hashText(dir: string, text: string): string {
+  return execFileSync('git', ['-C', dir, 'hash-object', '--stdin'], {
+    env: isolatedGitEnv(),
+    input: text,
+  })
+    .toString()
+    .trim();
+}
+
 /**
  * Local config every test repository gets before its first commit. Without it git starts a detached
  * `git maintenance run --auto` after a commit, which goes on writing under `.git` (it holds

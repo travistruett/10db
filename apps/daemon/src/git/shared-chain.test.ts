@@ -1,8 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, type TempDir } from '../../test/fixtures';
+import { createTempRepo, type TempDir, gitIn, hashText } from '../../test/fixtures';
 import { createGit, KeptRefMovedError, PassFolderOffBranchError } from './index';
 
 // Workbench spec §7.2: a shared hold's record is an unsigned commit of the folder's content, and the
@@ -26,13 +25,7 @@ afterEach(() => {
   repo.cleanup();
 });
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
 function write(rel: string, text: string): void {
   const file = join(repo.path, rel);
@@ -40,10 +33,7 @@ function write(rel: string, text: string): void {
   writeFileSync(file, text);
 }
 
-const hash = (text: string) =>
-  execFileSync('git', ['hash-object', '--stdin'], { input: text, env: isolatedGitEnv() })
-    .toString()
-    .trim();
+const hash = (text: string) => hashText(repo.path, text);
 
 const chain = (expect: string | null, paths: readonly string[], hold = 'clm_1', from?: string) =>
   git.chainCommit({
