@@ -7,7 +7,6 @@ import {
   isRuleAsking,
   listActiveProjects,
   listAnsweredByFoldKey,
-  listOpenByFoldKeyPrefix,
   listOpenFlagRows,
   type DbReader,
 } from '@10db/db';
@@ -144,12 +143,6 @@ export async function offerHandMadeFolders(
   closeGoneOrphanWorktreeCards(ctx.state.db, ctx.inbox);
   for (const project of listActiveProjects(ctx.state.db)) {
     if (project.delivery !== Delivery.PullRequest || !existsSync(project.repoPath)) continue;
-    withdraw(
-      ctx.state,
-      ctx.inbox,
-      project.id,
-      handMadeWorktreeFolders(project.repoPath).map(handMadeKey.spotlightMarker),
-    );
     const folders = foldersOf(project);
     if (folders.length === 0) continue;
     try {
@@ -165,7 +158,6 @@ export async function offerHandMadeFolders(
       }
       if (!isRuleAsking(ctx.state.db, project.id, DecisionRule.MergedWorktree)) {
         // The rule decides: it removes what is idle and unused, and what it leaves is not offered.
-        withdrawOtherMergedCards(ctx, project.id);
         withdraw(ctx.state, ctx.inbox, project.id, [handMadeKey.merged]);
         ctx.jobs.run(`${project.id}:${JobQueue.Ship}`, async (jobSignal) => {
           try {
@@ -184,7 +176,6 @@ export async function offerHandMadeFolders(
       const merged = await mergedHandMadeWorktrees(ctx, project, signal);
       // A look the daemon's stop cut short found only part of the set.
       if (signal.aborted) return;
-      withdrawOtherMergedCards(ctx, project.id);
       if (merged.length === 0) withdraw(ctx.state, ctx.inbox, project.id, [handMadeKey.merged]);
       else if (!allKept(ctx, project.id, merged))
         raise(ctx.inbox, project.id, {
@@ -209,19 +200,6 @@ function mergedFolder(folders: readonly string[], merged: readonly MergedHandMad
   const [first] = holding.length > 0 ? holding : folders;
   if (first === undefined) return '';
   return holding.length > 1 ? dirname(first) : first;
-}
-
-/** Withdraws the project's open merged cards under another key: ones raised once per set of worktrees. */
-function withdrawOtherMergedCards(ctx: DeliveryContext, projectId: ProjectId): void {
-  const others = listOpenByFoldKeyPrefix(ctx.state.db, MERGED_KEY_PREFIX).filter(
-    (card) => card.projectId === projectId && card.foldKey !== handMadeKey.merged,
-  );
-  withdraw(
-    ctx.state,
-    ctx.inbox,
-    projectId,
-    others.map((card) => card.foldKey),
-  );
 }
 
 /** The worktrees the builder answered Keep on, each on a merged card they kept. */
