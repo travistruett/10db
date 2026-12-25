@@ -8,6 +8,7 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
+import { valueOrWhenAborted } from '../abort-race';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import { raiseAppStartCard, type InboxService } from '../inbox';
@@ -249,28 +250,6 @@ export function createAppStart(deps: AppStartDeps): AppStart {
     return { up: true };
   }
 
-  /** The shared run's answer, or a stopped one the moment the caller's signal aborts. */
-  function untilAborted(run: Promise<AppUp>, signal: AbortSignal | undefined): Promise<AppUp> {
-    if (signal === undefined) return run;
-    return new Promise<AppUp>((resolve, reject) => {
-      const stoppedAnswer: AppUp = { up: false, why: 'the picture was stopped' };
-      if (signal.aborted) {
-        resolve(stoppedAnswer);
-        // This caller may be the only one waiting, and a rejection left unhandled ends the daemon.
-        run.catch(() => undefined);
-        return;
-      }
-      signal.addEventListener(
-        'abort',
-        () => {
-          resolve(stoppedAnswer);
-        },
-        { once: true },
-      );
-      run.then(resolve, reject);
-    });
-  }
-
   return {
     async ensureUp(projectId, signal) {
       if (life.stopping) return stoppingAnswer;
@@ -295,7 +274,10 @@ export function createAppStart(deps: AppStartDeps): AppStart {
         inflight.set(projectId, started);
         run = started;
       }
-      return untilAborted(run, signal);
+      // The shared run's answer, or a stopped one the moment this caller's signal aborts.
+      return signal === undefined
+        ? run
+        : valueOrWhenAborted(run, signal, { up: false, why: 'the picture was stopped' } as const);
     },
     async stop() {
       life.stopping = true;

@@ -31,6 +31,7 @@ import {
   insertJudgeCall,
   listAccountModels,
 } from '@10db/db';
+import { untilAborted } from '../abort-race';
 import { pause, type Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -48,7 +49,6 @@ import {
   sessionChoicePrompt,
   sessionNoulsPrompt,
 } from './session-answer';
-import { untilAborted } from './until-aborted';
 
 /** Logged calls are kept this long; older rows are deleted at start-up and once a day after. */
 export const JUDGE_LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
