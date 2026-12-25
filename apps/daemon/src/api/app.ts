@@ -233,7 +233,6 @@ import {
   PutSharingBody,
   ConnectReviewRouterBody,
   CreateReviewLinkBody,
-  ReviewNotesSentBody,
   ReviewLinkId,
   type CreateReviewLinkAnswer,
   type ReviewLinkDto,
@@ -419,7 +418,6 @@ export interface ReviewLinkRoutes {
   startOver(id: ReviewLinkId): Promise<ReviewLinkDto>;
   revokeAll(): Promise<ReviewLinkDto[]>;
   notes(id: ReviewLinkId): ReviewNoteDto[];
-  notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
 }
 
 export interface ApiDeps {
@@ -2123,16 +2121,6 @@ export function createApp(deps: ApiDeps) {
     .get('/review-links/:id/notes', (c) => {
       return deps.reviewLinks
         ? c.json(deps.reviewLinks.notes(ReviewLinkId.parse(c.req.param('id'))))
-        : c.json({ error: 'not_implemented' }, 501);
-    })
-    .post('/review-links/:id/notes/sent', async (c) => {
-      return deps.reviewLinks
-        ? c.json(
-            deps.reviewLinks.notesSent(
-              ReviewLinkId.parse(c.req.param('id')),
-              ReviewNotesSentBody.parse(await c.req.json()),
-            ),
-          )
         : c.json({ error: 'not_implemented' }, 501);
     })
     .get('/review-links/:id', (c) => {

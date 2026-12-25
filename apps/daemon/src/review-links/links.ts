@@ -27,14 +27,12 @@ import {
   type ReviewLinkId,
   type ReviewLinkUrlDto,
   type ReviewNoteDto,
-  type ReviewNotesSentBody,
   type RouterCheckAnswer,
   type ShareCheckDto,
   type TaskId,
   copyStartCommand,
 } from '@10db/contracts';
 import {
-  closeReviewNotes,
   endReviewLink,
   getPerson,
   getProject,
@@ -76,7 +74,6 @@ import {
 } from './control-client';
 import type { ReviewCrops } from './crops';
 import { dayStart, doorLinks, linkServes } from './door-links';
-import { settleFeedbackCard } from './feedback-card';
 import { toReviewNoteDto } from './note-dto';
 import { hashLinkPassword, newLinkSecret } from './link-secret';
 import { createRoadWatch, RoadWait } from './road-wait';
@@ -113,8 +110,6 @@ export interface ReviewLinks {
   revokeAll(): Promise<ReviewLinkDto[]>;
   /** Every note of the link, open first, oldest first. */
   notes(id: ReviewLinkId): ReviewNoteDto[];
-  /** Closes the named notes that are the link's and open, passes over the rest, and settles its Feedback card. */
-  notesSent(id: ReviewLinkId, body: ReviewNotesSentBody): ReviewLinkDto;
   /** Disconnect's: every link that hasn't ended, ended on the Mac. */
   endAll(): Promise<void>;
   start(): Promise<void>;
@@ -1023,15 +1018,6 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
       return listReviewNotes(state.db, id)
         .map((note) => toReviewNoteDto(note, link.route))
         .sort((a, b) => Number(a.closed) - Number(b.closed));
-    },
-    notesSent(id, body) {
-      return state.write((ctx) => {
-        const link = getReviewLink(ctx.tx, id);
-        if (link === null) throw new NotFoundError('review link', id);
-        closeReviewNotes(ctx, id, body.noteIds);
-        settleFeedbackCard(ctx, link, "Sent to the page's agent");
-        return dto(link);
-      });
     },
     async revoke(id) {
       return dto(await endOne(id));

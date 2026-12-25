@@ -5,7 +5,6 @@ import {
   PersonInput,
   PushSubscriptionInput,
   PutSharingBody,
-  ReviewNotesSentBody,
   RoutingRulesInput,
   StakeholderTimersDto,
   StayReachableBody,
@@ -215,12 +214,6 @@ export const SHARING_ACTIONS = {
     name: 'sharing.list-review-notes',
     says: 'List the notes people left on a review link',
     who: Who.Agent,
-  },
-  'POST /review-links/:id/notes/sent': {
-    name: 'sharing.mark-review-notes-sent',
-    says: "Mark a review link's notes as sent to the agent",
-    who: Who.Window,
-    body: { kind: 'json', schema: ReviewNotesSentBody },
   },
   'GET /people': {
     name: 'sharing.list-people',

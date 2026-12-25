@@ -111,8 +111,6 @@ This Mac's connection to its review router (Connect This Mac, Test and Disconnec
   (`InboxAnswerRefused` otherwise). Dismiss and Make Task close every open note and leave the answer to say who
   decided. Either with no note left is a `ConflictError`. `feedbackForMessage` counts or resolves the
   card as the builder sends, and raises or recounts it if the runner refuses an undelivered message.
-  For earlier clients, `notesSent`
-  (`POST /review-links/:id/notes/sent`) closes the named open notes, passes over the rest and settles the card.
   Retention resolves the card in the write that deletes the link. `note-dto.ts` turns a stored note into
   `ReviewNoteDto`, without the pick's selector or box. `scripts/seed-review-notes.ts` seeds a Ready snapshot, an Ended link, two notes and the card
   for the e2e.

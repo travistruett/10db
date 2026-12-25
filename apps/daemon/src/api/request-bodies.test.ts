@@ -292,7 +292,6 @@ const MALFORMED = ['[null]', '{not json'];
 /** Routes the test daemon can't serve: pairing is the share listener's, and it has no review road. */
 const ON_APP_ALONE: Readonly<Record<string, Listener>> = {
   'POST /devices/pair': Listener.Share,
-  'POST /review-links/:id/notes/sent': Listener.Main,
 };
 
 describe('the body of every route that changes something', () => {
