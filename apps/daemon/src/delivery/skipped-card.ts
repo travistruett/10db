@@ -100,6 +100,8 @@ export const SKIPPED_DETAIL = 'skippedRun';
 const CONFIG_DETAIL = 'listsConfig';
 /** The body of a failed run's card above the skipped calls listed on it, so a later listing replaces them. */
 const HEAD_DETAIL = 'skippedHead';
+/** The skip the head above already reaches: only those after it are listed again under it. */
+const HEAD_THROUGH_DETAIL = 'skippedHeadThrough';
 /** The heading of the body's config section, and the one earlier cards carry. */
 const CONFIG_HEADING =
   'Settings files this task changed, which run programs on your machine once they are in place:';
@@ -250,6 +252,7 @@ const manyOf = (note: string): string =>
 export function skippedParts(
   skips: readonly SkippedActionDto[],
   config: readonly string[] | null,
+  unread = config === null,
 ): { readonly rows: BlockRow[]; readonly tail: string | null } {
   const rows = skips
     .filter((s) => s.kind !== SkipKind.Question)
@@ -264,8 +267,8 @@ export function skippedParts(
       ? rows.map((row) => ({ ...row, note: manyOf(only) }))
       : rows;
   const lines: string[] = [];
-  if (config === null) lines.push("10db couldn't read which config files this task changed.");
-  else if (config.length > 0) {
+  if (unread) lines.push("10db couldn't read which config files this task changed.");
+  if (config !== null && config.length > 0) {
     lines.push(
       'Settings files this task changed, which run programs on your machine once they are in place:',
     );
@@ -278,8 +281,9 @@ export function skippedParts(
 export function skippedBody(
   skips: readonly SkippedActionDto[],
   config: readonly string[] | null,
+  unread = config === null,
 ): string {
-  const { rows, tail } = skippedParts(skips, config);
+  const { rows, tail } = skippedParts(skips, config, unread);
   const notes = new Set(rows.map((row) => row.note));
   const [shared] = [...notes];
   // One reason for every call is said once, above them.
@@ -448,32 +452,38 @@ export async function raiseSkippedCard(
       const stored = failed.detail?.[HEAD_DETAIL];
       // A card that already lists this run is listed again whole: every call of it and every config file it
       // named, once, over one Run these now.
-      const before =
-        failed.detail?.[SKIPPED_DETAIL] !== workstreamId
-          ? null
-          : typeof stored === 'string'
-            ? stored
-            : blockHeadOf(failed.detail);
-      const all =
-        before === null
-          ? skips
-          : listSkipsForWorkstream(ctx.tx, workstreamId).filter(
-              (s) => s.kind !== SkipKind.Question,
-            );
+      const relisting = failed.detail?.[SKIPPED_DETAIL] === workstreamId;
+      const head =
+        typeof stored === 'string' ? stored : (blockHeadOf(failed.detail) ?? failed.body);
+      // A card listed without keeping its head holds that listing in its body, so it stays as the head and
+      // only the calls after it are listed under it.
+      const legacy = relisting && typeof stored !== 'string' && blockHeadOf(failed.detail) === null;
+      const kept = SkippedActionId.safeParse(failed.detail?.[HEAD_THROUGH_DETAIL]);
+      const headThrough = legacy ? (last ?? null) : kept.success ? kept.data : null;
+      const all = !relisting
+        ? skips
+        : listSkipsForWorkstream(ctx.tx, workstreamId, headThrough ?? undefined).filter(
+            (s) => s.kind !== SkipKind.Question,
+          );
+      // The files listed before are kept when git can't be read now, and none the head names is said twice.
+      const inHead = new Set(relisting ? configListedIn(head) : []);
+      const earlier = relisting ? configListedIn(failed.body).filter((f) => !inHead.has(f)) : [];
       const config =
-        before === null || written === null
-          ? written
-          : [...new Set([...configListedIn(failed.body), ...written])];
+        written === null && earlier.length === 0
+          ? null
+          : [...new Set([...earlier, ...(written ?? []).filter((f) => !inHead.has(f))])];
       const skipIds = approvableOf(all).map((s) => s.id);
       // The builder answers for every call to run and config file listed, so such a listing is kept whole.
       const approves = skipIds.length > 0 || (config !== null && config.length > 0);
-      const parts = skippedParts(all, config);
+      const parts = skippedParts(all, config, written === null);
       const evals = coverageSection(coverageLinesOf(ctx.tx, workstreamId));
-      const head = before ?? blockHeadOf(failed.detail) ?? failed.body;
+      // What a later rewording put above the head stays above it.
+      const lead = relisting ? failed.body.indexOf(head.slice(0, 80)) : -1;
+      const above = lead > 0 ? failed.body.slice(0, lead) : '';
       rewordCard(
         ctx,
         failed.id,
-        `${before ?? failed.body}\n\n${withEvals(ctx.tx, workstreamId, skippedBody(all, config))}`,
+        `${above}${head}\n\n${withEvals(ctx.tx, workstreamId, skippedBody(all, config, written === null))}`,
         {
           // Closing itself adds to the card; the builder can still dismiss a notice they have read.
           options: [
@@ -495,6 +505,7 @@ export async function raiseSkippedCard(
             ...failed.detail,
             [SKIPPED_DETAIL]: workstreamId,
             [HEAD_DETAIL]: head,
+            [HEAD_THROUGH_DETAIL]: headThrough,
             skipIds,
             ...(approves ? { [WHOLE_BODY]: true } : {}),
             ...(approves && parts.rows.length > 0
