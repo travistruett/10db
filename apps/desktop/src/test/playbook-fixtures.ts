@@ -1,7 +1,6 @@
 import {
   KindDto,
   mintId,
-  PersonaDto,
   PlaybookDto,
   RIGORS,
   StepRole,
@@ -11,8 +10,6 @@ import {
   type PlaybookSource,
   type Rigor,
 } from '@10db/contracts';
-
-const AT = '2026-10-01T10:00:00.000Z';
 
 /** The steps each rigor runs before any scope changes them. */
 const DEFAULT_STEPS: Readonly<Record<Rigor, readonly StepRole[]>> = {
@@ -104,22 +101,6 @@ export function kindDto(over: Partial<KindDto> & { key: string }): KindDto {
     impliedBy: [],
     skills: [],
     position: 0,
-    ...over,
-  });
-}
-
-export function personaDto(
-  over: Partial<PersonaDto> & { key: string; role: StepRole },
-): PersonaDto {
-  return PersonaDto.parse({
-    id: mintId('Persona'),
-    name: over.key,
-    tools: 'read_only',
-    instructions: '',
-    skills: [],
-    archived: false,
-    createdAt: AT,
-    updatedAt: AT,
     ...over,
   });
 }
