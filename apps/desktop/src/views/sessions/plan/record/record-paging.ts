@@ -18,11 +18,10 @@ import { ANY } from './record-filters';
 export interface RecordNarrowing {
   readonly state: string;
   readonly kind: string;
-  readonly document: string;
   readonly q: string;
 }
 
-export const NOT_NARROWED: RecordNarrowing = { state: ANY, kind: ANY, document: ANY, q: '' };
+export const NOT_NARROWED: RecordNarrowing = { state: ANY, kind: ANY, q: '' };
 
 const pageSizeOf = (n: number): PlanRecordPageSize =>
   PLAN_RECORD_PAGE_SIZES.find((size) => size === n) ?? 25;
@@ -35,8 +34,8 @@ function isList<L extends PlanRecordList>(
   return page.list === list;
 }
 
-const isNarrowed = ({ q, state, kind, document }: RecordNarrowing): boolean =>
-  q.trim() !== '' || state !== ANY || kind !== ANY || document !== ANY;
+const isNarrowed = ({ q, state, kind }: RecordNarrowing): boolean =>
+  q.trim() !== '' || state !== ANY || kind !== ANY;
 
 /** The page asked for, the answer and the pager's props. */
 export function useRecordPage<L extends PlanRecordList>(
@@ -62,7 +61,6 @@ export function useRecordPage<L extends PlanRecordList>(
   const query = usePlanRecordPage(shapeId, list, {
     ...(state.success && state.data !== undefined ? { state: state.data } : {}),
     ...(kind.success && kind.data !== undefined ? { kind: kind.data } : {}),
-    ...(asked.document === ANY ? {} : { document: asked.document }),
     ...(q === '' ? {} : { q }),
     page: paging.page,
     pageSize: pageSizeOf(paging.pageSize),
