@@ -28,10 +28,15 @@ const VALUES_READ = 2000;
 /** What a path holds that is a name already, by the parameter's name. */
 const NAMES_ITSELF: ReadonlySet<string> = new Set(['host', 'suiteKey']);
 
-/** For a change Activity has no way to take back. */
+/** For what Activity has no way to take back. */
 const LASTING: NoticeDecision['undo'] = {
   state: 'final',
   reason: "Activity puts back only a project's settings",
+};
+/** A split renames its area in every open task too, which putting the areas back would not. */
+const SPLIT: NoticeDecision['undo'] = {
+  state: 'final',
+  reason: 'it split an area, which open tasks now name by its parts',
 };
 
 const Made = z.object({ id: z.string() });
@@ -126,9 +131,8 @@ export function createAgentChanges(deps: {
     // A line that says it all needs no body.
     const whole = more.length === 0 && only.length <= LINE_SHOWN;
     const one = whole ? only : PROJECT_SETTING_LABELS[first.field];
-    // A split renamed its area in every open task too, which putting the areas back would not.
     const undo: NoticeDecision['undo'] = sent.includes('areaSplits')
-      ? LASTING
+      ? SPLIT
       : {
           state: 'undoable',
           action: { kind: 'restore_project_fields', projectId: before.id, fields },
