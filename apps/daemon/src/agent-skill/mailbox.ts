@@ -103,7 +103,11 @@ function writeAtomically(path: string, content: string): void {
     }
     renameSync(staging, path);
   } catch (error) {
-    rmSync(staging, { force: true });
+    try {
+      rmSync(staging, { force: true });
+    } catch {
+      // The first error is the one to report.
+    }
     throw error;
   }
 }
