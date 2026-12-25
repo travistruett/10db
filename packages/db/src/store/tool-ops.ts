@@ -119,16 +119,9 @@ export function listStepToolOpResults(
     .map((row) => row.result);
 }
 
-export function insertToolOp(
-  ctx: WriteContext,
-  input: {
-    readonly workstreamId: WorkstreamId;
-    readonly sessionId: SessionId;
-    readonly opId: string;
-    readonly tool: string;
-    readonly result: Json;
-  },
-): void {
+type ToolOpInput = Omit<typeof schema.toolOps.$inferInsert, 'id' | 'createdAt'>;
+
+export function insertToolOp(ctx: WriteContext, input: ToolOpInput): void {
   ctx.tx
     .insert(schema.toolOps)
     .values({ id: mintId('ToolOp'), ...input, createdAt: ctx.now })
@@ -139,16 +132,7 @@ export function insertToolOp(
  * Gives an opId's record to a new session and result. An opId is unique per workstream, so a call
  * that must run again under an opId an earlier session used takes over its row instead of adding one.
  */
-export function replaceToolOp(
-  ctx: WriteContext,
-  input: {
-    readonly workstreamId: WorkstreamId;
-    readonly sessionId: SessionId;
-    readonly opId: string;
-    readonly tool: string;
-    readonly result: Json;
-  },
-): void {
+export function replaceToolOp(ctx: WriteContext, input: ToolOpInput): void {
   ctx.tx
     .update(schema.toolOps)
     .set({ sessionId: input.sessionId, tool: input.tool, result: input.result, createdAt: ctx.now })

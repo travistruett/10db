@@ -18,6 +18,7 @@ import {
 import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import * as schema from '../schema';
 import { cardRunIds } from './card-runs';
+import { chunks } from './id-chunks';
 import type { DbReader, WriteContext } from './store';
 
 /** Stands in `text_sha256` of a draft the builder edited, until a post replaces it with the text's hash. */
@@ -578,9 +579,6 @@ const SEND_PREFERENCE = [
   desc(schema.stakeholderSends.id),
 ] as const;
 
-/** Cards per read of `sendsForCards`, so no read binds more variables than SQLite allows. */
-const CARDS_PER_READ = 500;
-
 /** The card's live send, or its latest if none is live: a card may get a new one after a Take Back. */
 export function sendForCard(db: DbReader, inboxItemId: InboxItemId): StakeholderSendDto | null {
   const row = db
@@ -601,16 +599,11 @@ export function sendsForCards(
   inboxItemIds: readonly InboxItemId[],
 ): Map<InboxItemId, StakeholderSendDto> {
   const chosen = new Map<InboxItemId, SendRow>();
-  for (let from = 0; from < inboxItemIds.length; from += CARDS_PER_READ) {
+  for (const ids of chunks(inboxItemIds)) {
     const rows = db
       .select()
       .from(schema.stakeholderSends)
-      .where(
-        inArray(
-          schema.stakeholderSends.inboxItemId,
-          inboxItemIds.slice(from, from + CARDS_PER_READ),
-        ),
-      )
+      .where(inArray(schema.stakeholderSends.inboxItemId, ids))
       .orderBy(...SEND_PREFERENCE)
       .all();
     // Rows come best first, so the first of a card is the one `sendForCard` would pick.
@@ -618,13 +611,11 @@ export function sendsForCards(
   }
   const people = new Map<StakeholderSendId, SendPersonInput[]>();
   const sendIds = [...chosen.values()].map((row) => row.id);
-  for (let from = 0; from < sendIds.length; from += CARDS_PER_READ) {
+  for (const ids of chunks(sendIds)) {
     const rows = db
       .select()
       .from(schema.stakeholderSendPeople)
-      .where(
-        inArray(schema.stakeholderSendPeople.sendId, sendIds.slice(from, from + CARDS_PER_READ)),
-      )
+      .where(inArray(schema.stakeholderSendPeople.sendId, ids))
       .orderBy(asc(schema.stakeholderSendPeople.position))
       .all();
     for (const row of rows) {

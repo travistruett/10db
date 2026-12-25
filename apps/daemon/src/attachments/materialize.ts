@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
+import type { NewTaskAttachment } from '@10db/db';
 import { readRepoBytesIn, RepoConfigFileError } from '../sessions';
 
 // A task's attached files in a lane's copy: `.10db/attachments/<name>`, read-only, beside a `.gitignore`
@@ -14,13 +15,7 @@ export const ATTACHMENTS_DIR = '.10db/attachments';
 const IGNORE_ALL = '*\n';
 
 /** What a placing needs of an attachment's row. */
-export interface AttachmentToPlace {
-  readonly name: string;
-  readonly size: number;
-  readonly sha256: string;
-  readonly storedPath: string;
-  readonly description: string;
-}
+export type AttachmentToPlace = Omit<NewTaskAttachment, 'mediaType'>;
 
 /** A file as the lane finds it: its name in `.10db/attachments`, which may differ from the row's. */
 export interface PlacedAttachment {

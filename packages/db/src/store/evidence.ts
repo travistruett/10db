@@ -160,17 +160,8 @@ export function insertEvidence(ctx: WriteContext, input: NewEvidence): EvidenceD
 
 /** The run's newest landing record, or null when nothing has landed for it. */
 export function landingOf(db: DbReader, id: WorkstreamId): LandingDetail | null {
-  const row = db
-    .select()
-    .from(schema.evidence)
-    .where(
-      and(eq(schema.evidence.workstreamId, id), eq(schema.evidence.kind, EvidenceKind.Landing)),
-    )
-    .orderBy(desc(schema.evidence.id))
-    .get();
-  if (!row) return null;
-  const parsed = parseRow(row);
-  return parsed.kind === EvidenceKind.Landing ? parsed.detail : null;
+  const row = newestEvidenceOfKind(db, id, EvidenceKind.Landing);
+  return row?.kind === EvidenceKind.Landing ? row.detail : null;
 }
 
 /**

@@ -6,7 +6,6 @@ import {
   type ProjectId,
   type TaskAttachmentDto,
   type TaskAttachmentId,
-  type TaskAttachmentKind,
   type TaskId,
   type TaskLinkId,
 } from '@10db/contracts';
@@ -35,14 +34,7 @@ function emitChanged(ctx: WriteContext, taskId: TaskId): void {
 export type TaskAttachmentRow = typeof schema.taskAttachments.$inferSelect;
 
 /** A file already kept on disk, at `storedPath`, under its hash. */
-export interface NewTaskAttachment {
-  readonly name: string;
-  readonly mediaType: TaskAttachmentKind;
-  readonly size: number;
-  readonly sha256: string;
-  readonly storedPath: string;
-  readonly description: string;
-}
+export type NewTaskAttachment = Omit<TaskAttachmentRow, 'id' | 'taskId' | 'createdAt'>;
 
 /** The name a task can take: `name` itself, or `stem-2.ext`, `stem-3.ext`… when another file holds it. */
 function freeName(ctx: WriteContext, taskId: TaskId, name: string): string {

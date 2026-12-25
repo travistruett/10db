@@ -383,12 +383,7 @@ export function markTasksMadeByPass(
 
 /** Whether `passId` made the task for one of its pages, rather than the task joining from the Board. */
 export function madeByPass(db: DbReader, passId: PassId, taskId: TaskId): boolean {
-  const row = db
-    .select({ madeByPassId: schema.tasks.madeByPassId })
-    .from(schema.tasks)
-    .where(eq(schema.tasks.id, taskId))
-    .get();
-  return row?.madeByPassId === passId;
+  return passThatMadeTask(db, taskId) === passId;
 }
 
 /** The pass that made the task for one of its pages, even after the task left it; null when none did. */
