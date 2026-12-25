@@ -12,8 +12,20 @@ const HEAD_OPEN = /<head[\s>]/i;
 const HEAD_OPEN_LENGTH = 6;
 const PICKER_SRC = '/__10db/picker.js';
 
+/** Whether a source allows any script of `origin`: `'self'`, `*`, its scheme, or its host. */
+function allowsOrigin(source: string, origin: URL): boolean {
+  if (source === "'self'" || source === '*' || source === origin.protocol) return true;
+  // A source with a path allows only what is under it, so it is not read as allowing the picker.
+  const match = /^(?:(https?):\/\/)?(\*\.)?([a-z0-9.-]+)(?::(\d+|\*))?\/?$/.exec(source);
+  if (match === null) return false;
+  const [, scheme, wildcard, host = '', port] = match;
+  if (scheme === 'https' && origin.protocol !== 'https:') return false;
+  if (port !== undefined && port !== '*' && port !== (origin.port || '443')) return false;
+  return wildcard === undefined ? origin.hostname === host : origin.hostname.endsWith(`.${host}`);
+}
+
 /** One policy's answer: `''` needs no nonce, a nonce, or null when the policy forbids the script. */
-function nonceOfPolicy(policy: string): string | null {
+function nonceOfPolicy(policy: string, origin: URL): string | null {
   let element: string[] | null = null;
   let script: string[] | null = null;
   let fallback: string[] | null = null;
@@ -28,7 +40,11 @@ function nonceOfPolicy(policy: string): string | null {
   const effective = element ?? script ?? fallback;
   if (effective === null) return '';
   const lowered = effective.map((source) => source.toLowerCase());
-  if (lowered.includes("'self'") && !lowered.includes("'strict-dynamic'")) return '';
+  if (
+    !lowered.includes("'strict-dynamic'") &&
+    lowered.some((source) => allowsOrigin(source, origin))
+  )
+    return '';
   for (const source of effective) {
     if (source.toLowerCase().startsWith("'nonce-") && source.endsWith("'") && source.length > 8)
       return source.slice("'nonce-".length, -1);
@@ -39,13 +55,15 @@ function nonceOfPolicy(policy: string): string | null {
 /**
  * The nonce a script needs under `csp`, every `Content-Security-Policy` value of the answer: each value
  * holds policies split at its commas, and each must allow the script. `''` when a same-origin script runs
- * without one, null when a policy allows neither or the policies name different nonces.
+ * without one, null when a policy allows neither or the policies name different nonces. `appOrigin`
+ * is the https origin the page is served from.
  */
-export function pickerNonce(csp: readonly string[]): string | null {
+export function pickerNonce(csp: readonly string[], appOrigin: string): string | null {
+  const origin = new URL(appOrigin);
   let nonce = '';
   for (const value of csp) {
     for (const policy of value.split(',')) {
-      const next = nonceOfPolicy(policy);
+      const next = nonceOfPolicy(policy, origin);
       if (next === null) return null;
       if (next === '') continue;
       if (!NONCE.test(next)) return null;

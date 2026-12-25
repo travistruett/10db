@@ -13,6 +13,7 @@ async function tagged(chunks: (string | Buffer)[], nonce = ''): Promise<Buffer> 
   return Buffer.concat(out);
 }
 
+const APP = 'https://app.example.com';
 const TAG = '<script src="/__10db/picker.js"></script>';
 
 describe('the picker tag stream', () => {
@@ -40,24 +41,36 @@ describe('the picker tag stream', () => {
 
 describe('the nonce the picker needs', () => {
   it("is '' for no policy and for a same-origin script source", () => {
-    expect(pickerNonce([])).toBe('');
-    expect(pickerNonce(["script-src 'self'"])).toBe('');
-    expect(pickerNonce(["img-src 'none'"])).toBe('');
+    expect(pickerNonce([], APP)).toBe('');
+    expect(pickerNonce(["script-src 'self'"], APP)).toBe('');
+    expect(pickerNonce(["img-src 'none'"], APP)).toBe('');
   });
 
   it("is the nonce under 'strict-dynamic' and null when the policy forbids the script", () => {
-    expect(pickerNonce(["script-src 'nonce-abc' 'strict-dynamic'"])).toBe('abc');
-    expect(pickerNonce(["script-src 'self' 'nonce-abc' 'strict-dynamic'"])).toBe('abc');
-    expect(pickerNonce(["script-src 'self'; script-src-elem 'none'"])).toBeNull();
-    expect(pickerNonce(["script-src 'nonce-'"])).toBeNull();
-    expect(pickerNonce(["script-src 'none'"])).toBeNull();
-    expect(pickerNonce(["default-src 'none'"])).toBeNull();
+    expect(pickerNonce(["script-src 'nonce-abc' 'strict-dynamic'"], APP)).toBe('abc');
+    expect(pickerNonce(["script-src 'self' 'nonce-abc' 'strict-dynamic'"], APP)).toBe('abc');
+    expect(pickerNonce(["script-src 'self'; script-src-elem 'none'"], APP)).toBeNull();
+    expect(pickerNonce(["script-src 'nonce-'"], APP)).toBeNull();
+    expect(pickerNonce(["script-src 'none'"], APP)).toBeNull();
+    expect(pickerNonce(["default-src 'none'"], APP)).toBeNull();
+  });
+
+  it("is '' for a source that names the app by scheme, wildcard or host, and null for another's", () => {
+    for (const source of ['*', 'https:', 'app.example.com', 'https://*.example.com'])
+      expect.soft(pickerNonce([`script-src ${source} 'unsafe-inline'`], APP), source).toBe('');
+    for (const source of [
+      'http:',
+      'cdn.example.org',
+      'app.example.com:8443',
+      'app.example.com/js/',
+    ])
+      expect.soft(pickerNonce([`script-src ${source}`], APP), source).toBeNull();
   });
 
   it('needs every policy of every header to allow it', () => {
-    expect(pickerNonce(["script-src 'self', script-src 'none'"])).toBeNull();
-    expect(pickerNonce(["script-src 'self'", "script-src 'none'"])).toBeNull();
-    expect(pickerNonce(["script-src 'self', script-src 'nonce-q'"])).toBe('q');
-    expect(pickerNonce(["script-src 'nonce-a\"b'"])).toBeNull();
+    expect(pickerNonce(["script-src 'self', script-src 'none'"], APP)).toBeNull();
+    expect(pickerNonce(["script-src 'self'", "script-src 'none'"], APP)).toBeNull();
+    expect(pickerNonce(["script-src 'self', script-src 'nonce-q'"], APP)).toBe('q');
+    expect(pickerNonce(["script-src 'nonce-a\"b'"], APP)).toBeNull();
   });
 });
