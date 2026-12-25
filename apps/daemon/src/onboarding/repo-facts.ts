@@ -10,7 +10,7 @@ import {
   type ProjectFileSnapshot,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { packageManagerOf } from '../folders';
+import { packageManagerOf, plainJson } from '../folders';
 import type { Git } from '../git';
 import { Framework, inferServeCommand, readServePackages } from '../preview';
 import { composeFact, type ComposeFact, composeNameIn, projectNamesIn } from './compose-facts';
@@ -105,15 +105,6 @@ function jsonOf(text: string): unknown {
   }
 }
 
-/** A devcontainer file may carry comments; its strings are never read for `//`, so only whole-line ones go. */
-function withoutJsonComments(text: string): string {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .split('\n')
-    .filter((line) => !line.trimStart().startsWith('//'))
-    .join('\n');
-}
-
 function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnapshot | null {
   switch (found.kind) {
     case 'missing':
@@ -157,11 +148,13 @@ export async function readRepoFacts(
 
   const makefileName = MAKEFILES.find((name) => fileSet.has(name));
   const root = makefileName === undefined ? null : await text(makefileName);
+  // Normalized, as git names them: these are read, and a change to one re-proves the setup.
+  const includedPaths = includedMakefiles(root ?? '')
+    .map((path) => posix.normalize(path))
+    .filter((path) => fileSet.has(path))
+    .slice(0, 5);
   const included: string[] = [];
-  for (const path of includedMakefiles(root ?? '').slice(0, 5)) {
-    const normal = posix.normalize(path);
-    if (fileSet.has(normal)) included.push((await text(normal)) ?? '');
-  }
+  for (const path of includedPaths) included.push((await text(path)) ?? '');
   const makefileRaw = [root ?? '', ...included].join('\n');
   const makefile = withoutMakeComments(makefileRaw);
 
@@ -288,7 +281,7 @@ export async function readRepoFacts(
   );
   const devcontainerText = devcontainerPath === undefined ? null : await text(devcontainerPath);
   const devcontainer = Devcontainer.safeParse(
-    devcontainerText === null ? null : jsonOf(withoutJsonComments(devcontainerText)),
+    devcontainerText === null ? null : jsonOf(plainJson(devcontainerText)),
   );
   signal.throwIfAborted();
 
@@ -314,9 +307,7 @@ export async function readRepoFacts(
     composeNames: [...new Set(composeNames)],
     readFiles: [
       ...(makefileName === undefined ? [] : [makefileName]),
-      ...includedMakefiles(root ?? '')
-        .filter((p) => fileSet.has(posix.normalize(p)))
-        .slice(0, 5),
+      ...includedPaths,
       ...composeFound,
       ...envFiles,
       ...scriptTexts.keys(),

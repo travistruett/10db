@@ -91,6 +91,9 @@ function withoutTrailingCommas(text: string): string {
   return out;
 }
 
+/** JSON with comments and trailing commas, as tsconfig and dev container files are, as plain JSON. */
+export const plainJson = (text: string): string => withoutTrailingCommas(withoutComments(text));
+
 /** A path relative to `dir`, as a repository path; null when it leaves the repository. */
 function within(dir: string, path: string): string | null {
   const joined = posix.normalize(posix.join(dir === '' ? '.' : dir, path));
@@ -107,7 +110,7 @@ export function readPathAliases(config: { path: string; text: string } | null): 
   if (config === null) return NO_ALIASES;
   let raw: unknown;
   try {
-    raw = JSON.parse(withoutTrailingCommas(withoutComments(config.text)));
+    raw = JSON.parse(plainJson(config.text));
   } catch {
     return NO_ALIASES;
   }
