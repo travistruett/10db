@@ -13,10 +13,8 @@ export interface FakeIssue {
   readonly key: string;
   readonly title: string;
   readonly status?: { readonly name: string; readonly type: string };
-  readonly project?: string | null;
   readonly milestone?: string | null;
   readonly labels?: readonly string[];
-  readonly assignee?: string | null;
   readonly blockedBy?: readonly string[];
   readonly parentKey?: string | null;
   readonly openSubIssues?: number;
@@ -38,13 +36,13 @@ function rowOf(issue: FakeIssue, at: number) {
     url: `https://linear.app/sample/issue/${issue.key}`,
     status: issue.status ?? (at % 3 === 0 ? TODO : BACKLOG),
     labels: [...(issue.labels ?? [])],
-    project: named(issue.project),
+    project: null,
     milestone: named(issue.milestone),
     parentKey: issue.parentKey ?? null,
     openSubIssues: issue.openSubIssues ?? 0,
     subIssuesMore: false,
-    assignee: named(issue.assignee),
-    assignedToKeyOwner: issue.assignee === 'Sam Sample',
+    assignee: null,
+    assignedToKeyOwner: false,
     blockedBy: [...(issue.blockedBy ?? [])],
     taskId: issue.taskId ?? null,
     why: '',
@@ -112,7 +110,6 @@ export async function fakeLinearKey(
   projectId: string,
   issues: readonly FakeIssue[],
   answers: {
-    readonly list?: () => { status: number; json: unknown };
     /** Held until this settles before the import answers, so a test can press again while one is running. */
     readonly importGate?: Promise<void>;
   } = {},
@@ -137,20 +134,17 @@ export async function fakeLinearKey(
         })
       : route.fallback(),
   );
-  await page.route(`${base}/linear/issues`, (route) => {
-    const custom = answers.list?.();
-    return route.fulfill(
-      custom ?? {
-        json: {
-          issues: issues.map(rowOf),
-          truncated: false,
-          cutBy: null,
-          workspaceName: 'Sample Workspace',
-          keyOwnerName: 'Sam Sample',
-        },
+  await page.route(`${base}/linear/issues`, (route) =>
+    route.fulfill({
+      json: {
+        issues: issues.map(rowOf),
+        truncated: false,
+        cutBy: null,
+        workspaceName: 'Sample Workspace',
+        keyOwnerName: 'Sam Sample',
       },
-    );
-  });
+    }),
+  );
   await page.route(`${base}/linear/issues/import`, async (route) => {
     const body = ImportBody.parse(route.request().postDataJSON());
     imports.push(body);
