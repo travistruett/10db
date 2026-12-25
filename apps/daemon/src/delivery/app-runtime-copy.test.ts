@@ -36,6 +36,7 @@ import { ManualClock } from '../clock';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { tempDir } from '../../test/fixtures';
+import { engines, withProfile } from '../../test/profile-stack';
 import { COPY_JOURNAL_PREFIX } from './copy-journal';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { runtimeAppFor } from '../lane-browser';
@@ -97,46 +98,9 @@ describe('a made copy kept by a failed stack removal', () => {
   it('is no longer held by the runtime, so its sweep retires it', async () => {
     let refuses = true;
     let folder = '';
-    const stack = {
-      copyStacks: {
-        containersOf: () =>
-          Promise.resolve({
-            engineDown: false,
-            containers: [
-              {
-                id: 'web',
-                socket: '/var/run/docker.sock',
-                project: 'p',
-                service: 'proxy',
-                workingDir: folder,
-                running: true,
-                ports: [],
-              },
-            ],
-          }),
-        stackOnPort: () => Promise.resolve([]),
-      },
-      composeEngine: {
-        containersOf: (socket: string, project: string) =>
-          Promise.resolve([
-            {
-              id: 'web',
-              names: ['/web'],
-              image: 'app',
-              binds: [],
-              composeDir: folder,
-              composeProject: project,
-              socket,
-            },
-          ]),
-        removeContainer: () => (refuses ? Promise.reject(new Error('refused')) : Promise.resolve()),
-        networksOf: () => Promise.resolve([]),
-        removeNetwork: () => Promise.resolve(),
-        volumesOf: () => Promise.resolve([]),
-        removeVolume: () => Promise.resolve(),
-      },
-    };
-    const runtime = copyAppRuntime({ ...h, ctx: { ...h.ctx, ...stack } }, () =>
+    const { stacks, compose } = engines(() => folder, { fails: () => refuses });
+    const ctx = { ...h.ctx, copyStacks: stacks, composeEngine: compose };
+    const runtime = copyAppRuntime({ ...h, ctx }, () =>
       Promise.reject(new Error('no sign-in here')),
     );
     const target = { kind: AppTargetKind.Onboarding, projectId: h.project.id } as const;
@@ -149,21 +113,7 @@ describe('a made copy kept by a failed stack removal', () => {
     folder = held.lease.copy.folder;
     held.lease.release();
     // Only a project with a copy profile has a stack to remove.
-    h.store.write((w) => {
-      setProjectFile(
-        w,
-        h.project.id,
-        parseProjectFile(
-          JSON.stringify({
-            actions: {},
-            copy: {
-              compose: { files: ['compose.yml'], web: { service: 'proxy', port: 80 } },
-              teardown: { name: 'Drop', command: 'true' },
-            },
-          }),
-        ),
-      );
-    });
+    withProfile(h);
 
     expect(await runtime.retire(target)).toBeNull();
     expect(existsSync(folder)).toBe(true);
