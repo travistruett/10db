@@ -1,3 +1,4 @@
+import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
 import type { z } from 'zod';
 
 /** A typed fetch wrapper for tests: parses every response with the schema given and throws on a status of 400 or more. */
@@ -12,6 +13,7 @@ export function apiClient(url: string, token: string) {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

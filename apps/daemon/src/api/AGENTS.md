@@ -1,15 +1,17 @@
 # apps/daemon/src/api
 
-- The project's `integrations/linear/reads` routes are for builder clients. Saving a key or selecting
-  a connection and checking issues require the builder header. No reply includes the key.
+- Saving a Linear key, selecting a connection and checking issues are the builder's, and an agent's read of
+  `integrations/linear/reads` says only whether the project is connected. No reply includes the key.
 
 - `src/api/` is typechecked by the desktop app too (it imports `AppType`). Code there must not import
   `node:*` modules or `@10db/db`; receive services through the `ApiServices` interface (passed in `ApiDeps`).
-- The agents' token (the 10db-task skill, the builder MCP) reaches only the routes in `AGENT_SKILL_ALLOWED`
-  (`agent-skill-access.ts`). A new route goes there, naming the skill command or builder tool that calls it, or into `AGENT_SKILL_REFUSED` (`agent-skill-refused.ts`);
-  `render-reads.test.ts` fails while it is in neither. `PATCH /projects/:projectId` takes only
-  `AGENT_SKILL_PROJECT_FIELDS` from the skill, and a patch that changes the account, backup or a harness needs both
-  `expectedAccountId` and `expectedFallbackAccountId` (`project-patch-route.ts`).
+- `actions/` is the one table of what each route does and who may call it
+  (`decisions/2026-12-25-agents-reach-every-action-but-four-groups.md`). A new route gets its entry in the same change:
+  its area's file, with the schema it parses its body and query with. A schema only a route reads lives in
+  `request-schemas.ts`, since the table can't import `app.ts`. A caller without the builder's answerer header is an
+  agent, the window's own token included, so a test that stands for the window sends it (`test/api-client.ts`).
+- A project patch that changes the account, backup or a harness needs both `expectedAccountId` and
+  `expectedFallbackAccountId` (`project-patch-route.ts`).
 - `app-static.ts` serves the phone's app (`apps/desktop/dist-app/`, built by `pnpm --filter @10db/desktop
   build:app`) for `GET /app/*` on the share listener: a file the build made, else `app.html` for an address with no
   extension, with the CSP (no inline script, `connect-src` the request's own Host over `wss`). The bundle carries it

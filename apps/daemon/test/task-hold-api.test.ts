@@ -1,4 +1,11 @@
-import { ProjectDto, TaskDto, WorkstreamDto, WorkstreamState as S } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  ProjectDto,
+  TaskDto,
+  WorkstreamDto,
+  WorkstreamState as S,
+} from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -39,7 +46,11 @@ const api = () => apiClient(daemon.url, daemon.token);
 async function send(path: string) {
   const res = await fetch(`${daemon.url}${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${daemon.token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
+      'content-type': 'application/json',
+    },
     body: '{}',
   });
   return { status: res.status, body: z.unknown().parse(await res.json()) };

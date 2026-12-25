@@ -1,7 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mintId, ProjectDto, TaskDto, WorkstreamChangesDto, WorkstreamDto } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  mintId,
+  ProjectDto,
+  TaskDto,
+  WorkstreamChangesDto,
+  WorkstreamDto,
+} from '@10db/contracts';
 import { insertToolOp, patchWorkstream } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -46,7 +54,7 @@ const rawGit = (...args: string[]) =>
 
 async function get(path: string) {
   const res = await fetch(`${daemon.url}${path}`, {
-    headers: { Authorization: `Bearer ${daemon.token}` },
+    headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
   });
   return { status: res.status, body: z.unknown().parse(await res.json()) };
 }

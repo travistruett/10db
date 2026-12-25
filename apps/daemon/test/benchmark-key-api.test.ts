@@ -1,5 +1,5 @@
 import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
-import { BenchmarkStatusDto } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, BenchmarkStatusDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
 import { AA_KEY_ACCOUNT, keychainWith } from '../src/environment';
@@ -96,6 +96,7 @@ async function start(
       method,
       headers: {
         Authorization: `Bearer ${daemon?.token ?? ''}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

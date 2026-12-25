@@ -1,3 +1,4 @@
+import { ANSWERER_HEADER, Answerer } from '@10db/contracts';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { E2E_DIR, E2E_TOKEN } from './paths';
 const Created = z.looseObject({ id: z.string() });
 
 /** The UI token's header, for the daemon's own routes. */
-export const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
+export const auth = { Authorization: `Bearer ${E2E_TOKEN}`, [ANSWERER_HEADER]: Answerer.Builder };
 
 /** A disposable repository for the project, with `files` committed; git config comes from nowhere but this repo. */
 export function createRepository(

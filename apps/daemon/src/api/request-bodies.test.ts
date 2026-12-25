@@ -15,6 +15,7 @@ import { createTempRepo, tempDir } from '../../test/fixtures';
 import type { RunningDaemon } from '../daemon';
 import { Listener } from '../listeners';
 import { FakeAdapter } from '../sessions';
+import { ACTIONS } from './actions';
 import { createApp, type ApiDeps } from './app';
 
 /**
@@ -368,6 +369,15 @@ describe('the body of every route that changes something', () => {
 
     expect(notRefused).toEqual([]);
     expect(rowCounts()).toEqual(before);
+  });
+});
+
+describe('the table of actions', () => {
+  it('has a body for every route that reads one, and for no other', () => {
+    const described = Object.entries(ACTIONS).flatMap(([route, { body }]) =>
+      body === undefined ? [] : [route],
+    );
+    expect(described.sort()).toEqual(routes.filter((route) => !(route in NO_BODY)));
   });
 });
 

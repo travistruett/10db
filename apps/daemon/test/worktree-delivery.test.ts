@@ -9,6 +9,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ANSWERER_HEADER,
+  Answerer,
   BatchDto,
   BatchStartResult,
   DaemonEvent,
@@ -162,7 +164,11 @@ async function start(gateCommand = 'true', maxLanes = 3) {
   const request = (method: string, path: string, body: unknown) =>
     fetch(`${running.url}${path}`, {
       method,
-      headers: { Authorization: `Bearer ${running.token}`, 'content-type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${running.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify(body),
     });
   /** Waits for one open question from each named lane and answers them all. */

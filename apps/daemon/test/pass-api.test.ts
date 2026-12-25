@@ -523,7 +523,7 @@ async function postMessage(task: TaskDto, text: string, path = 'thread', mention
   if (mention !== undefined) form.set('mention', mention);
   const res = await fetch(`${daemon.url}/tasks/${task.id}/${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}` },
+    headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     body: form,
   });
   return res.status;
@@ -567,7 +567,7 @@ describe("a page's messages and Stop over HTTP", () => {
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
 
     expect(res.status).toBe(204);
@@ -586,7 +586,7 @@ describe("a page's messages and Stop over HTTP", () => {
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(res.status).toBe(204);
     expect(runOf(task)).toEqual(ready);
@@ -615,6 +615,7 @@ describe("a page's messages and Stop over HTTP", () => {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${daemon.token}`,
+              [ANSWERER_HEADER]: Answerer.Builder,
               'content-type': 'application/json',
             },
             body: JSON.stringify({ text: 'And this', mentions: [file] }),
@@ -633,7 +634,7 @@ describe("a page's messages and Stop over HTTP", () => {
     const task = await taskOn(project, 'Settings: alone', ['settings']);
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(res.status).toBe(409);
   });
@@ -643,7 +644,11 @@ describe('Sign Off over HTTP', () => {
   const signOffOf = (pass: { id: PassDto['id'] }, task: TaskDto, method = 'POST') =>
     fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/sign-off`, {
       method,
-      headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       ...(method === 'POST' ? { body: '{}' } : {}),
     });
   const readyOf = async (title: string) => {
@@ -914,7 +919,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
     const { task, pass } = await openedPage(WORKING);
     await waitFor(() => existsSync(inCopy(PAGE_FILE)));
     const preview = await fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/take-out`, {
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(preview.status).toBe(200);
     expect(TakeOutPreviewDto.parse(await preview.json())).toEqual({ shared: [] });
@@ -932,7 +937,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
     const { task, pass } = await openedPage(SHARED);
     await waitFor(() => existsSync(inCopy(SHARED_FILE)));
     const preview = await fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/take-out`, {
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(TakeOutPreviewDto.parse(await preview.json())).toEqual({
       shared: [{ seq: 1, paths: [SHARED_FILE], dropRefusal: null, laterPages: [] }],

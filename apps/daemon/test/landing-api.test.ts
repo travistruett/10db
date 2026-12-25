@@ -1,5 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { ActivityPageDto, InboxItemDto, ProjectDto, TaskDto } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  ActivityPageDto,
+  InboxItemDto,
+  ProjectDto,
+  TaskDto,
+} from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -81,7 +88,11 @@ async function refusal(
 ): Promise<{ status: number; message: string }> {
   const res = await fetch(`${daemon?.url ?? ''}${path}`, {
     method,
-    headers: { Authorization: `Bearer ${daemon?.token ?? ''}`, 'content-type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${daemon?.token ?? ''}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
+      'content-type': 'application/json',
+    },
     body: JSON.stringify(body),
   });
   const parsed: unknown = JSON.parse(await res.text());

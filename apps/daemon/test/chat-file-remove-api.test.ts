@@ -1,5 +1,12 @@
 import { existsSync } from 'node:fs';
-import { ChatDto, ProjectDto, SHAPE_FILES_MAX, ShapeFileDto } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  ChatDto,
+  ProjectDto,
+  SHAPE_FILES_MAX,
+  ShapeFileDto,
+} from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
@@ -47,6 +54,7 @@ const send = (method: string, path: string, body?: string) =>
     method,
     headers: {
       Authorization: `Bearer ${daemon.token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
       'content-type': 'application/json',
     },
     ...(body === undefined ? {} : { body }),

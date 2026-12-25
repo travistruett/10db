@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ANSWERER_HEADER,
+  Answerer,
   PlanImportPreview,
   PlanImportResult,
   ProjectDto,
@@ -52,6 +54,7 @@ async function post(path: string, body: unknown) {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${daemon.token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
       'content-type': 'application/json',
     },
     body: JSON.stringify(body),

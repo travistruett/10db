@@ -1,4 +1,6 @@
 import {
+  ANSWERER_HEADER,
+  Answerer,
   Delivery,
   ProjectDto,
   TaskDto,
@@ -66,7 +68,7 @@ async function task(): Promise<TaskId> {
 const send = (taskId: TaskId, messageId: string) =>
   fetch(`${daemon.url}/tasks/${taskId}/thread/${messageId}/send-to-agent`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}` },
+    headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
   });
 
 describe('POST /tasks/:taskId/thread/:messageId/send-to-agent', () => {
