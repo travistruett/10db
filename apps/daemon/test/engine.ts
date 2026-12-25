@@ -125,6 +125,7 @@ import type { SlackClient } from '../src/slack';
 import { createInboxService, createParkAnswers, type InboxService } from '../src/inbox';
 import { droppingEdgeWrite, droppingWrite } from '../src/daemon/release-dependents';
 import { createStallCardAnswers } from '../src/stalls';
+import { applyBaseRedAnswer } from '../src/delivery/base-red-hold';
 import { silentLogger } from '../src/log';
 import { protectedPaths } from '../src/guard';
 import { createMcpHandler } from '../src/mcp';
@@ -533,8 +534,10 @@ export async function createTestEngine(
   const inbox = createInboxService({
     state,
     judgeOff: triageJudge.off,
-    onFlagAnswerInWrite: (ctx, item, answer) =>
-      applySkippedChoice(ctx, item, answer) ? startFollowUps : undefined,
+    onFlagAnswerInWrite: (ctx, item, answer) => {
+      applyBaseRedAnswer(ctx, item, answer);
+      return applySkippedChoice(ctx, item, answer) ? startFollowUps : undefined;
+    },
     parkWaiting: (id) => {
       runner?.parkFor(id);
     },

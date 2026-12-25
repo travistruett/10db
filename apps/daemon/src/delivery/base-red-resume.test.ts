@@ -2,7 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BaseVerdict, type WorkstreamId } from '@10db/contracts';
-import { activeClaims, findOpenByFoldKey, getWorkstreamRow, listBaseGateVerdicts } from '@10db/db';
+import {
+  activeClaims,
+  findOpenByFoldKey,
+  getWorkstreamRow,
+  listBaseGateVerdicts,
+  listTasks,
+} from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { isolatedGitEnv, waitFor } from '../../test/fixtures';
@@ -151,5 +157,45 @@ describe('runs held on a red base branch', () => {
     await e.runner.idle();
     expect(ws(second).state).toBe('DONE');
     expect([alpha, beta].map((id) => ws(id).attempt)).toEqual([1, 0]);
+  });
+
+  // Value: protects=File Fix Task on a base-red card stands while its task is open; fails_when=the next
+  // tick or restart raises the card again, so a second answer files a second copy of the task;
+  // why_new=escaped bug in the recovery of held runs; no_claim=what happens once the fix task closes.
+  it('raises no second card after File Fix Task while the fix task is open', async () => {
+    engine = await createTestEngine({ Alpha: [[turn], [turn]] }, { gateCommand: GATE });
+    const e = engine;
+    const git = (...args: string[]): void => {
+      execFileSync('git', args, { cwd: e.repoPath, env: isolatedGitEnv() });
+    };
+    writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
+    git('add', 'BROKEN');
+    git('commit', '-q', '-m', 'break the base');
+    const alpha = e.addTask('Alpha').workstream.id;
+    for (const _ of ['records the base red', 'held']) {
+      e.launch(alpha);
+      await e.runner.idle();
+    }
+    const held = getWorkstreamRow(e.store.db, alpha).nextAction;
+    if (held.kind !== 'base_red') throw new Error('Alpha is not held');
+    const key = baseRedKey(e.project.id, held.branch);
+
+    e.inbox.answer(held.inboxId, { choice: 'File Fix Task' });
+    const tasks = () => listTasks(e.store.db, e.project.id).length;
+    const filed = tasks();
+    await createBaseRedResume({
+      state: e.state,
+      git: createGit(),
+      fetch: () => Promise.reject(new Error('a shared folder fetches nothing')),
+      clock: e.clock,
+      onLaneFreed: () => undefined,
+      logger: silentLogger,
+    }).tick();
+
+    expect(findOpenByFoldKey(e.store.db, e.project.id, key)).toBeUndefined();
+    expect(getWorkstreamRow(e.store.db, alpha).nextAction).toMatchObject({
+      inboxId: held.inboxId,
+    });
+    expect(tasks()).toBe(filed);
   });
 });

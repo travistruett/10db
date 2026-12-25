@@ -17,7 +17,7 @@ import {
   type ProjectId,
   type RequiredCheckJobDto,
   type TaskDto,
-  type TaskId,
+  TaskId,
   Urgency,
   WorkstreamId,
 } from '@10db/contracts';
@@ -1881,12 +1881,14 @@ export const baseRedKey = (projectId: ProjectId, branch: string): string =>
   `${BASE_RED_KEY_PREFIX}${projectId}:${branch}`;
 
 /** The `detail` key of a base-red card; it holds the project and branch its answer files a fix task for. */
-const BASE_RED_DETAIL = 'baseRed';
+export const BASE_RED_DETAIL = 'baseRed';
 
 const BaseRedDetail = z.object({
   projectId: z.string(),
   branch: z.string().min(1),
   keys: z.array(z.string()),
+  /** The task File Fix Task filed from the card. */
+  fixTaskId: TaskId.optional(),
 });
 
 /** The branch and keys a base-red card was raised for, read from its stored detail; null for any other card. */
