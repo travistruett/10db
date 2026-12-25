@@ -16,6 +16,8 @@ import { addFiles } from '../../conversation/dropped-files';
 import { ContentWidth } from '../../shell/content-width';
 import { composerPhase } from '../../conversation/composer-phase';
 import {
+  afterFailedSend,
+  afterSend,
   applyDraftChange,
   EMPTY_DRAFT,
   hasContent,
@@ -211,7 +213,14 @@ export function FreshTab({
     setCreateError(null);
     const again = retry.current;
     // A send that was asked for goes again as it was; a plain make leaves the draft for the builder to send.
-    ensureChat(again?.send ?? null, [], again?.plan ?? false).catch(failed);
+    const sent = again?.send?.draft;
+    // The failed send put its words back in the input, so they leave it again, as they do on Send.
+    const key = draftKey.fresh(tab.id);
+    if (sent !== undefined) sessionDrafts.set(key, afterSend(sessionDrafts.get(key), sent));
+    ensureChat(again?.send ?? null, [], again?.plan ?? false).catch((error: unknown) => {
+      if (sent !== undefined) sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), sent));
+      failed(error);
+    });
   };
 
   const bring = (files: File[]): void => {
