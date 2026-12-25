@@ -2172,15 +2172,23 @@ export function startPictures(deps: PicturesDeps): Pictures {
 
   /** The daemon's API port once it listens; null when `signal` aborts first (a shutdown before it listens). */
   function awaitPort(signal: AbortSignal): Promise<number | null> {
+    // The listener goes once either side answers: one signal serves many calls.
+    const answered = new AbortController();
     return Promise.race([
       deps.daemonPort,
       new Promise<null>((resolve) => {
-        signal.addEventListener('abort', () => {
-          resolve(null);
-        });
+        signal.addEventListener(
+          'abort',
+          () => {
+            resolve(null);
+          },
+          { signal: answered.signal },
+        );
         if (signal.aborted) resolve(null);
       }),
-    ]);
+    ]).finally(() => {
+      answered.abort();
+    });
   }
 
   /** A session keyed only by copy id cannot authorize another launch of its Compose app. */
