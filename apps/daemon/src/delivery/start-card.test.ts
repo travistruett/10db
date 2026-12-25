@@ -12,7 +12,7 @@ import {
   type InboxService,
 } from '../inbox';
 import { raise } from './context';
-import { closeStartRefusalsUnderTitleKeys, createStartCardAnswers, StartChoice } from './index';
+import { createStartCardAnswers, StartChoice } from './index';
 
 let h: DeliveryHarness;
 let inbox: InboxService;
@@ -77,25 +77,6 @@ describe('the answers of a refused start', () => {
       fix.id,
     );
     expect(h.cards()).toEqual([]);
-  });
-});
-
-describe('the refusals an earlier daemon raised under a title key', () => {
-  it('are closed once, and a card under a cause name is kept', async () => {
-    const { tasks, card } = await refusedStart('Alpha');
-    const ids = tasks.map((t) => t.id).join(',');
-    raise(inbox, h.project.id, {
-      title: 'Not started: your checkout has uncommitted changes',
-      body: 'Older words',
-      foldKey: `start-refused:${ids}:Not started: your checkout has uncommitted changes`,
-      tier: CardTier.Ask,
-      urgency: Urgency.Normal,
-      closesWhen: BY_ANSWER,
-      decision: decidedByBuilder(BuilderOwns.YourHands),
-    });
-    expect(h.cards()).toHaveLength(2);
-    expect(closeStartRefusalsUnderTitleKeys(h.store.db, inbox)).toBe(1);
-    expect(h.only(h.cards()).id).toBe(card.id);
   });
 });
 

@@ -14,6 +14,7 @@ import type { Git, WorktreeOwner } from '../git';
 import { raiseGateHostCards, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { takeFoundHostsReading } from '../registries';
+import { singleQuoted } from '../sandbox';
 import { BlockedRun, type GateRunner } from '../verify';
 import {
   checkInstall,
@@ -57,8 +58,6 @@ function recordedPnpm(root: string, packageDir: string): string {
   }
 }
 
-const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
-
 /** What a builder reads when the node a project pins is not installed here. */
 function unmetNodeSentence(pin: NodePin): string {
   const exact = /^\d+(?:\.\d+){0,2}$/.test(pin.spec);
@@ -91,16 +90,16 @@ export function installCommand(
   nodeBinDir: string | null = null,
 ): string {
   // A package below the root installs from its own folder, where its lockfile is.
-  const enter = packageDir === ROOT_PACKAGE ? [] : [`cd ${quoted(packageDir)} &&`];
+  const enter = packageDir === ROOT_PACKAGE ? [] : [`cd ${singleQuoted(packageDir)} &&`];
   return [
     ...enter,
     // The node the project pins goes first, so pnpm's engine check and its child programs run on it.
-    ...(nodeBinDir === null ? [] : [`PATH=${quoted(nodeBinDir)}:"$PATH"`]),
+    ...(nodeBinDir === null ? [] : [`PATH=${singleQuoted(nodeBinDir)}:"$PATH"`]),
     // A blocked registry host answers every request with a refusal; the default retries, a minute
     // apart, would keep the cut waiting for minutes before it says so.
     'pnpm_config_fetch_retries=1 pnpm_config_fetch_retry_mintimeout=1000 pnpm_config_fetch_retry_maxtimeout=5000',
     'pnpm_config_manage_package_manager_versions=false COREPACK_ENABLE_STRICT=0 COREPACK_ENABLE_AUTO_PIN=0',
-    quoted(pnpm),
+    singleQuoted(pnpm),
     `install ${mode === 'update' ? '--no-frozen-lockfile' : '--frozen-lockfile'} --ignore-scripts --ignore-pnpmfile`,
     '--store-dir "$pnpm_config_store_dir" --modules-dir node_modules --virtual-store-dir node_modules/.pnpm',
   ].join(' ');

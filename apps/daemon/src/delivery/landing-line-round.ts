@@ -50,7 +50,10 @@ interface RoundBase {
 
 const baseKey = (repo: string, base: string): string => `${repo}\n${base}`;
 
-/** Whether 10db lands this batch's pull request itself: a root batch set to merge by itself. */
+/**
+ * Whether 10db lands this batch's pull request itself: a root batch set to merge by itself. A pull request
+ * held for the builder is the builder's to update.
+ */
 export function landsItself(batch: BatchDto): boolean {
   return (
     batch.state === BatchState.Shipped &&

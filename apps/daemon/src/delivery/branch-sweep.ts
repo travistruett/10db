@@ -13,6 +13,7 @@ import {
   type ProjectDto,
   type ProjectId,
   type TaskId,
+  TERMINAL_STATES,
 } from '@10db/contracts';
 import {
   activeClaims,
@@ -359,11 +360,7 @@ export function queueLaneBranchSweep(
 }
 
 /** The run states after which a lane branch may be swept: a failed run's goes once its task is closed. */
-const ENDED: readonly unknown[] = [
-  WorkstreamState.Done,
-  WorkstreamState.Cancelled,
-  WorkstreamState.Failed,
-];
+const ENDED: readonly unknown[] = TERMINAL_STATES;
 
 /** Sweeps a project's lane branches when one of its lane runs ends. */
 export function subscribeLaneBranchSweep(

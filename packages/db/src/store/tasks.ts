@@ -34,7 +34,6 @@ import {
   Why,
   WorkstreamId,
   WorkstreamState,
-  WHOLE_PROJECT_PAGE,
   WorkspaceMode,
   Rigor,
   RigorSource,
@@ -481,34 +480,6 @@ export function insertPassPageTask(
     reason: null,
     proposalId: null,
     ...(input.goalId === null ? {} : { goalId: input.goalId }),
-  });
-}
-
-/**
- * Writes the task of a pass of one, in the caller's write: the whole-project page alone, in Your folder, the
- * brief as its description. The page is no project area, so the unknown-area check is skipped. The caller marks
- * the task as the pass's (`markTasksMadeByPass`) once the pass row exists.
- */
-export function insertWholeProjectTask(
-  ctx: WriteContext,
-  projectId: ProjectId,
-  input: {
-    readonly title: string;
-    readonly brief: string;
-    readonly acceptanceCriteria?: readonly string[];
-  },
-): TaskDto {
-  const project = getProject(ctx.tx, projectId);
-  return writeTask(ctx, projectId, {
-    title: Title.parse(input.title),
-    description: input.brief,
-    acceptanceCriteria: [...(input.acceptanceCriteria ?? [])],
-    areas: [WHOLE_PROJECT_PAGE.name],
-    dependsOn: [],
-    landing: taskLandingFor(project),
-    workspaceMode: WorkspaceMode.Shared,
-    reason: null,
-    proposalId: null,
   });
 }
 
@@ -2674,12 +2645,7 @@ function endedAndCancelled(db: DbReader, id: TaskId): EndedTask | null {
     .leftJoin(schema.batches, eq(schema.batches.id, schema.workstreams.batchId))
     .where(eq(schema.workstreams.taskId, id))
     .all();
-  const ended: readonly string[] = [
-    WorkstreamState.Cancelled,
-    WorkstreamState.Failed,
-    WorkstreamState.Done,
-  ];
-  if (!runs.every((run) => ended.includes(run.state))) return null;
+  if (!runs.every((run) => isTerminal(run.state))) return null;
   if (runs.every((run) => run.state === WorkstreamState.Cancelled)) return null;
   const onItsWay: readonly (string | null)[] = [
     BatchState.Cutting,
@@ -2743,8 +2709,6 @@ export function patchTask(
   id: TaskId,
   patch: TaskPatch,
   proposed?: Placement,
-  /** Who gave the rigor the patch sets, when it sets one; the builder's, which pins it, when left out. */
-  rigorSource?: RigorSource,
 ): TaskDto {
   const changes = TaskPatch.parse(patch);
   if (changes.kinds !== undefined)
@@ -2788,11 +2752,11 @@ export function patchTask(
     .update(schema.tasks)
     .set({
       ...fields,
-      // A rigor the patch sets is pinned by whoever set it, with no reason of its own; clearing it hands the task back to sizing.
+      // A rigor the patch sets is pinned as the builder's, with no reason of its own; clearing it hands the task back to sizing.
       ...(fields.rigor === undefined
         ? {}
         : {
-            rigorSource: fields.rigor === null ? null : (rigorSource ?? RigorSource.Builder),
+            rigorSource: fields.rigor === null ? null : RigorSource.Builder,
             rigorReason: null,
             // The next edit event sizes the task again: its fingerprint no longer matches.
             ...(fields.rigor === null ? { sizedFor: null } : {}),

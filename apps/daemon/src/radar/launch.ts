@@ -1,6 +1,6 @@
 import {
   InvalidError,
-  requireProjectHarness,
+  projectHarness,
   type AccountId,
   type Effort,
   type ProjectId,
@@ -30,7 +30,7 @@ export function createRadarLaunch(deps: {
       pick.effort,
     );
     if (run === undefined) throw new InvalidError(`${row.label} offers no model to research with.`);
-    const harness = requireProjectHarness(project, row);
+    const harness = projectHarness(project, row);
     const session = deps.launcher.session(
       row,
       harness,

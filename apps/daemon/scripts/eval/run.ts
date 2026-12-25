@@ -15,10 +15,10 @@ import {
   ProjectDto,
   TaskDto,
   WorkstreamDto,
-  WorkstreamState,
   WorkstreamStep,
   type PlaybookInput,
   type Rigor,
+  TERMINAL_STATES,
 } from '@10db/contracts';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -241,11 +241,7 @@ const SessionRow = z.object({
 const Name = z.object({ name: z.string() });
 const ClaimRow = z.object({ kind: z.string(), name: z.string() });
 
-const ENDED: ReadonlySet<string> = new Set([
-  WorkstreamState.Done,
-  WorkstreamState.Failed,
-  WorkstreamState.Cancelled,
-]);
+const ENDED: ReadonlySet<string> = new Set<string>(TERMINAL_STATES);
 
 /** Answers the workstream's plan card, if its rigor asks the builder to approve the plan. */
 async function approvePlans(d: Daemon, workstreamId: string): Promise<void> {

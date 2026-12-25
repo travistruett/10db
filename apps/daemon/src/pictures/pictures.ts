@@ -80,6 +80,7 @@ import {
   pageAreaRoutes,
   pageRouteLoads,
 } from '@10db/contracts';
+import { valueOrWhenAborted } from '../abort-race';
 import { HARNESS_TRAITS } from '../environment';
 import { passAppProject } from '../project-file';
 import { pictureSignInFoldKey, signInSetupTaskOf, startSignInRepair } from '../inbox';
@@ -3901,21 +3902,21 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (found.kind === 'signedOut')
       return {
         ok: true,
-        signedIn: false,
         copyId: found.copyId,
         signedOutBecause: found.because,
       };
     const { project, copy, site } = found;
     const copyId = copy?.copyId ?? null;
-    if (!canSignIn(project, copy))
-      return { ok: true, signedIn: false, copyId, signedOutBecause: null };
-    if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
-      return { ok: true, signedIn: true, copyId, signedOutBecause: null };
+    if (
+      !canSignIn(project, copy) ||
+      readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null
+    )
+      return { ok: true, copyId, signedOutBecause: null };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
       const state = await runSignIn(project, abort.signal, site);
-      if (state !== null) return { ok: true, signedIn: true, copyId, signedOutBecause: null };
+      if (state !== null) return { ok: true, copyId, signedOutBecause: null };
       return {
         ok: false,
         problem: abort.signal.aborted
@@ -3963,30 +3964,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
     }
   }
 
-  /** Resolves with `'ended'` when `signal` aborts first; the work itself is left running. */
-  function untilEnded<T>(work: Promise<T>, signal: AbortSignal): Promise<T | 'ended'> {
-    return new Promise((resolve, reject) => {
-      if (signal.aborted) {
-        resolve('ended');
-        return;
-      }
-      const ended = (): void => {
-        resolve('ended');
-      };
-      signal.addEventListener('abort', ended, { once: true });
-      work.then(
-        (value) => {
-          signal.removeEventListener('abort', ended);
-          resolve(value);
-        },
-        (error: unknown) => {
-          signal.removeEventListener('abort', ended);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        },
-      );
-    });
-  }
-
   async function laneSignIn(projectId: ProjectId, signal: AbortSignal): Promise<LaneSignIn> {
     whileRunning();
     const problem = (text: string): LaneSignIn => ({
@@ -4021,7 +3998,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
       run = { abort, done };
       laneRuns.set(projectId, run);
     }
-    const state = await untilEnded(run.done, signal);
+    const state = await valueOrWhenAborted(run.done, signal, 'ended' as const);
     if (state === 'ended') return problem('The dev login was stopped');
     if (state !== null) return signedIn(cutToApp(state, appUrl));
     return problem(

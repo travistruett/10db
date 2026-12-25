@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { z } from 'zod';
-import { modelJson } from './area-naming';
+import { modelJson } from '../judge';
 import { jsonOrNull } from '../json-or-null';
 
 // Workbench setup: the command that prints a sign-in address for pictures, written by a model from

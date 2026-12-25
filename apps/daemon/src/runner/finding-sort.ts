@@ -1,7 +1,6 @@
 import {
   JudgeBudget,
   JudgeDecision,
-  JudgeOutcome,
   StepRole,
   Verdict,
   type ProjectId,
@@ -10,7 +9,7 @@ import {
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
-import type { Judge, NoulQuestion } from '../judge';
+import { yesNoReading, type Judge, type NoulQuestion } from '../judge';
 
 type AssessRequest = Parameters<Judge['assess']>[0];
 
@@ -76,21 +75,10 @@ export function findingSortRequest(
       })),
     },
     questions: Object.fromEntries(asked.map((q) => [q.id, questionFor(q.number)])),
-    read: (probabilities, floor) => {
-      // An unanswered question is no evidence either way.
-      const lowest = Math.min(...asked.map((q) => probabilities[q.id] ?? 0.5));
-      if (lowest >= floor)
-        return {
-          answer: FindingSortAnswer.FollowUp,
-          confidence: lowest,
-          outcome: JudgeOutcome.Acted,
-        };
-      return {
-        answer: FindingSortAnswer.FixNow,
-        confidence: 1 - lowest,
-        outcome: 1 - lowest >= floor ? JudgeOutcome.Acted : JudgeOutcome.BelowFloor,
-      };
-    },
+    // Every blocker must clear the floor, so the lowest one decides.
+    read: yesNoReading(FindingSortAnswer.FollowUp, FindingSortAnswer.FixNow, (probabilities) =>
+      Math.min(...asked.map((q) => probabilities[q.id] ?? 0.5)),
+    ),
     budget: JudgeBudget.Unattended,
     workstreamId: subject.workstreamId,
     taskId: subject.taskId,

@@ -7,7 +7,6 @@ import {
   DEFAULT_ACCOUNT_LABEL,
   DEFAULT_ACCOUNT_LANE_CAP,
   EventType,
-  harnessesOf,
   InvalidError,
   JudgeConfig,
   isMetered,
@@ -81,13 +80,6 @@ function refuseTakenLabel(db: DbReader, label: string, except: AccountId | null)
     )
     .get();
   if (taken) throw new ConflictError(`An account is already called "${label}"`);
-}
-
-/** A project's account or backup must run a harness; a kind that allows none is refused. */
-export function refuseAccountWithoutHarness(db: DbReader, id: AccountId): void {
-  const account = getAccountRow(db, id);
-  if (harnessesOf(account.kind).length === 0)
-    throw new InvalidError(`no harness runs ${account.label} yet`);
 }
 
 export function findAccountRow(db: DbReader, id: AccountId): AccountRow | undefined {

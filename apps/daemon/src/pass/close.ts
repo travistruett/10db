@@ -47,6 +47,7 @@ import {
   transitionBatch,
   type WriteContext,
 } from '@10db/db';
+import { pause, systemClock } from '../clock';
 import {
   jobKey,
   JobQueue,
@@ -123,18 +124,6 @@ export type CloseDeps = TakeOutDeps & {
 /** How often a close waiting for Your folder to be back on the pass's branch reads it again. */
 export const CLOSE_FOLDER_POLL_MS = 2_000;
 
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(done, ms);
-    function done(): void {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    }
-    signal.addEventListener('abort', done, { once: true });
-  });
-}
-
 /**
  * Waits while the pass's checkout (its copy; Your folder for a pass opened before copies) is off the
  * pass's branch (spec §5.1, §12): the pass's folder card says so, and is withdrawn once it is back,
@@ -146,7 +135,7 @@ async function folderBack(deps: CloseDeps, passId: PassId, signal: AbortSignal):
     const pass = getPass(deps.state.db, passId);
     if (pass.state !== PassState.Closing || signal.aborted) throw new CloseStoppedError(passId);
     if (await passFolderOn(deps, passId)) return waited;
-    await pause(deps.folderPollMs ?? CLOSE_FOLDER_POLL_MS, signal);
+    await pause(systemClock, deps.folderPollMs ?? CLOSE_FOLDER_POLL_MS, signal);
   }
 }
 

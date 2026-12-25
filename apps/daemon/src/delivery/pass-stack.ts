@@ -41,9 +41,6 @@ import { CardTier, decidedByBuilder } from '../inbox';
 // request based on the closed pass's branch while that one's is open. The closed pass settles when its
 // pull request merges, after the stacked pass has followed the merge.
 
-/** The fold key of the Move card an earlier build raised for a closed pass, still withdrawn when it is found. */
-export const passMoveKey = (passId: PassId): string => `pass-move:${passId}`;
-
 /** The fold key of a stacked pass's Retarget card. */
 export const passRetargetKey = (passId: PassId): string => `pass-retarget:${passId}`;
 
@@ -212,7 +209,6 @@ export async function followStackedMerge(
       });
   }
   ctx.state.write((w) => settlePass(w, below.id, 'merged'));
-  withdraw(ctx.state, ctx.inbox, below.projectId, [passMoveKey(below.id)]);
 }
 
 /** Brings `base` into the stacked pass's branch by a merge that keeps its tree, and pushes it if it was. */

@@ -88,11 +88,9 @@ const fixesOf = (id: BatchId): number => ciFixesOf(h.store.db, getBatch(h.store.
  * `known`, and returns what runs its next round `ms` later.
  */
 async function watchInLine({
-  ciFix = false,
   known = false,
   ...asks
 }: Partial<Pick<PullRequestLanding, 'lineBusy' | 'catchUpToBase'>> & {
-  readonly ciFix?: boolean;
   readonly known?: boolean;
 } = {}): Promise<(ms?: number) => Promise<void>> {
   h.gh.landingProtection = LandingProtection.UpToDate;
@@ -102,7 +100,6 @@ async function watchInLine({
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ...(ciFix ? { ciFix } : {}),
     landing: { ...quietLanding, ...asks },
     landingLine: protections,
   });
@@ -189,7 +186,7 @@ describe('the landing line in the pull request watch', () => {
     h.gh.setJobLog('e2e', { kind: 'ready', log: 'boom\n' });
     h.gh.baseNotGreen.set('e2e', 'failing');
     const asked: string[] = [];
-    const round = await watchInLine({ catchUpToBase: (id) => asked.push(id) > 0, ciFix: true });
+    const round = await watchInLine({ catchUpToBase: (id) => asked.push(id) > 0 });
     expect(asked).toEqual([]);
     h.gh.baseNotGreen.delete('e2e');
     await round();
@@ -212,7 +209,6 @@ describe('the landing line in the pull request watch', () => {
     };
     const round = await watchInLine({
       lineBusy: () => Promise.resolve(branch),
-      ciFix: true,
       known: true,
     });
     await round(SHARED_FIX_WAIT_MS);
@@ -231,7 +227,6 @@ describe('the landing line in the pull request watch', () => {
     h.gh.baseNotGreen.set('e2e', 'failing');
     const round = await watchInLine({
       lineBusy: () => Promise.resolve({ kind: 'unchecked', why: 'git timed out' }),
-      ciFix: true,
       known: true,
     });
     h.gh.baseNotGreen.delete('e2e');

@@ -31,7 +31,7 @@
   `slack-bot:<team>` item of a workspace not signed in, judged only with Slack on). Leftovers are labelled
   `leftoverLabel`, reported once in one Activity notice (app setting `keychain.leftoversReported`), and never
   deleted. Archiving an account removes its secret after the row is archived; a Keychain failure there only warns.
-- The Slack bot token is kept per workspace under Keychain account `slackBotAccount(teamId)` (`slack-bot:<teamId>`), written and read back by `PUT /slack/token` after `auth.test`; the signed-in workspaces are the `slack.workspaces` app setting and a project's binding is `slack.<projectId>` (`stakeholders/slack-workspaces.ts`). At startup `cleanUpSlackSignIns` deletes the old single `slack-bot` item and every Slack contact whose team is not signed in.
+- The Slack bot token is kept per workspace under Keychain account `slackBotAccount(teamId)` (`slack-bot:<teamId>`), written and read back by `PUT /slack/token` after `auth.test`; the signed-in workspaces are the `slack.workspaces` app setting and a project's binding is `slack.<projectId>` (`stakeholders/slack-workspaces.ts`).
 - Agent CLI copies: `agent-pins.ts` is the reviewed pin, the floor and the major gate; keep its `*_VERIFIED_ON` and
   `*_SHA512` lines in their shape, which Renovate's regex rewrites. `agent-updates.ts` holds the pure rules
   (`decideUpdate`, `effectiveRelease`), `tools/adopted.json` and the registry integrity read; `pinned-tools.ts`

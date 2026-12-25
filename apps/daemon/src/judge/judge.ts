@@ -31,7 +31,8 @@ import {
   insertJudgeCall,
   listAccountModels,
 } from '@10db/db';
-import type { Clock } from '../clock';
+import { untilAborted } from '../abort-race';
+import { pause, type Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { askModel, askModelNouls, type ModelQuestion } from './ask';
@@ -48,7 +49,6 @@ import {
   sessionChoicePrompt,
   sessionNoulsPrompt,
 } from './session-answer';
-import { untilAborted } from './until-aborted';
 
 /** Logged calls are kept this long; older rows are deleted at start-up and once a day after. */
 export const JUDGE_LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -510,25 +510,6 @@ export function createJudge(deps: JudgeDeps): JudgeService {
     return asked > RETRY_AFTER_MAX_MS ? null : asked;
   }
 
-  /** Waits `ms` on the injected clock; false when the caller's signal stopped the wait. */
-  function pause(ms: number, signal: AbortSignal | undefined): Promise<boolean> {
-    return new Promise((resolve) => {
-      if (signal?.aborted === true) {
-        resolve(false);
-        return;
-      }
-      const onAbort = (): void => {
-        timer.cancel();
-        resolve(false);
-      };
-      const timer = deps.clock.setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve(true);
-      }, ms);
-      signal?.addEventListener('abort', onAbort, { once: true });
-    });
-  }
-
   /**
    * Runs `run` bounded by `timeoutMs` on the injected clock and by the caller's signal: a timeout, a stop by the
    * caller and an error each come back as a fallback, `errorText` giving an error's detail.
@@ -825,7 +806,7 @@ export function createJudge(deps: JudgeDeps): JudgeService {
         if (waitMs === null) break;
         if (deadline !== null && deadline - deps.clock.now().getTime() - waitMs < RETRY_MIN_TRY_MS)
           break;
-        if (waitMs > 0 && !(await pause(waitMs, req.signal))) break;
+        if (waitMs > 0 && !(await pause(deps.clock, waitMs, req.signal))) break;
         if (gate !== null && backoff.isOpen(gate)) {
           yielded = true;
           break;

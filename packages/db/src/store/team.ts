@@ -11,7 +11,7 @@ import {
   type PersonId,
   type PersonInput,
 } from '@10db/contracts';
-import { and, asc, eq, notInArray } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -108,21 +108,6 @@ function contactOf(db: DbReader, personId: PersonId, teamId: string): ContactRow
       and(eq(schema.personContacts.personId, personId), eq(schema.personContacts.teamId, teamId)),
     )
     .get();
-}
-
-/** Deletes the Slack contact of every person whose workspace is not in `teamIds`; returns how many went. */
-export function deleteContactsOutsideWorkspaces(
-  ctx: WriteContext,
-  teamIds: readonly string[],
-): number {
-  const rows =
-    teamIds.length === 0
-      ? ctx.tx.delete(schema.personContacts).returning({ id: schema.personContacts.id })
-      : ctx.tx
-          .delete(schema.personContacts)
-          .where(notInArray(schema.personContacts.teamId, [...teamIds]))
-          .returning({ id: schema.personContacts.id });
-  return rows.all().length;
 }
 
 /**

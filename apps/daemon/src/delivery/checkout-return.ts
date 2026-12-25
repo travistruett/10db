@@ -1,5 +1,5 @@
 import { reserveGitNaming } from './folder-wait';
-import { BatchState, type BatchId } from '@10db/contracts';
+import { type BatchId, FINISHED_BATCH_STATES } from '@10db/contracts';
 import { getBatch, getBatchRow, getProject, patchBatch } from '@10db/db';
 import type { StateStore } from '../events';
 import { FolderWaitCancelledError, type FolderHold } from '../folder-hold';
@@ -33,12 +33,6 @@ export type CheckoutReturn =
    */
   | 'busy';
 
-const FINISHED: readonly BatchState[] = [
-  BatchState.Shipped,
-  BatchState.Closed,
-  BatchState.Abandoned,
-];
-
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -56,7 +50,7 @@ export async function returnCheckout(
 ): Promise<CheckoutReturn> {
   const db = deps.state.db;
   const row = getBatchRow(db, batchId);
-  if (!FINISHED.includes(row.state) || row.returnSha === null || row.branch === null)
+  if (!FINISHED_BATCH_STATES.includes(row.state) || row.returnSha === null || row.branch === null)
     return 'nothing';
   const batch = getBatch(db, batchId);
   const project = getProject(db, row.projectId);

@@ -18,6 +18,7 @@ import {
   type GateRun,
   type GateSandbox,
 } from '../sandbox';
+import { killGroup } from '../kill-group';
 
 export interface GateResult {
   readonly exitCode: number;
@@ -296,21 +297,17 @@ function runGroup(
       if (kept !== '') onErr(kept);
     });
   }
-  const killGroup = (): void => {
-    try {
-      if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-    } catch {
-      // ESRCH: the group already exited. Throwing here would be an uncaught exception in a timer.
-    }
+  const stopGroup = (): void => {
+    killGroup(child.pid);
   };
   // A real timer on purpose: it bounds a real child process, so the injected clock does not apply.
   const timer = setTimeout(() => {
     timedOut = true;
-    killGroup();
+    stopGroup();
   }, timeoutMs);
   const onAbort = (): void => {
     aborted = true;
-    killGroup();
+    stopGroup();
   };
   if (signal?.aborted) onAbort();
   else signal?.addEventListener('abort', onAbort, { once: true });
@@ -332,7 +329,7 @@ function runGroup(
       signal?.removeEventListener('abort', onAbort);
       const keeps = request.keepProcesses === true && code === 0 && !timedOut && !aborted;
       // Whatever the gate left running in its group must not outlive its verdict, but a started app's.
-      if (!keeps) killGroup();
+      if (!keeps) stopGroup();
       const rest = filter?.end() ?? '';
       if (rest !== '') onErr(rest);
       for (const scrub of [outScrub, errScrub]) {
@@ -391,7 +388,7 @@ function runGroup(
         // The caller could not record the group, so nothing may keep running unobserved.
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
-        killGroup();
+        stopGroup();
         // The log may still be opening; a caller that removes its directory next must not race it.
         endLog(() => {
           reject(error instanceof Error ? error : new Error(String(error)));

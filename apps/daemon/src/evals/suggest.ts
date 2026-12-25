@@ -7,13 +7,14 @@ import {
 } from '@10db/contracts';
 import { getProject, listOpenTasks, type DbReader } from '@10db/db';
 import { basename } from 'node:path';
-import { askWithin, type AreaNamer } from '../folders';
+import type { AreaNamer } from '../folders';
 import type { Git } from '../git';
 import { isSecretFileName } from '../guard';
 import type { Logger } from '../log';
 import { CompletionError, NO_DEFAULT_ACCOUNT } from '../sessions';
 import type { AssessFile } from './assess-prompt';
-import { readWithinBudget } from './bounded-texts';
+import { askKeepingError } from './ask-model';
+import { assessFilesOf, readWithinBudget } from './bounded-texts';
 import { findCallSites, patternsOf, STOCK_CALL_PATTERNS } from './call-sites';
 import { readEvalManifest } from './manifest-store';
 import { modelPaths, proposalSignals } from './proposal-signals';
@@ -67,9 +68,6 @@ const refuse = (message: string, unavailable: boolean): EvalSuggestResult => ({
   message,
 });
 
-const cut = (line: string): string =>
-  line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS - 1)}…` : line;
-
 /**
  * The files a suggestion reads: the paths a gap names, at HEAD and bounded. A secret file (`.env*`) is never
  * read, however it is named: `where` comes from an assessment or an agent's manifest, and a lane's sandbox keeps
@@ -89,12 +87,9 @@ export async function readSuggestionFiles(
     maxBytes: MAX_FILE_BYTES,
     maxTotalBytes: MAX_TOTAL_BYTES,
   });
-  return wanted.flatMap((path): AssessFile[] => {
-    const text = read.texts.get(path);
-    if (text === undefined) return [];
-    const lines = text.split('\n');
-    if (lines.at(-1) === '') lines.pop();
-    return [{ path, lines: lines.slice(0, MAX_LINES).map(cut) }];
+  return assessFilesOf(wanted, read.texts, {
+    maxLines: MAX_LINES,
+    maxLineChars: MAX_LINE_CHARS,
   });
 }
 
@@ -185,19 +180,16 @@ export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
       const asker = deps.asker;
       if (asker === null) return refuse(NONE_YET, true);
       const project = getProject(deps.db, projectId);
-      let failure: unknown = null;
-      const capture: AreaNamer = async (prompt, signal2, on) => {
-        try {
-          return await asker(prompt, signal2, on);
-        } catch (error) {
-          failure = error;
-          throw error;
-        }
-      };
       try {
         const question = await questionOf(projectId, project.repoPath, request, signal);
         if (question === null) return { ok: true, answer: { kind: 'evals', evals: [] } };
-        const reply = await askWithin(capture, question.prompt, question.ms, signal, project);
+        const { reply, failure } = await askKeepingError(
+          asker,
+          question.prompt,
+          question.ms,
+          signal,
+          project,
+        );
         if (failure instanceof CompletionError) {
           if (failure.message === NO_DEFAULT_ACCOUNT) return refuse(NONE_YET, true);
           return refuse(failure.message, false);

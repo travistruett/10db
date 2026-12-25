@@ -197,7 +197,6 @@ export {
 } from './batch-card';
 export { createBranchCardAnswers } from './branch-card';
 export { baseRedKey, shipFailureFoldKey, START_REFUSED_OF_THESE_TASKS, StartChoice } from './cards';
-export { closeStartRefusalsUnderTitleKeys } from './start-refusal-key';
 export { folderLanding } from './landing-join';
 export {
   afterTurnHeldAgain,

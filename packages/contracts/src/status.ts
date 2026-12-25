@@ -32,21 +32,11 @@ export const StatusLine = z.object({
   label: z.string().min(1),
   /** The one sentence: the popover's heading. */
   line: z.string().min(1),
-  /** Why, and what the builder can do about it; the busy processes are in `culprits`, not here. */
+  /** Why, and what the builder can do about it. */
   details: z.string(),
   since: z.iso.datetime(),
   /** Plain names of what is busiest, at most three ("Docker", "Spotlight", "10db's own work"); empty where none. */
   busiest: z.array(z.string()),
-  /** The busiest processes behind the hold; empty where none. */
-  culprits: z.array(
-    z.object({
-      /** The program's short name, not its path. */
-      name: z.string(),
-      cpuPct: z.number().nonnegative(),
-      /** Whose it is: a lane or gate of 10db's, or "not 10db’s". */
-      owner: z.string(),
-    }),
-  ),
 });
 export type StatusLine = z.infer<typeof StatusLine>;
 

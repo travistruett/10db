@@ -76,7 +76,7 @@ import {
   type EvalSwitchBody,
   NewEvalOrigin,
   type NewEvalBody,
-  requireProjectHarness,
+  projectHarness,
   harnessesOf,
   signInHarnessOf,
   OnboardingWhy,
@@ -262,7 +262,6 @@ import {
 import type { EventBus, LiveFrames, StateStore } from '../events';
 import { setupSessionSteps } from '../copy-setup';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
-import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
 import { areaOverlaps, classifyPath } from '../guard';
 import { readTrackedFiles } from '../shape';
@@ -779,11 +778,7 @@ export function createServices(deps: {
     return { ...given, areas };
   }
 
-  async function makeTask(
-    projectId: ProjectId,
-    given: NewTaskInput,
-    rigorSource?: RigorSource,
-  ): Promise<TaskDto> {
+  async function makeTask(projectId: ProjectId, given: NewTaskInput): Promise<TaskDto> {
     refuseArchived(db, projectId);
     await refuseMissingLandingBranch(getProject(db, projectId), given.landing);
     // The judge is asked after the refusals that don't need areas; the kind and rigor checks run inside the write.
@@ -801,7 +796,6 @@ export function createServices(deps: {
           kinds: kindsOfTask(kinds, known),
           workspaceMode: input.workspaceMode,
         }),
-        rigorSource,
       );
     });
     deps.scheduler.requestTick();
@@ -2003,9 +1997,7 @@ export function createServices(deps: {
             ...routingInputs(db, {
               accountId,
               harness:
-                project === null
-                  ? signInHarnessOf(account.kind)
-                  : requireProjectHarness(project, account),
+                project === null ? signInHarnessOf(account.kind) : projectHarness(project, account),
             }),
             playbook: playbookInputs(db, projectId ?? null).playbook,
           },
@@ -2038,28 +2030,19 @@ export function createServices(deps: {
               revision: workbenchRevision,
               source: await readWorkbenchSetupSource(db, deps.git, id),
             };
-      // Areas the builder saved stand as saved: no label is guessed onto them after.
       const saved =
         projectPatch.accountId === undefined
           ? deps.state.write((ctx) => {
               if (setupApply !== null)
                 requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
-              const project = patchProject(ctx, id, projectPatch);
-              if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
-              return project;
+              return patchProject(ctx, id, projectPatch);
             })
           : // The account through the move, with the other fields in the same write.
             deps.moves.move(
               id,
               projectPatch.accountId,
               { cause: MoveCause.Builder },
-              {
-                patch: projectPatch,
-                // In the move's write, so the saved areas and the drop stand or fall together.
-                inWrite: (ctx) => {
-                  if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
-                },
-              },
+              { patch: projectPatch },
             );
       // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
       reconcileRefusedPairs(deps.state, saved, deps.log);
@@ -2137,7 +2120,7 @@ export function createServices(deps: {
       return closed;
     },
     reopenTask: (id) => deps.state.write((ctx) => reopenTask(ctx, id)),
-    async patchTask(id, patch, rigorSource) {
+    async patchTask(id, patch) {
       await refuseMissingLandingBranch(getProject(db, getTask(db, id).projectId), patch.landing);
       // The store refuses a task whose run holds its claims; a join still pending has not written yet.
       if (patch.workspaceMode !== undefined || patch.areas !== undefined)
@@ -2147,21 +2130,14 @@ export function createServices(deps: {
       return deps.state.write((ctx) => {
         const task = getTask(ctx.tx, id);
         const known = listKinds(ctx.tx);
-        // A change from the Board or the API is the builder's; the builder's MCP says it is an agent's.
-        const byBuilder = rigorSource === undefined || rigorSource === RigorSource.Builder;
         // A kind the builder adds is theirs, whatever source the form carried; one the task holds keeps its own.
-        const patched =
-          patch.kinds === undefined
-            ? undefined
-            : byBuilder
-              ? patch.kinds.map(
-                  (k) =>
-                    task.kinds.find((held) => held.key === k.key) ?? {
-                      key: k.key,
-                      source: TaskKindSource.Builder,
-                    },
-                )
-              : patch.kinds;
+        const patched = patch.kinds?.map(
+          (k) =>
+            task.kinds.find((held) => held.key === k.key) ?? {
+              key: k.key,
+              source: TaskKindSource.Builder,
+            },
+        );
         const kinds = patched ?? task.kinds;
         // A rigor or kinds the patch leaves out are the task's own, so the pair is checked as it will stand.
         if (patch.rigor !== undefined || patch.kinds !== undefined)
@@ -2182,9 +2158,9 @@ export function createServices(deps: {
               });
         // A join still pending has not written yet, so a move the rule would make would collide with it.
         if (placementRuleMoves(task, proposed)) deps.starter.refuseIfJoining(id);
-        if (byBuilder) recordOverrides(ctx, task, patch.rigor, patched);
+        recordOverrides(ctx, task, patch.rigor, patched);
         const kindsOff =
-          byBuilder && patched !== undefined && patch.kindsOff === undefined
+          patched !== undefined && patch.kindsOff === undefined
             ? kindsOffAfter(task, patched)
             : patch.kindsOff;
         const patchedTask = patchTask(
@@ -2196,7 +2172,6 @@ export function createServices(deps: {
             ...(kindsOff === undefined ? {} : { kindsOff }),
           },
           proposed,
-          rigorSource,
         );
         // A copy lands only after a review, and the playbook (resolved here, not in the store) says
         // whether the task's process runs one; the write rolls back when it doesn't.

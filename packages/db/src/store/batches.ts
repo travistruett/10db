@@ -26,6 +26,7 @@ import {
   type PullRequestMergeBlocked,
   type PullRequestStatusDto,
   type RequiredChecksDto,
+  FINISHED_BATCH_STATES,
 } from '@10db/contracts';
 import {
   and,
@@ -270,11 +271,7 @@ export function listCheckoutReturns(db: DbReader): BatchRow[] {
     .where(
       and(
         isNotNull(schema.batches.returnSha),
-        inArray(schema.batches.state, [
-          BatchState.Shipped,
-          BatchState.Closed,
-          BatchState.Abandoned,
-        ]),
+        inArray(schema.batches.state, [...FINISHED_BATCH_STATES]),
       ),
     )
     .orderBy(desc(schema.batches.createdAt), desc(schema.batches.id))

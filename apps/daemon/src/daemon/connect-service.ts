@@ -219,7 +219,6 @@ export function createServiceConnector(deps: {
       const project = getProject(deps.state.db, projectId);
       const account = getAccountRow(deps.state.db, project.accountId);
       const harness = projectHarness(project, account);
-      if (harness === null) throw new ConflictError(`This project's account can't run ${label}.`);
 
       // A server at the entry's host counts when this account can sign in to it: any source for Codex, Claude
       // Code's own config and plugins for Claude. One a session loads comes first.

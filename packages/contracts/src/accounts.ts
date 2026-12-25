@@ -430,11 +430,6 @@ export const AccountIdentityDto = z.object({
   accountId: AccountId,
   email: z.string().nullable(),
   organization: z.string().nullable(),
-  apiProvider: z.string().nullable(),
-  apiKeySource: z.string().nullable(),
-  tokenSource: z.string().nullable(),
-  /** Whether it reported a subscription plan; the plan's name is never compared or shown. */
-  subscription: z.boolean(),
   /** The models the account offers, when its agent lists them (a ChatGPT plan); empty otherwise. */
   models: z.array(z.string()),
   refusal: AccountRefusal.nullable(),

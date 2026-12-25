@@ -8,7 +8,6 @@ import {
   ChatTitleSource,
   cutTitle,
   InvalidError,
-  NotFoundError,
   KnowledgeScope,
   RADAR_VIA,
   ResearchRunState,
@@ -18,6 +17,7 @@ import {
   type ResearchRunDto,
   type ChatId,
   type ResearchRunId,
+  orNull,
 } from '@10db/contracts';
 import {
   getProject,
@@ -104,12 +104,7 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
   /** Whether a discussion's chat still exists and is not archived. */
   const isOpenChat = (chatId: ChatId): boolean => {
-    try {
-      return deps.chat.get(chatId).archivedAt === null;
-    } catch (error) {
-      if (error instanceof NotFoundError) return false;
-      throw error;
-    }
+    return orNull(() => deps.chat.get(chatId))?.archivedAt === null;
   };
 
   const settle = (id: ResearchFindingId, triage: FindingTriage): ResearchFindingDto => {

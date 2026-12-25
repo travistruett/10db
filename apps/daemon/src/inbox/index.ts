@@ -70,7 +70,6 @@ export {
   clearPictureSignInCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
-  turnSettingUpCardsToStatus,
   pictureSignInFoldKey,
   raiseNoSignInOffer,
   raisePictureSignInCard,
@@ -83,7 +82,7 @@ export {
 } from './sign-in-card';
 export { hazardCardFoldKey, hazardRemovalCard, pendingHazardRemovals } from './hazard-card';
 export { earlierMcpApproval, requestMcpApproval } from './mcp-approval';
-export { addKeepOffToOpenHookCards, requestHookApproval } from './hook-approval';
+export { requestHookApproval } from './hook-approval';
 export { createRepoMcpServers } from './repo-mcp-servers';
 export { applyPrecedentConflictAnswer } from './precedent-card';
 export { createPrecedentService, type PrecedentService } from './precedent-service';
@@ -125,7 +124,11 @@ export {
   projectsWithOffBaseCard,
   settleOffBaseCard,
 } from './park-held-card';
-export { createPermissionBroker, type WaitObserver } from './permission-broker';
+export {
+  createPermissionBroker,
+  type UnsandboxedAsk,
+  type WaitObserver,
+} from './permission-broker';
 export { createReadRequest, type ReadRequest } from './read-request';
 export { openReadCardNaming, READ_CARD_PREFIXES } from './read-card-fold';
 export { withdrawStaleConversationCards } from './conversation-cards';
@@ -165,7 +168,7 @@ export {
   prerequisiteHasCard,
   raiseEndedPrerequisiteCard,
 } from './ended-prerequisite-card';
-export { causeFor, planAttach, pruneCause, SymptomKind, type Symptom } from './cause';
+export { causeFor, planAttach, pruneCause, type Symptom } from './cause';
 export { createGateCrashes, type GateCrashes } from './gate-crash-reports';
 export { createGateCrashSweep } from './gate-crash-sweep';
 export { createGateCrashAnswers } from './gate-crash-answers';

@@ -6,6 +6,16 @@ export interface AssessFile {
   readonly lines: readonly string[];
 }
 
+/** Each file between its fences, its lines numbered. */
+export const fileBlocks = (files: readonly AssessFile[]): string[] =>
+  files.map((f) =>
+    [
+      `=== FILE ${JSON.stringify(f.path)} ===`,
+      ...f.lines.map((line, i) => `${String(i + 1)}: ${line}`),
+      '=== END FILE ===',
+    ].join('\n'),
+  );
+
 export interface AssessPromptInput {
   readonly files: readonly AssessFile[];
   readonly patterns: readonly EvalCallPattern[];
@@ -21,13 +31,6 @@ export interface AssessPromptInput {
  * (`EvalsService.record`) before anything is kept.
  */
 export function evalAssessmentPrompt(input: AssessPromptInput): string {
-  const files = input.files.map((f) =>
-    [
-      `=== FILE ${JSON.stringify(f.path)} ===`,
-      ...f.lines.map((line, i) => `${String(i + 1)}: ${line}`),
-      '=== END FILE ===',
-    ].join('\n'),
-  );
   return [
     "You are assessing a software project's evals: the tests that grade what its language-model calls produce.",
     'From the repository text below, list each eval SUITE and the LLM work that has NO eval yet.',
@@ -68,6 +71,6 @@ export function evalAssessmentPrompt(input: AssessPromptInput): string {
     `Call patterns searched: ${JSON.stringify(input.patterns.map((p) => ({ label: p.label, regex: p.regex })))}`,
     `Model calls found (path:line): ${JSON.stringify(input.callSites)}`,
     '',
-    ...files,
+    ...fileBlocks(input.files),
   ].join('\n');
 }

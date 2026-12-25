@@ -22,12 +22,11 @@ import {
   followStackedMerge,
   localStackedAbove,
   offerRetarget,
-  passMoveKey,
   retargetAnswered,
   retargetStackedPass,
   stackedAbove,
 } from './pass-stack';
-import { withdraw, type DeliveryContext } from './context';
+import type { DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
 import { carryOverDue } from './pass-follow-on';
 import { setReviewLeft } from './review-left';
@@ -58,8 +57,6 @@ export async function settleClosedPass(
     return;
   }
   if (pass.state !== PassState.Closed) return;
-  // A Move card an earlier build raised asks for nothing any more.
-  withdraw(ctx.state, ctx.inbox, pass.projectId, [passMoveKey(pass.id)]);
   const pr = getPassPullRequest(db, passId);
   const above = stackedAbove(db, pass);
   if (above !== undefined) {
@@ -121,14 +118,15 @@ export function subscribePassSettles(bus: EventBus, ctx: DeliveryContext): () =>
       if (pass?.state === PassState.Closed) queuePassSettle(ctx, pass.id, settleClosedPass);
       return;
     }
-    // A pass that just stacked on a closed one: that one's Move card waits while it is open, and
-    // a merge of its pull request read before the stacking is followed now.
+    // A pass that just stacked on a closed one: a merge of that one's pull request read before the
+    // stacking is followed now.
     const on = PassId.safeParse(event.data['stackedOn']);
-    if (pass !== undefined && on.success) {
-      withdraw(ctx.state, ctx.inbox, pass.projectId, [passMoveKey(on.data)]);
-      if (getPassPullRequest(ctx.state.db, on.data)?.state === PullRequestState.Merged)
-        queuePassSettle(ctx, on.data, settleClosedPass);
-    }
+    if (
+      pass !== undefined &&
+      on.success &&
+      getPassPullRequest(ctx.state.db, on.data)?.state === PullRequestState.Merged
+    )
+      queuePassSettle(ctx, on.data, settleClosedPass);
     if (pass?.state !== PassState.Abandoned || event.data['state'] !== PassState.Abandoned) return;
     // The pass above is gone: the closed one below settles by its own pull request alone.
     const below = getPassProgress(ctx.state.db, pass.id).stackedOn;

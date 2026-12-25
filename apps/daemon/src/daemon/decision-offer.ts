@@ -1,12 +1,10 @@
 import {
   AccountKind,
   DEFAULT_JUDGE_CONFIG,
-  isModelTier,
   JudgeDecision,
   ModelTier,
   OPENROUTER_ACCEPTANCE_SECOND_MODEL,
   OPENROUTER_SECOND_OPINION_MODEL,
-  StepRole,
   type SupportedAccountKind,
   type DecisionModelDto,
 } from '@10db/contracts';
@@ -18,9 +16,8 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { chooseModel } from '../routing';
 import { signInAgentOf } from '../environment';
-import { routingInputs } from '../team';
+import { tierDefaultChoice } from '../team';
 
 /** The model every decision starts on for an OpenRouter account. */
 const OPENROUTER_DEFAULT_MODEL = DEFAULT_JUDGE_CONFIG.decisions.shape_record.model;
@@ -134,18 +131,9 @@ function tierModel(
 ): string | null {
   const models = listAccountModels(db, account.id);
   if (models.length === 0) return null;
-  const choice = chooseModel({
-    ...routingInputs(db, { accountId: account.id, harness: signInAgentOf(account).harness }),
-    def: { role: StepRole.Plan, need: 0 },
-    requirements: [{ kind: 'automatic' }],
-    effort: null,
-    fallback: null,
-    pinned: false,
-    task: { modelSetting: { kind: 'tier', tier }, effortPin: null },
-    project: { budgetCeiling: null },
-    byScore: false,
-  });
-  if (isModelTier(choice.model)) return null;
+  const on = { accountId: account.id, harness: signInAgentOf(account).harness };
+  const choice = tierDefaultChoice(db, on, tier, null, { budgetCeiling: null });
+  if (choice === null) return null;
   return models.find((m) => m.model === choice.model)?.launchId ?? null;
 }
 

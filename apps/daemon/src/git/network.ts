@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { daemonGitArgs } from './daemon-config';
 import { redactUrls } from './remote-url';
 import { networkGitEnv } from './run';
+import { killGroup } from '../kill-group';
 
 /** How a network call is made: in the login environment, bounded in time, stoppable. */
 export interface NetworkCall {
@@ -140,23 +141,19 @@ export function gitNetwork(
       stderr.add(text);
       output.add(text);
     });
-    const killGroup = (): void => {
-      try {
-        if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        // ESRCH: the group already exited.
-      }
+    const stopGroup = (): void => {
+      killGroup(child.pid);
     };
     // A real timer on purpose: it bounds a real child process, so the injected clock does not apply.
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup();
+      stopGroup();
     }, net.timeoutMs);
-    if (net.signal?.aborted) killGroup();
-    else net.signal?.addEventListener('abort', killGroup, { once: true });
+    if (net.signal?.aborted) stopGroup();
+    else net.signal?.addEventListener('abort', stopGroup, { once: true });
     const settle = (): void => {
       clearTimeout(timer);
-      net.signal?.removeEventListener('abort', killGroup);
+      net.signal?.removeEventListener('abort', stopGroup);
     };
     child.on('error', (error) => {
       settle();

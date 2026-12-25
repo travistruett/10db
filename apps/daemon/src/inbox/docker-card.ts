@@ -15,8 +15,7 @@ import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
  * The notice 10db leaves when it turns a project's Docker switch on by itself: what it did and why,
  * with the warning the switch carries and where to turn it off. It asks nothing; Settings › Sandbox
  * records the builder's choice, which 10db's own turning on never overrides
- * (`projects.sandbox_docker_opt_out`). The key is the project's, so a notice swept from an older card of
- * it (`daemon/notice-sweep.ts`) matches.
+ * (`projects.sandbox_docker_opt_out`).
  *
  * Only what the committed base branch shows turns Docker on. A docker call a gate ran and the sandbox
  * refused is not a reason, because lane-written code can make one.

@@ -1,3 +1,4 @@
+import { singleQuoted } from '../sandbox';
 import { identityInodes, type CheckoutPin } from './checkout-pin';
 import { GitTrustFailure, type GitTrustError } from './trust-error';
 
@@ -12,11 +13,6 @@ export interface TrustCard {
 
 const RETRUST =
   'Look at it yourself first. If everything there is yours, answer Trust It as It Is: 10db records the state this card describes and carries on. If the checkout changed again since, 10db refuses once more with a new card.';
-
-/** `value` quoted for a POSIX shell, so a pasted command passes it as one word, whatever it holds. */
-export function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'\\''`)}'`;
-}
 
 /** Values safe to put in a command the builder may paste: no quote, space, `$`, backtick or newline. */
 const PASTE_SAFE = /^[A-Za-z0-9._/:@+=~,-]+$/;
@@ -39,7 +35,7 @@ function codeSpan(value: string): string {
  */
 export function worktreeRemovalCommand(checkout: string, path: string): string {
   return PASTE_SAFE.test(checkout) && PASTE_SAFE.test(path)
-    ? `git -C ${shellQuote(checkout)} worktree remove --force --force ${shellQuote(path)}`
+    ? `git -C ${singleQuoted(checkout)} worktree remove --force --force ${singleQuoted(path)}`
     : `git worktree remove --force --force run in ${codeSpan(checkout)}, naming ${codeSpan(path)}`;
 }
 
@@ -54,7 +50,7 @@ export function checkoutSwitchCommand(
   const target = place.branch ?? place.sha;
   const detach = place.branch === null ? '--detach ' : '';
   return PASTE_SAFE.test(checkout) && PASTE_SAFE.test(target)
-    ? `git -C ${shellQuote(checkout)} switch ${detach}${shellQuote(target)}`
+    ? `git -C ${singleQuoted(checkout)} switch ${detach}${singleQuoted(target)}`
     : `git switch ${detach}run in ${codeSpan(checkout)}, naming ${codeSpan(target)}`;
 }
 
@@ -66,7 +62,7 @@ export function checkoutSwitchCommand(
 export function worktreeMergeCommand(path: string, base: string): string {
   const from = `origin/${base}`;
   return PASTE_SAFE.test(path) && PASTE_SAFE.test(from)
-    ? `git -C ${shellQuote(path)} -c core.hooksPath=/dev/null merge ${shellQuote(from)}`
+    ? `git -C ${singleQuoted(path)} -c core.hooksPath=/dev/null merge ${singleQuoted(from)}`
     : `git -c core.hooksPath=/dev/null merge run in ${codeSpan(path)}, naming ${codeSpan(from)}`;
 }
 
@@ -78,13 +74,13 @@ export function worktreeMergeCommand(path: string, base: string): string {
 export function worktreeRestoreCommand(path: string, base: string, dir: string): string {
   const from = `origin/${base}`;
   return PASTE_SAFE.test(path) && PASTE_SAFE.test(from) && PASTE_SAFE.test(dir)
-    ? `git -C ${shellQuote(path)} restore --source=${shellQuote(from)} --staged --worktree -- ${shellQuote(dir)}`
+    ? `git -C ${singleQuoted(path)} restore --source=${singleQuoted(from)} --staged --worktree -- ${singleQuoted(dir)}`
     : `git restore --source --staged --worktree run in ${codeSpan(path)}, naming ${codeSpan(from)} as the source and ${codeSpan(dir)} as the path`;
 }
 
 function body(error: GitTrustError): string {
   const { repo, detail } = error;
-  const here = PASTE_SAFE.test(repo) ? ` in ${shellQuote(repo)}` : ` in ${codeSpan(repo)}`;
+  const here = PASTE_SAFE.test(repo) ? ` in ${singleQuoted(repo)}` : ` in ${codeSpan(repo)}`;
   switch (detail.kind) {
     case GitTrustFailure.Config: {
       const lines = detail.keys
@@ -94,7 +90,7 @@ function body(error: GitTrustError): string {
       // A command to paste only when every value in it is plain; otherwise the builder types it.
       const pasted =
         first && PASTE_SAFE.test(first.file) && PASTE_SAFE.test(first.key)
-          ? `git config --file ${shellQuote(first.file)} --unset-all ${shellQuote(first.key)}`
+          ? `git config --file ${singleQuoted(first.file)} --unset-all ${singleQuoted(first.key)}`
           : null;
       const how = pasted
         ? `for example ${pasted}`

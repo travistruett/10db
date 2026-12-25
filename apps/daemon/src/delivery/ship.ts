@@ -67,7 +67,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { pause as waitFor, type Clock } from '../clock';
+import { pause, type Clock } from '../clock';
 import {
   comparablePath,
   existsAsEntry,
@@ -132,15 +132,12 @@ import { heldCopyStop } from './held-copy';
 import { copyLandingCards, withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import {
-  autoMergeOffKey,
-  autoMergeRefusedKey,
   detailOf,
   leftOutCards,
   LEFT_OUT_HELD_DETAIL,
   leftOutFoldKey,
   type LeftOutAttempt,
   nothingToWaitFor,
-  preCheckOnlyKey,
   prCardKey,
   prCards,
   shipCards,
@@ -252,6 +249,7 @@ import {
 import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
 import type { LineBranchCheck } from './landing-line';
+import { landsItself } from './landing-line-round';
 import { findBatch } from './shared-ci-fix';
 import { ensureHeldCards, watchpointHoldOf } from './watchpoint-hold';
 import { removeComposeStacks } from './compose-stack-removal';
@@ -610,23 +608,6 @@ export async function runGate(
   return { ...result, timeoutMs };
 }
 
-/** Waits `ms` on the injected clock; a shutdown (the signal) ends the wait early. */
-function pause(clock: Clock, ms: number, signal: AbortSignal): Promise<void> {
-  if (ms <= 0 || signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = clock.setTimeout(done, ms);
-    function done(): void {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }
-    function onAbort(): void {
-      timer.cancel();
-      done();
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /**
  * Logs the push's duration and output, landed or refused, so what git printed is on record. A push
  * GitHub's server fails (`GitNetworkFailure.ServerError`) is pushed again, at most
@@ -666,7 +647,9 @@ export async function pushBranch(
         attempt < PUSH_SERVER_RETRIES &&
         !signal.aborted;
       if (!retry) throw error;
-      await pause(deps.clock, deps.limits.pushRetryWaitMs, signal);
+      // No wait sets no timer: a manual clock would never fire one.
+      if (deps.limits.pushRetryWaitMs > 0)
+        await pause(deps.clock, deps.limits.pushRetryWaitMs, signal);
     }
   }
 }
@@ -1108,7 +1091,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
             timedOut: gate.timedOut,
             ownFiles: own.files,
             ownShas: own.shas,
-            baseChanged: [],
             rerunUsed: crashRerun,
             heldClaims: [],
           }),
@@ -1423,18 +1405,11 @@ export function createShipper(deps: ShipperDeps): Shipper {
 
   /**
    * Shows on the batch's tasks why its pull request waits for the builder, or clears that with null once
-   * it is set to merge (or merged). The cards an earlier build raised for it close too: the batch's
-   * refusal card and its pre-check-only card always, and the project's auto-merge-is-off card once a
-   * pull request was set to merge, which shows the setting is on.
+   * it is set to merge (or merged).
    */
   function tellMerge(batch: BatchDto, notice: Notice | null): void {
     if (notice === null) hideNotices(deps.state, batch.id, [NOTICE_KEY.merge]);
     else showNotice(deps.state, batch.id, notice);
-    withdraw(deps.state, deps.inbox, batch.projectId, [
-      autoMergeRefusedKey(batch.id),
-      preCheckOnlyKey(batch.id),
-      ...(notice === null ? [autoMergeOffKey(batch.projectId)] : []),
-    ]);
   }
 
   /**
@@ -1807,24 +1782,14 @@ export function createShipper(deps: ShipperDeps): Shipper {
         }),
       );
       if (gate === null) {
-        if (before.update?.kind === 'not_merged' && afterBase !== undefined && !stopped())
-          fail(
-            batch,
-            shipCards.baseConflict(batch, before.update.held?.paths ?? [], before.update.note),
-          );
-        if (before.update?.kind === 'conflicted' && !stopped()) sendToMerge(batch, before.update);
-        if (before.update?.kind === 'install_broken' && !stopped())
-          fail(
-            batch,
-            shipCards.installBroken(
-              batch,
-              before.update.note,
-              before.update.noPnpm === true,
-              before.update.noNode === true,
-            ),
-          );
-        if (before.update?.kind === 'uncarried' && !stopped())
-          fail(batch, shipCards.migrationsLost(batch, before.update));
+        // Without `afterBase`, a base that did not merge in is not what stopped this gate.
+        const { update } = before;
+        if (
+          update !== null &&
+          !stopped() &&
+          (update.kind !== 'not_merged' || afterBase !== undefined)
+        )
+          stopForBase(batch, update);
         return null;
       }
       return {
@@ -1843,21 +1808,17 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (!load) return run.note;
       return run.note === null ? overloadNote(load) : `${run.note}\n\n${overloadNote(load)}`;
     };
-    const first = await gateOnce();
-    if (first === null) return false;
-    if (first.gate.timedOut) {
+    // Fails the batch with its card when the run ran out of time.
+    const timedOut = (run: NonNullable<Awaited<ReturnType<typeof gateOnce>>>): boolean => {
+      if (!run.gate.timedOut) return false;
       fail(
         batch,
-        shipCards.gateTimedOut(
-          batch,
-          first.gate.timeoutMs,
-          first.gate.logPath,
-          cardNote(first),
-          name,
-        ),
+        shipCards.gateTimedOut(batch, run.gate.timeoutMs, run.gate.logPath, cardNote(run), name),
       );
-      return false;
-    }
+      return true;
+    };
+    const first = await gateOnce();
+    if (first === null || timedOut(first)) return false;
     // A check that failed only in tests is run again on just the failing files, once, before any
     // card. A pass lets the batch ship with the flakes on record; a fail is the failure it was.
     let flakesPassed = false;
@@ -1943,23 +1904,17 @@ export function createShipper(deps: ShipperDeps): Shipper {
         // The gate runs once more after a hold or a crash, and the table is read afresh. A crash's
         // rerun is not the base's: a crash followed by a failure outside the batch still gets the
         // base's own rerun.
-        const runAgain = async (reranNow: boolean, crashRerunNow: boolean): Promise<boolean> => {
+        const runAgain = async (
+          reranNow: boolean,
+          crashRerunNow: boolean,
+          onPass?: () => void,
+        ): Promise<boolean> => {
           const next = await gateOnce();
-          if (next === null) return false;
-          if (next.gate.timedOut) {
-            fail(
-              batch,
-              shipCards.gateTimedOut(
-                batch,
-                next.gate.timeoutMs,
-                next.gate.logPath,
-                cardNote(next),
-                name,
-              ),
-            );
-            return false;
+          if (next === null || timedOut(next)) return false;
+          if (next.gate.exitCode === 0) {
+            onPass?.();
+            return true;
           }
-          if (next.gate.exitCode === 0) return true;
           return decide(
             next,
             await readGateFailures(checkout, next.gate.tail),
@@ -1982,7 +1937,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             // Reread until no run is left that can settle the files, as a lane's gate does.
             const settled = await releases.hold(batch, signal, async (held) => {
               for (;;) {
-                if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, held))) return false;
+                if (!(await pause(deps.clock, GATE_FILES_POLL_MS, held))) return false;
                 const now = await shipBlame(
                   batch,
                   checkout,
@@ -2015,7 +1970,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             if (
               timed &&
               !(await releases.hold(batch, signal, (held) =>
-                waitFor(deps.clock, INFRA_RERUN_MS, held),
+                pause(deps.clock, INFRA_RERUN_MS, held),
               ))
             )
               return false;
@@ -2028,31 +1983,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
               { batchId, tests: steps.flatMap((s) => s.tests).length },
               'ship gate failed only in tests the batch did not change; running it again',
             );
-            const second = await gateOnce();
-            if (second === null) return false;
-            if (second.gate.timedOut) {
-              fail(
-                batch,
-                shipCards.gateTimedOut(
-                  batch,
-                  second.gate.timeoutMs,
-                  second.gate.logPath,
-                  cardNote(second),
-                  name,
-                ),
-              );
-              return false;
-            }
-            if (second.gate.exitCode === 0) {
+            return runAgain(true, crashRerun, () => {
               showNotice(deps.state, batchId, gateNotices.rerunPassed(steps));
-              return true;
-            }
-            return decide(
-              second,
-              await readGateFailures(checkout, second.gate.tail),
-              true,
-              crashRerun,
-            );
+            });
           }
           case 'fix':
             await sendToFix(batch, steps, run.gate, signature, name, cardNote(run), reran);
@@ -2075,6 +2008,22 @@ export function createShipper(deps: ShipperDeps): Shipper {
       };
       return decide(first, await readGateFailures(checkout, first.gate.tail), false, false);
     }
+    return true;
+  }
+
+  /**
+   * Sends the batch to its merge or fails it with its card when bringing the base in left a branch
+   * that cannot ship. True when it did.
+   */
+  function stopForBase(batch: BatchDto, update: BaseUpdate): boolean {
+    if (update.kind === 'conflicted') sendToMerge(batch, update);
+    else if (update.kind === 'uncarried') fail(batch, shipCards.migrationsLost(batch, update));
+    else if (update.kind === 'install_broken') {
+      const { note, noPnpm, noNode } = update;
+      fail(batch, shipCards.installBroken(batch, note, noPnpm === true, noNode === true));
+    } else if (update.kind === 'not_merged')
+      fail(batch, shipCards.baseConflict(batch, update.held?.paths ?? [], update.note));
+    else return false;
     return true;
   }
 
@@ -2206,31 +2155,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         const brought = await deps.baseUpdates.gate(batchId, signal, () =>
           deps.baseUpdates.beforeGate(batchId, signal, { inSession: true, raisesUncarried: true }),
         );
-        if (brought === null || brought.kind === 'aborted') return;
-        if (brought.kind === 'conflicted') {
-          sendToMerge(batch, brought);
-          return;
-        }
-        if (brought.kind === 'uncarried') {
-          fail(batch, shipCards.migrationsLost(batch, brought));
-          return;
-        }
-        if (brought.kind === 'install_broken') {
-          fail(
-            batch,
-            shipCards.installBroken(
-              batch,
-              brought.note,
-              brought.noPnpm === true,
-              brought.noNode === true,
-            ),
-          );
-          return;
-        }
-        if (brought.kind === 'not_merged') {
-          fail(batch, shipCards.baseConflict(batch, brought.held?.paths ?? [], brought.note));
-          return;
-        }
+        if (brought === null || brought.kind === 'aborted' || stopForBase(batch, brought)) return;
       } else {
         // No gate brings the base in here, but a lane's launch may have, and lost a migration.
         const standing = await deps.baseUpdates.beforeGate(batchId, signal, {
@@ -3138,21 +3063,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
       if (stopped()) notStarted('10db was stopping');
       else stopWith(leftOutCards.failed(batch, attempt, detailOf(error)));
     }
-  }
-
-  /**
-   * A shipped batch whose pull request 10db keeps landing: the one that opened it (not a CI fix), set
-   * to merge by itself. A pull request held for the builder is the builder's to update.
-   */
-  function landsItself(batch: BatchDto): boolean {
-    return (
-      batch.state === BatchState.Shipped &&
-      batch.ciFixOf === null &&
-      batch.autoMerge &&
-      batch.prUrl !== null &&
-      batch.branch !== null &&
-      batch.repo !== null
-    );
   }
 
   /** Pull requests being caught up or merged again, so a watch round that meets one again queues nothing twice. */

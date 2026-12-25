@@ -73,10 +73,8 @@ import {
   retireWorktree,
   type DeliveryContext,
 } from './index';
-import { baseConflictKey } from './cards';
 import { retireCopy } from './copy-retire';
 import { baseNotices } from './notices';
-import { raise } from './context';
 import { INSTALL_SUMMARY } from './worktree-dependencies';
 
 /** A test that runs one batch per case in one repository takes as long as its cases together. */
@@ -884,24 +882,14 @@ describe("the base, brought into a worktree batch's branch before the shipping g
     expect(notice?.body).not.toContain(batch.worktreePath ?? 'no worktree');
   });
 
-  it("clears the batch's base notices, and closes the cards an earlier build raised, when its worktree goes", async () => {
+  it("clears the batch's base notices when its worktree goes", async () => {
     const { batch, ws } = await opened(h);
     const path = pathOf(batch);
     h.state.write((w) => {
       setBatchNotice(w, batch.id, baseNotices.conflict(batch, path, ['README.md']));
       setBatchNotice(w, batch.id, baseNotices.kept(batch, path, ['build/']));
     });
-    raise(h.inbox, h.project.id, {
-      tier: 'ask',
-      urgency: 'high',
-      closesWhen: { by: 'answer' },
-      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      title: 'Batch conflicts with main',
-      body: 'x',
-      foldKey: baseConflictKey(batch.id),
-    });
     expect(getBatch(h.store.db, batch.id).notices).toHaveLength(2);
-    expect(h.cards()).toHaveLength(1);
     h.settle(ws.id, 'DONE');
     h.shipper.checkBatch(batch.id);
     await h.jobs.idle();
@@ -910,7 +898,6 @@ describe("the base, brought into a worktree batch's branch before the shipping g
       worktreePath: null,
       notices: [],
     });
-    expect(h.cards()).toEqual([]);
   });
 
   it('names what kept main out in the fix task of a shipping gate that failed', async () => {

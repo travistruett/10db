@@ -125,7 +125,6 @@ export type PreviewShowComposer = z.infer<typeof PreviewShowComposer>;
 export const PreviewSignInDto = z.discriminatedUnion('ok', [
   z.strictObject({
     ok: z.literal(true),
-    signedIn: z.boolean(),
     copyId: CopyId.nullable(),
     /** Why the window opens signed out when the pass's dev login failed its check; null otherwise. */
     signedOutBecause: z.string().nullable(),

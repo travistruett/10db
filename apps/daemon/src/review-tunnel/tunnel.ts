@@ -15,7 +15,7 @@ import {
 } from '../environment';
 import type { Logger } from '../log';
 import { rateLimitedWarn, readCappedLines, type DoorHost, type DoorLink } from '../review-door';
-import { sameStart, systemProcessTable } from '../sandbox';
+import { processAlive, sameStart, systemProcessTable } from '../sandbox';
 import { CLOUDFLARED_PIN } from './cloudflared-pin';
 import { dnsLookup, resolveEdge, type EdgeLookup } from './edge';
 import { cloudflaredProfile } from './profile';
@@ -115,15 +115,6 @@ function signal(pid: number, name: NodeJS.Signals): void {
     } catch {
       // It is gone.
     }
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error instanceof Error && 'code' in error && error.code === 'EPERM';
   }
 }
 
@@ -255,9 +246,9 @@ export function createTunnel(deps: {
           log.warn({ pid }, 'ending a cloudflared left by an earlier start');
           signal(pid, 'SIGTERM');
           const deadline = Date.now() + KILL_AFTER_MS;
-          while (alive(pid) && Date.now() < deadline)
+          while (processAlive(pid) && Date.now() < deadline)
             await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-          if (alive(pid)) signal(pid, 'SIGKILL');
+          if (processAlive(pid)) signal(pid, 'SIGKILL');
         }
       }
       await rm(ledger, { force: true });

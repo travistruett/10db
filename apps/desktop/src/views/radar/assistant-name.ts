@@ -27,9 +27,7 @@ export function useAssistantName(
   const project = projects.find((p) => p.id === projectId);
   const account = accounts?.find((a) => a.id === project?.accountId);
   if (project === undefined || account === undefined) return null;
-  const harness = projectHarness(project, account);
-  if (harness === null) return null;
-  return ASSISTANT_NAME[harness];
+  return ASSISTANT_NAME[projectHarness(project, account)];
 }
 
 /** The project a draft's conversation starts in: its first project, or the first of all for an All-projects topic. */

@@ -4,6 +4,7 @@ import { lstat, mkdir, open, readdir, readFile, rename, rm } from 'node:fs/promi
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { InvalidError, type PlanExportResult, type ShapeId } from '@10db/contracts';
 import type { DbReader } from '@10db/db';
+import { existsAsEntry } from '../git';
 import { realPathOf } from '../guard';
 import { exportLayout } from './export-layout';
 import { daemonRoots, forbiddenPlaceOf, liesAtOrUnder } from './forbidden-places';
@@ -41,15 +42,6 @@ function realFolderOf(dir: string): string {
   }
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await lstat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Refuses a folder at or under any forbidden place, read both as written and as the kernel opens it. */
 function refuseForbidden(dir: string, real: string, forbidden: ExportForbidden): void {
   const place = forbiddenPlaceOf(
@@ -63,9 +55,9 @@ function refuseForbidden(dir: string, real: string, forbidden: ExportForbidden):
 }
 
 /** Refuses a folder in a git work tree: a `.git`, folder or file, at it or any folder above it. */
-async function refuseGitTree(real: string): Promise<void> {
+function refuseGitTree(real: string): void {
   for (let at = real; ; at = dirname(at)) {
-    if (await exists(join(at, '.git')))
+    if (existsAsEntry(join(at, '.git')))
       throw new InvalidError(`${real} lies in a git work tree (${at})`);
     if (dirname(at) === at) return;
   }
@@ -134,8 +126,8 @@ export async function exportPlan(
   if (!isAbsolute(dir)) throw new InvalidError('The export folder must be an absolute path');
   const real = realFolderOf(dir);
   refuseForbidden(dir, real, input.forbidden);
-  await refuseGitTree(real);
-  if (await exists(real)) {
+  refuseGitTree(real);
+  if (existsAsEntry(real)) {
     const stat = await lstat(real);
     if (!stat.isDirectory()) throw new InvalidError(`${real} is not a folder`);
     const held = await readdir(real);

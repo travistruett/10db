@@ -5,6 +5,7 @@ import {
   type WorkstreamStep,
 } from '@10db/contracts';
 import { z } from 'zod';
+import { modelJson } from '../judge';
 import { MOST_TRIES, TryMove } from '../team';
 
 // Why a run stopped, asked once of a capable model on the project's own account with no tool, and what 10db does with
@@ -69,16 +70,7 @@ export type Diagnosis = z.infer<typeof Diagnosis>;
 
 /** The answer's one JSON object, bare or in a code fence; null when it holds none that says what to do. */
 export function parseDiagnosis(text: string): Diagnosis | null {
-  const from = text.indexOf('{');
-  const to = text.lastIndexOf('}');
-  if (from === -1 || to < from) return null;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text.slice(from, to + 1));
-  } catch {
-    return null;
-  }
-  return Diagnosis.safeParse(raw).data ?? null;
+  return Diagnosis.safeParse(modelJson(text)).data ?? null;
 }
 
 /** What each stop that no review made says of itself: why, for the builder, and how, for the question. */

@@ -91,9 +91,8 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
   An action that prints a different port must also have no Compose publisher on that port before
   it can use the host process path. Explicit Preview clears its last copy session and writes a fresh
   one for the desktop only after checking the publisher and cancellation again.
-- `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`), the measured time
-  (`coldMs`/`warmMs`), whether the figure was measured, and whether `admitStart` would let it in now. Try It and Open the
-  App say it beside their buttons.
+- `expect(target)` is `admit`'s rule run dry: the bytes a start is expected to take (`expectedBytes`) and the measured
+  time (`coldMs`/`warmMs`). Try It and Open the App say it beside their buttons.
 - `open(..., how)`: for `preview` the runtime runs `signIn` with the copy as the site (the Preview window reads that
   copy's cookie file) and answers the plain address; for `browser` it answers the dev login's address.
 - A task with no standing copy is cut at its branch's tip, else `refs/remotes/origin/<branch>`, else the commit it

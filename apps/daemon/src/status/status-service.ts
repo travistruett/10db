@@ -8,10 +8,7 @@ export const STATUS_HYSTERESIS_MS = 2 * 60_000;
 export const BUSY_DRAWN_FROM = 0.5;
 
 /** What a source says about a hold; the service adds the key and when it began. */
-export type StatusHold = Pick<
-  StatusLine,
-  'kind' | 'label' | 'line' | 'details' | 'busiest' | 'culprits'
->;
+export type StatusHold = Pick<StatusLine, 'kind' | 'label' | 'line' | 'details' | 'busiest'>;
 
 /**
  * `atOnce` skips the hysteresis, for a hold that neither flaps nor can be said late: it is shown or

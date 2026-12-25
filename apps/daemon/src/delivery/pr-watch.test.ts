@@ -360,7 +360,6 @@ describe('the pull request watch', () => {
       ctx: h.ctx,
       clock,
       intervalMs: INTERVAL,
-      ciFix: true,
       startTask: (id) => started.push(id),
     });
     watches.push(w);
@@ -413,7 +412,7 @@ describe('the pull request watch', () => {
       pending: [],
       cancelled: [],
     });
-    const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL, ciFix: true });
+    const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL });
     watches.push(w);
     w.start();
     await w.idle();
@@ -556,7 +555,7 @@ describe('what the watch does for one pull request takes long enough for a later
       vi.spyOn(h.gh, 'rerunFailed').mockImplementationOnce((input) => (push(), rerunFailed(input)));
       vi.spyOn(h.gh, 'jobLog').mockImplementationOnce((input) => (push(), jobLog(input)));
       const queries = vi.spyOn(h.gh, 'watchPullRequests');
-      const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL, ciFix: true });
+      const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL });
       watches.push(w);
       w.start();
       await w.idle();
@@ -1199,7 +1198,6 @@ describe('a required check GitHub cancelled', () => {
     const body = rerunNoticeOf(id)?.body ?? '';
     expect(body).toContain('as soon as GitHub allows');
     expect(body).not.toContain('{');
-    expect(body).not.toContain('Runs 10db started');
     await w.stop();
 
     // A daemon that restarts reads the stored runs: 77 is not run again, 88 is asked for.
@@ -1830,7 +1828,7 @@ describe('jobs GitHub would not start over billing', () => {
       h.gh.setChecks(prUrl, [run('build', 'FAILURE', link(id))]);
       h.gh.setRequiredChecks(prUrl, check(id, 'failing'));
     }
-    const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL, ciFix: true });
+    const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL });
     watches.push(w);
     w.start();
     await w.idle();

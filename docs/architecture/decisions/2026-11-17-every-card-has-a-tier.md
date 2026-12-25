@@ -31,10 +31,10 @@
   with a count. No migration and no index: the read uses `events_entity_idx` and the event's rowid.
 - **`{ by: 'withdrawn' }` keeps Dismiss, as `{ by: 'answer' }` does.** The no-Dismiss rule of the Inbox signal's S2
   applies only to cards whose `closesWhen` is a `CardResolvesWhen` condition (`{ by: 'event' }`).
-- **At start, open cards of a kind that is a notice now are resolved once.** `resolveNoticeCards`
-  (`apps/daemon/src/daemon/notice-sweep.ts`) matches 16 kinds by their raisers' fold keys, and by title, body or
-  option count where one fold key prefix also names an ask. Each close is its own write with the reason "This kind of
-  card is a notice now; it is in Activity."
+- **At start, open cards of a kind that is a notice now are resolved once.** The releases up to 0.14.0 did it, and
+  the sweep has since been removed. `resolveNoticeCards` (`apps/daemon/src/daemon/notice-sweep.ts`) matched 16
+  kinds by their raisers' fold keys, and by title, body or option count where one fold key prefix also names an ask.
+  Each close was its own write with the reason "This kind of card is a notice now; it is in Activity."
 - **Built in S1:** the three fields on every raiser, `postNotice`, the activity read and route, the notices the
   raisers post, and the sweep. **Designed, not built:** the closers and answers §5 of the spec names for S2 and S4
   (the `// S2:` and `// S4:` notes that marked the cards waiting for one are gone), the status line and no-Dismiss

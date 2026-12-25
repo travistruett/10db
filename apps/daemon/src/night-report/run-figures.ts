@@ -1,12 +1,8 @@
-import { Provider, WorkstreamState } from '@10db/contracts';
+import { Provider, WorkstreamState, TERMINAL_STATES } from '@10db/contracts';
 import type { NightReportRunRows } from '@10db/db';
 import { z } from 'zod';
 
-const TERMINAL: ReadonlySet<string> = new Set([
-  WorkstreamState.Done,
-  WorkstreamState.Failed,
-  WorkstreamState.Cancelled,
-]);
+const TERMINAL: ReadonlySet<string> = new Set<string>(TERMINAL_STATES);
 const HOUR_MS = 3_600_000;
 const BUILDER_CANCEL = 'cancelled by the builder';
 

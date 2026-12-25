@@ -122,7 +122,6 @@ import {
   learnsBand,
   type KeepAnswer,
   projectHarness,
-  requireProjectHarness,
   signInHarnessOf,
 } from '@10db/contracts';
 import {
@@ -1480,8 +1479,8 @@ interface Control {
   readonly projectId: ProjectId;
   /** The account of the lane's current session, or of its next one: read from the project before each session, so a move applies at the lane's next session. */
   accountId: AccountId;
-  /** The harness the project runs on `accountId`, read with it; null when no harness runs the account's kind. A session resumes only on this pair. */
-  harness: Provider | null;
+  /** The harness the project runs on `accountId`, read with it. A session resumes only on this pair. */
+  harness: Provider;
   /**
    * The note of the builder's hand edits a session's start folded, kept until a session carries it: a start
    * that restarts after the fold (the project moved) would otherwise find nothing left to fold.
@@ -1737,7 +1736,7 @@ const MAX_FIX_FILES = 200;
 function lanePairOf(
   db: DbReader,
   project: ProjectDto,
-): { accountId: AccountId; harness: Provider | null } {
+): { accountId: AccountId; harness: Provider } {
   return {
     accountId: project.accountId,
     harness: projectHarness(project, getAccountRow(db, project.accountId)),
@@ -2653,7 +2652,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ...playbookInputs(tx, project.id),
       ...routingInputs(tx, {
         accountId: leased,
-        harness: requireProjectHarness(project, getAccountRow(tx, leased)),
+        harness: projectHarness(project, getAccountRow(tx, leased)),
       }),
     };
   }
@@ -4526,7 +4525,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     const project = getProject(db, row.projectId);
     const inputs = routingInputs(db, {
       accountId: account.id,
-      harness: requireProjectHarness(project, account),
+      harness: projectHarness(project, account),
     });
     // A step whose model the account refused starts over in that model's tier.
     const plannedTier = findModelProfileOfModel(db, step.model)?.tier ?? undefined;
@@ -4708,7 +4707,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             fence: ctl.fence,
             taskId: task.id,
             account: readAccount,
-            harness: ran?.provider ?? requireProjectHarness(project, readAccount),
+            harness: ran?.provider ?? projectHarness(project, readAccount),
             cwd: checkout,
             action: row.nextAction,
             onUnread: nextActionOnAnotherAccount(
@@ -9190,7 +9189,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           timedOut: gate.timedOut,
           ownFiles: await ownChangedFiles(row, checkout),
           ownShas: gate.ownShas,
-          baseChanged: [],
           rerunUsed: gate.rerunUsed,
           // The run keeps these while its gate is held.
           heldClaims: activeClaims(db, row.id),

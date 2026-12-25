@@ -22,7 +22,6 @@ const facts = (over: Partial<GateFacts> = {}): GateFacts => ({
   timedOut: false,
   named: [],
   ownNamed: false,
-  baseChanged: [],
   signature: 'lint',
   infra: null,
   infraSeenElsewhere: false,
@@ -81,13 +80,8 @@ describe('gateBlame', () => {
       'own',
     ],
     [
-      '5: files the base changed are the base’s, in a copy',
-      facts({ scope: 'copy', named: [file('a.py')], baseChanged: ['a.py', 'z.py'] }),
-      'base',
-    ],
-    [
-      '5: a copy’s file the base did not change is the run’s own, never unowned',
-      facts({ scope: 'copy', named: [file('a.py')], baseChanged: ['z.py'] }),
+      '8: a copy’s file is the run’s own, never unowned',
+      facts({ scope: 'copy', named: [file('a.py')] }),
       'own',
     ],
     [

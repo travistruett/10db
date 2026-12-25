@@ -105,10 +105,6 @@ const nothingSeen = (id: AccountId): Omit<AccountIdentityDto, 'refusal'> => ({
   accountId: id,
   email: null,
   organization: null,
-  apiProvider: null,
-  apiKeySource: null,
-  tokenSource: null,
-  subscription: false,
   models: [],
 });
 
@@ -333,10 +329,6 @@ export function createAccountService(deps: {
         accountId: id,
         email: seen.email ?? null,
         organization: seen.organization ?? null,
-        apiProvider: seen.apiProvider ?? null,
-        apiKeySource: seen.apiKeySource ?? null,
-        tokenSource: seen.tokenSource ?? null,
-        subscription: Boolean(seen.subscriptionType),
         models: (seen.models ?? []).map((m) => m.id),
         refusal: refusal ?? unconfirmed,
       };

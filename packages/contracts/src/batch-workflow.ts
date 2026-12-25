@@ -29,6 +29,9 @@ export const UNFINISHED_BATCH_STATES: readonly BatchState[] = [
   B.Failed,
 ];
 
+/** A batch in one of these states never runs anything again. */
+export const FINISHED_BATCH_STATES: readonly BatchState[] = [B.Shipped, B.Closed, B.Abandoned];
+
 export const ShipReadiness = {
   Ready: 'ready',
   ShipAnyway: 'ship_anyway',

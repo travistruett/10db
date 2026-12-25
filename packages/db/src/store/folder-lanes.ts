@@ -1,5 +1,4 @@
 import {
-  BatchState,
   passHoldsTasks,
   UNFINISHED_BATCH_STATES,
   WorkstreamState,
@@ -26,12 +25,6 @@ const HOLDING: readonly WorkstreamState[] = [
 /** States a run is waiting between steps in: it holds the folder once it has had a session. */
 const BETWEEN: readonly WorkstreamState[] = [WorkstreamState.Queued, WorkstreamState.Held];
 
-const FINISHED_BATCH: readonly BatchState[] = [
-  BatchState.Shipped,
-  BatchState.Closed,
-  BatchState.Abandoned,
-];
-
 /**
  * What holds the project's checkout as a task does, from its rows (sessions spec §7.3):
  * - a run in Your folder (no worktree, not a pass's page), from its `STARTING` write until it lands or ends,
@@ -57,8 +50,7 @@ export function folderLanes(db: DbReader, projectId: ProjectId): FolderLane[] {
     .filter(
       (b) =>
         !passBatches.has(b.id) &&
-        (UNFINISHED_BATCH_STATES.includes(b.state) ||
-          (FINISHED_BATCH.includes(b.state) && b.returnSha !== null)),
+        (UNFINISHED_BATCH_STATES.includes(b.state) || b.returnSha !== null),
     );
   for (const b of sharedBatches) lanes.push({ name: b.title });
   const inBatch = new Set(sharedBatches.map((b) => b.id));
