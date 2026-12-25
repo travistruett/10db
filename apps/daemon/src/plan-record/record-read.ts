@@ -36,7 +36,6 @@ import {
   listShapeLinks,
   listShapeProposals,
   type DbReader,
-  type ShapeAttachmentRow,
   type ShapeProposalRow,
 } from '@10db/db';
 import { documentKind } from './lookup';
@@ -87,18 +86,7 @@ function documentKeys(db: DbReader, shapeId: ShapeId): Map<string, string> {
   return new Map(listDocuments(db, shapeId).map((d) => [d.id, d.documentKey]));
 }
 
-/** The goal key a spec or an eval is the spec of; null for a record document that names none. */
-function effortKeyOf(doc: ShapeAttachmentRow): string | null {
-  if (doc.kind !== 'spec' && doc.kind !== 'eval') return null;
-  return doc.docKey === null || doc.docKey !== doc.key ? doc.key : null;
-}
-
 function decisionRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): PlanDecisionRow[] {
-  const written = new Map(
-    listShapeLinks(db, shapeId).flatMap((l) =>
-      l.decisionId === null ? [] : [[l.key, l.decisionId] as const],
-    ),
-  );
   return listShapeProposals(db, shapeId).flatMap((row): PlanDecisionRow[] => {
     if (row.kind !== 'decision' || !proposalShown(row, query.state)) return [];
     const d = ShapeProposalBody.decision.parse(row.body);
@@ -113,7 +101,6 @@ function decisionRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): P
       lasting: d.lasting,
       decidedAt: d.decidedAt ?? null,
       state: row.state,
-      decisionId: written.get(row.key) ?? null,
     };
     return searched(query.q, [
       out.key,
@@ -153,10 +140,8 @@ function evidenceRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): P
     key: e.key,
     kind: e.kind,
     title: e.title,
-    version: e.version,
     body: { ...e.body },
     anchors: e.anchors,
-    sources: e.sources,
     verified: e.verified,
     checkedAt: e.checkedAt,
     state: e.state,
@@ -191,7 +176,6 @@ function reviewRows(db: DbReader, shapeId: ShapeId, query: PlanRecordQuery): Pla
       section: f.section,
       round: f.round,
       reviewer: f.reviewerName ?? f.reviewer,
-      reviewerKind: f.reviewer,
       kind: f.kind,
       severity: f.severity,
       severityText: f.severityText,
@@ -377,7 +361,6 @@ export function readPlanRecord(db: DbReader, shapeId: ShapeId): PlanRecordDto {
   const shape = getShape(db, shapeId);
   const all: PlanRecordQuery = { page: 1, pageSize: 25 };
   return {
-    shapeId,
     projectId: shape.projectId,
     title: shape.title,
     importedAt: shape.importedAt,
@@ -387,13 +370,9 @@ export function readPlanRecord(db: DbReader, shapeId: ShapeId): PlanRecordDto {
       key: doc.documentKey,
       kind: documentKind(doc.kind),
       title: doc.title ?? doc.documentKey,
-      effortKey: effortKeyOf(doc),
       revisions: listAttachmentRevisions(db, doc.id).map((r) => ({
         number: r.number,
-        bundleNumber: r.bundleNumber,
-        sha256: r.sha256,
         note: r.note,
-        author: r.author,
         authoredAt: r.authoredAt,
         createdAt: r.createdAt,
         sections: r.sections,
@@ -424,13 +403,7 @@ export function readPlanRevision(
   const revision = doc ? getAttachmentRevision(db, doc.id, number) : undefined;
   if (!doc || !revision)
     throw new NotFoundError('document revision', `${documentId}#${String(number)}`);
-  return {
-    documentId,
-    key: doc.documentKey,
-    number,
-    title: doc.title ?? doc.documentKey,
-    body: revision.body,
-  };
+  return { body: revision.body };
 }
 
 /**
@@ -455,8 +428,6 @@ export function readTaskPlanContext(db: DbReader, taskId: TaskId): TaskPlanConte
       : null;
   return {
     context: pin && {
-      shapeId: pin.shapeId,
-      title: getShape(db, pin.shapeId).title,
       ref: `${pin.document}#${pin.section}`,
       revision: pin.revision,
     },
