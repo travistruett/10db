@@ -36,8 +36,9 @@ import { flagFailedRun } from '../inbox';
 import { silentLogger } from '../log';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { createStallSweep } from '../stalls';
-import { handoffArgs, waitFor, waitForAsync } from '../../test/fixtures';
+import { waitFor, waitForAsync } from '../../test/fixtures';
 import type { FakeScriptBook } from '../sessions';
+import { write, commit, turn, handOff as handOffNaming } from '../../test/runner-scenario';
 
 // A run that calls wait_on_prerequisite stops starting sessions, whichever way its session ends, and
 // starts again once the prerequisite is done: it neither verifies nor asks about criteria it never tried.
@@ -48,27 +49,12 @@ afterEach(async () => {
   engine = undefined;
 });
 
-const turn = { do: 'turn_complete' as const };
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: 'x' },
-});
-const commit = (opId: string, paths: string[]) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths, message: `Commit ${opId}` },
-});
 const waitOn = (taskId: string) => ({
   do: 'mcp' as const,
   tool: 'wait_on_prerequisite',
   args: { opId: 'op-wait-01', taskId, why: 'The deal history is not attributed yet' },
 });
-const handOff = (opId: string) => ({
-  do: 'mcp' as const,
-  tool: 'write_handoff',
-  args: handoffArgs(opId, 'Use the attributed history once it exists'),
-});
+const handOff = (opId: string) => handOffNaming(opId, 'Use the attributed history once it exists');
 
 describe('a run waiting on a prerequisite', () => {
   it.each([

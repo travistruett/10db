@@ -61,22 +61,19 @@ import { handoffArgs, isolatedGitEnv, waitFor, gitIn } from '../../test/fixtures
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { bundleJson, inlineBodies, parseBundle } from '../../test/plan-bundle-fixture';
 import { importBundle, planImportChanges } from '../plan-record';
-import { write, commit, turn, runnerScenario } from '../../test/runner-scenario';
+import {
+  write,
+  commit,
+  turn,
+  runnerScenario,
+  approve,
+  implement,
+} from '../../test/runner-scenario';
 
 let engine: TestEngine;
-const { ws, transitions } = runnerScenario(() => engine);
+const { ws, transitions, until } = runnerScenario(() => engine);
 
 describe('without a gate command', () => {
-  const approve = (opId: string) => ({
-    do: 'mcp' as const,
-    tool: 'complete_step',
-    args: { opId, summary: 'Looks right.', verdict: 'approve' },
-  });
-  const implement = (opId: string) => [
-    write('src/api/a.txt', opId),
-    commit(opId, ['src/api/a.txt']),
-    turn,
-  ];
   const checkCards = () => listInbox(engine.store.db, {}).filter((i) => i.kind === 'check');
   const openChecks = () => checkCards().filter((i) => i.state === 'OPEN');
   const recover = () =>
@@ -649,23 +646,7 @@ describe('without a gate command', () => {
 });
 
 describe("a Light task's review safety net", () => {
-  const approve = (opId: string) => ({
-    do: 'mcp' as const,
-    tool: 'complete_step',
-    args: { opId, summary: 'Looks right.', verdict: 'approve' },
-  });
-  const implement = (opId: string, path = 'src/api/a.txt', content = opId) => [
-    write(path, content),
-    commit(opId, [path]),
-    turn,
-  ];
   const step = (id: WorkstreamId, i: number) => ws(id).steps[i];
-  const until = async (id: WorkstreamId, done: (state: string) => boolean) => {
-    for (let i = 0; i < 10 && !done(ws(id).state); i += 1) {
-      engine.launch(id);
-      await engine.runner.idle();
-    }
-  };
   const reasons = (id: WorkstreamId) =>
     listEventsAfter(engine.store.db, 0, 1000)
       .filter((e) => e.type === 'workstream.changed' && e.entityId === id)

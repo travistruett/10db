@@ -9,7 +9,7 @@ import {
 import { afterEach } from 'vitest';
 import { createLauncher } from '../src/environment';
 import type { TestEngine } from './engine';
-import { createMemoryKeychain } from './fixtures';
+import { createMemoryKeychain, handoffArgs } from './fixtures';
 
 /** A launcher whose project env is `base` less its billing switches. */
 export const launcherOver = (base: Record<string, string>) => ({
@@ -27,6 +27,7 @@ export const commit = (opId: string, paths: string[]) => ({
   args: { opId, paths, message: `Commit ${opId}` },
 });
 export const turn = { do: 'turn_complete' as const };
+/** No rule allows it in a lane on the fake's default mode: the broker skips it. */
 export const curl = {
   do: 'tool' as const,
   toolName: 'Bash',
@@ -36,6 +37,23 @@ export const shell = (command: string) => ({
   do: 'tool' as const,
   toolName: 'Bash',
   input: { command },
+});
+
+export const approve = (opId: string) => ({
+  do: 'mcp' as const,
+  tool: 'complete_step',
+  args: { opId, summary: 'Looks right.', verdict: 'approve' },
+});
+/** One step's work: a file written and committed, then the turn ends. */
+export const implement = (opId: string, path = 'src/api/a.txt', content = opId) => [
+  write(path, content),
+  commit(opId, [path]),
+  turn,
+];
+export const handOff = (opId: string, nextAction: string) => ({
+  do: 'mcp' as const,
+  tool: 'write_handoff',
+  args: handoffArgs(opId, nextAction),
 });
 
 /** Each suite owns its current engine, even when Vitest shares the module graph between files. */
@@ -68,5 +86,17 @@ export function runnerScenario(engine: () => TestEngine) {
   const requeue = (id: Parameters<typeof getWorkstream>[1]) =>
     engine().state.write((ctx) => transitionWorkstream(ctx, id, { to: 'QUEUED', fence: null }));
 
-  return { ws, skipsOf, everWaited, transitions, moveTo, requeue };
+  /** Launches the run until `done` accepts its state, at most `max` times. */
+  const until = async (
+    id: Parameters<typeof getWorkstream>[1],
+    done: (state: string) => boolean,
+    max = 10,
+  ) => {
+    for (let i = 0; i < max && !done(ws(id).state); i += 1) {
+      engine().launch(id);
+      await engine().runner.idle();
+    }
+  };
+
+  return { ws, skipsOf, everWaited, transitions, moveTo, requeue, until };
 }

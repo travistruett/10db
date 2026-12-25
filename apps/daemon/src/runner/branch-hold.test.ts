@@ -29,6 +29,7 @@ import { recoverOnStartup, systemProcesses } from '../recovery';
 import type { FakeScriptBook } from '../sessions';
 import { raiseBuilderCheck } from './builder-check';
 import { yieldClaimsWhileWaiting, yieldFolderWhileWaiting } from './claim-yield';
+import { curl, turn } from '../../test/runner-scenario';
 
 type FakeStep = FakeScriptBook[string][number][number];
 
@@ -39,13 +40,7 @@ afterEach(async () => {
   worktrees.cleanup();
 });
 
-const curl: FakeStep = {
-  do: 'tool',
-  toolName: 'Bash',
-  input: { command: 'curl -s https://example.com' },
-};
 const blocked: FakeStep = { do: 'mcp', tool: 'report_blocked', args: { reason: 'It needs it.' } };
-const turn: FakeStep = { do: 'turn_complete' };
 
 const firstCommit: FakeStep[] = [
   {

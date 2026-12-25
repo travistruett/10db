@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { noticesPosted } from '../../test/notices-posted';
 import type { LaneSessionSpec } from '../sessions';
+import { write, commit, turn } from '../../test/runner-scenario';
 
 // What a session starts on: the account's own ID for the planned model, and what happens when the
 // account refuses the model it was given.
@@ -21,17 +22,6 @@ afterEach(async () => {
   await engine.close();
 });
 
-const turn = { do: 'turn_complete' as const };
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: 'x' },
-});
-const commit = (opId: string, paths: string[]) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths, message: `Commit ${opId}` },
-});
 const finish = (opId: string) => [write('src/api/a.txt'), commit(opId, ['src/api/a.txt']), turn];
 
 const ws = (id: Parameters<typeof getWorkstream>[1]) => getWorkstream(engine.store.db, id);

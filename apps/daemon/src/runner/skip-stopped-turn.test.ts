@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { handoffArgs } from '../../test/fixtures';
 import type { FakeScriptBook } from '../sessions';
+import { turn, curl, write } from '../../test/runner-scenario';
 
 type FakeStep = FakeScriptBook[string][number][number];
 
@@ -11,18 +12,6 @@ afterEach(async () => {
   await engine.close();
 });
 
-const turn: FakeStep = { do: 'turn_complete' };
-// No rule allows it in a lane on the fake's default mode: the broker skips it.
-const curl: FakeStep = {
-  do: 'tool',
-  toolName: 'Bash',
-  input: { command: 'curl -s https://example.com' },
-};
-const write = (path: string): FakeStep => ({
-  do: 'tool',
-  toolName: 'Write',
-  input: { file_path: path, content: 'x' },
-});
 const commit = (opId: string, paths: string[]): FakeStep => ({
   do: 'mcp',
   tool: 'commit',

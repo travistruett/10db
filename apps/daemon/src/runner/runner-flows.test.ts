@@ -36,17 +36,19 @@ import type { FakeScriptBook } from '../sessions';
 import { handoffArgs, isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { noticesPosted } from '../../test/notices-posted';
-import { write, commit, turn, runnerScenario } from '../../test/runner-scenario';
+import {
+  write,
+  commit,
+  turn,
+  runnerScenario,
+  approve,
+  implement,
+} from '../../test/runner-scenario';
 
 let engine: TestEngine;
-const { ws } = runnerScenario(() => engine);
+const { ws, until } = runnerScenario(() => engine);
 
 describe('flows', () => {
-  const approve = (opId: string) => ({
-    do: 'mcp' as const,
-    tool: 'complete_step',
-    args: { opId, summary: 'Looks right.', verdict: 'approve' },
-  });
   const reject = (opId: string, notes = '1. The empty state has no test.') => ({
     do: 'mcp' as const,
     tool: 'complete_step',
@@ -57,22 +59,7 @@ describe('flows', () => {
       findings: [{ blocking: true, text: notes.slice(0, 600), fromFix: true }],
     },
   });
-  const implement = (opId: string) => [
-    write('src/api/a.txt', opId),
-    commit(opId, ['src/api/a.txt']),
-    turn,
-  ];
   const step = (id: Parameters<typeof ws>[0], i: number) => ws(id).steps[i];
-  const until = async (
-    id: Parameters<typeof ws>[0],
-    done: (state: string) => boolean,
-    max = 10,
-  ) => {
-    for (let i = 0; i < max && !done(ws(id).state); i += 1) {
-      engine.launch(id);
-      await engine.runner.idle();
-    }
-  };
 
   it('runs implement then review to DONE when the reviewer approves, ending the review as done though a command it started still runs in the background', async () => {
     engine = await createTestEngine({

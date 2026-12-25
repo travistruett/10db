@@ -6,6 +6,7 @@ import { recoverOnStartup, systemProcesses } from '../recovery';
 import { activeClaims, updateInboxItem, getWorkstreamRow, listInbox, pageActivity } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
+import { approve, turn } from '../../test/runner-scenario';
 
 // A rigor whose row asks the builder to approve the plan parks the task on a `plan` card between the
 // planning steps and Build, and only the builder's answer to that card moves it.
@@ -20,12 +21,6 @@ const planResult = (opId: string, text: string) => ({
   tool: 'complete_step',
   args: { opId, summary: text, verdict: null },
 });
-const approve = (opId: string) => ({
-  do: 'mcp' as const,
-  tool: 'complete_step',
-  args: { opId, summary: 'Looks right.', verdict: 'approve' },
-});
-const turn = { do: 'turn_complete' as const };
 /** A plan whose brief needs nothing from the builder. */
 const needsNothing = (opId: string) => ({
   ...planResult(opId, 'PLAN: edit src/api/a.txt.'),

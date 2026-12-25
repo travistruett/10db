@@ -1,6 +1,7 @@
 import { getWorkstream, listEvidence, listEventsAfter, patchJudgeConfig } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
+import { write, turn } from '../../test/runner-scenario';
 
 let engine: TestEngine;
 afterEach(async () => {
@@ -9,11 +10,6 @@ afterEach(async () => {
 
 const TEST_FILE = "import { it } from 'vitest';\nit('does a thing', () => {\n  // body\n});\n";
 
-const write = (path: string, content: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content },
-});
 const commit = (opId: string, paths: string[]) => ({
   do: 'mcp' as const,
   tool: 'commit',
@@ -23,7 +19,6 @@ const commit = (opId: string, paths: string[]) => ({
     message: `test: add a test\n\nValue: protects=a thing; fails_when=it breaks; why_new=none; no_claim=none`,
   },
 });
-const turn = { do: 'turn_complete' as const };
 const implement = (opId: string) => [
   write('src/api/a.test.ts', TEST_FILE),
   commit(opId, ['src/api/a.test.ts']),

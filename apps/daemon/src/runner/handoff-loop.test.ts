@@ -2,11 +2,11 @@ import { briefOf, InboxState, RETRY_NOTE_DETAIL, RetryNote } from '@10db/contrac
 import { getWorkstream, insertTask, listEventsAfter, listInbox, listSessions } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import { handoffArgs } from '../../test/fixtures';
 import { BatchCardChoice, createBatchCardAnswers } from '../delivery';
 import { createInboxService } from '../inbox';
 import type { FakeScriptBook } from '../sessions';
 import { builderNotesOf, retryWorkstream } from '../team';
+import { handOff as handOffNaming, turn } from '../../test/runner-scenario';
 
 // A step whose sessions only read and hand off on their context, changing nothing, is given room once and
 // then stopped: the read-only loop that two 12-05 runs spent six minutes in.
@@ -18,12 +18,7 @@ afterEach(async () => {
 });
 
 const reading = (percentage: number) => ({ do: 'context' as const, percentage });
-const handOff = (opId: string) => ({
-  do: 'mcp' as const,
-  tool: 'write_handoff',
-  args: handoffArgs(opId, 'Read the rest'),
-});
-const turn = { do: 'turn_complete' as const };
+const handOff = (opId: string) => handOffNaming(opId, 'Read the rest');
 /** A session that does some work first: a hand-off lists the run's commits, so this one moves it on. */
 const commitsThenHandsOff = [
   reading(10),

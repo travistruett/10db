@@ -8,7 +8,7 @@ import type { FakeScriptBook } from '../src/sessions';
 import { readStoppedRun, retryWorkstream } from '../src/team';
 import { createTestEngine, type TestEngine } from './engine';
 import { waitFor } from './fixtures';
-import { commit, runnerScenario, turn, write } from './runner-scenario';
+import { runnerScenario, turn, implement } from './runner-scenario';
 
 let engine: TestEngine;
 const { ws } = runnerScenario(() => engine);
@@ -25,11 +25,6 @@ const DIAGNOSIS = JSON.stringify({
   note: NOTE,
 });
 
-const build = (opId: string) => [
-  write('src/api/a.txt', opId),
-  commit(opId, ['src/api/a.txt']),
-  turn,
-];
 const verdict = (opId: string, of: 'approve' | 'reject') => [
   {
     do: 'mcp' as const,
@@ -53,9 +48,9 @@ const plan = {
 };
 /** Built, rejected, fixed and rejected again, which is every round a Standard task has. */
 const REJECTED_TWICE = [
-  build('op-stop-0001'),
+  implement('op-stop-0001'),
   verdict('op-stop-0002', 'reject'),
-  build('op-stop-0003'),
+  implement('op-stop-0003'),
   verdict('op-stop-0004', 'reject'),
 ];
 
@@ -105,7 +100,7 @@ describe('a run its review stopped', () => {
   it('is tried again with what stopped it, planning first on a stronger model, and finishes with no card', async () => {
     const id = await stopsAtItsReview([
       ...REJECTED_TWICE,
-      [plan, ...build('op-stop-0005')],
+      [plan, ...implement('op-stop-0005')],
       verdict('op-stop-0006', 'approve'),
     ]);
     expect(cards()).toEqual([]);
@@ -202,7 +197,7 @@ describe('a run its review stopped', () => {
   // why_new=core recovery: 10db starts work by itself; no_claim=that a real model fixes the check.
   it('is tried again with the output of the check that kept failing, and finishes with no card', async () => {
     engine = await createTestEngine(
-      { Alpha: [build('op-stop-0001'), [turn], [turn], [turn], build('op-stop-0005')] },
+      { Alpha: [implement('op-stop-0001'), [turn], [turn], [turn], implement('op-stop-0005')] },
       { gateCommand: "grep -q op-stop-0005 src/api/a.txt || { echo 'error: no rows'; exit 2; }" },
     );
     const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });

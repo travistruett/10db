@@ -5,6 +5,7 @@ import { createTestEngine, type TestEngine } from '../../test/engine';
 import { handoffArgs } from '../../test/fixtures';
 import { RESULT_NUDGE } from '../briefing';
 import type { FakeScriptBook } from '../sessions';
+import { write, commit, turn, approve, handOff as handOffNaming } from '../../test/runner-scenario';
 
 // A handoff nobody asked for, below the handoff threshold, stands only while the step's work is
 // outstanding: something uncommitted, or work the handoff names as not done. Otherwise the session is
@@ -26,23 +27,8 @@ async function runAlpha(script: FakeScriptBook['Alpha']) {
   return { db: engine.store.db, id: workstream.id };
 }
 
-const turn = { do: 'turn_complete' as const };
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: 'x' },
-});
-const commit = (opId: string, paths: string[]) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths, message: `Commit ${opId}` },
-});
 /** A handoff that names work left, as the fixture's does. */
-const handOff = (opId: string) => ({
-  do: 'mcp' as const,
-  tool: 'write_handoff',
-  args: handoffArgs(opId, 'Do the second half'),
-});
+const handOff = (opId: string) => handOffNaming(opId, 'Do the second half');
 /** A handoff that says nothing is left: a model saying it finished. */
 const handOffDone = (opId: string) => {
   const args = handoffArgs(opId, 'Nothing left');
@@ -52,11 +38,6 @@ const handOffDone = (opId: string) => {
     args: { ...args, progress: { done: ['all of it'], notDone: [], nextAction: 'Nothing left' } },
   };
 };
-const approve = (opId: string) => ({
-  do: 'mcp' as const,
-  tool: 'complete_step',
-  args: { opId, summary: 'Looks right.', verdict: 'approve' },
-});
 const implement = (opId: string) => [write('src/api/a.txt'), commit(opId, ['src/api/a.txt']), turn];
 type Lane = Awaited<ReturnType<typeof runAlpha>>;
 const exits = ({ db, id }: Lane) => listSessions(db, id).map((s) => s.exitReason);
