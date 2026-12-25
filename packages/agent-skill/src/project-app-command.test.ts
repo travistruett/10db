@@ -58,11 +58,6 @@ interface Refusal {
 }
 
 describe('project, with and without --app', () => {
-  // Value: protects=a mistyped line reads nothing, and the app view prints one project's settings only when
-  // they are all readable, refusing in fixed words; fails_when=an unknown flag or extra word is dropped and the
-  // default settings print, a missing or malformed setting reads as off, a duplicate ID or name picks a row, or
-  // an app view refusal carries another project, a command, a path or a server body; why_new=parser at the
-  // skill's boundary (core); no_claim=what a readable row's view says (agent-skill-app.test.ts covers that).
   const rows: Refusal[] = [
     { name: 'a misspelled flag after the target', args: ['widgets', '--ap'], error: USAGE },
     { name: 'a misspelled flag before the target', args: ['--ap', 'widgets'], error: USAGE },

@@ -96,11 +96,6 @@ const answer = async (args: readonly string[], tasks: unknown) => {
 };
 
 describe('tasks --title', () => {
-  // Value: protects=an agent finds a task by literal title text from one bounded read, told when the list is cut;
-  // fails_when=the text is read as a pattern, a closed task shows without --all, a same-title task is dropped, a
-  // settled row has no status, a private field or path is printed, or a cut list reads as whole;
-  // why_new=parser and output rules at the skill's boundary (core); no_claim=the daemon's own rows are read by
-  // agent-skill-tasks.test.ts.
   it('prints the tasks whose title holds the text, from one read of one project', async () => {
     const ws = mintId('Workstream');
     // A row may name its own project, and carry fields this skill does not know.
@@ -193,10 +188,6 @@ describe('tasks --title', () => {
     );
   });
 
-  // Value: protects=a lookup answers for exactly the project and line given, or says nothing of any task;
-  // fails_when=a bad line reaches the app, a shared or unknown name picks a project, a duplicate or malformed
-  // row yields a partial answer, or a server body or the search text reaches the agent; why_new=parser and
-  // refusals at the skill's boundary (core); no_claim=every HTTP status has its own words.
   it('refuses a line, project or list it cannot answer for, printing nothing', async () => {
     const lines = [
       [],

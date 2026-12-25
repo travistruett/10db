@@ -87,10 +87,6 @@ async function view(rows: unknown) {
 }
 
 describe('task --board', () => {
-  // Value: protects=an agent reads what one task carries and what holds its automatic start, with no other row or
-  // private text; fails_when=an empty count reads as unknown or a settled one as zero, a private field, another
-  // row, a path or a URL is printed, or a second list is read; why_new=redaction at the agent-skill boundary
-  // (permissions, core); no_claim=the daemon's own rows are read by agent-skill-tasks.test.ts.
   it('prints the one row, scrubbed, with an empty count as zero and a settled one as unknown', async () => {
     const head = { format: 1, taskId: ID, projectId: PROJECT };
     const carried = live({
@@ -156,10 +152,6 @@ describe('task --board', () => {
     });
   });
 
-  // Value: protects=the view answers only for the task asked, in its own project, and a refusal carries no server
-  // text; fails_when=a bad line calls the app, or another task, project, a doubled or malformed row or an error
-  // body is printed; why_new=refusal rules at the agent-skill boundary (permissions, core); no_claim=nothing
-  // about the daemon's own access check.
   it('refuses a bad line before any call, and any answer that is not exactly the task asked', async () => {
     const usage = `usage: ${usageOf('task')}`;
     for (const args of [

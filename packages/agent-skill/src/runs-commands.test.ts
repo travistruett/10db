@@ -66,9 +66,6 @@ const UNREADABLE =
   'The 10db app answered the run in a form this skill does not read, so nothing is printed.';
 
 describe('workstream', () => {
-  // Value: protects=no view passes off another run as the one asked for; fails_when=a view prints a reply
-  // for a different run ID, or its words name that run; why_new=project scoping at the skill's boundary
-  // (permissions, core); no_claim=the daemon ever answers so.
   it.each([[[]], [['--review']], [['--wait']], [['--implementation']], [['--review-note']]])(
     'refuses another run whole with %j',
     async (flags) => {
@@ -77,9 +74,6 @@ describe('workstream', () => {
     },
   );
 
-  // Value: protects=a claim wait from an app that names no claim still reads, with none made up;
-  // fails_when=the skill requires `claim` or works one out of the sentence; why_new=core pure rule over
-  // what an agent follows a wait by, across app versions; no_claim=a current app omits nothing.
   it('--wait reads a claim wait that names no claim, and adds none', async () => {
     const older = {
       ...wait,
@@ -93,9 +87,6 @@ describe('workstream', () => {
     expect(JSON.parse(out)).toHaveProperty('wait', older);
   });
 
-  // Value: protects=a run is never reported as not waiting on a reply that doesn't say so;
-  // fails_when=a missing or malformed wait, pause or notice reads as none, or a server's words are shown;
-  // why_new=core pure rule over what an agent follows a wait by; no_claim=the daemon's own wait is right.
   const rows: { name: string; body: string; status?: number; error?: string }[] = [
     { name: 'no wait field', body: JSON.stringify({ ...run, wait: undefined }) },
     { name: 'no notice field', body: JSON.stringify({ ...run, notice: undefined }) },
@@ -174,11 +165,6 @@ const printed = (summary: string, attempt: number | null, current: boolean) => (
 });
 
 describe('workstream --implementation', () => {
-  // Value: protects=an agent tells a current report from a stale one, from none and from a plan alone;
-  // fails_when=the view dates a report otherwise than the run's own later steps are handed it, takes a plan
-  // or a verdict for a report or a verdict for a plan, or prints a field it does not name, a local path
-  // included; why_new=skill's token reading a model's text past its boundary (permissions, core);
-  // no_claim=the report is true or the work landed.
   const rows: {
     name: string;
     steps: object[];
@@ -358,10 +344,6 @@ const build = (hour: number) =>
   });
 
 describe('workstream --review-note', () => {
-  // Value: protects=an agent reads why the recorded review approved, and no other text of the run;
-  // fails_when=the note picks another review than --review does, says it stands otherwise, or prints anything
-  // but that review's summary, a local path included; why_new=skill's token reading a model's text past its
-  // boundary (permissions, core); no_claim=the summary is true or says what was accepted.
   const rows: { name: string; steps: object[]; standing?: string; summary?: string }[] = [
     { name: 'no verdict', steps: [build(1), reviewStep({})] },
     {

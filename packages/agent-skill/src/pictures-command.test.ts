@@ -42,10 +42,6 @@ async function picturesWith(status: number, body: string) {
 }
 
 describe('pictures', () => {
-  // Value: protects=the CLI prints only a summary its strict contract reads, for the task asked about, and turns
-  // every refusal into fixed words; fails_when=an extra field, another format or another task's summary is
-  // printed, or a server body or message reaches the agent; why_new=parser at the skill's boundary (core);
-  // no_claim=a summary that parses is printed whole; agent-skill-pictures.test.ts covers that against the daemon.
   const rows: { name: string; status: number; body: string; error: string }[] = [
     {
       name: 'an extra field',

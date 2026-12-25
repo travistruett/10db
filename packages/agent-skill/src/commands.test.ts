@@ -61,9 +61,6 @@ function skillWith(
 }
 
 describe('create', () => {
-  // Value: protects=an agent learns every problem of a draft in one run; fails_when=a draft failing the
-  // schema skips the area and dependsOn checks, or a blank or multi-line criterion passes;
-  // why_new=escaped review bug in the draft checks; no_claim=the daemon's own checks agree.
   it('lists schema, criteria, area and dependsOn problems together', async () => {
     const draft = {
       title: 'Do it',
@@ -91,9 +88,7 @@ describe('create', () => {
 });
 
 describe('an action whose answer is unreadable', () => {
-  // Value: protects=no retry after a sent action; fails_when=a POST that went through reports the answer
-  // as not understood and says nothing of what was sent; why_new=escaped review bug (an agent retried
-  // start or join); no_claim=the daemon's answers drift.
+  // An agent once retried a start or join that had gone through, because its answer read as an error.
   it.each([
     { argv: ['start', TASK], sent: `Sent: start ${TASK}.`, check: 'run context' },
     { argv: ['join', TASK, BATCH], sent: `Sent: join ${TASK} to ${BATCH}.`, check: 'run context' },

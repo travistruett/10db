@@ -60,10 +60,6 @@ const TASK_ARGS = ['demo', '--preview', '--task', TASK];
 const READS = ['GET /projects', `GET /tasks/${TASK}`];
 
 describe('pages --task', () => {
-  // Value: protects=--task is parsed before any call, reads one project list and one task, and fails closed
-  // in fixed words; fails_when=a mixed or malformed line reaches the app, or a server body, another
-  // project's name or a task's text reaches the agent; why_new=parser at the skill's boundary (core);
-  // no_claim=the routes previewed; agent-skill-pages.test.ts covers those against the daemon.
   it('refuses a bad line before it calls the app, and a bad answer without repeating it', async () => {
     for (const [args, says] of [
       [['demo', '--preview', '--task', PRIVATE], "--task takes a task's ID"],
