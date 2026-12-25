@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { LinkedTaskView } from './api-views';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
-import { read } from './detail-commands';
+import { read } from './checked-call';
 import { TendbError } from './errors';
 import { parkedOf } from './parked';
 import { onlyProjectByRef } from './project-ref';

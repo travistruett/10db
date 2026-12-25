@@ -20,7 +20,8 @@ import {
 } from './api-views';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
-import { openCards, read } from './detail-commands';
+import { read } from './checked-call';
+import { openCards } from './detail-commands';
 import { AppUnreachableError, TendbError } from './errors';
 import { clean } from './local-paths';
 import { machineOf, readHolds } from './machine-status';

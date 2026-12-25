@@ -306,19 +306,6 @@ export const PutLinkBody = z.strictObject({
 });
 export type PutLinkBody = z.infer<typeof PutLinkBody>;
 
-export const ReviewSessionDto = z.strictObject({
-  id: ReviewSessionId,
-  startedAt: Timestamp,
-  lastSeenAt: Timestamp,
-});
-export type ReviewSessionDto = z.infer<typeof ReviewSessionDto>;
-
-export const LinkSessionsAnswer = z.strictObject({
-  v: V,
-  sessions: z.array(ReviewSessionDto).max(1_000),
-});
-export type LinkSessionsAnswer = z.infer<typeof LinkSessionsAnswer>;
-
 /** At most 50 Sends of 8 notes a link; one pull carries at most this many. */
 export const REVIEW_MAIL_MAX = 400;
 

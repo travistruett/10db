@@ -11,3 +11,12 @@ export function readJson(deps: CommandDeps, file: string): unknown {
     );
   }
 }
+
+/** The JSON in `text`, or undefined when it isn't. */
+export function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
