@@ -2450,11 +2450,7 @@ export function createGit(opts: GitOptions = {}): Git {
     await git(c, ['update-index', '-q', '--ignore-submodules', '--refresh']).catch(() => undefined);
     // Read after the refresh, against the files as they are now: `read-tree -m -u` takes what git
     // doesn't track as disposable where it writes.
-    const written = new Set(
-      (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', head, target]))
-        .split('\0')
-        .filter(Boolean),
-    );
+    const written = new Set(await writtenBy(c, head, target));
     const overlapping = paths.filter((path) => written.has(path));
     if (overlapping.length > 0) return { kind: 'dirty', paths: overlapping };
     const inTheWay = await untrackedInTheWay(c, head, target, written);
@@ -3887,13 +3883,6 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  /** The paths whose entries differ between commits `from` and `to`. */
-  async function pathsBetween(c: Pinned, from: string, to: string): Promise<string[]> {
-    return (await git(c, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', from, to]))
-      .split('\0')
-      .filter(Boolean);
-  }
-
   async function moveKeptRef(
     repo: string,
     from: string,
@@ -3910,7 +3899,7 @@ export function createGit(opts: GitOptions = {}): Git {
       const held = await revParse(c, `${to}^{commit}`);
       let moved = sha;
       if (held === earlier?.sha && held !== sha) {
-        const changed = await pathsBetween(c, earlier.base, earlier.sha);
+        const changed = await writtenBy(c, earlier.base, earlier.sha);
         const ours = await treeEntries(c, sha, changed);
         const was = await treeEntries(c, earlier.workBase, changed);
         const keep = changed.filter(
@@ -4171,12 +4160,7 @@ export function createGit(opts: GitOptions = {}): Git {
           })
         ).trim();
       }
-      const paths = (
-        await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', tip, head])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      const paths = await writtenBy(c, tip, head);
       const written = new Set(paths);
       const changed = (await changes(c)).filter((path) => written.has(path));
       const reported = new Set(changed);
@@ -4226,7 +4210,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  /** The paths a fast forward from `from` to `to` writes, sorted. */
+  /** The paths whose entries differ between commits `from` and `to`, which a fast forward writes; sorted. */
   async function writtenBy(c: Pinned, from: string, to: string): Promise<string[]> {
     return (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', from, to]))
       .split('\0')
@@ -4485,12 +4469,7 @@ export function createGit(opts: GitOptions = {}): Git {
       ).trim();
       const needed = await filters(c, head);
       if (needed.length > 0) throw refusal(c.real, { kind: GitTrustFailure.Filter, paths: needed });
-      const paths = (
-        await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', tip, head])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      const paths = await writtenBy(c, tip, head);
       const marked: string[] = [];
       for (const path of paths) {
         if (!(await holdsMarkers(c, `${head}:${path}`).catch(() => false))) continue;
@@ -4944,11 +4923,7 @@ export function createGit(opts: GitOptions = {}): Git {
       if (indexTree !== null && indexTree === (await revParse(c, `${target}^{tree}`)))
         return moveRefOnly(c, ref, input.from, target, found);
       const paths = [...new Set([...(await changes(c)), ...(await stagedPaths(c))])];
-      const written = new Set(
-        (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', input.from, target]))
-          .split('\0')
-          .filter(Boolean),
-      );
+      const written = new Set(await writtenBy(c, input.from, target));
       const overlapping = paths.filter((path) => written.has(path)).sort();
       if (overlapping.length > 0) return { kind: 'dirty', paths: overlapping };
       const inTheWay = await untrackedInTheWay(c, input.from, target, written);
@@ -5645,20 +5620,7 @@ export function createGit(opts: GitOptions = {}): Git {
       return [...new Set([...committed, ...working])].sort();
     },
     async filesChangedBetween(repo, base, tip) {
-      return (
-        await git(await pinned(repo), [
-          'diff-tree',
-          '-r',
-          '--name-only',
-          '--no-renames',
-          '-z',
-          base,
-          tip,
-        ])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      return writtenBy(await pinned(repo), base, tip);
     },
     async hooksFolders(repo) {
       const c = await pinned(repo);
