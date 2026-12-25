@@ -95,8 +95,9 @@ function whySure(record: Tagged, work: Work, names: Names): string {
 /** What a record that only might be for the work depends on. */
 function whyUnsure(record: Tagged, work: Work, names: Names): string {
   const { parts, kinds, stages } = record.tags;
+  const at = placeFit(parts, work);
   return `Only ${[
-    ...(placeFit(parts, work).fit === Fit.Unsure ? [`in ${either(parts)}`] : []),
+    ...(at.fit === Fit.Unsure ? [`in ${at.part ?? either(parts)}`] : []),
     ...(kindFits(kinds, work) === Fit.Unsure
       ? [`for ${either(kinds.map((k) => names.kinds.get(k) ?? k))} work`]
       : []),

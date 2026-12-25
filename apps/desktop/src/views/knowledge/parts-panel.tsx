@@ -136,14 +136,19 @@ export function PartsPanel({
     .filter((p) => !p.file)
     .map((p) => p.path);
   const { below, open } = useBelowParts(project, query, holders);
-  const [opened, setOpened] = useState(() => allOpen([GONE, ...holders]));
+  // What the builder opened or closed; the folders that hold the chosen place are open until closed by hand.
+  const [opened, setOpened] = useState<Readonly<Record<string, boolean>>>({});
   // A search opens everything that holds a match, and what is closed or opened during it is forgotten with it.
   const [inSearch, setInSearch] = useState<Readonly<Record<string, boolean>>>({});
   const finds = useMemo(() => partFinder(project.repoPath), [project.repoPath]);
-  const all: TreeNodeData[] = [
-    { value: ALL_RECORDS, label: `All ${what[0]?.toUpperCase() ?? ''}${what.slice(1)}` },
-    ...placeNodes(read, records, place, below),
-  ];
+  // Memoized because the tree starts over on new data (`useFolderPaths` says why), not for speed.
+  const all = useMemo<TreeNodeData[]>(
+    () => [
+      { value: ALL_RECORDS, label: `All ${what[0]?.toUpperCase() ?? ''}${what.slice(1)}` },
+      ...placeNodes(read, records, place, below),
+    ],
+    [read, records, place, what, below],
+  );
   const counts = useMemo(
     () =>
       new Map(
@@ -156,14 +161,19 @@ export function PartsPanel({
   );
   const byPath = useMemo(() => new Map(read.parts.map((p) => [p.path, p])), [read]);
   const searching = query.trim() !== '';
-  const data = searching ? filterTreeData(all, query, finds) : all;
+  const data = useMemo(
+    () => (searching ? filterTreeData(all, query, finds) : all),
+    [searching, all, query, finds],
+  );
   const toggle = (value: string, expanded: boolean): void => {
     if (expanded) open([value]);
     (searching ? setInSearch : setOpened)((held) => ({ ...held, [value]: expanded }));
   };
   // Held here, since the tree's own state forgets a node each time its data comes without it.
   const tree = useTree({
-    expandedState: searching ? { ...allOpen(holding(data)), ...inSearch } : opened,
+    expandedState: searching
+      ? { ...allOpen(holding(data)), ...inSearch }
+      : { ...allOpen([GONE, ...holders]), ...opened },
     onNodeExpand: (value) => {
       toggle(value, true);
     },

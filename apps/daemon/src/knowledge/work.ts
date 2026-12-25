@@ -102,8 +102,12 @@ export function workAt(project: Pick<ProjectDto, 'areas'>, path: PartPath): Work
   };
 }
 
-/** A record with its area's folders as its own, for work known by its place and not by its areas. */
+/**
+ * A record with its area's folders as its own, for work known by its place and not by its areas. One that names
+ * parts itself keeps them, since they are narrower than its area.
+ */
 export function foldersOf<T extends Tagged>(record: T, areas: readonly AreaDef[]): T {
+  if (record.tags.parts.length > 0) return record;
   const area = record.area === null ? undefined : areas.find((a) => a.name === record.area);
   if (area === undefined) return record;
   return { ...record, tags: { ...record.tags, parts: partsOfArea(area) } };

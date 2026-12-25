@@ -185,7 +185,10 @@ function Answer({
         records={data.leftOut}
       />
       <Text size="xs" c="dimmed">
-        {`${count(data.searchOnly, 'more record')} for the whole project ${data.searchOnly === 1 ? 'reaches' : 'reach'} an agent only when its task’s words match or it searches. ${String(data.elsewhere)} ${data.elsewhere === 1 ? 'is' : 'are'} for other work.`}
+        {ofTask
+          ? `${count(data.searchOnly, 'more record')} could apply but ${data.searchOnly === 1 ? 'is' : 'are'} not close to this task’s words, so the agent gets ${data.searchOnly === 1 ? 'it' : 'them'} only by a search.`
+          : `${count(data.searchOnly, 'more record')} for the whole project ${data.searchOnly === 1 ? 'reaches' : 'reach'} an agent only when its task’s words match or it searches.`}{' '}
+        {`${String(data.elsewhere)} ${data.elsewhere === 1 ? 'is' : 'are'} for other work.`}
       </Text>
     </Stack>
   );
@@ -231,7 +234,7 @@ export function WhatApplies({
             label="Folder or File"
             placeholder="Find one, or paste a path"
             w={280}
-            place={task === null ? place : ALL_RECORDS}
+            place={task !== null || path === null ? ALL_RECORDS : place}
             onPlace={onPlace}
           />
         )}
@@ -269,6 +272,8 @@ export function WhatApplies({
         )}
       </Group>
       <Answer
+        // A place's answer never stands in under a task's words, or the other way round, while the next is read.
+        key={task === null ? 'place' : 'task'}
         project={project}
         asked={task ?? (path === null ? null : { path })}
         onTrace={onTrace}

@@ -50,7 +50,7 @@ type Listed = Pick<ProjectPart, 'path' | 'name' | 'parent' | 'file'>;
 /** The parts, then what the opened folders hold, then the chosen paths that neither shows, under what holds them. */
 function listed(
   parts: readonly ProjectPart[],
-  { opened }: BelowParts,
+  { opened, found }: BelowParts,
   chosen: readonly string[],
 ): ReadonlyMap<string, Listed> {
   const all = new Map<string, Listed>(parts.map((p) => [p.path, p]));
@@ -66,7 +66,9 @@ function listed(
         null,
       );
     const parent = holder?.path ?? null;
-    all.set(path, { path, name: parent === null ? path : lastName(path), parent, file: true });
+    // Until its folder or a search says which it is, a name with an ending is a file's.
+    const file = found.find((p) => p.path === path)?.file ?? /[^/]\.[^/]+$/.test(path);
+    all.set(path, { path, name: parent === null ? path : lastName(path), parent, file });
   }
   return all;
 }

@@ -41,6 +41,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { z } from 'zod';
 import { readJson } from './client';
 import { useDaemon } from './provider';
@@ -147,13 +148,21 @@ export function useProjectParts(projectId: ProjectId) {
   });
 }
 
-/** What each of `folders` holds that the tree has no part for; one still being read is left out. */
+/**
+ * What each of `folders` holds that the tree has no part for; one still being read is left out. The same answer is the
+ * same map: Mantine's `Tree` starts over on new data, which draws again, so a map made anew each time never settles.
+ */
 export function useFolderPaths(
   projectId: ProjectId,
   folders: readonly string[],
 ): ReadonlyMap<string, RepoPathsDto> {
   const { client } = useDaemon();
   const read = useQueries({
+    combine: (answers) =>
+      answers.flatMap(({ data }, i) => {
+        const folder = folders[i];
+        return data === undefined || folder === undefined ? [] : [{ folder, data }];
+      }),
     queries: folders.map((within) => ({
       queryKey: knowledgeKeys.paths(projectId, { within }),
       queryFn: async () =>
@@ -166,16 +175,12 @@ export function useFolderPaths(
         ),
     })),
   });
-  return new Map(
-    folders.flatMap((folder, i) => {
-      const data = read[i]?.data;
-      return data === undefined ? [] : [[folder, data] as const];
-    }),
-  );
+  return useMemo(() => new Map(read.map(({ folder, data }) => [folder, data])), [read]);
 }
 
 /** Fewer letters than this are in most paths, so they find nothing worth reading. */
 const FIND_FROM_LETTERS = 2;
+const NOTHING_FOUND: readonly RepoPath[] = [];
 
 /** The folders and files whose path holds `q`; the last ones stay up while the next are read. */
 export function useFoundPaths(projectId: ProjectId, q: string): readonly RepoPath[] {
@@ -191,7 +196,7 @@ export function useFoundPaths(projectId: ProjectId, q: string): readonly RepoPat
         RepoPathsDto,
       ),
   });
-  return asks && data !== undefined ? data.paths : [];
+  return asks && data !== undefined ? data.paths : NOTHING_FOUND;
 }
 
 /** What applies to a folder or file, or to a task at a step; null asks nothing. */

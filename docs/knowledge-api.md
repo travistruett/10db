@@ -183,7 +183,8 @@ record names that the repository no longer has. A record's `untagged` is true wh
 
 `GET /projects/:projectId/paths` (**Refused to agent-skill-token (403)**) answers the repository's folders and files that
 are not parts of that tree. With `within=<folder>` it lists the folder's direct children, at most 500; with `q=<text>` the
-paths that hold every word typed, at most 50. Each of `paths` has its `path` and `file`; `more` is true when some were cut.
+paths that hold that text, whatever its case, at most 50. Each of `paths` has its `path` and `file`; `more` counts those
+left out.
 
 `GET /projects/:projectId/applies` (**Refused to agent-skill-token (403)**) says which current records an agent gets and
 why, from the code that writes a briefing. It takes `path=<folder or file>`, or `task=<id>&stage=building` (or

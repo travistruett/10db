@@ -18,6 +18,8 @@ const PART_PATH_MAX = 300;
 export const PartPath = z
   .string()
   .trim()
+  // Written as a shell or an editor gives it, `./apps/desktop/` is the same place.
+  .overwrite((path) => path.replace(/^(?:\.\/+)+/, '').replace(/\/+$/, ''))
   .min(1)
   .max(PART_PATH_MAX)
   .refine(
