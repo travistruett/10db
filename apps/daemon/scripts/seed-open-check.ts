@@ -56,7 +56,6 @@ store.write((ctx) => {
       unasked: null,
       sentBack: false,
       reviewFollows: false,
-      tryIt: false,
     },
   });
 });

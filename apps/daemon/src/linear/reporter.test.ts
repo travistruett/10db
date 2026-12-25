@@ -579,7 +579,6 @@ describe('the Linear reporter', () => {
         unasked: null,
         sentBack: false,
         reviewFollows: true,
-        tryIt: false,
       };
       store.write((ctx) =>
         insertEvidence(ctx, {

@@ -201,18 +201,6 @@ function isPrincipleVerdict(label: string): label is PrincipleVerdict {
   return Object.hasOwn(PRINCIPLE_VERDICT_LABELS, label);
 }
 
-/** The acceptance card that asks the builder to try a change once it is in their hands. */
-export function isTryItCard(item: InboxItemDto): boolean {
-  return item.kind === InboxKind.Acceptance && item.detail?.['tryIt'] === true;
-}
-
-/** The try-it card's answers, in the words of a person asking for a quick test. */
-const TRY_IT_WORDS: Readonly<Record<string, string>> = {
-  [AcceptanceChoice.Accept]: 'Works',
-  [AcceptanceChoice.SendBack]: 'Still Broken',
-  [AcceptanceChoice.Drop]: 'Skip',
-};
-
 /**
  * The acceptance card that asks for the builder's own product call (declared Product and Taste): it is the
  * builder's call to make, so its answers read as that call, not as a check of the work.
@@ -257,7 +245,6 @@ export function optionLabel(
       ? `${words} (${area})`
       : words;
   }
-  if (isTryItCard(item)) return TRY_IT_WORDS[option.label] ?? option.label;
   if (isProductCallCard(item)) return PRODUCT_CALL_WORDS[option.label] ?? option.label;
   if (item.kind === InboxKind.Proposal) {
     const words = proposalWords(item, option.label);

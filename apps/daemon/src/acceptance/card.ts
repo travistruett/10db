@@ -175,7 +175,6 @@ export function raiseProductCallCard(
       unasked: null,
       sentBack: false,
       reviewFollows: false,
-      tryIt: false,
       ...decisionDetail({ decider: CardDecider.Builder, owns: BuilderOwns.ProductAndTaste }),
     },
     productCallBrief(input.taskTitle, input.calls.length),

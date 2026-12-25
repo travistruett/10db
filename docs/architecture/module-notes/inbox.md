@@ -89,8 +89,7 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
   runs keep their own cards).
 - Three more cards close by themselves (`delivery/stale-cards.ts`). A review card (`Acceptance` or `Watchpoint`) goes to
   Resolved, with its reason, once its run's batch is `SHIPPED` for 24 hours (`SHIPPED_REVIEW_CARD_AGE_MS`, read from the
-  batch's `updatedAt`) and its pull request merged or never existed, except a stored acceptance card that asks the builder to
-  try the change (`detail.tryIt`; none is raised now), which waits for the builder's answer; a card held on an unmerged pull request stays
+  batch's `updatedAt`) and its pull request merged or never existed; a card held on an unmerged pull request stays
   (`resolveShippedReviewCards`: at start, on `batch.updated` and hourly). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
   (`resolveFinishedFailedCards`, at start and on `task.changed`), behind `markDone`'s withdrawal. The migrations,
   failed-migrate and Migrate Command cards carry `resolvesWhen: { event: 'migrate_ran', projectId }`, and

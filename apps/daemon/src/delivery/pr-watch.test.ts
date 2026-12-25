@@ -1065,7 +1065,6 @@ describe('the required checks of a pull request', () => {
             unasked: null,
             sentBack: false,
             reviewFollows: false,
-            tryIt: false,
             atLanding: false,
           },
         }),

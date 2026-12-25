@@ -184,8 +184,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - A stopped Ship without it's card (`left-out:<batchId>`) belongs to the batch. A taken Retry settles it
   (`settleRetriedLeftOutCard`); a card holding a revert stays (`keptRevertOf`).
 - A review card (`Acceptance` or `Watchpoint`) goes to Resolved once its run's batch is `SHIPPED` for 24 hours and
-  its pull request merged or never existed; a card held on an unmerged pull request stays, as does a stored
-  acceptance card with `detail.tryIt` (`resolveShippedReviewCards`). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
+  its pull request merged or never existed; a card held on an unmerged pull request stays
+  (`resolveShippedReviewCards`). A failure card (`failed:<taskId>`) whose task is done or cancelled closes
   (`resolveFinishedFailedCards`). The migrations, failed-migrate and Migrate Command cards close when the command
   exits cleanly (`resolveMigrationCards`); migrations the builder applied without the command are not seen. The
   events and ages: `docs/architecture/module-notes/inbox.md`.
