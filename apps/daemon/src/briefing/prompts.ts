@@ -32,6 +32,7 @@ import {
   type TaskDto,
   Verdict,
 } from '@10db/contracts';
+import type { AnsweredCard, DeniedPermission } from '@10db/db';
 import { HARNESS_TRAITS } from '../environment';
 import {
   quotedWords,
@@ -174,7 +175,7 @@ export interface PromptInput {
    */
   readonly coreBudget?: number;
   /** Calls the builder denied for this workstream, in any of its sessions; every session is told. */
-  readonly denials?: readonly Denial[];
+  readonly denials?: readonly DeniedPermission[];
   /**
    * The Inbox cards the builder already answered on this task, oldest first. Only a review step is
    * shown them, so it checks a decision against them instead of asking the builder again.
@@ -270,18 +271,6 @@ export interface ReviewFacts {
   readonly checkNote: string | null;
 }
 
-/** An Inbox card the builder answered, as a reviewer is shown it. */
-export interface AnsweredCard {
-  readonly id: string;
-  readonly kind: string;
-  readonly question: string;
-  readonly choice: string;
-  readonly note: string | null;
-  /** Who answered, when a stakeholder did in Slack. */
-  readonly answeredBy?: string | null;
-  readonly via?: 'inbox' | 'slack';
-}
-
 /**
  * What a review step is told of the cards the builder already answered on its task: each with its
  * id, question, choice and note. A decision one of them covers is not asked again; a decision none
@@ -315,13 +304,6 @@ function renderAnsweredCards(role: StepRole, cards: readonly AnsweredCard[] = []
   ];
 }
 
-/** A call the builder denied, and the note they gave. */
-export interface Denial {
-  readonly toolName: string;
-  readonly summary: string;
-  readonly note: string | null;
-}
-
 /** The tools whose denial's summary is the real path they asked for. */
 const PATH_DENIALS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS']);
 
@@ -329,7 +311,7 @@ const PATH_DENIALS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS']
  * The denials a lane is told about. A read denied before such a path was refused with no card names a
  * path outside the lane's copy, and repeating that path to the lane would hand it the wrong root.
  */
-export function denialsForLane<D extends Denial>(
+export function denialsForLane<D extends DeniedPermission>(
   denials: readonly D[],
   scope: { readonly checkout: string; readonly worktreeRoot: string },
 ): D[] {
@@ -347,7 +329,7 @@ const clip = (text: string): string =>
  * was denied. A denial is the builder's answer for the whole workstream, so a new session, a resumed
  * one and a compacted one all see it.
  */
-function renderDenials(denials: readonly Denial[]): string[] {
+function renderDenials(denials: readonly DeniedPermission[]): string[] {
   if (denials.length === 0) return [];
   const lines = denials.map(
     (d) =>
@@ -1635,7 +1617,7 @@ function retrySection(note: string | null | undefined): string[] {
 /** The pack again after an emergency compaction (spec §5.3), with the knowledge text the session started with. */
 export function compactionReinjection(
   pack: ContextPack,
-  denials: readonly Denial[] = [],
+  denials: readonly DeniedPermission[] = [],
   answered?: { readonly role: StepRole; readonly answeredCards: readonly AnsweredCard[] },
   brief: LaneBrief = LaneBrief.Full,
   taken: readonly TakenWhileQueued[] = [],

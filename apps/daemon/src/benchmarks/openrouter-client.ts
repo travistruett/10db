@@ -1,3 +1,4 @@
+import type { EndpointStatInput, OpenRouterScoreInput } from '@10db/db';
 import { z } from 'zod';
 
 /** OpenRouter's benchmark scores; 30 requests a minute per key, 500 a day per account. */
@@ -10,23 +11,9 @@ export const endpointsUrl = (id: string): string =>
   `${OPENROUTER_MODELS_URL}/${id.split('/').map(encodeURIComponent).join('/')}/endpoints`;
 
 /** One score row: an Artificial Analysis index set, or one OpenRouter benchmark's accuracy and cost. */
-export interface OpenRouterScoreRow {
+export interface OpenRouterScoreRow extends Omit<OpenRouterScoreInput, 'id'> {
   /** OpenRouter's permaslug, as the benchmarks name the model; it is a model's `canonical_slug`. */
   readonly permaslug: string;
-  readonly source: 'aa' | 'openrouter';
-  readonly intelligence: number | null;
-  readonly coding: number | null;
-  readonly agentic: number | null;
-  readonly benchmark: string | null;
-  readonly accuracy: number | null;
-  readonly costPerTaskUsd: number | null;
-}
-
-/** One provider's p50 speed and latency for a model. */
-export interface EndpointStat {
-  readonly provider: string;
-  readonly tokensPerSecond: number | null;
-  readonly latencyMs: number | null;
 }
 
 export type OpenRouterOutcome<T> =
@@ -270,12 +257,12 @@ const positive = (p50: number | null | undefined): number | null =>
 /** One model's p50 throughput and latency per provider; a provider with no stats reads null, never zero. */
 export async function fetchEndpointStats(
   deps: Request & { readonly key: string; readonly id: string },
-): Promise<OpenRouterOutcome<EndpointStat[]>> {
+): Promise<OpenRouterOutcome<EndpointStatInput[]>> {
   const res = await getJson(endpointsUrl(deps.id), deps);
   if (res.kind !== 'ok') return res;
   const body = EndpointsBody.safeParse(res.value);
   if (!body.success) return failed(NOT_UNDERSTOOD);
-  const stats: EndpointStat[] = [];
+  const stats: EndpointStatInput[] = [];
   for (const raw of body.data.data.endpoints) {
     const parsed = EndpointItem.safeParse(raw);
     if (!parsed.success) continue;

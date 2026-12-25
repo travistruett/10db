@@ -1,5 +1,6 @@
 import {
   CHECK_DESIGN_TOOL,
+  fenceFor,
   McpToolName,
   type ApprovedMockup,
   type PlanContext,
@@ -46,10 +47,6 @@ export function renderPlanContext(plan: PlanContext): string[] {
 /** What one approved mock-up, and all of a task's together, may add to a lane's brief, in characters. */
 export const MOCKUP_BRIEF_LIMIT = 20_000;
 export const MOCKUPS_BRIEF_LIMIT = 60_000;
-
-/** A fence longer than any run of backticks in `text`, so the text can't close it. */
-const fenceFor = (text: string): string =>
-  '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
 
 /**
  * The mock-ups the builder approved for the task: the design its lane builds to, each as the HTML the
