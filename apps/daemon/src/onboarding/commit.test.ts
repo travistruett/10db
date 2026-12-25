@@ -71,7 +71,7 @@ async function provedRun(baseSha: string, patch: Partial<OnboardingRecord> = {})
     profile: null,
     noApp: false,
     tip: made.tip,
-    tookOver: false,
+    tookOverAt: null,
     notNow: false,
     openedTask: null,
     pending: null,
@@ -104,7 +104,6 @@ function restarted() {
       baseHas: (project) => baseHasFile(h.git, project),
       runtime,
       leftovers: () => Promise.resolve([]),
-      stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),
       clock: h.ctx.clock,
     }),
   });
