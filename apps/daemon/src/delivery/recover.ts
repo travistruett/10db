@@ -54,7 +54,6 @@ import { copyLandingCards, migrateAfterLanding } from './copy-landing-cards';
 import { waitingForThisMac } from './restored-copies';
 import { finishCopyRetirement, retireCopy, tearsDown } from './copy-retire';
 import { parkFailedCopy } from './copy-stack-park';
-import { cuttingTasks, forgetCuttingTasks } from './cutting-tasks';
 import { forgetStartSiblings } from './start-siblings';
 import type { FolderHold } from '../folder-hold';
 import { returnCheckout } from './checkout-return';
@@ -208,7 +207,7 @@ export async function recoverBatches(deps: {
       continue;
     }
     // Read before the delete, which detaches the batch's workstreams.
-    const taskIds = cuttingTasks(db, batch.id);
+    const taskIds = [...new Set(listWorkstreams(db, { batchId: batch.id }).map((w) => w.taskId))];
     const reason = 'the daemon restarted while cutting the branch';
     const card =
       left === null
@@ -223,7 +222,6 @@ export async function recoverBatches(deps: {
       const resolve = refuseResolve(w, batch.id, refusalReason(card));
       deleteCuttingBatch(w, batch.id, reason);
       deleteAppSetting(w, worktreePinKey(batch.id));
-      forgetCuttingTasks(w, batch.id);
       forgetStartSiblings(w, batch.id);
       // The row was the guard against making the same fix again, so the root stops fixing; the
       // pull request's CI-stop card has the Retry.

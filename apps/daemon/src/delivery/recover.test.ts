@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { BatchDto, TaskDto } from '@10db/contracts';
 import {
   archiveProject,
-  getAppSetting,
   getBatch,
   getBatchRow,
   insertBatch,
@@ -28,7 +27,6 @@ import { silentLogger } from '../log';
 import { createScheduler } from '../scheduler';
 import { leftOutCards } from './cards';
 import { raise } from './context';
-import { cuttingTasksKey } from './cutting-tasks';
 import {
   batchBranchName,
   createBatchStarter,
@@ -168,7 +166,7 @@ describe('recoverBatches', () => {
 
   it('still raises its card when the cut again is refused for a real reason', async () => {
     h = createDeliveryHarness({}, { trigger: false });
-    const { cutting, task } = interruptedCut();
+    const { task } = interruptedCut();
     writeFileSync(join(h.repo, 'untracked.txt'), 'in the way\n');
     h.git$('add', 'untracked.txt');
     await recover();
@@ -179,7 +177,6 @@ describe('recoverBatches', () => {
     expect(listWorkstreams(h.store.db, {})).toMatchObject([
       { taskId: task.id, state: 'CANCELLED', batchId: null },
     ]);
-    expect(getAppSetting(h.store.db, cuttingTasksKey(cutting.id))).toBeUndefined();
   });
 
   it('closes the cut-interrupted card by itself once its task starts after the restart', async () => {
@@ -201,7 +198,6 @@ describe('recoverBatches', () => {
       id: card.id,
       detail: { resolution: { by: '10db', reason: 'Alpha started' } },
     });
-    expect(getAppSetting(h.store.db, cuttingTasksKey(cutting.id))).toBeUndefined();
   });
 
   it('fails an unfinished batch off its branch, launches nothing in it, and retries it once the branch is back', async () => {

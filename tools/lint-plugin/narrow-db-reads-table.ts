@@ -37,7 +37,6 @@ export const IMPORTS_BEFORE_THE_RULE: Record<string, string[]> = {
   'apps/daemon/src/delivery/checkout.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/ci-fix.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/ci-stop.ts': ['listBatches', 'listWorkstreams'],
-  'apps/daemon/src/delivery/cutting-tasks.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/flaky-tests.ts': ['listTasks'],
   'apps/daemon/src/delivery/folder-edits.ts': ['listWorkstreams'],
   'apps/daemon/src/delivery/kept-work-start.ts': ['listWorkstreams'],
