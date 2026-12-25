@@ -216,7 +216,8 @@ export function FirstRun({
           </Group>
           <Stepper
             active={active}
-            onStepClick={setActive}
+            // Once the project is added, its setup checklist is the only screen there is.
+            {...(created === null ? { onStepClick: setActive } : {})}
             orientation="vertical"
             allowNextStepsSelect={false}
             size="sm"
