@@ -76,7 +76,9 @@ import {
   decidedByRule,
   WHOLE_BODY,
   blockDetail,
+  BLOCK_TAIL_DETAIL,
   blockHeadOf,
+  hasBlockRows,
   inputLines,
   type BlockRow,
   type InboxService,
@@ -96,6 +98,8 @@ import { sourceStateOf } from './skip-follow-up';
 export const SKIPPED_DETAIL = 'skippedRun';
 /** The detail key set when the item lists config the run wrote. */
 const CONFIG_DETAIL = 'listsConfig';
+/** The body of a failed run's card above the skipped calls listed on it, so a later listing replaces them. */
+const HEAD_DETAIL = 'skippedHead';
 /** The heading of the body's config section, and the one earlier cards carry. */
 const CONFIG_HEADING =
   'Settings files this task changed, which run programs on your machine once they are in place:';
@@ -421,8 +425,6 @@ export async function raiseSkippedCard(
     // Config git couldn't list is unknown, not written: such a card still closes with its task.
     const listsConfig = written !== null && written.length > 0;
     const skipIds = approvableOf(skips).map((s) => s.id);
-    // The builder answers for every call to run and config file listed, so such a listing is kept whole.
-    const approves = skipIds.length > 0 || listsConfig;
     // A finished task's skipped calls are in its drawer, which offers Run These Now; only config it
     // wrote, which waits on the builder's approval, and doubted calls its lane needed still need a card.
     if (
@@ -443,23 +445,48 @@ export async function raiseSkippedCard(
     if (failed !== undefined) {
       // The calls an answer runs are drawn whole above the answers, under the failure they came with; the body
       // keeps them as text for a reader that draws no block. A card listed before keeps its first failure.
-      const parts = skippedParts(skips, written);
+      const stored = failed.detail?.[HEAD_DETAIL];
+      // A card that already lists this run is listed again whole: every call of it and every config file it
+      // named, once, over one Run these now.
+      const before =
+        failed.detail?.[SKIPPED_DETAIL] !== workstreamId
+          ? null
+          : typeof stored === 'string'
+            ? stored
+            : blockHeadOf(failed.detail);
+      const all =
+        before === null
+          ? skips
+          : listSkipsForWorkstream(ctx.tx, workstreamId).filter(
+              (s) => s.kind !== SkipKind.Question,
+            );
+      const config =
+        before === null || written === null
+          ? written
+          : [...new Set([...configListedIn(failed.body), ...written])];
+      const skipIds = approvableOf(all).map((s) => s.id);
+      // The builder answers for every call to run and config file listed, so such a listing is kept whole.
+      const approves = skipIds.length > 0 || (config !== null && config.length > 0);
+      const parts = skippedParts(all, config);
       const evals = coverageSection(coverageLinesOf(ctx.tx, workstreamId));
-      const head = blockHeadOf(failed.detail) ?? failed.body;
+      const head = before ?? blockHeadOf(failed.detail) ?? failed.body;
       rewordCard(
         ctx,
         failed.id,
-        `${failed.body}\n\n${withEvals(ctx.tx, workstreamId, skippedBody(skips, written))}`,
+        `${before ?? failed.body}\n\n${withEvals(ctx.tx, workstreamId, skippedBody(all, config))}`,
         {
           // Closing itself adds to the card; the builder can still dismiss a notice they have read.
           options: [
             ...failed.options.filter(
-              (o) => o.label !== DISMISS.label && o.label !== ROUTINE_OPTION.label,
+              (o) =>
+                o.label !== DISMISS.label &&
+                o.label !== ROUTINE_OPTION.label &&
+                (skipIds.length === 0 || o.label !== SkippedChoice.RunTheseNow),
             ),
             ...(skipIds.length === 0
               ? []
               : runOptions(
-                  skips,
+                  all,
                   followUpStart(sourceStateOf(ctx.tx, workstreamId)).kind === 'wait',
                 )),
             DISMISS,
@@ -467,6 +494,7 @@ export async function raiseSkippedCard(
           detail: {
             ...failed.detail,
             [SKIPPED_DETAIL]: workstreamId,
+            [HEAD_DETAIL]: head,
             skipIds,
             ...(approves ? { [WHOLE_BODY]: true } : {}),
             ...(approves && parts.rows.length > 0
@@ -836,6 +864,32 @@ function withoutHeldConfig(
   return { body: out.join('\n'), changed: true, config: kept.length, skips };
 }
 
+/** The config files a card's body names. */
+function configListedIn(body: string): string[] {
+  const lines = body.split('\n');
+  const found: string[] = [];
+  for (const [at, line] of lines.entries()) {
+    if (line !== CONFIG_HEADING && line !== EARLIER_CONFIG_HEADING) continue;
+    for (let n = at + 1; lines[n]?.startsWith('- ') === true; n += 1)
+      found.push(lines[n]?.slice(2) ?? '');
+  }
+  return found;
+}
+
+/** A card's detail with the held paths taken off the settings text under its block. */
+function withoutHeldTail<T>(
+  detail: Readonly<Record<string, T>>,
+  held: ReadonlySet<string>,
+): Record<string, T | string> {
+  const tail = detail[BLOCK_TAIL_DETAIL];
+  if (typeof tail !== 'string') return { ...detail };
+  const left = withoutHeldConfig(tail, held).body;
+  const rest = Object.fromEntries(
+    Object.entries(detail).filter(([key]) => key !== BLOCK_TAIL_DETAIL),
+  );
+  return left === '' ? rest : { ...rest, [BLOCK_TAIL_DETAIL]: left };
+}
+
 /**
  * Brings the open skipped cards of the batches that ship into `root`'s pull request in line with its new hold
  * card, inside the write that raises it: the guardrail paths the hold card now carries leave their config
@@ -859,13 +913,15 @@ export function dropHeldConfigFromSkippedCards(
     if (holdRootOf(getBatch(w.tx, row.batchId)) !== root.id) continue;
     const edit = withoutHeldConfig(item.body, held);
     if (!edit.changed) continue;
+    const trimmed = withoutHeldTail(item.detail, held);
     const detail = Object.fromEntries(
-      Object.entries(item.detail).filter(([key]) => key !== CONFIG_DETAIL),
+      Object.entries(trimmed).filter(([key]) => key !== CONFIG_DETAIL),
     );
     const listed = Array.isArray(item.detail['skipIds']) && item.detail['skipIds'].length > 0;
+    // A card's block holds its calls, runnable or not; an older card only its heading.
     if (edit.config > 0) {
-      rewordCard(w, item.id, edit.body);
-    } else if (edit.skips || listed) {
+      rewordCard(w, item.id, edit.body, { detail: trimmed });
+    } else if (edit.skips || listed || hasBlockRows(item.detail)) {
       rewordCard(w, item.id, edit.body, { detail });
     } else {
       const resolution: CardResolution = {

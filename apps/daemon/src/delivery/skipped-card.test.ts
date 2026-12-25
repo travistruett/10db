@@ -111,6 +111,38 @@ describe('the skipped-calls item of a run', () => {
       SkippedChoice.Dismiss,
     ]);
 
+    // A skip reported late lists the run again whole, over one Run these now.
+    world.store.write((ctx) => {
+      recordSkip(ctx, {
+        workstreamId: workstream.id,
+        sessionId: null,
+        toolName: 'WebFetch',
+        toolUseId: 'toolu_late',
+        callKey: 'call-late',
+        summary: 'fetch https://example.com/late',
+        kind: SkipKind.WebOrMcp,
+        limit: null,
+        reason: 'the web is off',
+        source: SkipSource.AutoMode,
+      });
+    });
+    await raiseSkippedCard(
+      {
+        state,
+        git: { head: () => Promise.resolve('abc'), changedFilesSince: () => Promise.resolve([]) },
+        log: silentLogger,
+      },
+      workstream.id,
+    );
+    const [relisted] = listInbox(world.store.db, { states: [InboxState.Open] });
+    const rows = relisted?.detail?.['blockRows'];
+    expect(Array.isArray(rows) ? rows.length : 0).toBe(32);
+    expect(relisted?.body.split('/29.html')).toHaveLength(2);
+    expect(relisted?.options.map((o) => o.label)).toEqual([
+      SkippedChoice.RunTheseNow,
+      SkippedChoice.Dismiss,
+    ]);
+
     expect(closeFinishedSkippedCards(world.store.db, inbox)).toBe(0);
     world.store.write((ctx) => {
       setTaskStatus(ctx, task.id, TaskStatus.Done);

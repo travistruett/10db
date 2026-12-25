@@ -232,4 +232,11 @@ export {
   RepeatFindingsDetail,
 } from './repeat-findings-detail';
 
-export { blockDetail, blockHeadOf, inputLines, type BlockRow } from './call-rows';
+export {
+  BLOCK_TAIL_DETAIL,
+  blockDetail,
+  blockHeadOf,
+  hasBlockRows,
+  inputLines,
+  type BlockRow,
+} from './call-rows';
