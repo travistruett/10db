@@ -56,14 +56,9 @@ describe('the nonce the picker needs', () => {
   });
 
   it("is '' for a source that names the app by scheme, wildcard or host, and null for another's", () => {
-    for (const source of ['*', 'https:', 'app.example.com', 'https://*.example.com'])
+    for (const source of ['*', 'https:', 'http:', 'app.example.com', 'https://*.example.com'])
       expect.soft(pickerNonce([`script-src ${source} 'unsafe-inline'`], APP), source).toBe('');
-    for (const source of [
-      'http:',
-      'cdn.example.org',
-      'app.example.com:8443',
-      'app.example.com/js/',
-    ])
+    for (const source of ['cdn.example.org', 'app.example.com:8443', 'app.example.com/js/'])
       expect.soft(pickerNonce([`script-src ${source}`], APP), source).toBeNull();
   });
 
