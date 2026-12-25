@@ -17,7 +17,6 @@ import {
   type PassHoldDto,
   type PassId,
   type NextAction,
-  type PassSignOffDto,
   type TaskDto,
   type TaskId,
   type WorkstreamId,
@@ -262,21 +261,13 @@ function signOffFailed(deps: SignOffDeps, taskId: TaskId, error: unknown): void 
 }
 
 /**
- * Starts the builder's Sign Off on a Ready page as a job under the project's delivery key, and
- * answers what it will do: land now, or wait for another page's turn that holds a shared change the
- * page needs. A page already waiting answers its wait and starts nothing more. The caller has asked
+ * Starts the builder's Sign Off on a Ready page as a job under the project's delivery key. A page
+ * already waiting for another page's turn starts nothing more. The caller has asked
  * `signOffRefusal` first.
  */
-export function startSignOff(deps: SignOffDeps, taskId: TaskId): PassSignOffDto {
-  const db = deps.state.db;
-  const task = getTask(db, taskId);
-  const waitingFor = (holder: TaskId): PassSignOffDto => ({
-    taskId,
-    state: 'waiting',
-    waitsFor: { taskId: holder, title: getTask(db, holder).title },
-  });
-  const wait = listSignOffWaits(db).find((w) => w.taskId === taskId);
-  if (wait) return waitingFor(wait.waitsForTaskId);
+export function startSignOff(deps: SignOffDeps, taskId: TaskId): void {
+  const task = getTask(deps.state.db, taskId);
+  if (listSignOffWaits(deps.state.db).some((w) => w.taskId === taskId)) return;
   if (task.passId == null) throw new ConflictError(`${task.title} is in no pass`);
   // The page reads Signing off, and a second Sign Off is refused, until this one lands or does not.
   const ws = task.workstreamId;
@@ -287,24 +278,19 @@ export function startSignOff(deps: SignOffDeps, taskId: TaskId): PassSignOffDto 
   signOff(deps, { taskId, from: SignOffFrom.Page }).catch((error: unknown) => {
     signOffFailed(deps, taskId, error);
   });
-  const holder = othersNeeded(db, task.passId, taskId)[0];
-  return holder === undefined
-    ? { taskId, state: 'signing_off', waitsFor: null }
-    : waitingFor(holder.taskId);
 }
 
 /**
  * The builder's Sign Off on a page (`POST /passes/:passId/tasks/:taskId/sign-off`): refused with a
  * ConflictError (409) by `signOffRefusal`, else started (`startSignOff`).
  */
-export function askSignOff(deps: SignOffDeps, passId: PassId, taskId: TaskId): PassSignOffDto {
-  // A page already waiting answers its wait: its Ready item is closed by the Sign Off that waits.
-  if (listSignOffWaits(deps.state.db, passId).some((w) => w.taskId === taskId))
-    return startSignOff(deps, taskId);
+export function askSignOff(deps: SignOffDeps, passId: PassId, taskId: TaskId): void {
+  // A page already waiting is not refused: its Ready item is closed by the Sign Off that waits.
+  if (listSignOffWaits(deps.state.db, passId).some((w) => w.taskId === taskId)) return;
   refuseBeforeReady(deps.state.db, getPass(deps.state.db, passId));
   const refused = signOffRefusal(deps.state.db, passId, taskId);
   if (refused !== null) throw new ConflictError(refused);
-  return startSignOff(deps, taskId);
+  startSignOff(deps, taskId);
 }
 
 /**

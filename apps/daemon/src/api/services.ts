@@ -231,7 +231,6 @@ import type {
   PassPullRequestDto,
   PassPullRequestRequest,
   PassPullRequestPreviewDto,
-  PassSignOffDto,
   PassStartDto,
   PassTurnId,
   PassTurnWithFilesDto,
@@ -687,7 +686,7 @@ export interface ApiServices extends PlanRecordServices {
    * another page's turn that holds a shared change it needs. Refused (409) while the pass is not
    * open or the page is not Ready.
    */
-  signOffPage(passId: PassId, taskId: TaskId): PassSignOffDto;
+  signOffPage(passId: PassId, taskId: TaskId): void;
   /** Cancels the page's sign-off that waits for another page's turn. Refused (409) when none waits. */
   cancelSignOff(passId: PassId, taskId: TaskId): void;
   /**

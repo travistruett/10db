@@ -5,7 +5,6 @@ import {
   PassPullRequestDto,
   PassPullRequestPreviewDto,
   PassSignOff,
-  PassSignOffDto,
   PassState,
   TakeOutPreviewDto,
   TaskMessageDto,
@@ -74,7 +73,7 @@ export function useSignOff() {
         await client.passes[':passId'].tasks[':taskId']['sign-off'].$post({
           param: { passId, taskId },
         }),
-        PassSignOffDto,
+        z.unknown(),
       ),
     onSuccess: refetch,
   });

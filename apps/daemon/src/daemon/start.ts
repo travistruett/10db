@@ -5077,7 +5077,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     discardKeptWorkWith: (taskId, inWrite) => discardKeptWorkWith(passWork, taskId, inWrite),
     passPullRequests,
     closes: passCloses,
-    signOff: (passId, taskId) => askSignOff(passTakeOuts, passId, taskId),
+    signOff: (passId, taskId) => {
+      askSignOff(passTakeOuts, passId, taskId);
+    },
     cancelSignOff: (passId, taskId) => {
       cancelSignOffWait(passTakeOuts, passId, taskId);
     },

@@ -9,7 +9,6 @@ import {
   PassCloseAnswerDto,
   PassClosePreviewDto,
   PassOpenedDto,
-  PassSignOffDto,
   PassViewDto,
   parseItemBody,
   ProjectDto,
@@ -671,11 +670,6 @@ describe('Sign Off over HTTP', () => {
     const res = await signOffOf(pass, task);
 
     expect(res.status).toBe(202);
-    expect(PassSignOffDto.parse(await res.json())).toEqual({
-      taskId: task.id,
-      state: 'signing_off',
-      waitsFor: null,
-    });
     await waitFor(() => runOf(task).state === 'DONE');
     const branch = passBranch(pass);
     expect(rawGit('log', '--format=%s', `${pass.startSha}..${branch}`)).toBe(task.title);

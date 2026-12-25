@@ -2509,15 +2509,13 @@ export function createApp(deps: ApiDeps) {
     .post('/passes/:passId/close/continue', (c) =>
       c.json(deps.services.continueClose(PassId.parse(c.req.param('passId'))), 202),
     )
-    .post('/passes/:passId/tasks/:taskId/sign-off', (c) =>
-      c.json(
-        deps.services.signOffPage(
-          PassId.parse(c.req.param('passId')),
-          TaskId.parse(c.req.param('taskId')),
-        ),
-        202,
-      ),
-    )
+    .post('/passes/:passId/tasks/:taskId/sign-off', (c) => {
+      deps.services.signOffPage(
+        PassId.parse(c.req.param('passId')),
+        TaskId.parse(c.req.param('taskId')),
+      );
+      return c.json({}, 202);
+    })
     .delete('/passes/:passId/tasks/:taskId/sign-off', (c) => {
       deps.services.cancelSignOff(
         PassId.parse(c.req.param('passId')),
