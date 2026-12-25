@@ -9,6 +9,7 @@ import {
   InvalidError,
   type ProjectId,
   Urgency,
+  firstLines,
 } from '@10db/contracts';
 import type { WriteContext } from '@10db/db';
 import { acknowledgeHooks, approveHooks, keepHooksOff } from '../permissions';
@@ -39,14 +40,11 @@ const shownReview = (review: HookReview): HookReview => ({
 /** Each hook whole, never clipped: the approval covers every field of it. */
 function hookLine(review: HookReview): string {
   const where = review.matcher === '' ? review.event : `${review.event} (${review.matcher})`;
-  return `- ${where}: ${review.shown}`;
+  return `${where}: ${review.shown}`;
 }
 
-function listedLines(reviews: readonly HookReview[]): string[] {
-  const lines = reviews.slice(0, LISTED).map(hookLine);
-  if (reviews.length > LISTED) lines.push(`- and ${String(reviews.length - LISTED)} more`);
-  return lines;
-}
+const listedLines = (reviews: readonly HookReview[]): string[] =>
+  firstLines(reviews.map(hookLine), LISTED);
 
 function hookApprovalBody(pending: readonly HookReview[], leftOut: readonly HookReview[]): string {
   const lines = [

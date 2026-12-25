@@ -12,3 +12,17 @@ export function andList(items: readonly string[]): string {
 export function orList(items: readonly string[]): string {
   return listWith(items, 'or');
 }
+
+/** The first `limit` items on one line, then how many more there are: "a, b and 2 more". */
+export function firstFew(items: readonly string[], limit: number): string {
+  const more = items.length - limit;
+  const shown = items.slice(0, limit).join(', ');
+  return more > 0 ? `${shown} and ${String(more)} more` : shown;
+}
+
+/** The first `limit` items as bullet lines, then a last bullet that counts the rest. */
+export function firstLines(items: readonly string[], limit: number): string[] {
+  const more = items.length - limit;
+  const shown = items.slice(0, limit).map((item) => `- ${item}`);
+  return more > 0 ? [...shown, `- and ${String(more)} more`] : shown;
+}

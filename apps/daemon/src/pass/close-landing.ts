@@ -9,6 +9,7 @@ import {
   PassState,
   type PassDto,
   type PassId,
+  firstFew,
 } from '@10db/contracts';
 import {
   clearPassNotice,
@@ -110,10 +111,7 @@ export function reopenClosing(ctx: WriteContext, pass: PassDto, then: () => void
   then();
 }
 
-const list = (paths: readonly string[]): string =>
-  paths.length <= 6
-    ? paths.join(', ')
-    : `${paths.slice(0, 6).join(', ')} and ${String(paths.length - 6)} more`;
+const list = (paths: readonly string[]): string => firstFew(paths, 6);
 
 /** Brings the base into the pass branch in the copy (step 3 and the landing's `merging`). */
 export async function mergeBaseIn(

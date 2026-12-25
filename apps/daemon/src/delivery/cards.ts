@@ -21,6 +21,8 @@ import {
   Urgency,
   WorkstreamId,
   andList,
+  firstFew,
+  firstLines,
 } from '@10db/contracts';
 import type { Json } from '@10db/db';
 import { z } from 'zod';
@@ -367,9 +369,7 @@ const commitsOf = (count: number): string => `${String(count)} commit${count ===
 export const MAX_LISTED_PATHS = 20;
 
 export function listPaths(paths: readonly string[]): string {
-  const shown = paths.slice(0, MAX_LISTED_PATHS).map((p) => `- ${p}`);
-  const extra = paths.length - MAX_LISTED_PATHS;
-  return [...shown, ...(extra > 0 ? [`- and ${String(extra)} more`] : [])].join('\n');
+  return firstLines(paths, MAX_LISTED_PATHS).join('\n');
 }
 
 /**
@@ -418,8 +418,7 @@ const MAX_NAMED_REFS = 3;
 export function refsNamed(refs: readonly string[]): string {
   const ownBranch = (ref: string): boolean => /^(heads|origin)\/10db\//.test(ref);
   const ordered = [...refs.filter((r) => !ownBranch(r)), ...refs.filter(ownBranch)];
-  const extra = ordered.length - MAX_NAMED_REFS;
-  return `${ordered.slice(0, MAX_NAMED_REFS).join(', ')}${extra > 0 ? ` and ${String(extra)} more` : ''}`;
+  return firstFew(ordered, MAX_NAMED_REFS);
 }
 
 /** The commits as a list, newest last as git gave them, capped like a list of paths. */
@@ -1267,14 +1266,10 @@ export function inSteps(steps: readonly GateStepFailure[]): string {
 /** Up to five failing tests across the steps, as list lines, then how many more there are. */
 export function testLines(steps: readonly GateStepFailure[]): string {
   const tests = steps.flatMap((s) => s.tests);
-  const shown = tests
-    .slice(0, MAX_LISTED_TESTS)
-    .map(
-      (t) =>
-        `- ${t.name === null ? `${t.file} (the file failed to run)` : `${t.file} > ${t.name}`}`,
-    );
-  const extra = tests.length - MAX_LISTED_TESTS;
-  return [...shown, ...(extra > 0 ? [`- and ${String(extra)} more`] : [])].join('\n');
+  const named = tests.map((t) =>
+    t.name === null ? `${t.file} (the file failed to run)` : `${t.file} > ${t.name}`,
+  );
+  return firstLines(named, MAX_LISTED_TESTS).join('\n');
 }
 
 /** Each failing step with its rerun command, its failing tests and its full log. */
