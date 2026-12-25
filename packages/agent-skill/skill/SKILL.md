@@ -392,20 +392,10 @@ instead of guessing.
   so an open batch can change between them. A `DONE` run, or a stored `pr.state`, does not prove the work landed:
   ask GitHub.
 
-- **Last known or live.** Everything is what 10db had recorded, not a live read of GitHub. `readAt` is when you
-  asked 10db; `pr.checkedAt` is when 10db last read the pull request, so say "failing as of 08:58", never just
-  "failing". Only the latest reading is kept. `pr.state: "unknown"` means the latest read failed, at
-  `pr.readFailedAt` (`unknownReason` says why): `pr.checkedAt` is null, and `pr.checks` and `pr.failing` are from
-  an earlier read whose time is not kept, so say "passing when last read, time unknown; the latest read failed",
-  never "passing as of" any time. `requiredChecks` has no time of its own and can be older than `pr.checkedAt`:
-  `head` is the commit it was read at, and a CI fix batch reads its root's (`readFromBatchId`).
-  `requiredChecks.state` covers the required jobs GitHub has reported so far. `requiredChecks.prChecks` is
-  the root pull request's overall check status, null for an unread or failed lookup. If it is `pending`,
-  report CI running even when the reported required jobs pass. Other jobs can still be waiting to start.
-  `pr: null` or
-  `requiredChecks: null` means never read, not passing. `SHIPPED` means the pull request was opened, not that it
-  passed or merged, and a `notices` line is a message, never a check result. For a live answer, ask GitHub
-  (`gh pr checks <prUrl>`).
+- **Last known or live.** Read `limits` first: it says what the values can't tell you. Nothing here is a live
+  read of GitHub, so say "failing as of 08:58" (`pr.checkedAt`), never just "failing", and a CI fix batch's
+  `requiredChecks` are its root's (`readFromBatchId`). `SHIPPED` means the pull request was opened, not that it
+  passed or merged. For a live answer, ask GitHub (`gh pr checks <prUrl>`).
 
 - **Read the night report** with `report`: the last night (19:00 to 08:00 local; before 08:00, the night still running, up to now) by default, or any range (`--since 2026-11-28 --until 2026-12-05`; a date is local midnight, and `--until` includes its day). It prints Markdown: per project, verified landings per root outcome (loop-filed follow-ups are cost, not output), lead time, sessions, hand-offs by cause, check minutes, plan use, idle minutes with a free lane and eligible work and the binding constraint. `--until` alone reads the day before it. `--save` has the daemon write the file under its data directory (`night-reports/`); it also writes one each morning at 08:00, and on start when the last night's is missing.
 - **Read one project's night with `report --project <projectId|name> --json`**, instead of scraping the Markdown, which covers every project on the Mac. Use it when the user asks what landed or waited overnight in one project. In Claude Code or in Codex, run it as a shell command:
@@ -868,8 +858,9 @@ open task waits on. No field says a task is ready, which branch it is on or that
   `.10db/attachments/<name>`, never committed; the brief lists it. It takes text, PDF, PNG, JPEG, WebP,
   .docx and .pptx up to 100 MB, and refuses a file that looks like it holds a key, saying which line;
   each refusal is printed and the command exits 1. Don't attach what belongs in the repository.
-- **Remove** works only on a task that has never started and that no open task depends on. A task
-  that has run is cancelled from its batch on the Board (Abandon) instead; the daemon's refusal says so.
+- **Remove** takes an open task that never started (a run on Hold goes with it), or whose latest run was
+  cancelled with no work landed, on its way or saved; one whose earlier work landed is marked Done instead.
+  Otherwise the daemon refuses and says why: a live run is cancelled first, a failed task is closed.
 - **Start** only when the user asks. It starts work and spends usage, as the card menu's Start does.
   The daemon can still refuse after answering (a dirty checkout, a git trust card); that refusal lands
   in the Inbox, so check it if the task doesn't move to In progress.
@@ -1075,8 +1066,8 @@ When the builder asks you to check a project, or after one is added or changed, 
   takes no dashes. It uses `TENDB_COPY_ID` where it needs a fixed 12-character hex token. The Teardown Command
   must remove what was started under either.
 
-Report each value with what you expected and say which differ. Never change a setting from here: hazards are
-the only setting this skill changes, and the builder changes the rest in Settings. 10db refuses `quarantine` to
+Report each value with what you expected and say which differ. Never change a setting from here: hazards and the
+eval manifest are what this skill records, and the builder changes the rest in Settings. 10db refuses `quarantine` to
 this skill and Settings has no switch for it: if the builder asks for it, say it can't be turned on yet.
 
 ## Export 10db's data
@@ -1089,9 +1080,9 @@ Restoring is the builder's, in the app (Settings > Backups, or the first screen 
 
 A hazard is something only one task may change at a time: its globs make an edit need the claim and
 flag an unclaimed change after a session; its commands are word prefixes the guard refuses until the
-claim is held. 10db adds every project with one stock list (pnpm, npm, yarn, bun, cargo, drizzle), so a
-repo on another stack, or one that wraps its tools in `make` or `docker compose exec`, is under-covered.
-The builder never edits hazards by hand; you assess and fix them.
+claim is held. 10db adds every project with one stock list (pnpm, npm, yarn, bun, cargo, drizzle) and
+assesses hazards itself from the repository, when a project is added and when a commit changes a manifest,
+lockfile, makefile, compose file or `AGENTS.md`; this section is the deeper pass from your own session.
 
 1. **Read the current list:** `hazards <projectId>`.
 2. **Gather evidence from the repo, never from memory:**
@@ -1109,7 +1100,7 @@ The builder never edits hazards by hand; you assess and fix them.
      for the write (`make migration`), list that and leave the check (`makemigrations --check`) free.
      When the write and the check share a prefix, list it anyway: a check that needs the claim only
      waits, while a missed write lets two lanes make clashing migrations. Never list `make gate`.
-3. **Prove it:** with the merged list, run the guard's own `judgeToolUse`
+3. **Prove it**, in a 10db checkout only: with the merged list, run the guard's own `judgeToolUse`
    (`apps/daemon/src/guard/judge.ts`) through `pnpm exec tsx` from `apps/daemon` on the real command
    forms (with flags, args, `cd … &&`): each writing command is denied unclaimed and allowed claimed,
    each read-only one is allowed, and against the old list the writing ones were allowed. Keep the
@@ -1126,7 +1117,8 @@ The builder never edits hazards by hand; you assess and fix them.
 
 ## Assess a project's evals
 
-10db reads a project's eval files at HEAD and its eval results in the checkout, and shows them; it defines no eval format and runs no eval.
+10db reads a project's eval files at HEAD and its eval results in the checkout, and shows them; it defines no
+eval format, and runs a suite only through `eval-run` or the Evals page.
 Result files and eval files are found by name. What no file name says (which code a suite covers, its bar and
 commands, the LLM work with no eval) is recorded as a manifest beside the project's settings, never a file in the
 repo. 10db assesses on its own, with one model read of the eval files and the code that calls a model, when a
