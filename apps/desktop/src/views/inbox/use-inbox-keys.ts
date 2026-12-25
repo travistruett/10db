@@ -7,6 +7,8 @@ export interface InboxKeys {
   readonly onMove: (delta: 1 | -1) => boolean;
   readonly onChoose: (index: number) => void;
   readonly onNote: () => void;
+  /** Takes the cursor to the box that asks about the card. */
+  readonly onAsk: () => void;
   readonly onSubmit: () => void;
   /** Dismisses the selected row when it is a flag. */
   readonly onDismiss: () => void;
@@ -51,7 +53,7 @@ function onOption(target: EventTarget | null): boolean {
 }
 
 /**
- * ↑/↓ and j/k move, 1–5 choose, n focuses the note, e dismisses a flag, Enter sends, ? lists the shortcuts. Ignored
+ * ↑/↓ and j/k move, 1–5 choose, n focuses the note, a the box to ask in, e dismisses a flag, Enter sends, ? lists the shortcuts. Ignored
  * while typing in a field.
  */
 export function useInboxKeys(keys: InboxKeys): void {
@@ -91,6 +93,13 @@ export function useInboxKeys(keys: InboxKeys): void {
       'n',
       scoped(() => {
         if (keys.count > 0) keys.onNote();
+      }),
+      { preventDefault: false },
+    ],
+    [
+      'a',
+      scoped(() => {
+        if (keys.count > 0) keys.onAsk();
       }),
       { preventDefault: false },
     ],

@@ -13,6 +13,8 @@ import {
   QuestionCategory,
   TaskEditPrevious,
   type ChatToolResult,
+  type InboxItemDto,
+  type InboxItemId,
   type InboxOption,
   type ProjectId,
   TaskId,
@@ -42,6 +44,7 @@ import type { ChatToolHandlers, ChatToolsFor } from '../mcp';
 import { z } from 'zod';
 import type { ChatLiveSessions } from './live-sessions';
 import { chatGitTools, type ChatGitToolsDeps } from './git-tools';
+import { cardForChat } from './card-view';
 import { taskForChat } from './task-view';
 import { CHAT_TOOL_POLICY, ChatToolPolicy } from './tool-policy';
 
@@ -137,6 +140,13 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       if (task.projectId !== projectId)
         throw new ConflictError('That task is in another project; this chat works in its own.');
       return task;
+    };
+    /** The card, when it is the chat's project's; any other is refused. */
+    const ownCard = (cardId: InboxItemId): InboxItemDto => {
+      const card = getInboxItem(state.db, cardId);
+      if (card.projectId !== projectId)
+        throw new ConflictError('That card is in another project; this chat works in its own.');
+      return card;
     };
     /** Refuses a goal of another project, as `ownTask` refuses a task. */
     const ownGoal = (args: unknown): void => {
@@ -349,6 +359,13 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       [ChatToolName.GetTask]: (args) =>
         Promise.resolve(
           taskForChat(state.db, ownTask(ChatToolInputs[ChatToolName.GetTask].parse(args).taskId)),
+        ),
+      [ChatToolName.GetInboxCard]: (args) =>
+        Promise.resolve(
+          cardForChat(
+            state.db,
+            ownCard(ChatToolInputs[ChatToolName.GetInboxCard].parse(args).cardId),
+          ),
         ),
       [ChatToolName.OfferTaskActions]: (args) => {
         const { taskId, actions } = ChatToolInputs[ChatToolName.OfferTaskActions].parse(args);

@@ -11,6 +11,7 @@ import {
   dayTimeText,
   gatesPassed,
   modelDisplayName,
+  nextStepText,
   rateText,
   runVerdict,
 } from './eval-figures';
@@ -245,7 +246,7 @@ function SuiteBody({
   const { suite, run } = detail;
   const meta = [
     suite.definitionPaths[0] ?? null,
-    run?.repeat ? `${String(run.repeat)} trials a case` : null,
+    run?.repeat ? `${String(run.repeat)} ${run.repeat === 1 ? 'trial' : 'trials'} a case` : null,
     run ? `run ${dayTimeText(run.at)}` : 'no results found',
   ].filter((part): part is string => part !== null);
   // The latest run no longer measures the eval as written once its definition was committed well after it.
@@ -254,6 +255,7 @@ function SuiteBody({
       ? `The eval's definition was committed ${dayTimeText(suite.definitionChangedAt)}, after this run, so this result may not measure the eval as it is now.`
       : null;
   const verdict = run === null ? null : runVerdict(run.models);
+  const nextStep = nextStepText(suite);
   return (
     <Stack gap="lg">
       <Stack gap={4}>
@@ -275,6 +277,11 @@ function SuiteBody({
               </Text>
             )}
           </Stack>
+        )}
+        {nextStep === null ? null : (
+          <Text size="xs" c="dimmed">
+            {nextStep}
+          </Text>
         )}
         {changedAfter === null ? null : (
           <Text size="xs" c="dimmed">

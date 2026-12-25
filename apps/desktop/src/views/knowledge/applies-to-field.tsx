@@ -20,13 +20,14 @@ import {
   TreeSelect,
   type TreeNodeData,
 } from '@mantine/core';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useKinds } from '../../daemon/kind-queries';
 import { useProjectParts } from '../../daemon/knowledge-queries';
 import { kindLabel, orList, STAGE_LABELS, stagesText } from './applies-to';
 import { SCOPE_ALL_PROJECTS } from './knowledge-labels';
-import { changesIn, partMatches, partNames, partNodes } from './knowledge-places';
+import { changesIn, isHeading, partFinder, partNames, partNodes } from './knowledge-places';
 import { SuggestedTags } from './suggested-tags';
+import { useBelowParts } from './use-below-parts';
 
 export interface Applies {
   readonly target: KnowledgeTarget;
@@ -143,6 +144,9 @@ export function AppliesToField({
   const tree = useProjectParts(project.id);
   const kinds = useKinds().data ?? [];
   const [staged, setStaged] = useState(value.tags.stages.length > 0);
+  const [query, setQuery] = useState('');
+  const { below, open } = useBelowParts(project, query);
+  const finds = useMemo(() => partFinder(project.repoPath), [project.repoPath]);
   const parts = tree.data?.parts ?? [];
   const { target, tags } = value;
   const picked = pickedFor(value);
@@ -151,6 +155,7 @@ export function AppliesToField({
     onChange({ target, tags: tidyTags({ ...tags, ...patch }) });
   };
   const pick = (next: string[]): void => {
+    if (next.some(isHeading)) return;
     const ticked = afterPick(picked, next);
     onChange({
       target: targetFor(ticked, project),
@@ -158,7 +163,6 @@ export function AppliesToField({
     });
   };
 
-  const known = new Set(parts.map((p) => p.path));
   const data: TreeNodeData[] = [
     ...(scopeFixed ? [] : [{ value: EVERY_PROJECT, label: SCOPE_ALL_PROJECTS }]),
     // An area is offered only to the record that has it, so that opening the record never moves it.
@@ -171,10 +175,7 @@ export function AppliesToField({
     {
       value: WHOLE_PROJECT,
       label: project.name,
-      children: [
-        ...partNodes(parts),
-        ...picked.filter((v) => isPart(v) && !known.has(v)).map((v) => ({ value: v, label: v })),
-      ],
+      children: partNodes(parts, below, picked.filter(isPart)),
     },
   ];
 
@@ -184,12 +185,14 @@ export function AppliesToField({
       {scopeFixed && target.scope === KnowledgeScope.You ? null : (
         <TreeSelect
           label="Where It Applies"
-          description="A part takes in everything under it."
+          description="A folder takes in everything under it. Type a name or paste a path to find a file."
           mode="checkbox"
           checkStrictly
           searchable
-          filter={partMatches}
-          nothingFoundMessage="No part by that name"
+          filter={finds}
+          onSearchChange={setQuery}
+          onExpandedChange={open}
+          nothingFoundMessage="Nothing by that name"
           clearable={!picked.includes(WHOLE_PROJECT)}
           clearButtonProps={{ 'aria-label': 'Clear where it applies' }}
           defaultExpandedValues={[WHOLE_PROJECT]}

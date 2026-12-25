@@ -12,7 +12,7 @@ import {
   SourceId,
   WorkstreamId,
 } from './ids';
-import { KnowledgeTags } from './knowledge-tags';
+import { KnowledgeTags, PartPath } from './knowledge-tags';
 import {
   KnowledgeScope,
   KnowledgeState,
@@ -149,12 +149,23 @@ export const PrincipleDraft = z
     ),
     scope: z.enum(KnowledgeScope).default(KnowledgeScope.Project),
     area: AreaName.optional(),
+    parts: z
+      .array(PartPath)
+      .max(10)
+      .default([])
+      .describe(
+        'Folders or files of the repository it applies to, each with everything under it. Only with scope "project".',
+      ),
     quote: Quote.optional().describe('The words this principle comes from, quoted exactly.'),
     rationale: Rationale.optional().describe('Why the rule holds, in a sentence.'),
   })
   .refine((d) => (d.scope === KnowledgeScope.Area) === (d.area !== undefined), {
     error: 'area is required for scope "area" and only allowed there',
     path: ['area'],
+  })
+  .refine((d) => d.scope === KnowledgeScope.Project || d.parts.length === 0, {
+    error: 'parts: only a principle with scope "project" names folders or files of it',
+    path: ['parts'],
   });
 export type PrincipleDraft = z.output<typeof PrincipleDraft>;
 

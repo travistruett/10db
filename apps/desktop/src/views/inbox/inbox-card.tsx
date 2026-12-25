@@ -57,12 +57,13 @@ import { CardSurface } from './card-surface';
 import classes from './inbox-card.module.css';
 import { KIND_ICONS } from './kind-icons';
 import { optionLabel } from './permission-labels';
-import { usePrincipleOf } from './principle-card';
+import { landedCard, usePrincipleOf } from './principle-card';
 import { RecordDecision } from './record-decision';
 import { whyYou } from './why-you';
 import { PRINCIPLE_KIND_LABELS } from '../knowledge/knowledge-labels';
 import { SettingsSectionKey } from '../settings/sections';
 import { usePeople } from '../../daemon/people';
+import { useProjects } from '../../daemon/queries';
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { OpenTaskLink } from '../sessions/open-task-link';
 import { useTaskSession } from '../../daemon/task-session-queries';
@@ -274,7 +275,7 @@ function cardLink(item: InboxItemDto): string | null {
 
 // Destructured: reading `props.x` in render, with a ref among the props, trips react-hooks/refs.
 export function InboxCard({
-  item,
+  item: stored,
   count,
   selected,
   choice,
@@ -301,6 +302,14 @@ export function InboxCard({
   // A touch screen has no keys, so its cards show no key hints.
   const touch = useMediaQuery('(pointer: coarse)', false);
   const shortcuts = shortcutsWanted && !touch;
+  // A principle card is shown as it would be accepted now: its area may have gone since it was written.
+  const principle = usePrincipleOf(stored, selected);
+  const projects = useProjects().data;
+  const item = landedCard(
+    stored,
+    principle,
+    projects?.find((p) => p.id === stored.projectId)?.areas,
+  );
   const people = usePeople().data ?? [];
   const slackTeam = useProjectIntegrations(item.projectId).data?.slack.teamId ?? null;
   const mode = stakeholderMode(item, people, slackTeam);
@@ -308,7 +317,6 @@ export function InboxCard({
   const hooks = hookReview(item);
   const noHookPicked = useNoHookPicked(item, choice);
   const rejection = reviewRejection(item);
-  const principle = usePrincipleOf(item, selected);
   const session = useSessionOfCard(item);
   const taskOfCard = useTaskOfCard(item);
   // OpenTaskLink draws nothing for a task no chat made; asked here too, so the bar knows it has nothing there.

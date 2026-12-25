@@ -1,4 +1,5 @@
 import {
+  AppliesDto,
   DecisionItem,
   KnowledgeDryRunDto,
   KnowledgeItemKind,
@@ -9,9 +10,11 @@ import {
   ProjectPartsDto,
   ProposalDto,
   ProvenanceDto,
+  RepoPathsDto,
   SortDirection,
   TagRecordsDto,
   TagSuggestionsDto,
+  type AppliesQuery,
   type DecisionEdit,
   type DecisionId,
   type DecisionWrite,
@@ -26,10 +29,19 @@ import {
   type ProposalId,
   type ProposalVerdictAccept,
   type ProposalVerdictReject,
+  type RepoPath,
+  type RepoPathsQuery,
   type TagRecords,
   type TagSuggestionAsk,
 } from '@10db/contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { z } from 'zod';
 import { readJson } from './client';
 import { useDaemon } from './provider';
@@ -61,6 +73,10 @@ export const knowledgeKeys = {
   list: (kind: KnowledgeItemKind, f: KnowledgeFilter, page: KnowledgePageRequest) =>
     ['knowledge', kind, f, page] as const,
   parts: (projectId: ProjectId) => ['knowledge', 'parts', projectId] as const,
+  paths: (projectId: ProjectId, query: RepoPathsQuery) =>
+    ['knowledge', 'paths', projectId, query] as const,
+  applies: (projectId: ProjectId, query: AppliesQuery | null) =>
+    ['knowledge', 'applies', projectId, query] as const,
   proposals: (projectId: ProjectId) => ['proposals', projectId] as const,
   provenance: (id: DecisionId | PrincipleId) => ['provenance', id] as const,
   /** Apart from `knowledge`: an answer costs a question, so a changed record never asks it again. */
@@ -132,6 +148,74 @@ export function useProjectParts(projectId: ProjectId) {
   });
 }
 
+/**
+ * What each of `folders` holds that the tree has no part for; one still being read is left out. The same answer is the
+ * same map: Mantine's `Tree` starts over on new data, which draws again, so a map made anew each time never settles.
+ */
+export function useFolderPaths(
+  projectId: ProjectId,
+  folders: readonly string[],
+): ReadonlyMap<string, RepoPathsDto> {
+  const { client } = useDaemon();
+  const read = useQueries({
+    combine: (answers) =>
+      answers.flatMap(({ data }, i) => {
+        const folder = folders[i];
+        return data === undefined || folder === undefined ? [] : [{ folder, data }];
+      }),
+    queries: folders.map((within) => ({
+      queryKey: knowledgeKeys.paths(projectId, { within }),
+      queryFn: async () =>
+        readJson(
+          await client.projects[':projectId'].paths.$get({
+            param: { projectId },
+            query: { within },
+          }),
+          RepoPathsDto,
+        ),
+    })),
+  });
+  return useMemo(() => new Map(read.map(({ folder, data }) => [folder, data])), [read]);
+}
+
+/** Fewer letters than this are in most paths, so they find nothing worth reading. */
+const FIND_FROM_LETTERS = 2;
+const NOTHING_FOUND: readonly RepoPath[] = [];
+
+/** The folders and files whose path holds `q`; the last ones stay up while the next are read. */
+export function useFoundPaths(projectId: ProjectId, q: string): readonly RepoPath[] {
+  const { client } = useDaemon();
+  const asks = q.length >= FIND_FROM_LETTERS;
+  const { data } = useQuery({
+    queryKey: knowledgeKeys.paths(projectId, { q }),
+    enabled: asks,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].paths.$get({ param: { projectId }, query: { q } }),
+        RepoPathsDto,
+      ),
+  });
+  return asks && data !== undefined ? data.paths : NOTHING_FOUND;
+}
+
+/** What applies to a folder or file, or to a task at a step; null asks nothing. */
+export function useApplies(projectId: ProjectId, query: AppliesQuery | null) {
+  const { client } = useDaemon();
+  return useQuery({
+    queryKey: knowledgeKeys.applies(projectId, query),
+    enabled: query !== null,
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      if (query === null) return null;
+      return readJson(
+        await client.projects[':projectId'].applies.$get({ param: { projectId }, query }),
+        AppliesDto,
+      );
+    },
+  });
+}
+
 /** How long an answer waits for the builder to come back to it. */
 const SUGGESTIONS_KEPT_MS = 30 * 60_000;
 
@@ -161,13 +245,15 @@ function useTagSuggestions(projectId: ProjectId, ask: TagSuggestionAsk | null, s
 export const useDraftTags = (projectId: ProjectId, text: string) =>
   useTagSuggestions(projectId, text.trim() === '' ? null : { text, ofProject: true }, true);
 
+/** A question about stored records of a kind: those nobody has said the place of, or those of areas that are gone. */
+export type RecordsAsk = Exclude<TagSuggestionAsk, { readonly text: string }>;
+
 /**
- * Tags for a kind's records that nobody has said the place of; null asks nothing. A question goes on when the dialog
- * that asked closes, and its answer waits there. `forget` drops it, so that the next one asks about the records left.
+ * Tags for the records asked about. A question goes on when the dialog that asked closes, and its answer waits there.
+ * `forget` drops it, so that the next one asks about the records left.
  */
-export function useUntaggedTags(projectId: ProjectId, kind: KnowledgeItemKind | null) {
+export function useRecordTags(projectId: ProjectId, ask: RecordsAsk) {
   const queryClient = useQueryClient();
-  const ask = kind === null ? null : { untagged: kind };
   const { data, error, isFetching, refetch } = useTagSuggestions(projectId, ask, false);
   return {
     data: data ?? undefined,

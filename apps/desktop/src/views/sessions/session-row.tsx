@@ -7,11 +7,13 @@ import {
   IconCheck,
   IconChevronRight,
   IconGitPullRequest,
+  IconInbox,
   IconLayoutKanban,
   IconListCheck,
   IconRadar2,
   IconPlayerPause,
   IconX,
+  type Icon,
 } from '@tabler/icons-react';
 import { ChatOriginKind, type ChatOrigin } from '@10db/contracts';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
@@ -54,6 +56,14 @@ export function MarkIcon({ mark }: { readonly mark: RowMark }): ReactNode {
       return <IconListCheck size={14} stroke={1.5} color="var(--mantine-color-blue-filled)" />;
   }
 }
+
+/** The mark of what a session was started to discuss: the view it is asked from. */
+const ORIGIN_MARKS: Readonly<Record<ChatOriginKind, Icon>> = {
+  [ChatOriginKind.Task]: IconLayoutKanban,
+  [ChatOriginKind.InboxCard]: IconInbox,
+  [ChatOriginKind.RadarReport]: IconRadar2,
+  [ChatOriginKind.RadarFinding]: IconRadar2,
+};
 
 export interface SessionRowProps {
   /** The row's key: what the panel and the keys agree on. */
@@ -144,7 +154,7 @@ export function SessionRow({
       }
     }
   };
-  const OriginMark = from?.kind === ChatOriginKind.Task ? IconLayoutKanban : IconRadar2;
+  const OriginMark = from === null ? null : ORIGIN_MARKS[from.kind];
   return (
     <Tooltip
       openDelay={500}
@@ -189,7 +199,7 @@ export function SessionRow({
           opacity: sortable.isDragging ? 0.6 : 1,
         }}
       >
-        {from === null ? null : (
+        {from === null || OriginMark === null ? null : (
           <Tooltip label={originWords(from)} openDelay={300} withinPortal>
             <span className={classes['origin']} data-origin={from.kind}>
               <OriginMark size={14} stroke={1.5} color="var(--mantine-color-dimmed)" />

@@ -1,4 +1,5 @@
 import { KnowledgeScope, KnowledgeTags, tidyTags } from '@10db/contracts';
+import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { WriteContext } from './store';
 
@@ -41,4 +42,29 @@ export function checkedAt(
 ): string | null {
   if (given !== undefined) return ctx.now;
   return replaced?.projectId === at.projectId ? replaced.tagsCheckedAt : null;
+}
+
+/** Parts to keep records to, with the areas whose files relate to them, which the caller works out. */
+export interface KnowledgeWithin {
+  readonly parts: readonly string[];
+  readonly areas: readonly string[];
+}
+
+export const inList = (values: readonly string[]): SQL =>
+  sql.join(
+    values.map((v) => sql`${v}`),
+    sql`, `,
+  );
+
+/** Whether a record's parts and `parts` relate: one holds the other, compared as text so `_` is no wildcard. */
+export function withinSql(column: (name: string) => SQL, within: KnowledgeWithin): SQL {
+  const related = within.parts.map(
+    (part) => sql`(t.value = ${part}
+      OR substr(t.value, 1, length(${part}) + 1) = ${`${part}/`}
+      OR substr(${part}, 1, length(t.value) + 1) = t.value || '/')`,
+  );
+  const tagged = sql`EXISTS (SELECT 1 FROM json_each(${column('tags')}, '$.parts') t WHERE ${sql.join(related, sql` OR `)})`;
+  return within.areas.length === 0
+    ? tagged
+    : sql`(${tagged} OR (${column('scope')} = ${KnowledgeScope.Area} AND ${column('area')} IN (${inList(within.areas)})))`;
 }

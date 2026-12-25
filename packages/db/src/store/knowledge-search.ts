@@ -15,7 +15,7 @@ import { z } from 'zod';
 import type { TendbDatabase } from '../database';
 import { composed } from './compose';
 import { currentDecisionSql } from './decisions';
-import { StoredTags } from './knowledge-tags';
+import { StoredTags, withinSql, type KnowledgeWithin } from './knowledge-tags';
 import { currentPrincipleSql, listPrinciples } from './principles';
 import type { DbReader } from './store';
 
@@ -67,6 +67,8 @@ export interface SearchQuery {
   readonly match?: SearchMatch;
   readonly scope?: KnowledgeScope;
   readonly area?: string;
+  /** Only records of these parts, by their tags or their area. */
+  readonly within?: KnowledgeWithin | undefined;
   /** Also superseded, retired, withdrawn and proposed records. */
   readonly history?: boolean;
 }
@@ -79,6 +81,7 @@ function narrow(alias: 'd' | 'p', q: SearchQuery): SQL[] {
   ];
   if (q.scope) parts.push(sql`${column('scope')} = ${q.scope}`);
   if (q.area) parts.push(sql`${column('area')} = ${q.area}`);
+  if (q.within) parts.push(withinSql(column, q.within));
   return parts;
 }
 
@@ -105,16 +108,21 @@ export function searchDecisions(
   projectId: ProjectId,
   query: string,
   limit: number,
+  within?: KnowledgeWithin,
 ): KnowledgeHit[] {
   const match = ftsQuery(query);
   if (match === null) return [];
+  const where = [
+    sql`decisions_fts MATCH ${match}`,
+    ...narrow('d', { projectId, query, limit, within }),
+    currentDecisionSql,
+  ];
   // Rows are parsed against the contract so a schema drift fails here rather than downstream.
   const rows = db.all(sql`
     SELECT 'decision' AS kind, d.id AS id, d.question AS question, d.choice AS choice,
       d.rationale AS rationale, d.scope AS scope, d.area AS area, d.tags AS tags
     FROM decisions_fts f JOIN decisions d ON d.rowid = f.rowid
-    WHERE decisions_fts MATCH ${match} AND (d.project_id = ${projectId} OR d.project_id IS NULL)
-      AND ${currentDecisionSql}
+    WHERE ${sql.join(where, sql` AND `)}
     ORDER BY bm25(decisions_fts), d.id
     LIMIT ${limit}
   `);
@@ -187,10 +195,11 @@ export function searchPrinciples(
   projectId: ProjectId,
   query: string,
   limit: number,
+  within?: KnowledgeWithin,
 ): PrincipleDto[] {
   return listPrinciples(db, {
     projectId,
-    ids: searchPrincipleIds(db, { projectId, query, limit }),
+    ids: searchPrincipleIds(db, { projectId, query, limit, within }),
   });
 }
 

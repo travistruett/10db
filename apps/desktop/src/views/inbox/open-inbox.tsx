@@ -19,6 +19,7 @@ import { queryKeys, useAnswerInbox } from '../../daemon/queries';
 import { useFrameSlots } from '../../shell/frame-slots';
 import { useNow } from '../../shell/relative';
 import type { NoteHandle } from './card-actions';
+import type { AskHandle } from './card-ask';
 import { cardAnswer, recommended } from './card-answer';
 import { KEEP_OFF_NEEDS_PICK, keepOffNeedsPick } from './hook-approval';
 import { useDecisionRows } from './decision-rows';
@@ -95,6 +96,7 @@ export function OpenInbox({
   // A check card's Send Back note, by card, so deselecting the card does not lose it.
   const [sendBackNotes, setSendBackNotes] = useState<Readonly<Record<string, string>>>({});
   const noteRef = useRef<NoteHandle>(null);
+  const askRef = useRef<AskHandle>(null);
   // Cards the builder chose to answer themselves instead of sending the drafted message.
   const [myself, setMyself] = useState<ReadonlySet<string>>(new Set());
 
@@ -257,6 +259,9 @@ export function OpenInbox({
     onNote: () => {
       noteRef.current?.open();
     },
+    onAsk: () => {
+      askRef.current?.focus();
+    },
     onSubmit: submit,
     onDismiss: () => {
       if (selectedInbox && selected && selectedInbox.passId === null && isDismissable(selected))
@@ -334,6 +339,7 @@ export function OpenInbox({
         empty={listEmpty && !panelOverContent}
         narrowed={narrowed(search)}
         onClearFilters={onClearFilters}
+        askRef={askRef}
         card={{
           choice: effectiveChoice,
           note,
