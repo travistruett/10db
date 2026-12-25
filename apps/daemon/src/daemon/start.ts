@@ -2243,15 +2243,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     });
   };
   const deliveryJobs = createDeliveryJobs(logger.child({ component: 'delivery' }));
+  // What a runner of a project's own commands reads: the login env, the builder's allow rules and every checkout.
+  const projectCommandAccess = {
+    sessionEnv: () => launcher.projectEnv(),
+    rules: (project: { readonly id: ProjectId }) => listPermissionRules(state.db, project.id, null),
+    checkouts: () => allCheckouts(state.db),
+  };
   // What the install and the generators of a worktree run with: the gate's sandbox and login env.
   const worktreeTools = {
     gate: gateRunner,
     clock,
     dataDir: opts.dataDir,
     logger: logger.child({ component: 'worktree-install' }),
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project: ProjectDto) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     timeoutMs: limits.gateTimeoutMs,
     copyIdOf: (batchId: BatchId) => copyIdForBatch(state.db, batchId),
     resolvePnpm,
@@ -2318,9 +2322,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger: logger.child({ component: 'copy-teardown' }),
       ran: commandRan,
       timeoutMs: limits.gateTimeoutMs,
-      sessionEnv: () => launcher.projectEnv(),
-      rules: (project) => listPermissionRules(state.db, project.id, null),
-      checkouts: () => allCheckouts(state.db),
+      ...projectCommandAccess,
     }),
     // The builder's declared migrate command, in their own folder: the project's dev database only.
     devMigrate: createDevMigrate({
@@ -2329,9 +2331,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       dataDir: opts.dataDir,
       logger: logger.child({ component: 'dev-migrate' }),
       timeoutMs: DEV_MIGRATE_TIMEOUT_MS,
-      sessionEnv: () => launcher.projectEnv(),
-      rules: (project) => listPermissionRules(state.db, project.id, null),
-      checkouts: () => allCheckouts(state.db),
+      ...projectCommandAccess,
       usesDocker: (project, command) => commandCallsDocker(git, project, command),
     }),
   };
@@ -3765,9 +3765,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     camera: passAppCamera,
     dataDir: opts.dataDir,
     now: () => clock.now().getTime(),
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     answers: appAnswers,
     ran: commandRan,
     stacks: copyStacks,
@@ -3995,9 +3993,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     bus,
     gate: gateRunner,
     dataDir: opts.dataDir,
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     logger: logger.child({ component: 'preview' }),
     ledgers: processLedgers,
   });
@@ -4006,9 +4002,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const worktreePreviews = createWorktreePreviews({
     gate: gateRunner,
     dataDir: opts.dataDir,
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     logger: logger.child({ component: 'worktree-preview' }),
     ledgers: processLedgers,
   });
@@ -4022,9 +4016,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     clock,
     logger: logger.child({ component: 'app-start' }),
     ran: commandRan,
-    sessionEnv: () => launcher.projectEnv(),
-    rules: (project) => listPermissionRules(state.db, project.id, null),
-    checkouts: () => allCheckouts(state.db),
+    ...projectCommandAccess,
     dockerSockets: () => dockerAccess(homedir(), launcher.projectEnv()).sockets,
     usesDocker: (project) => commandCallsDocker(git, project, project.appStartCommand),
   });
