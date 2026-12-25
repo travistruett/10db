@@ -9,7 +9,6 @@ import {
   ShapeState,
   TaskStatus,
   topicKeyFrom,
-  type DecisionId,
   type GoalId,
   type KnowledgeTarget,
   type MilestoneCut,
@@ -17,14 +16,12 @@ import {
   type PlanPrincipleRecord,
   type PlanRef,
   type PlanRemoval,
-  type PrincipleId,
   type ProjectId,
   type ShapeAcceptId,
   type ShapeId,
   type ShapeProposalId,
-  type ShapeProposalKind,
-  type ShapeQuestionId,
   type TaskId,
+  type ShapeConvertedRow,
 } from '@10db/contracts';
 import {
   BUILDER_HANDLE,
@@ -77,16 +74,6 @@ import { buildPlanWorld, tasksInside } from './world';
 // questions in the caller's transaction, so a refusal or a failure leaves nothing behind, and it
 // starts nothing.
 
-export interface ConvertedRow {
-  readonly key: string;
-  readonly kind: ShapeProposalKind;
-  readonly goalId?: GoalId;
-  readonly taskIds: readonly TaskId[];
-  readonly decisionId?: DecisionId;
-  readonly principleId?: PrincipleId;
-  readonly questionId?: ShapeQuestionId;
-}
-
 export type ConvertOutcome =
   | {
       readonly ok: true;
@@ -95,7 +82,7 @@ export type ConvertOutcome =
       /** The Accept this call recorded; null when it converted nothing. */
       readonly acceptId: ShapeAcceptId | null;
       /** What each selected proposal became, in the order selected. */
-      readonly results: readonly ConvertedRow[];
+      readonly results: readonly ShapeConvertedRow[];
     }
   | { readonly ok: false; readonly errors: readonly string[] };
 
@@ -472,16 +459,7 @@ export function convertProposals(
   // Writes. A call that converts something is one Accept, recorded before its first write.
   const accept = pending.length > 0 ? insertShapeAccept(ctx, shapeId) : null;
   const taskIds = new Map<string, TaskId>(world.convertedTasks);
-  const made = new Map<
-    ShapeProposalId,
-    {
-      goalId?: GoalId;
-      taskIds: TaskId[];
-      decisionId?: DecisionId;
-      principleId?: PrincipleId;
-      questionId?: ShapeQuestionId;
-    }
-  >();
+  const made = new Map<ShapeProposalId, Omit<ShapeConvertedRow, 'key' | 'kind'>>();
 
   /** Pins a task to its section; the checks above found the revision. */
   const pinTask = (taskId: TaskId, planRef: PlanRef, cites: readonly string[]): void => {
@@ -772,7 +750,7 @@ export function convertProposals(
   if (pending.length > 0 && !left) patchShape(ctx, shapeId, { state: ShapeState.Converted });
 
   // What each selected proposal became, including what an earlier Convert made.
-  const results: ConvertedRow[] = selected.map((row) => {
+  const results: ShapeConvertedRow[] = selected.map((row) => {
     const now = made.get(row.id);
     if (now !== undefined) return { key: row.key, kind: row.kind, ...now };
     const mine = listShapeLinks(ctx.tx, shapeId).filter((l) => l.proposalId === row.id);

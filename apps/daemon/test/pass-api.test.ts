@@ -68,7 +68,7 @@ import type { RunningDaemon } from '../src/daemon';
 import { createEventBus, createStateStore } from '../src/events';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, isolatedGitEnv, tempDir, waitFor } from './fixtures';
+import { createTempRepo, isolatedGitEnv, tempDir, waitFor, gitIn } from './fixtures';
 import { alive, orphanGateGroup } from './orphan-gate';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
@@ -159,26 +159,10 @@ afterEach(async () => {
 });
 
 const api = () => apiClient(daemon.url, daemon.token);
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-async function post(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${daemon.token}`,
-      'content-type': 'application/json',
-      [ANSWERER_HEADER]: Answerer.Builder,
-    },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const post = (path: string, body: unknown) =>
+  api().send('POST', path, body, { [ANSWERER_HEADER]: Answerer.Builder });
 
 /** A commit of `path` off HEAD that no branch names, as a turn's kept commit is. */
 function keptCommit(path: string, content: string): string {

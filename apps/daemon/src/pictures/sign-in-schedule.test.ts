@@ -8,12 +8,6 @@ import {
   startSignInSchedule,
 } from './sign-in-schedule';
 
-// Value: protects=a project's sign-in is checked at start, on a change and every day, and every hour
-// while it is failing with no setup task open, only while it has an app address and a dev login; fails_when=a trigger
-// is dropped, the hourly recheck runs with nothing failing or a setup task open, or never runs, or a project with nothing to sign
-// in to is checked; why_new=the card a failed sign-in raises closes itself through these triggers;
-// no_claim=the check itself or the card, which the daemon's HTTP test covers.
-
 const WITH_LOGIN = {
   id: ProjectId.parse('prj_01a21647-9af3-7313-80f1-d3445266457d'),
   appUrl: 'http://localhost:5173',

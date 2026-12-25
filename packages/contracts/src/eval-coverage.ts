@@ -87,7 +87,7 @@ export const EvalCoverageSuiteDto = z.object({
   state: z.enum(EvalCoverageState),
   /** The changed files that matched the suite's covered globs. */
   paths: z.array(z.string()),
-  /** The paid command, for the builder to run in their checkout; 10db never runs it. */
+  /** The paid command. 10db runs it only when the builder presses Run. */
   liveCommand: z.string().nullable(),
   before: EvalCoverageSideDto.nullable(),
   after: EvalCoverageSideDto.nullable(),

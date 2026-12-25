@@ -229,7 +229,12 @@ export function insertJoinedWorkstream(
   return getWorkstream(ctx.tx, ws.id);
 }
 
-function insertBuilderNote(ctx: WriteContext, workstreamId: WorkstreamId, summary: string) {
+export function insertBuilderNote(
+  ctx: WriteContext,
+  workstreamId: WorkstreamId,
+  summary: string,
+  commitShas: string[] = [],
+) {
   return insertEvidence(ctx, {
     workstreamId,
     kind: 'builder',
@@ -237,7 +242,7 @@ function insertBuilderNote(ctx: WriteContext, workstreamId: WorkstreamId, summar
     exitCode: null,
     summary,
     logPath: null,
-    commitShas: [],
+    commitShas,
   });
 }
 

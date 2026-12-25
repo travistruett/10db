@@ -5,12 +5,13 @@ import {
   type StoryStep,
   type StoryStepResult,
   type StoryTarget,
+  keptRoute,
 } from '@10db/contracts';
 import type { Locator, Page } from 'playwright-core';
 import type { Clock } from '../clock';
 import type { Logger } from '../log';
 import type { StoryFrame, StoryInput } from './camera';
-import { keptRoute, landedRoute } from './kept-route';
+import { landedRoute } from './kept-route';
 import { saysLoading, type SettleReason } from './page-ready';
 import { shotOutcome, type PageLoad } from './shot-outcome';
 import { maskedProse } from './sign-in-output';

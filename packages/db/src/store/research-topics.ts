@@ -434,19 +434,7 @@ export function draftOfChat(db: DbReader, chatId: ChatId): ResearchTopicId | nul
 
 /** Whether a chat is the conversation that fills a draft: the one chat New Topic's tools are served to. */
 export function isTopicDraftChat(db: DbReader, chatId: ChatId): boolean {
-  return (
-    db
-      .select({ id: schema.researchTopics.id })
-      .from(schema.researchTopics)
-      .where(
-        and(
-          eq(schema.researchTopics.chatId, chatId),
-          eq(schema.researchTopics.state, TopicState.Draft),
-        ),
-      )
-      .limit(1)
-      .get() !== undefined
-  );
+  return draftOfChat(db, chatId) !== null;
 }
 
 /** Whether a run the topic made is still queued or running. */

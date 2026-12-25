@@ -84,6 +84,22 @@ const sentMessages = (): string[] =>
 /** The session id the fake reports for the workstream's first session. */
 const firstProviderSession = (): string => `fake-${engine.adapter.prompts[0]?.sessionId ?? ''}`;
 
+/** An engine whose lanes run on a ChatGPT plan with its sign-in confirmed. */
+const codexEngine = async (book: FakeScriptBook): Promise<TestEngine> => {
+  const made = await createTestEngine(
+    book,
+    {},
+    {},
+    { account: { kind: 'codex_signin', label: 'ChatGPT plan' } },
+  );
+  made.state.write((ctx) => {
+    patchAccount(ctx, made.project.accountId, {
+      expectedIdentity: 'chatgpt@example.com · ws-1',
+    });
+  });
+  return made;
+};
+
 describe("a builder's message from the task's thread", () => {
   it("starts fresh from the thread's digest and then the message when there is no session to resume, and says so on the thread", async () => {
     const book: FakeScriptBook = { Alpha: [] };
@@ -240,7 +256,7 @@ describe("a builder's message from the task's thread", () => {
   it('hands a message no turn took only to a session of the step it was written for', async () => {
     const book: FakeScriptBook = { Alpha: [[working, crash]] };
     engine = await createTestEngine(book);
-    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     const review = getWorkstreamRow(engine.store.db, workstream.id).steps.findIndex(
       (step) => step.role !== 'implement',
     );
@@ -262,19 +278,7 @@ describe("a builder's message from the task's thread", () => {
 
   it('hands a builder message to a Codex lane under its uuid, delivered once a turn took it', async () => {
     const book: FakeScriptBook = { Alpha: [[{ do: 'consume' }, { do: 'turn_complete' }]] };
-    engine = await createTestEngine(
-      book,
-      {},
-      {},
-      {
-        account: { kind: 'codex_signin', label: 'ChatGPT plan' },
-      },
-    );
-    engine.state.write((ctx) => {
-      patchAccount(ctx, engine.project.accountId, {
-        expectedIdentity: 'chatgpt@example.com · ws-1',
-      });
-    });
+    engine = await codexEngine(book);
     const { task, workstream } = engine.addTask('Alpha');
     const message = say(task.id, 'Make it blue');
     feedbackOn(workstream.id, message, null);
@@ -290,20 +294,6 @@ describe("a builder's message from the task's thread", () => {
   });
 
   describe('a Codex thread resumed after a restart with a message pushed to it and never seen taken', () => {
-    const codexEngine = async (book: FakeScriptBook): Promise<TestEngine> => {
-      const made = await createTestEngine(
-        book,
-        {},
-        {},
-        { account: { kind: 'codex_signin', label: 'ChatGPT plan' } },
-      );
-      made.state.write((ctx) => {
-        patchAccount(ctx, made.project.accountId, {
-          expectedIdentity: 'chatgpt@example.com · ws-1',
-        });
-      });
-      return made;
-    };
     const pushedUnderItsUuid = (id: TaskMessageId): void => {
       engine.state.write((ctx) => {
         markItemPushedUnder(ctx, id, idUuid(id));

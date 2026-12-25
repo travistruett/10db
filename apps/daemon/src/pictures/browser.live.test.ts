@@ -562,6 +562,30 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       ...more,
     });
 
+  /** Lane browsers on the real machine, their data under `dataDir`. */
+  const laneBrowsers = (
+    dataDir: string,
+    extra: Partial<Parameters<typeof createLaneBrowsers>[0]> &
+      Pick<Parameters<typeof createLaneBrowsers>[0], 'logger'>,
+  ) =>
+    createLaneBrowsers({
+      dataDir,
+      ledgers: { sweep, root: join(dir.path, 'files') },
+      processes: { table: systemProcessTable },
+      launches: createBrowserLaunches(),
+      build: { ready: () => Promise.resolve(exe), fetching: () => false },
+      launch: launchPlaywrightDriver,
+      readers: systemPortReaders(
+        process.env['HOME'] ?? '',
+        process.env,
+        systemProcessTable,
+        systemClock,
+      ),
+      daemonPort: () => daemon.port,
+      clock: systemClock,
+      ...extra,
+    });
+
   it('shoots a clean page, the same bytes twice', async () => {
     const first = await shoot('/clean');
     const second = await shoot('/clean');
@@ -758,15 +782,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     for (const delay of [0, 2, 5, 10, 20, 40]) {
       const controller = new AbortController();
       const started = Date.now();
-      const shot = camera.shoot({
-        appUrl,
-        route: '/ws-ok',
-        viewport: VIEWPORT,
-        theme: 'default',
-        storageState: null,
-        devUi: null,
-        signal: controller.signal,
-      });
+      const shot = shoot('/ws-ok', null, { signal: controller.signal });
       setTimeout(() => {
         controller.abort();
       }, delay);
@@ -818,14 +834,9 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     devUiOrigin = `http://127.0.0.1:${String(devUiPort)}`;
     daemonUrl = `http://127.0.0.1:${String(daemonPort)}`;
     const shootDevUi = (handed: boolean) =>
-      camera.shoot({
+      shoot('/settings', null, {
         appUrl: devUiOrigin,
-        route: '/settings',
-        viewport: VIEWPORT,
-        theme: 'default',
-        storageState: null,
         devUi: handed ? { url: daemonUrl, token: 'dev-ui-token' } : null,
-        signal: new AbortController().signal,
       });
     try {
       expect((await shootDevUi(true)).outcome).toBe(ShotOutcome.Clean);
@@ -854,15 +865,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       });
     });
     const gone = `http://127.0.0.1:${String(port)}`;
-    const shot = await camera.shoot({
-      appUrl: gone,
-      route: '/clean',
-      viewport: VIEWPORT,
-      theme: 'default',
-      storageState: null,
-      devUi: null,
-      signal: new AbortController().signal,
-    });
+    const shot = await shoot('/clean', null, { appUrl: gone });
     expect(shot).toMatchObject({ outcome: ShotOutcome.NoAnswer, reason: 'the app did not answer' });
     await expect(
       camera.signIn({ appUrl: gone, url: '/login', signal: new AbortController().signal }),
@@ -1115,21 +1118,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
     mkdirSync(copy);
     mkdirSync(tempDirOfLane);
     const laneLogs: string[] = [];
-    const browsers = createLaneBrowsers({
-      dataDir: join(dir.path, 'lane-data'),
-      ledgers: { sweep, root: join(dir.path, 'files') },
-      processes: { table: systemProcessTable },
-      launches: createBrowserLaunches(),
-      build: { ready: () => Promise.resolve(exe), fetching: () => false },
-      launch: launchPlaywrightDriver,
-      readers: systemPortReaders(
-        process.env['HOME'] ?? '',
-        process.env,
-        systemProcessTable,
-        systemClock,
-      ),
-      daemonPort: () => daemon.port,
-      clock: systemClock,
+    const browsers = laneBrowsers(join(dir.path, 'lane-data'), {
       logger: recordingLogger(laneLogs),
     });
     const session = {
@@ -1227,13 +1216,7 @@ describe.skipIf(!live)('the pinned browser, live', () => {
       ],
       origins: [],
     };
-    const browsers = createLaneBrowsers({
-      dataDir: join(dir.path, 'copy-lane-data'),
-      ledgers: { sweep, root: join(dir.path, 'files') },
-      processes: { table: systemProcessTable },
-      launches: createBrowserLaunches(),
-      build: { ready: () => Promise.resolve(exe), fetching: () => false },
-      launch: launchPlaywrightDriver,
+    const browsers = laneBrowsers(join(dir.path, 'copy-lane-data'), {
       // As the exchange does: a login runs only on proof the runtime serves the app, and its state is
       // answered only on that proof again.
       copySignIn: async (_projectId, _site, held) => {
@@ -1243,14 +1226,6 @@ describe.skipIf(!live)('the pinned browser, live', () => {
           ? { kind: 'signed-in', state }
           : { kind: 'failed', problem: APP_NOT_HELD_PROBLEM };
       },
-      readers: systemPortReaders(
-        process.env['HOME'] ?? '',
-        process.env,
-        systemProcessTable,
-        systemClock,
-      ),
-      daemonPort: () => daemon.port,
-      clock: systemClock,
       logger: recordingLogger([]),
     });
     const taskId = mintId('Task');

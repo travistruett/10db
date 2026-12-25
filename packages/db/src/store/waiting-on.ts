@@ -13,7 +13,6 @@ import type { DbReader } from './store';
 /** A question that is out with someone: sent, not yet answered, and not returned to the builder. */
 export interface SentCard {
   readonly inboxItemId: InboxItemId;
-  readonly projectId: ProjectId;
   readonly title: string;
   /** The workstreams whose run asked it. */
   readonly workstreamIds: readonly WorkstreamId[];
@@ -66,7 +65,6 @@ export function sentCards(db: DbReader, projectId?: ProjectId): SentCard[] {
   return sends.map(({ send, card }) => {
     return {
       inboxItemId: card.id,
-      projectId: card.projectId,
       title: card.title,
       workstreamIds: card.targets.map((t) => t.workstreamId),
       names: names.get(send.id) ?? [],

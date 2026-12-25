@@ -112,12 +112,7 @@ export function insertShape(
     updatedAt: ctx.now,
   };
   ctx.tx.insert(schema.shapes).values(row).run();
-  ctx.emit({
-    type: EventType.ShapeChanged,
-    entityType: 'shape',
-    entityId: row.id,
-    data: { projectId },
-  });
+  emitShapeChanged(ctx, row.id, projectId);
   return toShapeDto({ ...row, model: null, effort: null });
 }
 
@@ -272,6 +267,20 @@ export function getShapeBundleOrigin(db: DbReader, id: ShapeId): BundleOrigin | 
     .where(eq(schema.shapes.id, id))
     .get();
   return row?.bundleOrigin == null ? null : BundleOrigin.parse(row.bundleOrigin);
+}
+
+/** Tells the screen to read a Plan again. `projectId` saves a read where the caller already holds it. */
+export function emitShapeChanged(
+  ctx: WriteContext,
+  shapeId: ShapeId,
+  projectId: ProjectId = getShape(ctx.tx, shapeId).projectId,
+): void {
+  ctx.emit({
+    type: EventType.ShapeChanged,
+    entityType: 'shape',
+    entityId: shapeId,
+    data: { projectId },
+  });
 }
 
 export function getShape(db: DbReader, id: ShapeId): ShapeDto {

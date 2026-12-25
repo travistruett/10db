@@ -50,6 +50,7 @@ import {
   createDevMigrate,
   createWorktreeGenerators,
   DEFAULT_DELIVERY_LIMITS,
+  recoverBatches,
   subscribeShipTrigger,
   templatesRoot,
   type BaseUpdates,
@@ -59,6 +60,7 @@ import {
   type Shipper,
   copyIdForBatch,
 } from '../src/delivery';
+import type { PullRequestLanding } from '../src/delivery/pr-watch';
 import { createEventBus, createStateStore, type EventBus, type StateStore } from '../src/events';
 import { createFolderHold } from '../src/folder-hold';
 import { createGit, memoryPinStore, type Git, type GitTrustError, type PinStore } from '../src/git';
@@ -83,6 +85,16 @@ import {
   NETWORK_ENV,
   tempDir,
 } from './fixtures';
+
+/** A landing that does nothing: every ask is taken and no pull request's branch is busy. */
+export const quietLanding: PullRequestLanding = {
+  catchUp: () => undefined,
+  restartCi: () => true,
+  catchUpToBase: () => true,
+  retryMerge: () => undefined,
+  lineBusyNow: () => null,
+  lineBusy: () => Promise.resolve({ kind: 'free' }),
+};
 
 /** A state a test moves a workstream to, along the shortest run of allowed transitions. */
 type Settled = WorkstreamState;
@@ -185,7 +197,7 @@ const installSandbox: GateSandbox = {
 };
 
 /** The shortest run of allowed transitions from `from` to `to`, as the runner would take it. */
-function pathBetween(from: WorkstreamState, to: WorkstreamState): WorkstreamState[] {
+export function pathBetween(from: WorkstreamState, to: WorkstreamState): WorkstreamState[] {
   const previous = new Map<WorkstreamState, WorkstreamState>();
   const queue: WorkstreamState[] = [from];
   for (let state = queue.shift(); state !== undefined; state = queue.shift()) {
@@ -590,3 +602,28 @@ export function createDeliveryHarness(
     },
   };
 }
+
+/**
+ * Start-up's batch recovery over the harness, as the daemon runs it after a restart. `git` and `inbox`
+ * stand in for a restarted daemon's own; `worktrees: false` runs it without worktree cleanup.
+ */
+export const recoverOn = (
+  h: DeliveryHarness,
+  {
+    worktrees = true,
+    ...own
+  }: { readonly worktrees?: boolean; readonly git?: Git; readonly inbox?: InboxService } = {},
+) =>
+  recoverBatches({
+    folderHold: h.ctx.folderHold,
+    jobs: h.jobs,
+    state: h.state,
+    git: h.git,
+    inbox: h.inbox,
+    processes: systemProcesses,
+    shipper: h.shipper,
+    starter: h.starter,
+    logger: silentLogger,
+    ...own,
+    ...(worktrees ? { worktrees: { ctx: { ...h.ctx, ...own }, root: h.worktreeRoot } } : {}),
+  });

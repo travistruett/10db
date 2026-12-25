@@ -1,13 +1,5 @@
-import {
-  ANSWERER_HEADER,
-  Answerer,
-  GoalDto,
-  GoalListDto,
-  ProjectDto,
-  type ProjectId,
-} from '@10db/contracts';
+import { GoalDto, GoalListDto, ProjectDto, type ProjectId } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
@@ -41,20 +33,9 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function post(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${daemon.token}`,
-      [ANSWERER_HEADER]: Answerer.Builder,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const post = (path: string, body: unknown) => api().send('POST', path, body);
 
-async function seed() {
+async function seed(extra: object = {}) {
   return await api().post('/projects', ProjectDto, {
     name: 'demo',
     repoPath: repo.path,
@@ -64,6 +45,7 @@ async function seed() {
       { name: 'repo', globs: ['**'] },
       { name: 'docs', globs: ['docs/**'] },
     ],
+    ...extra,
   });
 }
 
@@ -133,15 +115,7 @@ describe('POST /projects/:projectId/goals/adopt', () => {
   });
 
   it("runs the placement rule on the tasks it makes: an area in the project's isolate list gets a copy and a reason", async () => {
-    const project = await api().post('/projects', ProjectDto, {
-      name: 'demo',
-      repoPath: repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      areas: [
-        { name: 'repo', globs: ['**'] },
-        { name: 'docs', globs: ['docs/**'] },
-      ],
+    const project = await seed({
       delivery: 'pull_request',
       prTitlePrefix: 'feat(app)',
       isolate: ['docs'],

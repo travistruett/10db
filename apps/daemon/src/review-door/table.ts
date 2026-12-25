@@ -27,46 +27,6 @@ export type ServiceWorkerRule = (typeof ServiceWorkerRule)[keyof typeof ServiceW
 export const LoopbackAddress = { V4: '127.0.0.1', V6: '::1' } as const;
 export type LoopbackAddress = (typeof LoopbackAddress)[keyof typeof LoopbackAddress];
 
-export interface DoorGeneration {
-  number: number;
-  state: GenerationState;
-  /** The app's loopback address and port: the only place a request for this generation goes. */
-  address: LoopbackAddress;
-  port: number;
-  /** The `Host` the app is sent. */
-  host: string;
-  /** Where `open` sends the reviewer: a path on the app's host. */
-  route: string;
-  /** `Set-Cookie` values `open` sends as given; host-only, so no `Domain`. */
-  cookies: string[];
-  /** The real path of the copy the app runs in: the only folder of this Mac a request may name. */
-  folder: string;
-}
-
-export interface DoorLink {
-  label: ReviewLabel;
-  epoch: number;
-  expiresAt: string;
-  /** What the link may still send, in answer bytes, counted from `quotaFrom`. */
-  quotaBytesLeft: number;
-  /** ISO time: the door counts a label's bytes from zero whenever this changes. */
-  quotaFrom: string;
-  /** The review shell's origin, which `framing: rewrite` lets frame the app. */
-  shellOrigin: string;
-  /** The app's origin in the reviewer's browser, which the app is told is its own. */
-  appOrigin: string;
-  adapter: { framing: Framing; serviceWorker: ServiceWorkerRule; picker: PickerRule };
-  /** Hosts the reviewer's browser may load from and call, beside the app's own origin. */
-  browserHosts: string[];
-  generations: DoorGeneration[];
-}
-
-export interface DoorTable {
-  v: 1;
-  version: number;
-  links: DoorLink[];
-}
-
 /** A `Set-Cookie` value: printable, named, and with no `Domain`, so it stays on the app's host. */
 const HostOnlyCookie = z
   .string()
@@ -80,15 +40,19 @@ export const DoorCookies = z.array(HostOnlyCookie).max(32);
 const Generation = z.strictObject({
   number: z.int().min(1),
   state: z.enum([GenerationState.Live, GenerationState.Draining]),
+  // The app's loopback address and port: the only place a request for this generation goes.
   address: z.enum(LoopbackAddress),
   port: z.int().min(1).max(65_535),
+  // The `Host` the app is sent.
   host: z
     .string()
     .max(260)
     .regex(/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/),
-  // `open` sends it as `Location`: the contracts' one rule keeps it on the app's host.
+  // Where `open` sends the reviewer, as `Location`: the contracts' one rule keeps it on the app's host.
   route: LinkRoute,
+  // `Set-Cookie` values `open` sends as given; host-only, so no `Domain`.
   cookies: DoorCookies,
+  // The real path of the copy the app runs in: the only folder of this Mac a request may name.
   folder: z
     .string()
     .max(4_096)
@@ -101,17 +65,22 @@ const Link = z.strictObject({
   label: ReviewLabel,
   epoch: z.int().nonnegative(),
   expiresAt: z.iso.datetime(),
+  // What the link may still send, in answer bytes, counted from `quotaFrom`.
   quotaBytesLeft: z.int().nonnegative(),
+  // ISO time: the door counts a label's bytes from zero whenever this changes.
   quotaFrom: z.iso.datetime(),
-  // It goes into a CSP header, so it holds no space, comma or semicolon.
+  // The review shell's origin, which `framing: rewrite` lets frame the app. It goes into a CSP header,
+  // so it holds no space, comma or semicolon.
   shellOrigin: HttpOrigin,
+  // The app's origin in the reviewer's browser, which the app is told is its own.
   appOrigin: HttpOrigin,
   adapter: z.strictObject({
     framing: z.enum([Framing.App, Framing.Rewrite]),
     serviceWorker: z.enum([ServiceWorkerRule.Refuse, ServiceWorkerRule.Allow]),
     picker: z.enum([PickerRule.Inject, PickerRule.Off]),
   }),
-  // Each goes into a policy header: the contracts' host rule holds no space, comma, semicolon or quote.
+  // Hosts the reviewer's browser may load from and call, beside the app's own origin. Each goes into a
+  // policy header: the contracts' host rule holds no space, comma, semicolon or quote.
   browserHosts: z.array(GuestBrowserHost).max(100),
   generations: z
     .array(Generation)
@@ -122,7 +91,7 @@ const Link = z.strictObject({
 });
 
 /** What the door may forward to, written by the daemon and read from disk by the door. */
-export const DoorTable: z.ZodType<DoorTable> = z.strictObject({
+export const DoorTable = z.strictObject({
   v: z.literal(1),
   version: z.int().nonnegative(),
   links: z
@@ -132,3 +101,7 @@ export const DoorTable: z.ZodType<DoorTable> = z.strictObject({
       'a label is in the table once',
     ),
 });
+
+export type DoorGeneration = z.infer<typeof Generation>;
+export type DoorLink = z.infer<typeof Link>;
+export type DoorTable = z.infer<typeof DoorTable>;

@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   ANSWERER_HEADER,
   Answerer,
@@ -14,21 +13,13 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import { getBatchRow, getChat, insertChat, insertConversation, patchBatch } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
 import { apiClient } from './api-client';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { FakeGh } from './fake-gh';
-import {
-  createTempRepoWithOrigin,
-  githubOrigin,
-  isolatedGitEnv,
-  NETWORK_ENV,
-  tempDir,
-  waitForAsync,
-} from './fixtures';
+import { useRemoteDaemon } from './remote-daemon';
+import { waitForAsync, gitIn } from './fixtures';
 
 // Sessions spec §7.5: a chat in the builder's terminal holds Your folder across 10db's quit and restart, and
 // 10db's own git work that waits for it stops with 10db and goes on at the next start.
@@ -47,45 +38,11 @@ const BOOK: FakeScriptBook = {
   ],
 };
 
-let data: { path: string; cleanup(): void };
-let remote: ReturnType<typeof createTempRepoWithOrigin>;
-let network: ReturnType<typeof githubOrigin>;
-let gh: FakeGh;
-let daemon: RunningDaemon | null = null;
-beforeEach(() => {
-  data = tempDir('takeover-daemon');
-  remote = createTempRepoWithOrigin();
-  network = githubOrigin(remote.repo.path, remote.origin.path);
-  gh = new FakeGh();
-});
-afterEach(async () => {
-  await daemon?.stop();
-  daemon = null;
-  remote.cleanup();
-  network.cleanup();
-  data.cleanup();
-});
+const world = useRemoteDaemon('takeover-daemon');
 
-const git = (...args: string[]): string =>
-  execFileSync('git', ['-C', remote.repo.path, ...args], { env: isolatedGitEnv() })
-    .toString()
-    .trim();
+const git = (...args: string[]) => gitIn(world.remote.repo.path, ...args);
 
-/** Starts a daemon on the test's data dir; a call after `daemon.stop()` is a restart. */
-async function boot(): Promise<RunningDaemon> {
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter(BOOK),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    gh,
-    networkEnv: () => ({ ...NETWORK_ENV, GIT_CONFIG_GLOBAL: network.global }),
-  });
-  return daemon;
-}
+const boot = () => world.boot(new FakeAdapter(BOOK), world.gh);
 
 /** The line a batch's wait notice reads, if it has one. */
 const waitLine = (running: RunningDaemon, batchId: BatchId): string | null =>
@@ -110,7 +67,7 @@ describe('a restart with a chat in your terminal', () => {
     const api = apiClient(first.url, first.token);
     const project = await api.post('/projects', ProjectDto, {
       name: 'shop',
-      repoPath: remote.repo.path,
+      repoPath: world.remote.repo.path,
       gateCommand: 'true',
       workspaceMode: 'shared',
       defaultRigor: 'light',

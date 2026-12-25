@@ -65,6 +65,8 @@ import {
   type TaskMessageId,
   type TaskDto,
   type WorkstreamId,
+  keptRoute,
+  pageAreaRoutes,
 } from '@10db/contracts';
 import {
   addPrerequisite,
@@ -195,7 +197,7 @@ import { proposeWatchpointChange } from '../watchpoints';
 import { storedHarnessTraits } from '../environment';
 import type { Logger } from '../log';
 import { askShared, grantSharedHold, keepCommitToolPaths } from '../pass';
-import { keptRoute, pageAreaRoutes, pictureCoverage, taskInLocalCopy } from '../pictures';
+import { pictureCoverage, taskInLocalCopy } from '../pictures';
 import { needsPageStory, picturesTaken, unprovenStories } from './page-story';
 import { afterMarkersResolved, commitResultAsStored, fixingFailedGate, revertOfRun } from '../team';
 import {

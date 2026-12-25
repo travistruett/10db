@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { onTurnHeldAgain, pickTurn, resumeDecision, type HeldRun } from './base-red-resume-rule';
 
-// Value: protects=which held run gates when the base moves and who it releases; fails_when=a run
-// gates beside another, a red base marks a run that no key covers, or the oldest last gate is skipped;
-// why_new=recovery and gate scheduling are core, the table is the spec's second state table;
-// no_claim=the timer, the fetch and the card writes are not exercised here.
-
 describe('resuming runs held on a red base (spec §9, second table)', () => {
   it.each([
     [

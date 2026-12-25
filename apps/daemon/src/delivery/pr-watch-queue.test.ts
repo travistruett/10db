@@ -1,7 +1,8 @@
 import type { BatchId, ProjectId } from '@10db/contracts';
-import { getBatch, insertBatch, listBatches, transitionBatch } from '@10db/db';
+import { getBatch, listBatches } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { shippedBatch } from '../../test/shipped-batch';
 import { ManualClock } from '../clock';
 import { GhError, type RequiredChecks } from '../github';
 import { createPrWatch, type PrWatch } from './index';
@@ -53,26 +54,9 @@ function watching(): { asked: string[]; w: PrWatch } {
 }
 
 function shipped(projectId: ProjectId): { id: BatchId; prUrl: string } {
-  const prUrl = h.gh.openPr('10db/Alpha');
-  const id = h.state.write((ctx) =>
-    insertBatch(ctx, {
-      projectId,
-      title: 'Alpha',
-      baseBranch: 'main',
-      autoMerge: true,
-      worktreePath: '/tmp/wt/Alpha',
-    }),
-  ).id;
-  for (const to of ['OPEN', 'SHIPPING'] as const)
-    h.state.write((ctx) => transitionBatch(ctx, id, { to }));
-  h.state.write((ctx) =>
-    transitionBatch(ctx, id, {
-      to: 'SHIPPED',
-      patch: { repo: 'acme/widgets', prUrl, branch: '10db/Alpha' },
-    }),
-  );
-  h.gh.setHead(prUrl, HEAD_A);
-  return { id, prUrl };
+  const made = shippedBatch(h, { projectId, title: 'Alpha' });
+  h.gh.setHead(made.prUrl, HEAD_A);
+  return made;
 }
 
 const round = async (w: PrWatch): Promise<void> => {

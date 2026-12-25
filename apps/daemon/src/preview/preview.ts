@@ -1,8 +1,8 @@
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   EventType,
   ProjectId,
-  type DaemonEvent,
   type PermissionRuleDto,
   type ProjectDto,
   appPortOf,
@@ -354,10 +354,8 @@ export function startPreview(deps: PreviewDeps): Preview {
         };
       if (Date.now() >= deadline)
         return { up: false, why: `nothing answered at ${appUrl} in time` };
-      await new Promise<void>((resolve) => {
-        // A real timer on purpose, as the other preview timers; not tracked, so a stop never strands this wait.
-        setTimeout(resolve, timing.probeEveryMs);
-      });
+      // A real timer on purpose, as the other preview timers; not tracked, so a stop never strands this wait.
+      await delay(timing.probeEveryMs);
     }
     return { up: false, why: 'the daemon is stopping' };
   }
@@ -366,18 +364,10 @@ export function startPreview(deps: PreviewDeps): Preview {
     return enqueue(projectId, () => reconcile(projectId));
   }
 
-  const projectOf = (event: DaemonEvent): ProjectId | null => {
-    const parsed = ProjectId.safeParse(
-      event.type === EventType.ProjectChanged ? event.entityId : event.data['projectId'],
-    );
-    return parsed.success ? parsed.data : null;
-  };
-
   const unsubscribe = deps.bus.subscribe((event) => {
     if (event.type !== EventType.ProjectChanged) return;
-    const projectId = projectOf(event);
-    if (projectId === null) return;
-    void ensure(projectId);
+    const parsed = ProjectId.safeParse(event.entityId);
+    if (parsed.success) void ensure(parsed.data);
   });
 
   /** Holds the preview up for the hold's length past now, renewing an earlier hold, and starts it. */

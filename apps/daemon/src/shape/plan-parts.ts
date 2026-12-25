@@ -3,7 +3,6 @@ import { join, resolve as resolvePath } from 'node:path';
 import type { Provider } from '@10db/contracts';
 import {
   ConversationItemKind,
-  EventType,
   isFromAgent,
   ShapeMessageAuthor,
   ShapeMessageKind,
@@ -17,6 +16,7 @@ import {
 import { HARNESS_TRAITS } from '../environment';
 import {
   getItem,
+  emitShapeChanged,
   getShape,
   insertShapeMessage,
   listQueuedTurnStarters,
@@ -589,12 +589,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
           turn.notes.splice(0, intake.notes.length);
           warnUnreadable(ctx, shapeId, unreadable);
           // The screen reads the view again: a turn has begun.
-          ctx.emit({
-            type: EventType.ShapeChanged,
-            entityType: 'shape',
-            entityId: shapeId,
-            data: { projectId: getShape(ctx.tx, shapeId).projectId },
-          });
+          emitShapeChanged(ctx, shapeId);
         },
       };
     },

@@ -10,6 +10,7 @@ import { systemClock } from '../clock';
 import { silentLogger } from '../log';
 import { createGateRunner } from '../verify';
 import { createAppStart, type AppStart, type AppStartDeps } from './app-start';
+import { freePort } from '../preview';
 
 // A project's start command brings its stack up when a picture or the dev login finds the app address
 // down: once, after Docker Desktop is opened when no engine answers, and a failed start leaves one
@@ -35,20 +36,6 @@ afterEach(async () => {
   dir.cleanup();
 });
 
-/** A port nothing listens on yet. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) =>
-    probe.close(() => {
-      resolve();
-    }),
-  );
-  if (address === null || typeof address === 'string') throw new Error('no port');
-  return address.port;
-}
-
 /** The stack comes up: something answers at `port`. */
 async function bringUpServer(port: number): Promise<void> {
   server = createServer((_request, response) => response.end('ok'));
@@ -58,7 +45,7 @@ async function bringUpServer(port: number): Promise<void> {
 async function world(command: (marks: string) => string): Promise<{ marks: string; port: number }> {
   dir = tempDir('app-start');
   w = await openPassWorld();
-  const port = await freePort();
+  const port = await freePort(null);
   const marks = join(dir.path, 'starts');
   w.h.state.write((ctx) =>
     patchProject(ctx, w.h.project.id, {

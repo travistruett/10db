@@ -3,7 +3,6 @@ import {
   BatchId,
   DaemonEvent,
   EventType,
-  ProjectDto,
   TaskDto,
   TaskStatus,
   WorkstreamDto,
@@ -37,7 +36,7 @@ import {
 } from '../src/inbox';
 import { shipFailureFoldKey } from '../src/delivery';
 import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
+import { apiClient, seedProject, seedTask } from './api-client';
 import { taskListOf } from './task-list';
 import { createTempRepo, tempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -68,44 +67,9 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function send(path: string) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${daemon.token}`,
-      [ANSWERER_HEADER]: Answerer.Builder,
-      'content-type': 'application/json',
-    },
-    body: '{}',
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const send = (path: string) => api().send('POST', path, {});
 
-async function rawGet(path: string): Promise<unknown> {
-  const res = await fetch(`${daemon.url}${path}`, {
-    headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
-  });
-  return z.unknown().parse(await res.json());
-}
-
-async function seedProject() {
-  return api().post('/projects', ProjectDto, {
-    name: 'demo',
-    repoPath: repo.path,
-    gateCommand: 'true',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
-}
-
-async function seedTask(projectId: string, title: string) {
-  return api().post(`/projects/${projectId}/tasks`, TaskDto, {
-    title,
-    acceptanceCriteria: ['x'],
-    areas: ['src'],
-    dependsOn: [],
-  });
-}
+const rawGet = async (path: string) => (await api().send('GET', path)).body;
 
 /** Starts the task, then walks its workstream to `to` the way the runner would. */
 async function startAndMove(taskId: string, to: readonly State[]) {
@@ -131,9 +95,9 @@ const eventsAfter = (seq: number) =>
 
 describe('POST /tasks/:id/close', () => {
   it('closes a task whose run failed: off the Board, its run only in history, one task.changed', async () => {
-    const project = await seedProject();
-    const keep = await seedTask(project.id, 'keep');
-    const stale = await seedTask(project.id, 'stale');
+    const project = await seedProject(api(), repo.path);
+    const keep = await seedTask(api(), project.id, 'keep');
+    const stale = await seedTask(api(), project.id, 'stale');
     const wsId = await startAndMove(stale.id, FAILED_PATH);
     const head = await api().get('/events/head', z.object({ seq: z.number() }));
 
@@ -169,8 +133,8 @@ describe('POST /tasks/:id/close', () => {
   });
 
   it('keeps a closed task from being retried or started', async () => {
-    const project = await seedProject();
-    const stale = await seedTask(project.id, 'stale');
+    const project = await seedProject(api(), repo.path);
+    const stale = await seedTask(api(), project.id, 'stale');
     const wsId = await startAndMove(stale.id, FAILED_PATH);
     await send(`/tasks/${stale.id}/close`);
     expect((await send(`/workstreams/${wsId}/retry`)).status).toBe(409);
@@ -188,18 +152,10 @@ describe('a failure still waiting for 10db, settled without answering its card',
         [ANSWERER_HEADER]: answerer,
       },
       body: '{}',
-    }).then((res) => res.status);
+    });
   /** A retry starts a run that holds the project's lane; cancelling it frees the lane for the next failure. */
   const retryAs = async (wsId: WorkstreamId, answerer: Answerer) => {
-    const res = await fetch(`${daemon.url}/workstreams/${wsId}/retry`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${daemon.token}`,
-        'content-type': 'application/json',
-        [ANSWERER_HEADER]: answerer,
-      },
-      body: '{}',
-    });
+    const res = await as(`/workstreams/${wsId}/retry`, answerer);
     const run = WorkstreamDto.parse(await res.json());
     await send(`/workstreams/${run.id}/cancel`);
     await expect
@@ -214,7 +170,7 @@ describe('a failure still waiting for 10db, settled without answering its card',
       / (retried the run|closed the task|abandoned the batch): /.test(row.line),
     );
   const failed = async (projectId: ProjectId, title: string, twice = false) => {
-    const task = await seedTask(projectId, title);
+    const task = await seedTask(api(), projectId, title);
     const wsId = await startAndMove(task.id, FAILED_PATH);
     const flag = () => {
       daemon.state.write((ctx) => {
@@ -261,15 +217,12 @@ describe('a failure still waiting for 10db, settled without answering its card',
       return batch.id;
     });
 
-  // Value: protects=the builder reads in Activity what an agent did to a failure they were never shown;
-  // fails_when=a retry, close or abandon by an agent leaves no notice, or a builder's or late one posts one;
-  // why_new=core: what reaches the builder; no_claim=the notice's wording.
   it('tells the builder once of an agent that retries, closes or abandons, and never of the builder or a card past its wait', async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     const batch = shipFailed(project.id);
-    expect(await as(`/batches/${batch}/abandon`, Answerer.Agent)).toBe(200);
+    expect((await as(`/batches/${batch}/abandon`, Answerer.Agent)).status).toBe(200);
     const closed = await failed(project.id, 'closed');
-    expect(await as(`/tasks/${closed.task.id}/close`, Answerer.Agent)).toBe(200);
+    expect((await as(`/tasks/${closed.task.id}/close`, Answerer.Agent)).status).toBe(200);
     const builder = await failed(project.id, 'builder');
     expect(await retryAs(builder.wsId, Answerer.Builder)).toBe(200);
     expect(told(project.id)).toHaveLength(2);
@@ -291,10 +244,12 @@ describe('a failure still waiting for 10db, settled without answering its card',
     expect(await retryAs(late.wsId, Answerer.Agent)).toBe(200);
     expect(told(project.id)).toHaveLength(3);
     expect(
-      await as(
-        `/batches/${BatchId.parse('bat_01900000-0000-7000-8000-000000000000')}/abandon`,
-        Answerer.Agent,
-      ),
+      (
+        await as(
+          `/batches/${BatchId.parse('bat_01900000-0000-7000-8000-000000000000')}/abandon`,
+          Answerer.Agent,
+        )
+      ).status,
     ).toBe(404);
   });
 });

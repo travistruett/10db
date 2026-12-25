@@ -1,6 +1,5 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { readAppPreviewHealth } from '../app-preview-health';
 import { AppUrl, CopyStep, type BatchId, type TaskId } from '@10db/contracts';
 import {
   insertBatch,
@@ -10,13 +9,11 @@ import {
   patchProject,
 } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
-import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { ManualClock } from '../clock';
-import { silentLogger } from '../log';
-import { createGateRunner } from '../verify';
-import { copyOfTask, createSignInReporter, startPictures, type TaskCopy } from './index';
+import { copyOfTask, createSignInReporter, type TaskCopy } from './index';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -37,50 +34,21 @@ function pictures(
     }),
   );
   const clock = new ManualClock();
-  return startPictures({
-    state: h.ctx.state,
-    bus: h.bus,
-    camera,
-    appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-    daemonPort: Promise.resolve(8800),
-    prepareBrowser: () => undefined,
-    git: h.git,
+  return picturesOver(h, camera, {
+    clock,
     signIn: {
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      dataDir: h.dataDir,
       now: () => clock.now().getTime(),
-      sessionEnv: () => ({}),
-      rules: () => [],
-      checkouts: () => [],
-      answers: () => Promise.resolve(true),
-      stacks: {
-        containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-        stackOnPort: () => Promise.resolve([]),
-      },
-      copyName: () => null,
-      statusAt: () => Promise.resolve(200),
       ran: (...run) => {
         ran.push(run);
       },
     },
     appAnswers: () => Promise.resolve(true),
-    appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
     signInReporter: createSignInReporter({ state: h.ctx.state, now: () => clock.now() }),
     signInRepair: { dockerAnswers: () => Promise.resolve(null), start: () => undefined },
-    dataDir: h.dataDir,
-    clock,
-    logger: silentLogger,
-    devUi: null,
-    picturesNeed: () => null,
   });
 }
 
-// Value: protects=Open in Browser lands the builder signed in: the project's dev login runs and its
-// printed address comes back with the page's route as `next`, and a project with no login or a failing
-// one answers a sentence that holds no token; fails_when=the link is the bare address, drops the token
-// or the route, or a failure's answer carries the printed address; why_new=core: sign-in, and the
-// builder's own browser opened the app signed out in QA; no_claim=the app honors `next`, or the shell
-// opens the link.
+// The builder's own browser once opened the app signed out.
 it('answers the dev login address with the page as next, and no token on a failure', async () => {
   const signed = await pictures('echo http://127.0.0.1:8801/dev-login?t=secret').browserSignIn(
     h.project.id,
@@ -134,13 +102,6 @@ function taskInCopy(): { taskId: TaskId; batchId: BatchId; copy: TaskCopy } {
   return { taskId: task.id, batchId, copy };
 }
 
-// Value: protects=a QA lane's copy browser signs in with the copy's saved dev login, its state cut to the
-// copy app's host, with nothing written under the browser folder, no run recorded, absent and failed told
-// apart in fixed words, and a retired copy, a changed command or an app the runtime's launch does not
-// serve refused; fails_when=the lane state is written or recorded, cookies of another host reach the
-// lane, a failure carries the token, the login runs or answers its state on proof of the copy alone, or a
-// run for an old command or a gone copy seeds the browser; why_new=core: sign-in secrets and browser reach;
-// no_claim=the real browser honours the cookie, or the app's own login works.
 it("signs a copy's QA browser in to the copy's app and keeps nothing", async () => {
   const camera = new FakeCamera();
   camera.signInState = {

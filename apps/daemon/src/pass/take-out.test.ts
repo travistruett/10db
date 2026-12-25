@@ -6,7 +6,6 @@ import {
   isTerminal,
   mintId,
   TakeOutStep,
-  WORKSTREAM_TRANSITIONS,
   WorkstreamState,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -29,6 +28,7 @@ import {
   type Store,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
+import { pathBetween } from '../../test/delivery-harness';
 import { noticesPosted } from '../../test/notices-posted';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { SetupPhase, timedSetup } from '../../test/setup-timing';
@@ -503,21 +503,7 @@ describe('takeOut', () => {
 describe('leavePassForBoard', () => {
   /** Moves the workstream from QUEUED to `to` by the shortest run of allowed transitions. */
   function moveTo(store: Store, id: WorkstreamId, to: WorkstreamState): void {
-    const previous = new Map<WorkstreamState, WorkstreamState>();
-    const queue: WorkstreamState[] = [WorkstreamState.Queued];
-    for (let s = queue.shift(); s !== undefined && s !== to; s = queue.shift())
-      for (const next of WORKSTREAM_TRANSITIONS[s])
-        if (!previous.has(next) && next !== WorkstreamState.Queued) {
-          previous.set(next, s);
-          queue.push(next);
-        }
-    const path: WorkstreamState[] = [];
-    for (
-      let s: WorkstreamState | undefined = to;
-      s && s !== WorkstreamState.Queued;
-      s = previous.get(s)
-    )
-      path.unshift(s);
+    const path = to === WorkstreamState.Queued ? [] : pathBetween(WorkstreamState.Queued, to);
     store.write((ctx) => {
       for (const s of path) transitionWorkstream(ctx, id, { to: s, fence: null });
     });

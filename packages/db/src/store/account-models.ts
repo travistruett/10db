@@ -100,23 +100,21 @@ export function replaceAccountModels(
 const rowOf = (accountId: AccountId, model: string) =>
   and(eq(schema.accountModels.accountId, accountId), eq(schema.accountModels.model, model));
 
-/** What a mark stands at after a refusal: when it ends (null: final), and whether a second refusal made it final. */
+/** What a mark stands at after a refusal: when it ends (null: final). */
 export interface MarkResult {
   readonly endsAt: string | null;
-  readonly confirmed: boolean;
 }
 
 /** Where a row's mark stands after a refusal from wording alone, by the mark it had. */
 function afterWordingRefusal(row: Row, now: string): MarkResult {
   const endsAt = row.wordingMarkEndsAt;
   // Final: from model_not_found, or confirmed already.
-  if (row.unusable && endsAt === null) return { endsAt: null, confirmed: true };
+  if (row.unusable && endsAt === null) return { endsAt: null };
   // In force: another session was refused the same way meanwhile; the first mark stands.
-  if (row.unusable && endsAt !== null && Date.parse(endsAt) > Date.parse(now))
-    return { endsAt, confirmed: false };
+  if (row.unusable && endsAt !== null && Date.parse(endsAt) > Date.parse(now)) return { endsAt };
   // Ended: the model was tried again after its mark and refused the same way.
-  if (endsAt !== null) return { endsAt: null, confirmed: true };
-  return { endsAt: new Date(Date.parse(now) + WORDING_MARK_MS).toISOString(), confirmed: false };
+  if (endsAt !== null) return { endsAt: null };
+  return { endsAt: new Date(Date.parse(now) + WORDING_MARK_MS).toISOString() };
 }
 
 /**
@@ -133,7 +131,7 @@ export function markAccountModelUnusable(
 ): MarkResult {
   const current = ctx.tx.select().from(schema.accountModels).where(rowOf(accountId, model)).get();
   if (!current) throw new NotFoundError('account model', `${accountId}/${model}`);
-  const final: MarkResult = { endsAt: null, confirmed: true };
+  const final: MarkResult = { endsAt: null };
   const result = basis === ModelMarkBasis.Wording ? afterWordingRefusal(current, ctx.now) : final;
   ctx.tx
     .update(schema.accountModels)

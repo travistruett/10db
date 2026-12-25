@@ -15,13 +15,16 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { onOrigin } from '../../test/delivery-worlds';
 import { SANDBOXED, waitFor } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
 import { createScheduler } from '../scheduler';
 import { leftOutCards } from './cards';
 import { raise } from './context';
@@ -30,7 +33,6 @@ import {
   batchBranchName,
   createBatchStarter,
   createKeptWorkGate,
-  recoverBatches,
   resumeRestoredBatch,
   type DeliveryJobs,
 } from './index';
@@ -40,18 +42,7 @@ afterEach(() => {
   h.close();
 });
 
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-  });
+const recover = () => recoverOn(h, { worktrees: false });
 
 /** An open batch of one task with one commit on its branch. */
 async function openBatch(): Promise<BatchDto> {

@@ -58,12 +58,12 @@ import {
   type GateResult,
   type GateSlots,
   type Hold,
-  HoldKind,
   type HoldReason,
 } from '../verify';
 import { listNetworkHosts } from '../permissions';
 import type { FakeScriptBook, SessionHandle } from '../sessions';
-import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { fakeHold, HELD_SINCE } from '../../test/fake-hold';
+import { handoffArgs, isolatedGitEnv, waitFor, gitIn } from '../../test/fixtures';
 import { createTestEngine, waitOnQuestion, type TestEngine } from '../../test/engine';
 import { failedRepoCheck } from '../../test/fixtures';
 import { captureLogs } from '../../test/log-capture';
@@ -78,12 +78,10 @@ import {
 } from '../../test/runner-scenario';
 
 let engine: TestEngine;
-const { ws, skipsOf, everWaited, transitions } = runnerScenario(() => engine);
+const { ws, skipsOf, everWaited, transitions, handoffAsks } = runnerScenario(() => engine);
 
 /** Holds a session where a question would, until the test says the answer came. */
 const askShip = { do: 'await_signal' as const, name: 'answered' };
-
-const HELD_SINCE = new Date('2026-11-14T00:49:40.000Z');
 
 /** The holds a lane says it waits at, as the daemon's queue waits record them. */
 function heldWaits() {
@@ -104,64 +102,13 @@ function heldWaits() {
   };
 }
 
-/**
- * A hold the test opens and closes, as the load guard and an update's drain do: it holds from the
- * start unless told otherwise. `asked` lists every wait on it, and `parked` those still waiting.
- */
-function fakeHold(holdingAtFirst = true) {
-  let holding = holdingAtFirst;
-  const waiting = new Set<() => void>();
-  const asked: (AbortSignal | undefined)[] = [];
-  return {
-    asked,
-    parked: () => waiting.size,
-    begin: () => {
-      holding = true;
-    },
-    release: () => {
-      holding = false;
-      for (const open of [...waiting]) open();
-    },
-    hold: {
-      holding: () => holding,
-      reason: () => (holding ? { kind: HoldKind.Overload, since: HELD_SINCE } : null),
-      untilClear: (signal?: AbortSignal) => {
-        asked.push(signal);
-        if (!holding) return Promise.resolve(true);
-        return new Promise<boolean>((resolve) => {
-          const open = (): void => {
-            waiting.delete(open);
-            resolve(true);
-          };
-          waiting.add(open);
-          signal?.addEventListener('abort', () => {
-            waiting.delete(open);
-            resolve(false);
-          });
-        });
-      },
-    },
-  };
-}
-
 /** Gates that began: a gate held back, or stopped before its command, records none. */
 const gatesStarted = () =>
   listEventsAfter(engine.store.db, 0, 10_000).filter((e) => e.type === 'gate.started').length;
 
-let current: WorkstreamId;
-const ws0 = () => current;
 const openCard = () => listInbox(engine.store.db, { states: ['OPEN'] })[0];
-/** The `workstream.changed` events that marked a run as handing off, in order (`handingOff` is true on them). */
-const handoffAsks = (id?: WorkstreamId) =>
-  listEventsAfter(engine.store.db, 0, 1000).filter(
-    (e) =>
-      e.type === 'workstream.changed' &&
-      e.data['handingOff'] === true &&
-      (id === undefined || e.entityId === id),
-  );
-
 describe('runner', () => {
-  // Value: protects=a run's idle clock restarts when its gate runs, so the stall sweep does not judge a run idle from its session's end; fails_when=verify leaves lastActivityAt at the session's last activity; why_new=escaped bug: Stuck cards and restarts raised for runs that were moving; no_claim=the sweep's thresholds or the slot wait.
+  // Stuck cards and restarts were once raised for runs that were moving.
   it('moves the idle clock to the end of the gate, not the end of the session', async () => {
     let engineRef: TestEngine | null = null;
     engine = await createTestEngine(
@@ -505,7 +452,7 @@ describe('runner', () => {
       },
       { delivery: 'local', gateCommand: gate, changedCheckCommand: 'true' },
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     // The rejection's rework runs in the review's launch, and its check queues the review again.
     for (let round = 0; round < 2; round += 1) {
       engine.launch(workstream.id);
@@ -536,7 +483,7 @@ describe('runner', () => {
       },
       { delivery: 'local', gateCommand: gate, changedCheckCommand: 'true' },
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
@@ -582,7 +529,7 @@ describe('runner', () => {
       },
       { gateCommand: gate },
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
@@ -814,9 +761,7 @@ describe('runner', () => {
       ).toEqual([]);
     });
 
-    // Value: protects=a failed check's card names the check and says its cause is not known;
-    // fails_when=an exit code, a named failing test or a timeout is read as the task's fault;
-    // why_new=escaped bug: a card blamed the task for a check's timed-out test; no_claim=what broke it.
+    // A card once blamed the task for a check's timed-out test.
     it.each([
       { how: 'exits', exitCode: 2, timedOut: false },
       { how: 'times out', exitCode: 124, timedOut: true },
@@ -882,9 +827,6 @@ describe('runner', () => {
     });
   });
 
-  // Value: protects=a gate that only ran out of time is not blamed on the task;
-  // fails_when=the card states a cause or a failing check from a timeout alone;
-  // why_new=recovery (core); no_claim=what made the gate slow.
   it('says a gate that only timed out ran past its limit, and blames nothing for it', async () => {
     const timedOut: GateResult = {
       exitCode: 124,
@@ -918,9 +860,6 @@ describe('runner', () => {
     });
   });
 
-  // Value: protects=a lint-only gate past the retry limit gets one more session before it asks the builder;
-  // fails_when=a mechanical failure cards at once, or is given another session every time;
-  // why_new=recovery (core); no_claim=that the extra session fixes it.
   it('gives a gate that fails only lint one more session past the limit, then cards it with what failed', async () => {
     // The gate fails only over the run's own file, so the base is not read as red.
     engine = await createTestEngine(
@@ -959,9 +898,6 @@ describe('runner', () => {
     });
   });
 
-  // Value: protects=a failed gate says a lane run's commits are on its branch only when it has some;
-  // fails_when=a run that committed nothing is told of commits on a branch that does not exist;
-  // why_new=an escaped bug in recovery and git (core); no_claim=which gate output points at git's state.
   it.each([false, true])(
     'names the lane branch of a gate that read git only when the run committed there (committed: %s)',
     async (committed) => {
@@ -1006,11 +942,7 @@ describe('runner', () => {
       { gate: { run: () => Promise.resolve(blocked) } },
     );
     // The default branch, as origin holds it, commits a Cargo.lock; no reading was ever kept.
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        stdio: 'pipe',
-      });
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     mkdirSync(join(engine.repoPath, 'apps/desktop/src-tauri'), { recursive: true });
     writeFileSync(
       join(engine.repoPath, 'apps/desktop/src-tauri/Cargo.lock'),
@@ -1210,7 +1142,7 @@ describe('runner', () => {
 
     it('cancels a run already parked in WAITING_HUMAN with no session, and never requeues it', async () => {
       engine = await createTestEngine(parkedBook(askHuman));
-      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       engine.launch(workstream.id);
       const { item: card } = await waitOnQuestion(engine, workstream.id);
       engine.clock.advance(10 * 60_000);
@@ -2050,16 +1982,11 @@ describe('runner', () => {
     };
     const doneScript = [write('src/api/a.txt'), commit('op-edge-0001', ['src/api/a.txt']), turn];
 
-    it('stops the session process when a newer lease fences the runner off', async () => {
-      engine = await createTestEngine({
-        Alpha: [
-          [
-            { do: 'await_message', contains: 'go' },
-            { do: 'activity', summary: 'later' },
-            { do: 'hang' },
-          ],
-        ],
-      });
+    /**
+     * Launches Alpha with its session's stops counted. `fenceOff` takes its lease for another daemon,
+     * then lets the script go on.
+     */
+    const launchCounted = async () => {
       let inner: SessionHandle | undefined;
       let stopCalls = 0;
       interceptStart((h) => {
@@ -2077,17 +2004,34 @@ describe('runner', () => {
       await waitFor(
         () => listSessions(engine.store.db, workstream.id)[0]?.providerSessionId ?? undefined,
       );
-      engine.state.write((ctx) => {
-        acquireLease(
-          ctx,
-          workstream.id,
-          'other-daemon',
-          new Date(Date.now() + 60_000).toISOString(),
-        );
+      const fenceOff = () => {
+        engine.state.write((ctx) => {
+          acquireLease(
+            ctx,
+            workstream.id,
+            'other-daemon',
+            new Date(Date.now() + 60_000).toISOString(),
+          );
+        });
+        inner?.send('go');
+      };
+      return { workstream, stopCalls: () => stopCalls, fenceOff };
+    };
+
+    it('stops the session process when a newer lease fences the runner off', async () => {
+      engine = await createTestEngine({
+        Alpha: [
+          [
+            { do: 'await_message', contains: 'go' },
+            { do: 'activity', summary: 'later' },
+            { do: 'hang' },
+          ],
+        ],
       });
-      inner?.send('go');
+      const { stopCalls, fenceOff } = await launchCounted();
+      fenceOff();
       await engine.runner.idle();
-      expect(stopCalls).toBeGreaterThan(0);
+      expect(stopCalls()).toBeGreaterThan(0);
     });
 
     it('stops a fenced-off runner on a context reading that repeats the last one', async () => {
@@ -2102,61 +2046,33 @@ describe('runner', () => {
           ],
         ],
       });
-      let inner: SessionHandle | undefined;
-      let stopCalls = 0;
-      interceptStart((h) => {
-        inner = h;
-        return {
-          ...h,
-          stop: () => {
-            stopCalls += 1;
-            return h.stop();
-          },
-        };
-      });
-      const { workstream } = engine.addTask('Alpha');
-      engine.launch(workstream.id);
-      await waitFor(
-        () => listSessions(engine.store.db, workstream.id)[0]?.providerSessionId ?? undefined,
-      );
+      const { workstream, stopCalls, fenceOff } = await launchCounted();
       await waitFor(() => (ws(workstream.id).contextPct === 10 ? true : undefined));
-      engine.state.write((ctx) => {
-        acquireLease(
-          ctx,
-          workstream.id,
-          'other-daemon',
-          new Date(Date.now() + 60_000).toISOString(),
-        );
-      });
-      inner?.send('go');
-      await waitFor(() => (stopCalls > 0 ? true : undefined));
+      fenceOff();
+      await waitFor(() => (stopCalls() > 0 ? true : undefined));
     });
 
-    it.each([['a cancel', 'CANCELLED', () => engine.runner.cancel(ws0())]])(
-      'settles %s that lands while the finished turn is stopping',
-      async (_name, expected, act) => {
-        engine = await createTestEngine({ Alpha: [doneScript] });
-        let first = true;
-        interceptStart((h) => ({
-          ...h,
-          stop: () => {
-            if (first) {
-              first = false;
-              void act();
-            }
-            return h.stop();
-          },
-        }));
-        const { workstream } = engine.addTask('Alpha');
-        current = workstream.id;
-        engine.launch(workstream.id);
-        await engine.runner.idle();
-        expect(ws(workstream.id).state).toBe(expected);
-        expect(
-          listInbox(engine.store.db, { states: ['OPEN'] }).filter((i) => i.kind === 'flag'),
-        ).toEqual([]);
-      },
-    );
+    it('settles a cancel that lands while the finished turn is stopping', async () => {
+      engine = await createTestEngine({ Alpha: [doneScript] });
+      let first = true;
+      interceptStart((h) => ({
+        ...h,
+        stop: () => {
+          if (first) {
+            first = false;
+            void engine.runner.cancel(workstream.id);
+          }
+          return h.stop();
+        },
+      }));
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('CANCELLED');
+      expect(
+        listInbox(engine.store.db, { states: ['OPEN'] }).filter((i) => i.kind === 'flag'),
+      ).toEqual([]);
+    });
 
     it('parks normally when the turn completes after the wait timer fired, while the card is open or when it was answered during the stop', async () => {
       // Each row answers at its own moment in its own lane.
@@ -2203,49 +2119,46 @@ describe('runner', () => {
       }
     });
 
-    it.each([['a shutdown', () => engine.runner.stopAll('shutdown')]])(
-      'keeps an answer that lands while %s is still stopping a waiting session',
-      async (_name, act) => {
-        engine = await createTestEngine({
-          Alpha: [
-            [askShip, { do: 'hang' }],
-            [write('src/api/a.txt'), commit('op-slow-0001', ['src/api/a.txt']), turn],
-          ],
-        });
-        let release: () => void = () => undefined;
-        const released = new Promise<void>((r) => {
-          release = r;
-        });
-        // A real session can take a while to exit; this one exits only when the test says so.
-        interceptStart((h) => ({
-          ...h,
-          stop: async () => {
-            await released;
-            await h.stop();
-          },
-        }));
-        const { workstream } = engine.addTask('Alpha');
-        engine.launch(workstream.id);
-        const { item: card } = await waitOnQuestion(engine, workstream.id);
-        expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
+    it('keeps an answer that lands while a shutdown is still stopping a waiting session', async () => {
+      engine = await createTestEngine({
+        Alpha: [
+          [askShip, { do: 'hang' }],
+          [write('src/api/a.txt'), commit('op-slow-0001', ['src/api/a.txt']), turn],
+        ],
+      });
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((r) => {
+        release = r;
+      });
+      // A real session can take a while to exit; this one exits only when the test says so.
+      interceptStart((h) => ({
+        ...h,
+        stop: async () => {
+          await released;
+          await h.stop();
+        },
+      }));
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      const { item: card } = await waitOnQuestion(engine, workstream.id);
+      expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
 
-        const stopping = act();
-        engine.inbox.answer(card.id, { choice: 'Yes' });
-        release();
-        await stopping;
-        await engine.runner.idle();
-        expect(ws(workstream.id)).toMatchObject({
-          state: 'QUEUED',
-          currentSessionId: null,
-          nextAction: { kind: 'answer', inboxId: card.id },
-        });
+      const stopping = engine.runner.stopAll('shutdown');
+      engine.inbox.answer(card.id, { choice: 'Yes' });
+      release();
+      await stopping;
+      await engine.runner.idle();
+      expect(ws(workstream.id)).toMatchObject({
+        state: 'QUEUED',
+        currentSessionId: null,
+        nextAction: { kind: 'answer', inboxId: card.id },
+      });
 
-        engine.launch(workstream.id);
-        await engine.runner.idle();
-        expect(ws(workstream.id).state).toBe('DONE');
-        expect(engine.adapter.prompts[1]?.prompt).toContain('Answer: Yes');
-      },
-    );
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(engine.adapter.prompts[1]?.prompt).toContain('Answer: Yes');
+    });
 
     it('ends the session and frees it for a parked answer when the loop fails while waiting', async () => {
       engine = await createTestEngine({ Alpha: [[askShip, { do: 'hang' }]] });
@@ -2301,38 +2214,29 @@ describe('runner', () => {
     };
     const crash = { do: 'crash' as const, message: 'boom before started' };
 
-    // An allow_once permission no longer has a lane path: T4's unattended lane skips the call.
-    it.each([['a question answer', askShip, 'Yes', [...doneScript], 'Answer: Yes']])(
-      'carries %s into the next session when the answered session crashes before it starts',
-      async (_name, ask, choice, finalScript, promptText) => {
-        engine = await createTestEngine({ Alpha: [[ask, turn], [crash], finalScript] });
-        secondSessionNeverStarts();
-        const { workstream } = engine.addTask('Alpha');
-        engine.launch(workstream.id);
-        const { item: card } = await waitOnQuestion(engine, workstream.id);
-        engine.clock.advance(10 * 60_000);
-        await engine.runner.idle();
-        engine.inbox.answer(card.id, { choice });
-        engine.launch(workstream.id);
-        await engine.runner.idle();
-        expect(ws(workstream.id)).toMatchObject({
-          state: 'QUEUED',
-          recoveryAttempts: 1,
-          nextAction: { kind: 'answer', inboxId: card.id },
-        });
+    it('carries a question answer into the next session when the answered session crashes before it starts', async () => {
+      engine = await createTestEngine({ Alpha: [[askShip, turn], [crash], doneScript] });
+      secondSessionNeverStarts();
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      const { item: card } = await waitOnQuestion(engine, workstream.id);
+      engine.clock.advance(10 * 60_000);
+      await engine.runner.idle();
+      engine.inbox.answer(card.id, { choice: 'Yes' });
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id)).toMatchObject({
+        state: 'QUEUED',
+        recoveryAttempts: 1,
+        nextAction: { kind: 'answer', inboxId: card.id },
+      });
 
-        engine.launch(workstream.id);
-        await engine.runner.idle();
-        expect(ws(workstream.id).state).toBe('DONE');
-        expect(engine.adapter.prompts[2]?.prompt).toContain(promptText);
-        expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
-        expect(
-          engine.adapter.observations.filter(
-            (o) => o.kind === 'tool_allowed' && o.detail['toolName'] === 'Bash',
-          ),
-        ).toHaveLength(choice === 'allow_once' ? 1 : 0);
-      },
-    );
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(engine.adapter.prompts[2]?.prompt).toContain('Answer: Yes');
+      expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
+    });
 
     it('sends a failed gate back as a fix with the output, and carries it into the next session when the fix session crashes before it starts', async () => {
       engine = await createTestEngine(
@@ -2418,10 +2322,7 @@ describe('runner', () => {
     expect(listEvidence(engine.store.db, verifying.id)).toEqual([]);
   });
 
-  // Value: protects=a waiting lane's files never sit in Your folder under another run's claim; fails_when=a
-  // release site lets a lane's claims go without first putting its files on its lane; why_new=escaped bug
-  // (Ampsio 6f94f95c, AMP-144, 2026-12-02): a lane waiting on a claim gave up its area and its files stayed,
-  // so the next lane's gate failed on them; no_claim=the live deadlock yield.
+  // A lane waiting on a claim once left its files behind, and the next lane's gate failed on them.
   it('a lane waiting on a claim has its files put on its lane before another run takes its area, and its restart puts them back', async () => {
     const ask = (opId: string, name: string) => ({
       do: 'mcp' as const,
@@ -2459,11 +2360,7 @@ describe('runner', () => {
       {},
       { claims: { sliceMs: 200, pollMs: 10 } },
     );
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     const inFolder = (path: string): boolean => existsSync(join(engine.repoPath, path));
     const alpha = engine.addTask('Alpha', ['api']);
     const beta = engine.addTask('Beta', ['ui']);
@@ -2540,7 +2437,7 @@ describe('runner', () => {
 
   describe('when the hold comes on after a lane went past it', () => {
     it('starts no session while the Mac is overloaded or after waiting for its turn to start, gives the turn back, says the lane is parked only meanwhile, then runs it as usual', async () => {
-      const fake = fakeHold(false);
+      const fake = fakeHold();
       const waits = heldWaits();
       const logs = captureLogs();
       engine = await createTestEngine(
@@ -2607,7 +2504,7 @@ describe('runner', () => {
     // Also: the lane asked for its gate before the same command timed out elsewhere, and starts after
     // it, so it gets the raised deadline.
     it('starts no gate after waiting for a slot, keeps no slot while it is held, and logs it held, then started', async () => {
-      const fake = fakeHold(false);
+      const fake = fakeHold();
       const slots = createGateSlots(1);
       const waits = heldWaits();
       const logs = captureLogs();
@@ -2666,7 +2563,7 @@ describe('runner', () => {
     });
 
     it('leaves a lane held at its gate verifying at shutdown, for recovery to run the gate', async () => {
-      const fake = fakeHold(false);
+      const fake = fakeHold();
       const slots = createGateSlots(1);
       const workstream = await laneBehindGate(fake.hold, slots);
       const anotherGate = await slots.acquire();

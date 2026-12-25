@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   ANSWERER_HEADER,
   Answerer,
@@ -7,58 +6,19 @@ import {
   ProjectDto,
   TaskDto,
 } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { taskListOf } from './task-list';
 import { FakeGh } from './fake-gh';
-import {
-  createTempRepoWithOrigin,
-  githubOrigin,
-  isolatedGitEnv,
-  NETWORK_ENV,
-  tempDir,
-  waitForAsync,
-} from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { waitForAsync, gitIn } from './fixtures';
+import { useRemoteDaemon } from './remote-daemon';
 
-let data: { path: string; cleanup(): void };
-let remote: ReturnType<typeof createTempRepoWithOrigin>;
-let network: ReturnType<typeof githubOrigin>;
-let daemon: RunningDaemon | null = null;
-beforeEach(() => {
-  data = tempDir('landing-daemon');
-  remote = createTempRepoWithOrigin();
-  network = githubOrigin(remote.repo.path, remote.origin.path);
-});
-afterEach(async () => {
-  await daemon?.stop();
-  daemon = null;
-  remote.cleanup();
-  network.cleanup();
-  data.cleanup();
-});
+const world = useRemoteDaemon('landing-daemon');
 
-const git = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv() })
-    .toString()
-    .trim();
-
-/** Starts the daemon on the test's data directory; a second start finds what the first stored. */
 async function boot() {
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    gh: new FakeGh(),
-    networkEnv: () => ({ ...NETWORK_ENV, GIT_CONFIG_GLOBAL: network.global }),
-  });
+  const daemon = await world.boot(new FakeAdapter({}), new FakeGh());
   return apiClient(daemon.url, daemon.token);
 }
 
@@ -66,7 +26,7 @@ async function start(projectLanding?: 'merge' | 'hold') {
   const api = await boot();
   const project = await api.post('/projects', ProjectDto, {
     name: 'shop',
-    repoPath: remote.repo.path,
+    repoPath: world.remote.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     defaultRigor: 'light',
@@ -86,10 +46,10 @@ async function refusal(
   method: 'POST' | 'PATCH',
   body: unknown,
 ): Promise<{ status: number; message: string }> {
-  const res = await fetch(`${daemon?.url ?? ''}${path}`, {
+  const res = await fetch(`${world.daemon?.url ?? ''}${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${daemon?.token ?? ''}`,
+      Authorization: `Bearer ${world.daemon?.token ?? ''}`,
       [ANSWERER_HEADER]: Answerer.Builder,
       'content-type': 'application/json',
     },
@@ -106,7 +66,7 @@ async function refusal(
 describe('where a task lands, through the API', () => {
   it('keeps a branch origin has', async () => {
     const { api, project } = await start();
-    git(remote.origin.path, 'branch', 'feature/x', 'main');
+    gitIn(world.remote.origin.path, 'branch', 'feature/x', 'main');
     const task = await api.post(`/projects/${project.id}/tasks`, TaskDto, {
       ...TASK,
       landing: { kind: 'branch', branch: 'feature/x' },
@@ -138,7 +98,7 @@ describe('where a task lands, through the API', () => {
 
   it('gives new tasks the project default branch, and an explicit landing keeps its own', async () => {
     const { api, project } = await start();
-    git(remote.origin.path, 'branch', 'next', 'main');
+    gitIn(world.remote.origin.path, 'branch', 'next', 'main');
     const set = await api.patch(`/projects/${project.id}`, ProjectDto, {
       landing: 'branch',
       landingBranch: 'next',
@@ -171,14 +131,13 @@ describe('where a task lands, through the API', () => {
   // start of the daemon moves them, so this goes through a restart.
   it('moves an open task off a branch origin has lost when the daemon starts, and says so', async () => {
     const first = await start();
-    git(remote.origin.path, 'branch', 'next', 'main');
+    gitIn(world.remote.origin.path, 'branch', 'next', 'main');
     const task = await first.api.post(`/projects/${first.project.id}/tasks`, TaskDto, {
       ...TASK,
       landing: { kind: 'branch', branch: 'next' },
     });
-    await daemon?.stop();
-    daemon = null;
-    git(remote.origin.path, 'branch', '-D', 'next');
+    await world.stop();
+    gitIn(world.remote.origin.path, 'branch', '-D', 'next');
 
     const api = await boot();
 

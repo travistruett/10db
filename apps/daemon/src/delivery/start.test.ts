@@ -7,7 +7,6 @@ import {
   LEFT_OUT_NOTICE_KEY,
   mintId,
   type BatchDto,
-  type BatchId,
   type TaskDto,
 } from '@10db/contracts';
 import {
@@ -30,9 +29,10 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { starterWatchingSiblings } from '../../test/delivery-worlds';
 import { GITHUB_ORIGIN } from '../../test/fixtures';
 import { GitTrustFailure } from '../git';
-import { batchBranchName, createBatchStarter } from './index';
+import { batchBranchName, type createBatchStarter } from './index';
 
 let h: DeliveryHarness;
 /** A harness whose ship trigger is off: these tests move batches by hand, and it would race them. */
@@ -328,34 +328,6 @@ describe('cutting a branch', () => {
 });
 
 describe("a start's record of its batches", () => {
-  /**
-   * A starter whose state notes, after every write, each watched batch that has left CUTTING (opened
-   * or deleted) while its start_siblings record is still set. A crash right after that write would
-   * leave the record for good.
-   */
-  function starterWatchingSiblings() {
-    const leaked: BatchId[] = [];
-    const watched: BatchId[] = [];
-    const state: typeof h.state = {
-      db: h.state.db,
-      now: () => h.state.now(),
-      write: (fn) => {
-        const value = h.state.write(fn);
-        for (const id of watched) {
-          const row = listBatches(h.store.db).find((b) => b.id === id);
-          if (row?.state !== 'CUTTING' && getAppSetting(h.store.db, `start_siblings.${id}`))
-            leaked.push(id);
-        }
-        return value;
-      },
-    };
-    return {
-      starter: createBatchStarter({ ...h.ctx, state }),
-      watch: (batches: readonly BatchDto[]) => watched.push(...batches.map((b) => b.id)),
-      leaked,
-    };
-  }
-
   /** The start's batches: the shared one, and a copy of the task that runs apart. */
   function startWithCopy(
     starter: ReturnType<typeof createBatchStarter>,
@@ -376,7 +348,7 @@ describe("a start's record of its batches", () => {
   }
 
   it("drops the record in the write that opens the shared cut's batch, or that deletes it when the cut is refused", async () => {
-    const opening = starterWatchingSiblings();
+    const opening = starterWatchingSiblings(h);
     const opened = startWithCopy(opening.starter, h.addTask('Alpha'));
     opening.watch(opened.all);
     await h.jobs.idle();
@@ -384,7 +356,7 @@ describe("a start's record of its batches", () => {
     expect(opening.leaked).toEqual([]);
 
     fresh();
-    const refusing = starterWatchingSiblings();
+    const refusing = starterWatchingSiblings(h);
     // The landing branch is nowhere on origin, so the shared cut is refused.
     const landing = { landing: { kind: 'branch', branch: 'feature/missing' } } as const;
     const refused = startWithCopy(refusing.starter, h.addTask('Alpha', landing));
@@ -545,9 +517,6 @@ describe('dependencies', () => {
 
 describe('a task its shipped batch left out', () => {
   it('stays Blocked after the pull request merges, and Start still runs it again in a new batch', async () => {
-    // Value: protects=a left-out task is started afresh, never stranded behind its merged pull request;
-    //   fails_when=the board's Blocked state for a left-out run makes Start refuse it;
-    //   why_new=core area: starts and what a shipped batch leaves out; no_claim=the desktop shows Start
     const alpha = h.addTask('Alpha');
     const first = await started('Greetings', alpha);
     const run = h.only(listWorkstreams(h.store.db, { batchId: first.id }));

@@ -1,8 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ANSWERER_HEADER,
-  Answerer,
   PlanImportPreview,
   PlanImportResult,
   ProjectDto,
@@ -49,18 +47,7 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function post(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${daemon.token}`,
-      [ANSWERER_HEADER]: Answerer.Builder,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const post = (path: string, body: unknown) => api().send('POST', path, body);
 
 async function seed(): Promise<ProjectId> {
   const project = await api().post('/projects', ProjectDto, {

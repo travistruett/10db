@@ -3,7 +3,6 @@ import {
   Answerer,
   DaemonEvent,
   EventType,
-  ProjectDto,
   TaskDto,
   TaskStatus,
 } from '@10db/contracts';
@@ -12,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
+import { apiClient, seedProject, seedTask } from './api-client';
 import { taskListOf } from './task-list';
 import { createTempRepo, tempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -43,37 +42,7 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function send(method: 'POST', path: string) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${daemon.token}`,
-      [ANSWERER_HEADER]: Answerer.Builder,
-      'content-type': 'application/json',
-    },
-    body: '{}',
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
-
-async function seedProject() {
-  return api().post('/projects', ProjectDto, {
-    name: 'demo',
-    repoPath: repo.path,
-    gateCommand: 'true',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
-}
-
-async function seedTask(projectId: string, title: string) {
-  return api().post(`/projects/${projectId}/tasks`, TaskDto, {
-    title,
-    acceptanceCriteria: ['x'],
-    areas: ['src'],
-    dependsOn: [],
-  });
-}
+const send = (method: 'POST', path: string) => api().send(method, path, {});
 
 const tasksOf = (projectId: string) =>
   api().get(`/projects/${projectId}/tasks`, taskListOf(projectId));
@@ -82,9 +51,9 @@ const eventsAfter = (seq: number) =>
 
 describe('POST /tasks/:id/remove', () => {
   it('cancels an unstarted task, emits task.changed, hides it from the list and keeps the row', async () => {
-    const project = await seedProject();
-    const keep = await seedTask(project.id, 'keep');
-    const gone = await seedTask(project.id, 'gone');
+    const project = await seedProject(api(), repo.path);
+    const keep = await seedTask(api(), project.id, 'keep');
+    const gone = await seedTask(api(), project.id, 'gone');
     const head = await api().get('/events/head', z.object({ seq: z.number() }));
 
     const res = await send('POST', `/tasks/${gone.id}/remove`);
@@ -107,8 +76,8 @@ describe('POST /tasks/:id/remove', () => {
   });
 
   it('with discardSavedWork keeps the saved work when the remove is refused', async () => {
-    const project = await seedProject();
-    const saved = await seedTask(project.id, 'saved');
+    const project = await seedProject(api(), repo.path);
+    const saved = await seedTask(api(), project.id, 'saved');
     daemon.state.write((ctx) => {
       setTaskKeptWork(ctx, saved.id, {
         keptSha: 'a'.repeat(40),

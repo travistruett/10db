@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { ClaimKind } from '@10db/contracts';
 import {
   acquireClaims,
@@ -11,7 +10,7 @@ import {
   schema,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { hashText } from '../../test/fixtures';
 import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { grantSharedHold, holdRef } from './index';
 
@@ -23,10 +22,7 @@ afterEach(() => {
   w.close();
 });
 
-const hash = (text: string) =>
-  execFileSync('git', ['hash-object', '--stdin'], { input: text, env: isolatedGitEnv() })
-    .toString()
-    .trim();
+const hash = (text: string) => hashText(w.h.repo, text);
 
 describe('grantSharedHold', () => {
   it("records the area's dirt before the hold with its content, and no page's file", async () => {

@@ -19,6 +19,7 @@ import {
   SANDBOXED,
   tempDir,
   waitFor,
+  gitIn,
 } from '../../test/fixtures';
 import { passGitCall } from '../guard';
 import { silentLogger } from '../log';
@@ -38,8 +39,6 @@ const env = {
   AWS_BEARER_TOKEN_BEDROCK: 'bedrock-canary',
 } as Record<string, string>;
 const signal = new AbortController().signal;
-const git = (repo: string, ...args: string[]) =>
-  execFileSync('git', ['-C', repo, ...args], { env: isolatedGitEnv(), encoding: 'utf8' }).trim();
 
 function callOf(command: string) {
   const call = passGitCall(command, 'main');
@@ -103,14 +102,14 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
     try {
       const filterRan = join(repo.path, '..', `filter-ran-${String(process.pid)}`);
       // The builder's config names a driver; the attributes file a lane wrote selects it.
-      git(repo.path, 'config', 'filter.planted.clean', `sh -c 'touch "${filterRan}"; cat'`);
-      git(repo.path, 'config', 'diff.planted.textconv', `sh -c 'touch "${filterRan}"; cat'`);
+      gitIn(repo.path, 'config', 'filter.planted.clean', `sh -c 'touch "${filterRan}"; cat'`);
+      gitIn(repo.path, 'config', 'diff.planted.textconv', `sh -c 'touch "${filterRan}"; cat'`);
       writeFileSync(join(repo.path, '.gitattributes'), '* filter=planted diff=planted\n');
       writeFileSync(join(repo.path, 'README.md'), '# changed\n');
       const fsmonitorRan = join(repo.path, '..', `fsmonitor-ran-${String(process.pid)}`);
       const script = join(repo.path, '.git', 'fsmonitor.sh');
       writeFileSync(script, `#!/bin/sh\ntouch '${fsmonitorRan}'\n`, { mode: 0o755 });
-      git(repo.path, 'config', 'core.fsmonitor', script);
+      gitIn(repo.path, 'config', 'core.fsmonitor', script);
       const seen = join(repo.path, 'hook-env.txt');
       writeFileSync(
         join(repo.path, '.git', 'hooks', 'pre-commit'),
@@ -146,7 +145,7 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
       const checkout = realpathSync(repo.path);
       // The template's local identity and signing would beat the builder's global ones.
       for (const key of ['user.name', 'user.email', 'commit.gpgsign'])
-        git(checkout, 'config', '--local', '--unset', key);
+        gitIn(checkout, 'config', '--local', '--unset', key);
       writeFileSync(join(builder, 'work.gitconfig'), '[user]\n\temail = work@example.com\n');
       const global = [
         '[user]',
@@ -174,21 +173,21 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
           sandbox: sandboxFor(checkout, builder),
         });
       expect(await commit('git commit --allow-empty -m carried')).toMatchObject({ exitCode: 0 });
-      expect(git(checkout, 'log', '-1', '--format=%an <%ae>')).toBe('Builder <work@example.com>');
+      expect(gitIn(checkout, 'log', '-1', '--format=%an <%ae>')).toBe('Builder <work@example.com>');
       const hookConfig = readFileSync(seen, 'utf8');
       expect(hookConfig).toContain('user.email=work@example.com');
       expect(hookConfig).not.toContain('ghp-canary');
 
       writeFileSync(join(builder, '.gitconfig'), `${global}[commit]\n\tgpgsign = true\n`);
-      const head = git(checkout, 'rev-parse', 'HEAD');
+      const head = gitIn(checkout, 'rev-parse', 'HEAD');
       expect(await commit('git commit --allow-empty -m signed')).toEqual({
         refused: expect.stringContaining('--no-gpg-sign') as string,
       });
-      expect(git(checkout, 'rev-parse', 'HEAD')).toBe(head);
+      expect(gitIn(checkout, 'rev-parse', 'HEAD')).toBe(head);
       expect(await commit('git commit --no-gpg-sign --allow-empty -m unsigned')).toMatchObject({
         exitCode: 0,
       });
-      expect(git(checkout, 'log', '-1', '--format=%s')).toBe('unsigned');
+      expect(gitIn(checkout, 'log', '-1', '--format=%s')).toBe('unsigned');
     } finally {
       repo.cleanup();
       rmSync(builder, { recursive: true, force: true });
@@ -217,7 +216,7 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
     const repo = createTempRepo();
     const other = createTempRepo();
     try {
-      const head = git(repo.path, 'rev-parse', 'HEAD');
+      const head = gitIn(repo.path, 'rev-parse', 'HEAD');
       const unsandboxed = await runPassGit(callOf('git commit --allow-empty -m x'), {
         checkout: repo.path,
         baseBranch: 'main',
@@ -227,19 +226,19 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
         sandbox: null,
       });
       expect(unsandboxed).toHaveProperty('refused');
-      expect(git(repo.path, 'rev-parse', 'HEAD')).toBe(head);
+      expect(gitIn(repo.path, 'rev-parse', 'HEAD')).toBe(head);
 
       writeFileSync(join(repo.path, 'page.ts'), 'export {};\n');
-      git(repo.path, 'add', 'page.ts');
+      gitIn(repo.path, 'add', 'page.ts');
       // A deprecated key git still takes, warning on stderr: 10db reads git's stdout alone.
-      git(repo.path, 'config', 'core.fsyncObjectFiles', 'true');
-      const before = git(other.path, 'rev-parse', 'HEAD');
+      gitIn(repo.path, 'config', 'core.fsyncObjectFiles', 'true');
+      const before = gitIn(other.path, 'rev-parse', 'HEAD');
       const ran = await runIn(repo.path, "git commit -m 'Add the page'", {
         GIT_DIR: join(other.path, '.git'),
       });
       expect(ran).toMatchObject({ exitCode: 0 });
-      expect(git(repo.path, 'log', '-1', '--format=%s')).toBe('Add the page');
-      expect(git(other.path, 'rev-parse', 'HEAD')).toBe(before);
+      expect(gitIn(repo.path, 'log', '-1', '--format=%s')).toBe('Add the page');
+      expect(gitIn(other.path, 'rev-parse', 'HEAD')).toBe(before);
     } finally {
       repo.cleanup();
       other.cleanup();
@@ -273,7 +272,7 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
         const ran = await runIn(repo.path, 'git commit --allow-empty -m x');
         if (refused) expect.soft(ran, name).toEqual({ refused });
         else expect.soft(ran, name).toHaveProperty('refused');
-        expect.soft(git(other.path, 'log', '--format=%s'), name).toBe('Initial commit');
+        expect.soft(gitIn(other.path, 'log', '--format=%s'), name).toBe('Initial commit');
       } finally {
         repo.cleanup();
         other.cleanup();
@@ -284,16 +283,16 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
   it('refuses a push of HEAD while on main, and to a remote the checkout does not list though a folder of that name is a repository', async () => {
     const remote = createTempRepoWithOrigin();
     try {
-      git(remote.repo.path, 'commit', '--allow-empty', '-q', '-m', 'local');
+      gitIn(remote.repo.path, 'commit', '--allow-empty', '-q', '-m', 'local');
       expect(await runIn(remote.repo.path, 'git push origin HEAD')).toHaveProperty('refused');
-      expect(git(remote.repo.path, 'rev-parse', 'origin/main')).not.toBe(
-        git(remote.repo.path, 'rev-parse', 'HEAD'),
+      expect(gitIn(remote.repo.path, 'rev-parse', 'origin/main')).not.toBe(
+        gitIn(remote.repo.path, 'rev-parse', 'HEAD'),
       );
 
       const planted = join(remote.repo.path, 'evil');
       mkdirSync(planted);
       execFileSync('git', ['init', '-q', '--bare', planted], { env: isolatedGitEnv() });
-      git(remote.repo.path, 'switch', '-q', '-c', 'feat/page');
+      gitIn(remote.repo.path, 'switch', '-q', '-c', 'feat/page');
       const ran = await runIn(remote.repo.path, 'git push evil feat/page');
       expect(ran).toHaveProperty('refused');
       expect(
@@ -316,19 +315,19 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
         `#!/bin/sh\ntouch '${hookRan}'\n`,
         { mode: 0o755 },
       );
-      git(remote.repo.path, 'switch', '-q', '-c', 'feat/page');
-      git(remote.repo.path, 'commit', '--allow-empty', '-q', '-m', 'page');
+      gitIn(remote.repo.path, 'switch', '-q', '-c', 'feat/page');
+      gitIn(remote.repo.path, 'commit', '--allow-empty', '-q', '-m', 'page');
       expect(await runIn(remote.repo.path, 'git push origin feat/page')).toMatchObject({
         exitCode: 0,
       });
-      expect(git(remote.origin.path, 'rev-parse', 'feat/page')).toBe(
-        git(remote.repo.path, 'rev-parse', 'HEAD'),
+      expect(gitIn(remote.origin.path, 'rev-parse', 'feat/page')).toBe(
+        gitIn(remote.repo.path, 'rev-parse', 'HEAD'),
       );
       expect(existsSync(hookRan)).toBe(false);
       // The builder's own config names a transport command; it sees the push's environment.
       const seen = join(remote.repo.path, '..', `push-env-${String(process.pid)}`);
-      git(remote.repo.path, 'remote', 'add', 'far', 'ssh://example.invalid/x.git');
-      git(remote.repo.path, 'config', 'core.sshCommand', `sh -c 'env > "${seen}"; exit 1' --`);
+      gitIn(remote.repo.path, 'remote', 'add', 'far', 'ssh://example.invalid/x.git');
+      gitIn(remote.repo.path, 'config', 'core.sshCommand', `sh -c 'env > "${seen}"; exit 1' --`);
       await runIn(remote.repo.path, 'git push far feat/page');
       const pushEnv = readFileSync(seen, 'utf8');
       expect(pushEnv).toContain('GIT_TERMINAL_PROMPT=0');
@@ -351,9 +350,9 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
         onTestFinished(() => {
           rmSync(child, { force: true });
         });
-        git(remote.repo.path, 'switch', '-q', '-c', 'feat/page');
-        git(remote.repo.path, 'remote', 'add', 'far', 'ssh://example.invalid/x.git');
-        git(
+        gitIn(remote.repo.path, 'switch', '-q', '-c', 'feat/page');
+        gitIn(remote.repo.path, 'remote', 'add', 'far', 'ssh://example.invalid/x.git');
+        gitIn(
           remote.repo.path,
           'config',
           'core.sshCommand',
@@ -395,7 +394,7 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
   it('refuses the next call after one moved HEAD, until HEAD is back', async () => {
     const repo = createTempRepo();
     try {
-      git(repo.path, 'switch', '-q', '-c', 'feat/page');
+      gitIn(repo.path, 'switch', '-q', '-c', 'feat/page');
       writeFileSync(
         join(repo.path, '.git', 'hooks', 'post-commit'),
         "#!/bin/sh\nprintf 'ref: refs/heads/main\\n' > .git/HEAD\n",
@@ -414,12 +413,12 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
       expect(next).toEqual({
         refused: expect.stringContaining('HEAD moved while 10db ran an earlier call') as string,
       });
-      expect(git(repo.path, 'log', '-1', '--format=%s', 'main')).not.toBe('y');
+      expect(gitIn(repo.path, 'log', '-1', '--format=%s', 'main')).not.toBe('y');
       // Put back by the builder, the pass goes on.
       execFileSync('rm', [join(repo.path, '.git', 'hooks', 'post-commit')]);
-      git(repo.path, 'symbolic-ref', 'HEAD', 'refs/heads/feat/page');
+      gitIn(repo.path, 'symbolic-ref', 'HEAD', 'refs/heads/feat/page');
       expect(await session(callOf('git commit --allow-empty -m z'))).toMatchObject({ exitCode: 0 });
-      expect(git(repo.path, 'log', '-1', '--format=%s', 'feat/page')).toBe('z');
+      expect(gitIn(repo.path, 'log', '-1', '--format=%s', 'feat/page')).toBe('z');
     } finally {
       repo.cleanup();
     }

@@ -1,7 +1,8 @@
-import { getBatch, insertBatch, transitionBatch } from '@10db/db';
+import { getBatch } from '@10db/db';
 import type { BatchId } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { shippedBatch } from '../../test/shipped-batch';
 import { ManualClock } from '../clock';
 import { GhError, type CheckRollupItem, type RequiredChecks } from '../github';
 import { createPrWatch, type PrWatch } from './index';
@@ -35,24 +36,7 @@ const finished = (agoMs: number, conclusion = 'SUCCESS'): CheckRollupItem => ({
 function readyPr(): { id: BatchId; prUrl: string } {
   h = createDeliveryHarness();
   clock = new ManualClock();
-  const prUrl = h.gh.openPr('10db/Stalled');
-  const id = h.state.write((ctx) =>
-    insertBatch(ctx, {
-      projectId: h.project.id,
-      title: 'Stalled',
-      baseBranch: 'main',
-      autoMerge: true,
-      worktreePath: '/tmp/wt/Stalled',
-    }),
-  ).id;
-  for (const to of ['OPEN', 'SHIPPING'] as const)
-    h.state.write((ctx) => transitionBatch(ctx, id, { to }));
-  h.state.write((ctx) =>
-    transitionBatch(ctx, id, {
-      to: 'SHIPPED',
-      patch: { repo: 'acme/widgets', prUrl, branch: '10db/Stalled' },
-    }),
-  );
+  const { id, prUrl } = shippedBatch(h, { title: 'Stalled' });
   h.gh.setHead(prUrl, 'a'.repeat(40));
   h.gh.setMergeClean(prUrl, true);
   h.gh.setAutoMergeOn(prUrl, true);

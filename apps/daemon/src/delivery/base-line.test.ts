@@ -1,10 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BaseVerdict, EvidenceKind, VerdictSource } from '@10db/contracts';
 import { createTestStore, insertEvidence, recordBaseGateVerdict, type Store } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, seedWorkstream, type TempDir } from '../../test/fixtures';
+import { createTempRepo, seedWorkstream, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { readBaseLine } from './base-line';
 import { classifyGateFailure, GateFailureClass } from './gate-failure-class';
@@ -24,13 +23,7 @@ afterEach(() => {
   closeStore();
 });
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
 function commit(name: string): string {
   writeFileSync(join(repo.path, `${name}.txt`), name);

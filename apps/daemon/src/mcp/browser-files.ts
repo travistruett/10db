@@ -17,6 +17,7 @@ import type { TaskScreenId } from '@10db/contracts';
 import { readAccess } from '../sandbox';
 import { LinkInPathError, openInRoot } from '../sessions';
 import type { LaneBrowserSession, UploadFile } from '../lane-browser';
+import { errorCode } from '../error-code';
 
 type UploadSession = Pick<LaneBrowserSession, 'copy' | 'tempDir' | 'fileAccess'>;
 
@@ -178,11 +179,6 @@ function readExactly(fd: number, size: number): Buffer | null {
 }
 
 const SCREENS_DIR = '10db-screens';
-
-/** The `code` of a failed system call, undefined for anything else. */
-function errorCode(error: unknown): unknown {
-  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
-}
 
 function lstatSyncOrNull(path: string): Stats | null {
   try {

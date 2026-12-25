@@ -206,7 +206,13 @@ function countLandings(
   return { pullRequests: together, pullRequestsAlone: alone, ciRuns: together, ciRunsAlone: alone };
 }
 
-export function buildPreview(db: DbReader, shapeId: ShapeId, now: Date): ShapePreviewDto {
+/** The draft, or `only` those proposals of it, simulated behind the project's work already under way. */
+function scheduleDraft(
+  db: DbReader,
+  shapeId: ShapeId,
+  now: Date,
+  only: ReadonlySet<ShapeProposalId> | null = null,
+) {
   const projectId = getShape(db, shapeId).projectId;
   const project = getProject(db, projectId);
   const finished = listFinishedLaneTimes(db, projectId).map((t) => t.minutes / 60);
@@ -214,11 +220,22 @@ export function buildPreview(db: DbReader, shapeId: ShapeId, now: Date): ShapePr
   const medianHours =
     finished.length === 0 ? bucketHours(db, projectId)[TaskSize.M] : median(finished);
   const existing = existingItems(db, projectId, medianHours, now);
-  const draft = draftItems(db, shapeId, medianHours, new Set(existing.map((i) => i.key as TaskId)));
+  const draft = draftItems(
+    db,
+    shapeId,
+    medianHours,
+    new Set(existing.map((i) => i.key as TaskId)),
+    only,
+  );
   const schedule = simulateFactory(project.maxLanes, [...existing, ...draft]);
-  const nonLane = listFinishedNonLaneMinutes(db, projectId);
-  const nonLaneHoursPerTask = nonLane.length === 0 ? null : median(nonLane) / 60;
   const draftKeys = new Set(draft.map((i) => i.key));
+  return { project, draft, schedule, draftKeys };
+}
+
+export function buildPreview(db: DbReader, shapeId: ShapeId, now: Date): ShapePreviewDto {
+  const { project, draft, schedule, draftKeys } = scheduleDraft(db, shapeId, now);
+  const nonLane = listFinishedNonLaneMinutes(db, project.id);
+  const nonLaneHoursPerTask = nonLane.length === 0 ? null : median(nonLane) / 60;
   const pathTasks = schedule.criticalPath.filter((key) => draftKeys.has(key)).length;
   return {
     lanes: schedule.lanes.map((l) => ({ items: [...l.items] })),
@@ -244,22 +261,8 @@ export function buildStartCounts(
   proposalIds: readonly ShapeProposalId[],
   now: Date,
 ): ShapeStartCountsDto {
-  const projectId = getShape(db, shapeId).projectId;
-  const project = getProject(db, projectId);
-  const finished = listFinishedLaneTimes(db, projectId).map((t) => t.minutes / 60);
-  const medianHours =
-    finished.length === 0 ? bucketHours(db, projectId)[TaskSize.M] : median(finished);
-  const existing = existingItems(db, projectId, medianHours, now);
   const only = new Set(proposalIds);
-  const draft = draftItems(
-    db,
-    shapeId,
-    medianHours,
-    new Set(existing.map((i) => i.key as TaskId)),
-    only,
-  );
-  const schedule = simulateFactory(project.maxLanes, [...existing, ...draft]);
-  const draftKeys = new Set(draft.map((i) => i.key));
+  const { project, schedule, draftKeys } = scheduleDraft(db, shapeId, now, only);
   const startsAtOnce = new Set(
     schedule.lanes.flatMap((l) =>
       l.items.filter((i) => draftKeys.has(i.key) && i.startHours === 0).map((i) => i.key),

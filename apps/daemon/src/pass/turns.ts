@@ -3,9 +3,7 @@ import {
   NotFoundError,
   SessionActivityData,
   type PassFileChange,
-  type PassHoldDto,
   type PassId,
-  type PassSharedChangeDto,
   type PassTurnDto,
   type PassTurnFileDiffDto,
   type PassTurnId,
@@ -175,25 +173,17 @@ export async function taskTurns(
   const task = getTask(deps.db, taskId);
   const project = getProject(deps.db, task.projectId);
   const turns = listTaskTurns(deps.db, taskId);
-  const matchers = new Map<PassId, (path: string) => boolean>();
-  const pageFileOf = (passId: PassId) => {
-    const known = matchers.get(passId);
-    if (known) return known;
-    const mine = pageMatcher(deps.db, project, task, passId);
-    matchers.set(passId, mine);
-    return mine;
-  };
-  const holds = new Map<PassId, PassHoldDto[]>();
-  const holdsOf = (passId: PassId): PassHoldDto[] => {
-    const known = holds.get(passId) ?? listHolds(deps.db, passId);
-    holds.set(passId, known);
-    return known;
-  };
-  const changes = new Map<PassId, PassSharedChangeDto[]>();
-  const changesOf = (passId: PassId): PassSharedChangeDto[] => {
-    const known = changes.get(passId) ?? listSharedChanges(deps.db, passId);
-    changes.set(passId, known);
-    return known;
+  // Read once per pass, however many of its turns there are.
+  const read = new Map<PassId, ReturnType<typeof readPass>>();
+  const readPass = (passId: PassId) => ({
+    mine: pageMatcher(deps.db, project, task, passId),
+    holds: listHolds(deps.db, passId),
+    changes: listSharedChanges(deps.db, passId),
+  });
+  const factsOf = (passId: PassId) => {
+    const facts = read.get(passId) ?? readPass(passId);
+    read.set(passId, facts);
+    return facts;
   };
   const listed: PassTurnWithFilesDto[] = [];
   for (const turn of turns) {
@@ -203,11 +193,15 @@ export async function taskTurns(
       turn.keptSha === null || from === null || from === turn.keptSha || passId === null
         ? []
         : (await deps.files(project.repoPath, from, turn.keptSha)).filter((f) =>
-            pageFileOf(passId)(f.path),
+            factsOf(passId).mine(f.path),
           );
     const shared: PassFileChange[] = [];
     if (passId !== null)
-      for (const { hold, change } of sharedKeptIn(turn, holdsOf(passId), changesOf(passId)))
+      for (const { hold, change } of sharedKeptIn(
+        turn,
+        factsOf(passId).holds,
+        factsOf(passId).changes,
+      ))
         for (const f of await deps.files(project.repoPath, `${hold.recordSha}^`, change.sha))
           if (
             change.paths.includes(f.path) &&

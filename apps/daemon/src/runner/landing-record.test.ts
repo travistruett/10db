@@ -2,28 +2,14 @@ import { WorkstreamState } from '@10db/contracts';
 import { getWorkstream, landingOf } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
+import { write, commit, turn } from '../../test/runner-scenario';
 
 let engine: TestEngine;
 afterEach(async () => {
   await engine.close();
 });
 
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: 'x' },
-});
-const commit = (opId: string, paths: string[]) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths, message: `Commit ${opId}` },
-});
-const turn = { do: 'turn_complete' as const };
-
 describe('a lane landing record', () => {
-  // Value: protects=a lane landing is credited only on the base its check ran on; fails_when=a landing
-  // on a base that moved after its check reads verified; why_new=git landing (core); no_claim=commits
-  // after the check or the review, a copy landing, or a pull request (the verdict table covers rules).
   it.each([
     { moved: false, verified: true, why: null, matches: true },
     { moved: true, verified: false, why: 'base_moved', matches: false },

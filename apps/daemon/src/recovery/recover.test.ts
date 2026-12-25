@@ -49,6 +49,7 @@ import {
   seedWorkstream,
   tempDir,
   waitFor,
+  gitIn,
 } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
 import { createEventBus, createStateStore, type StateStore } from '../events';
@@ -486,10 +487,7 @@ describe('recoverOnStartup', () => {
         env,
         stdio: 'pipe',
       });
-      const wtGit = (...args: string[]) =>
-        execFileSync('git', ['-C', worktree, ...args], { env, stdio: 'pipe' })
-          .toString()
-          .trim();
+      const wtGit = (...args: string[]) => gitIn(worktree, ...args);
       wtGit(
         '-c',
         'user.name=t',
@@ -909,29 +907,22 @@ describe('recoverOnStartup for a project without a gate command', () => {
   const checkCards = () => listInbox(state.db, {}).filter((i) => i.kind === 'check');
 
   /** A workstream of a gate-less project held on its branch on a check card in `cardState`. */
-  function waitingForCheck(
-    cardState: 'OPEN' | 'ANSWERED' | 'CANCELLED' | null,
-    nextAction: NextAction = { kind: 'start' },
-    existing?: ProjectDto,
-  ) {
-    const project = existing ?? seedProject(base, { repoPath: repo.path, gateCommand: null });
+  function waitingForCheck(cardState: 'OPEN' | 'ANSWERED' | 'CANCELLED') {
+    const project = seedProject(base, { repoPath: repo.path, gateCommand: null });
     const seeded = seedWorkstream(base, { project, title: mintId('Task') });
     const id = seeded.workstream.id;
     const card = state.write((ctx) => {
       for (const to of ['STARTING', 'RUNNING', 'VERIFYING', 'HELD'] as const)
         transitionWorkstream(ctx, id, { to, fence: null });
-      const item =
-        cardState === null
-          ? null
-          : raiseBuilderCheck(ctx, {
-              workstreamId: id,
-              projectId: project.id,
-              evalLines: [],
-              baseHead: 'a'.repeat(40),
-              head: 'b'.repeat(40),
-              commits: ['b'.repeat(40)],
-            });
-      if (item && cardState !== null && cardState !== 'OPEN')
+      const item = raiseBuilderCheck(ctx, {
+        workstreamId: id,
+        projectId: project.id,
+        evalLines: [],
+        baseHead: 'a'.repeat(40),
+        head: 'b'.repeat(40),
+        commits: ['b'.repeat(40)],
+      });
+      if (cardState !== 'OPEN')
         updateInboxItem(ctx, item.id, {
           state: cardState,
           ...(cardState === 'ANSWERED'
@@ -939,7 +930,7 @@ describe('recoverOnStartup for a project without a gate command', () => {
             : {}),
         });
       patchWorkstream(ctx, id, null, {
-        nextAction: item ? { kind: 'builder_review', inboxId: item.id } : nextAction,
+        nextAction: { kind: 'builder_review', inboxId: item.id },
       });
       return item;
     });
@@ -956,9 +947,9 @@ describe('recoverOnStartup for a project without a gate command', () => {
       expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
         state: 'HELD',
         currentSessionId: null,
-        nextAction: { kind: 'builder_review', inboxId: ws.card?.id },
+        nextAction: { kind: 'builder_review', inboxId: ws.card.id },
       });
-      expect(checkCards().map((c) => c.id)).toEqual([ws.card?.id]);
+      expect(checkCards().map((c) => c.id)).toEqual([ws.card.id]);
     }
     expect(reads).toEqual([]);
     expect(parked).toEqual([]);
@@ -968,10 +959,10 @@ describe('recoverOnStartup for a project without a gate command', () => {
     const ws = waitingForCheck('ANSWERED');
     const first = await recover();
     expect(first.parked).toEqual([ws.workstream.id]);
-    expect(first.redelivered).toEqual([ws.card?.id]);
+    expect(first.redelivered).toEqual([ws.card.id]);
     expect(getWorkstream(state.db, ws.workstream.id)).toMatchObject({
       state: 'HELD',
-      nextAction: { kind: 'builder_review', inboxId: ws.card?.id },
+      nextAction: { kind: 'builder_review', inboxId: ws.card.id },
     });
     expect(checkCards().map((c) => c.state)).toEqual(['RESOLVED']);
     // The card is closed and the work still waits, so the next restart asks again, once.
@@ -1003,9 +994,6 @@ describe('recoverOnStartup for a project without a gate command', () => {
     expect(getWorkstream(state.db, ws.workstream.id).state).not.toBe('DONE');
   });
 
-  // Value: protects=a run held on a red base stays held across a restart with its one card;
-  // fails_when=recovery requeues it, counts a recovery attempt, or leaves it on a closed card;
-  // why_new=recovery is core and this is the new base_red action; no_claim=the resume timer is not run.
   it('leaves a run held on a red base waiting, charges it no recovery attempt, and raises its card again', async () => {
     const project = seedProject(base, { repoPath: repo.path, gateCommand: null });
     const held = [seedWorkstream(base, { project }), seedWorkstream(base, { project })];
@@ -1109,9 +1097,7 @@ describe('recoverOnStartup for a workstream waiting for the builder to approve i
   });
 });
 
-// Value: protects=a cancelled lane stays cancelled through a restart and gives up its claims;
-// fails_when=recovery requeues a run whose task is Cancelled; why_new=escaped bug: a cancelled
-// copy-setup lane came back after a restart and kept its claims; no_claim=lane-branch take-out.
+// A cancelled copy-setup lane once came back after a restart and kept its claims.
 describe('a lane whose task is cancelled', () => {
   it('ends CANCELLED at start-up with its claims and cards released; a lane-branch run keeps its claims', async () => {
     const plain = inState(['STARTING', 'RUNNING', 'VERIFYING']);

@@ -3,17 +3,15 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { InvalidError } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempRepo, tempDir, type TempDir } from '../../test/fixtures';
+import { createTempRepo, tempDir, type TempDir, gitIn, writeIn } from '../../test/fixtures';
 import { isolatedGitEnv } from '../../test/fixtures';
 import { createGit, GitTrustError, type Git } from './index';
 
@@ -35,19 +33,9 @@ function freshWork(): void {
   rawGit('switch', '-q', '-c', 'work');
 }
 
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-const write = (rel: string, text: string) => {
-  const file = join(repo.path, rel);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
-};
+const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
 const read = (rel: string) => readFileSync(join(repo.path, rel), 'utf8');
 
 /**

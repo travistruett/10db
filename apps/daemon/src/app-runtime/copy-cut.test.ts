@@ -8,10 +8,6 @@ import { WORKTREE_LOCK_PREFIX } from '../git';
 import type { ComposeEngine, CopyStacks } from '../sandbox';
 import { retireCut } from './copy-cut';
 
-// Value: protects=a made copy's compose stack is removed before the rest of its parked stack is woken;
-// fails_when=a profile copy's stack is started only to be removed, or a removed container stays parked;
-// why_new=teardown and recovery (retiring a made copy); no_claim=real Docker removes what the labels name.
-
 let h: DeliveryHarness;
 beforeEach(() => {
   h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
@@ -140,9 +136,6 @@ describe('retiring a made copy with a copy profile', () => {
     expect(forgotten).toEqual(['web']);
   });
 
-  // Value: protects=a made copy retired while Docker is down has its stack removed later; fails_when=its
-  // journal goes and nothing remembers the stack; why_new=recovery, an escaped bug from M7 (#1551);
-  // no_claim=real Docker removes what the labels name.
   it('notes the stack for a later sweep when Docker is not running', async () => {
     withProfile();
     const folder = join(madeWorktreeRoot(h.ctx.worktreeRoot), 'made-copy');

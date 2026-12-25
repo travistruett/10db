@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   Answerer,
   AccountKind,
@@ -51,9 +51,13 @@ import {
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { waitFor } from '../../test/fixtures';
+import { waitFor, writeIn } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { silentLogger } from '../log';
 import { passAppProject, readPassApp } from '../project-file';
 import { worktreeLockReason } from './worktree-cut';
@@ -64,13 +68,11 @@ import {
   type SignOffDeps,
   type TakeOutDeps,
 } from '../pass';
-import { systemProcesses } from '../recovery';
 import { resolveStepPlan, routingInputs } from '../team';
 import {
   createPassCopyRuns,
   openPass,
   passBranchName,
-  recoverBatches,
   resumeReadyPasses,
   retryPassCopy,
   type PassCopyDeps,
@@ -119,26 +121,10 @@ function runOf(task: TaskDto) {
   return id === null ? undefined : getWorkstream(h.store.db, id);
 }
 
-function write(path: string, content: string): void {
-  const file = join(h.repo, path);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content);
-}
+const write = (rel: string, text: string) => writeIn(h.repo, rel, text);
 
 /** Start-up's batch recovery, as the daemon runs it after a restart. */
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-    logger: silentLogger,
-  });
+const recover = () => recoverOn(h);
 
 describe('opening a pass', () => {
   it("runs every page on the pass's picked model and effort, one added later too, on a Claude and a ChatGPT plan, and refuses a model the account lacks", async () => {

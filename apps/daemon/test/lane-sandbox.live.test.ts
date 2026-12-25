@@ -88,6 +88,7 @@ import {
   PROCESSES_HIDDEN,
   YOUR_MCP_PROBE_SERVER,
 } from './your-mcp-probe';
+import { yourSessionServers } from './live-your-mcp';
 
 const liveEnv = loadEnv(process.env);
 const live = liveEnv.TENDB_LIVE_CLAUDE === '1';
@@ -538,29 +539,7 @@ async function runLane(opts: {
       account: launch.expect,
       projectMcpServers: lane.mcpServers,
       ...(opts.connectors === true ? { claudeConnectors: true } : {}),
-      yourMcpServers: Object.fromEntries(
-        [
-          ...Object.entries(lane.yourMcpServers ?? {}),
-          ...Object.entries(opts.remoteYourServers ?? {}),
-        ].map(([name, connect]) => [
-          name,
-          {
-            connect,
-            claudeName: null,
-            claudeOAuth: null,
-            codex: {
-              enabledTools: null,
-              disabledTools: [],
-              startupTimeoutSec: null,
-              toolTimeoutSec: null,
-              oauth: null,
-              scopes: null,
-              oauthResource: null,
-              unused: [],
-            },
-          },
-        ]),
-      ),
+      yourMcpServers: yourSessionServers({ ...lane.yourMcpServers, ...opts.remoteYourServers }),
       sandbox: lane.spec,
       setup: {
         plugins: lane.setup.pluginDirs,

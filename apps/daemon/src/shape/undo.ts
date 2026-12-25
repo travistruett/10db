@@ -18,6 +18,8 @@ import {
   type ShapeId,
   type ShapeQuestionId,
   type TaskId,
+  type ShapeAcceptDto,
+  type ShapeUndoAcceptResult,
 } from '@10db/contracts';
 import {
   cancelNeverStartedTask,
@@ -280,13 +282,7 @@ export function acceptPreview(
   db: DbReader,
   shapeId: ShapeId,
   acceptId: ShapeAcceptId,
-): {
-  readonly goals: number;
-  readonly tasks: number;
-  readonly records: number;
-  readonly kept: number;
-  readonly taskIds: TaskId[];
-} {
+): Omit<ShapeAcceptDto, 'id' | 'at'> {
   const reach = acceptReach(db, shapeId, acceptId);
   const records = [...reach.decisions, ...reach.principles].filter((r) => r.fate === 'withdraw');
   return {
@@ -296,17 +292,6 @@ export function acceptPreview(
     kept: reach.kept.size,
     taskIds: [...reach.taskIds],
   };
-}
-
-export interface UndoneAccept {
-  readonly goals: number;
-  readonly tasks: number;
-  readonly decisions: number;
-  readonly principles: number;
-  readonly questions: number;
-  /** What this Accept wrote that Undo leaves: changes and removals of Board tasks, a decision superseded or a
-   *  principle replaced since, a landing group holding a task with a run or one it didn't make. */
-  readonly kept: number;
 }
 
 const STARTED = 'has started; cancel its run and remove it from the Board first';
@@ -333,7 +318,7 @@ export function undoAccept(
   ctx: WriteContext,
   shapeId: ShapeId,
   acceptId: ShapeAcceptId,
-): UndoneAccept {
+): ShapeUndoAcceptResult {
   const accept = getShapeAccept(ctx.tx, shapeId, acceptId);
   if (accept === undefined) throw new InvalidError(`${acceptId} is not an Accept of this plan`);
   if (accept.undoneAt !== null) throw new InvalidError('This Accept was undone');
@@ -425,7 +410,7 @@ export function undoAccept(
 
   const taken = (n: number, one: string, many: string): string =>
     `${String(n)} ${n === 1 ? one : many}`;
-  const result: UndoneAccept = {
+  const result: ShapeUndoAcceptResult = {
     goals: reach.goals.length,
     tasks: reach.liveTaskIds.length,
     decisions: reach.decisions.filter((d) => d.fate === 'withdraw' && d.id !== null).length,

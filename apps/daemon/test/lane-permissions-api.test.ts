@@ -4,6 +4,7 @@ import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { tempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { apiClient } from './api-client';
 
 let data: { path: string; cleanup(): void };
 let daemon: RunningDaemon;
@@ -26,16 +27,10 @@ afterEach(async () => {
 });
 
 async function call(method: 'GET' | 'PUT', body?: unknown): Promise<unknown> {
-  const res = await fetch(`${daemon.url}/settings/lane-permissions`, {
-    method,
-    headers: {
-      authorization: `Bearer ${daemon.token}`,
-      'content-type': 'application/json',
-      [ANSWERER_HEADER]: Answerer.Builder,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  return LanePermissionsDto.parse(await res.json());
+  const builder = { [ANSWERER_HEADER]: Answerer.Builder };
+  const api = apiClient(daemon.url, daemon.token);
+  const res = await api.send(method, '/settings/lane-permissions', body, builder);
+  return LanePermissionsDto.parse(res.body);
 }
 
 describe('the lane permission setting', () => {

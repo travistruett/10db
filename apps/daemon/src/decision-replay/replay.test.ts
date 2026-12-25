@@ -28,8 +28,6 @@ import { inputKeptSince } from '../judge';
 import { silentLogger } from '../log';
 import { createDecisionReplay } from './replay';
 
-// Value: protects=a replay sends logged text only to ticked makers, only on the Decisions account, only for calls with a known outcome, and never past the shown estimate; fails_when=another account or an unticked maker receives task text, an unscorable call is sent, or the run outspends its cap; why_new=core: it sends task text out and bills the builder; no_claim=OpenRouter answers these requests
-
 const WAIT_MS = 20_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 

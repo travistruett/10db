@@ -156,16 +156,19 @@ async function send(method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown
   });
 }
 
+const createProject = () =>
+  apiClient(daemon.url, daemon.token).post('/projects', ProjectDto, {
+    name: 'p',
+    repoPath: repo.path,
+    gateCommand: 'true',
+    workspaceMode: 'shared',
+    defaultRigor: 'light',
+    areas: [{ name: 'src', globs: ['src/**'] }],
+  });
+
 describe('a suite’s live run, through the daemon', () => {
   it('runs only what the window showed, one at a time, and never turns Docker on', async () => {
-    const project = await apiClient(daemon.url, daemon.token).post('/projects', ProjectDto, {
-      name: 'p',
-      repoPath: repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      defaultRigor: 'light',
-      areas: [{ name: 'src', globs: ['src/**'] }],
-    });
+    const project = await createProject();
     const at = `/projects/${project.id}/evals`;
     expect((await send('PUT', `${at}/manifest`, manifest())).status).toBe(200);
     const shown = EvalLivePreviewDto.parse(await (await send('GET', `${at}/slow/live`)).json());
@@ -229,14 +232,7 @@ describe('a suite’s live run, through the daemon', () => {
 
   it('hands the picked account’s key to the run alone, and refuses an account that can’t pay', async () => {
     const api = apiClient(daemon.url, daemon.token);
-    const project = await api.post('/projects', ProjectDto, {
-      name: 'p',
-      repoPath: repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      defaultRigor: 'light',
-      areas: [{ name: 'src', globs: ['src/**'] }],
-    });
+    const project = await createProject();
     const at = `/projects/${project.id}/evals`;
     const seen = join(repo.path, 'key.seen');
     const stopSeen = join(repo.path, 'stop.seen');
@@ -329,14 +325,7 @@ describe('a suite’s live run, through the daemon', () => {
 
 describe('a run a crash left', () => {
   it('is interrupted at the next start, its stop command runs and its command never does', async () => {
-    const project = await apiClient(daemon.url, daemon.token).post('/projects', ProjectDto, {
-      name: 'p',
-      repoPath: repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      defaultRigor: 'light',
-      areas: [{ name: 'src', globs: ['src/**'] }],
-    });
+    const project = await createProject();
     const ran = join(base, 'command-ran');
     const stopped = join(base, 'stop-ran');
     const suite = {
@@ -475,14 +464,7 @@ describe('a model sweep, through the daemon', () => {
     );
     await daemon.stop();
     daemon = await startIt(join(base, 'catalogue.json'));
-    const project = await apiClient(daemon.url, daemon.token).post('/projects', ProjectDto, {
-      name: 'p',
-      repoPath: repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      defaultRigor: 'light',
-      areas: [{ name: 'src', globs: ['src/**'] }],
-    });
+    const project = await createProject();
     const manifestWith = (suite: ReturnType<typeof sweepSuite>) => ({
       suites: [suite],
       gaps: [],
@@ -671,14 +653,7 @@ describe('a model sweep, through the daemon', () => {
   });
 
   it('a restart ends a running sweep interrupted and starts nothing', async () => {
-    const project = await apiClient(daemon.url, daemon.token).post('/projects', ProjectDto, {
-      name: 'p',
-      repoPath: repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      defaultRigor: 'light',
-      areas: [{ name: 'src', globs: ['src/**'] }],
-    });
+    const project = await createProject();
     const ran = join(base, 'command-ran');
     const sweepId = mintId('EvalSweep');
     const step = (model: string, state: string) =>

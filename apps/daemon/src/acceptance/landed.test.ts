@@ -12,6 +12,7 @@ import {
   type AcceptanceCriterionResult,
   type AcceptanceDetail,
   type BatchId,
+  type ProjectId,
   type TaskId,
   type WorkstreamId,
 } from '@10db/contracts';
@@ -66,6 +67,12 @@ afterEach(() => {
 const sweep = (...ids: WorkstreamId[]) => settleLandedRuns({ state, log: { warn: noop } }, ids);
 function noop(): void {
   return undefined;
+}
+
+function seedTask(projectId: ProjectId, title: string, criteria: string[]) {
+  return base.write((ctx) =>
+    insertTask(ctx, projectId, { title, acceptanceCriteria: criteria, areas: ['api'] }),
+  ).value;
 }
 
 /** A run delivered in place that finished, whose acceptance check left the lane-provable criterion not met. */
@@ -136,25 +143,15 @@ function landRun(
 
 /** A run that landed with a gate check: its read before landing left `criterion` for 10db to time, then its landing. */
 function landTimed(taskId: TaskId, criterion: string, withCheck = true): WorkstreamId {
-  const run = landRun(taskId, criterion);
   // The run's own read, before it landed: 10db times this criterion at landing.
-  base.write((ctx) =>
-    insertEvidence(ctx, {
-      workstreamId: run,
-      kind: EvidenceKind.Acceptance,
-      command: null,
-      exitCode: null,
-      summary: 'Acceptance',
-      logPath: null,
-      commitShas: [],
-      detail: {
-        criteria: [{ criterion, verdict: AcceptanceVerdict.Unread, note: OWNED_MEASURE_NOTE }],
-        unasked: null,
-        sentBack: false,
-        reviewFollows: false,
-        tryIt: false,
-      },
-    }),
+  const run = landRun(
+    taskId,
+    criterion,
+    [],
+    false,
+    null,
+    [],
+    [{ criterion, verdict: AcceptanceVerdict.Unread, note: OWNED_MEASURE_NOTE }],
   );
   base.write((ctx) =>
     insertEvidence(ctx, {
@@ -200,19 +197,10 @@ const cards = () => listInbox(state.db, {});
 const openLines = (id: TaskId) => openChecksOf(state.db, id).map((c) => c.criterion);
 
 describe('the sweep of changes that landed', () => {
-  // Value: protects=checks a merged change left open are retried twice, then stay on the task, and are never a card;
-  // fails_when=a spent or cancelled fix raises a card, the task stops saying which check is open, or it still says so
-  // after a fix proved it; why_new=escaped: a cleanup that cancelled fix tasks put 23 merged checks in the Inbox;
-  // no_claim=how the drawer draws them
+  // A cleanup that cancelled fix tasks once put 23 merged checks in the Inbox.
   it('files a fix task per landed attempt, two at most, then leaves the checks on the task and asks nothing', () => {
     const project = seedProject(base);
-    const task = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Answer 404',
-        acceptanceCriteria: [LANE, HANDS],
-        areas: ['api'],
-      }),
-    ).value;
+    const task = seedTask(project.id, 'Answer 404', [LANE, HANDS]);
     expect(openLines(task.id)).toEqual([]);
     const first = landRun(task.id, LANE, [HANDS]);
 
@@ -250,9 +238,7 @@ describe('the sweep of changes that landed', () => {
     );
 
     // A cancelled fix settles its checks: nothing else is filed or asked, and the task still says what is open.
-    const other = base.write((ctx) =>
-      insertTask(ctx, project.id, { title: 'Again', acceptanceCriteria: [LANE], areas: ['api'] }),
-    ).value;
+    const other = seedTask(project.id, 'Again', [LANE]);
     const run = landRun(other.id, LANE);
     expect(sweep(run)).toEqual({ steps: 0, followUps: 1 });
     const fix = followUpChainOf(state.db, other.id)[1];
@@ -267,9 +253,7 @@ describe('the sweep of changes that landed', () => {
     expect(openLines(other.id)).toEqual([LANE]);
 
     // A fix that landed and met the check takes it off the task it was filed for.
-    const proven = base.write((ctx) =>
-      insertTask(ctx, project.id, { title: 'Proven', acceptanceCriteria: [LANE], areas: ['api'] }),
-    ).value;
+    const proven = seedTask(project.id, 'Proven', [LANE]);
     sweep(landRun(proven.id, LANE));
     const good = followUpChainOf(state.db, proven.id)[1];
     if (good === undefined) throw new Error('no fix task');
@@ -280,13 +264,7 @@ describe('the sweep of changes that landed', () => {
     expect(openLines(proven.id)).toEqual([]);
 
     // A run an older acceptance card already handled gets nothing.
-    const old = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Old',
-        acceptanceCriteria: [LANE],
-        areas: ['api'],
-      }),
-    ).value;
+    const old = seedTask(project.id, 'Old', [LANE]);
     const oldRun = landRun(old.id, LANE);
     base.write((ctx) =>
       insertInboxItem(ctx, {
@@ -306,21 +284,11 @@ describe('the sweep of changes that landed', () => {
     expect(sweep(oldRun)).toEqual({ steps: 0, followUps: 0 });
   });
 
-  // Value: protects=a criterion no lane can prove (the builder's, or one whose proof is outside the checkout)
-  // never files a task or card and reaches the checklist; fails_when=such a criterion files
-  // an Attempt task or card, or the outside one loses the lane's drafted text; why_new=the landing sweep
-  // decides what is retried (core); no_claim=the placement of every wording is right
   it('puts the builder and outside criteria on no task, no card: steps carry the drafted text', () => {
     const BROWSER = 'By hand in Chromium and WebKit, the pill shows';
     const SPEC = 'The brainstorm-chat spec gives the count caps';
     const project = seedProject(base);
-    const task = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Show the pill',
-        acceptanceCriteria: [BROWSER, SPEC],
-        areas: ['api'],
-      }),
-    ).value;
+    const task = seedTask(project.id, 'Show the pill', [BROWSER, SPEC]);
     const notMet = (criterion: string): AcceptanceCriterionResult => ({
       criterion,
       verdict: AcceptanceVerdict.NotMet,
@@ -346,19 +314,10 @@ describe('the sweep of changes that landed', () => {
     expect(cards()).toEqual([]);
   });
 
-  // Value: protects=one code criterion is retried even beside a measurement the lane could not take;
-  // fails_when=the measurement blocks the fix task or rides in its criteria; why_new=the landing sweep decides
-  // what is retried (core); no_claim=the measurement is ever taken
   it('files one fix task naming only the code criterion when a measurement sits beside it', () => {
     const MEASURE = 'the PR shows lsof and ps spawns per minute before and after';
     const project = seedProject(base);
-    const task = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Cut spawns',
-        acceptanceCriteria: [LANE, MEASURE],
-        areas: ['api'],
-      }),
-    ).value;
+    const task = seedTask(project.id, 'Cut spawns', [LANE, MEASURE]);
     const run = landRun(task.id, LANE, [MEASURE]);
     expect(sweep(run)).toEqual({ steps: 1, followUps: 1 });
     const fixId = followUpChainOf(state.db, task.id)[1];
@@ -370,18 +329,9 @@ describe('the sweep of changes that landed', () => {
     expect(cards()).toEqual([]);
   });
 
-  // Value: protects=a fix task whose run changed nothing ends its chain; fails_when=an empty fix run files
-  // round 3 or loses its criteria; why_new=the landing sweep decides what is retried (core); no_claim=a fix
-  // that changed something is proven
   it('ends the chain when a fix task ran and changed nothing: no further round, a checklist step', () => {
     const project = seedProject(base);
-    const task = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Answer 404',
-        acceptanceCriteria: [LANE],
-        areas: ['api'],
-      }),
-    ).value;
+    const task = seedTask(project.id, 'Answer 404', [LANE]);
     expect(sweep(landRun(task.id, LANE))).toEqual({ steps: 0, followUps: 1 });
     const fixId = followUpChainOf(state.db, task.id)[1];
     if (fixId === undefined) throw new Error('no fix task');
@@ -394,25 +344,16 @@ describe('the sweep of changes that landed', () => {
     ).toEqual([`Couldn't prove: ${LANE}`]);
   });
 
-  // Value: protects=a measurement criterion is credited only by 10db's numbers at landing;
-  // fails_when=an owned criterion over its bound reads met, files a fix task or a card, or the task doesn't say so;
-  // why_new=the landing sweep decides credit (core); no_claim=lane-measured numbers are true
   it('reads an owned measurement at landing: over its bound writes one row, no fix task and no card', () => {
     const GATE = 'The full gate finishes in under 15 minutes';
     const project = seedProject(base);
-    const task = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Speed up the gate',
-        acceptanceCriteria: [GATE],
-        areas: ['api'],
-      }),
-    ).value;
+    const task = seedTask(project.id, 'Speed up the gate', [GATE]);
     const run = landTimed(task.id, GATE);
     expect(sweep(run)).toEqual({ steps: 0, followUps: 0 });
     expect(sweep(run)).toEqual({ steps: 0, followUps: 0 });
     const rows = listEvidence(state.db, run).filter((e) => e.kind === EvidenceKind.Acceptance);
     const last = rows.at(-1);
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(2);
     expect(last?.kind === EvidenceKind.Acceptance ? last.detail : null).toMatchObject({
       atLanding: true,
       reviewFollows: false,
@@ -425,13 +366,7 @@ describe('the sweep of changes that landed', () => {
     expect(followUpChainOf(state.db, task.id)).toHaveLength(1);
 
     // A criterion 10db could not time (no check on its landing) stays on its task too, with why.
-    const other = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Speed up the gate again',
-        acceptanceCriteria: [GATE],
-        areas: ['api'],
-      }),
-    ).value;
+    const other = seedTask(project.id, 'Speed up the gate again', [GATE]);
     const untimed = landTimed(other.id, GATE, false);
     expect(sweep(untimed)).toEqual({ steps: 0, followUps: 0 });
     expect(sweep(untimed)).toEqual({ steps: 0, followUps: 0 });
@@ -442,13 +377,7 @@ describe('the sweep of changes that landed', () => {
 
   it('still files a fix for a landed run whose last acceptance read was a send-back', () => {
     const project = seedProject(base);
-    const task = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Answer 404',
-        acceptanceCriteria: [LANE],
-        areas: ['api'],
-      }),
-    ).value;
+    const task = seedTask(project.id, 'Answer 404', [LANE]);
     const run = landRun(task.id, LANE, [], true);
     expect(sweep(run)).toEqual({ steps: 0, followUps: 1 });
     expect(followUpChainOf(state.db, task.id)).toHaveLength(2);
@@ -456,13 +385,7 @@ describe('the sweep of changes that landed', () => {
 
   it('does not settle a held member left out of a shipped batch: its commits were reverted', () => {
     const project = seedProject(base);
-    const task = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Answer 404',
-        acceptanceCriteria: [LANE, HANDS],
-        areas: ['api'],
-      }),
-    ).value;
+    const task = seedTask(project.id, 'Answer 404', [LANE, HANDS]);
     const batchId = base.write((ctx) => {
       const batch = insertBatch(ctx, { projectId: project.id, title: 'b', baseBranch: 'main' });
       transitionBatch(ctx, batch.id, { to: BatchState.Open });
@@ -479,13 +402,7 @@ describe('the sweep of changes that landed', () => {
 
   it('counts fix tasks along the whole chain, so a follow-up another path filed gets no extra fix', () => {
     const project = seedProject(base);
-    const task = base.write((ctx) =>
-      insertTask(ctx, project.id, {
-        title: 'Answer 404',
-        acceptanceCriteria: [LANE],
-        areas: ['api'],
-      }),
-    ).value;
+    const task = seedTask(project.id, 'Answer 404', [LANE]);
     const chain = () => followUpChainOf(state.db, task.id);
     const at = (index: number): TaskId => {
       const id = chain()[index];

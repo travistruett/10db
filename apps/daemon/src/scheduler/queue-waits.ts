@@ -15,7 +15,7 @@ import {
 } from '@10db/contracts';
 import type { DependencyWait, PrerequisiteEnd } from '@10db/db';
 import type { Clock } from '../clock';
-import type { CopyHolder } from '../delivery';
+import { shortPaths, type CopyHolder } from '../delivery';
 import type { StateStore } from '../events';
 import { HoldKind, type HoldReason } from '../verify';
 
@@ -527,22 +527,18 @@ export const queueWait = {
   }),
   /** Verifying, its gate failed only on files another task left uncommitted in the shared folder. */
   gateFiles: (input: GateFilesWait): FoundWait => {
-    const shown = input.paths.slice(0, GATE_FILES_SHOWN).join(', ');
-    const more = input.paths.length - GATE_FILES_SHOWN;
     return {
       kind: QueueWaitKind.Gate,
-      line: `for "${input.title}" to commit or revert ${shown}${more > 0 ? ` and ${String(more)} more` : ''} before this gate runs again`,
+      line: `for "${input.title}" to commit or revert ${shortPaths(input.paths, GATE_FILES_SHOWN)} before this gate runs again`,
       endless: false,
       on: input.on,
     };
   },
   /** Verifying, its gate failed on files no run owns; a fix task for the project works on them. */
   gateFix: (input: GateFixWait): FoundWait => {
-    const shown = input.paths.slice(0, GATE_FILES_SHOWN).join(', ');
-    const more = input.paths.length - GATE_FILES_SHOWN;
     return {
       kind: QueueWaitKind.Gate,
-      line: `for the fix task "${input.title}" to land ${shown}${more > 0 ? ` and ${String(more)} more` : ''} before this gate runs again`,
+      line: `for the fix task "${input.title}" to land ${shortPaths(input.paths, GATE_FILES_SHOWN)} before this gate runs again`,
       endless: false,
       on: { taskId: input.taskId, workstreamId: null },
     };
@@ -555,16 +551,12 @@ export const queueWait = {
     on: null,
   }),
   /** Verifying, with uncommitted files in its claims, in the shared folder, that it may not have written. */
-  gateUncommitted: (paths: readonly string[]): FoundWait => {
-    const shown = paths.slice(0, GATE_FILES_SHOWN).join(', ');
-    const more = paths.length - GATE_FILES_SHOWN;
-    return {
-      kind: QueueWaitKind.Gate,
-      line: `for ${shown}${more > 0 ? ` and ${String(more)} more` : ''} to be committed or reverted in Your Folder before its gate runs`,
-      endless: false,
-      on: null,
-    };
-  },
+  gateUncommitted: (paths: readonly string[]): FoundWait => ({
+    kind: QueueWaitKind.Gate,
+    line: `for ${shortPaths(paths, GATE_FILES_SHOWN)} to be committed or reverted in Your Folder before its gate runs`,
+    endless: false,
+    on: null,
+  }),
   /** Queued behind the task it deadlocked with twice, until that task ends or frees what they fought over. */
   turn: (input: {
     readonly title: string;

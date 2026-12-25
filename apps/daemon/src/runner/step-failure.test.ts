@@ -38,7 +38,7 @@ async function failedOnce(choice: string, confidence: number) {
     {},
     { openRouter: openRouterChoosing(choice, confidence) },
   );
-  const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+  const { workstream, task } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
   const planned = getWorkstream(engine.store.db, workstream.id).steps[0]?.model;
   engine.launch(workstream.id);
   await engine.runner.idle();

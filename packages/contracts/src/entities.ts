@@ -985,7 +985,6 @@ export const ProjectDto = z.object({
 });
 export type ProjectDto = z.infer<typeof ProjectDto>;
 
-/** Fields the builder can change after creation; the nudge/handoff rule is checked against the merged values. */
 /**
  * An area split into `into` in the same patch that replaces the project's areas: every open task that names
  * `from` names every `into` area instead, so no task loses a file. `into` names areas of that patch's list.
@@ -993,6 +992,7 @@ export type ProjectDto = z.infer<typeof ProjectDto>;
 export const AreaSplit = z.object({ from: AreaName, into: z.array(AreaName).min(2) });
 export type AreaSplit = z.infer<typeof AreaSplit>;
 
+/** Fields the builder can change after creation; the nudge/handoff rule is checked against the merged values. */
 export const ProjectPatch = z
   .object({
     name: z.string().min(1),

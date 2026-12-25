@@ -46,6 +46,7 @@ import {
   type Placement,
   type TaskSizingState,
   type WriteContext,
+  PINNED_KIND_SOURCES,
 } from '@10db/db';
 import type { Clock } from '../clock';
 import type { EventBus, StateStore } from '../events';
@@ -135,11 +136,6 @@ interface Job {
   readonly done: Promise<void>;
   finish(): void;
 }
-
-const PINNED_KIND_SOURCES: readonly TaskKind['source'][] = [
-  TaskKindSource.Builder,
-  TaskKindSource.Agent,
-];
 
 const rigorPinned = (task: TaskSizingState): boolean =>
   task.rigorSource === RigorSource.Builder || task.rigorSource === RigorSource.Agent;
@@ -252,18 +248,14 @@ export function createSizingService(deps: SizingDeps): SizingService {
     const applied = deps.state.write((ctx) => {
       // The judge's answer about the old text no longer holds.
       deleteAppSetting(ctx, picturesNeedKey(taskId));
-      const sizing = sizeByRules({
-        task,
-        kinds: listKinds(ctx.tx),
-        judged: { kinds: keep },
-      });
+      const kinds = sizeByRules({ task, kinds: listKinds(ctx.tx), judged: keep });
       return (
         applyTaskSizing(
           ctx,
           taskId,
           {
             fingerprint,
-            kinds: sizing.kinds,
+            kinds,
             owedFor: queued ? fingerprint : null,
             clearJudged: true,
             sizingCalls: {
@@ -353,7 +345,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
     const known = listKinds(deps.state.db);
     const implied = new Set(
       sizeByRules({ task: asked, kinds: known })
-        .kinds.filter((k) => k.source === TaskKindSource.Rules)
+        .filter((k) => k.source === TaskKindSource.Rules)
         .map((k) => k.key),
     );
     const held = new Set(
@@ -452,23 +444,14 @@ export function createSizingService(deps: SizingDeps): SizingService {
         calls[kind.key] = read.callId;
         if (read.touches) judged.push({ key: kind.key, source: TaskKindSource.Judge });
       }
-      const sized = sizeByRules({
-        task: now,
-        kinds: listKinds(ctx.tx),
-        judged: {
-          kinds: judged,
-          ...(rigor === null ? {} : { rigor: { value: rigor.value, reason: rigor.reason } }),
-        },
-      });
+      const sized = sizeByRules({ task: now, kinds: listKinds(ctx.tx), judged });
       applyTaskSizing(
         ctx,
         job.taskId,
         {
           fingerprint: job.fingerprint,
-          kinds: sized.kinds,
-          ...(sized.rigor === undefined
-            ? {}
-            : { rigor: sized.rigor.value, rigorReason: sized.rigor.reason }),
+          kinds: sized,
+          ...(rigor === null ? {} : { rigor: rigor.value, rigorReason: rigor.reason }),
           sizingCalls: { rigor: rigor?.callId ?? null, kinds: calls },
           owedFor: null,
         },
@@ -622,32 +605,35 @@ export function createSizingService(deps: SizingDeps): SizingService {
         )
         .map((m) => m.criterion);
       if (open.length === 0) return;
-      criteriaInflight.get(taskId)?.abort();
-      const controller = new AbortController();
-      criteriaInflight.set(taskId, controller);
-      judgeCriteria(
-        {
-          task: {
-            taskId,
-            projectId: task.projectId,
-            title: task.title,
-            description: task.description,
-            criteria: task.acceptanceCriteria,
-          },
-          fingerprint,
-          open,
+      startJudgingCriteria({
+        task: {
+          taskId,
+          projectId: task.projectId,
+          title: task.title,
+          description: task.description,
+          criteria: task.acceptanceCriteria,
         },
-        controller,
-      )
-        .catch((error: unknown) => {
-          deps.log.error({ err: error, taskId }, "could not classify a task's criteria");
-        })
-        .finally(() => {
-          if (criteriaInflight.get(taskId) === controller) criteriaInflight.delete(taskId);
-        });
+        fingerprint,
+        open,
+      });
     } catch (error) {
       deps.log.error({ err: error, taskId }, "could not classify a task's criteria");
     }
+  }
+
+  /** Asks the judge about the criteria owed; an older call for the same task is cut short. */
+  function startJudgingCriteria(owedMarks: Parameters<typeof judgeCriteria>[0]): void {
+    const { taskId } = owedMarks.task;
+    criteriaInflight.get(taskId)?.abort();
+    const controller = new AbortController();
+    criteriaInflight.set(taskId, controller);
+    judgeCriteria(owedMarks, controller)
+      .catch((error: unknown) => {
+        deps.log.error({ err: error, taskId }, "could not classify a task's criteria");
+      })
+      .finally(() => {
+        if (criteriaInflight.get(taskId) === controller) criteriaInflight.delete(taskId);
+      });
   }
 
   /** Classifies a task's criteria: rules now, the judge's reading after. A failure here never fails sizing. */
@@ -655,16 +641,7 @@ export function createSizingService(deps: SizingDeps): SizingService {
     try {
       const owedMarks = markByRulesNow(taskId, opts.force, opts.judge);
       if (owedMarks === null) return;
-      criteriaInflight.get(taskId)?.abort();
-      const controller = new AbortController();
-      criteriaInflight.set(taskId, controller);
-      judgeCriteria(owedMarks, controller)
-        .catch((error: unknown) => {
-          deps.log.error({ err: error, taskId }, "could not classify a task's criteria");
-        })
-        .finally(() => {
-          if (criteriaInflight.get(taskId) === controller) criteriaInflight.delete(taskId);
-        });
+      startJudgingCriteria(owedMarks);
     } catch (error) {
       deps.log.error({ err: error, taskId }, "could not mark a task's criteria");
     }

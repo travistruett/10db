@@ -1,12 +1,6 @@
-import type {
-  ChatId,
-  ConversationId,
-  ProjectId,
-  SessionId,
-  ShapeToolInputs,
-  ShapeToolName,
-} from '@10db/contracts';
+import type { ShapeToolInputs, ShapeToolName } from '@10db/contracts';
 import type { z } from 'zod';
+import type { ChatSessionIds } from './chat-tools';
 
 // Shape spec §5.5. The `10db` MCP server builds a session's tool set from its row: a lane's tools
 // for a workstream, these (beside the chat's) for a chat's session. The tools themselves belong to the shape module,
@@ -20,12 +14,7 @@ export type ShapeToolHandlers = {
 };
 
 /** Builds the handlers for one chat's session. */
-export type ShapeToolsFor = (session: {
-  readonly sessionId: SessionId;
-  readonly chatId: ChatId;
-  readonly conversationId: ConversationId;
-  readonly projectId: ProjectId;
-}) => ShapeToolHandlers;
+export type ShapeToolsFor = (session: ChatSessionIds) => ShapeToolHandlers;
 
 export const SHAPE_TOOL_DESCRIPTIONS: Record<ShapeToolName, string> = {
   note_heard:

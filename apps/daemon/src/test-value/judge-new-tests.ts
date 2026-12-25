@@ -47,7 +47,6 @@ export interface JudgeNewTestsInput {
   /** The work's own commits among them; every commit after `base` when absent. */
   readonly commits?: ReadonlySet<string>;
   readonly taskId: TaskId;
-  readonly signal?: AbortSignal;
 }
 
 const EXTENSIONS = ['', '.ts', '.tsx', '.mts', '.js', '.mjs', '/index.ts', '/index.tsx'] as const;
@@ -187,12 +186,7 @@ export async function judgeNewTests(
       const read = await Promise.all(
         batch.map(async (c) => {
           try {
-            const answer = await deps.judge.choose(
-              testValueRequest(c, {
-                taskId: input.taskId,
-                ...(input.signal === undefined ? {} : { signal: input.signal }),
-              }),
-            );
+            const answer = await deps.judge.choose(testValueRequest(c, input.taskId));
             return readTestValue(answer, deps.floor, c);
           } catch (error) {
             deps.logger.warn(

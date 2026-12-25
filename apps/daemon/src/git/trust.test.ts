@@ -27,6 +27,8 @@ import {
   TEST_REPO_CONFIG,
   tempDir,
   type TempDir,
+  gitIn,
+  writeIn,
 } from '../../test/fixtures';
 import { writeHook } from '../../test/git-hooks';
 import { gitWrapper, realGit } from '../../test/git-wrapper';
@@ -54,18 +56,8 @@ afterEach(() => {
   scratch.cleanup();
 });
 
-const gitIn = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
-const write = (rel: string, text: string) => {
-  mkdirSync(join(repo.path, rel, '..'), { recursive: true });
-  writeFileSync(join(repo.path, rel), text);
-};
+const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
 
 /** A program that records each run in `<scratch>/<name>.ran` and passes stdin through, as a filter must. */
 function marker(name: string): { path: string; ran(): boolean } {

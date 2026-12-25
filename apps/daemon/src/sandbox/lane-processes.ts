@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import {
   sameStart,
@@ -200,11 +201,6 @@ function defaultSignal(target: number, signal: NodeJS.Signals): boolean {
   }
 }
 
-const defaultSleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
 const defaultTimers: Timers = {
   setTimeout(fn, ms) {
     const handle = setTimeout(fn, ms);
@@ -311,7 +307,7 @@ async function terminateMembers(
   spared: SparedGroups,
 ): Promise<number> {
   const send = deps.signal ?? defaultSignal;
-  const sleep = deps.sleep ?? defaultSleep;
+  const sleep = deps.sleep ?? delay;
   const ownPid = deps.ownPid ?? process.pid;
   const grace = deps.graceMs ?? DEFAULT_GRACE_MS;
   const poll = deps.pollMs ?? DEFAULT_POLL_MS;

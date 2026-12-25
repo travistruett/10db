@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -36,13 +35,22 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
-import { isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
+import {
+  commitIn,
+  onOrigin,
+  opened,
+  pathOf,
+  starterWatchingSiblings,
+} from '../../test/delivery-worlds';
+import { tempDir, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit, parseWorktreeList, type Git } from '../git';
 import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
-import { batchBranchName, createBatchStarter, recoverBatches, type DeliveryJobs } from './index';
+import { batchBranchName, createBatchStarter, type DeliveryJobs } from './index';
 import { sweepWorktrees } from './worktree-sweep';
 
 let h: DeliveryHarness;
@@ -59,32 +67,13 @@ afterEach(() => {
 });
 
 /** Startup batch recovery as the daemon runs it, with `git` as the restarted daemon's. */
-const recover = (git: Git = h.git) =>
-  recoverBatches({
-    jobs: h.jobs,
-    folderHold: h.ctx.folderHold,
-    state: h.state,
-    git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-    worktrees: { ctx: { ...h.ctx, git }, root: h.worktreeRoot },
-  });
+const recover = (git: Git = h.git) => recoverOn(h, { git });
 
 /** A Careful task ships alone, so one start of two of them makes two batches. */
 function addAlone(title: string, opts: { readonly landing?: TaskLanding } = {}): TaskId {
   const { id } = h.addTask(title, opts);
   h.state.write((w) => patchTask(w, id, { rigor: 'careful' }));
   return id;
-}
-
-/** git in a directory, as a builder's terminal would run it. */
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
 }
 
 /** A path as the file system names it, or as text when nothing is there. */
@@ -228,39 +217,8 @@ describe('recoverBatches with worktrees', () => {
       expect(getAppSetting(h.store.db, `start_siblings.${id}`)).toBeUndefined();
   });
 
-  /**
-   * A starter whose state notes, after every write, each of the ids that has left CUTTING while its
-   * start_siblings record is still set. A crash right after that write would leave the record for good.
-   */
-  function startersWatchingSiblings(): {
-    starter: ReturnType<typeof createBatchStarter>;
-    watch: (batches: readonly BatchDto[]) => void;
-    leaked: BatchId[];
-  } {
-    const leaked: BatchId[] = [];
-    const watched: BatchId[] = [];
-    const state: typeof h.state = {
-      db: h.state.db,
-      now: () => h.state.now(),
-      write: (fn) => {
-        const value = h.state.write(fn);
-        for (const id of watched) {
-          const row = listBatches(h.store.db).find((b) => b.id === id);
-          if (row?.state !== 'CUTTING' && getAppSetting(h.store.db, `start_siblings.${id}`))
-            leaked.push(id);
-        }
-        return value;
-      },
-    };
-    return {
-      starter: createBatchStarter({ ...h.ctx, state }),
-      watch: (batches) => watched.push(...batches.map((b) => b.id)),
-      leaked,
-    };
-  }
-
   it('drops the record of a start in the write that opens its batch', async () => {
-    const { starter, watch, leaked } = startersWatchingSiblings();
+    const { starter, watch, leaked } = starterWatchingSiblings(h);
     const started = starter.startBatch(h.project.id, {
       title: 'Together',
       taskIds: [addAlone('Alpha'), addAlone('Beta')],
@@ -274,7 +232,7 @@ describe('recoverBatches with worktrees', () => {
   });
 
   it('drops the record of a start in the write that deletes a refused batch', async () => {
-    const { starter, watch, leaked } = startersWatchingSiblings();
+    const { starter, watch, leaked } = starterWatchingSiblings(h);
     // The landing branch is nowhere on origin, so each cut is refused.
     const landing = { landing: { kind: 'branch', branch: 'feature/missing' } } as const;
     const started = starter.startBatch(h.project.id, {

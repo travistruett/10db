@@ -1,6 +1,5 @@
-import { ANSWERER_HEADER, Answerer, ProjectDto, TaskDto } from '@10db/contracts';
+import { ProjectDto, TaskDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
@@ -33,18 +32,7 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-async function patch(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'PATCH',
-    headers: {
-      Authorization: `Bearer ${daemon.token}`,
-      [ANSWERER_HEADER]: Answerer.Builder,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const patch = (path: string, body: unknown) => api().send('PATCH', path, body);
 
 async function seed() {
   const project = await api().post('/projects', ProjectDto, {

@@ -80,6 +80,20 @@ function actionWords(action: StallAction, cycle: WaitCycle | null): string {
   return ACTION_WORDS[action];
 }
 
+/** What a card's `detail` records of its stall. */
+function detailOf(stall: Stall): StallCardDetail {
+  return {
+    key: stall.key,
+    fingerprint: stall.fingerprint,
+    since: stall.since,
+    workstreamId: stall.workstreamId,
+    batchId: stall.batchId,
+    dependencyRunId: stall.dependencyRunId,
+    waitingRunIds: [...stall.waitingRunIds],
+    cycle: stall.cycle ?? null,
+  };
+}
+
 /** The card's detail, read back from the database: a boundary, so it is parsed. */
 export function stallCardOf(item: InboxItemDto): StallCardDetail | null {
   const parsed = StallCardDetail.safeParse(item.detail?.[STALL_CARD]);
@@ -130,16 +144,7 @@ function stuckSentence(stall: Stall, now: number): string {
  * answer that moves work, so each becomes an ask.
  */
 export function stallCard(stall: Stall, asked: boolean, now: number = Date.now()): FlagInput {
-  const detail: StallCardDetail = {
-    key: stall.key,
-    fingerprint: stall.fingerprint,
-    since: stall.since,
-    workstreamId: stall.workstreamId,
-    batchId: stall.batchId,
-    dependencyRunId: stall.dependencyRunId,
-    waitingRunIds: [...stall.waitingRunIds],
-    cycle: stall.cycle ?? null,
-  };
+  const detail = detailOf(stall);
   const options: InboxOption[] = stall.actions.map((label) => ({
     label,
     description: actionWords(label, detail.cycle),
@@ -256,24 +261,20 @@ export function stallOutOfMovesCard(
   now: number = Date.now(),
 ): FlagInput {
   const detail: StallCardDetail = {
-    key: stall.key,
+    ...detailOf(stall),
     fingerprint: stallOutOfMovesFingerprint(stall, parts),
-    since: stall.since,
-    workstreamId: stall.workstreamId,
-    batchId: stall.batchId,
-    dependencyRunId: stall.dependencyRunId,
-    waitingRunIds: [...stall.waitingRunIds],
     // Only a queued run can be in a cycle, and this card is of an active one.
     cycle: null,
   };
   const words = OUT_OF_MOVES_WORDS[parts.reason];
-  const fields = outOfMovesFields({
+  const moves = {
     kind: OutOfMovesKind.Stall,
     more: 1,
     batchId: null,
     workstreamId: stall.workstreamId,
     happened: words.sentence(stoodFor(stall, now)),
-  });
+  };
+  const fields = outOfMovesFields(moves);
   const shared = {
     projectId: stall.projectId,
     urgency: Urgency.High,
@@ -296,29 +297,20 @@ export function stallOutOfMovesCard(
   } as const;
   // The builder already answered: a status keeps the run on the board while its stop is in flight, and a stop
   // that hangs raises the ask again.
-  if (parts.reason === StallOutOfMovesReason.Restarting)
-    return {
-      ...shared,
-      tier: CardTier.Status,
-      decision: decidedByRule(),
-      detail: { [STALL_CARD]: detail },
-    };
   // A run that stalled again is often only slow: it shows in Activity, and is the builder's ask (with its
   // push) only if it is still stalled after `STALL.againEscalatesMs`; the sweep closes it first if it moves.
-  if (parts.reason === StallOutOfMovesReason.Again)
+  if (
+    parts.reason === StallOutOfMovesReason.Restarting ||
+    parts.reason === StallOutOfMovesReason.Again
+  )
     return {
       ...shared,
       tier: CardTier.Status,
       decision: decidedByRule(),
       detail: { [STALL_CARD]: detail },
-      escalation: outOfMovesEscalation({
-        kind: OutOfMovesKind.Stall,
-        more: 1,
-        batchId: null,
-        workstreamId: stall.workstreamId,
-        happened: words.sentence(stoodFor(stall, now)),
-        afterMs: STALL.againEscalatesMs,
-      }),
+      ...(parts.reason === StallOutOfMovesReason.Again
+        ? { escalation: outOfMovesEscalation({ ...moves, afterMs: STALL.againEscalatesMs }) }
+        : {}),
     };
   return {
     ...shared,

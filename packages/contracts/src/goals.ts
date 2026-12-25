@@ -14,8 +14,7 @@ import {
 } from './ids';
 import { CriterionCheck, CriterionState, Effort, GoalState, GoalStatus } from './states';
 
-// Goals spec: ~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md. Contracts only; the tables,
-// routes and screens that use these come in later tasks.
+// Goals spec: ~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md.
 
 const Timestamp = z.iso.datetime();
 

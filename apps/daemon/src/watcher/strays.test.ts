@@ -342,11 +342,7 @@ describe('changedConfigKeys', () => {
 });
 
 describe('findWrittenDuring', () => {
-  // Value: protects=a run that paused on a wait still owns the uncommitted files it wrote during its sessions,
-  // while a file written between or after them (the builder's) stays a stray;
-  // fails_when=the paused run's own edits are carded as no task's, or a later write is excused;
-  // why_new=escaped bug: a paused lane's own AGENTS.md note carded as a file no task was working on;
-  // no_claim=nothing about which run wrote a file inside a window, only that a session was open then
+  // A paused lane's own AGENTS.md note was once carded as a file no task was working on.
   const windows = [
     { from: 1_000, until: 2_000 },
     { from: 5_000, until: 6_000 },

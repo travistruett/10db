@@ -72,7 +72,7 @@ export interface TaskThread {
  * Refuses (ConflictError) a message to a page of a pass while the pass is not open or the page is
  * being taken out of it.
  */
-function refusedByPass(db: DbReader, task: TaskDto): void {
+export function refusedByPass(db: DbReader, task: TaskDto): void {
   const pass = passHoldingTask(db, getTask(db, task.id));
   if (!pass) throw new ConflictError(`${task.title} is no longer in a UI Workbench pass`);
   if (pass.state !== PassState.Open)

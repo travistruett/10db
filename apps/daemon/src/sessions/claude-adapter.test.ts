@@ -8,51 +8,14 @@ import type {
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mintId } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { testPolicy } from '../../test/fixtures';
 import { silentLogger } from '../log';
 import { ENV_NAME_DENIES, OpenReadsScope, type LaneSandboxSpec } from '../sandbox';
 import { createClaudeAdapter } from './claude-adapter';
 import type { ConnectorDirectory } from './claude-connectors';
 import type { QueryFn } from './claude-session';
-import { initMessage, resultMessage } from './claude-test-support';
-import type { LaneSessionSpec, SessionEvent } from './types';
-
-/** A lane's spec on an API-key account, which holds a key and no saved login. */
-function keyedSpec(): LaneSessionSpec {
-  return {
-    sessionId: mintId('Session'),
-    conversationId: null,
-    policy: testPolicy(),
-    cwd: '/repo',
-    prompt: 'Task: Alpha\nDo it.',
-    model: 'claude-sonnet-5-5',
-    effort: 'medium',
-    resumeProviderSessionId: null,
-    env: { PATH: '/usr/bin:/bin', CLAUDE_AGENT_SDK_CLIENT_APP: '10db/0.1.0' },
-    account: {
-      accountId: mintId('Account'),
-      label: 'API key',
-      kind: 'anthropic_api_key',
-      harness: 'claude',
-      identity: null,
-    },
-    projectMcpServers: {},
-    yourMcpServers: {},
-    claudeConnectors: false,
-    sandbox: null,
-    mcp: { url: 'http://127.0.0.1:4317/mcp', token: 'session-token', toolTimeoutMs: 900_000 },
-    preToolUse: () => ({ decision: 'allow' }),
-    canUseTool: () => Promise.resolve({ behavior: 'allow' }),
-    profile: {
-      kind: 'lane',
-      workstreamId: mintId('Workstream'),
-      sequence: 1,
-      allowedTools: ['Read', 'mcp__10db__*'],
-    },
-  };
-}
+import { initMessage, keyedSpec, laneSandboxSpec, resultMessage } from './claude-test-support';
+import type { LaneSessionSpec, SessionEvent, SessionHandle } from './types';
 
 /**
  * Stands in for the SDK's query(): the test boundary for Claude Code. It sends `messages`, then
@@ -133,6 +96,23 @@ function fakeQuery(
   return { query, inputs, registered, options: asked, planReadsAt };
 }
 
+/** Drains the session until `done` or for 5 s, then stops it; returns every event it sent. */
+async function drainUntil(
+  session: SessionHandle,
+  done: (events: readonly SessionEvent[]) => boolean,
+): Promise<SessionEvent[]> {
+  const events: SessionEvent[] = [];
+  const drained = (async () => {
+    for await (const event of session.events) events.push(event);
+  })();
+  const deadline = Date.now() + 5_000;
+  while (!done(events) && Date.now() < deadline)
+    await new Promise((resolve) => setImmediate(resolve));
+  await session.stop();
+  await drained;
+  return events;
+}
+
 describe('the account check', () => {
   it('refuses a keyed session that bills a saved login instead of its key', async () => {
     const fake = fakeQuery([initMessage()], {
@@ -166,26 +146,7 @@ describe('the account check', () => {
 });
 
 describe("a sandboxed lane with the builder's harness settings", () => {
-  const sandbox: LaneSandboxSpec = {
-    settings: {
-      enabled: true,
-      failIfUnavailable: true,
-      allowUnsandboxedCommands: false,
-      allowAppleEvents: false,
-      autoAllowBashIfSandboxed: false,
-      filesystem: { denyRead: ['/'], allowRead: [], allowWrite: [], denyWrite: [] },
-      network: { allowedDomains: [], allowMachLookup: [], allowUnixSockets: [] },
-      credentials: { envVars: [] },
-    },
-    checkout: '/repo',
-    env: {},
-    shellEnv: {},
-    disallowedTools: [],
-    secretPatterns: [],
-    openReads: null,
-    closedSettings: null,
-    askRules: ['Read(//secret/**)'],
-  };
+  const sandbox = laneSandboxSpec();
   const spec: LaneSessionSpec = {
     ...keyedSpec(),
     account: { ...keyedSpec().account, kind: 'claude_subscription', label: 'Claude plan' },
@@ -213,15 +174,10 @@ describe("a sandboxed lane with the builder's harness settings", () => {
   ): Promise<{ prompts: number; last: SessionEvent | undefined }> {
     const fake = fakeQuery([initMessage()], plan, [], loadedSettings);
     const session = open(fake.query);
-    const events: SessionEvent[] = [];
-    const drained = (async () => {
-      for await (const event of session.events) events.push(event);
-    })();
-    const deadline = Date.now() + 5_000;
-    while (fake.inputs.length === 0 && events.at(-1)?.type !== 'ended' && Date.now() < deadline)
-      await new Promise((resolve) => setImmediate(resolve));
-    await session.stop();
-    await drained;
+    const events = await drainUntil(
+      session,
+      (seen) => fake.inputs.length > 0 || seen.at(-1)?.type === 'ended',
+    );
     return { prompts: fake.inputs.length, last: events.at(-1) };
   }
 
@@ -293,15 +249,10 @@ describe("a sandboxed lane with the builder's harness settings", () => {
       return fake.query(args);
     };
     const session = open(query, { ...spec, sandbox: openChat });
-    const events: SessionEvent[] = [];
-    const drained = (async () => {
-      for await (const event of session.events) events.push(event);
-    })();
-    const deadline = Date.now() + 5_000;
-    while (fake.inputs.length === 0 && events.at(-1)?.type !== 'ended' && Date.now() < deadline)
-      await new Promise((resolve) => setImmediate(resolve));
-    await session.stop();
-    await drained;
+    const events = await drainUntil(
+      session,
+      (seen) => fake.inputs.length > 0 || seen.at(-1)?.type === 'ended',
+    );
     return { started, inputs: fake.inputs, events };
   }
 
@@ -376,15 +327,7 @@ describe("the builder's plugin servers", () => {
       },
     };
     const session = adapter.open(spec);
-    const events: SessionEvent[] = [];
-    const drained = (async () => {
-      for await (const event of session.events) events.push(event);
-    })();
-    const deadline = Date.now() + 5_000;
-    while (fake.inputs.length === 0 && Date.now() < deadline)
-      await new Promise((resolve) => setImmediate(resolve));
-    await session.stop();
-    await drained;
+    await drainUntil(session, () => fake.inputs.length > 0);
     expect(fake.registered).toContain('plugin:figma:figma');
     expect(fake.registered).not.toContain('plugin_figma_figma');
     expect(JSON.stringify(fake.inputs[0]?.message)).not.toContain("isn't signed in");
@@ -440,15 +383,7 @@ describe('a repo that turns claude.ai connectors off', () => {
       claudeConnectors: true,
       ...overrides,
     });
-    const events: SessionEvent[] = [];
-    const drained = (async () => {
-      for await (const event of session.events) events.push(event);
-    })();
-    const deadline = Date.now() + 5_000;
-    while (fake.inputs.length === 0 && Date.now() < deadline)
-      await new Promise((resolve) => setImmediate(resolve));
-    await session.stop();
-    await drained;
+    await drainUntil(session, () => fake.inputs.length > 0);
     return { prompt: JSON.stringify(fake.inputs[0]?.message), registered: fake.registered };
   }
 
@@ -493,16 +428,9 @@ describe("the plan's usage meter", () => {
       stopGraceMs: 1_000,
       signInCheck: () => Promise.resolve('signed_in'),
     }).open(spec);
-    const events: SessionEvent[] = [];
-    const drained = (async () => {
-      for await (const event of session.events) events.push(event);
-    })();
-    const deadline = Date.now() + 5_000;
-    while (!events.some((e) => e.type === 'turn_complete' || e.type === 'ended'))
-      if (Date.now() > deadline) break;
-      else await new Promise((resolve) => setImmediate(resolve));
-    await session.stop();
-    await drained;
+    const events = await drainUntil(session, (seen) =>
+      seen.some((e) => e.type === 'turn_complete' || e.type === 'ended'),
+    );
     return { events: events.map((e) => e.type), fake };
   }
 

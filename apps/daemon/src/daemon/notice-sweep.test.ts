@@ -32,10 +32,6 @@ import {
 } from '../inbox';
 import { noticeTypeOf, resolveNoticeCards } from './notice-sweep';
 
-// Value: protects=old open cards of a kind that became a notice are swept and an ask sharing its fold key prefix is not;
-// fails_when=a sweep row matches a card the builder must still answer; why_new=pure rule table (core: what reaches the builder);
-// no_claim=the sweep's writes at start.
-
 const card = (title: string, foldKey: string | null): OpenFlagRow => ({
   id: 'inb_1' as InboxItemId,
   foldKey,
@@ -109,9 +105,6 @@ describe('the start sweeps over cards an earlier daemon left open', () => {
     close();
   });
 
-  // Value: protects=an old open card that only told is closed at start while one that asks the builder stays;
-  // fails_when=a sweep closes a skipped listing with a doubt or a config, or a failed set-up, or leaves one that only tells;
-  // why_new=core: what reaches the builder; no_claim=the cards a new run raises.
   it('closes the cards that only tell, keeps the ones that ask, and a second start changes nothing', () => {
     const world = createTestStore();
     close = world.close;

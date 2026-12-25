@@ -1,8 +1,8 @@
-import { ProjectDto, TaskDto } from '@10db/contracts';
+import { TaskDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startDaemon, type RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
+import { apiClient, seedProject } from './api-client';
 import { createTempRepo, tempDir } from './fixtures';
 
 let data: { path: string; cleanup(): void };
@@ -34,20 +34,11 @@ afterEach(async () => {
 
 const api = () => apiClient(daemon.url, daemon.token);
 
-const seedProject = () =>
-  api().post('/projects', ProjectDto, {
-    name: 'demo',
-    repoPath: repo.path,
-    gateCommand: 'true',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
-
 const strongest = { kind: 'tier', tier: 'capable' } as const;
 
 describe('a task’s own setting', () => {
   it('is set and removed by patching the task', async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     const task = await api().post(`/projects/${project.id}/tasks`, TaskDto, {
       title: 'Alpha',
       acceptanceCriteria: ['x'],

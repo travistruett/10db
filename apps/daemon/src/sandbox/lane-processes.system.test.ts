@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { waitForAsync } from '../../test/fixtures';
 import { createLaneEnvFile } from './env-file';
 import {
   createLaneProcessWatch,
@@ -49,14 +50,6 @@ async function alive(pid: number): Promise<boolean> {
   return (await systemProcessTable()).some((row) => row.pid === pid);
 }
 
-async function until(check: () => Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 100; i += 1) {
-    if (await check()) return;
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw new Error('timed out');
-}
-
 /** A shell with children, in its own group so the test's cleanup cannot reach this process. */
 async function startCommand(): Promise<{ pid: number; startedAt: string }> {
   const child = spawn('/bin/sh', ['-c', '(sleep 300 &) ; (sleep 301 &) ; sleep 302'], {
@@ -66,7 +59,9 @@ async function startCommand(): Promise<{ pid: number; startedAt: string }> {
   started.push(child);
   const pid = child.pid;
   if (pid === undefined) throw new Error('no pid');
-  await until(async () => (await systemProcessTable()).filter((r) => r.pgid === pid).length >= 3);
+  await waitForAsync(
+    async () => (await systemProcessTable()).filter((r) => r.pgid === pid).length >= 3,
+  );
   const row = (await systemProcessTable()).find((r) => r.pid === pid);
   if (row === undefined) throw new Error('shell not listed');
   return { pid, startedAt: row.startedAt };
@@ -97,7 +92,7 @@ describe('lane processes on the real machine', () => {
     );
     started.push(session);
     const pid = session.pid ?? 0;
-    await until(() => alive(pid));
+    await waitForAsync(() => alive(pid));
     const row = (await systemProcessTable()).find((r) => r.pid === pid);
     if (row === undefined) throw new Error('session not listed');
     const watch = createLaneProcessWatch({
@@ -109,7 +104,9 @@ describe('lane processes on the real machine', () => {
     watch.markOwn();
     session.stdin.write('go\n');
     // The inner shell, its subshell's orphaned sleep and the foreground sleep share the session's group.
-    await until(async () => (await systemProcessTable()).filter((r) => r.pgid === pid).length >= 4);
+    await waitForAsync(
+      async () => (await systemProcessTable()).filter((r) => r.pgid === pid).length >= 4,
+    );
     await watch.endJobs();
     // The job the subshell handed to launchd is gone; the session's own process runs on.
     expect((await systemProcessTable()).filter((r) => r.pgid === pid && r.ppid === 1)).toEqual([]);
@@ -129,7 +126,7 @@ describe('lane processes on the real machine', () => {
       const root = spawn('/bin/sleep', ['300'], { detached: true, stdio: 'ignore' });
       started.push(root);
       const rootPid = root.pid ?? 0;
-      await until(async () => alive(rootPid));
+      await waitForAsync(async () => alive(rootPid));
       const rootRow = (await systemProcessTable()).find((r) => r.pid === rootPid);
       if (rootRow === undefined) throw new Error('root not listed');
       const watch = createLaneProcessWatch({
@@ -162,7 +159,7 @@ describe('lane processes on the real machine', () => {
       const shells = [byFile, byCwd, nohupZsh, nohupSh, theirs];
       const job = async (group: number) =>
         (await systemProcessTable()).filter((r) => r.pgid === group && r.ppid === 1);
-      await until(async () => {
+      await waitForAsync(async () => {
         for (const shell of shells) if ((await job(shell)).length !== 1) return false;
         return true;
       });
@@ -188,7 +185,7 @@ describe('lane processes on the real machine', () => {
       const ledger = createProcessLedger(dir);
       await createLaneProcessWatch({ table: systemProcessTable, ledger }).track(root);
       process.kill(root.pid, 'SIGKILL');
-      await until(async () => !(await alive(root.pid)));
+      await waitForAsync(async () => !(await alive(root.pid)));
       const orphans = (await systemProcessTable()).filter((r) => r.pgid === root.pid);
       expect(orphans.length).toBeGreaterThan(0);
 

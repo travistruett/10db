@@ -8,9 +8,7 @@ const ROUTES = ['/accounts', '/accounts/[id]?tab=documents', '/a/[id]', '/a/new'
 const NOT_ON_APP = /^Not a path on the app/;
 const NOT_A_PAGE = /^This is not a page area's route/;
 
-// Value: protects=a change to tests alone posts no page's pictures, and a page's own file always counts;
-// fails_when=a test layout is taken for a page, or a page for a test; why_new=escaped bug: a CI repair of one
-// Python test posted unrelated pages; no_claim=a page kept inside a folder named for tests.
+// A CI repair of one Python test must post no unrelated page's pictures.
 describe('isUnshownFile', () => {
   it.each([
     'web/src/list.test.tsx',

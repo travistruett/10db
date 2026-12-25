@@ -1,5 +1,6 @@
-import { mintId, TaskDto, type LandingGroupId, type TaskId } from '@10db/contracts';
+import { mintId, type TaskDto, type LandingGroupId, type TaskId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
+import { taskDto } from '../../test/fixtures';
 import { groupByDependency } from './grouping';
 
 /**
@@ -26,43 +27,42 @@ function tasksNamed(
     if (!id) throw new Error(`no task ${name}`);
     return id;
   };
-  const now = new Date(0).toISOString();
   return new Map(
     [...ids.keys()].map((name) => [
       name,
-      TaskDto.parse({
+      taskDto({
         id: idOf(name),
-        projectId: mintId('Project'),
         title: name,
-        why: '',
-        description: '',
-        acceptanceCriteria: ['it works'],
-        areas: ['api'],
-        landing: { kind: 'base' },
-        workspaceMode: 'worktree',
-        placementReason: null,
-        status: 'open',
-        boardOrder: 0,
-        boardColumnId: null,
         dependsOn: (deps[name] ?? []).map(idOf),
-        boardStatus: 'backlog',
-        workstreamId: null,
-        modelSetting: null,
-        rigor: null,
-        rigorSource: null,
-        effectiveRigorSource: 'default',
-        effectiveRigorReason: null,
-        kindsOff: [],
-        sizedByRules: true,
-        kinds: [],
-        effortPin: null,
-        effectiveRigor: 'standard',
         ...(groupOf(name) === null ? {} : { landingGroupId: groupOf(name) }),
-        createdAt: now,
-        updatedAt: now,
       }),
     ]),
   );
+}
+
+/** The groups of the tasks named in `set`, as titles. */
+function run(
+  set: readonly string[],
+  deps: Record<string, readonly string[]>,
+  {
+    landings = {},
+    links = [],
+  }: {
+    readonly landings?: Record<string, string>;
+    readonly links?: readonly (readonly [string, string])[];
+  } = {},
+): { title: string; members: string[] }[] {
+  const tasks = tasksNamed(deps, landings);
+  const get = (name: string): TaskDto => {
+    const task = tasks.get(name);
+    if (!task) throw new Error(`no task ${name}`);
+    return task;
+  };
+  return groupByDependency(
+    set.map(get),
+    new Map(),
+    links.map(([a, b]) => [get(a).id, get(b).id] as const),
+  ).map((g) => ({ title: g.title, members: g.tasks.map((t) => t.title) }));
 }
 
 describe('groupByDependency', () => {
@@ -113,39 +113,11 @@ describe('groupByDependency', () => {
       ],
     },
   ])('$name', ({ set, deps, groups }) => {
-    const tasks = tasksNamed(deps);
-    const inSet = set.map((name) => {
-      const task = tasks.get(name);
-      if (!task) throw new Error(`no task ${name}`);
-      return task;
-    });
-    expect(
-      groupByDependency(inSet).map((g) => ({
-        title: g.title,
-        members: g.tasks.map((t) => t.title),
-      })),
-    ).toEqual(groups);
+    expect(run(set, deps)).toEqual(groups);
   });
 });
 
 describe('groupByDependency with landing groups', () => {
-  const run = (
-    set: readonly string[],
-    deps: Record<string, readonly string[]>,
-    landings: Record<string, string>,
-  ): { title: string; members: string[] }[] => {
-    const tasks = tasksNamed(deps, landings);
-    const inSet = set.map((name) => {
-      const task = tasks.get(name);
-      if (!task) throw new Error(`no task ${name}`);
-      return task;
-    });
-    return groupByDependency(inSet, new Map<LandingGroupId, string>()).map((g) => ({
-      title: g.title,
-      members: g.tasks.map((t) => t.title),
-    }));
-  };
-
   it.each<{
     name: string;
     set: readonly string[];
@@ -191,29 +163,11 @@ describe('groupByDependency with landing groups', () => {
       ],
     },
   ])('$name', ({ set, deps, landings, groups }) => {
-    expect(run(set, deps, landings)).toEqual(groups);
+    expect(run(set, deps, { landings })).toEqual(groups);
   });
 });
 
 describe('groupByDependency with goal links', () => {
-  const run = (
-    set: readonly string[],
-    deps: Record<string, readonly string[]>,
-    links: readonly (readonly [string, string])[],
-  ): { title: string; members: string[] }[] => {
-    const tasks = tasksNamed(deps);
-    const get = (name: string): TaskDto => {
-      const task = tasks.get(name);
-      if (!task) throw new Error(`no task ${name}`);
-      return task;
-    };
-    return groupByDependency(
-      set.map(get),
-      new Map(),
-      links.map(([a, b]) => [get(a).id, get(b).id] as const),
-    ).map((g) => ({ title: g.title, members: g.tasks.map((t) => t.title) }));
-  };
-
   it.each<{
     name: string;
     set: readonly string[];
@@ -249,6 +203,6 @@ describe('groupByDependency with goal links', () => {
       ],
     },
   ])('$name', ({ set, deps, links, groups }) => {
-    expect(run(set, deps, links)).toEqual(groups);
+    expect(run(set, deps, { links })).toEqual(groups);
   });
 });

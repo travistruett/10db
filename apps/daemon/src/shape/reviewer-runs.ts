@@ -46,20 +46,13 @@ export interface ReviewerJob {
   }[];
 }
 
-/** A reviewer run as its session's start sees it. */
-export interface ReviewerRun {
-  readonly shapeId: ShapeId;
-  readonly projectId: ProjectId;
-  readonly job: ReviewerJob;
-}
-
 export interface ReviewerRuns {
   /** Queues the jobs: each lens runs one session at a time, and the lenses run beside each other. */
   start(shapeId: ShapeId, projectId: ProjectId, jobs: readonly ReviewerJob[]): void;
   /** Whether the plan's reviewer of one lens runs or waits. */
   running(shapeId: ShapeId, slot: ShapeReviewer): boolean;
   /** The run a reviewer conversation's session starts for; InvalidError when none holds it (a restart). */
-  begin(conversationId: ConversationId, sessionId: SessionId): ReviewerRun;
+  begin(conversationId: ConversationId, sessionId: SessionId): void;
   /** A finding from a reviewer session, stamped with its run's lens; InvalidError outside its run. */
   report(sessionId: SessionId, input: ReportFindingInput): ReportOutcome;
   startFailed(conversationId: ConversationId, message: string): void;
@@ -80,7 +73,10 @@ export interface ReviewerRunsDeps {
   notice(shapeId: ShapeId, text: string): void;
 }
 
-interface Run extends ReviewerRun {
+interface Run {
+  readonly shapeId: ShapeId;
+  readonly projectId: ProjectId;
+  readonly job: ReviewerJob;
   readonly conversationId: ConversationId;
   sessionId: SessionId | null;
   deadline: Timer | null;
@@ -295,7 +291,6 @@ export function createReviewerRuns(deps: ReviewerRunsDeps): ReviewerRuns {
       if (run.sessionId !== null) bySession.delete(run.sessionId);
       run.sessionId = sessionId;
       bySession.set(sessionId, run);
-      return { shapeId: run.shapeId, projectId: run.projectId, job: run.job };
     },
 
     report(sessionId, input) {
