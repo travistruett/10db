@@ -238,11 +238,10 @@ export function useQuestionRoutes(taskId: TaskId) {
 }
 
 /** The message a question would be for these people, and what the outbound scan holds. */
-export function useCompose(id: InboxItemId, personIds: readonly PersonId[], enabled: boolean) {
+export function useCompose(id: InboxItemId, personIds: readonly PersonId[]) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: [...INBOX_KEY, 'compose', id, personIds],
-    enabled,
     queryFn: async () =>
       readJson(
         await client.inbox[':id'].compose.$get({
