@@ -1,5 +1,5 @@
 import {
-  type Answerer,
+  Answerer,
   type CardDecider,
   clipText,
   endedOnBranch,
@@ -454,6 +454,24 @@ export function listAnsweredByFoldKey(
         ),
       )
       .orderBy(desc(schema.inboxItems.createdAt), desc(schema.inboxItems.id))
+      .all(),
+  );
+}
+
+/** The cards agents answered since `since`, dated by the card's last write, for a caller that counts them by kind. */
+export function listAnsweredByAgentsSince(db: DbReader, since: string): InboxItemDto[] {
+  return toInboxItemDtos(
+    db,
+    db
+      .select()
+      .from(schema.inboxItems)
+      .where(
+        and(
+          inArray(schema.inboxItems.state, ANSWERED_STATES),
+          gte(schema.inboxItems.updatedAt, since),
+          sql`json_extract(${schema.inboxItems.answer}, '$.answerer') = ${Answerer.Agent}`,
+        ),
+      )
       .all(),
   );
 }

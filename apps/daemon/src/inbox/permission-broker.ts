@@ -100,6 +100,7 @@ import {
   limitCardTitle,
   limitOptions,
   NOTE_NEEDED_DETAIL,
+  PLAIN_CALL_DETAIL,
 } from './limit-card';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
 import {
@@ -396,6 +397,11 @@ interface Ask {
   readonly chatOnce?: Provider;
   /** A Read of the checkout's secret: its card is the builder's alone, never an agent's to answer. */
   readonly secret?: boolean;
+  /**
+   * A command that runs inside the sandbox and hits no hazard, or an edit in the session's own copy: the only
+   * calls whose Allow once the builder can hand to an agent. Set where the call is judged, never worked out after.
+   */
+  readonly plain?: boolean;
 }
 
 /** Why an unattended lane skipped what would have been a card, by kind; null where the kind says it. */
@@ -812,6 +818,9 @@ export function createPermissionBroker(
       ...(ask?.secret === true ? { [SECRET_READ_KEY]: true } : {}),
       ...(noted?.limit == null ? {} : { [LIMIT_DETAIL]: noted.limit }),
       ...(noteNeeded ? { [NOTE_NEEDED_DETAIL]: true } : {}),
+      ...(ask?.plain === true && !judged && !onceOnly && !chatOnce && grant === null
+        ? { [PLAIN_CALL_DETAIL]: true }
+        : {}),
     };
     const brief = permissionBrief({
       subject: subjectOf(req, ask),
@@ -1047,13 +1056,14 @@ export function createPermissionBroker(
         kind: SkipKind.EndlessLoop,
       };
     }
-    if (sandbox.commandsAsk === true) return { summary: command };
+    const plain = hit === null;
+    if (sandbox.commandsAsk === true) return { summary: command, plain };
     if (hit === null && !req.escalated && unread === null && unreadable === null)
       return { behavior: 'allow' };
     const kind = hit !== null ? SkipKind.HazardCard : SkipKind.UnreadHazard;
     return hit?.name === DEPS_HAZARD && hit.words[0] === 'pnpm'
       ? { summary: command, body: [PNPM_CARD_BODY, commandParagraph(command)].join('\n\n'), kind }
-      : { summary: command, kind };
+      : { summary: command, kind, plain };
   }
 
   /**
@@ -1151,6 +1161,7 @@ export function createPermissionBroker(
         summary: realPath,
         realPaths: [realPath],
         ...(editor ? { kind: SkipKind.EditorConfigWrite } : {}),
+        plain: !editor && access === 'ok' && isEqualOrUnder(realPath, sandbox.fileAccess.checkout),
       };
     } catch {
       return UNJUDGED_PATH;

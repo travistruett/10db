@@ -288,6 +288,7 @@ import {
   openFailedCardFor,
   postWaitingSettledNotice,
   prerequisiteDepths,
+  answeredByAgents,
   readDelegation,
   requestMcpApproval,
   setDelegation,
@@ -1645,9 +1646,13 @@ export function createServices(deps: {
       });
       return { autoMode };
     },
-    inboxDelegation: () => ({ delegation: readDelegation(db, deps.state.now()) }),
+    inboxDelegation: () => ({
+      delegation: readDelegation(db, deps.state.now()),
+      answeredByAgents: answeredByAgents(db, deps.state.now()),
+    }),
     setInboxDelegation: (input) => ({
       delegation: deps.state.write((ctx) => setDelegation(ctx, input.delegation)),
+      answeredByAgents: answeredByAgents(db, deps.state.now()),
     }),
     eventsHead: () => latestEventSeq(db),
     listNetworkHosts(projectId) {

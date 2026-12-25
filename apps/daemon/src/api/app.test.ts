@@ -5,6 +5,7 @@ import {
   DevUiConnectionDto,
   JudgeDecision,
   mintId,
+  NONE_ANSWERED_BY_AGENTS,
 } from '@10db/contracts';
 import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
@@ -99,7 +100,7 @@ describe('who answered a card', () => {
     const services = stubServices({
       setInboxDelegation: () => {
         reached += 1;
-        return { delegation: null };
+        return { delegation: null, answeredByAgents: NONE_ANSWERED_BY_AGENTS };
       },
     });
     const put = (headers: Record<string, string>) =>
