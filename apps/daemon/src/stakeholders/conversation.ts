@@ -104,14 +104,14 @@ export function newMessages(input: {
   return counted.sort((a, b) => compareTs(a.ts, b.ts));
 }
 
-/** The people a participant mentioned who are neither the bot nor already in the conversation. */
+/** The people `messages` mention who are neither the bot nor already in the conversation. */
 export function mentionsToAdd(
-  messages: readonly SlackMessage[],
+  messages: readonly { readonly text: string }[],
   participants: readonly string[],
   botUserId: string,
 ): string[] {
   const found: string[] = [];
-  for (const { text } of newMessages({ messages, participants, botUserId, afterTs: '0' })) {
+  for (const { text } of messages) {
     for (const match of text.matchAll(MENTION)) {
       const id = match[1];
       if (id !== undefined && id !== botUserId && !participants.includes(id) && !found.includes(id))

@@ -42,6 +42,7 @@ import {
   type ShapeViewDto,
   type StartShapeInput,
   type TaskId,
+  type ShapeUndoAcceptResult,
 } from '@10db/contracts';
 import {
   countShapeFiles,
@@ -144,7 +145,6 @@ import {
   undoAccept,
   withdrawConvertedDecision,
   withdrawConvertedPrinciple,
-  type UndoneAccept,
 } from './undo';
 import { buildStartCounts } from './preview';
 import { buildShapeView, fileDtoOf, type ViewWorld } from './view';
@@ -312,7 +312,7 @@ export interface ShapeService {
    * Undo Accept: takes back the plan's latest Accept in one write and never stops a run. Throws
    * InvalidError for an Accept undone or not the latest, ConflictError for a task that has a run.
    */
-  undoAccept(shapeId: ShapeId, acceptId: ShapeAcceptId): UndoneAccept;
+  undoAccept(shapeId: ShapeId, acceptId: ShapeAcceptId): ShapeUndoAcceptResult;
   /** What Accept and Start would do with these pending proposals: the confirm's counts. Writes nothing. */
   startCounts(shapeId: ShapeId, proposalIds: readonly ShapeProposalId[]): ShapeStartCountsDto;
   /** Withdraw Decision: a decision the conversation wrote, with the builder's reason. */

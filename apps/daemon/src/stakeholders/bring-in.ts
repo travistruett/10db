@@ -51,14 +51,14 @@ export async function bringIn(
   // Mentions an earlier tick answered with a refusal or a full line are passed over; a later one is still tried.
   const keyOf = (m: { ts: string }): string => `${open.id}/${m.ts}`;
   const fresh = counted.filter(
-    (m) => !deps.handled.has(keyOf(m)) && mentionsToAdd([toSlack(m)], participants, bot).length > 0,
+    (m) => !deps.handled.has(keyOf(m)) && mentionsToAdd([m], participants, bot).length > 0,
   );
   const mention = fresh[0];
   if (!mention) return false;
   const markHandled = (): void => {
     for (const m of fresh) deps.handled.add(keyOf(m));
   };
-  const newIds = mentionsToAdd(fresh.map(toSlack), participants, bot);
+  const newIds = mentionsToAdd(fresh, participants, bot);
   const names = new Map<string, string>();
   for (const id of newIds) names.set(id, await client.userInfo(id).catch(() => id));
   const newNames = newIds.map((id) => names.get(id) ?? id);
@@ -134,15 +134,4 @@ export async function bringIn(
     return false;
   }
   return true;
-}
-
-function toSlack(m: { ts: string; userId: string; text: string }): SlackMessage {
-  return {
-    ts: m.ts,
-    user: m.userId,
-    botId: null,
-    subtype: null,
-    text: m.text,
-    metadata: null,
-  };
 }
