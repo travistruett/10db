@@ -75,6 +75,7 @@ import {
 } from './slack-picture-post';
 import type { PassReviewDeps } from './pass-review';
 import { scratchBranchName } from './scratch-gate';
+import { setReviewLeft } from './review-left';
 import { worktreeLockReason } from './worktree-cut';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { copyFolderOf, openPassInCopy as openPass } from '../../test/open-pass-in-copy';
@@ -670,7 +671,12 @@ describe('the review before the first pull request', () => {
     expect(h.gh.prCreates()).toEqual([]);
     expect(getPassProgress(h.store.db, passId).notices.map((n) => n.id)).toContain('pr-held');
 
-    expect(await prs.open(passId, { ready: true })).toMatchObject({ review: 'unchanged' });
+    // A review cut short has files still to read, which must not hold the answered pull request.
+    const from = getPassProgress(h.store.db, passId).reviewedSha ?? '';
+    h.state.write((w) => {
+      setReviewLeft(w, passId, { from, files: ['src/settings/page.tsx'], partial: [] });
+    });
+    expect(await prs.open(passId, { ready: true })).toMatchObject({ review: 'started' });
     await h.jobs.idle();
     expect(h.gh.prCreates()).toHaveLength(1);
     expect(getPassProgress(h.store.db, passId).notices.map((n) => n.id)).not.toContain('pr-held');

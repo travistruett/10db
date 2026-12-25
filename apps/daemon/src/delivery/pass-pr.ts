@@ -701,8 +701,12 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
         // then reviewed, opens it anyway, and a fix committed since is reviewed in turn. A review that
         // can't run holds nothing: the pull request opens, and the checks after it ask once more and
         // say so if it still can't.
-        deps.state.write((w) => clearPassNotice(w, passId, PR_HELD_NOTICE));
-        if (reviews && !unchanged(sha) && getPassPullRequest(db, passId) === null && deps.review) {
+        const wasHeld = deps.state.write((w) => clearPassNotice(w, passId, PR_HELD_NOTICE));
+        // Open PR Anyway at the reviewed commit holds nothing, though a cut review left files the
+        // checks after the pull request are still to read.
+        const anyway = wasHeld && getPassProgress(db, passId).reviewedSha === sha;
+        const before = !anyway && getPassPullRequest(db, passId) === null;
+        if (reviews && before && !unchanged(sha) && deps.review) {
           const did = await reviewPassTip(
             { ...deps, ...deps.review },
             { passId, sha, baseRef: `refs/remotes/origin/${shown.base}`, signal },
