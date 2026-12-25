@@ -57,7 +57,6 @@ export type ShapeApiServices = Pick<
   | 'unpinShapeProposal'
   | 'restoreShapeProposal'
   | 'dropShapeProposal'
-  | 'addShapeFile'
   | 'addChatFile'
   | 'chatFiles'
   | 'removeChatFile'
@@ -242,7 +241,6 @@ export function createShapeServices(deps: {
     dropShapeProposal: (shapeId, id) => {
       shape.dropProposal(shapeId, id);
     },
-    addShapeFile: (shapeId, file) => shape.addFile(shapeId, file),
     addChatFile: (chatId, file) => shape.addChatFile(chatId, file),
     chatFiles: (chatId) => shape.chatFiles(chatId),
     removeChatFile: (chatId, fileId) => {

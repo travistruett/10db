@@ -10,6 +10,7 @@ import {
   TaskDto,
   mintId,
 } from '@10db/contracts';
+import { z } from 'zod';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
@@ -104,7 +105,12 @@ describe('a pass app over HTTP', () => {
       name: 'Polish',
       taskIds: [task.id],
     });
-    const copyOf = () => api().get(`/passes/${opened.pass.id}`, PassViewDto);
+    const copyOf = async () => {
+      const views = await api().get('/passes?live=true', z.array(PassViewDto));
+      const view = views.find((v) => v.pass.id === opened.pass.id);
+      if (!view) throw new Error('the pass is not live');
+      return view;
+    };
     await waitForAsync(async () => (await copyOf()).pass.copy.state === 'ready');
     const app = (await copyOf()).pass.copy.appUrl ?? '';
     // The copy's app is on a port of its own, and nothing runs at the project's address.

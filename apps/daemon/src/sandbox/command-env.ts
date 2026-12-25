@@ -5,6 +5,7 @@ import {
   COPY_NAME_VARIABLE,
   PLACE_VARIABLE,
   Place,
+  appPortOf,
   composeProjectFor,
   type CopyId,
   type CopyName,
@@ -88,12 +89,6 @@ export interface RunTarget {
   readonly appUrl?: string;
 }
 
-const portOf = (url: string): number => {
-  const parsed = new URL(url);
-  if (parsed.port !== '') return Number(parsed.port);
-  return parsed.protocol === 'https:' ? 443 : 80;
-};
-
 /**
  * `env` with the variables that name a run's app and copy. Apply it last, so neither the project's env nor
  * the daemon's own can name another app's port or another copy.
@@ -106,7 +101,7 @@ export function withRunTarget(
   const { appUrl, appPort } = target;
   const app =
     appUrl !== undefined
-      ? { port: portOf(appUrl), url: appUrl }
+      ? { port: appPortOf(appUrl), url: appUrl }
       : appPort === undefined
         ? null
         : { port: appPort };

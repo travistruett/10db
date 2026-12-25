@@ -86,19 +86,14 @@ export const Title = z
 /** The longest task why: one sentence. */
 export const WHY_MAX = 200;
 
-/** One line of at most `max` characters, empty allowed; each refusal names the field. */
-function oneLine(field: string, max: number) {
-  return z
-    .string()
-    .max(max, `The ${field} is at most ${String(max)} characters`)
-    .refine(
-      (t) => !CONTROL_CHARACTER.test(t),
-      `The ${field} is one line, with no control characters such as newlines or tabs`,
-    );
-}
-
 /** Why a task matters, in one sentence; empty means none. */
-export const Why = oneLine('why', WHY_MAX);
+export const Why = z
+  .string()
+  .max(WHY_MAX, `The why is at most ${String(WHY_MAX)} characters`)
+  .refine(
+    (t) => !CONTROL_CHARACTER.test(t),
+    'The why is one line, with no control characters such as newlines or tabs',
+  );
 
 const GlobbedDef = z.object({ name: Name, globs: z.array(z.string().min(1)).min(1) });
 
@@ -797,14 +792,18 @@ export const APP_URL_VARIABLE = 'TENDB_APP_URL';
 export const APP_URL_IS_DAEMON =
   "That is 10db's own address: an app address names your dev server's port";
 
+/** The port an app address reaches: the one it names, else its scheme's. */
+export function appPortOf(url: string): number {
+  const { port, protocol } = new URL(url);
+  return port === '' ? (protocol === 'https:' ? 443 : 80) : Number(port);
+}
+
 /**
  * Whether the app address is on the port the daemon listens on. Every app address is a loopback
  * origin, so its port alone says it would reach the daemon's API.
  */
 export function isDaemonAddress(appUrl: AppUrl, daemonPort: number): boolean {
-  const url = new URL(appUrl);
-  const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-  return port === daemonPort;
+  return appPortOf(appUrl) === daemonPort;
 }
 
 /**

@@ -50,10 +50,6 @@ export interface AssessorDeps {
   readonly asker: AreaNamer | null;
   readonly logger: Logger;
   readonly clock: Clock;
-  /** Overrides `ASSESS_MS`. */
-  readonly askMs?: number;
-  /** Overrides `SCHEDULE_MS`. */
-  readonly scheduleMs?: number;
 }
 
 const fail = (message: string): AssessOutcome => ({ ok: false, message });
@@ -124,7 +120,7 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
         areaNames: input.areaNames,
         gateCommands: input.gateCommands,
       }),
-      deps.askMs ?? ASSESS_MS,
+      ASSESS_MS,
       signal,
       project,
       deps.clock,
@@ -217,7 +213,7 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
           waiting.delete(projectId);
           if (running.has(projectId)) trailing.add(projectId);
           else runScheduled(projectId, false);
-        }, deps.scheduleMs ?? SCHEDULE_MS),
+        }, SCHEDULE_MS),
       );
     },
     stop() {

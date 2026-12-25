@@ -142,24 +142,7 @@ export function ghCall(ctx: NetworkContext, signal: AbortSignal): GhCall {
 }
 
 function flagOf(projectId: ProjectId, card: Card) {
-  return {
-    projectId,
-    workstreamId: null,
-    title: card.title,
-    body: card.body,
-    ...(card.foldKey ? { foldKey: card.foldKey } : {}),
-    ...(card.refresh ? { refresh: true } : {}),
-    ...(card.sentUp ? { sentUp: card.sentUp } : {}),
-    tier: card.tier,
-    urgency: card.urgency,
-    closesWhen: card.closesWhen,
-    decision: card.decision,
-    ...(card.escalation ? { escalation: card.escalation } : {}),
-    ...(card.detail ? { detail: card.detail } : {}),
-    ...(card.options ? { options: card.options } : {}),
-    ...(card.brief ? { brief: card.brief } : {}),
-    ...(card.waits ? { waits: true } : {}),
-  };
+  return { ...card, projectId, workstreamId: null };
 }
 
 /**
@@ -244,3 +227,6 @@ export function withdraw(
     if (open) inbox.withdraw(open.id);
   }
 }
+
+/** Whether the daemon stopped; a function, so a check after an await is not read as the one before. */
+export const stopped = (signal: AbortSignal): boolean => signal.aborted;

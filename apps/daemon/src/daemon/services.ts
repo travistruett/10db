@@ -87,6 +87,8 @@ import {
   type InboxItemDto,
   Answerer,
   isWaitingCard,
+  OPEN_PASS_STATES,
+  type PassOpenedDto,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -234,12 +236,13 @@ import type { Logger } from '../log';
 import {
   type ApiServices,
   type KindOf,
-  leavesPlan,
   newProjectYours,
   newTaskYours,
   projectPatchYours,
+  refuseApproval,
   refuseYours,
   taskPatchYours,
+  undoYours,
   type TaskLookupServices,
   type TaskRemovalServices,
   type TaskStarted,
@@ -256,7 +259,6 @@ import {
   workstreamChanges,
   type BatchStarter,
   type LandingProtections,
-  type PassOpened,
   type PassOpenInput,
   type PassPullRequests,
   type Shipper,
@@ -613,7 +615,7 @@ export function createServices(deps: {
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
-  readonly openPass: (input: PassOpenInput) => Promise<PassOpened>;
+  readonly openPass: (input: PassOpenInput) => Promise<PassOpenedDto>;
   /** Takes a task out of its pass in the project's delivery queue, stopping its lane through the runner. */
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
@@ -627,7 +629,7 @@ export function createServices(deps: {
   /** Try Again on a pass's copy: queues it again from the step that failed, answers its ask or checks it again. */
   readonly retryPassCopy: (passId: PassId, answer?: AppAnswer) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
-  readonly joinPass: (passId: PassId, input: PassJoinRequest) => Promise<PassJoined>;
+  readonly joinPass: (passId: PassId, input: PassJoinRequest, by: Answerer) => Promise<PassJoined>;
   /** Discards a task's saved Workbench work in its project's delivery queue. */
   readonly discardKeptWork: (taskId: TaskId) => Promise<void>;
   /** As `discardKeptWork`, with a write run in the same transaction: a refusal keeps the work. */
@@ -1195,9 +1197,9 @@ export function createServices(deps: {
         reach,
       ).map(deps.landingProtections.withBatch);
     },
-    async openPass(projectId, input) {
+    async openPass(projectId, input, by) {
       refuseArchived(db, projectId);
-      let opened: PassOpened;
+      let opened: PassOpenedDto;
       try {
         opened = await deps.openPass({
           projectId,
@@ -1208,7 +1210,7 @@ export function createServices(deps: {
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
           ...(input.model === undefined ? {} : { model: input.model }),
           ...(input.effort === undefined ? {} : { effort: input.effort }),
-          send: { firstMessage: input.firstMessage },
+          send: { firstMessage: input.firstMessage, by },
         });
       } catch (error) {
         throw openFailure(error);
@@ -1216,7 +1218,6 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
-    passView: (passId) => passView(db, passId, waitOf, setupActionOf),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);
@@ -1258,12 +1259,7 @@ export function createServices(deps: {
     },
     abandonPass(passId) {
       const pass = getPass(db, passId);
-      const states: readonly PassState[] = [
-        PassState.Open,
-        PassState.Closing,
-        PassState.Abandoning,
-      ];
-      if (!states.includes(pass.state))
+      if (!OPEN_PASS_STATES.includes(pass.state))
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open or closing pass is abandoned`,
         );
@@ -1289,8 +1285,8 @@ export function createServices(deps: {
         },
         projectId,
       ),
-    async addPassPages(passId, input) {
-      await deps.joinPass(passId, input);
+    async addPassPages(passId, input, by) {
+      await deps.joinPass(passId, input, by);
       deps.scheduler.requestTick();
       return passView(db, passId, waitOf, setupActionOf);
     },
@@ -1380,7 +1376,7 @@ export function createServices(deps: {
     },
     passPullRequest: (passId) => deps.passPullRequests.preview(passId),
     openPassPullRequest: (passId, input) => deps.passPullRequests.open(passId, input),
-    async sendToAgent(taskId, noticeId) {
+    async sendToAgent(taskId, noticeId, by) {
       const task = getTask(db, taskId);
       const message = TaskMessageId.safeParse(noticeId);
       const onThread =
@@ -1402,12 +1398,14 @@ export function createServices(deps: {
       const offered = message.success && onThread !== null ? message.data : null;
       // A go-ahead names a call of this pass's page; with no open pass there is nothing to approve.
       const allowThis = offered !== null && isAllowThisOffer(db, offered);
+      if (allowThis) refuseApproval(by);
       if (allowThis && pass?.state !== PassState.Open)
         throw new ConflictError('That go-ahead can only go to a page of an open pass');
       if (offered !== null && deps.state.write((ctx) => takeOffer(ctx, offered)) === null)
         throw new ConflictError('That notice was sent to the agent already');
       try {
-        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] });
+        // The notice's own words, whoever pressed for them.
+        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] }, Answerer.Builder);
       } catch (error) {
         if (offered !== null)
           deps.state.write((ctx) => {
@@ -1577,11 +1575,11 @@ export function createServices(deps: {
     },
     undoActivity(seq, by) {
       const undo = getPostedNotice(db, seq)?.data.decision?.undo;
-      if (undo?.state === 'undoable' && undo.action.kind === 'move_project') {
-        const { projectId, accountId } = undo.action;
-        const from = getProject(db, projectId).accountId;
-        refuseYours(by, leavesPlan(from, accountId, kindOfAccount) ? ['accountId'] : []);
-      }
+      if (undo?.state === 'undoable')
+        refuseYours(
+          by,
+          undoYours(undo.action, (id) => getProject(db, id).accountId, kindOfAccount),
+        );
       return activityActions.undo(seq);
     },
     askNextTime: (seq, asking) => {

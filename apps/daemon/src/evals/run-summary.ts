@@ -29,8 +29,8 @@ export const runSummary = (run: ParsedRun): EvalRunSummaryDto => ({
   fingerprint: run.fingerprint,
 });
 
-/** A run's whole cost: the models' sum, null when any model's is unknown or there is none. */
-export function runCost(models: readonly EvalModelResultDto[]): number | null {
+/** A whole cost: the sum, null when any part's is unknown or there is none. */
+export function runCost(models: readonly { costUsd: number | null }[]): number | null {
   if (models.length === 0) return null;
   let sum = 0;
   for (const model of models) {

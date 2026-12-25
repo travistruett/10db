@@ -12,16 +12,21 @@ import {
 import { ProjectPatchRequest } from '../project-patch-route';
 import { type Actions, Because, Who } from './action';
 
+/** What a project keeps out of an agent's answer. */
+const HARNESS_ENV = "the values its Claude Code settings put in a session's environment";
+
 export const PROJECTS_ACTIONS = {
   'GET /projects': {
     name: 'projects.list',
     says: 'List the active projects with their settings',
     who: Who.Agent,
+    trims: HARNESS_ENV,
   },
   'GET /projects/archived': {
     name: 'projects.list-archived',
     says: 'List the archived projects',
     who: Who.Agent,
+    trims: HARNESS_ENV,
   },
   'POST /projects': {
     name: 'projects.create',
@@ -29,6 +34,7 @@ export const PROJECTS_ACTIONS = {
     who: Who.Partly,
     yours:
       'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; and an account billed by use in place of a plan',
+    trims: HARNESS_ENV,
     body: { kind: 'json', schema: ProjectInput },
   },
   'PATCH /projects/:projectId': {
@@ -37,6 +43,7 @@ export const PROJECTS_ACTIONS = {
     who: Who.Partly,
     yours:
       'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; a move from a plan to an account billed by use; and work held for you landing by itself',
+    trims: HARNESS_ENV,
     body: { kind: 'json', schema: ProjectPatchRequest },
   },
   'POST /projects/:projectId/archive': {
@@ -60,12 +67,14 @@ export const PROJECTS_ACTIONS = {
     name: 'projects.set-icon',
     says: "Set a project's icon from a PNG, JPEG or WebP",
     who: Who.Agent,
+    trims: HARNESS_ENV,
     body: { kind: 'file' },
   },
   'DELETE /projects/:projectId/icon': {
     name: 'projects.remove-icon',
     says: "Put a project's initials back in place of its icon",
     who: Who.Agent,
+    trims: HARNESS_ENV,
   },
   'GET /projects/:projectId/icon': {
     name: 'projects.get-icon',

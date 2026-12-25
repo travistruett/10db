@@ -42,7 +42,7 @@ function withoutComments(text: string): string {
   while (i < text.length) {
     const ch = text[i] ?? '';
     if (ch === '"') {
-      const end = stringEnd(text, i);
+      const end = jsonStringEnd(text, i);
       out += text.slice(i, end);
       i = end;
     } else if (ch === '/' && text[i + 1] === '/') {
@@ -58,8 +58,22 @@ function withoutComments(text: string): string {
   return out;
 }
 
+/**
+ * The index just past the string literal that opens at `start`, looking no further than `limit`. A
+ * `'` or `"` string ends at a line's end too, so an apostrophe in JSX text hides nothing after it.
+ */
+export function stringEnd(text: string, start: number, limit = text.length): number {
+  const quote = text[start];
+  let i = start + 1;
+  while (i < limit && text[i] !== quote) {
+    if (text[i] === '\n' && quote !== '`') return i;
+    i += text[i] === '\\' ? 2 : 1;
+  }
+  return Math.min(i + 1, limit);
+}
+
 /** The index just past the JSON string that opens at `start`. */
-function stringEnd(text: string, start: number): number {
+function jsonStringEnd(text: string, start: number): number {
   let i = start + 1;
   while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
   return i + 1;
@@ -72,7 +86,7 @@ function withoutTrailingCommas(text: string): string {
   while (i < text.length) {
     const ch = text[i] ?? '';
     if (ch === '"') {
-      const end = stringEnd(text, i);
+      const end = jsonStringEnd(text, i);
       out += text.slice(i, end);
       i = end;
       continue;
@@ -191,14 +205,7 @@ class ImportScanner {
 
   /** Steps past the string or template literal that opens here. */
   skipString(): void {
-    const quote = this.text[this.at];
-    this.at += 1;
-    while (this.at < this.text.length && this.text[this.at] !== quote) {
-      // A `'` or `"` string ends at a line's end, so an apostrophe in JSX text hides nothing after it.
-      if (this.text[this.at] === '\n' && quote !== '`') return;
-      this.at += this.text[this.at] === '\\' ? 2 : 1;
-    }
-    this.at += 1;
+    this.at = stringEnd(this.text, this.at);
   }
 
   /** The one-line `'…'` or `"…"` literal that opens here, read past; null (reading nothing) otherwise. */

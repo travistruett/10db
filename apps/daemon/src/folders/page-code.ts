@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import type { SurveyTexts } from '../git';
 import { treeGlobs } from './area-candidates';
+import { parentOf } from './broad-areas';
 import {
   importSpecifiers,
   isSourceFile,
@@ -56,11 +57,6 @@ export interface PageCode {
 
 const under = (path: string, folder: string): boolean =>
   folder === '' ? path !== '' : path.startsWith(`${folder}/`);
-
-const parentOf = (path: string): string => {
-  const dir = posix.dirname(path);
-  return dir === '.' ? '' : dir;
-};
 
 /** The unit's tracked source files, less those of a package inside it. */
 export function unitSourceFiles(files: readonly string[], unit: string): string[] {

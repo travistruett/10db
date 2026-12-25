@@ -30,6 +30,12 @@ header is an agent whatever token it holds. A route with no entry is refused to 
 until it has one. `GET /actions` lists the table and `GET /actions/:name` gives one entry with the schema of its body and
 query, which are the ones the route parses with. Nothing is stored about a refused call.
 
+What an agent writes where the builder writes (a session, a task's thread, a page's first message) is stored under a mark
+(`fromAgent` in `packages/contracts`), and everything that reads the builder's word asks for it: a sign-off, a plan's
+citations, a standing rule. A turn holds the builder's messages or agents', never both, and a session with Full access
+takes only the builder's (`conversation/agent-starters.ts`). An answer an agent gets leaves out sign-in links and what
+`trims` names.
+
 Every account kind behaves the same: the table is about the caller, not the model behind it.
 
 ## Why

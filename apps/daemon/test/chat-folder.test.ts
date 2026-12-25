@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConversationItemKind,
   parseItemBody,
   ChatId,
@@ -32,7 +33,7 @@ function openHere(tabPosition?: number): ChatDto {
 }
 
 const say = (chat: ChatDto, text: string) =>
-  w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] });
+  w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] }, Answerer.Builder);
 
 const notices = (chat: ChatDto): string[] =>
   listItems(w.state.db, chat.conversationId, {})

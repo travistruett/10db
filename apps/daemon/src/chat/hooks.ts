@@ -14,6 +14,7 @@ import {
   NestedKnows,
   DeniedBy,
   ShapeEventKind,
+  isFromAgent,
   parseItemBody,
   InvalidError,
   Provider,
@@ -306,12 +307,17 @@ export interface ChatHooksDeps {
   readonly firstChange?: (chatId: ChatId, kind: FirstChangeKind) => void;
 }
 
-/** A builder message's words for the session: under its id, with each picture not sent as a block named by path. */
+/**
+ * A message's words for the session: under its id, with each picture not sent as a block named by path. An agent's
+ * mark opens a line of its own.
+ */
 function messageText(message: DeliverableMessage, blocks: ReadonlySet<string>): string {
   const paths = message.files
     .filter((f) => !blocks.has(f.id))
     .map((f) => `[picture] ${f.storedPath}`);
-  return [`[m:${message.id}] ${message.body}`, ...paths].join('\n');
+  const id = `[m:${message.id}]`;
+  const said = isFromAgent(message.body) ? [id, message.body] : [`${id} ${message.body}`];
+  return [...said, ...paths].join('\n');
 }
 
 /** The presses whose note carries an ask for the session: Plan's reviews and the Figma presses. */
@@ -634,6 +640,8 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     },
 
     turnAccess: (conv) => turnAccess.get(chatOf(conv).id) ?? null,
+
+    fullAccess: (conv) => chatOf(conv).fullAccess,
 
     onState(conv, to) {
       const chat = chatOf(conv);

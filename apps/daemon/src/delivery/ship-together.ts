@@ -22,6 +22,7 @@ import {
 import {
   deleteAppSetting,
   getAppSetting,
+  readAppSetting,
   getBatch,
   getGoal,
   getTask,
@@ -64,8 +65,7 @@ const recordSetting = (taskId: TaskId): string => `ship-together:${taskId}`;
 const splitSetting = (taskId: TaskId): string => `ship-together-split:${taskId}`;
 
 function recordOf(db: DbReader, taskId: TaskId): z.infer<typeof ShipRecord> | null {
-  const parsed = ShipRecord.safeParse(getAppSetting(db, recordSetting(taskId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, recordSetting(taskId), ShipRecord, null);
 }
 
 /**

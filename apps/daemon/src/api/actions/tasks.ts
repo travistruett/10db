@@ -99,15 +99,14 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/thread': {
     name: 'tasks.send-message',
     says: "Write in a task's thread, with pictures if you have them",
-    who: Who.Partly,
-    yours: 'a message in a session that has Full access',
+    who: Who.Agent,
     body: { kind: 'form', schema: TaskThreadForm, files: ['picture'] },
   },
   'POST /tasks/:taskId/thread/:messageId/send-to-agent': {
     name: 'tasks.send-notice-to-agent',
     says: 'Send the text a notice offers to the agent on a task',
     who: Who.Partly,
-    yours: 'a message in a session that has Full access',
+    yours: 'the go-ahead for a call auto mode stopped',
   },
   'GET /tasks/:taskId/session': {
     name: 'tasks.get-workplace',

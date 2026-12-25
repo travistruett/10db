@@ -1,3 +1,4 @@
+import { Answerer } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { chatWorld, type ChatWorld } from './chat-world';
 
@@ -24,7 +25,7 @@ describe('Full access switched during a turn', () => {
         return { text: 'Understood.' };
       };
     });
-    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
+    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] }, Answerer.Builder);
     await started;
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess ?? false).toBe(false);
 
@@ -39,7 +40,7 @@ describe('Full access switched during a turn', () => {
     expect((await w.chat.patch(chat.id, { fullAccess: true })).fullAccessPending).toBe(true);
 
     // The next message, queued behind the running turn, starts the turn that has the new access.
-    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] });
+    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] }, Answerer.Builder);
     release();
     await w.engine.settled(chat.conversationId);
     expect(w.chat.get(chat.id).fullAccessPending).toBe(false);
@@ -52,7 +53,7 @@ describe('Full access switched during a turn', () => {
     w = chatWorld();
     const chat = w.open();
     // The turn is `starting` the moment the message is sent: its session is not launched yet.
-    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
+    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] }, Answerer.Builder);
     expect(w.engine.openLaunch(chat.conversationId)).toBeNull();
 
     const on = await w.chat.patch(chat.id, { fullAccess: true });
@@ -64,7 +65,7 @@ describe('Full access switched during a turn', () => {
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess ?? false).toBe(false);
     expect(w.chat.get(chat.id).fullAccessPending).toBe(true);
 
-    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] });
+    w.chat.send(chat.conversationId, { text: 'two', mentions: [], pictures: [] }, Answerer.Builder);
     await w.engine.settled(chat.conversationId);
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess).toBe(true);
     expect(w.chat.get(chat.id).fullAccessPending).toBe(false);

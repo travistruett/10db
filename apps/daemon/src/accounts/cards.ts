@@ -54,6 +54,11 @@ export interface AccountCard {
   readonly brief?: CardBrief;
 }
 
+const BY_ACCOUNT_SETTLED: CardClosesWhen = {
+  by: 'withdrawn',
+  when: 'the account is ready or the pause ends (accounts/stale-cards)',
+};
+
 /** The longest an account's or project's name runs in a title or sentence of a card: the rest is cut. */
 const NAME_ROOM = 20;
 const named = (name: string): string => clipText(name, NAME_ROOM);
@@ -180,10 +185,7 @@ export function usageLimitCard(
   return {
     tier: CardTier.Ask,
     urgency: Urgency.High,
-    closesWhen: {
-      by: 'withdrawn',
-      when: 'the account is ready or the pause ends (accounts/stale-cards)',
-    },
+    closesWhen: BY_ACCOUNT_SETTLED,
     decision: decidedByBuilder(BuilderOwns.Money),
     title: fitTitle(
       moves.length > 0
@@ -541,10 +543,7 @@ export function capCard(account: AccountRow, cap: CapStatus): AccountCard {
   return {
     tier: CardTier.Ask,
     urgency: Urgency.High,
-    closesWhen: {
-      by: 'withdrawn',
-      when: 'the account is ready or the pause ends (accounts/stale-cards)',
-    },
+    closesWhen: BY_ACCOUNT_SETTLED,
     decision: decidedByBuilder(BuilderOwns.Money),
     title: fitTitle(`${named(account.label)} reached its monthly cap. Raise it?`),
     brief: {
@@ -588,10 +587,7 @@ export function refusedCard(account: AccountRow, refusal: AccountRefusal): Accou
   return {
     tier: CardTier.Ask,
     urgency: Urgency.High,
-    closesWhen: {
-      by: 'withdrawn',
-      when: 'the account is ready or the pause ends (accounts/stale-cards)',
-    },
+    closesWhen: BY_ACCOUNT_SETTLED,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(`Sessions on ${named(account.label)} are being refused`),
     brief: {
@@ -648,10 +644,7 @@ export function confirmCard(account: AccountRow, email: string): AccountCard {
   return {
     tier: CardTier.Ask,
     urgency: Urgency.High,
-    closesWhen: {
-      by: 'withdrawn',
-      when: 'the account is ready or the pause ends (accounts/stale-cards)',
-    },
+    closesWhen: BY_ACCOUNT_SETTLED,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(`${named(account.label)} is signed in. Confirm its login?`),
     brief: {
@@ -685,10 +678,7 @@ export function signInCard(account: AccountRow, why: string | null = null): Acco
   return {
     tier: CardTier.Ask,
     urgency: Urgency.High,
-    closesWhen: {
-      by: 'withdrawn',
-      when: 'the account is ready or the pause ends (accounts/stale-cards)',
-    },
+    closesWhen: BY_ACCOUNT_SETTLED,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(`${named(account.label)} needs you to sign in again`),
     brief: {
@@ -736,10 +726,7 @@ export function secretCard(account: AccountRow): AccountCard {
   return {
     tier: CardTier.Ask,
     urgency: Urgency.High,
-    closesWhen: {
-      by: 'withdrawn',
-      when: 'the account is ready or the pause ends (accounts/stale-cards)',
-    },
+    closesWhen: BY_ACCOUNT_SETTLED,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(`${named(account.label)} needs its secret set`),
     brief: {
@@ -760,10 +747,7 @@ export function credentialsCard(account: AccountRow, refusal: AccountRefusal): A
   return {
     tier: CardTier.Ask,
     urgency: Urgency.High,
-    closesWhen: {
-      by: 'withdrawn',
-      when: 'the account is ready or the pause ends (accounts/stale-cards)',
-    },
+    closesWhen: BY_ACCOUNT_SETTLED,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(`${named(account.label)} has credentials it can't run on`),
     brief: {

@@ -10,6 +10,8 @@
   its area's file, with the schema it parses its body and query with. A schema only a route reads lives in
   `request-schemas.ts`, since the table can't import `app.ts`. A caller without the builder's answerer header is an
   agent, the window's own token included, so a test that stands for the window sends it (`test/api-client.ts`).
+- A service that keeps words the builder can write takes who asked (`askedBy(c)`) and stores an agent's under its mark:
+  a route that hands them on without it lets an agent speak as the builder.
 - A project patch that changes the account, backup or a harness needs both `expectedAccountId` and
   `expectedFallbackAccountId` (`project-patch-route.ts`).
 - `app-static.ts` serves the phone's app (`apps/desktop/dist-app/`, built by `pnpm --filter @10db/desktop

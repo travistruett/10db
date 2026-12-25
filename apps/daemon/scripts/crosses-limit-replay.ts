@@ -10,7 +10,6 @@ import {
 } from '@10db/contracts';
 import { createTestStore, patchJudgeConfig } from '@10db/db';
 import { z } from 'zod';
-import { systemClock } from '../src/clock';
 import { createEventBus, createStateStore } from '../src/events';
 import {
   readCommitted,
@@ -19,10 +18,10 @@ import {
   type ComposeServices,
 } from '../src/folders';
 import { createGit } from '../src/git';
-import { createJudge, type AssessAnswer, type Judge, type JudgeCredential } from '../src/judge';
-import { silentLogger } from '../src/log';
+import type { AssessAnswer, Judge } from '../src/judge';
 import { buildTrustPolicy, callRuns, crossesLimit, type LimitVerdict } from '../src/trust';
 import { replayRepo } from './crosses-limit-replay-repo';
+import { judgeCredentialFromEnv, replayJudge } from './replay-judge';
 
 /**
  * Replays commands through the crosses_limit judge in a lane of a project with Docker and localhost open and the
@@ -73,13 +72,7 @@ interface Case {
 
 const COPY_ID = CopyId.parse('0123456789ab');
 
-const Env = z.object({
-  OPENROUTER_API_KEY: z.string().min(1).optional(),
-  ANTHROPIC_API_KEY: z.string().min(1).optional(),
-  AWS_PROFILE: z.string().min(1).optional(),
-  AWS_REGION: z.string().min(1).optional(),
-});
-const env = Env.parse(process.env);
+const credential = judgeCredentialFromEnv(process.env);
 const { values: args } = parseArgs({
   options: {
     model: { type: 'string' },
@@ -430,22 +423,6 @@ const { only } = args;
 const cases = only === undefined ? CASES : CASES.filter((c) => c.command.includes(only));
 if (cases.length === 0) throw new ReplaySetupError(`no case's command holds "${String(only)}"`);
 
-function credentialOf(): JudgeCredential | null {
-  if (env.OPENROUTER_API_KEY !== undefined)
-    return { kind: AccountKind.OpenRouter, key: env.OPENROUTER_API_KEY };
-  if (env.ANTHROPIC_API_KEY !== undefined)
-    return { kind: AccountKind.AnthropicApiKey, key: env.ANTHROPIC_API_KEY };
-  if (env.AWS_PROFILE !== undefined && env.AWS_REGION !== undefined)
-    return {
-      kind: AccountKind.Bedrock,
-      region: env.AWS_REGION,
-      awsProfile: env.AWS_PROFILE,
-      bearerToken: null,
-    };
-  return null;
-}
-
-const credential = credentialOf();
 if (credential !== null && credential.kind !== AccountKind.OpenRouter && args.model === undefined)
   throw new Error(`--model names the ${credential.kind} model to ask`);
 const model = args.model ?? 'typesafe/jev-1.14';
@@ -501,18 +478,7 @@ const dryRun: Judge = {
     return dryRunFallback();
   },
 };
-const live =
-  credential === null
-    ? dryRun
-    : createJudge({
-        state,
-        clock: systemClock,
-        fetch,
-        readCredential: () => Promise.resolve(credential),
-        decisionModelIds: () => null,
-        off: false,
-        logger: silentLogger,
-      });
+const live = credential === null ? dryRun : replayJudge(state, credential);
 const judge: Judge = {
   off: live.off,
   ready: (decision) => live.ready(decision),

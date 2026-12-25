@@ -13,12 +13,14 @@ import {
   type PlaybookDto,
   type ProjectConfig,
   type ProjectDto,
+  type ProjectId,
   type ProjectPatch,
   type RadarSettingsDto,
   type Rigor,
   type SupportedAccountKind,
   type TaskDto,
   type TaskPatch,
+  type UndoAction,
 } from '@10db/contracts';
 import { Because } from './action';
 import { onlyYours } from './gate';
@@ -30,6 +32,11 @@ import { onlyYours } from './gate';
 export function refuseYours(by: Answerer, fields: readonly string[]): void {
   if (by === Answerer.Builder || fields.length === 0) return;
   throw new ForbiddenError(`${onlyYours(Because.Limit).message} (${fields.join(', ')})`);
+}
+
+/** Refuses an agent's call that would approve something as the builder. */
+export function refuseApproval(by: Answerer): void {
+  if (by === Answerer.Agent) throw new ForbiddenError(onlyYours(Because.Approval).message);
 }
 
 /** The project fields that widen what agents may run, reach or spend, or answer for the builder. */
@@ -166,3 +173,23 @@ export const rigorsWithPlanApproval = (playbook: Pick<PlaybookDto, 'rows'>): Rig
   playbook.rows
     .filter((row) => row.approvesPlan.value && row.steps.value.includes(StepRole.Plan))
     .map((row) => row.rigor);
+
+/**
+ * The parts of an undo that are the builder's. Each kind is named, so one added later doesn't compile until it
+ * says what an agent may put back.
+ */
+export function undoYours(
+  action: UndoAction,
+  accountOf: (id: ProjectId) => AccountId,
+  kindOf: KindOf,
+): string[] {
+  switch (action.kind) {
+    case 'move_project':
+      return leavesPlan(accountOf(action.projectId), action.accountId, kindOf) ? ['accountId'] : [];
+    case 'forget_claim_deadlock':
+    case 'cancel_sign_in_repair':
+    case 'restore_worktree':
+    case 'restore_tasks':
+      return [];
+  }
+}

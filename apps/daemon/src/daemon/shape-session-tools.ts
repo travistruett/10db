@@ -42,13 +42,9 @@ import {
   projectHooksForSession,
   readChatInstructions,
   yourMcpForSession,
+  yourSessionServers,
 } from '../session-setup';
-import {
-  skippedServersNote,
-  splitProjectMcp,
-  type ProjectMcp,
-  type YourSessionServer,
-} from '../sessions';
+import { skippedServersNote, splitProjectMcp, type ProjectMcp } from '../sessions';
 import type { TakeoverServers } from '../takeover';
 import { privateHostProblem, type ShapePrepareInput, type ShapePrepared } from '../shape';
 import {
@@ -254,29 +250,8 @@ function sessionReads(deps: Omit<SessionReadDeps, 'laneSandbox'>) {
         logger.warn({ stored }, 'a stored MCP approvals or switch value is not a shape 10db reads');
       },
     });
-    const yourServers = (
-      launched: LaneSession['yourMcpServers'],
-    ): Record<string, YourSessionServer> => ({
-      ...Object.fromEntries(
-        Object.entries(launched ?? {}).flatMap(([name, connect]) => {
-          const planned = yours.stdio[name];
-          return planned === undefined
-            ? []
-            : [[name, { connect, claudeName: null, claudeOAuth: null, codex: planned.codex }]];
-        }),
-      ),
-      ...Object.fromEntries(
-        Object.entries(yours.remote).map(([name, remote]) => [
-          name,
-          {
-            connect: { type: remote.type, url: remote.url, headers: remote.headers },
-            claudeName: remote.claudeName,
-            claudeOAuth: remote.oauth,
-            codex: remote.codex,
-          },
-        ]),
-      ),
-    });
+    const yourServers = (launched: LaneSession['yourMcpServers']) =>
+      yourSessionServers(yours, launched);
     return {
       projectMcp,
       problem,

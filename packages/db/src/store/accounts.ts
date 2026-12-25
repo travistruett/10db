@@ -22,7 +22,7 @@ import {
 import { and, asc, eq, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import * as schema from '../schema';
-import { getAppSetting, JUDGE_SETTING_KEY, setAppSetting } from './settings';
+import { getAppSetting, readAppSetting, JUDGE_SETTING_KEY, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 
 export type AccountRow = typeof schema.accounts.$inferSelect;
@@ -37,8 +37,7 @@ export function accountSecretRef(id: AccountId): string {
 }
 
 export function defaultAccountId(db: DbReader): AccountId | null {
-  const parsed = AccountId.safeParse(getAppSetting(db, DEFAULT_ACCOUNT_KEY));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, DEFAULT_ACCOUNT_KEY, AccountId, null);
 }
 
 function toDto(db: DbReader, row: AccountRow): AccountDto {

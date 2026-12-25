@@ -1,4 +1,4 @@
-import { ConflictError, LinearVia, type ChatDto, type ProjectId } from '@10db/contracts';
+import { Answerer, ConflictError, LinearVia, type ChatDto, type ProjectId } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
@@ -57,15 +57,19 @@ export function createLinearImport(deps: {
         const name = `Plan ${String(n)} Linear issue${n === 1 ? '' : 's'}`;
         // A failed rename leaves the session's own title; the plan is not worth failing for it.
         const chat = await deps.chat.patch(created.id, { title: name }).catch(() => created);
-        deps.chat.send(chat.conversationId, {
-          text: [
-            `${name}.`,
-            PLAN_WITH_ISSUES_BRIEF,
-            `<linear-issues>\n${read.text}\n</linear-issues>`,
-          ].join('\n\n'),
-          mentions: [],
-          pictures: [],
-        });
+        deps.chat.send(
+          chat.conversationId,
+          {
+            text: [
+              `${name}.`,
+              PLAN_WITH_ISSUES_BRIEF,
+              `<linear-issues>\n${read.text}\n</linear-issues>`,
+            ].join('\n\n'),
+            mentions: [],
+            pictures: [],
+          },
+          Answerer.Builder,
+        );
         return chat;
       }
       await refuseSignedOut(projectId);
@@ -75,7 +79,11 @@ export function createLinearImport(deps: {
         tabPosition: deps.chat.open().length,
         plan: true,
       });
-      deps.chat.send(chat.conversationId, { text: IMPORT_BRIEF, mentions: [], pictures: [] });
+      deps.chat.send(
+        chat.conversationId,
+        { text: IMPORT_BRIEF, mentions: [], pictures: [] },
+        Answerer.Builder,
+      );
       return chat;
     },
   };

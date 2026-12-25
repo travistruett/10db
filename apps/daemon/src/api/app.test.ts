@@ -1,6 +1,7 @@
 import {
   ANSWERER_HEADER,
   Answerer,
+  CopyId,
   SKILL_VERSION_HEADER,
   DevUiConnectionDto,
   mintId,
@@ -149,7 +150,7 @@ describe('who answered a card', () => {
       // Another credential's routes: the served app and a device's pairing take none, the stream a ticket.
       if (/^\w+ (\/app(\/\*)?|\/devices\/pair|\/events\/stream)$/.test(route)) continue;
       const refusal = JSON.stringify(agentRefusal(route));
-      const open = who === Who.Agent || (who === Who.Partly && refusal === 'null');
+      const open = who === Who.Agent || who === Who.Partly;
       for (const headers of NOT_THE_BUILDER) {
         const { status, text } = await answer(route, headers);
         // The credential's own check may refuse it first, with a 401.
@@ -160,6 +161,35 @@ describe('who answered a card', () => {
         wrong.push(`${route}, the builder`);
     }
     expect(wrong).toEqual([]);
+  });
+
+  it('answers an agent that opens an app with its plain address, and the builder with the sign-in link', async () => {
+    const link = 'http://me:pass@127.0.0.1:4100/login?token=s3cret#t';
+    const opened = {
+      ok: true,
+      url: link,
+      signedIn: true,
+      copyId: CopyId.parse('0a1b2c3d4e5f'),
+      signedOutBecause: null,
+      route: '/settings',
+    } as const;
+    const api = app(
+      stubServices({
+        openProjectApp: () => Promise.resolve(opened),
+        openTaskPreview: () => Promise.resolve(opened),
+      }),
+    );
+    for (const path of [`/projects/${mintId('Project')}/app`, `/tasks/${mintId('Task')}/preview`]) {
+      const answer = async (headers: Record<string, string>): Promise<unknown> =>
+        (await api.request(path, { method: 'POST', headers })).json();
+      for (const headers of NOT_THE_BUILDER)
+        expect(await answer(headers), path).toEqual({
+          ...opened,
+          url: 'http://127.0.0.1:4100/',
+          signedIn: false,
+        });
+      expect(await answer(BUILDER), path).toEqual(opened);
+    }
   });
 
   it('keeps the account and the cap of a live eval for the builder', async () => {
@@ -337,7 +367,6 @@ describe('shape routes', () => {
       ['GET', `/projects/${projectId}/shapes`],
       ['GET', `/shapes/${shapeId}`],
       ['POST', `/shapes/${shapeId}/convert`],
-      ['POST', `/shapes/${shapeId}/files`],
       ['PATCH', `/shapes/${shapeId}/proposals/${mintId('ShapeProposal')}`],
     ] as const)
       expect((await app().request(path, { method })).status).toBe(401);

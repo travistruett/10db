@@ -8,7 +8,10 @@ export type ConversationEntry =
   | {
       readonly kind: 'builder';
       readonly id: string;
+      /** The words, without an agent's mark. */
       readonly text: string;
+      /** Whether an agent wrote it on the builder's behalf, which the panel says above the words. */
+      readonly agents?: boolean;
       /** Pictures or mention chips the screen draws under the text. */
       readonly extra: ReactNode | null;
     }

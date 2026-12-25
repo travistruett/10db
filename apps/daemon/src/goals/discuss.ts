@@ -1,4 +1,4 @@
-import type { ChatDto, GoalId } from '@10db/contracts';
+import { Answerer, type ChatDto, type GoalId } from '@10db/contracts';
 import { getGoal, recordGoalDiscussion } from '@10db/db';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
@@ -25,11 +25,12 @@ export function startGoalDiscussion(
   deps.state.write((ctx) => {
     recordGoalDiscussion(ctx, chat.id, goal.id);
   });
-  deps.chat.send(chat.conversationId, {
-    text: discussionBrief(goal.title, goal.id),
-    mentions: [],
-    pictures: [],
-  });
+  // 10db's own words, whoever pressed for them.
+  deps.chat.send(
+    chat.conversationId,
+    { text: discussionBrief(goal.title, goal.id), mentions: [], pictures: [] },
+    Answerer.Builder,
+  );
   return chat;
 }
 

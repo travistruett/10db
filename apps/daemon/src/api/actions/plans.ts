@@ -12,7 +12,6 @@ import {
   ShapeUnpinInput,
   ShapeWithdrawInput,
 } from '@10db/contracts';
-import { ShapeFileQuery } from '../request-schemas';
 import { type Actions, Because, Who } from './action';
 
 export const PLANS_ACTIONS = {
@@ -145,13 +144,6 @@ export const PLANS_ACTIONS = {
     says: 'Withdraw a principle a Plan recorded, saying why',
     who: Who.Agent,
     body: { kind: 'json', schema: ShapeWithdrawInput },
-  },
-  'POST /shapes/:shapeId/files': {
-    name: 'plans.add-file',
-    says: 'Give a Plan a file, such as a mock-up or a document',
-    who: Who.Agent,
-    body: { kind: 'file' },
-    query: ShapeFileQuery,
   },
   'GET /shapes/:shapeId/attachments/:attachmentId/image': {
     name: 'plans.get-mockup',

@@ -88,8 +88,6 @@ export interface LaneMessages {
    * message id, which the session is told names one message, and the event marks it delivered once read.
    */
   interrupt(): Promise<void>;
-  /** The builder messages this session was handed that no turn has taken, oldest first. */
-  untaken(): TaskMessageId[];
   /**
    * Hands back to 10db's queue the messages among the uuids the session dropped without a turn
    * taking them: they are no longer pushed, keep their uuids, and the session is no longer counted

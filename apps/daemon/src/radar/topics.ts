@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ChatTitleSource,
   ConflictError,
   InvalidError,
@@ -303,11 +304,11 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       }
       // A chat that has never had a message (the first send threw) gets its setup message on the retry.
       if (chat.lastActivityAt === null)
-        deps.chat.send(chat.conversationId, {
-          text: topicDraftFirstMessage(row.id),
-          mentions: [],
-          pictures: [],
-        });
+        deps.chat.send(
+          chat.conversationId,
+          { text: topicDraftFirstMessage(row.id), mentions: [], pictures: [] },
+          Answerer.Builder,
+        );
       return dtoOf(id);
     },
 

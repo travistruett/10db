@@ -219,7 +219,6 @@ import {
   NotFoundError,
   ConversationItemId,
   PostConversationMessage,
-  type FolderWhileHeld,
   ChatCreateInput,
   ChatId,
   SecondOpinionAgainInput,
@@ -231,7 +230,6 @@ import {
   ChatWorkChoice,
   ChatPatchInput,
   ConversationFilesQuery,
-  SessionsSettingsDto,
   SessionsSettingsPatch,
   CapacitySettingsInput,
   NightReportQuery,
@@ -280,11 +278,11 @@ import {
   Because,
   getAction,
   judgePatchYours,
-  linearReadsForAgent,
   listActions,
   onlyYours,
   radarSettingsYours,
   refuseYours,
+  trimmedForAgent,
 } from './actions';
 import { ProjectPatchRequest } from './project-patch-route';
 import {
@@ -330,7 +328,7 @@ import type { RadarRoutes } from './radar-routes';
 import type { UpgradeWebSocket } from 'hono/ws';
 import { z } from 'zod';
 import type { ApiServices } from './services';
-import type { SelfUpdateServices, TaskRemovalServices } from './services';
+import type { BuilderMessage, SelfUpdateServices, TaskRemovalServices } from './services';
 import { PairingRefusedError, SharingNotReadyError, type DeviceService } from '../devices';
 import { credentialMiddleware, type CredentialDeps } from './credential';
 import type { SocketRegistry, Tickets } from '../devices';
@@ -532,7 +530,7 @@ const STREAM_PATH = '/events/stream';
  */
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
-const SHAPE_FILE_PATH = /^\/(shapes|chats)\/[^/]+\/files$/;
+const SHAPE_FILE_PATH = /^\/chats\/[^/]+\/files$/;
 const bodyLimiter = bodyLimit({ maxSize: MAX_BODY_BYTES });
 // A dropped file is the one body that may be larger: up to 20 MB, and a little over so the service
 // can name the limit in its refusal.
@@ -589,13 +587,7 @@ function pastedPictures(
  * A builder message as a conversation route takes it: JSON for words alone, a multipart form when
  * pictures go with them.
  */
-async function builderMessage(c: Context): Promise<{
-  readonly text: string;
-  readonly mentions: readonly string[];
-  readonly fileIds: readonly ConversationFileId[];
-  readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
-  readonly folder?: FolderWhileHeld;
-}> {
+async function builderMessage(c: Context): Promise<BuilderMessage> {
   if ((c.req.header('content-type') ?? '').startsWith('multipart/form-data')) {
     const form = ConversationMessageForm.parse(await c.req.parseBody({ all: true }));
     const { mentions, fileIds } = PostConversationMessage.parse({
@@ -738,8 +730,12 @@ export function createApp(deps: ApiDeps) {
     if (principal.kind === 'none' || c.var.ticketOwner !== null || byBuilder(c)) return next();
     // Everyone else is an agent, the window's own token without the builder's header included: the table says
     // what one may do.
-    const refusal = agentRequestRefusal(matchedRoutes(c));
-    return refusal === null ? next() : c.json(refusal, 403);
+    const matched = matchedRoutes(c);
+    const refusal = agentRequestRefusal(matched);
+    if (refusal !== null) return c.json(refusal, 403);
+    await next();
+    c.res = await trimmedForAgent(matched, c.res);
+    return undefined;
   });
   base.use('*', async (c, next) => {
     const shipped = deps.skillVersion ?? null;
@@ -1449,18 +1445,17 @@ export function createApp(deps: ApiDeps) {
     // JSON for words alone, a multipart form when pictures go with them.
     .post('/conversations/:conversationId/messages', async (c) => {
       const id = ConversationId.parse(c.req.param('conversationId'));
-      return c.json(await deps.services.postConversationMessage(id, await builderMessage(c)), 202);
+      return c.json(
+        await deps.services.postConversationMessage(id, await builderMessage(c), askedBy(c)),
+        202,
+      );
     })
     .get('/conversations/:conversationId/files/:fileId', (c) => {
       const picture = deps.services.conversationPicture(
         ConversationId.parse(c.req.param('conversationId')),
         ConversationFileId.parse(c.req.param('fileId')),
       );
-      return c.body(picture.bytes, 200, {
-        'content-type': picture.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      });
+      return c.body(picture.bytes, 200, { ...PICTURE_HEADERS, 'content-type': picture.mediaType });
     })
     .get(
       '/conversations/:conversationId/files',
@@ -1652,7 +1647,10 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/conversations/:conversationId/send-now', (c) =>
       c.json(
-        deps.services.sendConversationNow(ConversationId.parse(c.req.param('conversationId'))),
+        deps.services.sendConversationNow(
+          ConversationId.parse(c.req.param('conversationId')),
+          askedBy(c),
+        ),
       ),
     )
     .post('/conversations/:conversationId/stop', async (c) =>
@@ -1662,7 +1660,10 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/conversations/:conversationId/redo', async (c) => {
       const id = ConversationId.parse(c.req.param('conversationId'));
-      return c.json(await deps.services.redoConversation(id, await builderMessage(c)), 202);
+      return c.json(
+        await deps.services.redoConversation(id, await builderMessage(c), askedBy(c)),
+        202,
+      );
     })
     .get('/conversations/:conversationId/items/:itemId/full', (c) =>
       c.json(
@@ -1690,11 +1691,7 @@ export function createApp(deps: ApiDeps) {
         ShapeId.parse(c.req.param('shapeId')),
         ShapeAttachmentId.parse(c.req.param('attachmentId')),
       );
-      return c.body(image.bytes, 200, {
-        'content-type': image.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      });
+      return c.body(image.bytes, 200, { ...PICTURE_HEADERS, 'content-type': image.mediaType });
     })
     .post(
       '/shapes/:shapeId/attachments/:attachmentId/approval',
@@ -1879,21 +1876,7 @@ export function createApp(deps: ApiDeps) {
         ShapeProposalId.parse(c.req.param('proposalId')),
       );
       return c.body(null, 204);
-    })
-    // The file itself is the body, so a 20 MB drop is not base64 inside JSON: its name is the query and
-    // what it is comes from its bytes.
-    .post(
-      '/shapes/:shapeId/files',
-      validator('query', (value): ShapeFileQuery => ShapeFileQuery.parse(value)),
-      async (c) => {
-        const { name } = c.req.valid('query');
-        const bytes = new Uint8Array(await c.req.arrayBuffer());
-        return c.json(
-          await deps.services.addShapeFile(ShapeId.parse(c.req.param('shapeId')), { name, bytes }),
-          201,
-        );
-      },
-    );
+    });
   // The chain is cut into statements of under about 150 routes each: a longer one is deeper than
   // the linter's parser and TypeScript's assignment walk can follow on a single file's lint.
   const front = routes
@@ -2210,9 +2193,8 @@ export function createApp(deps: ApiDeps) {
       const image = deps.screens?.image(ShapeId.parse(c.req.param('shapeId')), c.req.param('name'));
       if (!image) return c.json({ error: 'not_found', message: 'No such screenshot' }, 404);
       return c.body(image.bytes as Uint8Array<ArrayBuffer>, 200, {
+        ...PICTURE_HEADERS,
         'content-type': image.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
       });
     })
     // A planning effort as one Plan: 201 when it makes the Plan, 200 for an update or a dry run.
@@ -2362,11 +2344,9 @@ export function createApp(deps: ApiDeps) {
           await deps.services.openPass(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
         ),
-    )
-    .get('/passes/:passId', (c) =>
-      c.json(deps.services.passView(PassId.parse(c.req.param('passId')))),
     )
     .get('/passes/:passId/tasks/:taskId/take-out', async (c) =>
       c.json(
@@ -2425,6 +2405,7 @@ export function createApp(deps: ApiDeps) {
           await deps.services.addPassPages(
             PassId.parse(c.req.param('passId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
         ),
     )
@@ -2536,6 +2517,7 @@ export function createApp(deps: ApiDeps) {
         await deps.services.sendToAgent(
           TaskId.parse(c.req.param('taskId')),
           z.string().min(1).max(200).parse(c.req.param('messageId')),
+          askedBy(c),
         ),
         201,
       ),
@@ -3078,10 +3060,9 @@ export function createApp(deps: ApiDeps) {
         ),
     )
     .get('/settings/sign-ins/linear', async (c) => c.json(await deps.services.linearSignIns()))
-    .get('/projects/:projectId/integrations/linear/reads', (c) => {
-      const reads = deps.services.getLinearReads(ProjectId.parse(c.req.param('projectId')));
-      return c.json(byBuilder(c) ? reads : linearReadsForAgent(reads));
-    })
+    .get('/projects/:projectId/integrations/linear/reads', (c) =>
+      c.json(deps.services.getLinearReads(ProjectId.parse(c.req.param('projectId')))),
+    )
     .put(
       '/projects/:projectId/integrations/linear/reads',
       validator('json', (value) => LinearReadsInput.parse(value)),
@@ -3343,6 +3324,7 @@ export function createApp(deps: ApiDeps) {
               mentions: mention,
               pictures: await pastedPictures(picture),
             },
+            askedBy(c),
             { reviewNoteIds: reviewNoteId, redo: redo === 'true' },
           ),
           201,
@@ -4048,11 +4030,6 @@ export function createApp(deps: ApiDeps) {
       (c) => c.json(deps.services.fixUpdate(c.req.valid('json')), 201),
     )
     .get('/settings/sessions', (c) => c.json(deps.services.sessionsSettings()))
-    .put(
-      '/settings/sessions',
-      validator('json', (value): SessionsSettingsDto => SessionsSettingsDto.parse(value)),
-      (c) => c.json(deps.services.setSessionsSettings(c.req.valid('json'))),
-    )
     .patch(
       '/settings/sessions',
       validator('json', (value): SessionsSettingsPatch => SessionsSettingsPatch.parse(value)),

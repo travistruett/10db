@@ -30,6 +30,7 @@ import {
   type AppBudgetAsk,
   AppStartChoice,
   type RunningApp,
+  appPortOf,
 } from '@10db/contracts';
 import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
 import type { Listener } from '../folders';
@@ -370,11 +371,6 @@ const unplaced = (problem: string, output = '', copyProblem = false): Unplaced =
   copyProblem,
 });
 
-const portOf = (appUrl: AppUrl): number => {
-  const { port, protocol } = new URL(appUrl);
-  return port === '' ? (protocol === 'https:' ? 443 : 80) : Number(port);
-};
-
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const NO_APP = "The project's copies serve no app";
@@ -609,7 +605,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         rows,
         since,
         listeners: await deps.listeners(),
-        port: appUrl === null ? entry.port : portOf(appUrl),
+        port: appUrl === null ? entry.port : appPortOf(appUrl),
         folder: realOrSelf(entry.copy.folder),
       }),
     );
@@ -1186,20 +1182,32 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
 
   // ---- memory: what the apps use, the budget, and stopping the idle ----
 
-  const failed = (
+  type Acquired =
+    | {
+        readonly ok: true;
+        readonly entry: Entry;
+        readonly held: Verified | null;
+        readonly appUrl: AppUrl;
+      }
+    | Extract<AppHeld, { ok: false }>;
+
+  const fail = (
     problem: string,
-    ask: AppBudgetAsk | null = null,
+    verdict: AppVerdict | null = null,
+    output = '',
+    copyProblem = false,
   ): Extract<Acquired, { ok: false }> => ({
     ok: false,
-    verdict: null,
+    verdict,
     problem,
-    output: '',
-    copyProblem: false,
-    ask,
+    output,
+    copyProblem,
+    ask: null,
   });
+
   /** A refusal for memory alone, told apart from every other so a caller may wait for room. */
   const noRoom = (sentence: string | null): Extract<Acquired, { ok: false }> => ({
-    ...failed(sentence ?? 'No room'),
+    ...fail(sentence ?? 'No room'),
     noRoom: true,
   });
 
@@ -1454,7 +1462,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         });
         // Cancel is the builder's alone and ends the hold whatever else is true.
         if (choice === AppStartChoice.Cancel)
-          return failed(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
+          return fail(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
         if (
           decision.kind === AdmissionKind.Start ||
           (choice === AppStartChoice.StartAnyway && memory?.pressure !== PRESSURE_CRITICAL)
@@ -1476,7 +1484,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           stops = null;
           continue;
         }
-        if (choice !== AppStartChoice.Wait) return failed(decision.sentence ?? '', decision.ask);
+        if (choice !== AppStartChoice.Wait)
+          return { ...fail(decision.sentence ?? ''), ask: decision.ask };
         if (!waited) {
           waited = true;
           entry.admitWaits += 1;
@@ -1484,20 +1493,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         options.onPhase?.(AppPhase.Wait);
         // The meter looks again for the wait, even with no app running to measure.
         ensureMeter();
-        await new Promise<void>((resolve) => {
-          const wake = (): void => {
-            changes.delete(wake);
-            for (const one of [signal, lifetime, stopping.signal])
-              one.removeEventListener('abort', wake);
-            resolve();
-          };
-          changes.add(wake);
-          for (const one of [signal, lifetime, stopping.signal])
-            one.addEventListener('abort', wake, { once: true });
-        });
-        if (stopping.signal.aborted) return failed(STOPPED_RUNTIME);
-        if (lifetime.aborted || quiet.has(entry.copyId)) return failed(REMOVING);
-        if (signal.aborted) return failed(STOPPED_RUNTIME);
+        await untilChange([signal, lifetime, stopping.signal]);
+        if (stopping.signal.aborted) return fail(STOPPED_RUNTIME);
+        if (lifetime.aborted || quiet.has(entry.copyId)) return fail(REMOVING);
+        if (signal.aborted) return fail(STOPPED_RUNTIME);
       }
     } finally {
       if (waited) entry.admitWaits -= 1;
@@ -1598,38 +1597,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   }
 
   // ---- holds ----
-
-  type Acquired =
-    | {
-        readonly ok: true;
-        readonly entry: Entry;
-        readonly held: Verified | null;
-        readonly appUrl: AppUrl;
-      }
-    | {
-        readonly ok: false;
-        readonly verdict: AppVerdict | null;
-        readonly problem: string;
-        readonly output: string;
-        readonly copyProblem: boolean;
-        readonly ask: AppBudgetAsk | null;
-        readonly dockerRefused?: true;
-        readonly noRoom?: true;
-      };
-
-  const fail = (
-    problem: string,
-    verdict: AppVerdict | null = null,
-    output = '',
-    copyProblem = false,
-  ): Extract<Acquired, { ok: false }> => ({
-    ok: false,
-    verdict,
-    problem,
-    output,
-    copyProblem,
-    ask: null,
-  });
 
   async function acquire(
     target: AppTarget,
@@ -1897,28 +1864,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     signal: AbortSignal,
   ): Promise<AppHeld> {
     const acquired = await acquire(target, options, signal, true);
-    if (!acquired.ok)
-      return {
-        ok: false,
-        verdict: acquired.verdict,
-        problem: acquired.problem,
-        ask: acquired.ask,
-        copyProblem: acquired.copyProblem,
-        output: acquired.output,
-        ...(acquired.dockerRefused ? { dockerRefused: acquired.dockerRefused } : {}),
-        ...(acquired.noRoom ? { noRoom: acquired.noRoom } : {}),
-      };
+    if (!acquired.ok) return acquired;
     const verdict = acquired.held?.verdict;
     if (verdict === undefined) {
       releaseLease(acquired.entry);
-      return {
-        ok: false,
-        verdict: null,
-        problem: STOPPED_RUNTIME,
-        ask: null,
-        copyProblem: false,
-        output: '',
-      };
+      return fail(STOPPED_RUNTIME);
     }
     return { ok: true, lease: leaseOf(acquired, verdict) };
   }
@@ -2219,7 +2169,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (entry.state === EntryState.Starting) return null;
       const url = entry.lastUrl;
       if (url === null || !(await stillAnswers(url))) return null;
-      const port = portOf(url);
+      const port = appPortOf(url);
       if (await inContainer(port)) return null;
       const by = (await deps.listeners().catch(() => [])).find((one) => one.port === port);
       return { url, by: by === undefined ? null : `${by.command} (pid ${String(by.pid)})` };

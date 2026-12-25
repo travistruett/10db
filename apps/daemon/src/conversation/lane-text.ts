@@ -1,4 +1,5 @@
 import {
+  isFromAgent,
   TaskMessageAuthor,
   TaskMessageKind,
   type TaskDto,
@@ -27,7 +28,7 @@ const pictureLine = (file: Pick<TaskFileRow, 'name' | 'storedPath'>): string =>
   `[Picture ${file.name}, kept at ${file.storedPath}: Read it to see it.]`;
 
 /**
- * A builder message as a session reads it, under its id so a message sent again reads as the same one.
+ * A builder message, or an agent's, as a session reads it, under its id so a message sent again reads as the same one.
  * The pictures in `asBlocks` go with it as image blocks; any other is named by its path.
  */
 export function builderMessageText(
@@ -36,7 +37,7 @@ export function builderMessageText(
 ): string {
   const attached = message.files.filter((file) => asBlocks.has(file.id));
   return [
-    `The builder wrote in the task's thread (message ${message.id}):`,
+    `${isFromAgent(message.body) ? 'An agent' : 'The builder'} wrote in the task's thread (message ${message.id}):`,
     message.body,
     ...(attached.length > 0
       ? [`[${attached.map((file) => file.name).join(', ')} attached as pictures.]`]
@@ -86,7 +87,13 @@ export function buildThreadDigest(
       lines.push(`[your reply] ${m.body}`);
       continue;
     }
-    lines.push(`[builder, message ${m.id}] ${m.body}`, ...m.files.map(pictureLine));
+    lines.push(
+      // The mark opens a line of its own.
+      isFromAgent(m.body)
+        ? `[an agent, message ${m.id}]\n${m.body}`
+        : `[builder, message ${m.id}] ${m.body}`,
+      ...m.files.map(pictureLine),
+    );
   }
   return lines.join('\n');
 }

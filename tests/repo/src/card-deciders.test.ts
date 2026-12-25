@@ -25,7 +25,6 @@ const NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
  * spread, or are still missing.
  */
 const NOT_YET_ANSWERED: Readonly<Record<string, number>> = {
-  'apps/daemon/src/delivery/cards.ts': 1,
   'apps/daemon/src/delivery/copy-landing-cards.ts': 3,
   'apps/daemon/src/runner/runner.ts': 1,
   'apps/daemon/src/watcher/watcher.ts': 4,

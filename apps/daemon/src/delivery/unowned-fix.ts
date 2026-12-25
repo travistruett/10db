@@ -10,7 +10,7 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   getProject,
   getTask,
   insertTask,
@@ -58,8 +58,7 @@ export function readUnownedFix(
   projectId: ProjectId,
   signature: string,
 ): UnownedFix | null {
-  const stored = UnownedFixRecord.safeParse(getAppSetting(db, unownedFixKey(projectId, signature)));
-  return stored.success ? stored.data : null;
+  return readAppSetting(db, unownedFixKey(projectId, signature), UnownedFixRecord, null);
 }
 
 /** Where a fix task stands: working, landed, or stopped without landing (cancelled, removed or failed). */

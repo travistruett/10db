@@ -21,7 +21,7 @@ import { noRouteReason } from '../folders';
 import type { Git } from '../git';
 import { offeredModels } from '../routing';
 import { readStepPlanInputs } from '../team';
-import { mapAtMost } from './map-at-most';
+import { mapAtMost } from '../map-at-most';
 
 // Workbench spec §4.2: what Start Pass says before it starts. It reads the project and the rows, and
 // writes nothing; the open refuses again whatever changed since.

@@ -15,11 +15,15 @@ import {
 } from '@10db/contracts';
 import { type Actions, Because, Who } from './action';
 
+/** What an MCP server keeps out of an agent's answer. */
+const SERVER_CONFIG = 'the arguments, and the values it sets or sends: their names stay';
+
 export const LIMITS_ACTIONS = {
   'GET /settings/trust': {
     name: 'limits.get-trust',
     says: "See what of your own setup comes along into agents' sessions",
     who: Who.Agent,
+    trims: SERVER_CONFIG,
   },
   'PUT /settings/trust': {
     name: 'limits.set-trust',
@@ -88,6 +92,7 @@ export const LIMITS_ACTIONS = {
     name: 'limits.list-repo-mcp-servers',
     says: "List a project's own MCP servers, and which are allowed",
     who: Who.Agent,
+    trims: SERVER_CONFIG,
   },
   'PUT /projects/:projectId/repo-mcp-servers/:name': {
     name: 'limits.set-repo-mcp-server',
@@ -100,6 +105,7 @@ export const LIMITS_ACTIONS = {
     name: 'limits.review-mcp-servers',
     says: "Raise an Inbox card for each of a project's MCP servers not decided yet",
     who: Who.Agent,
+    trims: SERVER_CONFIG,
   },
   'GET /projects/:projectId/precedents': {
     name: 'limits.list-standing-approvals',

@@ -531,6 +531,7 @@ import {
   projectHooksForSession,
   projectInstructionsLoaded,
   yourMcpForSession,
+  yourSessionServers,
 } from '../session-setup';
 import { takeFoundHostsReading } from '../registries';
 import { YIELD_HANDOFF_MS, YIELD_STOP_NOTE } from './give-way';
@@ -580,7 +581,6 @@ import {
   type SessionHandle,
   type ToolTarget,
   type TurnResult,
-  type YourSessionServer,
 } from '../sessions';
 import {
   actionEntering,
@@ -5251,27 +5251,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       opts.laneSandbox ? [] : Object.keys(mcpServers.stdio),
     );
     // Without a lane sandbox the builder's stdio servers are left out, as the project's are; remote ones still go.
-    const yourServers: Record<string, YourSessionServer> = {
-      ...Object.fromEntries(
-        Object.entries(laneSession?.yourMcpServers ?? {}).flatMap(([name, connect]) => {
-          const planned = yours.stdio[name];
-          return planned === undefined
-            ? []
-            : [[name, { connect, claudeName: null, claudeOAuth: null, codex: planned.codex }]];
-        }),
-      ),
-      ...Object.fromEntries(
-        Object.entries(yours.remote).map(([name, remote]) => [
-          name,
-          {
-            connect: { type: remote.type, url: remote.url, headers: remote.headers },
-            claudeName: remote.claudeName,
-            claudeOAuth: remote.oauth,
-            codex: remote.codex,
-          },
-        ]),
-      ),
-    };
+    const yourServers = yourSessionServers(yours, laneSession?.yourMcpServers);
     const yourLeftOut = [
       ...yours.leftOut,
       ...(laneSession?.yourMcpLeftOut ?? []),
@@ -6209,7 +6189,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         claims: claims(),
         readOnly,
         ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
-        delivery: project.delivery,
         protectedPaths: opts.protectedPaths,
         // Every page of the pass is a page here: another task's is never written.
         ...(pass
@@ -6386,9 +6365,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             allowOnce: permission?.allowOnce ?? null,
             mcpApproved: projectMcp.configHashes,
             limits: limitNotes,
-            ...(unattended === null
-              ? {}
-              : { unattended: { judge: sessionJudge, checkout, ...unattended } }),
+            ...(unattended === null ? {} : { unattended: { checkout, ...unattended } }),
             ...(laneSession
               ? {
                   sandbox: {

@@ -10,20 +10,10 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { CheckoutPin, projectPinKey } from '../git';
-import { githubRepoOf } from '../github';
+import { githubOf } from '../github';
 
 /** 10db's own GitHub repository, as `owner/name`: the project a defect task is filed in pushes there. */
 export const TENDB_REPOSITORY = 'travistruett/10db';
-
-/** The `owner/name` a pinned push URL names, or null when it names no GitHub repository or doesn't parse. */
-function githubOf(url: string | null): string | null {
-  if (url === null) return null;
-  try {
-    return githubRepoOf(url);
-  } catch {
-    return null;
-  }
-}
 
 /**
  * 10db's own project on this Mac: the first project not archived whose pinned checkout pushes to

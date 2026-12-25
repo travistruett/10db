@@ -16,21 +16,20 @@ export const APPS_ACTIONS = {
   'POST /projects/:projectId/app': {
     name: 'apps.open-project-app',
     says: "Start a project's app in a scratch copy and get its address",
-    who: Who.Partly,
-    yours: 'the sign-in link: the answer has the plain address',
+    who: Who.Agent,
+    trims: 'the sign-in link: the answer has the plain address',
     body: { kind: 'json', schema: TaskPreviewOpenBody },
   },
   'GET /tasks/:taskId/preview': {
     name: 'apps.get-task-preview',
     says: "See whether a task's own copy of the app is running",
-    who: Who.Partly,
-    yours: 'the sign-in link: the answer has the plain address',
+    who: Who.Agent,
   },
   'POST /tasks/:taskId/preview': {
     name: 'apps.open-task-preview',
     says: "Start a task's own copy of the app and get its address",
-    who: Who.Partly,
-    yours: 'the sign-in link: the answer has the plain address',
+    who: Who.Agent,
+    trims: 'the sign-in link: the answer has the plain address',
     body: { kind: 'json', schema: TaskPreviewOpenBody },
   },
   'DELETE /tasks/:taskId/preview': {

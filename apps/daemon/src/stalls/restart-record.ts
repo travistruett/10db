@@ -1,7 +1,7 @@
 import { isTerminal, NotFoundError, TaskId, WorkstreamId, WorkstreamState } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   getWorkstreamRow,
   setAppSetting,
   type DbReader,
@@ -26,8 +26,7 @@ export type StallRestart = z.infer<typeof StallRestart>;
 
 /** Unset or unreadable reads as no records. */
 function readAll(db: DbReader): StallRestart[] {
-  const parsed = z.array(StallRestart).safeParse(getAppSetting(db, STALL_RESTARTS_KEY));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, STALL_RESTARTS_KEY, z.array(StallRestart), []);
 }
 
 function writeAll(w: WriteContext, records: readonly StallRestart[]): void {

@@ -12,17 +12,22 @@ import {
 import { EventsQuery, InboxComposeQuery, InboxListQuery } from '../request-schemas';
 import { type Actions, Because, Who } from './action';
 
+/** What the card that asks about a repo's MCP server keeps out of an agent's answer. */
+const SERVER_CONFIG = 'the config of a repo MCP server that a card asks about';
+
 export const INBOX_ACTIONS = {
   'GET /inbox': {
     name: 'inbox.list',
     says: "List the Inbox's cards, by state if you name some",
     who: Who.Agent,
+    trims: SERVER_CONFIG,
     query: InboxListQuery,
   },
   'GET /inbox/page': {
     name: 'inbox.list-page',
     says: "List the Inbox's cards a page at a time, filtered and sorted",
     who: Who.Agent,
+    trims: SERVER_CONFIG,
     query: InboxPageQuery,
   },
   'GET /inbox/:id/context': {
@@ -44,12 +49,14 @@ export const INBOX_ACTIONS = {
     name: 'inbox.answer',
     says: 'Answer an Inbox card',
     who: Who.Agent,
+    trims: SERVER_CONFIG,
     body: { kind: 'json', schema: InboxAnswer },
   },
   'GET /inbox/:id/compose': {
     name: 'inbox.get-draft-message',
     says: 'See the message a card would send to people',
     who: Who.Agent,
+    trims: SERVER_CONFIG,
     query: InboxComposeQuery,
   },
   'POST /inbox/:id/send': {
@@ -77,11 +84,13 @@ export const INBOX_ACTIONS = {
     name: 'inbox.take-back',
     says: 'Take back a question sent to someone, so it waits in the Inbox again',
     who: Who.Agent,
+    trims: SERVER_CONFIG,
   },
   'POST /inbox/:id/keep-waiting': {
     name: 'inbox.keep-waiting',
     says: "Go on waiting for someone's answer to a card",
     who: Who.Agent,
+    trims: SERVER_CONFIG,
   },
   'GET /updates': {
     name: 'inbox.list-updates',

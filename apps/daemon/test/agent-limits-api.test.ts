@@ -8,15 +8,35 @@ import {
   Answerer,
   BuilderToolName,
   CardDecider,
+  ChatDto,
+  ConversationItemKind,
   DecisionRule,
+  fromAgent,
   JudgeDecision,
+  mintId,
+  parseItemBody,
+  PassOpenedDto,
   PlaybookDto,
   ProjectDto,
   RadarSettingsDto,
   StepRole,
   TaskDto,
+  TaskMessageAuthor,
+  type UndoAction,
 } from '@10db/contracts';
-import { getAccountRow, getProject, getTask, insertAccount, pageActivity } from '@10db/db';
+import {
+  getAccountRow,
+  getPass,
+  getProject,
+  getTask,
+  insertAccount,
+  insertSystemNotice,
+  listItems,
+  listTaskThread,
+  offerAllowThis,
+  offerToAgent,
+  pageActivity,
+} from '@10db/db';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -24,7 +44,7 @@ import type { RunningDaemon } from '../src/daemon';
 import { postNotice } from '../src/inbox';
 import { FakeAdapter } from '../src/sessions';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { createTempRepo, tempDir, type TempDir } from './fixtures';
+import { createTempRepo, tempDir, waitFor, type TempDir } from './fixtures';
 
 // What an open action keeps for the builder: the agents' token is refused it whole and nothing is stored, and
 // the builder's own call stores it.
@@ -39,20 +59,32 @@ let agentToken: string;
 const AGENT = 'agent';
 const BUILDER = 'builder';
 
+const credentials = (as: string): Record<string, string> =>
+  as === AGENT
+    ? { Authorization: `Bearer ${agentToken}` }
+    : { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder };
+
 async function send(as: string, method: string, path: string, body?: unknown) {
   const res = await fetch(`${daemon.url}${path}`, {
     method,
-    headers: {
-      'content-type': 'application/json',
-      ...(as === AGENT
-        ? { Authorization: `Bearer ${agentToken}` }
-        : { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder }),
-    },
+    headers: { 'content-type': 'application/json', ...credentials(as) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await res.text();
   const json: unknown = text === '' ? null : JSON.parse(text);
   return { status: res.status, text, json };
+}
+
+/** Sends a message's form, as the window and the agents' CLI do. */
+async function write(as: string, path: string, text: string) {
+  const body = new FormData();
+  body.set('text', text);
+  const res = await fetch(`${daemon.url}${path}`, {
+    method: 'POST',
+    headers: credentials(as),
+    body,
+  });
+  return { status: res.status, text: await res.text() };
 }
 
 const stored = () => getProject(daemon.state.db, project.id);
@@ -62,7 +94,10 @@ const projectBody = (name: string, repoPath: string) => ({
   repoPath,
   gateCommand: 'true',
   workspaceMode: 'shared',
-  areas: [{ name: 'src', globs: ['src/**'] }],
+  areas: [
+    { name: 'src', globs: ['src/**'], role: 'page', route: '/' },
+    { name: 'help', globs: ['help/**'], role: 'page', route: '/help' },
+  ],
 });
 
 /** An account billed by use. */
@@ -182,8 +217,8 @@ describe('what an open action keeps for the builder', () => {
     expect((await move(BUILDER, { accountId: billed })).status).toBe(200);
     expect((await move(AGENT, { fallbackAccountId: otherBilled })).status).toBe(200);
 
-    /** An Activity row that offers to put the project on the account. */
-    const undoable = (key: string, accountId: AccountId): number => {
+    /** An Activity row that offers an undo. */
+    const undoable = (key: string, action: UndoAction): number => {
       daemon.state.write((ctx) => {
         postNotice(ctx, {
           projectId: project.id,
@@ -196,10 +231,7 @@ describe('what an open action keeps for the builder', () => {
             by: CardDecider.Rule,
             rule: DecisionRule.MoveBack,
             confidence: null,
-            undo: {
-              state: 'undoable',
-              action: { kind: 'move_project', projectId: project.id, accountId },
-            },
+            undo: { state: 'undoable', action },
           },
         });
       });
@@ -207,8 +239,13 @@ describe('what an open action keeps for the builder', () => {
       if (row === undefined) throw new Error('no row');
       return row.seq;
     };
-    const back = undoable('back-to-plan', plan);
-    const onto = undoable('onto-billed', otherBilled);
+    const toAccount = (accountId: AccountId): UndoAction => ({
+      kind: 'move_project',
+      projectId: project.id,
+      accountId,
+    });
+    const back = undoable('back-to-plan', toAccount(plan));
+    const onto = undoable('onto-billed', toAccount(otherBilled));
     expect((await move(AGENT, { fallbackAccountId: null })).status).toBe(200);
     expect((await send(AGENT, 'POST', `/activity/${String(back)}/undo`)).status).toBe(204);
     expect(stored().accountId).toBe(plan);
@@ -218,6 +255,29 @@ describe('what an open action keeps for the builder', () => {
     expect((await send(BUILDER, 'POST', `/activity/${String(onto)}/undo`)).status).toBe(204);
     expect(stored().accountId).toBe(otherBilled);
     expect((await move(AGENT, { accountId: plan })).status).toBe(200);
+
+    // Every other kind puts back only what 10db did, so an agent may ask for it: the move itself may still fail.
+    const projectId = project.id;
+    const others: Readonly<Record<Exclude<UndoAction['kind'], 'move_project'>, UndoAction>> = {
+      forget_claim_deadlock: {
+        kind: 'forget_claim_deadlock',
+        a: mintId('Workstream'),
+        b: mintId('Workstream'),
+      },
+      cancel_sign_in_repair: { kind: 'cancel_sign_in_repair', projectId, taskId: mintId('Task') },
+      restore_worktree: {
+        kind: 'restore_worktree',
+        projectId,
+        path: join(other.path, 'gone'),
+        branch: 'gone',
+        keptDir: null,
+      },
+      restore_tasks: { kind: 'restore_tasks', projectId, taskIds: [mintId('Task')] },
+    };
+    for (const [kind, action] of Object.entries(others)) {
+      const asked = await send(AGENT, 'POST', `/activity/${String(undoable(kind, action))}/undo`);
+      expect(asked.status, `${kind}: ${asked.text}`).not.toBe(403);
+    }
   });
 
   it("refuses an agent an account's caps and settings, the limits judge and Radar's spending", async () => {
@@ -336,5 +396,103 @@ describe('what an open action keeps for the builder', () => {
     expect(getTask(daemon.state.db, held.id).landing).toEqual({ kind: 'base' });
     expect((await send(BUILDER, 'PATCH', path, { landing: 'merge' })).status).toBe(200);
     expect(stored().landing).toBe('merge');
+  });
+
+  it("stores what an agent writes under its mark, and keeps Full access and a go-ahead the builder's", async () => {
+    const db = daemon.state.db;
+    const made = async (title: string, description = '', area = 'src') =>
+      TaskDto.parse(
+        (
+          await send(BUILDER, 'POST', `/projects/${project.id}/tasks`, {
+            title,
+            description,
+            acceptanceCriteria: ['it exists'],
+            areas: [area],
+          })
+        ).json,
+      );
+    const said = (task: TaskDto) =>
+      listTaskThread(db, task.id)
+        .filter((m) => m.author === TaskMessageAuthor.Builder)
+        .map((m) => m.body);
+
+    // A task's thread, and what its notices offer to send.
+    const task = await made('Beta');
+    const thread = `/tasks/${task.id}/thread`;
+    expect((await write(AGENT, thread, 'Use the new form')).status).toBe(201);
+    expect((await write(BUILDER, thread, 'Keep the old one')).status).toBe(201);
+    const offer = daemon.state.write((ctx) => {
+      const failed = insertSystemNotice(ctx, task.id, 'The check failed.');
+      offerToAgent(ctx, failed.id, 'Fix the check');
+      return failed.id;
+    });
+    expect((await send(AGENT, 'POST', `${thread}/${offer}/send-to-agent`)).status).toBe(201);
+    expect(said(task)).toEqual([
+      fromAgent('Use the new form'),
+      'Keep the old one',
+      'Fix the check',
+    ]);
+
+    // A page's first message, given or the description in its place, as the pass opens and as a page joins.
+    const pages = [await made('Page one', 'Tidy the form'), await made('Page two', '', 'help')];
+    const opened = await send(AGENT, 'POST', `/projects/${project.id}/passes`, {
+      name: 'Polish',
+      taskIds: [pages[0]?.id],
+    });
+    expect(opened.status, opened.text).toBe(200);
+    const { pass } = PassOpenedDto.parse(opened.json);
+    await waitFor(() => getPass(db, pass.id).copy.state === 'ready');
+    const joined = await send(AGENT, 'POST', `/passes/${pass.id}/pages`, {
+      pages: [],
+      taskIds: [pages[1]?.id],
+      firstMessage: 'Start with the header',
+    });
+    expect(joined.status, joined.text).toBe(200);
+    expect(pages.map(said)).toEqual([
+      [fromAgent('Tidy the form')],
+      [fromAgent('Start with the header')],
+    ]);
+    const [page] = pages;
+    if (page === undefined) throw new Error('no page');
+    const goAhead = daemon.state.write((ctx) => {
+      const stopped = insertSystemNotice(ctx, page.id, 'Auto mode stopped a call.');
+      offerAllowThis(ctx, stopped.id, 'I approve this exact Bash call.');
+      return stopped.id;
+    });
+    const approve = `/tasks/${page.id}/thread/${goAhead}/send-to-agent`;
+    const refused = await send(AGENT, 'POST', approve);
+    expect(refused.status, refused.text).toBe(403);
+    expect(refused.text).toContain('it is an approval meant for you');
+    expect(said(page)).toEqual([fromAgent('Tidy the form')]);
+    expect((await send(BUILDER, 'POST', approve)).status).toBe(201);
+    expect(said(page)).toEqual([fromAgent('Tidy the form'), 'I approve this exact Bash call.']);
+
+    // A session, until the builder gives it Full access.
+    const chat = ChatDto.parse(
+      (
+        await send(AGENT, 'POST', '/chats', {
+          projectId: project.id,
+          model: null,
+          tabPosition: 0,
+        })
+      ).json,
+    );
+    const messages = `/conversations/${chat.conversationId}/messages`;
+    const texts = () =>
+      listItems(db, chat.conversationId, {}).flatMap((item) =>
+        item.kind === ConversationItemKind.Message
+          ? [parseItemBody(item.kind, item.body).text]
+          : [],
+      );
+    expect((await write(AGENT, messages, 'Look at the header')).status).toBe(202);
+    expect(texts()).toEqual([fromAgent('Look at the header')]);
+    const full = await send(BUILDER, 'PATCH', `/chats/${chat.id}`, { fullAccess: true });
+    expect(full.status, full.text).toBe(200);
+    for (const path of [messages, `/conversations/${chat.conversationId}/redo`]) {
+      const kept = await write(AGENT, path, 'And run it');
+      expect(kept.status, kept.text).toBe(403);
+      expect(kept.text).toContain('This session has Full access, so only you can write in it');
+    }
+    expect(texts()).toEqual([fromAgent('Look at the header')]);
   });
 });

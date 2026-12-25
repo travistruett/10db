@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AbandonStep, InboxState, TakeOutStep } from '@10db/contracts';
+import { Answerer, AbandonStep, InboxState, TakeOutStep } from '@10db/contracts';
 import {
   abandonPassAndBatch,
   activeClaims,
@@ -237,6 +237,7 @@ describe('resumePassWork', () => {
       w.h.ctx,
       w.opened.pass.id,
       { pages: [], taskIds: [w.settings.id], firstMessage: null },
+      Answerer.Builder,
       { leaseMs: 60_000, putBack: () => Promise.reject(new Error('the daemon died')) },
     );
     expect(read(w, 'src/settings/page.tsx')).toBe('settings\n');

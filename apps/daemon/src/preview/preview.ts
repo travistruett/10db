@@ -5,6 +5,7 @@ import {
   type DaemonEvent,
   type PermissionRuleDto,
   type ProjectDto,
+  appPortOf,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { EventBus, StateStore } from '../events';
@@ -97,11 +98,6 @@ interface Run {
   /** Whether the slow-start line was said. */
   said: boolean;
 }
-
-const portOf = (appUrl: string): number => {
-  const url = new URL(appUrl);
-  return url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-};
 
 const tailOf = (output: string): string => output.trim().split('\n').slice(-TAIL_LINES).join('\n');
 
@@ -259,7 +255,7 @@ export function startPreview(deps: PreviewDeps): Preview {
         rules: deps.rules(project),
         checkouts: deps.checkouts(),
         // The command serves where the project's app address says, and reads that port from PORT.
-        appPort: portOf(appUrl),
+        appPort: appPortOf(appUrl),
         signal: abort.signal,
         onSpawn: (pid) => {
           void held?.track(pid);

@@ -1,13 +1,14 @@
 export {
   agentRefusal,
   type KindOf,
-  leavesPlan,
   newProjectYours,
   newTaskYours,
   projectPatchYours,
+  refuseApproval,
   refuseYours,
   rigorsWithPlanApproval,
   taskPatchYours,
+  undoYours,
 } from './actions';
 export { createApp, type AppType, type PushRoutes } from './app';
 export type {

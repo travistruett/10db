@@ -491,6 +491,16 @@ export interface TaskLookupServices {
   getWorkstream(id: WorkstreamId): WorkstreamDto;
 }
 
+/** A builder's message to a conversation, as its routes read it. */
+export interface BuilderMessage {
+  readonly text: string;
+  readonly mentions: readonly string[];
+  readonly fileIds: readonly ConversationFileId[];
+  readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
+  /** A chat's choice when Your folder is held; absent takes it when free, and reads only otherwise. */
+  readonly folder?: FolderWhileHeld;
+}
+
 /** What the HTTP layer needs from the daemon. Implemented in the daemon module. */
 export interface ApiServices extends PlanRecordServices {
   /** The judge's status, the account it runs on, and its call log. */
@@ -593,12 +603,10 @@ export interface ApiServices extends PlanRecordServices {
   listBatchWindow(projectId: ProjectId, reach: ListReach): BatchDto[];
   /**
    * Opens a Workbench pass on the project's folder and writes each page's first message: the one
-   * given, else the task's description when it has one. Refused (409) for whatever the open itself
-   * refuses. A pass runs on the project's own account, Claude or Codex.
+   * given, else the task's description when it has one, under the mark when an agent opens it. Refused
+   * (409) for whatever the open itself refuses. A pass runs on the project's own account, Claude or Codex.
    */
-  openPass(projectId: ProjectId, input: PassOpenRequest): Promise<PassOpenedDto>;
-  /** The pass as the Workbench reads it: its pages and every turn's timing. */
-  passView(passId: PassId): PassViewDto;
+  openPass(projectId: ProjectId, input: PassOpenRequest, by: Answerer): Promise<PassOpenedDto>;
   /**
    * Takes a page out of its pass (spec §5.4): its agent stopped, its work kept with the task, its files
    * put back as they were without it, and the task back on the Board, its shared changes chosen Drop
@@ -639,10 +647,10 @@ export interface ApiServices extends PlanRecordServices {
   passStart(projectId: ProjectId): Promise<PassStartDto>;
   /**
    * Add Page: a task for each page named and the open tasks named join the open pass, each sent the
-   * builder's first message only when there is one. Refused (409) while the pass is not open or full,
+   * first message only when there is one, under the mark when it is an agent's. Refused (409) while the pass is not open or full,
    * or for a task that can't join; (400) for a page it can't take.
    */
-  addPassPages(passId: PassId, input: PassJoinRequest): Promise<PassViewDto>;
+  addPassPages(passId: PassId, input: PassJoinRequest, by: Answerer): Promise<PassViewDto>;
   /** Discard Saved Work: forgets the task's saved Workbench work and deletes its kept ref; 409 in a pass. */
   discardKeptWork(taskId: TaskId): Promise<void>;
   /** The checks the task's merged change left open; empty until it is out. */
@@ -713,9 +721,10 @@ export interface ApiServices extends PlanRecordServices {
   /**
    * Send to Agent (D19): sends the text a notice offers as the builder's message to the task: a notice
    * on its thread, or one in the header of the pass holding it, by id. Refused (409) for a notice that
-   * offers nothing to send, and as a message to the task is.
+   * offers nothing to send, and as a message to the task is. A go-ahead for a call auto mode stopped is the
+   * builder's approval, so an agent is refused it (403).
    */
-  sendToAgent(taskId: TaskId, noticeId: string): Promise<TaskMessageDto>;
+  sendToAgent(taskId: TaskId, noticeId: string, by: Answerer): Promise<TaskMessageDto>;
   /**
    * The project's goals, each with its digest and count of new items since the builder last opened
    * it, and the Ungrouped group. Leaves every view mark as it was.
@@ -802,7 +811,10 @@ export interface ApiServices extends PlanRecordServices {
   dropShapeProposal(shapeId: ShapeId, id: ShapeProposalId): void;
   /** The builder's Planning switch for a chat: off stops the agent's drafting tools. */
   setPlanning(chatId: ChatId, on: boolean): void;
-  /** Keeps a file dropped into a chat, with no plan made; refused as `addShapeFile` is. */
+  /**
+   * Keeps a file dropped into a chat, with no plan made; throws InvalidError naming the file and the
+   * reason when it is refused.
+   */
   addChatFile(
     chatId: ChatId,
     file: { readonly name: string; readonly bytes: Uint8Array },
@@ -811,13 +823,8 @@ export interface ApiServices extends PlanRecordServices {
   chatFiles(chatId: ChatId): ShapeFileDto[];
   /** Removes a chat's dropped file; throws ConflictError when a message carries it. */
   removeChatFile(chatId: ChatId, fileId: ConversationFileId): void;
-  /** Keeps a dropped file; throws InvalidError naming the file and the reason when it is refused. */
-  addShapeFile(
-    shapeId: ShapeId,
-    file: { readonly name: string; readonly bytes: Uint8Array },
-  ): Promise<ShapeFileDto>;
   /**
-   * Keeps the builder's message and its pasted pictures. Throws NotFoundError for an unknown task and
+   * Keeps the builder's message, or an agent's under its mark, and its pasted pictures. Throws NotFoundError for an unknown task and
    * InvalidError, naming what is refused, for an empty message or a file that is no PNG, JPEG or
    * WebP by its bytes. A message to a page of a Workbench pass goes to its agent; `redo` stops the
    * page's running turn first. Refused (409) while the pass is not open or the page is being taken out.
@@ -830,6 +837,7 @@ export interface ApiServices extends PlanRecordServices {
       /** The files its `@` mentions name, kept on the message. */
       readonly mentions?: readonly string[];
     },
+    by: Answerer,
     opts?: { readonly redo?: boolean; readonly reviewNoteIds?: readonly ReviewNoteId[] },
   ): Promise<TaskMessageDto>;
   /**
@@ -1094,14 +1102,8 @@ export interface ApiServices extends PlanRecordServices {
    */
   postConversationMessage(
     id: ConversationId,
-    message: {
-      readonly text: string;
-      readonly mentions: readonly string[];
-      readonly fileIds: readonly ConversationFileId[];
-      readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
-      /** A chat's choice when Your folder is held; absent takes it when free, and reads only otherwise. */
-      readonly folder?: FolderWhileHeld;
-    },
+    message: BuilderMessage,
+    by: Answerer,
   ): Promise<ConversationItemDto>;
   /** A picture sent with one of the conversation's messages; NotFoundError for any other file. */
   conversationPicture(
@@ -1178,7 +1180,6 @@ export interface ApiServices extends PlanRecordServices {
   /** What the Full access confirmation says of where the chat's setup comes from. */
   fullAccessPreview(id: ChatId): FullAccessPreviewDto;
   sessionsSettings(): SessionsSettingsDto;
-  setSessionsSettings(input: SessionsSettingsDto): SessionsSettingsDto;
   /** Sets the fields given and keeps the rest. */
   patchSessionsSettings(input: SessionsSettingsPatch): SessionsSettingsDto;
   /** Sessions spec §7.5: the chat in the builder's terminal. Refusals are ConflictError, in words. */
@@ -1191,19 +1192,14 @@ export interface ApiServices extends PlanRecordServices {
   takeoverOf(id: ConversationId): TakeoverDto;
   takeoverPreview(id: ConversationId): Promise<TakeoverPreviewDto>;
   /** Sends what waits under "Send now"; ConflictError, with the state's words, when nothing would run. */
-  sendConversationNow(id: ConversationId): ConversationDto;
+  sendConversationNow(id: ConversationId, by: Answerer): ConversationDto;
   /** Stops the turn; answers once it is stopping or settled. */
   stopConversation(id: ConversationId): Promise<ConversationDto>;
   /** Stops the turn and sends the edited message, with its pictures and files, as the next. */
   redoConversation(
     id: ConversationId,
-    message: {
-      readonly text: string;
-      readonly mentions: readonly string[];
-      readonly fileIds: readonly ConversationFileId[];
-      readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
-      readonly folder?: FolderWhileHeld;
-    },
+    message: BuilderMessage,
+    by: Answerer,
   ): Promise<ConversationItemDto>;
   /** What an item keeps on disk past what it holds; NotFoundError when it keeps nothing. */
   conversationFull(id: ConversationId, itemId: ConversationItemId): ConversationFullDto;

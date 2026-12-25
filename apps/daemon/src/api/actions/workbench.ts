@@ -17,11 +17,6 @@ export const WORKBENCH_ACTIONS = {
     who: Who.Agent,
     query: PassesQuery,
   },
-  'GET /passes/:passId': {
-    name: 'workbench.get-pass',
-    says: 'Get a Workbench pass with its pages and turns',
-    who: Who.Agent,
-  },
   'GET /projects/:projectId/pass-start': {
     name: 'workbench.get-start-options',
     says: 'See what opening a Workbench pass on a project would start from',

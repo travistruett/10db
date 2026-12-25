@@ -50,6 +50,10 @@ import { fitSentence, fitTitle, nameIn } from './card-words';
 import { postNotice } from './notice';
 
 const RESOLVED = 'The dev login signed the picture browser in';
+const CLOSES_WHEN_SIGNED_IN = {
+  by: 'withdrawn',
+  when: "the project's dev login signs the picture browser in (picture-sign-in)",
+} as const;
 
 /** The fold key of a project's card for a failed picture sign-in; one per project. */
 export function pictureSignInFoldKey(projectId: ProjectId): string {
@@ -234,19 +238,13 @@ export function raisePictureSignInCard(deps: CardDeps, failure: PictureSignInFai
       : failure.repairLine;
   const refused = refusalFor(failure, project, standing?.[SIGN_IN_REPAIR_REFUSED]);
   // A setup task that ended leaves its last try on the card; a later failed check keeps it.
-  const lastTry = SignInSetupTry.safeParse(
-    findOpenByFoldKey(deps.state.db, failure.projectId, pictureSignInFoldKey(failure.projectId))
-      ?.detail?.[SIGN_IN_LAST_TRY],
-  );
+  const lastTry = SignInSetupTry.safeParse(standing?.[SIGN_IN_LAST_TRY]);
   deps.inbox.flag({
     projectId: failure.projectId,
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(
       `${nameIn(project.name)}'s pictures can't sign in${offer.options === undefined ? '' : '. Set it up?'}`,
@@ -297,10 +295,7 @@ export function raiseNoSignInOffer(deps: CardDeps, projectId: ProjectId): void {
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(
       `${nameIn(project.name)}'s pictures have no sign-in${offer.options === undefined ? '' : '. Set one up?'}`,
@@ -472,10 +467,7 @@ function settingUpCard(
     workstreamId: null,
     tier: CardTier.Status,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByRule(),
     title: fitTitle(`10db is setting up ${nameIn(project.name)}'s picture sign-in`),
     body: [SETTING_UP_BODY(title), ...why, ...(attempt === null ? [] : tryLines(attempt))].join(
@@ -565,10 +557,7 @@ export function settleEndedSignInSetup(
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(
       `Setting up ${nameIn(project.name)}'s sign-in did not work${offered ? '. Try again?' : ''}`,
@@ -658,10 +647,7 @@ export function cannotSignInCard(
     workstreamId: null,
     tier: CardTier.Ask,
     urgency: Urgency.Normal,
-    closesWhen: {
-      by: 'withdrawn',
-      when: "the project's dev login signs the picture browser in (picture-sign-in)",
-    },
+    closesWhen: CLOSES_WHEN_SIGNED_IN,
     decision: decidedByBuilder(BuilderOwns.YourHands),
     title: fitTitle(`10db can't sign in to ${nameIn(project.name)}'s app for pictures`),
     brief: {

@@ -23,3 +23,13 @@ export function githubRepoOf(url: string): string | null {
     ? `${owner}/${name}`
     : null;
 }
+
+/** The `owner/name` a pinned or origin URL names; null when there is none, or the parser can't read it. */
+export function githubOf(url: string | null): string | null {
+  if (url === null) return null;
+  try {
+    return githubRepoOf(url);
+  } catch {
+    return null;
+  }
+}
