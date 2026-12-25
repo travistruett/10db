@@ -45,6 +45,7 @@ function scopeWords(run: ResearchRunDto, projects: readonly ProjectViewDto[]): s
   if (run.allProjects) return 'all projects';
   const one = onlyProject(run, projects);
   if (one !== null) return one.name;
+  if (run.projectIds.length === 1) return 'a removed project';
   return count(run.projectIds.length, 'project', 'projects');
 }
 
