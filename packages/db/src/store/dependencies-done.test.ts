@@ -167,9 +167,7 @@ describe('dependenciesDone', () => {
   });
 
   it('keeps a dependent waiting on a failed run its merged pull request left out, not on one it shipped', () => {
-    // Value: protects=a dependent never starts from a base that lacks its prerequisite's work;
-    //   fails_when=a failed run in a merged batch releases its dependents whether or not it was left out;
-    //   why_new=escaped bug: left-out work read as merged; no_claim=the daemon marks the run left out
+    // A failed run left out of a merged batch must not read as merged work.
     const { task, openBatch, queue, ship } = pullRequestProject();
     const dependency = task('A');
     const shippedAnyway = task('B');

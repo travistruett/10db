@@ -7,9 +7,6 @@ const MIGRATION = '0164_demonic_shotgun';
 
 const database = migrationDatabase('transient states');
 
-// Value: protects=a run the released version left HANDING_OFF is read after the upgrade, as a running run
-// handing off; fails_when=the move leaves the row in a state the contract no longer parses;
-// why_new=migrations; no_claim=rows in other states, which the move does not touch.
 it('reads a run stored as HANDING_OFF as RUNNING and handing off, and leaves the others', () => {
   migrateDatabase(database.db, migrationsBefore(database.dir, MIGRATION));
   database.db.$client

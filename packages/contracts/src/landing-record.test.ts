@@ -12,10 +12,6 @@ const sound = {
 } as const;
 
 describe('landingVerdict', () => {
-  // Value: protects=a landing reads verified only when its check ran on the base and work that landed
-  // and nothing is unknown; fails_when=a null input, a moved base, a commit after the check or
-  // approval, or a rejected review reads verified; why_new=pure rule table of git-landing credit
-  // (core); no_claim=what git recorded, which the lane landing test covers
   it.each([
     [{}, true, null],
     [{ noCheck: true }, false, UnverifiedWhy.NoCheck],
