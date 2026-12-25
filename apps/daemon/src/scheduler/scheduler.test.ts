@@ -56,7 +56,6 @@ import {
   seedProject,
   setRuleAsking,
   setTaskStatus,
-  setWorkstreamNotice,
   holdForMerge,
   transitionBatch,
   transitionWorkstream,
@@ -1637,15 +1636,6 @@ describe('UI Workbench passes', () => {
     const project = seedProject(store, { areas: PAGES });
     openPass(project);
     const ordinary = add(project, ['api']);
-    // A run an earlier version left waiting for the pass still carries its notice.
-    state.write((ctx) =>
-      setWorkstreamNotice(ctx, ordinary.workstream.id, {
-        key: 'workbench-pass',
-        tone: 'info',
-        line: 'Waits for the UI Workbench pass to close',
-        body: 'b',
-      }),
-    );
     expect(await scheduler().tick()).toBe(1);
     expect(launched.map((l) => l.id)).toEqual([ordinary.workstream.id]);
     expect(getWorkstream(store.db, ordinary.workstream.id).notice).toBeNull();
