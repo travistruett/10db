@@ -11,6 +11,7 @@ import {
   type ProjectId,
   Urgency,
   andList,
+  visibleText,
 } from '@10db/contracts';
 import {
   getLatestApprovedMcpApproval,
@@ -22,7 +23,7 @@ import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { WHOLE_BODY } from './cause-detail';
 import { fitTitle, nameIn } from './card-words';
-import { visible, word } from './repo-text';
+import { word } from './repo-text';
 
 const assignment = (entry: { name: string; value: string }): string =>
   `${word(entry.name)}=${word(entry.value)}`;
@@ -84,7 +85,7 @@ function hostChanges(hosts: readonly string[], earlier: EarlierApproval | undefi
 
 export function approvalBody(review: McpServerReview, earlier?: EarlierApproval): string {
   const lines = [
-    `The repo's .mcp.json declares "${visible(review.name)}" (${review.transport}). Sessions in this project run without it until you approve it.`,
+    `The repo's .mcp.json declares "${visibleText(review.name)}" (${review.transport}). Sessions in this project run without it until you approve it.`,
   ];
   if (review.transport === McpTransport.Stdio) {
     lines.push(
@@ -167,7 +168,7 @@ export function requestMcpApproval(
     urgency: Urgency.Normal,
     closesWhen: BY_ANSWER,
     decision: decidedByBuilder(BuilderOwns.Guardrails),
-    title: fitTitle(`Let tasks run the repo's "${nameIn(visible(review.name), 30)}" server?`),
+    title: fitTitle(`Let tasks run the repo's "${nameIn(visibleText(review.name), 30)}" server?`),
     brief: {
       happened:
         review.transport === McpTransport.Stdio
