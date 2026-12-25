@@ -55,9 +55,15 @@ const WATCHPOINT_LINE =
 const HELD_WATCHPOINT_LINE =
   'The pull request waits for your answer. Merge lets it go on; Send Back closes it and files a follow-up task.';
 
+/** Until the pull request is open there is none for Send Back to close. */
+const UNOPENED_WATCHPOINT_LINE =
+  'The pull request waits for your answer. Merge lets it go on; Send Back files a follow-up task.';
+
 function watchpointLine(item: InboxItemDto): string {
   const detail = WatchpointCardDetail.safeParse(item.detail);
-  return detail.success && detail.data.held !== undefined ? HELD_WATCHPOINT_LINE : WATCHPOINT_LINE;
+  const held = detail.success ? detail.data.held : undefined;
+  if (held === undefined) return WATCHPOINT_LINE;
+  return held.prUrl === null ? UNOPENED_WATCHPOINT_LINE : HELD_WATCHPOINT_LINE;
 }
 
 /** A line of several, one per button, as "Name: what it does". */
