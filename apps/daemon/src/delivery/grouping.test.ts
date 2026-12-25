@@ -50,7 +50,6 @@ function tasksNamed(
         modelSetting: null,
         rigor: null,
         rigorSource: null,
-        rigorReason: null,
         effectiveRigorSource: 'default',
         effectiveRigorReason: null,
         kindsOff: [],

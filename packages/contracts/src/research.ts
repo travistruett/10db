@@ -259,7 +259,6 @@ export const ResearchRunDto = z.strictObject({
   endedAt: z.iso.datetime().nullable(),
   /** Why a run failed or was cut short. */
   error: z.string().nullable(),
-  searchMode: z.enum(ResearchSearchMode),
   /** The session that ran it. */
   conversationId: ConversationId.nullable(),
   /** The filed report's one paragraph; null until filed. */

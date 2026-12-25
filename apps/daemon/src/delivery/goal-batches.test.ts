@@ -49,7 +49,6 @@ function setup(specs: Record<string, Spec>): {
         modelSetting: null,
         rigor: null,
         rigorSource: null,
-        rigorReason: null,
         effectiveRigorSource: 'default',
         effectiveRigorReason: null,
         kindsOff: [],

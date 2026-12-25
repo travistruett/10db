@@ -426,7 +426,6 @@ export function humanTouchDays(db: DbReader, projectId: ProjectId, now: Date): H
       watchpoint: byKind[InboxKind.Watchpoint],
       cards: total,
       fromRecords: fromRecord.filter((c) => dayKey(Date.parse(c.createdAt)) === day).length,
-      tasksRan,
       cardsPerTask: tasksRan === 0 ? null : total / tasksRan,
       waitingMinutes: waiting.get(day) ?? 0,
       failedMinutes: failed.get(day) ?? 0,

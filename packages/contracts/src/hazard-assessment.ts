@@ -33,8 +33,6 @@ export const HazardAssessmentDto = z.object({
   additions: z.array(HazardAdditionDto),
   /** When the repository was last read to the end; null before the first. */
   assessedAt: z.iso.datetime().nullable(),
-  /** The commit it read. */
-  commit: z.string().nullable(),
   /** The changes waiting for the builder's yes, as the one Inbox card lists them. */
   pendingRemovals: z.int().min(0),
 });

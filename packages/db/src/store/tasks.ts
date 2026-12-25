@@ -1804,7 +1804,6 @@ function toTaskDto(
     rigor: row.rigor,
     effectiveRigor: effectiveRigor(rigorInput),
     rigorSource: row.rigor === null ? null : (row.rigorSource ?? RigorSource.Builder),
-    rigorReason: row.rigor === null ? null : row.rigorReason,
     effectiveRigorSource: explained.source,
     effectiveRigorReason: explained.reason,
     kindsOff: row.kindsOff,

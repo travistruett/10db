@@ -185,14 +185,9 @@ function threadTask(db: DbReader, conversationId: ConversationRow['id'], what: s
 
 const toFileDto = (row: TaskFileRow): TaskFileDto => ({
   id: row.id,
-  taskId: row.taskId,
-  messageId: row.messageId,
   name: row.name,
   mediaType: row.mediaType,
   size: row.size,
-  sha256: row.sha256,
-  inlineSent: row.inlineSent,
-  createdAt: row.createdAt,
 });
 
 /** Where the text Send to Agent sends for a notice is kept, by the notice's id. */

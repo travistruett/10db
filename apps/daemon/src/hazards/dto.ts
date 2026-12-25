@@ -11,7 +11,6 @@ export function hazardAssessmentDto(db: DbReader, projectId: ProjectId): HazardA
   return {
     additions: heldHazardAdditions(db, projectId),
     assessedAt: state.assessedAt,
-    commit: state.commit,
     pendingRemovals: pendingHazardRemovals(db, projectId).length,
   };
 }

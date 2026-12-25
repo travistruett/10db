@@ -2042,7 +2042,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (how === AppOpenHow.Preview) entry.shownAt = entry.lastSeen;
       const project = runProject(entry);
       const plain = new URL('/', appUrl).href;
-      const base = { copyId: entry.copyId, notesTo: null } as const;
+      const base = { copyId: entry.copyId } as const;
       const held = operationPublisherCheck(entry, appUrl);
       // The desktop Preview loads the copy's cookie file even for a signed-out result.
       if (how === AppOpenHow.Preview && held !== undefined)

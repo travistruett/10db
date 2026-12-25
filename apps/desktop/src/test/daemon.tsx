@@ -149,7 +149,7 @@ export function baseHandlers(
     ),
     // Settings › Areas and hazards lists what 10db added to the hazards by itself; nothing yet.
     http.get(daemonUrl('/projects/:projectId/hazard-assessment', base), () =>
-      HttpResponse.json({ additions: [], assessedAt: null, commit: null, pendingRemovals: 0 }),
+      HttpResponse.json({ additions: [], assessedAt: null, pendingRemovals: 0 }),
     ),
     // The model list the task drawer reads; none yet.
     http.get(daemonUrl('/models', base), () => HttpResponse.json([])),
@@ -281,9 +281,9 @@ export function baseHandlers(
     http.get(daemonUrl('/system', base), () =>
       HttpResponse.json(
         SystemCheckDto.parse({
-          loginEnv: { source: 'login_shell', warning: null },
-          claudeCode: { verifiedOn: '2.1.302', warning: null },
-          codex: { verifiedOn: '0.154.0', warning: null },
+          loginEnv: { warning: null },
+          claudeCode: { warning: null },
+          codex: { warning: null },
           tools: [
             {
               name: 'claude',

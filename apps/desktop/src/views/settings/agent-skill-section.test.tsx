@@ -18,7 +18,6 @@ describe('AgentSkillSection', () => {
             installable: true,
             version: 'abc123def456',
             installedVersion: 'abc123def456',
-            installedPath: '/Users/me/.10db/skills/10db-task',
             links: [
               {
                 tool: 'claude_code',

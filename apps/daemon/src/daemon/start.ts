@@ -391,9 +391,7 @@ import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
-  CLAUDE_CODE_VERIFIED_ON,
   type AgentTool,
-  CODEX_VERIFIED_ON,
   ModelNotLaunchableError,
   sessionConfigDir,
   createLauncher,
@@ -1147,9 +1145,9 @@ function servedPickerFile(): string | null {
 /** Used when no system check is wired (tests): every tool reads as not found. */
 function noSystemCheck(): Promise<SystemCheckDto> {
   return Promise.resolve({
-    loginEnv: { source: 'inherited', warning: 'The login environment was not captured' },
-    claudeCode: { verifiedOn: CLAUDE_CODE_VERIFIED_ON, warning: null },
-    codex: { verifiedOn: CODEX_VERIFIED_ON, warning: null },
+    loginEnv: { warning: 'The login environment was not captured' },
+    claudeCode: { warning: null },
+    codex: { warning: null },
     tools: REQUIRED_TOOLS.map((t) => ({
       name: t.name,
       path: null,

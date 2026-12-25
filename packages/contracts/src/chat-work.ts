@@ -27,8 +27,6 @@ export type WorkPlace = ValueOf<typeof WorkPlace>;
 export const ChatWork = z.object({
   place: z.enum(WorkPlace),
   branch: z.string().nullable(),
-  /** The commit the work was cut from. */
-  base: z.string().nullable(),
   /** Null on a branch with no worktree: archived, swept, or one that could not be remade. */
   worktree: z.string().nullable(),
   /** Bumped by each refused first change while choosing; the bar's Esc keys on it. */
@@ -63,7 +61,6 @@ const Count = z.int().nonnegative();
 export const ChatWorkStateDto = z.object({
   place: z.enum(WorkPlace).nullable(),
   branch: z.string().nullable(),
-  base: z.string().nullable(),
   baseBranch: z.string().nullable(),
   dirtyFiles: Count,
   ahead: Count,
@@ -107,7 +104,6 @@ export type ChatCommitRequest = z.infer<typeof ChatCommitRequest>;
 
 /** What Archive would delete with the worktree: the 409 an archive answers when the list it was given is short. */
 export const ArchivePreviewDto = z.object({
-  worktree: z.string().nullable(),
   branch: z.string().nullable(),
   uncommitted: z.array(z.string()),
   ignored: z.array(z.string()),

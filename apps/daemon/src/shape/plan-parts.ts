@@ -8,7 +8,7 @@ import {
   ShapeMessageKind,
   ShapeOrigin,
   parseItemBody,
-  isShapePictureType,
+  isShapeImage,
   ShapeFileKind,
   type ConversationFileId,
   type ShapeId,
@@ -266,7 +266,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
             ? ''
             : ` — ${pathReasonText(reason, budget.limits)}${reason === 'too-many' ? '' : '; Read it'}`;
         // An image's id is what `attach` takes to pin it as a mock-up.
-        const pin = isShapePictureType(file.mediaType) ? ` — file id ${file.id}` : '';
+        const pin = isShapeImage(file.mediaType) ? ` — file id ${file.id}` : '';
         return `[file] ${file.storedPath} (${file.name})${asked}${pin}`;
       }),
     ].join('\n');

@@ -45,15 +45,12 @@ export type ShapeImageKind =
   | typeof ShapeFileKind.Jpeg
   | typeof ShapeFileKind.Webp;
 
-/** Whether Claude sees the file as an image content block rather than a path to read. */
-export const isShapeImage = (kind: ShapeFileKind): kind is ShapeImageKind =>
+/**
+ * Whether a file's kind, or a stored file's media type, is a picture (PNG, JPEG or WebP): Claude sees one
+ * as an image content block rather than a path to read, and a mock-up image may be one.
+ */
+export const isShapeImage = (kind: string): kind is ShapeImageKind =>
   kind === ShapeFileKind.Png || kind === ShapeFileKind.Jpeg || kind === ShapeFileKind.Webp;
-
-/** Whether a stored file's media type is a picture (PNG, JPEG or WebP): what a mock-up image may be. */
-export const isShapePictureType = (mediaType: string): boolean =>
-  mediaType === ShapeFileKind.Png ||
-  mediaType === ShapeFileKind.Jpeg ||
-  mediaType === ShapeFileKind.Webp;
 
 /**
  * Why a dropped file is refused, in the words the input shows, or null. `held` is how many files the

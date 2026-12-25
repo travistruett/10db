@@ -141,7 +141,6 @@ export async function fakeLinearKey(
         truncated: false,
         cutBy: null,
         workspaceName: 'Sample Workspace',
-        keyOwnerName: 'Sam Sample',
       },
     }),
   );

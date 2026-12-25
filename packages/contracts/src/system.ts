@@ -50,8 +50,6 @@ export type AgentCopy = z.infer<typeof AgentCopy>;
 /** Whether 10db adopts newer Claude Code and Codex releases of the same major by itself. */
 export const AgentUpdatesDto = z.object({
   enabled: z.boolean(),
-  /** True while the builder has made no choice, so `enabled` is the default. */
-  isDefault: z.boolean(),
 });
 export type AgentUpdatesDto = z.infer<typeof AgentUpdatesDto>;
 
@@ -75,13 +73,12 @@ export type BenchmarkSyncWarning = z.infer<typeof BenchmarkSyncWarning>;
 /** What `GET /system` reports: where each tool is, and whether the login-shell capture worked. */
 export const SystemCheckDto = z.object({
   loginEnv: z.object({
-    source: z.enum(['login_shell', 'inherited']),
     warning: z.string().nullable(),
   }),
-  /** The Claude Code version the account checks were verified on, and a warning on a newer major version (accounts spec §10). */
-  claudeCode: z.object({ verifiedOn: z.string(), warning: z.string().nullable() }),
-  /** The Codex version the ChatGPT-plan checks were verified on, and a warning on any other version. */
-  codex: z.object({ verifiedOn: z.string(), warning: z.string().nullable() }),
+  /** A warning when Claude Code is a newer major version than the account checks were verified on (accounts spec §10). */
+  claudeCode: z.object({ warning: z.string().nullable() }),
+  /** A warning when Codex is not of the major version the ChatGPT-plan checks were verified on. */
+  codex: z.object({ warning: z.string().nullable() }),
   tools: z.array(ToolCheck),
   /** The pinned copies of Claude Code and Codex 10db runs; absent where none are managed (tests, fake sessions). */
   agents: z.array(AgentCopy).optional(),

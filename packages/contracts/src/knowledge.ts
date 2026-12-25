@@ -96,14 +96,10 @@ export function targetColumns(target: KnowledgeTarget): TargetColumns {
 }
 
 export const DecisionInput = z.object({
-  target: KnowledgeTarget,
   question: z.string().trim().min(1).max(2000),
   choice: z.string().trim().min(1).max(2000),
   rationale: z.string().trim().min(1).max(4000),
-  /** The answered card this decision comes from; its provenance then points at the card. */
-  fromInboxId: InboxItemId.optional(),
 });
-export type DecisionInput = z.infer<typeof DecisionInput>;
 
 export const DecisionState = z.enum([
   KnowledgeState.Current,
@@ -161,17 +157,6 @@ export const PrincipleDraft = z
     path: ['area'],
   });
 export type PrincipleDraft = z.output<typeof PrincipleDraft>;
-
-/** A principle the builder writes directly; it is confirmed at once. */
-export const PrincipleInput = z.object({
-  target: KnowledgeTarget,
-  statement: PrincipleStatement,
-  kind: z.enum(PrincipleKind),
-  topicKey: TopicKey,
-  quote: Quote.optional(),
-  rationale: Rationale.optional(),
-});
-export type PrincipleInput = z.infer<typeof PrincipleInput>;
 
 export const PrincipleDto = z.object({
   id: PrincipleId,
@@ -236,9 +221,6 @@ export const ProposalAccept = z.object({
   note: z.string().max(4000).optional(),
 });
 export type ProposalAccept = z.infer<typeof ProposalAccept>;
-
-export const ProposalReject = z.object({ note: z.string().max(4000).optional() });
-export type ProposalReject = z.infer<typeof ProposalReject>;
 
 /** The source a confirmation, a retire or a withdrawal named: the tool, its session and the words. */
 const ActionSource = z.object({
@@ -326,9 +308,3 @@ export const ProvenanceDto = z.object({
   confirmedSource: ActionSource.nullable(),
 });
 export type ProvenanceDto = z.infer<typeof ProvenanceDto>;
-
-export const ProposalQuery = z.object({
-  projectId: ProjectId,
-  status: z.enum(ProposalStatus).default(ProposalStatus.Pending),
-});
-export type ProposalQuery = z.output<typeof ProposalQuery>;

@@ -215,13 +215,11 @@ export async function systemCheck(
     }),
   );
   return SystemCheckDto.parse({
-    loginEnv: { source: login.source, warning: login.warning },
+    loginEnv: { warning: login.warning },
     claudeCode: {
-      verifiedOn: CLAUDE_CODE_VERIFIED_ON,
       warning: claudeCodeWarning(tools.find((t) => t.name === ToolName.Claude)?.version ?? null),
     },
     codex: {
-      verifiedOn: CODEX_VERIFIED_ON,
       warning: codexWarning(tools.find((t) => t.name === ToolName.Codex)?.version ?? null),
     },
     tools,
