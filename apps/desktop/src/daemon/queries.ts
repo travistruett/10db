@@ -223,6 +223,7 @@ export function useTasksOfProjects(projectIds: readonly ProjectId[]) {
     queries: projectIds.map((projectId) => ({
       queryKey: queryKeys.tasks(projectId),
       queryFn: () => readTaskList(client, projectId),
+      staleTime: LIST_FRESH_MS,
     })),
   });
 }
@@ -238,6 +239,7 @@ export function useBatchesOfProjects(projectIds: readonly ProjectId[]) {
           await client.projects[':projectId'].batches.$get({ param: { projectId }, query: {} }),
           BatchList,
         ),
+      staleTime: LIST_FRESH_MS,
     })),
   });
 }
