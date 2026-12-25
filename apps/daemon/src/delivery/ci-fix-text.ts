@@ -16,8 +16,8 @@ const ANSI = new RegExp(
   [
     // A control sequence: ESC [ parameters, intermediates, a final byte.
     `${ESC}\\[[0-?]*[ -/]*[@-~]`,
-    // An operating-system command, ended by BEL or ESC \.
-    `${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)?`,
+    // An operating-system command, ended by BEL or ESC \; one with no end stops at its line.
+    `${ESC}\\][^${BEL}${ESC}\n]*(?:${BEL}|${ESC}\\\\)?`,
     // Any other escape and the one character after it.
     `${ESC}[@-Z\\\\-_]`,
   ].join('|'),

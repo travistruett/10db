@@ -484,9 +484,10 @@ const edit: Command = async (args, deps) => {
   // A patch is optional when the edit only attaches files.
   if (!file && attach.length === 0) throw new TendbError(`usage: ${EDIT_USAGE}`);
   const files = checkAttachments(deps, attach);
-  const patch = file ? readJson(deps, file) : null;
-  if (patch !== null) {
-    if (typeof patch === 'object' && Object.keys(patch).length === 0) {
+  // Undefined means no patch file: a file holding `null` is a patch, and refused.
+  const patch = file ? readJson(deps, file) : undefined;
+  if (patch !== undefined) {
+    if (typeof patch === 'object' && patch !== null && Object.keys(patch).length === 0) {
       throw new TendbError('The patch changes nothing: give at least one field.');
     }
     const found = patchProblems(patch, await kindsOf(deps));
@@ -494,14 +495,14 @@ const edit: Command = async (args, deps) => {
       throw new TendbError(`The patch doesn't fit 10db's rules:\n- ${found.join('\n- ')}`);
   }
   if (dryRun) {
-    if (patch !== null) {
+    if (patch !== undefined) {
       deps.out(`DRY RUN: would PATCH /tasks/${id} with:`);
       print(deps, patch);
     }
     for (const f of files) deps.out(`DRY RUN: would attach ${f.path}`);
     return;
   }
-  if (patch !== null) {
+  if (patch !== undefined) {
     const task = await send(deps, 'PATCH', `/tasks/${id}`, ActedOn, withKindObjects(patch));
     if (task === undefined) await sentUnread(deps, `edit ${id}`, CHECK_CONTEXT);
     else deps.out(`Updated ${task.id} "${task.title}" (${task.boardStatus ?? ''}).`);

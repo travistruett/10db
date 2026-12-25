@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { installedSkillDir } from '../agent-skill';
 import { foldPathCase } from '../guard';
 import { OWN_SKILL_REASON, SWITCHED_OFF_REASON, type LeftOut } from './left-out';
+import { SYNCED_SKILLS_FOLDER } from './skill-listing';
 
 export interface SkillFolder {
   readonly name: string;
@@ -73,7 +74,8 @@ export function findBuilderSkills(
   const own = realPathOrNull(installedSkillDir(home));
   for (const [top, skills] of SKILL_DIRS) {
     for (const name of entries(join(home, top, skills))) {
-      if (name.startsWith('.')) continue;
+      // Claude Code keeps the skills it syncs from claude.ai in one folder, which is no skill itself.
+      if (name.startsWith('.') || (top === '.claude' && name === SYNCED_SKILLS_FOLDER)) continue;
       const shown = `~/${top}/${skills}/${name}`;
       const path = join(home, top, skills, name);
       const found = judgeEntry(path);

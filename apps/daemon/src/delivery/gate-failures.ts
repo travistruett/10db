@@ -1,6 +1,7 @@
 import { isAbsolute, join, normalize, sep } from 'node:path';
 import { failedSteps } from '../briefing';
 import { readRepoBytesIn } from '../sessions';
+import { stripAnsi } from './ci-fix-text';
 
 /** A test a gate step's log says failed; `name` is null when the whole file failed to run. */
 export interface FailingTest {
@@ -47,11 +48,9 @@ export async function readStepLog(step: GateStepFailure): Promise<string | null>
   return read?.bytes.toString('utf8') ?? null;
 }
 
-// oxlint-disable-next-line no-control-regex -- terminal colour codes are what this strips.
-const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
-
+/** `text` without terminal escape sequences: colours, cursor codes and hyperlinks. */
 export function withoutColour(text: string): string {
-  return text.replace(ANSI, '');
+  return stripAnsi(text);
 }
 
 /** The most lines the card quotes when no step or test could be read. */

@@ -105,13 +105,17 @@ function folderTree(files: readonly string[]): Folder {
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const isUnit = (folder: Folder): boolean => folder.files.some((f) => MANIFESTS.has(f));
 
+/** A word such as "constructor" must not read what `Object` itself holds. */
+const spelled = (word: string): string | undefined =>
+  Object.hasOwn(SPELLED, word) ? SPELLED[word] : undefined;
+
 /** "leader-work" is "Leader Work", "db" is "Database", "theme.ts" is "Theme". */
 function wordsOf(path: string): string {
   return nameOf(path)
     .replace(/\.[^.]+$|[()[\]]/g, '')
     .split(/[-_.\s]+|(?<=[a-z])(?=[A-Z])/)
     .filter((w) => w !== '')
-    .map((w) => SPELLED[w.toLowerCase()] ?? `${w.charAt(0).toUpperCase()}${w.slice(1)}`)
+    .map((w) => spelled(w.toLowerCase()) ?? `${w.charAt(0).toUpperCase()}${w.slice(1)}`)
     .join(' ');
 }
 

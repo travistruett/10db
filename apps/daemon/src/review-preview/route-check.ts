@@ -104,12 +104,15 @@ function get(
 const headerValues = (value: string | string[] | undefined): string[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
-/** Whether a `frame-ancestors` source admits the origin: itself, `*`, its scheme, or a `*.` host above it. */
+/** Whether a `frame-ancestors` source admits the origin: itself or its host, `*`, its scheme, or a `*.` host above it. */
 function admits(source: string, origin: string): boolean {
   const wanted = new URL(origin);
   const token = source.toLowerCase().replace(/\/$/, '');
   if (token === '*' || token === wanted.protocol) return true;
-  if (token === origin.toLowerCase()) return true;
+  // A browser lets an `http:` source match https too.
+  if (token === 'http:' && wanted.protocol === 'https:') return true;
+  // A host source needs no scheme.
+  if (token === origin.toLowerCase() || token === wanted.host) return true;
   const wild = /^(https?:\/\/)?\*\.([a-z0-9.-]+)$/.exec(token);
   if (wild === null) return false;
   const [, scheme, parent] = wild;

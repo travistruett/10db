@@ -164,7 +164,8 @@ function questionLabel(db: DbReader, open: OpenSendRow): string {
   const held = scanOutbound(title).some((hit) => hit.severity === 'hold');
   const link = sendForCard(db, open.inboxItemId)?.permalink;
   if (held) return link ? `A question you were sent: ${link}` : 'A question you were sent';
-  return escapeMrkdwn(title).slice(0, 120);
+  // Cut before escaping, so an entity is never cut in half.
+  return escapeMrkdwn(title.slice(0, 120));
 }
 
 export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {

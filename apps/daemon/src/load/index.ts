@@ -1,4 +1,4 @@
-export { gateNote, gigabytes, memoryShortage } from './card';
+export { diskFree, gateNote, gigabytes, memoryShortage } from './card';
 export { capacitySettings, machineFacts, savedGateSlots, setCapacitySettings } from './capacity';
 export { CLEAR_MARGIN_BYTES, createDiskHold, systemFreeBytes } from './disk';
 export type { DiskHold } from './disk';

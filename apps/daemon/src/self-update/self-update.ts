@@ -724,7 +724,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         kind: StatusKind.UpdateHold,
         label: 'Update waiting on a gate',
         line: `Holding new work: an update waits for the gate of ${names}`,
-        details: `An update to ${short(available ?? '')} installs over lanes and sessions after the drain limit or Install Now, but not over a gate, which a restart would kill and start again from zero. It installs once the gate of ${names} ends, or at its timeout. Nothing new starts meanwhile.`,
+        details: `An update to ${short(available ?? '')} installs over lanes and sessions after the drain limit or Install Now, but not over a gate, which a restart would kill and start again from zero. It installs once the gate of ${names} ends. Nothing new starts meanwhile, but after ${String(DRAIN_HOLD_CAP_MS / 60_000)} minutes work starts again and the update waits for a quiet moment.`,
         busiest: [],
         culprits: [],
       });
@@ -843,6 +843,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
    */
   function noBuildYet(): void {
     waitingSince = null;
+    // The wait for a pass copy belongs to the build that was staged.
+    copyWaitSince = null;
     endDrain();
   }
 

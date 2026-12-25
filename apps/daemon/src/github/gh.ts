@@ -1141,7 +1141,7 @@ function actionsId(kind: string, id: string, args: readonly string[]): void {
 }
 
 /** GitHub's no-reply commit address: the account's number and its login. */
-const NoreplyEmail = z.string().regex(/^\d+\+[A-Za-z0-9-]+@users\.noreply\.github\.com$/);
+const NoreplyEmail = z.string().regex(/^\d+\+[A-Za-z0-9_-]+@users\.noreply\.github\.com$/);
 
 /** A login is one word of letters, digits, hyphens and underscores; gh prints `null` for none. */
 const GithubLogin = z
@@ -1509,8 +1509,15 @@ export function createGh(
       );
       const commits: { sha: string; checks: CommitCheckRun[] }[] = [];
       for (const { sha } of listed) {
-        const path = `repos/${repo}/commits/${sha}/check-runs?per_page=100`;
-        commits.push({ sha, checks: (await read(CommitCheckRunsView, path)).check_runs });
+        const checks: CommitCheckRun[] = [];
+        // A matrix can put a failing run past the first page: read until one comes back short.
+        for (let page = 1; ; page += 1) {
+          const path = `repos/${repo}/commits/${sha}/check-runs?per_page=100${page === 1 ? '' : `&page=${String(page)}`}`;
+          const { check_runs } = await read(CommitCheckRunsView, path);
+          checks.push(...check_runs);
+          if (check_runs.length < 100) break;
+        }
+        commits.push({ sha, checks });
       }
       // Read after the check runs, so a run that replaced one of theirs is already listed.
       const { workflow_runs } = await read(

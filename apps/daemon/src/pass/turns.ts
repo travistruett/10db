@@ -47,16 +47,36 @@ export function firstChangedLines(diff: string): ReadonlyMap<string, number> {
   const lines = new Map<string, number>();
   let path: string | null = null;
   let at: number | null = null;
+  // The lines a hunk still holds on each side: inside it, `+++ x` is an added line and not a header.
+  let oldLeft = 0;
+  let newLeft = 0;
   for (const line of diff.split('\n')) {
-    if (line.startsWith('+++ ')) {
+    // No line of a hunk starts so: a hunk cut short must not swallow the next file's header.
+    if (line.startsWith('diff --git ')) {
+      path = at = null;
+      oldLeft = newLeft = 0;
+      continue;
+    }
+    const inHunk = oldLeft > 0 || newLeft > 0;
+    if (inHunk && !line.startsWith('\\')) {
+      if (!line.startsWith('+')) oldLeft -= 1;
+      if (!line.startsWith('-')) newLeft -= 1;
+    }
+    if (!inHunk && line.startsWith('+++ ')) {
       // Git ends a name that holds a space with a tab, and quotes one with unusual bytes.
       const text = line.slice(4).replace(/\t$/, '');
       const named = text.startsWith('"') ? unquotePath(text) : text;
       path = named.startsWith('b/') ? named.slice(2) : null;
       at = null;
-    } else if (line.startsWith('@@ ')) {
-      const start = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line)?.[1];
-      at = start === undefined ? null : Number(start);
+    } else if (!inHunk && line.startsWith('@@ ')) {
+      const header = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))?/.exec(line);
+      at = header === null ? null : Number(header[2]);
+      oldLeft = Number(header?.[1] ?? 1);
+      newLeft = Number(header?.[3] ?? 1);
+      if (header === null) {
+        oldLeft = 0;
+        newLeft = 0;
+      }
     } else if (path !== null && at !== null && !lines.has(path)) {
       if (line.startsWith('+') || line.startsWith('-')) lines.set(path, Math.max(1, at));
       else if (line.startsWith(' ')) at += 1;

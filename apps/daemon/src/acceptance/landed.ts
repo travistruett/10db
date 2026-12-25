@@ -75,8 +75,11 @@ export interface LandedDeps {
 /** The fold key of the card an earlier sweep raised asking the builder to try a change; its run is handled. */
 const tryItFoldKey = (id: WorkstreamId): string => `try-it:${id}`;
 
-const attemptNote = (attempt: number): string =>
-  `Attempt ${String(attempt)} of ${String(MAX_FIX_ROUNDS)}: 10db couldn't prove these after the last attempt landed.`;
+// A fix the builder asks for after the last round has no total to be counted against.
+const attemptNote = (attempt: number): string => {
+  const of = attempt > MAX_FIX_ROUNDS ? '' : ` of ${String(MAX_FIX_ROUNDS)}`;
+  return `Attempt ${String(attempt)}${of}: 10db couldn't prove these after the last attempt landed.`;
+};
 
 /**
  * Whether the run's change is out: a run delivered in place is out once it is Done; any other is out once its

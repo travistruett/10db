@@ -4,6 +4,7 @@ import {
   WHOLE_REPOSITORY_GLOBS,
   type AreaProposalResult,
   type ProposedArea,
+  DEFAULT_HAZARDS,
 } from '@10db/contracts';
 import { comparablePath, equalOrUnder, type Git } from '../git';
 import { deriveAreaCandidates, mergeCoupledCandidates } from './area-candidates';
@@ -99,7 +100,8 @@ async function named(
  * package, so a new project never starts with one area every task of that folder waits on.
  */
 function splitBroad(areas: readonly ProposedArea[], files: readonly string[]): ProposedArea[] {
-  const taken = new Set(areas.map((a) => a.name));
+  // A package never takes a stock hazard's name: an area and a hazard are told apart by name.
+  const taken = new Set([...areas.map((a) => a.name), ...DEFAULT_HAZARDS.map((h) => h.name)]);
   return areas.flatMap((area): ProposedArea[] => {
     const split = broadAreaSplit(area, files, taken);
     if (split === null) return [area];

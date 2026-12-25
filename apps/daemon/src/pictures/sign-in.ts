@@ -36,7 +36,7 @@ import { browserDir, writeStorageState, type StorageState } from './storage-stat
 
 const DEV_LOGIN_TIMEOUT_MS = 60_000;
 
-/** The roots a file path printed by a command starts with; a route of the app never does. */
+/** The roots a file path printed by a command starts with; an app's route seldom does. */
 const FILE_PATH =
   /^\/(Users|home|tmp|private|var|opt|etc|usr|Volumes|Library|System|Applications|root|nix)(\/|$)/;
 
@@ -49,10 +49,15 @@ export function parseLoginUrl(appUrl: AppUrl, output: string): string | null {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '');
+  let fallback: string | null = null;
   for (const line of lines.reverse()) {
     if (PageRoute.safeParse(line).success) {
-      // A path a tool printed to its own files is no page of the app.
-      if (FILE_PATH.test(line)) continue;
+      // A path a tool printed to its own files is no page of the app. One with a query can still be a
+      // route such as `/home/login?token=…`, taken only when no other line gives an address.
+      if (FILE_PATH.test(line)) {
+        if (line.includes('?')) fallback ??= line;
+        continue;
+      }
       return routeUrl(appUrl, line);
     }
     let url: URL;
@@ -63,7 +68,7 @@ export function parseLoginUrl(appUrl: AppUrl, output: string): string | null {
     }
     if (url.origin === appUrl) return url.href;
   }
-  return null;
+  return fallback === null ? null : routeUrl(appUrl, fallback);
 }
 
 /**

@@ -10,6 +10,17 @@ describe('numericNames', () => {
     expect(names('n=5; t=$((n+1)); echo $((t))')).toEqual(['n', 't']);
   });
 
+  it('reads the expansions of a here-document the shell expands, and not of a quoted one', () => {
+    const rows = [
+      ['s=; : <<EOF\n${s:=$(cat f)}\nEOF\necho $((s))', []],
+      ['s=; cat <<EOF\n$((s = 7))\nEOF\necho $((s))', []],
+      ['s=1; cat <<EOF\ntook ${s} s=2 done()\nEOF\necho $((s))', ['s']],
+      ["s=1; cat <<'EOF'\n${s:=x}\nEOF\necho $((s))", ['s']],
+    ] as const;
+    for (const [command, names] of rows)
+      expect.soft([...numericNames(command)], command).toEqual(names);
+  });
+
   it('keeps the names of a read-only check that runs shell builtins it understands', () => {
     expect(names('s=1; cd src && echo $((s)) && test -f x && [[ -f y ]]; pwd')).toEqual(['s']);
     expect(names('s=1; pnpm exec prettier --check x; echo $((s))')).toEqual(['s']);

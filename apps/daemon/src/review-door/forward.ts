@@ -193,7 +193,7 @@ function transferCodings(raw: readonly string[]): string[] {
 }
 
 /** The nonce for the picker's tag when this answer is an uncoded HTML page, else null. */
-function tagNonce(passed: readonly string[]): string | null {
+function tagNonce(passed: readonly string[], appOrigin: string): string | null {
   const csp: string[] = [];
   let html = false;
   for (let i = 0; i + 1 < passed.length; i += 2) {
@@ -203,7 +203,7 @@ function tagNonce(passed: readonly string[]): string | null {
     if (name === 'content-security-policy') csp.push(value);
     if (name === 'content-type') html = /^\s*text\/html\s*(;|$)/i.test(value);
   }
-  return html ? pickerNonce(csp) : null;
+  return html ? pickerNonce(csp, appOrigin) : null;
 }
 
 function withoutLength(passed: readonly string[]): string[] {
@@ -389,7 +389,7 @@ export function forward(input: {
       return;
     }
     const passed = outboundHeaders(app.rawHeaders, generation);
-    const nonce = isPage && request.method !== 'HEAD' ? tagNonce(passed) : null;
+    const nonce = isPage && request.method !== 'HEAD' ? tagNonce(passed, link.appOrigin) : null;
     // The tag changes the body's length, so the answer goes chunked.
     const headers = adaptAnswerHeaders(nonce === null ? passed : withoutLength(passed), link, true);
     response.writeHead(status, headers);

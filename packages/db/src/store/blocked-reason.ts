@@ -88,12 +88,12 @@ const CI_STOPPED: Readonly<Record<CiStopped, string>> = {
 
 const CLOSE = 'Close Task (also if the work landed another way)';
 
-/** A GitHub pull request's short identity, else the generic name for an unreadable provider URL. */
+/** A GitHub pull request's short identity, on any GitHub host, else the generic name for an unreadable URL. */
 function pullRequestName(url: string): string {
   try {
     const parsed = new URL(url);
     const match = /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/.exec(parsed.pathname);
-    if (parsed.hostname === 'github.com' && match?.[1]) return `PR #${match[1]}`;
+    if (match?.[1]) return `PR #${match[1]}`;
   } catch {
     // The stored URL still identifies the pull request to its watcher; the action stays useful without a number.
   }

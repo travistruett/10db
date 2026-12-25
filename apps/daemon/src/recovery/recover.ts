@@ -212,13 +212,13 @@ async function readCheckFacts(git: Git, db: DbReader, row: WorkstreamRow) {
   const baseHead = row.baseHead ?? head;
   const commits = await runCommits({ db, git }, row, checkout, baseHead, head)
     .then((run) => [...run.commits])
-    .catch(() => []);
+    .catch(() => null);
   return { baseHead, head, commits };
 }
 
 /** The facts for a card raised in the instant its predecessor closed, before git was read. */
 function unreadCheckFacts(row: WorkstreamRow) {
-  return { baseHead: row.baseHead ?? 'unknown', head: 'unknown', commits: [] };
+  return { baseHead: row.baseHead ?? 'unknown', head: 'unknown', commits: null };
 }
 
 /**

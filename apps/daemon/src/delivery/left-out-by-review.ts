@@ -15,6 +15,9 @@ const LeftOutByReview = z.object({
   body: z.string(),
 });
 
+const shippingLead = (batch: BatchDto, revert: string | null): string =>
+  `Batch "${batch.title}" is shipping without this run: ${revertLine(revert)}.\n\n`;
+
 const revertLine = (revert: string | null): string =>
   revert === null
     ? 'it left no commits on the branch'
@@ -35,17 +38,12 @@ export function leaveOutByReviewCard(
     ...item.detail,
     [LEFT_OUT_BY_REVIEW_DETAIL]: { revert, body: item.body },
   };
-  rewordCard(
-    write,
-    item.id,
-    `Batch "${batch.title}" is shipping without this run: ${revertLine(revert)}.\n\n${item.body}`,
-    {
-      options: item.options.filter(
-        (o) => o.label !== BatchCardChoice.ShipAnyway && o.label !== BatchCardChoice.ShipWithout,
-      ),
-      detail,
-    },
-  );
+  rewordCard(write, item.id, `${shippingLead(batch, revert)}${item.body}`, {
+    options: item.options.filter(
+      (o) => o.label !== BatchCardChoice.ShipAnyway && o.label !== BatchCardChoice.ShipWithout,
+    ),
+    detail,
+  });
 }
 
 /**
@@ -63,10 +61,13 @@ export function settleLeftOutByReviewCards(write: WriteContext, batchId: BatchDt
       const rest = Object.fromEntries(
         Object.entries(item.detail).filter(([key]) => key !== LEFT_OUT_BY_REVIEW_DETAIL),
       );
+      // What was listed on the card since the leave-out stays.
+      const lead = shippingLead(batch, held.data.revert);
+      const body = item.body.startsWith(lead) ? item.body.slice(lead.length) : held.data.body;
       rewordCard(
         write,
         item.id,
-        `Batch "${batch.title}" shipped without this run: ${revertLine(held.data.revert)}. Start the task again from its drawer to run it in a new batch.\n\n${held.data.body}`,
+        `Batch "${batch.title}" shipped without this run: ${revertLine(held.data.revert)}. Start the task again from its drawer to run it in a new batch.\n\n${body}`,
         { options: item.options.filter((o) => o.label !== BatchCardChoice.Retry), detail: rest },
       );
     }

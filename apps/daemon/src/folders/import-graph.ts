@@ -91,6 +91,9 @@ function withoutTrailingCommas(text: string): string {
   return out;
 }
 
+/** JSON with comments and trailing commas, as tsconfig and dev container files are, as plain JSON. */
+export const plainJson = (text: string): string => withoutTrailingCommas(withoutComments(text));
+
 /** A path relative to `dir`, as a repository path; null when it leaves the repository. */
 function within(dir: string, path: string): string | null {
   const joined = posix.normalize(posix.join(dir === '' ? '.' : dir, path));
@@ -107,7 +110,7 @@ export function readPathAliases(config: { path: string; text: string } | null): 
   if (config === null) return NO_ALIASES;
   let raw: unknown;
   try {
-    raw = JSON.parse(withoutTrailingCommas(withoutComments(config.text)));
+    raw = JSON.parse(plainJson(config.text));
   } catch {
     return NO_ALIASES;
   }
@@ -233,12 +236,14 @@ class ImportScanner {
     const locals: string[] = [];
     let braces = false;
     let renaming = false;
+    let starred = false;
     let words = 0;
     for (;;) {
       this.skipSpace();
       const ch = this.text[this.at];
       if (ch === '{' || ch === '}' || ch === ',' || ch === '*') {
         braces = ch === '{' ? true : ch === '}' ? false : braces;
+        starred = ch === '*';
         this.at += 1;
         continue;
       }
@@ -250,13 +255,15 @@ class ImportScanner {
         const specifier = this.readSpecifier();
         return specifier === null ? null : { specifier, locals };
       }
-      if (word === 'as') renaming = true;
+      // The name after `* as` is a binding of its own, so it replaces none.
+      if (word === 'as') renaming = !starred;
       else if (word === 'type' && (words === 1 || braces)) continue;
       else if (renaming) {
         locals.pop();
         locals.push(word);
         renaming = false;
       } else locals.push(word);
+      starred = false;
     }
   }
 

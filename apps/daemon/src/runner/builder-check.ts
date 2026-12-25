@@ -25,12 +25,16 @@ export interface BuilderCheck {
   readonly projectId: ProjectId;
   readonly baseHead: string;
   readonly head: string;
-  readonly commits: readonly string[];
+  /** Null when git was not read, which is not the same as no commits. */
+  readonly commits: readonly string[] | null;
+  /** Why the builder is asked again; absent on a first ask. */
+  readonly reason?: string;
   /** What the eval suites the change touched have to say; the card is never raised for them alone. */
   readonly evalLines: readonly string[];
 }
 
-function commitsReady(count: number): string {
+function commitsReady(count: number | null): string {
+  if (count === null) return "10db didn't read its commits.";
   if (count === 0) return 'No commits were made.';
   return count === 1 ? '1 commit is ready.' : `${String(count)} commits are ready.`;
 }
@@ -45,12 +49,14 @@ const OPTIONS: readonly InboxOption[] = [
 
 /** What the card opens with. The row's source line names the task, so no sentence does. */
 function checkBrief(check: BuilderCheck): CardBrief {
-  const count = check.commits.length;
+  const count = check.commits?.length ?? null;
   return {
     happened: fitSentence(
-      count === 0
-        ? 'It finished with no commits, and 10db has no checks to run on it.'
-        : `Its ${count === 1 ? '1 commit is' : `${String(count)} commits are`} ready, and 10db has no checks to run on ${count === 1 ? 'it' : 'them'}.`,
+      count === null
+        ? 'It finished, and 10db has no checks to run on it.'
+        : count === 0
+          ? 'It finished with no commits, and 10db has no checks to run on it.'
+          : `Its ${count === 1 ? '1 commit is' : `${String(count)} commits are`} ready, and 10db has no checks to run on ${count === 1 ? 'it' : 'them'}.`,
     ),
     yours: 'No checks can tell whether this is what you wanted, so only you can.',
     did: ['Ran the task to the end of its steps.'],
@@ -65,7 +71,8 @@ export function liveCheckCard(db: DbReader, workstreamId: WorkstreamId): InboxIt
 
 function checkBody(check: BuilderCheck): string {
   return [
-    `${commitsReady(check.commits.length)} Ship it if it looks right, or send it back with a note.`,
+    ...(check.reason === undefined ? [] : [check.reason]),
+    `${commitsReady(check.commits?.length ?? null)} Ship it if it looks right, or send it back with a note.`,
     ...coverageSection(check.evalLines),
   ].join('\n');
 }
@@ -75,7 +82,7 @@ function checkDetail(check: BuilderCheck): Record<string, string | string[]> {
     workstreamId: check.workstreamId,
     baseHead: check.baseHead,
     head: check.head,
-    commits: [...check.commits],
+    commits: [...(check.commits ?? [])],
   };
 }
 

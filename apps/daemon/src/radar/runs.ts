@@ -145,6 +145,8 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
   };
 
   const retireAfter = (flight: Flight): void => {
+    // What the closing turn of a filed run used came in after the report was counted.
+    countTokens(flight);
     clock.setTimeout(() => {
       engine
         .retire(flight.conversationId)
@@ -302,10 +304,12 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
 
     usage(conversationId, usage) {
       const flight = flights.get(conversationId);
-      if (flight === undefined || flight.settled || stopped) return;
+      if (flight === undefined || stopped) return;
       const total = usage.uncachedInputTokens + usage.cacheWriteTokens + usage.outputTokens;
       if (total <= flight.seen) return;
       flight.seen = total;
+      // A run that has ended is past its cap's say: its tokens are only counted.
+      if (flight.settled) return;
       const overCap = total > flight.capTokens;
       // Written at most every few seconds, and at once past the cap; a run's end writes what was held back.
       if (overCap || clock.now().getTime() - flight.countedAt >= TOKEN_WRITE_MS)
@@ -358,6 +362,7 @@ export function createRadarRuns(deps: RadarRunsDeps): RadarRuns {
       const flight = flights.get(conv.id);
       if (flight === undefined) return;
       flight.windDown?.turnOver();
+      countTokens(flight);
       settle(
         flight,
         flight.error ??

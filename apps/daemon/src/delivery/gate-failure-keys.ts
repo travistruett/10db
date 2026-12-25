@@ -28,3 +28,10 @@ export function keyTestFile(key: string): string | null {
   const nul = rest.indexOf('\0');
   return nul < 0 ? rest : rest.slice(0, nul);
 }
+
+/** A key as a card says it: `<file> > <name>` for a test, else the step's or exit's own word. */
+export function keyWords(key: string): string {
+  const prefix = Object.values(GateKeyPrefix).find((p) => key.startsWith(p)) ?? '';
+  const named = key.slice(prefix.length).replace('\0', ' > ').replace(/ > $/, '');
+  return prefix === GateKeyPrefix.Exit ? `the checks (exit ${named})` : named;
+}

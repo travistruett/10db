@@ -37,6 +37,7 @@ export {
 } from './precedent-candidates';
 export {
   isDirectiveLine,
+  MAKEFILE_NAMES,
   parseRules,
   within,
   withoutComments,

@@ -16,6 +16,12 @@ describe('namedGateFiles', () => {
       },
     ],
     [
+      'lint lines a gate printed in colour',
+      '\u001b[1mapps/review/transitions.py\u001b[0m\u001b[36m:\u001b[0m12:89: E501\n',
+      [],
+      { foreign: ['apps/review/transitions.py'], ownNamed: false },
+    ],
+    [
       "the run's own file named",
       'apps/review/transitions.py:1:1: E501\napps/plans/profile_a.py:2:1: E501\n',
       [],

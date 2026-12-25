@@ -1,3 +1,5 @@
+import { unquotePath } from '../git';
+
 /** A test case found in a test file: a call of `it` or `test`, with the lines of its body. */
 export interface TestCase {
   readonly name: string;
@@ -90,6 +92,14 @@ export function addedLines(diff: string): Set<number> {
   return added;
 }
 
+/** The new path a `diff --git` line names; git quotes a name with unusual bytes, such as `"b/caf\303\251"`. */
+function newPathOf(line: string): string | null {
+  const quoted = line.endsWith('"') ? line.lastIndexOf(' "b/') : -1;
+  if (quoted !== -1) return unquotePath(line.slice(quoted + 1)).slice(2);
+  const at = line.lastIndexOf(' b/');
+  return at === -1 ? null : line.slice(at + 3);
+}
+
 /** A multi-file diff cut into one diff per file, keyed by the file's new path, in the diff's order. */
 export function splitDiffByFile(diff: string): Map<string, string> {
   const files = new Map<string, string>();
@@ -101,8 +111,7 @@ export function splitDiffByFile(diff: string): Map<string, string> {
   for (const line of diff.split('\n')) {
     if (line.startsWith('diff --git ')) {
       close();
-      const at = line.lastIndexOf(' b/');
-      path = at === -1 ? null : line.slice(at + 3);
+      path = newPathOf(line);
       lines = [line];
     } else lines.push(line);
   }

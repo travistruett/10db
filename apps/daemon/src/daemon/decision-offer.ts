@@ -101,7 +101,7 @@ export function settleSecondOpinionModel(ctx: WriteContext, account: AccountRow 
     patchJudgeConfig(ctx, { decisions: { [decision]: { model } } });
   }
   // Acceptance's first call, a watchpoint's question, the ownership test, the proposal match, the finding sort, a
-  // failed step, the task merge, shipping together, the task area and whether a task needs pictures default to
+  // failed step, the task merge, shipping together, the task area, whether a task needs pictures and what a reply is default to
   // OpenRouter's System One model like the older decisions, so a config saved before they existed names a model these
   // accounts don't list.
   for (const decision of [
@@ -116,6 +116,7 @@ export function settleSecondOpinionModel(ctx: WriteContext, account: AccountRow 
     JudgeDecision.CapabilityGap,
     JudgeDecision.TaskArea,
     JudgeDecision.TaskPictures,
+    JudgeDecision.ReplyKind,
   ] as const) {
     const first = decisions[decision].model;
     if (offered.has(first)) continue;

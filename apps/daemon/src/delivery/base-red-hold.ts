@@ -25,6 +25,7 @@ import {
   type WorkstreamRow,
   type WriteContext,
 } from '@10db/db';
+import { keyWords } from './gate-failure-keys';
 import { onTurnHeldAgain, onTurnPassed, type HeldRun } from './base-red-resume-rule';
 import {
   BASE_RED_CARD_KEYS,
@@ -292,7 +293,7 @@ export function applyBaseRedAnswer(
     heldOnBranch(write.tx, item.projectId, seen.branch)[0] ??
     turnOn(write.tx, item.projectId, seen.branch);
   if (source === null) return false;
-  const keys = seen.keys.map((key) => `- ${key.replace('\0', ' > ')}`).join('\n');
+  const keys = seen.keys.map((key) => `- ${keyWords(key)}`).join('\n');
   const fix = insertFollowUpTask(write, source.taskId, {
     title: `${seen.branch} passes its checks again`,
     description: `${seen.branch} fails its checks on its own, and tasks wait on it without a fix attempt. Its failures:\n${keys}\n\nWhen ${seen.branch} changes, 10db runs a waiting task's checks again by itself.`,

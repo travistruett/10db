@@ -101,6 +101,10 @@ export function resolveTarget(
   if (scope === KnowledgeScope.You) {
     if (body.area !== undefined)
       throw new InvalidError('area: only a record with scope area has one');
+    if (body.projectId !== undefined)
+      throw new InvalidError(
+        'projectId: a record with scope you has no project; send scope "project" or "area" too',
+      );
     return { scope };
   }
   if (projectId === null)

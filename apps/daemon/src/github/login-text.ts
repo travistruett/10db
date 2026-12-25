@@ -31,12 +31,13 @@ export function parseDeviceLogin(
 }
 
 const KNOWN: readonly { readonly when: RegExp; readonly message: string }[] = [
-  { when: /expired/i, message: 'The code expired. Press Sign In to get a new one.' },
-  { when: /access_denied|access denied/i, message: 'GitHub refused the sign-in.' },
+  // First: a certificate error says "expired" too, of the certificate and not the code.
   {
-    when: /error connecting to|dial (tcp|udp)|no such host|i\/o timeout|network is unreachable/i,
+    when: /error connecting to|dial (tcp|udp)|no such host|i\/o timeout|network is unreachable|tls: failed to verify certificate|x509:/i,
     message: "10db couldn't reach GitHub.",
   },
+  { when: /expired/i, message: 'The code expired. Press Sign In to get a new one.' },
+  { when: /access_denied|access denied/i, message: 'GitHub refused the sign-in.' },
 ];
 
 /**

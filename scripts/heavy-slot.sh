@@ -122,14 +122,31 @@ release() {
   fi
 }
 trap 'release' EXIT
-# A signal goes on to the command as the signal it was, once.
-for sig in TERM INT HUP; do
-  # shellcheck disable=SC2064
-  trap "[[ -n \"\$child\" ]] && kill -$sig \"\$child\" 2> /dev/null" "$sig"
-done
+# The pids of a process and everything it started, deepest first.
+tree_of() {
+  local each
+  for each in $(pgrep -P "$1" 2> /dev/null); do tree_of "$each"; done
+  echo "$1"
+}
+# A signal goes on to the command and everything it started. A background job ignores SIGINT, so Ctrl-C
+# goes on as TERM. Job control would put the run in its own process group, but then a command that reads
+# the terminal stops.
+forward() {
+  # shellcheck disable=SC2046
+  [[ -n "$child" ]] && kill -"$1" $(tree_of "$child") 2> /dev/null
+}
+trap 'forward TERM' TERM
+interrupted=0
+trap 'interrupted=1; forward TERM' INT
+trap 'forward HUP' HUP
 
 export HEAVY_SLOT_HELD=1
-low_priority "$@" &
+# Started without the function, so $! is the command itself and the slot is held until it has exited.
+if [[ "$(uname -s)" == Darwin ]]; then
+  nice -n 10 taskpolicy -c utility "$@" &
+else
+  "$@" &
+fi
 child=$!
 wait "$child"
 status=$?
@@ -138,4 +155,6 @@ while kill -0 "$child" 2> /dev/null; do
   wait "$child"
   status=$?
 done
+# The command was sent TERM for a Ctrl-C, and the caller is told of the Ctrl-C.
+((interrupted && status == 143)) && status=130
 exit "$status"

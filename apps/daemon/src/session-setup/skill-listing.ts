@@ -6,6 +6,7 @@ import { SkillListing, type SkillOverrides } from '../sandbox';
 
 /** The namespace Claude Code gives a claude.ai-synced skill whose bare name is taken. */
 const SYNCED_NAMESPACE = 'anthropic-skills';
+export const SYNCED_SKILLS_FOLDER = 'synced';
 
 const LISTINGS = Object.values(SkillListing);
 
@@ -41,7 +42,7 @@ function builderOverrides(home: string): Record<string, SkillListing> {
 
 /** The skills Claude Code synced from claude.ai (`~/.claude/skills/synced/<name>/SKILL.md`), by name. */
 function syncedSkills(home: string): string[] {
-  const root = join(home, '.claude', 'skills', 'synced');
+  const root = join(home, '.claude', 'skills', SYNCED_SKILLS_FOLDER);
   try {
     return readdirSync(root, { withFileTypes: true })
       .filter((e) => !e.name.startsWith('.') && existsSync(join(root, e.name, 'SKILL.md')))

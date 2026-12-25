@@ -2,6 +2,7 @@ import {
   BuilderOwns,
   CARD_NO_PUSH,
   InboxState,
+  mintId,
   SkipKind,
   SkipSource,
   TaskStatus,
@@ -16,6 +17,7 @@ import {
   recordSkip,
   schema,
   setTaskStatus,
+  updateInboxItem,
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -110,6 +112,72 @@ describe('the skipped-calls item of a run', () => {
       SkippedChoice.RunTheseNow,
       SkippedChoice.Dismiss,
     ]);
+
+    // A skip reported late lists the run again whole, over one Run these now.
+    world.store.write((ctx) => {
+      recordSkip(ctx, {
+        workstreamId: workstream.id,
+        sessionId: null,
+        toolName: 'WebFetch',
+        toolUseId: 'toolu_late',
+        callKey: 'call-late',
+        summary: 'fetch https://example.com/late',
+        kind: SkipKind.WebOrMcp,
+        limit: null,
+        reason: 'the web is off',
+        source: SkipSource.AutoMode,
+      });
+    });
+    await raiseSkippedCard(
+      {
+        state,
+        git: { head: () => Promise.resolve('abc'), changedFilesSince: () => Promise.resolve([]) },
+        log: silentLogger,
+      },
+      workstream.id,
+    );
+    const [relisted] = listInbox(world.store.db, { states: [InboxState.Open] });
+    const rows = relisted?.detail?.['blockRows'];
+    expect(Array.isArray(rows) ? rows.length : 0).toBe(32);
+    expect(relisted?.body.split('/29.html')).toHaveLength(2);
+    expect(relisted?.options.map((o) => o.label)).toEqual([
+      SkippedChoice.RunTheseNow,
+      SkippedChoice.Dismiss,
+    ]);
+
+    // A card listed before its head was kept holds that listing in its body; it is not said again.
+    world.store.write((ctx) => {
+      updateInboxItem(ctx, relisted?.id ?? mintId('InboxItem'), {
+        detail: { skippedRun: workstream.id, skipIds: [] },
+      });
+    });
+    for (const id of ['toolu_old_1', 'toolu_old_2']) {
+      world.store.write((ctx) => {
+        recordSkip(ctx, {
+          workstreamId: workstream.id,
+          sessionId: null,
+          toolName: 'WebFetch',
+          toolUseId: id,
+          callKey: id,
+          summary: `fetch https://example.com/${id}`,
+          kind: SkipKind.WebOrMcp,
+          limit: null,
+          reason: 'the web is off',
+          source: SkipSource.AutoMode,
+        });
+      });
+      await raiseSkippedCard(
+        {
+          state,
+          git: { head: () => Promise.resolve('abc'), changedFilesSince: () => Promise.resolve([]) },
+          log: silentLogger,
+        },
+        workstream.id,
+      );
+    }
+    const [again] = listInbox(world.store.db, { states: [InboxState.Open] });
+    for (const path of ['/29.html', '/toolu_old_1', '/toolu_old_2'])
+      expect(again?.body.split(path)).toHaveLength(2);
 
     expect(closeFinishedSkippedCards(world.store.db, inbox)).toBe(0);
     world.store.write((ctx) => {

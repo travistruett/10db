@@ -912,14 +912,15 @@ export function createLinearReporter(
   };
 
   const timeOut = (flight: Flight): void => {
+    const reason =
+      flight.snapshot === null
+        ? 'the run did not finish within 15 minutes'
+        : 'reading the issue took too long';
     const done = (): void => {
-      settle(
-        flight,
-        flight.snapshot === null
-          ? 'the run did not finish within 15 minutes'
-          : 'reading the issue took too long',
-      );
+      settle(flight, reason);
     };
+    // Set before the stop, which can settle the run from its state change first.
+    flight.error ??= reason;
     // The conversation is stopped first, so what it still sends reaches a run that is over.
     engine.stop(flight.conversationId).then(done, (error: unknown) => {
       log.warn({ err: error, taskId: flight.taskId }, 'a timed-out reporter run did not stop');
@@ -1965,6 +1966,15 @@ export function createLinearReporter(
         log.warn({ err: error, taskId: flight.taskId }, 'the pictures for a Linear comment failed');
       }
       const text = commentText(body, post, pictures.text);
+      // The upload took time: the builder may have turned updates off, or a second call written this one.
+      // Nothing awaits between this and the record.
+      if (flight.written.has(post.id))
+        throw new ConflictError('That update is already recorded; nothing more is written for it.');
+      if (
+        !pendingLinearPosts(state.db, { taskId: flight.taskId }).some((p) => p.id === post.id) ||
+        reporterBlockedBy(state.db, flight.projectId) !== null
+      )
+        throw new ConflictError('That update is no longer owed, so nothing is written for it.');
       // 10db's own write. The row is recorded first, so a crash or a retry never writes the comment twice; the
       // id is added when Linear answers. Only a certain refusal reopens the row with a try spent; a write Linear
       // may have taken without answering stays recorded.

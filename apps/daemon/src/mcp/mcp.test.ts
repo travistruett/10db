@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,12 @@ import {
   getWorkstream,
   getWorkstreamRow,
   insertBatch,
+  insertPlanSession,
+  insertShapeAttachment,
+  insertShapeFile,
+  insertTaskAttachment,
+  linkShapeAttachments,
+  setShapeAttachmentApproved,
   insertInboxItem,
   insertKind,
   insertSession,
@@ -447,6 +454,62 @@ async function connectSession(workstreamId: WorkstreamId, provider: Provider = P
   };
   return { session, token, client, call, stopSession };
 }
+
+const ContextMockups = z.object({
+  mockups: z.array(z.object({ image: z.object({ lanePath: z.string().nullable() }) })),
+});
+
+describe('get_context', () => {
+  it('writes nothing into the checkout and names only a mock-up picture that is there', async () => {
+    const s = await seedSession();
+    const bytes = Buffer.from('a picture');
+    const storedPath = join(mkdtempSync(join(tmpdir(), 'mcp-mockup-')), 'home.png');
+    writeFileSync(storedPath, bytes);
+    const file = {
+      name: 'mockup-home.png',
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      storedPath,
+      description: 'the home screen',
+    };
+    state.write((ctx) => {
+      const { shape } = insertPlanSession(ctx, {
+        projectId: s.project.id,
+        title: 'Home',
+        origin: 'app',
+        tabPosition: null,
+      });
+      const picture = insertShapeFile(ctx, {
+        shapeId: shape.id,
+        name: 'home.png',
+        mediaType: 'image/png',
+        size: bytes.length,
+        storedPath,
+      });
+      const mockup = insertShapeAttachment(ctx, {
+        shapeId: shape.id,
+        kind: 'image',
+        key: 'home',
+        body: picture.id,
+        goalId: null,
+        taskId: null,
+      });
+      setShapeAttachmentApproved(ctx, shape.id, mockup.id, true);
+      linkShapeAttachments(ctx, shape.id, 'home', { taskId: s.task.id });
+      insertTaskAttachment(ctx, s.task.id, { ...file, mediaType: 'image/png' });
+    });
+    const lanePath = async () =>
+      ContextMockups.parse((await s.call('get_context', {})).json).mockups[0]?.image.lanePath;
+
+    expect(await lanePath()).toBeNull();
+    expect(existsSync(join(repo.path, '.10db'))).toBe(false);
+
+    mkdirSync(join(repo.path, '.10db/attachments'), { recursive: true });
+    writeFileSync(join(repo.path, '.10db/attachments/mockup-home.png'), 'another file');
+    writeFileSync(join(repo.path, '.10db/attachments/mockup-home-2.png'), bytes);
+    expect(await lanePath()).toBe('.10db/attachments/mockup-home-2.png');
+  });
+});
 
 describe('MCP auth', () => {
   it('rejects a missing token and an ended session', async () => {

@@ -26,6 +26,7 @@ const VIA_CONNECTOR = 'Through the claude.ai Figma connector';
 const VIA_CODEX = 'Signed in through Codex';
 const NOT_CHECKED = 'Checked when the agent first uses Figma';
 const NOT_READ = "Couldn't read this account's claude.ai connectors.";
+const STATUS_NOT_READ = "Couldn't read this account's sign-in status.";
 
 /** Whether a remote server's url is Figma's own host. */
 export function isFigmaServer(url: string): boolean {
@@ -91,12 +92,17 @@ export function createFigmaSignIns(deps: {
           );
           if (own.length === 0)
             return { ...base, via: FigmaVia.None, signedIn: null, note: NOT_SIGNED_IN_CODEX };
-          const signedIn = own.some((r) => r.state === McpSignInState.SignedIn);
+          // Null while a status is unread or a sign-in is under way: neither is "not signed in".
+          const signedIn = own.some((r) => r.state === McpSignInState.SignedIn)
+            ? true
+            : own.every((r) => r.state === McpSignInState.NotSignedIn)
+              ? false
+              : null;
           return {
             ...base,
             via: FigmaVia.Server,
             signedIn,
-            note: signedIn ? VIA_CODEX : NOT_SIGNED_IN_CODEX,
+            note: signedIn === null ? STATUS_NOT_READ : signedIn ? VIA_CODEX : NOT_SIGNED_IN_CODEX,
             serverKey: own[0]?.key ?? null,
           };
         }

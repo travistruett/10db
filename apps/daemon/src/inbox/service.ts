@@ -424,7 +424,14 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
         body: input.body,
         options: keepsBuilder ? existing.options : (input.options ?? []),
         detail: keepsBuilder ? { ...existing.detail, ...said } : stored,
-        ...(keepsBuilder ? {} : { tier: input.tier, decider: input.decision.decider }),
+        ...(keepsBuilder
+          ? {}
+          : {
+              recommendation: input.recommendation ?? null,
+              urgency: input.urgency,
+              tier: input.tier,
+              decider: input.decision.decider,
+            }),
       });
       // A status that became the builder's, or a held-back failure that now is, is as new to them as a card
       // that just opened.
@@ -1326,11 +1333,14 @@ export function createInboxService(deps: {
           !current.options.some((option) => option.label === answer.choice)
         )
           throw new CardClosesItselfError();
-        // Before anything acts: a refused Later redelivers nothing.
+        // Before anything acts: a refused Later, or a choice the card never offered, redelivers nothing.
         if (answer.choice === LATER_CHOICE) refuseLaterWhileWaitedOn(deps.state.db, current);
         // Throwing keeps the flag open, as it does for any flag whose answer cannot be acted on.
         const stuck = current.detail?.[REDELIVER_KEY];
-        if (typeof stuck === 'string') service.redeliver(stuck as InboxItemId);
+        if (typeof stuck === 'string') {
+          assertKnownChoice(current, answer);
+          service.redeliver(stuck as InboxItemId);
+        }
         // An earlier 10db's card about checks on merged work is the builder's own call, never delegated.
         // The detail is JSON read back from the database: a boundary, so parse it.
         const outOfMoves = OutOfMovesDetail.safeParse(current.detail?.[OUT_OF_MOVES_DETAIL]);

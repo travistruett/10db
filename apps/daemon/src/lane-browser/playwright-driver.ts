@@ -10,6 +10,7 @@ import type { Clock } from '../clock';
 import { BrowserStuckError, launchChromium, withDeadline } from '../pictures';
 import type { LaneDriver, LaunchLaneDriver, UploadFile } from './driver';
 import { LaneBrowserError } from './lane-browsers';
+import { PROXY_DENIED } from './lane-proxy';
 import { pinnedUrlTarget, type SignedInPin } from './lane-reach';
 
 /** What is left of a navigation's budget is cut by this, so the answer still has time to build. */
@@ -95,8 +96,6 @@ class PlaywrightLaneDriver implements LaneDriver {
    * later upload would take it for its own. A new document ends the wait.
    */
   private readonly chooserOwed = new WeakSet<Page>();
-  /** Reads of the proxy's refusals still under way; an answer waits for them. */
-  private readonly reading = new Set<Promise<void>>();
 
   constructor(browser: Browser, context: BrowserContext, clock: Clock, pin: SignedInPin | null) {
     this.clock = clock;
@@ -245,7 +244,6 @@ class PlaywrightLaneDriver implements LaneDriver {
   }
 
   private async answer(snapshot: boolean, signal: AbortSignal): Promise<BrowserAnswer> {
-    await Promise.allSettled([...this.reading]);
     const page = this.current;
     let text: string | null = null;
     let cut = false;
@@ -302,6 +300,7 @@ class PlaywrightLaneDriver implements LaneDriver {
     url: string,
     viewport: ScreenViewport | undefined,
     signal: AbortSignal,
+    msLeft?: () => number,
   ): Promise<BrowserAnswer> {
     return this.guarded(signal, async () => {
       const target = pinnedUrlTarget(url, this.pin);
@@ -311,11 +310,12 @@ class PlaywrightLaneDriver implements LaneDriver {
       }
       const page = await this.openPage();
       if (viewport !== undefined) await page.setViewportSize(viewport);
-      const timeout = Math.max(1_000, NAVIGATION_MAX_MS - NAVIGATION_RESERVE_MS);
+      const left = Math.min(NAVIGATION_MAX_MS, msLeft?.() ?? NAVIGATION_MAX_MS);
+      const timeout = Math.max(1_000, left - NAVIGATION_RESERVE_MS);
       try {
         const response = await page.goto(url, { waitUntil: 'load', timeout });
         this.statuses.set(page, response?.status() ?? null);
-        if (response !== null && (await this.proxyRefused(response))) {
+        if (response !== null && this.proxyRefused(response)) {
           this.notes.push(`the browser was refused ${url}; see refused`);
         }
       } catch (error) {
@@ -332,22 +332,15 @@ class PlaywrightLaneDriver implements LaneDriver {
     });
   }
 
-  /** The proxy's own 403 has no body and no content type (a body the browser blocked reads as none); an app's usually has one. */
-  private async proxyRefused(response: Response): Promise<boolean> {
-    if (response.status() !== 403 || response.headers()['content-type'] !== undefined) return false;
-    return (await response.body().catch(() => Buffer.alloc(0))).length === 0;
+  /** Whether the answer is the proxy's own refusal, not an app's 403. */
+  private proxyRefused(response: Response): boolean {
+    return response.status() === 403 && response.headers()[PROXY_DENIED] !== undefined;
   }
 
   private noteProxyRefusal(response: Response): void {
-    if (response.status() !== 403) return;
-    const reading = this.proxyRefused(response).then((refused) => {
-      if (refused) {
-        const request = response.request();
-        this.refused.push(refusalLine(request.method(), request.url(), PROXY_REFUSAL));
-      }
-    });
-    this.reading.add(reading);
-    void reading.finally(() => this.reading.delete(reading));
+    if (!this.proxyRefused(response)) return;
+    const request = response.request();
+    this.refused.push(refusalLine(request.method(), request.url(), PROXY_REFUSAL));
   }
 
   snapshot(signal: AbortSignal): Promise<BrowserAnswer> {

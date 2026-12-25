@@ -36,8 +36,9 @@ const InstalledPluginsFile = z.looseObject({
 
 /** Only these keys of the builder's settings are read; the rest of the file is never loaded. */
 const PluginSettings = z.looseObject({
-  enabledPlugins: z.record(z.string(), z.boolean()).optional(),
-  syncClaudeAiPlugins: z.boolean().optional(),
+  // Claude Code takes a version list or an object here too; one such entry must not hide the others.
+  enabledPlugins: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  syncClaudeAiPlugins: z.boolean().optional().catch(undefined),
 });
 type PluginSettings = z.infer<typeof PluginSettings>;
 
@@ -130,7 +131,7 @@ export function readInstalledPlugins(home: string): InstalledPlugin[] {
         name: pluginName(id),
         version: install.version,
         installPath: install.installPath,
-        enabledInClaude: enabled[id] ?? true,
+        enabledInClaude: enabled[id] !== false,
       });
     }
   }

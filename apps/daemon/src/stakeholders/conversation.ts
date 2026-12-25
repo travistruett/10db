@@ -1,5 +1,6 @@
 import { compareTs, tsMillis, type SlackMessage, type SlackReaction } from '../slack';
 import { looksLikeApproval } from './approval-words';
+import { unescapeMrkdwn } from './escape';
 import { letterOf, namesLetter, OPTION_LETTERS } from './letters';
 
 /** A message that counts toward a conversation, with its author. */
@@ -247,7 +248,8 @@ function joined(messages: readonly CountedMessage[]): ConversationState {
   if (first === undefined || last === undefined) return WAITING;
   return {
     kind: 'lone_reply',
-    words: messages.map((m) => m.text).join('\n'),
+    // Decoded here, not on the counted messages: mentions are read from Slack's own form.
+    words: unescapeMrkdwn(messages.map((m) => m.text).join('\n')),
     messageCount: messages.length,
     firstTs: first.ts,
     lastTs: last.ts,

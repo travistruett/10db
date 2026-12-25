@@ -1637,7 +1637,9 @@ export type InboxOption = z.infer<typeof InboxOption>;
 /** `text` cut to at most `room` characters, ending in an ellipsis when it was cut. */
 export function clipText(text: string, room: number): string {
   if (text.length <= room) return text;
-  return `${text.slice(0, Math.max(0, room - 1)).trimEnd()}…`;
+  // A cut between the two halves of an emoji would leave a lone surrogate, which no API takes.
+  const cut = text.slice(0, Math.max(0, room - 1)).replace(/[\uD800-\uDBFF]$/, '');
+  return `${cut.trimEnd()}…`;
 }
 
 /** The longest title a lane's question card shows. */

@@ -9,12 +9,18 @@ const BLOCK_ROWS_DETAIL = 'blockRows';
 const BLOCK_NOTE_DETAIL = 'blockNote';
 /** Text that belongs with the block and stays above the answers: before it (a held run's reason) and after it. */
 const BLOCK_HEAD_DETAIL = 'blockHead';
-const BLOCK_TAIL_DETAIL = 'blockTail';
+export const BLOCK_TAIL_DETAIL = 'blockTail';
 
 /** The text a card's block stands under, when it has one. */
 export function blockHeadOf(detail: Readonly<Record<string, unknown>> | null): string | null {
   const head = detail?.[BLOCK_HEAD_DETAIL];
   return typeof head === 'string' ? head : null;
+}
+
+/** Whether a card draws a block of at least one row. */
+export function hasBlockRows(detail: Readonly<Record<string, unknown>> | null): boolean {
+  const rows = detail?.[BLOCK_ROWS_DETAIL];
+  return Array.isArray(rows) && rows.length > 0;
 }
 
 export interface BlockRow {

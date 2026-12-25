@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
@@ -26,6 +26,8 @@ export function nodeDeps(cwd: string): Omit<CommandDeps, 'api' | 'out'> {
       const found = statSync(resolve(cwd, path), { throwIfNoEntry: false });
       if (found === undefined) throw new TendbError('no such file');
       if (!found.isFile()) throw new TendbError('not a file');
+      // A file that cannot be read fails mid-request, where it looks like a lost connection.
+      accessSync(resolve(cwd, path), constants.R_OK);
       return found.size;
     },
   };

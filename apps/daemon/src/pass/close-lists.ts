@@ -16,6 +16,7 @@ import {
 } from '@10db/contracts';
 import {
   getPass,
+  getBatch,
   getProject,
   getWorkstreamRow,
   listPassTasks,
@@ -67,9 +68,11 @@ async function summaryOf(deps: CloseListDeps, pass: PassDto): Promise<string> {
   ).length;
   const what = `Lands ${plural(signed, 'page')} and ${plural(shared, 'shared change')}`;
   const hasOrigin = (await deps.git.remoteUrl(project.repoPath, 'origin')) !== null;
+  // A pull request needs the branch's repository on GitHub, which `origin` need not be.
+  const onGithub = hasOrigin && getBatch(db, pass.batchId).repo !== null;
   // Where nothing can merge, the close itself lands the pass, by fast-forward only.
-  if (project.delivery === Delivery.Local || !hasOrigin)
-    return `${what} on \`${project.baseBranch}\` in Your folder by fast-forward${hasOrigin ? '; opens a pull request as a record of the pass' : ''}.`;
+  if (project.delivery === Delivery.Local || !onGithub)
+    return `${what} on \`${project.baseBranch}\` in Your folder by fast-forward${onGithub ? '; opens a pull request as a record of the pass' : ''}.`;
   return `${what} on the pass's branch; opens a pull request for review.`;
 }
 

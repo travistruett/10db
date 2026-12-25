@@ -101,10 +101,10 @@ const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /** The driver as one call sees it: each method also stops when the call's deadline or session ends. */
-function boundTo(driver: LaneDriver, call: AbortSignal): LaneDriver {
+function boundTo(driver: LaneDriver, call: AbortSignal, msLeft: () => number): LaneDriver {
   const joined = (signal: AbortSignal): AbortSignal => AbortSignal.any([signal, call]);
   return {
-    open: (url, viewport, signal) => driver.open(url, viewport, joined(signal)),
+    open: (url, viewport, signal) => driver.open(url, viewport, joined(signal), msLeft),
     snapshot: (signal) => driver.snapshot(joined(signal)),
     act: (input, signal) => driver.act(input, joined(signal)),
     upload: (ref, files, via, signal) => driver.upload(ref, files, via, joined(signal)),
@@ -453,6 +453,7 @@ export function createLaneBrowsers(deps: {
     entry: Entry,
     session: LaneBrowserSession,
     call: AbortSignal,
+    msLeft: () => number,
     fn: (driver: LaneDriver, proxy: LaneProxy, notes: string[]) => Promise<T>,
   ): Promise<T> {
     const sessionId = session.sessionId;
@@ -484,7 +485,7 @@ export function createLaneBrowsers(deps: {
       try {
         await running.check();
         if (stopped() || isEnded(entry)) throw new LaneBrowserError('the session ended');
-        const answer = await fn(boundTo(running.driver, call), running.proxy, notes);
+        const answer = await fn(boundTo(running.driver, call, msLeft), running.proxy, notes);
         await running.check();
         if (stopped() || isEnded(entry)) throw new LaneBrowserError('the session ended');
         return answer;
@@ -533,8 +534,11 @@ export function createLaneBrowsers(deps: {
       let settled = false;
       const isSettled = (): boolean => settled;
       // The session's end stops the call in flight as its own deadline does, so the end never waits on it.
+      // Counted from arrival, as the deadline below is: a wait in the queue spends it too.
+      const due = deps.clock.now().getTime() + CALL_DEADLINE_MS;
+      const msLeft = (): number => due - deps.clock.now().getTime();
       const job = enqueue(own, () =>
-        work(own, session, AbortSignal.any([call.signal, own.end.signal]), fn),
+        work(own, session, AbortSignal.any([call.signal, own.end.signal]), msLeft, fn),
       );
       const done = (): void => {
         settled = true;

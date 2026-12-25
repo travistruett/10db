@@ -426,6 +426,9 @@ describe('release-please', () => {
       (JSON.parse(readRepoFile('apps/desktop/src-tauri/tauri.conf.json')) as { version: string })
         .version,
     ).toBe(version);
+    expect(readRepoFile('apps/daemon/src/version.ts')).toContain(
+      `DAEMON_VERSION = '${String(version)}'; // x-release-please-version`,
+    );
     expect(readRepoFile('apps/desktop/src-tauri/Cargo.toml')).toMatch(
       new RegExp(`^version = "${String(version)}"$`, 'm'),
     );
