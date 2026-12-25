@@ -49,7 +49,6 @@ const newest = (texts: readonly string[], limit: { count: number; chars: number 
     .map((text) => `- ${text.trim().slice(0, limit.chars)}`)
     .join('\n') || '(none)';
 
-/** The question that describes a signed-off page. */
 export function describeQuestion(change: PageChange): string {
   return [
     `A builder just signed off their changes to the "${change.page}" page of an app. Describe what changed.`,

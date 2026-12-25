@@ -225,19 +225,6 @@ describe('scripts/desktop-scope.mjs', () => {
     });
   });
 
-  it('decides by the files alone, so a title edit gets the decision of the last push', () => {
-    // The script does not read the event action, which is what a skipped job on `edited` would
-    // have to decide by.
-    for (const action of ['opened', 'synchronize', 'edited']) {
-      const skipped = decide({ ...pullRequest, EVENT_ACTION: action }, files('docs/a.md'));
-      const kept = decide(
-        { ...pullRequest, EVENT_ACTION: action },
-        files('apps/desktop/src-tauri/a.rs'),
-      );
-      expect([skipped.output, kept.output]).toEqual(['desktop=false\n', 'desktop=true\n']);
-    }
-  });
-
   it.each([
     ['GitHub fails', [{ args: filesCall, status: 1, stderr: 'HTTP 502' }]],
     ['GitHub lists no file', [{ args: filesCall, stdout: '' }]],

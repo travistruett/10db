@@ -17,7 +17,6 @@ import { canNotify, isTauri } from './tauri';
 // once, at mount, and every send waits for it. A click that is never reported is covered by the
 // focus fallback (`focus-target.ts`), which reads the notifications shown here.
 
-/** The page a ready notification is about. */
 export interface PassPageTarget {
   readonly projectId: ProjectId;
   readonly taskId: TaskId;

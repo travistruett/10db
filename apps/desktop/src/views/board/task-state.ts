@@ -45,8 +45,6 @@ export interface TaskState {
   readonly link?: CiLink | null;
   /** A failure's raw reason, behind the plain line: the card's tooltip. */
   readonly detail?: string | null;
-  /** The card keeps its plain border: the line and its dot say the state, because nothing is asked of the builder. */
-  readonly plainBorder?: boolean;
 }
 
 /** "The gate failed" reads mid-sentence as "the gate failed"; an acronym keeps its capitals. */
@@ -640,14 +638,12 @@ function stateOf(
         return {
           line: `Waiting on ${joinNames(workstream.waitingOn.names)} in Slack · ${elapsedWords(workstream.waitingOn.since)}`,
           color: 'yellow',
-          plainBorder: true,
         };
       // A run held on a red base branch moves by itself when the base does; it asks nothing of the builder.
       if (workstream.nextAction.kind === 'base_red')
         return {
           line: `Held: ${workstream.nextAction.branch} is red, waits for it to change`,
           color: 'yellow',
-          plainBorder: true,
         };
       // A pass's page is answered and signed off in the Workbench.
       return batch?.passId == null

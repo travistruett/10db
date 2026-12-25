@@ -81,7 +81,6 @@ function answererWords(answerer: Answerer | undefined, onBehalfOf: Answerer | un
 
 /** How the card was closed, in words: 10db's reason, who answered and what, or just that it is done. */
 function resolvedHow(item: InboxItemDto): string {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const resolution = CardResolution.safeParse(item.detail?.[CARD_RESOLUTION]);
   if (resolution.success) return `Resolved by 10db: ${resolution.data.reason}`;
   if (item.answer)
@@ -91,7 +90,6 @@ function resolvedHow(item: InboxItemDto): string {
 
 /** The principles the answer to this card proposed (its note said "always" or "never"); empty for none. */
 function proposedBy(item: InboxItemDto): ProposedPrinciples | [] {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const proposed = ProposedPrinciples.safeParse(item.detail?.[CARD_PROPOSED_PRINCIPLES]);
   return proposed.success ? proposed.data : [];
 }
@@ -101,7 +99,6 @@ const WITHDRAWN_FROM_CARD = 'Withdrawn from a card it answered';
 
 /** The decision 10db answered the card from, or null for a card someone answered. */
 function answeredFrom(item: InboxItemDto): AnsweredFrom | null {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const from = AnsweredFrom.safeParse(item.detail?.[CARD_ANSWERED_FROM]);
   return from.success ? from.data : null;
 }

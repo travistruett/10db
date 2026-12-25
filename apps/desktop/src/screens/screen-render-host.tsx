@@ -11,7 +11,6 @@ import { drawScreen, WINDOW_HIDDEN, type DrawResult } from './draw-screen';
 // hands it a screen only when no visible window would draw it; the window then refuses, at once. It
 // renders nothing itself.
 
-/** How long a frame has to load its screen. */
 const LOAD_TIMEOUT_MS = 15_000;
 /** How long a whole draw has, load and capture: a little inside the 20 s the daemon gives the window. */
 const DRAW_BUDGET_MS = 19_000;

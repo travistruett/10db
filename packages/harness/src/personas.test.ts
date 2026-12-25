@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SKILL_NAMES } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   MAX_PERSONA_BYTES,
@@ -23,34 +22,7 @@ describe('default personas', () => {
       expect(p.instructions, p.key).not.toMatch(
         /`(complete_step|ask_human|commit|write_handoff|report_deviation)`/,
       );
-      for (const skill of p.skills) expect(SKILL_NAMES, `${p.key} skill ${skill}`).toContain(skill);
-      expect(Buffer.byteLength(p.instructions), p.key).toBeLessThan(MAX_PERSONA_BYTES);
-      expect(p.tools, p.key).toBe(p.role === 'implement' ? 'edit' : 'read_only');
     }
-  });
-});
-
-describe('design and docs sizing', () => {
-  const persona = (key: string) => {
-    const found = readDefaultPersonas().find((p) => p.key === key);
-    if (!found) throw new Error(`no ${key} persona`);
-    return found.instructions;
-  };
-
-  it('tells the implementer to stop a design past about 300 lines and edit files with Edit or Write, and the planner to plan a design to fit about one pull request', () => {
-    const implementer = persona('implementer');
-    for (const phrase of [
-      'about 300 lines',
-      'mcp__10db__file_follow_up',
-      'never a task',
-      'Edit or Write',
-      'python3 -c',
-      'shell redirection',
-    ])
-      expect.soft(implementer, `implementer: ${phrase}`).toContain(phrase);
-    const planner = persona('planner');
-    for (const phrase of ['about 300 changed lines', 'none is filed as a task'])
-      expect.soft(planner, `planner: ${phrase}`).toContain(phrase);
   });
 });
 

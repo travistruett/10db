@@ -29,7 +29,6 @@ import { changesIn, isHeading, partFinder, partNames, partNodes } from './knowle
 import { SuggestedTags } from './suggested-tags';
 import { useBelowParts } from './use-below-parts';
 
-/** Where a record applies and what narrows it there. */
 export interface Applies {
   readonly target: KnowledgeTarget;
   readonly tags: KnowledgeTags;

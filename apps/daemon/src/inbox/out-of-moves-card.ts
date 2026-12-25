@@ -321,7 +321,6 @@ export function createOutOfMovesAnswers(
     cancel(id);
   };
   return (item, answer, context) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const parsed = OutOfMovesDetail.safeParse(item.detail?.[OUT_OF_MOVES_DETAIL]);
     if (!parsed.success) return;
     const card = parsed.data;

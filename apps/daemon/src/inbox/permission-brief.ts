@@ -17,7 +17,6 @@ export const WhenLeft = {
 } as const;
 export type WhenLeft = (typeof WhenLeft)[keyof typeof WhenLeft];
 
-/** What the session asked to do. */
 export type PermissionSubject =
   | {
       readonly kind: 'read';

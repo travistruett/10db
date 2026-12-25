@@ -134,7 +134,6 @@ export interface SessionSetupDirs {
 export const AgentProfileKind = { Lane: 'lane', Explore: 'explore' } as const;
 export type AgentProfileKind = (typeof AgentProfileKind)[keyof typeof AgentProfileKind];
 
-/** What every session carries, whatever it is for. */
 export interface AgentSessionCore {
   readonly sessionId: SessionId;
   /** The conversation the session runs: Plan's, a task's thread, or null for a lane whose task has none. */

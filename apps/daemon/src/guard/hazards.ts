@@ -7,7 +7,6 @@ import { findExecCommands, parseShell } from './shell-words';
 const MAX_DEPTH = 3;
 
 export interface HazardHit {
-  /** The hazard's name. */
   readonly name: string;
   /** The words of the command that ran it, past wrappers and its path. */
   readonly words: readonly string[];

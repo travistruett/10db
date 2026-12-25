@@ -92,7 +92,6 @@ export type LinearLinkResult = z.infer<typeof LinearLinkResult>;
 
 /** The state changes of a task that move its linked issue's status. */
 export const LinearTransition = {
-  /** A run of the task started. */
   Started: 'started',
   /** The run waits on someone: the builder, a reviewer, a sign-in. */
   Waiting: 'waiting',

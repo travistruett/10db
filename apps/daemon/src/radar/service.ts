@@ -37,8 +37,6 @@ export interface RadarSessionTools {
 export interface Radar {
   readonly routes: RadarRoutes;
   readonly tools: RadarSessionTools;
-  /** The lifecycle the owner's hooks report to. */
-  readonly runs: RadarRuns;
 }
 
 export interface RadarDeps {
@@ -55,32 +53,29 @@ export interface RadarDeps {
 export function createRadar(deps: RadarDeps): Radar {
   const { runs } = deps;
   const list = () => listResearchRuns(deps.state.db);
-  const triage = createRadarTriage(
-    {
-      ...deps,
-      archived: (run) => {
-        const projectId = run.projectIds[0];
-        if (projectId === undefined) return;
-        closeRunCard(
-          deps.inbox,
-          (foldKey) => findOpenByFoldKey(deps.state.db, projectId, foldKey),
-          run,
-          'The report was archived',
-        );
-      },
-      changed: (run) => {
-        const projectId = run.projectIds[0];
-        if (projectId === undefined) return;
-        clearRunCard(
-          deps.inbox,
-          (foldKey) =>
-            findOpenByFoldKey(deps.state.db, getProject(deps.state.db, projectId).id, foldKey),
-          run,
-        );
-      },
+  const triage = createRadarTriage({
+    ...deps,
+    archived: (run) => {
+      const projectId = run.projectIds[0];
+      if (projectId === undefined) return;
+      closeRunCard(
+        deps.inbox,
+        (foldKey) => findOpenByFoldKey(deps.state.db, projectId, foldKey),
+        run,
+        'The report was archived',
+      );
     },
-    list,
-  );
+    changed: (run) => {
+      const projectId = run.projectIds[0];
+      if (projectId === undefined) return;
+      clearRunCard(
+        deps.inbox,
+        (foldKey) =>
+          findOpenByFoldKey(deps.state.db, getProject(deps.state.db, projectId).id, foldKey),
+        run,
+      );
+    },
+  });
   const putSettings = (body: RadarSettingsDto): RadarSettingsDto => {
     if (
       body.everywhereAccountId !== null &&
@@ -95,7 +90,6 @@ export function createRadar(deps: RadarDeps): Radar {
     return getRadarSettings(deps.state.db);
   };
   return {
-    runs,
     tools: { fileReport: (conversationId, input) => runs.fileReport(conversationId, input) },
     routes: {
       start: (body) => runs.start(body),

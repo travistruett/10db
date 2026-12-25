@@ -1,4 +1,4 @@
-import { AreaRole, pageLabel } from '@10db/contracts';
+import { AreaRole } from '@10db/contracts';
 import { Group, NativeSelect, Text, TextInput } from '@mantine/core';
 import { HelpHint } from './help-hint';
 
@@ -56,25 +56,15 @@ export function roleFields(
 /** Choose whether an area is a page or shared, and the route and label of a page. */
 export function AreaRoleFields({
   index,
-  name,
   role,
   route,
-  label,
   onChange,
 }: {
   /** The area's place in the list, from 1, which names the fields. */
   readonly index: number;
   readonly role: RoleChoice;
   readonly route: string;
-  /** The area's name, whose capitalised form is the label's placeholder. */
-  readonly name?: string;
-  /** A page's label; the field shows only when this is given. */
-  readonly label?: string;
-  readonly onChange: (next: {
-    readonly role?: RoleChoice;
-    readonly route?: string;
-    readonly label?: string;
-  }) => void;
+  readonly onChange: (next: { readonly role?: RoleChoice; readonly route?: string }) => void;
 }) {
   const n = String(index);
   return (
@@ -102,20 +92,6 @@ export function AreaRoleFields({
           value={route}
           onChange={(e) => {
             onChange({ route: e.currentTarget.value });
-          }}
-        />
-      ) : null}
-      {role === AreaRole.Page && label !== undefined ? (
-        <TextInput
-          size="xs"
-          label="Label"
-          aria-label={`Area ${n} label`}
-          placeholder={pageLabel({ name: name?.trim() ?? '' })}
-          maxLength={40}
-          w={200}
-          value={label}
-          onChange={(e) => {
-            onChange({ label: e.currentTarget.value });
           }}
         />
       ) : null}

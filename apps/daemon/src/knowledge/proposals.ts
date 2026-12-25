@@ -106,7 +106,6 @@ function principleCardOptions(principle: Pick<PrincipleDto, 'area'>): InboxOptio
   ];
 }
 
-/** Where a principle applies, in the card's words. */
 function placeWords(p: Pick<PrincipleDto, 'scope' | 'area' | 'tags'>): string {
   const { parts } = p.tags;
   const only = parts.length === 0 ? '' : `, only in ${parts.join(', ')}`;

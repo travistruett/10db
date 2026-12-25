@@ -87,8 +87,6 @@ test('a rigor row shows its process in its drawer, and an edit changes the row h
   await expect(
     critical.getByRole('switch', { name: 'The Builder Approves the Plan' }),
   ).toBeChecked();
-  // The drawer fades in as it slides; axe would measure contrast mid-fade.
-  await expect(critical).toHaveCSS('opacity', '1');
   await critical.getByRole('button', { name: 'Done' }).click();
   await expect(critical).toBeHidden();
 

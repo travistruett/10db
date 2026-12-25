@@ -11,7 +11,6 @@ import { redirectionSpan } from './shell-words';
 const HEX_LITERAL = /0[xX][0-9a-fA-F]+/g;
 /** Digits and the operators of arithmetic, with whitespace. */
 const NUMERIC = /^[\d\s+\-*/%()<>=!&|^~?:,]*$/;
-/** A bare variable name. */
 const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** A parameter expansion or backtick, whose value the shell may evaluate as arithmetic. */
 const EXPANSION = /[$`]/;

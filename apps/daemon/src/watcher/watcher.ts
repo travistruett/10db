@@ -384,7 +384,6 @@ export function createWatcher(deps: {
     return ws.batchId !== null && ws.worktreePath !== null ? ws.worktreePath : ws.repoPath;
   }
 
-  /** The ids of every unfinished run. */
   function activeIds(): Set<WorkstreamId> {
     return new Set(listWorkstreamPlaces(db, { states: ACTIVE_STATES }).map((ws) => ws.id));
   }
@@ -672,7 +671,6 @@ export function createWatcher(deps: {
       return `${labelled(site, rel)}${leavers.length === 0 ? '' : leftNote(leavers)}`;
     };
     deps.inbox.notice({
-      tier: CardTier.Notice,
       projectId: project.id,
       taskId: null,
       key: single === undefined ? bulkFoldKey(site.scope) : strayFoldKey(site.scope, single),
@@ -718,7 +716,6 @@ export function createWatcher(deps: {
       return `${labelled(site, f.path)}: written while ${writers.length === 0 ? 'no task was working' : names(writers)} worked, inside the claim of ${names(f.holders)}`;
     };
     deps.inbox.notice({
-      tier: CardTier.Notice,
       projectId: project.id,
       taskId: null,
       key:

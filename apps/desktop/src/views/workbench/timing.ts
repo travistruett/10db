@@ -107,7 +107,6 @@ const OUT_OF_PLAY: ReadonlySet<PageStatus> = new Set([
 export interface TimingInput {
   /** Every turn of the pass. */
   readonly turns: readonly PassTurnTimingDto[];
-  /** The pass's pages, each with its status. */
   readonly pages: readonly QueueEntry[];
   /** When each open question or permission ask of the pass's pages was raised. */
   readonly asking: readonly string[];

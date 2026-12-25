@@ -38,30 +38,6 @@ let oomProjectId = '';
 /** A guardrail file the project's repository commits, which a lane's write changes in the stray-write check. */
 const WORKFLOW = '.github/workflows/ci.yml';
 
-/** Answers every card this spec left open, so later specs read no stray cards. */
-async function resolveOwnCards(request: APIRequestContext): Promise<void> {
-  const response = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
-    headers: auth,
-    maxRetries: 2,
-  });
-  const own = OpenCards.parse(await response.json()).filter(
-    (card) => card.projectId === projectId || card.projectId === oomProjectId,
-  );
-  for (const card of own) {
-    // An out-of-moves card's first answer starts more work; Drop It ends it. A read card's Allow is the
-    // builder's alone, which this request is not; Deny is anyone's.
-    const choice =
-      card.options.find((option) => option.label === 'Drop It' || option.label === 'deny') ??
-      card.options[0];
-    const answered = await request.post(`${daemonUrl}/inbox/${card.id}/answer`, {
-      headers: auth,
-      // A flag closes on any word; a question needs one of its options, and records nothing.
-      data: choice === undefined ? { choice: 'dismissed' } : { choice: choice.label, record: null },
-    });
-    expect(answered.ok()).toBe(true);
-  }
-}
-
 const SystemAnswer = z.looseObject({
   tools: z.array(
     z.looseObject({
@@ -115,10 +91,6 @@ test.beforeAll(async ({ request }) => {
     [{ name: 'greeting', globs: ['src/greeting/**'] }],
     { [WORKFLOW]: 'on: push\n' },
   );
-});
-
-test.afterAll(async ({ request }) => {
-  await resolveOwnCards(request);
 });
 
 test('answering a question with a digit and Enter selects the next row and lowers the badge, which counts a row once', async ({
@@ -1047,76 +1019,66 @@ test('a watchpoint set to Hold in Settings raises a held Look card that offers M
         await request.get(`${daemonUrl}/settings/watchpoints`, { headers: auth, maxRetries: 2 })
       ).json(),
     );
-  const yoursBefore = await readYours();
   const loudnessOf = async (): Promise<string | undefined> =>
     (await readYours()).find((w) => w.key === 'migrations')?.loudness;
-  try {
-    // Settings offers Hold, and the list keeps it.
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/settings/all-watchpoints');
-    await page
-      .getByRole('radiogroup', { name: 'When Migrations matches' })
-      .getByRole('radio', { name: 'Hold' })
-      .click();
-    await expect.poll(loudnessOf).toBe('hold');
+  // Settings offers Hold, and the list keeps it.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings/all-watchpoints');
+  await page
+    .getByRole('radiogroup', { name: 'When Migrations matches' })
+    .getByRole('radio', { name: 'Hold' })
+    .click();
+  await expect.poll(loudnessOf).toBe('hold');
 
-    // The card a run's reading raises for a held pull request, written for a task of this project.
-    const task = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-      headers: auth,
-      data: { title: HELD_TASK, acceptanceCriteria: ['it greets'], areas: ['greeting'] },
-    });
-    expect(task.ok()).toBe(true);
-    runSeed(
-      'seed-held-look-card',
-      resolve(E2E_DATA, '10db.sqlite'),
-      JSON.stringify({
-        projectId,
-        taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
-        batchTitle: 'Greet in the held e2e batch',
-        prUrl: HELD_PR,
-        watchpoint: { key: 'migrations', label: 'Migrations' },
-      }),
-    );
-    await page.goto(inboxUrl(''));
-    // The title says what the change touches; the row's second line names the task.
-    const row = rowsOf(page)
-      .filter({ hasText: /A change touches .Migrations.\. Let it merge\?/ })
-      .filter({ hasText: HELD_TASK });
-    await row.click();
-    // A held card names the pull request, and answers Merge or Send Back.
-    await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(
-      'href',
-      HELD_PR,
-    );
-    await expect(page.getByRole('button', { name: 'Looks Right' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Send Back' })).toBeVisible();
-    await page.getByRole('button', { name: /^Merge/ }).click();
-    await expect(row).toHaveCount(0);
+  // The card a run's reading raises for a held pull request, written for a task of this project.
+  const task = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: auth,
+    data: { title: HELD_TASK, acceptanceCriteria: ['it greets'], areas: ['greeting'] },
+  });
+  expect(task.ok()).toBe(true);
+  runSeed(
+    'seed-held-look-card',
+    resolve(E2E_DATA, '10db.sqlite'),
+    JSON.stringify({
+      projectId,
+      taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
+      batchTitle: 'Greet in the held e2e batch',
+      prUrl: HELD_PR,
+      watchpoint: { key: 'migrations', label: 'Migrations' },
+    }),
+  );
+  await page.goto(inboxUrl(''));
+  // The title says what the change touches; the row's second line names the task.
+  const row = rowsOf(page)
+    .filter({ hasText: /A change touches .Migrations.\. Let it merge\?/ })
+    .filter({ hasText: HELD_TASK });
+  await row.click();
+  // A held card names the pull request, and answers Merge or Send Back.
+  await expect(page.getByRole('link', { name: 'Open the Pull Request' })).toHaveAttribute(
+    'href',
+    HELD_PR,
+  );
+  await expect(page.getByRole('button', { name: 'Looks Right' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send Back' })).toBeVisible();
+  await page.getByRole('button', { name: /^Merge/ }).click();
+  await expect(row).toHaveCount(0);
 
-    // A decision says in Settings why it can't be replayed. One that can be asks the daemon, which sends nothing
-    // with the judge off and says so.
-    await page.goto('/settings/decisions');
-    await page.getByRole('button', { name: 'Watchpoint Question' }).click();
-    const question = page.getByRole('dialog', { name: 'Watchpoint Question' });
-    await expect(
-      question.getByText('No score: 10db records nothing after this decision'),
-    ).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(question).toBeHidden();
-    await page.getByRole('button', { name: 'Who a Question Goes To' }).click();
-    await expect(
-      page
-        .getByRole('dialog', { name: 'Who a Question Goes To' })
-        .getByText('10db was started with TENDB_JUDGE=off, so nothing is sent.'),
-    ).toBeVisible();
-  } finally {
-    // Later specs run under the builder's list, so it goes back to how it was.
-    const restored = await request.put(`${daemonUrl}/settings/watchpoints`, {
-      headers: auth,
-      data: yoursBefore,
-    });
-    expect(restored.ok()).toBe(true);
-  }
+  // A decision says in Settings why it can't be replayed. One that can be asks the daemon, which sends nothing
+  // with the judge off and says so.
+  await page.goto('/settings/decisions');
+  await page.getByRole('button', { name: 'Watchpoint Question' }).click();
+  const question = page.getByRole('dialog', { name: 'Watchpoint Question' });
+  await expect(
+    question.getByText('No score: 10db records nothing after this decision'),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  await page.getByRole('button', { name: 'Who a Question Goes To' }).click();
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Who a Question Goes To' })
+      .getByText('10db was started with TENDB_JUDGE=off, so nothing is sent.'),
+  ).toBeVisible();
 });
 
 test('a stop skipping card says what each command does and what to press, and Save Answers closes it', async ({
@@ -1193,59 +1155,48 @@ test('with Answer From Records on, a repeat question lands in Resolved naming th
   };
   await page.setViewportSize({ width: 1280, height: 900 });
   await selectProject(page, projectId);
-  try {
-    // Off by default, and turned on where the project's other settings are.
-    await page.goto('/settings/general');
-    const setting = page.getByRole('switch', { name: 'Answer From Records' });
-    await expect(setting).not.toBeChecked();
-    // Toggled from the keyboard: the sticky Unsaved bar can sit over the switch.
-    await setting.focus();
-    await setting.press('Space');
-    await expect(setting).toBeChecked();
-    await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  // Off by default, and turned on where the project's other settings are.
+  await page.goto('/settings/general');
+  const setting = page.getByRole('switch', { name: 'Answer From Records' });
+  await expect(setting).not.toBeChecked();
+  // Toggled from the keyboard: the sticky Unsaved bar can sit over the switch.
+  await setting.focus();
+  await setting.press('Space');
+  await expect(setting).toBeChecked();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
 
-    ask(false);
-    const open = OpenCards.parse(
-      await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
-    );
-    const first = open.find(
-      (card) => card.projectId === projectId && card.title === question.title,
-    );
-    const answered = await request.post(`${daemonUrl}/inbox/${first?.id ?? ''}/answer`, {
-      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
-      data: { choice: 'Yes' },
-    });
-    expect(answered.ok()).toBe(true);
-    ask(true);
+  ask(false);
+  const open = OpenCards.parse(
+    await (await request.get(`${daemonUrl}/inbox?state=OPEN`, { headers: auth })).json(),
+  );
+  const first = open.find((card) => card.projectId === projectId && card.title === question.title);
+  const answered = await request.post(`${daemonUrl}/inbox/${first?.id ?? ''}/answer`, {
+    headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
+    data: { choice: 'Yes' },
+  });
+  expect(answered.ok()).toBe(true);
+  ask(true);
 
-    await page.goto(inboxUrl('&state=resolved'));
-    const rows = rowsOf(page).filter({ hasText: question.title });
-    await expect(rows).toHaveCount(2);
-    // Newest first: the repeat is above the card the builder answered.
-    await rows.first().click();
-    await expect(
-      page.getByText(/^Resolved by 10db: answered "Yes" from your decision of /),
-    ).toBeVisible();
-    await page.getByRole('button', { name: 'Withdraw This Answer' }).click();
-    await expect(page.getByText('Withdrawn. 10db will ask next time.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Withdraw This Answer' })).toHaveCount(0);
+  await page.goto(inboxUrl('&state=resolved'));
+  const rows = rowsOf(page).filter({ hasText: question.title });
+  await expect(rows).toHaveCount(2);
+  // Newest first: the repeat is above the card the builder answered.
+  await rows.first().click();
+  await expect(
+    page.getByText(/^Resolved by 10db: answered "Yes" from your decision of /),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Withdraw This Answer' }).click();
+  await expect(page.getByText('Withdrawn. 10db will ask next time.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Withdraw This Answer' })).toHaveCount(0);
 
-    await page.goto(`/factory?project=${projectId}&view=metrics`);
-    // Today's row leads the table, and its From records cell counts the repeat.
-    const touch = page.getByRole('table', { name: 'How often a person was needed' });
-    // Reading the headers does not wait, so wait for the table to load before finding the column.
-    await expect(touch.getByRole('columnheader', { name: 'From records' })).toBeVisible();
-    const column = (await touch.getByRole('columnheader').allInnerTexts()).findIndex(
-      (name) => name.trim().toLowerCase() === 'from records',
-    );
-    await expect(touch.locator('tbody tr').first().locator('td').nth(column)).toHaveText('1');
-  } finally {
-    // Later tests expect every question to be asked.
-    const off = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-      headers: auth,
-      data: { answerFromRecords: false },
-    });
-    expect(off.ok()).toBe(true);
-  }
+  await page.goto(`/factory?project=${projectId}&view=metrics`);
+  // Today's row leads the table, and its From records cell counts the repeat.
+  const touch = page.getByRole('table', { name: 'How often a person was needed' });
+  // Reading the headers does not wait, so wait for the table to load before finding the column.
+  await expect(touch.getByRole('columnheader', { name: 'From records' })).toBeVisible();
+  const column = (await touch.getByRole('columnheader').allInnerTexts()).findIndex(
+    (name) => name.trim().toLowerCase() === 'from records',
+  );
+  await expect(touch.locator('tbody tr').first().locator('td').nth(column)).toHaveText('1');
 });

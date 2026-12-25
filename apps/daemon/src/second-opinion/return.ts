@@ -65,7 +65,6 @@ export function weighMessage(opinion: SecondOpinionBody, accountLabel: string): 
   return message(answer.length <= room ? answer : `${answer.slice(0, room - CUT.length)}${CUT}`);
 }
 
-/** A chat that is archived or sealed gets no turn. */
 const takesTurns = (state: StateStore, chat: ChatRow): boolean =>
   chat.archivedAt === null &&
   getConversation(state.db, chat.conversationId).state !== ConversationState.Sealed;

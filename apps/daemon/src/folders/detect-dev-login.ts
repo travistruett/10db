@@ -14,7 +14,6 @@ export interface DevLogin {
   readonly script?: string;
 }
 
-/** The longest command the model's answer may be. */
 export const MAX_DEV_LOGIN_COMMAND = 500;
 /** The most of the repository's lines sent to the model. */
 const MAX_EVIDENCE = 8_000;

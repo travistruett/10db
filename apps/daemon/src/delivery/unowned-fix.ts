@@ -58,7 +58,6 @@ export function readUnownedFix(
   projectId: ProjectId,
   signature: string,
 ): UnownedFix | null {
-  // Read from the database: parsed, as at every boundary.
   const stored = UnownedFixRecord.safeParse(getAppSetting(db, unownedFixKey(projectId, signature)));
   return stored.success ? stored.data : null;
 }

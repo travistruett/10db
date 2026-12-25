@@ -398,7 +398,6 @@ export async function retargetStackedPass(
 
 /** The Retarget card's detail, read back from the database, when `item` is one answered with Retarget. */
 export function retargetAnswered(item: InboxItemDto, answer: InboxAnswer): PassId | null {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const detail = PassRetargetDetail.safeParse(item.detail);
   return detail.success && answer.choice === PASS_RETARGET_CHOICE ? detail.data.passId : null;
 }

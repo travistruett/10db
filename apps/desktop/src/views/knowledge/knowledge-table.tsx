@@ -12,7 +12,6 @@ import { columnChoices, ColumnsMenu, hiddenColumns, toggleColumn } from '../../s
 import { PRINCIPLE_KIND_COLORS, PRINCIPLE_KIND_LABELS } from './knowledge-labels';
 import { pagerProps, type TablePage } from '../../shell/table-pager';
 import { PAGE_SIZES } from './knowledge-paging';
-import './knowledge-table.css';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { PageLoading, PageLoadingShape, SKELETON_ON_PANEL } from '../../shell/page-loading';
 

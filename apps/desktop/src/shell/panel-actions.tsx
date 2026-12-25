@@ -1,5 +1,5 @@
-import { ActionIcon, Box, Button, Group, Menu, Tooltip } from '@mantine/core';
-import { IconDots, IconPlus } from '@tabler/icons-react';
+import { Button, Group, Tooltip } from '@mantine/core';
+import { IconPlus } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
 /** The bar's controls are the ⋯'s height, so the bar's two ends line up. */
@@ -10,17 +10,7 @@ const CONTROL = 30;
  * only the section's name: the panel's main action at the left (`PanelCreate`), and at the right a ⋯ with the
  * rest. The bar is always drawn at one height, so nothing under it moves.
  */
-export function PanelActions({
-  create,
-  menuLabel,
-  menu,
-}: {
-  readonly create?: ReactNode;
-  /** Names the ⋯ for assistive tech and is its tooltip. */
-  readonly menuLabel?: string;
-  /** `Menu.Item`s behind the ⋯; none leaves the ⋯ out. */
-  readonly menu?: ReactNode;
-}) {
+export function PanelActions({ create }: { readonly create?: ReactNode }) {
   return (
     <Group
       justify="space-between"
@@ -34,21 +24,6 @@ export function PanelActions({
       style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
     >
       {create}
-      {menu === undefined ? null : (
-        // At the right even where there is no main action.
-        <Box ml="auto">
-          <Menu position="bottom-end" withinPortal>
-            <Menu.Target>
-              <Tooltip label={menuLabel ?? 'More'} openDelay={500}>
-                <ActionIcon variant="default" size={CONTROL} aria-label={menuLabel ?? 'More'}>
-                  <IconDots size={16} stroke={1.5} />
-                </ActionIcon>
-              </Tooltip>
-            </Menu.Target>
-            <Menu.Dropdown>{menu}</Menu.Dropdown>
-          </Menu>
-        </Box>
-      )}
     </Group>
   );
 }

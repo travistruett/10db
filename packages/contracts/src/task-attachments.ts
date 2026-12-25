@@ -55,7 +55,6 @@ export const THUMBNAIL_KINDS: ReadonlySet<TaskAttachmentKind> = new Set([
 export const TaskLinkKind = { File: 'file', Folder: 'folder', Gone: 'gone' } as const;
 export type TaskLinkKind = (typeof TaskLinkKind)[keyof typeof TaskLinkKind];
 
-/** The longest path a link names. */
 export const TASK_LINK_PATH_MAX_CHARS = 1024;
 
 /** `POST /tasks/:taskId/links`: an absolute path in the builder's home, or one under `~/`. */

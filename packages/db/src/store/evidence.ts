@@ -87,11 +87,8 @@ export type NewEvidence =
 /** A stored evidence row does not satisfy the evidence contract. */
 export class InvalidEvidenceRowError extends Error {
   override readonly name = 'InvalidEvidenceRowError';
-  readonly evidenceId: string;
-
   constructor(evidenceId: string, cause: unknown) {
     super(`evidence ${evidenceId} is not a valid evidence record`, { cause });
-    this.evidenceId = evidenceId;
   }
 }
 

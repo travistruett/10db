@@ -432,7 +432,6 @@ export function startPicker(config: PickerConfig): void {
         newest.dirty = true;
       }
       openNote(newest);
-      render();
       return;
     }
     const holder = picks.find((p) => p.area === null && p.elements.includes(element));
@@ -441,7 +440,6 @@ export function startPicker(config: PickerConfig): void {
       if (holder.note === '' && holder.elements.length === 1)
         removeAndReopen(holder, wasOpen === holder);
       else openNote(holder);
-      render();
       return;
     }
     if (picks.length >= picksMax) {
@@ -463,7 +461,6 @@ export function startPicker(config: PickerConfig): void {
     track(pick, element);
     picks.push(pick);
     openNote(pick);
-    render();
   }
 
   function pickArea(x0: number, y0: number, x1: number, y1: number) {
@@ -504,7 +501,6 @@ export function startPicker(config: PickerConfig): void {
     for (const element of outermost.slice(0, PAGE_PICK_ELEMENTS_MAX)) track(pick, element);
     picks.push(pick);
     openNote(pick);
-    render();
   }
 
   function showHover(element: Element) {

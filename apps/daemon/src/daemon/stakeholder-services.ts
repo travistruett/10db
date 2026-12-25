@@ -120,8 +120,6 @@ export function createStakeholderApiServices(deps: {
   readonly fetch: typeof fetch;
   /** A workspace's reply watch: started or checked again after a token, stopped after a disconnect. */
   readonly watches: Pick<ReplyWatches, 'reconnect' | 'drop'>;
-  /** The login `gh` is signed in as, from its last check; null when signed out. */
-  readonly githubLogin: () => Promise<string | null>;
   readonly linear: LinearImport;
   readonly linearIssues: LinearIssueImport;
   /** Told after a project's Slack sharing setting is saved, so pictures a refused post held back go again. */
@@ -132,10 +130,9 @@ export function createStakeholderApiServices(deps: {
   /** What a draft made by a binding change runs after its write commits. */
   readonly draftOpts: { readonly afterDraft: (id: InboxItemId) => void; readonly log: Logger };
 }): StakeholderApiServices {
-  const integrationsOf = async (projectId: ProjectId): Promise<ProjectIntegrationsDto> => {
+  const integrationsOf = (projectId: ProjectId): ProjectIntegrationsDto => {
     getProject(deps.state.db, projectId);
     return {
-      github: { login: await deps.githubLogin() },
       slack: projectSlack(deps.state.db, projectId),
       // The reporter's own read: it also says when the updates go out through another account.
       linear: deps.reporter.settings(projectId),
@@ -210,7 +207,7 @@ export function createStakeholderApiServices(deps: {
     importLinearIssues: (projectId, request) => deps.linearIssues.importIssues(projectId, request),
     undoLinearImport: (projectId, taskIds) => deps.linearIssues.undo(projectId, taskIds),
 
-    setLinearReporter: async (projectId, input) => {
+    setLinearReporter: (projectId, input) => {
       getProject(deps.state.db, projectId);
       deps.reporter.setSettings(projectId, input);
       return integrationsOf(projectId);
@@ -234,7 +231,7 @@ export function createStakeholderApiServices(deps: {
       return deps.state.write((ctx) => setTaskExternal(ctx, taskId, null));
     },
 
-    async setProjectIntegrations(projectId, input) {
+    setProjectIntegrations(projectId, input) {
       getProject(deps.state.db, projectId);
       const { teamId } = input.slack;
       // Only a signed-in workspace can be chosen; null is the builder's "off".

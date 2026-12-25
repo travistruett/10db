@@ -29,8 +29,6 @@ export const ANSWERED_CARDS_READ = 500;
 
 /** A write the builder allowed, as an answered Allow Edit card or a stored rule says. */
 export interface EditAllowance {
-  /** The card behind it; null for a stored rule. */
-  readonly cardId: InboxItemId | null;
   readonly workstreamId: WorkstreamId | null;
   /** What names this allowance's single use; null for a stored rule. */
   readonly useKey: string | null;
@@ -79,7 +77,6 @@ export function cardAllowances(items: readonly InboxItemDto[]): EditAllowance[] 
     for (const target of item.targets) {
       const expected = allowedWriteFor(item.detail, target.workstreamId);
       allowed.push({
-        cardId: item.id,
         workstreamId: target.workstreamId,
         useKey: useKey(item.id, target.workstreamId),
         path,
@@ -106,7 +103,6 @@ export function ruleAllowances(rules: readonly PermissionRuleDto[]): EditAllowan
   return rules
     .filter((r) => EDIT_TOOLS.has(r.toolName) && r.pattern !== null && isAbsolute(r.pattern))
     .map((r) => ({
-      cardId: null,
       workstreamId: r.workstreamId,
       useKey: null,
       path: r.pattern ?? '',
@@ -134,10 +130,8 @@ export function relativeIn(root: string, path: string): string | null {
   return null;
 }
 
-/** What every deletion's stamp starts with. */
 const GONE_PREFIX = 'gone:';
 
-/** Whether `stamp` (`writeStamp`) is a deletion's. */
 export function isDeletionStamp(stamp: string): boolean {
   return stamp.startsWith(GONE_PREFIX);
 }

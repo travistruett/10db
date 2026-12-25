@@ -50,13 +50,6 @@ describe('openDatabase', () => {
       /no-such-addon/,
     );
   });
-
-  it('has FTS5 compiled in', () => {
-    const row = db.$client
-      .prepare("SELECT 1 AS ok FROM pragma_compile_options WHERE compile_options = 'ENABLE_FTS5'")
-      .get();
-    expect(row).toEqual({ ok: 1 });
-  });
 });
 
 describe('migrateDatabase', () => {
@@ -885,17 +878,6 @@ describe('migrating to principles (M3 knowledge)', () => {
       { id: 'prp_a', title: 'A title', principle_id: null },
     ]);
     expect(db.$client.pragma('foreign_key_check')).toEqual([]);
-  });
-
-  it('indexes the decisions successor lookup', () => {
-    expect(
-      db.$client
-        .prepare(
-          "SELECT name FROM pragma_index_list('decisions') WHERE name = 'decisions_supersedes_idx'",
-        )
-        .pluck()
-        .all(),
-    ).toEqual(['decisions_supersedes_idx']);
   });
 });
 

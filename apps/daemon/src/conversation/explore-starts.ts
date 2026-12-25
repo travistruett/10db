@@ -267,7 +267,6 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
       sessionId,
       handle,
       launch,
-      fresh,
       sink: {
         recordStart: (ctx) => {
           if (given !== null) hooks.copied?.(ctx, conv, given);

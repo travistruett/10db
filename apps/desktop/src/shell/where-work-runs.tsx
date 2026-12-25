@@ -8,11 +8,9 @@ import type { ReactNode } from 'react';
 
 type Placed = Pick<ProjectDto, 'workspaceMode' | 'delivery' | 'baseBranch'>;
 
-/** Whether one task or several are being made. */
 export const TasksMade = { One: 'one', Several: 'several' } as const;
 export type TasksMade = (typeof TasksMade)[keyof typeof TasksMade];
 
-/** The line's words for one project. */
 function whereWorkRunsWords(
   { workspaceMode, delivery, baseBranch }: Placed,
   tasks: TasksMade,

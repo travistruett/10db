@@ -61,7 +61,6 @@ export interface CardLineInput {
   readonly startNote: StartNote | null;
   /** A queued run's place in line, counting from 1. */
   readonly place: number | undefined;
-  /** The project's Auto-start setting. */
   readonly autoStart: boolean;
   /** What each task is called on its card. */
   readonly names: ReadonlyMap<TaskId, string>;
@@ -90,7 +89,6 @@ const waits = (text: string, color: MantineColor = 'gray'): CardLine => ({
 
 const NOTE_LINE = { starting: running, refused: problem, unanswered: asks } as const;
 
-/** What each step of a run is doing, as a card says it. */
 export const STEP_DOING: Readonly<Record<StepRole, string>> = {
   [StepRole.Plan]: 'Planning',
   [StepRole.PlanReview]: 'Reviewing the plan',

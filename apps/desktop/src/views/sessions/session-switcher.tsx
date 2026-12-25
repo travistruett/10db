@@ -1,5 +1,5 @@
 import type { ProjectId, ProjectViewDto } from '@10db/contracts';
-import { ActionIcon, Menu, Text, UnstyledButton } from '@mantine/core';
+import { Menu, Text, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import classes from './session-switcher.module.css';
 import { IconChevronDown } from '@tabler/icons-react';
@@ -34,16 +34,10 @@ export function SessionSwitcher({
   return (
     <Menu position="bottom-start" withinPortal width={280}>
       <Menu.Target>
-        {label === undefined ? (
-          <ActionIcon variant="subtle" size="sm" aria-label="Switch session">
-            <IconChevronDown size={14} stroke={1.5} />
-          </ActionIcon>
-        ) : (
-          <UnstyledButton className={classes['title']} aria-label="Switch session">
-            <span className={classes['label']}>{label}</span>
-            <IconChevronDown size={14} stroke={1.75} className={classes['chevron']} aria-hidden />
-          </UnstyledButton>
-        )}
+        <UnstyledButton className={classes['title']} aria-label="Switch session">
+          <span className={classes['label']}>{label}</span>
+          <IconChevronDown size={14} stroke={1.75} className={classes['chevron']} aria-hidden />
+        </UnstyledButton>
       </Menu.Target>
       <Menu.Dropdown>
         {/* A fresh tab is New Session, the menu's last item, so the lists show only sessions. */}

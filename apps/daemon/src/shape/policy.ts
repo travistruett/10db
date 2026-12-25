@@ -1,4 +1,4 @@
-import { JudgeKind, ShapeReviewer, ShapeToolName } from '@10db/contracts';
+import { ShapeReviewer, ShapeToolName } from '@10db/contracts';
 import type { ShapeAgentDefinition } from '../sessions';
 import { PLAN_CODE_RESEARCHER, PLAN_RESEARCHER, type PLAN_REVIEWERS } from './confinement';
 
@@ -76,16 +76,6 @@ export const SHAPE_ALLOWED_TOOLS: readonly string[] = [
   ...SHAPE_OFFERED_TOOLS.map((name) => `mcp__10db__${name}`),
   `mcp__10db__${ShapeToolName.ReportFinding}`,
 ];
-
-/**
- * What a Plan session approves without a prompt, by its judge. On a judge that runs the web tools are left
- * out: an allow rule would approve a call before auto mode's classifier or 10db's judge sees it.
- */
-export function shapeAllowedTools(judge: JudgeKind | undefined): readonly string[] {
-  return judge !== undefined && judge !== JudgeKind.Rules
-    ? SHAPE_ALLOWED_TOOLS.filter((name) => name !== 'WebSearch' && name !== 'WebFetch')
-    : SHAPE_ALLOWED_TOOLS;
-}
 
 /**
  * What a session with no plan is told of planning: when to start one, and that 10db then gives it the rules.

@@ -357,7 +357,6 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   await expect(page.getByText('Write the eval for Summarizer').first()).toBeVisible();
   const tasks = await request.get(`${daemonUrl}/projects/${projectId}/tasks`, {
     headers: auth,
-    maxRetries: 2,
   });
   const taskId = ((await tasks.json()) as { id: string; title: string }[]).find(
     (t) => t.title === 'Write the eval for Summarizer',
@@ -366,7 +365,6 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   // The list leaves the description out; the task's own read has it.
   const own = await request.get(`${daemonUrl}/tasks/${String(taskId)}`, {
     headers: auth,
-    maxRetries: 2,
   });
   const filed = (await own.json()) as { description: string };
   expect(filed.description).toContain('A human-written summary per case');
@@ -393,7 +391,7 @@ const SessionHooks = z.object({
 test("a chat shows the project's hook card, Allow All closes it, Trust revokes it, and a hook that can't run is told once", async ({
   page,
   request,
-}, testInfo) => {
+}) => {
   const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
   const checkout = join(E2E_DIR, 'hook-card-repo');
   const projectId = await createProject(request, 'hook-card', undefined, {
@@ -513,7 +511,6 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   await card.getByRole('checkbox', { name: 'Run Stop' }).uncheck();
   await expect(send).toBeDisabled();
   await card.getByRole('checkbox', { name: 'Run Stop' }).check();
-  await page.screenshot({ path: testInfo.outputPath('keep-off-card.png') });
   await send.click();
   await expect(card.getByRole('radio', { name: /Keep Off Until Changed/ })).toHaveCount(0);
 
@@ -531,7 +528,6 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   const askAgain = main.getByRole('button', { name: 'Ask again about Stop' });
   await expect(main.getByText('Kept Off', { exact: true })).toBeVisible();
   await expect(main.getByText(quiet)).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('kept-off-trust.png'), fullPage: true });
   await askAgain.click();
   await expect(askAgain).toHaveCount(0);
   await expect(main.getByText('Kept Off', { exact: true })).toHaveCount(0);

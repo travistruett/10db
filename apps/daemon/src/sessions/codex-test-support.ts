@@ -17,7 +17,6 @@ const RpcLine = z.looseObject({
 /** A message the client wrote to the fake server's stdin. */
 type Rpc = z.infer<typeof RpcLine>;
 
-/** A script entry that is a function of the params. */
 function isHandler(entry: unknown): entry is (params: unknown) => unknown {
   return typeof entry === 'function';
 }

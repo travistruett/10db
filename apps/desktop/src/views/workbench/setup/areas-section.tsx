@@ -240,7 +240,6 @@ function SuggestionRows({
               key={`split:${row.from}`}
               label={`Split ${row.from} into ${String(row.into.length)} areas, one per package`}
               checked={!unticked.includes(row.from)}
-              disabled={false}
               onChange={(on) => {
                 onTick(row.from, on);
               }}

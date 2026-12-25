@@ -180,7 +180,6 @@ export function SessionRow({
         aria-selected={selected}
         tabIndex={tabbable ? 0 : -1}
         className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
-        data-session-row={rowKey}
         data-selected={selected ? '' : undefined}
         data-state={state?.mark ?? 'idle'}
         data-place={state?.icon}

@@ -31,9 +31,7 @@ export type DecisionMode = (typeof DecisionMode)[keyof typeof DecisionMode];
 
 export interface DecisionEntry {
   readonly group: DecisionGroup;
-  /** The row's name. */
   readonly label: string;
-  /** What it asks, in plain words. */
   readonly asks: string;
   /** What 10db does on each answer at or above Sure enough. */
   readonly onAnswer: string;
@@ -51,15 +49,6 @@ const SHADOW_NOTE =
   'Plan asks these only for a project with “Send brainstorm messages to fast models” on in its settings, and only logs the answers until each has 20 scored answers with 75% agreeing.';
 
 export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
-  [JudgeDecision.ReviewSize]: {
-    group: DecisionGroup.Delivery,
-    label: 'Skip Review for Small Changes',
-    asks: 'After a step’s checks pass: is this change small and well tested enough to skip the independent review?',
-    onAnswer: 'Skip: the review is skipped. Review: it runs.',
-    whenUnsure: 'The review runs.',
-    fellBack: 'the review ran',
-    mode: DecisionMode.Acting,
-  },
   [JudgeDecision.Acceptance]: {
     group: DecisionGroup.Delivery,
     label: 'Whether Work Meets Its Criteria',
@@ -266,16 +255,6 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
     fellBack: 'each stayed its own task',
     mode: DecisionMode.Acting,
     note: 'The model reads the goal’s title and objective and each task’s title, why, description, criteria and areas. A task is never asked about if you edited it, it has a plan section, an issue, a question, a diagram or a landing, or you split it back before.',
-  },
-  [JudgeDecision.ShapeReady]: {
-    group: DecisionGroup.Plan,
-    label: 'Enough to Propose',
-    asks: 'After each message, until the first Propose: have you said enough to propose?',
-    onAnswer: SHADOW_ON_ANSWER,
-    whenUnsure: SHADOW_WHEN_UNSURE,
-    fellBack: 'nothing shown',
-    mode: DecisionMode.Shadow,
-    note: SHADOW_NOTE,
   },
   [JudgeDecision.ShapeRecord]: {
     group: DecisionGroup.Plan,

@@ -347,17 +347,6 @@ export function settleTurnsLeaving(ctx: WriteContext, taskId: TaskId): void {
   }
 }
 
-/** Every turn that ended and was not settled, oldest first: start-up finishes each by its `ending`. */
-export function listTurnsEndedUnsettled(db: DbReader): PassTurnDto[] {
-  return db
-    .select()
-    .from(schema.passTurns)
-    .where(and(isNotNull(schema.passTurns.endedAt), isNull(schema.passTurns.settledAt)))
-    .orderBy(asc(schema.passTurns.id))
-    .all()
-    .map(toPassTurnDto);
-}
-
 /** Every turn of the pass's tasks, a task that has left it included, oldest first. */
 export function listPassTurns(db: DbReader, passId: PassId): PassTurnDto[] {
   return db

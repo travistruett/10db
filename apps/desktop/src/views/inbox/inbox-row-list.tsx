@@ -37,7 +37,6 @@ export interface InboxRowListProps<T extends ListedRow> {
    * `j` and `k` work at once. Focus already on a row follows the selection either way.
    */
   readonly focusOnArrival?: boolean;
-  /** A click on a row. */
   readonly onPick?: (row: T) => void;
   /** The row's two lines; the list draws the row around them. */
   readonly renderRow: (row: T, selected: boolean) => ReactNode;

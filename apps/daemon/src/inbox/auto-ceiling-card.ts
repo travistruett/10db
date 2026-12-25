@@ -12,7 +12,6 @@ import {
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
-  getAccountRow,
   getProject,
   hasAnsweredByFoldKey,
   listOpenByFoldKeyPrefix,
@@ -53,15 +52,9 @@ export interface WaitingRun {
   readonly title: string;
 }
 
-/** The project fields the card reads. */
 type CardProject = Pick<
   ProjectDto,
-  | 'id'
-  | 'name'
-  | 'autoCeilingUsd'
-  | 'autoCeilingShare'
-  | 'autoCeilingSessions'
-  | 'movedFromAccountId'
+  'id' | 'autoCeilingUsd' | 'autoCeilingShare' | 'autoCeilingSessions' | 'movedFromAccountId'
 >;
 
 function dollars(n: number): string {
@@ -107,7 +100,6 @@ function anotherCeiling(today: AutoCeilingTodayDto, project: CardProject): strin
 /** The card's fields: its title, body, options and the detail its answers read. */
 export function autoCeilingCard(input: {
   readonly project: CardProject;
-  readonly accountLabel: string;
   readonly today: AutoCeilingTodayDto;
   readonly waiting: readonly WaitingRun[];
 }): {
@@ -194,7 +186,6 @@ export function createAutoCeilingCards(deps: {
       const project = getProject(db, projectId);
       const card = autoCeilingCard({
         project,
-        accountLabel: getAccountRow(db, project.accountId).label,
         today,
         waiting,
       });
@@ -224,7 +215,6 @@ export function createAutoCeilingCards(deps: {
         if (open !== undefined) return;
         markActivityAttention(ctx);
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId,
           taskId: null,
           key: foldKey,
@@ -253,7 +243,6 @@ export function createAutoCeilingAnswers(deps: {
   carryOn(projectId: ProjectId, day: string): void;
 }): (item: InboxItemDto, answer: InboxAnswer) => void {
   return (item, answer) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const parsed = AutoCeilingCardDetail.safeParse(item.detail?.[AUTO_CEILING_DETAIL]);
     if (!parsed.success) return;
     if (answer.choice === AutoCeilingChoice.Carry)

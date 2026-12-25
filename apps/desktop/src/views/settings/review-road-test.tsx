@@ -57,7 +57,6 @@ function warningWords(warning: ReviewRoadWarning, result: ReviewRoadTestDto): st
   }
 }
 
-/** What the last test found, with what to do about it. */
 export function TestResult({ result }: { readonly result: ReviewRoadTestDto }) {
   return (
     <Stack gap={2}>

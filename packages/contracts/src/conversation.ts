@@ -12,7 +12,6 @@ type ValueOf<T> = T[keyof T];
 
 const Timestamp = z.iso.datetime();
 
-/** What a conversation belongs to. */
 export const ConversationOwnerKind = {
   Chat: 'chat',
   Task: 'task',
@@ -158,11 +157,6 @@ export const ConversationItemBody = {
     text: z.string(),
     /** What the press asks the session to do: a Propose or Rehearse is a turn starter (queued). */
     prompt: z.string().optional(),
-    /**
-     * An ask that rows written before reviewers ran as sessions of their own may carry; 10db no longer writes
-     * or reads it, and keeps it so those rows still parse.
-     */
-    promptInSession: z.string().optional(),
     /** The tasks a Rehearse turn rehearses, each with the hash it was proposed at. */
     rehearsing: z.array(z.object({ taskKey: z.string(), hash: z.string() })).optional(),
   }),

@@ -1,10 +1,4 @@
-import {
-  getWorkstream,
-  listEvidence,
-  listEventsAfter,
-  listTasks,
-  patchJudgeConfig,
-} from '@10db/db';
+import { getWorkstream, listEvidence, listEventsAfter, patchJudgeConfig } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 
@@ -36,64 +30,7 @@ const implement = (opId: string) => [
   turn,
 ];
 
-/** A fake OpenRouter that answers every System One question with `choice`, and keeps what was asked. */
-function openRouterAnswering(choice: string) {
-  const asked: string[] = [];
-  const fetchFake: typeof fetch = (_input, init) => {
-    asked.push(typeof init?.body === 'string' ? init.body : '');
-    return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          id: 'gen-1',
-          model: 'typesafe/jev-1.13-20260917',
-          provider: 'TypeSafe',
-          answers: {
-            decision: {
-              type: 'choice',
-              choice,
-              confidence: 0.95,
-              probabilities: { [choice]: 0.95 },
-            },
-          },
-          usage: { input_tokens: 10, output_tokens: 2, cost: 0 },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      ),
-    );
-  };
-  return { asked, openRouter: { fetch: fetchFake } };
-}
-
 const ws = (id: Parameters<typeof getWorkstream>[1]) => getWorkstream(engine.store.db, id);
-const until = async (id: Parameters<typeof getWorkstream>[1]) => {
-  for (let i = 0; i < 10 && ws(id).state !== 'DONE'; i += 1) {
-    if (ws(id).state === 'FAILED') throw new Error(String(ws(id).failureReason));
-    engine.launch(id);
-    await engine.runner.idle();
-  }
-};
-const followUps = (): string[] =>
-  listTasks(engine.store.db, engine.project.id)
-    .filter((t) => t.title.includes('does a thing'))
-    .map((t) => t.title);
-
-describe('the test-value judge at the end of an implement step', () => {
-  it('asks nothing and files nothing on a task with no review step', async () => {
-    const world = openRouterAnswering('move_cheaper');
-    engine = await createTestEngine(
-      { Alpha: [implement('op-tv-0001')] },
-      {},
-      {},
-      { openRouter: world.openRouter },
-    );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
-    await until(workstream.id);
-    expect(ws(workstream.id).state).toBe('DONE');
-    expect(world.asked).toEqual([]);
-    expect(followUps()).toEqual([]);
-  });
-});
-
 /** A fake OpenRouter whose nth call answers `answers[n]`, a probability of yes per question id. */
 function openRouterReading(answers: readonly Record<string, number>[]) {
   const asked: string[][] = [];

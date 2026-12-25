@@ -6,7 +6,6 @@ import { PageStatus } from './page-status';
 
 export type QueueRank = 1 | 2 | 3 | 4;
 
-/** A page as the queue sorts it. */
 export interface QueueEntry {
   readonly status: PageStatus;
   /** When the page's turn was Ready; read only for Ready pages. */

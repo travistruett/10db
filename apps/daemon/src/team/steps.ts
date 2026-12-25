@@ -509,8 +509,6 @@ export function retryWorkstream(
     // A revert note is for the step that can commit: a read-only step cannot redo the work, and its
     // rejection would send the work back to the implement step without the note. So a retry that
     // tells of a revert restarts the implement step before a read-only one, as a rejection would.
-    // A step before the first implement step restarts as usual, told only what happened, and the
-    // implement step gets the note when the run enters it (`actionEntering`).
     const own = options.own;
     const restart = own === undefined ? null : ownRestart(ctx.tx, row);
     const reworkAt =

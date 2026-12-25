@@ -11,7 +11,6 @@ import {
 import { listBatches, listActiveProjects, listTasks, resetTaskLanding } from '@10db/db';
 import type { DeliveryNotice } from './cards';
 import { networkCall, postIn, type DeliveryContext } from './context';
-import { CardTier } from '../inbox';
 
 /** A project's open tasks that land on a branch other than its base, by branch. */
 function branchLandings(project: ProjectDto, tasks: readonly TaskDto[]): Map<string, TaskDto[]> {
@@ -37,7 +36,6 @@ function movedNotice(
   const names = [...new Set(moved.map((m) => m.from))].sort();
   const branches = names.join(', ');
   return {
-    tier: CardTier.Notice,
     taskId: null,
     key: `retired-landings:${names.join(',')}`,
     tone: 'info',

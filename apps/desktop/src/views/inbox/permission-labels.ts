@@ -53,7 +53,6 @@ function permissionWords(item: InboxItemDto, choice: PermissionChoice): string {
   )
     return 'Allow for this session';
   if (choice !== PermissionChoice.AllowMcpServer) return PERMISSION_LABELS[choice];
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const grant = McpToolGrant.safeParse(item.detail?.[MCP_TOOL_GRANT_DETAIL]);
   return grant.success
     ? `Always Allow ${grant.data.name.charAt(0).toUpperCase()}${grant.data.name.slice(1)} Tools`

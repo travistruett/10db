@@ -139,13 +139,10 @@ export async function bringIn(
 function toSlack(m: { ts: string; userId: string; text: string }): SlackMessage {
   return {
     ts: m.ts,
-    threadTs: null,
     user: m.userId,
     botId: null,
     subtype: null,
     text: m.text,
-    edited: false,
-    reactions: [],
     metadata: null,
   };
 }

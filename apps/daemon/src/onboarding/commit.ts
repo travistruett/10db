@@ -68,7 +68,6 @@ export function onlyTheFile(record: OnboardingRecord): boolean {
   return record.branchChanges.length === 1 && record.branchChanges[0] === PROJECT_FILE_NAME;
 }
 
-/** The name 10db commits under. */
 const AUTHOR_NAME = '10db';
 
 /**

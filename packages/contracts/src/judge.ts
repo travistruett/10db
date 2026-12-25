@@ -15,16 +15,6 @@ export const JUDGE_UNATTENDED_ATTEMPTS = 2;
 
 /** A routine decision the daemon can ask a fast model to make. */
 export const JudgeDecision = {
-  /**
-   * Retired: a rigor decides up front whether a review runs, so this is never asked. Its logged calls still
-   * parse and show, and a stored config that holds it reads with the key dropped.
-   */
-  ReviewSize: 'review_size',
-  /**
-   * Retired: nothing asks it, since a session proposes as things are decided. Its logged calls still parse
-   * and show, and a stored config that holds it reads with the key dropped.
-   */
-  ShapeReady: 'shape_ready',
   /** Shape: does this message state a decision or principle worth recording? */
   ShapeRecord: 'shape_record',
   /** Shape: is this a question only someone else can answer? */

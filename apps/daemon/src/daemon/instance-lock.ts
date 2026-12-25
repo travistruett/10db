@@ -31,10 +31,8 @@ const HEALTH_PATH = '/health';
 
 export class AlreadyRunningError extends Error {
   override readonly name = 'AlreadyRunningError';
-  readonly pid: number;
   constructor(pid: number) {
     super(`Another 10db daemon is running (pid ${String(pid)})`);
-    this.pid = pid;
   }
 }
 

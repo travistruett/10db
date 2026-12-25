@@ -156,7 +156,6 @@ import { projectScopedHazards, type SetupHandOver } from '../copy-setup';
 import type { onboardingTools } from '../onboarding';
 import type { DesignCheckDeps } from './design-check-tool';
 import {
-  CardTier,
   carriesKinds,
   closeCardAsFiled,
   createLanePrerequisite,
@@ -758,7 +757,6 @@ export function createToolHandlers(
       if (judged.verdict === 'confirmed')
         recordJudgeOutcome(ctx, judged.callId, JudgeOutcome.Acted);
       postNotice(ctx, {
-        tier: CardTier.Notice,
         projectId: task.projectId,
         taskId: task.id,
         key: `capability-refused:${task.id}:${gap}`,
@@ -1310,7 +1308,6 @@ export function createToolHandlers(
             reason: string,
           ): void => {
             postNotice(ctx, {
-              tier: CardTier.Notice,
               projectId: project.id,
               taskId: ws.taskId,
               key: `${rule}:${proposalId}`,
@@ -2291,7 +2288,6 @@ export function createToolHandlers(
       deps.state.write((ctx) => {
         setAgentRigor(ctx, task.id, input.rigor, input.why);
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: task.projectId,
           taskId: task.id,
           key: `resize:${task.id}`,

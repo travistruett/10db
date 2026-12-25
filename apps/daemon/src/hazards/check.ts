@@ -118,7 +118,6 @@ export interface CheckInput {
   readonly tracked: readonly string[];
   /** The lines of each file the model was given, by path. */
   readonly lines: ReadonlyMap<string, readonly string[]>;
-  /** The project's hazards now. */
   readonly hazards: readonly HazardDef[];
   readonly areaNames: readonly string[];
   /** The project's gate commands: a check, never a hazard. */

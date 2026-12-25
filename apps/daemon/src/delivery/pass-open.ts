@@ -65,9 +65,6 @@ import type { PassCopyRuns } from './pass-copy';
 import { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 import { stackOn, stackTarget } from './pass-stack';
 
-// Workbench spec §5.1: opening a pass. No route reaches this yet; the route that opens a pass ships
-// with the pass's turns, so no pass can be opened whose tasks could not run.
-
 export interface PassOpenInput {
   readonly projectId: ProjectId;
   readonly name: string;

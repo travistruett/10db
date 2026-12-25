@@ -35,7 +35,6 @@ export interface EvalSweepUpdate {
   };
 }
 
-/** The project's `running` sweep, if any. */
 export function runningEvalSweep(db: DbReader, projectId: ProjectId): EvalSweepRow | null {
   return (
     db
@@ -115,7 +114,6 @@ export function getEvalSweep(db: DbReader, id: EvalSweepId): EvalSweepRow | null
   return db.select().from(schema.evalSweeps).where(eq(schema.evalSweeps.id, id)).get() ?? null;
 }
 
-/** A suite's newest sweep. */
 export function latestEvalSweep(
   db: DbReader,
   projectId: ProjectId,

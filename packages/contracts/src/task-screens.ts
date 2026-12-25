@@ -238,12 +238,3 @@ export const SignInCheckDto = z.object({
   picture: z.string().nullable(),
 });
 export type SignInCheckDto = z.infer<typeof SignInCheckDto>;
-
-/** `task.screen_added`: a picture of the task was kept. */
-export const TaskScreenAddedData = z.object({
-  taskId: TaskId,
-  screenId: TaskScreenId,
-  turnId: PassTurnId.nullable(),
-  kind: z.enum(ScreenKind),
-});
-export type TaskScreenAddedData = z.infer<typeof TaskScreenAddedData>;

@@ -27,13 +27,6 @@
   color: var(--mantine-color-bright);
 }
 
-.icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  color: var(--mantine-color-dimmed);
-}
-
 .title {
   flex: 1;
   min-width: 0;
@@ -90,10 +83,6 @@
 
 .close {
   display: none;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
   cursor: pointer;
   width: 14px;
   height: 14px;

@@ -72,7 +72,6 @@ export const RESEARCH_URL_LIMIT = 2_000;
 export interface ShapeAccess {
   /** What a shell command that writes git or GitHub is refused with, when the session has tools for that. */
   readonly gitWriteRefusal?: string;
-  /** The project's checkout. */
   readonly checkout: string;
   readonly home: string;
   /** Paths no session reads: 10db's data directory, account configs, sign-ins. */

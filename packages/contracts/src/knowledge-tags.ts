@@ -107,7 +107,6 @@ export function partsForArea(area: Pick<AreaDef, 'globs' | 'catchAll'>): PartPat
   return parts.length > MAX_TAGS ? [] : parts;
 }
 
-/** One part of a project's tree. */
 export const ProjectPart = z.object({
   path: z.string(),
   name: z.string(),

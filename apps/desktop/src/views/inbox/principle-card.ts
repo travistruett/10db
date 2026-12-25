@@ -18,7 +18,6 @@ export function usePrincipleOf(item: InboxItemDto, enabled: boolean): PrincipleD
   const principleCard = isPrincipleCard(item);
   const proposals = useProposals(item.projectId, enabled && principleCard);
   if (!principleCard) return null;
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const id = ProposalId.safeParse(item.detail?.['proposalId']);
   if (!id.success) return null;
   return proposals.data?.find((p) => p.id === id.data)?.principle ?? null;

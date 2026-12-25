@@ -1,6 +1,5 @@
 import {
   ConflictError,
-  EventType,
   InvalidError,
   JudgeCallId,
   JudgeDecision,
@@ -463,11 +462,5 @@ export function splitBack(
     author: ShapeMessageAuthor.Note,
     kind: ShapeMessageKind.Event,
     body: `Split “${merged.title}” back into ${String(members.length)} tasks`,
-  });
-  ctx.emit({
-    type: EventType.ShapeChanged,
-    entityType: 'shape',
-    entityId: shapeId,
-    data: { projectId: project.id },
   });
 }

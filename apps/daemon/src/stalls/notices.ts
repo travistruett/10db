@@ -7,11 +7,10 @@ import {
   type WorkstreamState,
 } from '@10db/contracts';
 import type { WriteContext } from '@10db/db';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 
 const SINCE = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** The key of a run's restart notice. */
 export const restartNoticeKey = (id: WorkstreamId): string => `stall-restart:${id}`;
 
 /**
@@ -33,7 +32,6 @@ export function postRestartNotice(
   },
 ): void {
   postNotice(w, {
-    tier: CardTier.Notice,
     projectId: input.projectId,
     taskId: input.taskId,
     key: restartNoticeKey(input.workstreamId),

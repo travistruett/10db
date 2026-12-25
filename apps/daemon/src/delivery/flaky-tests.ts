@@ -5,7 +5,6 @@ import {
   type TaskDto,
   type TaskId,
 } from '@10db/contracts';
-import { CardTier } from '../inbox';
 import {
   flakeRecordedAmong,
   getProject,
@@ -139,7 +138,6 @@ function flakesWithThisOne(description: string): number {
 function noteQuarantine(ctx: WriteContext, project: ProjectDto, file: string, tasks: number): void {
   if (project.flakeQuarantineAfter !== tasks) return;
   postIn(ctx, project.id, {
-    tier: CardTier.Notice,
     taskId: null,
     key: `quarantine:${project.id}:${file}`,
     tone: 'info',

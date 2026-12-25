@@ -33,7 +33,6 @@ export function keepRetryContext(
  * sent-back acceptance reading has given the lane something newer to go on.
  */
 export function outstandingRetryContext(db: DbReader, row: WorkstreamRow): string | null {
-  // The setting is JSON read back from the database: a boundary, so parse it.
   const kept = RetryContext.safeParse(getAppSetting(db, key(row.id)));
   if (!kept.success) return null;
   const { note, at } = kept.data;

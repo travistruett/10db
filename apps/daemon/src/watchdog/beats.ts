@@ -33,7 +33,6 @@ export function writeHosts(beats: SharedArrayBuffer, hosts: readonly string[]): 
   Atomics.store(slots, BeatLayout.HostsLengthIndex, bytes.length);
 }
 
-/** The hosts last written. */
 export function readHosts(beats: SharedArrayBuffer): string[] {
   const length = Atomics.load(new Int32Array(beats, 0, 2), BeatLayout.HostsLengthIndex);
   // A decoder takes no shared memory, so the bytes are copied out first.

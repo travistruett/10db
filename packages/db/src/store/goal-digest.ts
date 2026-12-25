@@ -70,7 +70,6 @@ interface Facts {
   readonly workstreams: WorkstreamRow[];
   /** The newest run of each task that has one. */
   readonly latest: Map<TaskId, Run>;
-  /** The task each workstream belongs to. */
   readonly taskOfWorkstream: Map<WorkstreamId, TaskId>;
 }
 
@@ -607,11 +606,6 @@ function digestOf(
     cost: read.cost,
     ungrouped: null,
   };
-}
-
-/** Tasks of the project with no goal that are running or failed, under the status rule of a goal. */
-export function ungroupedDigest(db: DbReader, projectId: ProjectId): UngroupedDigestDto | null {
-  return ungroupedOf(db, projectId, projectReads(db, projectId));
 }
 
 function ungroupedOf(

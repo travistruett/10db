@@ -48,7 +48,6 @@ export interface RehearsalTask {
   readonly hash: string;
   /** The task in full, as the rehearsal note hands it to the reviewer. */
   readonly text: string;
-  /** The areas the task names. */
   readonly areas: readonly string[];
 }
 

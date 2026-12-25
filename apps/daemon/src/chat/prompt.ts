@@ -117,7 +117,6 @@ const FULL_ACCESS_INTRO: Readonly<Record<Provider, string>> = {
     "You are in a chat with the builder in 10db, about one project. Full access is on: your commands run with no sandbox, as Codex's full-access mode does in the builder's terminal, and 10db's judge checks each call that crosses a limit.",
 };
 
-/** The prompt of a chat running with Full access. */
 function fullAccessPrompt(agent: Provider, about: ChatOrigin | null): string {
   return [
     FULL_ACCESS_INTRO[agent],

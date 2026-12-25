@@ -126,7 +126,6 @@ export interface WorkbenchActions {
   readonly start: (request: PassOpenRequest) => Promise<unknown>;
   /** Adds pages to the open pass: `POST /passes/:passId/pages`. */
   readonly addPages: (request: PassJoinRequest) => Promise<unknown>;
-  /** Abandons the open pass. */
   readonly abandon: () => Promise<unknown>;
   /** Goes on with the pass's copy from where it stopped: `POST /passes/:passId/copy/retry`. */
   readonly retryCopy: (answer?: AppAnswer) => Promise<unknown>;
@@ -142,7 +141,6 @@ export interface WorkbenchScreenProps {
   readonly live: PassViewDto | null | undefined;
   /** What Start Pass says; undefined until read. */
   readonly start: PassStartDto | undefined;
-  /** The project's tasks. */
   readonly tasks: readonly TaskDto[];
   /** The open Inbox items. */
   readonly inbox: readonly InboxItemDto[];
@@ -440,7 +438,6 @@ class NoPassOpenError extends Error {
   override readonly name = 'NoPassOpenError';
 }
 
-/** The Workbench of one project, over the daemon. */
 function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
   const search = useSearch({ from: '/workbench' });
   const navigate = useNavigate();

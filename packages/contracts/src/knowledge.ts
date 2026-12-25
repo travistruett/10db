@@ -343,6 +343,3 @@ export const ProposalQuery = z.object({
   status: z.enum(ProposalStatus).default(ProposalStatus.Pending),
 });
 export type ProposalQuery = z.output<typeof ProposalQuery>;
-
-/** The detail key of a "review this principle?" card. */
-export const PRINCIPLE_REVIEW_DETAIL = 'principleReview';

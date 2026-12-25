@@ -25,7 +25,7 @@ import {
 } from '@10db/db';
 import { weightedTokens } from '../accounts';
 import type { StateStore } from '../events';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import type { Logger } from '../log';
 
 /** How often the weights are worked out again. */
@@ -154,7 +154,6 @@ export function createBandTrialReview(deps: BandTrialReviewDeps): BandTrialRevie
           sourceId: insertSource(ctx, SourceKind.Daemon, { trial: 'handoff-band' }),
         });
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: null,
           taskId: null,
           key: 'handoff-band-declared',

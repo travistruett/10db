@@ -57,7 +57,6 @@ function postRetired(
   retired: readonly UntouchedTask[],
 ): void {
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId,
     taskId: null,
     key: `${FOLD_KEY}:${ctx.now}`,

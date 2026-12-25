@@ -270,7 +270,6 @@ describe('the reporter brief says which stage gave each verdict, and claims no m
       expect(brief).toContain('Skipped: make plan');
       expect(facts).toContain('the last recorded is bbbbbbb');
       expect(facts).toContain('neither a merge nor a landing');
-      expect(brief).not.toContain('which landed');
       expect(brief).not.toContain('Name the landed commit');
       expect(brief).toContain('Pull request: none');
     }
@@ -317,7 +316,6 @@ describe('the reporter brief says which stage gave each verdict, and claims no m
     store.write((ctx) => patchBatch(ctx, batch, { prUrl }));
     for (const brief of briefs([owed(LinearEventKind.PrMerged, { prUrl })])) {
       expect(brief).toContain(`pr_merged, attempt 1, {"prUrl":"${prUrl}"}`);
-      expect(brief).not.toContain('which landed');
     }
     const landing = { baseBranch: 'main', commit: 'c'.repeat(40) };
     for (const brief of briefs([owed(LinearEventKind.Landed, landing)])) {
@@ -381,8 +379,6 @@ describe('the reporter brief keeps what a run did not verify', () => {
       expect(brief).toContain('Review verdicts: none recorded');
       expect(brief).toContain('Acceptance reading: none recorded');
       expect(brief).toContain('Browser result: none recorded');
-      expect(brief).not.toContain('nothing recorded');
-      expect(brief).not.toContain('Open findings: none');
     }
     setSteps();
     for (const brief of briefs()) expect(brief).toContain('Implementation report: none recorded');

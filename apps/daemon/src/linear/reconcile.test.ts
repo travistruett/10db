@@ -6,7 +6,7 @@ import {
   type LinearTransition as Transition,
 } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { changeLine, taskTransition } from './reconcile';
+import { taskTransition } from './reconcile';
 
 describe('the daily Linear check', () => {
   it("reads the step a linked issue should be at from its task's state", () => {
@@ -41,19 +41,5 @@ describe('the daily Linear check', () => {
       ],
     ];
     for (const [input, expected] of table) expect(taskTransition(input)).toBe(expected);
-  });
-
-  it('names every issue a sweep changed in one line', () => {
-    expect(changeLine([{ issue: 'AMP-1', set: { state: 'In Review', label: 'Ready' } }])).toBe(
-      "The daily Linear check moved 1 issue back to its task's state: AMP-1 to In Review with the label Ready.",
-    );
-    expect(
-      changeLine([
-        { issue: 'AMP-1', set: { state: 'In Progress', label: null } },
-        { issue: 'AMP-2', set: { state: null, label: 'Waiting for Input' } },
-      ]),
-    ).toBe(
-      "The daily Linear check moved 2 issues back to their tasks' state: AMP-1 to In Progress, AMP-2 given the label Waiting for Input.",
-    );
   });
 });

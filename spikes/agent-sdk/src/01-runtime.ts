@@ -43,7 +43,6 @@ async function observe(label: string, settingSources: NonNullable<Options['setti
   return seen;
 }
 
-// The M1b configuration.
 const m1b = await observe("['project']", ['project']);
 const init = m1b.init;
 check('init received', init !== undefined, init ? `model=${init.model}` : 'no init message');

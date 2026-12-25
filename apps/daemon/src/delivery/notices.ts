@@ -13,7 +13,6 @@ import {
 } from '@10db/contracts';
 import { z } from 'zod';
 import { worktreeMergeCommand, worktreeRestoreCommand } from '../git';
-import { CardTier } from '../inbox';
 import { revertCommitLine } from '../team';
 import { detailOf, inSteps, listPaths, RERAN, testLines, type DeliveryNotice } from './cards';
 import { flakeNote, type FlakyTest } from './flaky-tests';
@@ -28,7 +27,6 @@ import type { TakenNumber } from './migration-numbers';
  * one (`decisions/2026-10-31-notices-not-cards.md`).
  */
 export const NOTICE_KEY = {
-  /** The branch conflicts with its base. */
   baseConflict: 'base-conflict',
   /** Files git doesn't track keep the base out. */
   baseKept: 'base-kept',
@@ -584,7 +582,6 @@ export const worktreeNotices = {
    * is whether it is the pull request's own batch's, which a later catch-up puts back on the branch.
    */
   detached: (path: string, branch: string, head: string, takenBack: boolean): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `worktree-detached:${path}:${head}`,
     tone: 'info',
@@ -597,7 +594,6 @@ export const worktreeNotices = {
   }),
   /** `saved` are the worktree's files now under `dir`; the worktree is removed. */
   savedAndRemoved: (path: string, dir: string, saved: readonly string[]): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `worktree-saved:${path}`,
     tone: 'info',
@@ -1096,7 +1092,6 @@ export const noRunnerNotices = {
   },
 };
 
-/** The key of the failed-check rerun notice for one pull request head. */
 export const failedRerunKey = (head: string): string => `${NOTICE_KEY.checksFailedRerun}:${head}`;
 
 /** The head a stored notice key records a failed-check rerun for; null for any other key. */

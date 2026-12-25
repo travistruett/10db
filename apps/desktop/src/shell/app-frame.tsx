@@ -360,7 +360,6 @@ export function AppFrame({ children }: { readonly children: ReactNode }) {
           {sheetOpen ? (
             <div
               className={classes['backdrop']}
-              data-frame-backdrop
               // Where only the panel is a sheet the icons rail beside it stays clear, and clickable.
               style={{ left: layout.rail === 'column' ? columnWidth : 0 }}
               onClick={() => {

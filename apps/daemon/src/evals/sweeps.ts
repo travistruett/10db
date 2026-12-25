@@ -117,8 +117,6 @@ function dtoOf(row: EvalSweepRow): EvalSweepDto {
     spentUsd: spentOf(steps),
     winner: row.winner,
     steps,
-    startedAt: row.startedAt,
-    endedAt: row.endedAt,
   };
 }
 

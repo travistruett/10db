@@ -43,7 +43,6 @@ import { StorageState } from './storage-state';
 import { captionedFrameHtml, frameSize } from './story-frames';
 import { runSteps, storyUrl } from './story-player';
 
-/** How long a page gets to load. */
 const LOAD_TIMEOUT_MS = 30_000;
 /** How long a loaded page gets to go quiet, and its fonts to load, before it is shot anyway. */
 const SETTLE_TIMEOUT_MS = 5_000;

@@ -251,7 +251,6 @@ const pageFields = {
   pageSize: z.int().min(1),
 };
 
-/** One page of one list. */
 export const PlanRecordPage = z.discriminatedUnion('list', [
   z.object({ list: z.literal('decisions'), rows: z.array(PlanDecisionRow), ...pageFields }),
   z.object({ list: z.literal('evidence'), rows: z.array(PlanEvidenceRow), ...pageFields }),

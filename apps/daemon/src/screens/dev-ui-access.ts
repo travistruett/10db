@@ -82,13 +82,11 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/archived',
   '/tasks/:taskId/question-routes',
   '/inbox/:id/compose',
-  '/model-profiles',
   '/kinds',
   '/playbook',
   '/playbook/move-report',
   '/projects/:projectId/playbook',
   '/judge',
-  '/judge/calls',
   '/judge/calls/page',
   '/judge/decisions',
   '/judge/replay',
@@ -96,7 +94,6 @@ export const DEV_UI_READS: readonly string[] = [
   '/rules/stats',
   '/judge/models',
   '/benchmarks/status',
-  '/benchmarks/models',
   '/models',
   '/models/picks',
   '/models/measures',
@@ -153,7 +150,6 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/goals/:goalId/digest': "Reading a goal's digest moves its last-opened mark, which is a write.",
   '/accounts/:accountId/identity':
     "Reading an account's identity runs a command against its login.",
-  '/accounts/:accountId/signin': 'The sign-in command is for the builder, in the 10db app.',
   '/system': 'A system check runs commands on the machine.',
   '/github': 'A GitHub status check runs gh on the machine.',
   '/workstreams/:id/changes': "A lane's changes are read by running git in its copy.",
@@ -227,8 +223,6 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/inbox/:id/discussion': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId/files': "A session's files are the builder's own, kept to the 10db app.",
-  '/second-opinions/:id':
-    "A second opinion is the builder's own brief to another model, kept to the 10db app.",
   '/chats/:chatId/work': "A session's git state reads its checkout, kept to the 10db app.",
   '/chats/:chatId/changes': "A session's changes read its checkout with git, kept to the 10db app.",
   '/chats/:chatId/full-access/preview':

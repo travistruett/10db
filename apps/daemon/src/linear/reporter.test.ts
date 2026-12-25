@@ -161,7 +161,6 @@ const TEAM_STATUSES = [
 /** What the agent read of the issue's statuses, for an update that moves one. */
 const STATUS = { current: 'Backlog', statuses: TEAM_STATUSES };
 
-/** An upload address as Linear signs it. */
 const SIGNED_UPLOAD =
   'https://storage.googleapis.com/linear-uploads-c4/a/b?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=linear-server%40linear-1.iam.gserviceaccount.com%2F20261125%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Signature=ab';
 
@@ -681,7 +680,6 @@ describe('the Linear reporter', () => {
         {
           projectId: project.id,
           taskId: task.id,
-          postId: check,
           set: { state: 'In Review', label: 'Ready for Release' },
         },
       ]);

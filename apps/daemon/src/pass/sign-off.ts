@@ -79,7 +79,6 @@ import type { StopPassLane } from './take-out';
 // files as one commit, and ends the page's run in one write. A sign-off that needs a hold still open
 // in another page's turn waits on a row, so a restart finds it.
 
-/** Who asked for a sign-off. */
 export const SignOffFrom = {
   /** The builder, on a Ready page: its route, or Sign Off on its `check` item. */
   Page: 'page',
@@ -95,7 +94,6 @@ export interface SignOffInput {
   readonly from: SignOffFrom;
 }
 
-/** What a sign-off did. */
 export type SignOffOutcome =
   | {
       readonly kind: 'signed_off';

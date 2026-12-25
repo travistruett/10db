@@ -23,7 +23,6 @@ import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { TrustGuide, TRUST_GUIDE } from './trust-guide';
 
-/** How 10db's sessions list the plugins' skills and the synced ones, and what Codex lacks. */
 const SKILLS_BY_NAME_LINE =
   "10db's Claude sessions list plugin skills and skills synced from claude.ai by name only, so they cost a fraction of the tokens and stay usable; your own Claude Code lists them in full. Codex lists them in full: it has no name-only setting.";
 

@@ -301,14 +301,6 @@ describe('scripts/check-changed.mjs --precheck', () => {
     expect(plan.knip).toBeUndefined();
     expect(plan.repoTests).toBeUndefined();
   });
-
-  it('runs knip and the repo rule tests over every package too', () => {
-    const plan = precheckPlanFor('pnpm-lock.yaml');
-    expect(plan.full).toBe(true);
-    expect(readRepoFile('scripts/check-changed.mjs')).toMatch(
-      /async function runPrecheckEverywhere[\s\S]*?knipStep\(\)[\s\S]*?repoTestsStep\(\)/,
-    );
-  });
 });
 
 /**

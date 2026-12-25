@@ -154,10 +154,6 @@ export const QUESTION_CATEGORY_HINTS: Readonly<
 export const SendMode = { Review: 'review', Auto: 'auto' } as const;
 export type SendMode = ValueOf<typeof SendMode>;
 
-/** Where a person can be reached. Slack is the only channel so far. */
-export const ContactKind = { Slack: 'slack' } as const;
-export type ContactKind = ValueOf<typeof ContactKind>;
-
 export const SendState = {
   Draft: 'draft',
   Sending: 'sending',
@@ -237,10 +233,6 @@ export const PrincipleVerdict = {
   Reject: 'reject',
 } as const;
 export type PrincipleVerdict = ValueOf<typeof PrincipleVerdict>;
-
-/** A "review this principle?" card's options (spec §9). */
-export const PrincipleReviewChoice = { Keep: 'keep', Retire: 'retire' } as const;
-export type PrincipleReviewChoice = ValueOf<typeof PrincipleReviewChoice>;
 
 export const Severity = { Info: 'info', Warn: 'warn', Error: 'error' } as const;
 export type Severity = ValueOf<typeof Severity>;

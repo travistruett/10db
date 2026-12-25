@@ -199,7 +199,7 @@ function isAt(place: string, named: readonly string[]): boolean {
   return named.some((part) => partsRelate(part, place));
 }
 
-/** How many of `records` are at a place. A lost one, of an area that is gone, is only among all of them. */
+/** A lost record, of an area that is gone, counts only among all of them. */
 export const countAt = (place: string, records: readonly TaggedRecord[]): number =>
   records.filter((r) => (r.lost ? place === ALL_RECORDS : isAt(place, partsOfRecord(r)))).length;
 

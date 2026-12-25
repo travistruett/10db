@@ -12,7 +12,6 @@ import {
   parseWorkflow,
   readWorkflow,
   stepsOf,
-  WorkflowShapeError,
   workflowCheckNames,
   workflowJobNames,
   workflowPaths,
@@ -540,39 +539,6 @@ describe('CodeQL workflow', () => {
 describe('parseWorkflow', () => {
   const workflow = (job: string) =>
     `on:\n  push: {}\npermissions: {}\njobs:\n  gate:\n    runs-on: ubuntu-24.04\n${job}`;
-
-  it.each([
-    {
-      name: 'a container mapping without an image',
-      job: '    container:\n      options: --init\n',
-      path: 'jobs.gate.container',
-    },
-    {
-      name: 'a container image that is not a string',
-      job: '    container:\n      image: 3\n',
-      path: 'jobs.gate.container',
-    },
-    {
-      name: 'a container given as a list',
-      job: '    container: [mcr.microsoft.com/playwright, --init]\n',
-      path: 'jobs.gate.container',
-    },
-    {
-      name: 'a timeout that is not a number',
-      job: '    timeout-minutes: soon\n',
-      path: 'jobs.gate.timeout-minutes',
-    },
-    {
-      name: 'steps that are not a list',
-      job: '    steps: run\n',
-      path: 'jobs.gate.steps',
-    },
-  ])('reports $name as a shape error at $path', ({ job, path }) => {
-    const parse = () => parseWorkflow(workflow(job), 'probe.yml');
-    expect(parse).toThrow(WorkflowShapeError);
-    // One issue, at that path: the rest of the probe is well formed.
-    expect(parse).toThrow(new RegExp(`^probe\\.yml: ${path.replaceAll('.', '\\.')}: [^;]+$`));
-  });
 
   it('reads both container forms and keeps the keys it does not model', () => {
     const image = parseWorkflow(workflow('    container: node:26\n'), 'probe.yml');

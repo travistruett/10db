@@ -170,7 +170,6 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   'apps/daemon/src/pass/kept-work.test.ts': 4,
   'apps/daemon/src/runner/feedback.test.ts': 4,
   'apps/daemon/test/benchmark-key-api.test.ts': 4,
-  'apps/daemon/test/catalogue-snapshot-start.test.ts': 4,
   'apps/daemon/test/model-list-wait.test.ts': 4,
   'apps/desktop/src/app.test.tsx': 4,
   'apps/desktop/src/conversation/composer.test.tsx': 4,

@@ -47,7 +47,6 @@ export type ReviewCommit =
   | { kind: 'waits'; hold: PassHoldDto } // a shared change it needs is held open in another page's turn
   | { kind: 'none'; reason: string }; // the page is out of its pass
 
-/** Where a link's generation keeps its review commit. */
 export const reviewRef = (linkId: ReviewLinkId, generation: number): string =>
   `refs/10db/review/${linkId}/${String(generation)}`;
 

@@ -24,7 +24,7 @@ import type { Clock } from '../clock';
 import type { LiveFrames, StateStore } from '../events';
 import type { Logger } from '../log';
 import { measureWork, WorkKind } from '../slow-work';
-import type { AgentCommand, SessionEvent, SessionHandle } from '../sessions';
+import type { SessionEvent, SessionHandle } from '../sessions';
 import type { ExploreLaunch } from './explore-hooks';
 import { createItemRecorder } from './item-recorder';
 import type { LiveBuffers } from './live-buffers';
@@ -54,10 +54,6 @@ export interface OpenSession {
   readonly handle: SessionHandle;
   readonly launch: ExploreLaunch;
   readonly buffers: LiveBuffers;
-  /** The session started with nothing to resume. */
-  readonly fresh: boolean;
-  /** The slash commands the session offers, for the composer. */
-  readonly commands: () => readonly AgentCommand[];
   /** The background commands and subagents the session reports as running. */
   readonly backgroundTasks: () => readonly BackgroundTaskDto[];
   /** Retrying or compacting now; null when neither. */
@@ -87,7 +83,6 @@ export interface OpenSessionDeps {
   readonly sessionId: SessionId;
   readonly handle: SessionHandle;
   readonly launch: ExploreLaunch;
-  readonly fresh: boolean;
   readonly sink: SessionSink;
 }
 
@@ -106,7 +101,6 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
   let skipping = 0;
   /** The running turn has produced output, so `answering` was heard for it. */
   let answered = false;
-  let commands: readonly AgentCommand[] = [];
   let backgroundTasks: readonly BackgroundTaskDto[] = [];
   let status: ConversationStatus | null = null;
 
@@ -171,7 +165,6 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
         }
         return;
       case 'commands':
-        commands = event.commands;
         // Kept on the conversation, so a cold one still offers `/`; the screen reads the view again.
         state.write((ctx) => {
           patchConversation(ctx, conversationId, {
@@ -284,8 +277,6 @@ export function openSession(deps: OpenSessionDeps): OpenSession {
     handle: deps.handle,
     launch: deps.launch,
     buffers: items.buffers,
-    fresh: deps.fresh,
-    commands: () => commands,
     backgroundTasks: () => backgroundTasks,
     status: () => status,
     detach() {

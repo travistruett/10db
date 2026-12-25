@@ -7,7 +7,6 @@ import { PICKS_GUIDANCE, PICKS_ONLY_WORDS } from './pick-message';
 export interface SentRow {
   /** The element, as the message names it: `button “Save”`, or the whole page. */
   readonly title: string;
-  /** The note's words, as sent. */
   readonly words: string;
   /** The 1-based place of the row's picture among the message's pictures, when the message says. */
   readonly picture: number | null;

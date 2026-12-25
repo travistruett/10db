@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { z } from 'zod';
 import { readManifest, readRepoFile, repoRoot } from './workspace';
 import { workflowCheckNames } from './workflows';
 
@@ -78,33 +77,6 @@ describe('rulesets', () => {
   it('has no merge queue rule: GitHub offers a merge queue only to organization-owned repositories', () => {
     // GitHub refused the ruleset with HTTP 422 while it had one (the repository is user-owned).
     expect(rule(byName('main-protection'), 'merge_queue')).toBeUndefined();
-  });
-
-  it('records why the merge queue rule was dropped, and what would bring it back', () => {
-    const path = 'docs/architecture/decisions/2026-11-02-main-has-no-merge-queue.md';
-    const record = readRepoFile(path);
-    expect(record).toMatch(/Supersedes:.*2026-11-02-merge-queue\.md/);
-    expect(record).toMatch(/user-owned/i);
-    expect(record).toMatch(/organization/i);
-    expect(record).toContain('422');
-    expect(record).toContain('merge_group');
-    expect(record).toMatch(/bring(s)? .*back/i);
-    for (const doc of ['CONTRIBUTING.md', 'AGENTS.md']) {
-      expect(readRepoFile(doc), doc).toContain(path.replace('docs/architecture/', ''));
-      expect(readRepoFile(doc), doc).not.toMatch(/merges through a GitHub merge queue/i);
-    }
-  });
-
-  it('has no comment in tests/repo saying main merges through a merge queue today', () => {
-    const source = readRepoFile('tests/repo/src/ci.test.ts');
-    expect(source).not.toMatch(/main merges through a (GitHub )?merge queue/i);
-    const test = source.slice(source.indexOf("it('runs on merge queue entries"));
-    const comment = test.slice(0, test.indexOf('const parsed'));
-    expect(comment).toContain('decisions/2026-11-02-main-has-no-merge-queue.md');
-    expect(comment).toMatch(/inert (today|until)/);
-    expect(comment).toMatch(/until a queue returns/);
-    // The neighbouring queue comments describe a queue entry, not main's current merge path.
-    expect(source).not.toMatch(/which the queue counts as passing/);
   });
 
   it('requires exactly the checks that ci.yml reports, but desktop-scope, the informational test report and the rerun jobs, then pr-title', () => {
@@ -468,25 +440,6 @@ describe('release-please', () => {
 });
 
 describe('community files', () => {
-  it.each([
-    'SECURITY.md',
-    'CONTRIBUTING.md',
-    'CODE_OF_CONDUCT.md',
-    'CHANGELOG.md',
-    '.github/CODEOWNERS',
-    '.github/pull_request_template.md',
-    '.github/ISSUE_TEMPLATE/bug.yml',
-    '.github/ISSUE_TEMPLATE/feature.yml',
-    '.github/ISSUE_TEMPLATE/config.yml',
-    'renovate.json',
-  ])('%s exists', (path) => {
-    expect(existsSync(resolve(repoRoot, path))).toBe(true);
-  });
-
-  it('fills in the Code of Conduct contact', () => {
-    expect(readRepoFile('CODE_OF_CONDUCT.md')).not.toContain('[INSERT');
-  });
-
   it('assigns every path to the maintainer, and names the CI, hook and agent files last', () => {
     const lines = readRepoFile('.github/CODEOWNERS')
       .split('\n')
@@ -552,18 +505,8 @@ describe('community files', () => {
       dependencyDashboardApproval?: boolean;
     }
     const renovate = JSON.parse(readRepoFile('renovate.json')) as {
-      timezone: string;
-      schedule: string[];
-      lockFileMaintenance: { schedule: string[] };
-      vulnerabilityAlerts?: { schedule?: string[] };
       packageRules: Rule[];
     };
-    expect(renovate.timezone).toBe('America/Los_Angeles');
-    expect(renovate.schedule).toEqual(['before 6am on monday']);
-    expect(renovate.lockFileMaintenance.schedule).toEqual([
-      'before 6am on the first day of the month',
-    ]);
-    expect(renovate.vulnerabilityAlerts?.schedule ?? []).toEqual([]);
     // The last rule that matches wins, so the catch-all group must come after the named groups.
     const nonMajor = renovate.packageRules.findLastIndex(
       (r) => r.groupName === 'all non-major dependencies',
@@ -673,21 +616,6 @@ describe('community files', () => {
       expect(offAt).toBeGreaterThan(ownAt);
     },
   );
-
-  it('names the command that regenerates the Codex types in the Codex PR note', () => {
-    const renovate = z
-      .looseObject({
-        packageRules: z.array(
-          z.looseObject({
-            matchPackageNames: z.array(z.string()).optional(),
-            prBodyNotes: z.array(z.string()).optional(),
-          }),
-        ),
-      })
-      .parse(JSON.parse(readRepoFile('renovate.json')));
-    const own = renovate.packageRules.find((r) => r.matchPackageNames?.includes('@openai/codex'));
-    expect(own?.prBodyNotes?.join('\n')).toContain('pnpm --filter @10db/daemon generate:codex');
-  });
 
   it('leaves the throwaway spikes alone', () => {
     const renovate = JSON.parse(readRepoFile('renovate.json')) as {

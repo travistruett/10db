@@ -8,7 +8,7 @@ import {
 import { getAccountRow, getProject, isRuleAsking, listMoveBacks, setMoveBack } from '@10db/db';
 import { timerAt, type Clock, type Timer } from '../clock';
 import type { StateStore } from '../events';
-import { CardTier, type InboxService } from '../inbox';
+import type { InboxService } from '../inbox';
 import { moveBackCard } from './cards';
 import { usageLimitEnd, type AccountPauses } from './pauses';
 import type { UsageReports } from './usage-reports';
@@ -112,7 +112,6 @@ export function createMoveBack(opts: {
       if (moved) {
         // The move is in Activity with the Undo that puts the project back where it was.
         opts.inbox.notice({
-          tier: CardTier.Notice,
           projectId,
           taskId: null,
           key: `move-back:${projectId}`,

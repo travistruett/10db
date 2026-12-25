@@ -10,7 +10,6 @@ export interface SessionMetaInput {
   readonly state: ChatWorkStateDto | undefined;
   /** When the session went to the builder's terminal, as the builder reads it ("09:41"); null otherwise. */
   readonly terminalSince: string | null;
-  /** The terminal holds the session. */
   readonly inTerminal: boolean;
 }
 

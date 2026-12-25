@@ -110,7 +110,6 @@ export type InstallHealth =
       readonly missing: readonly string[];
       /** How many dependencies the lockfile names in all. */
       readonly total: number;
-      /** How many of them do not resolve. */
       readonly unresolved: number;
     };
 

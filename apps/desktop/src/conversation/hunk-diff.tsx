@@ -74,13 +74,7 @@ export function HunkDiff({ hunk, first, maxLines, onQuote, quoteLabel }: HunkDif
       <div className={classes['body']} {...(onQuote === undefined ? { 'aria-hidden': true } : {})}>
         <div className={classes['gutter']}>
           {lines.map((line, i) => (
-            <div
-              key={i}
-              className={classes['gutterLine']}
-              data-gutter-line
-              data-kind={line.kind}
-              data-number={line.number}
-            >
+            <div key={i} className={classes['gutterLine']} data-kind={line.kind}>
               {onQuote === undefined ? (
                 <span>{line.number}</span>
               ) : (

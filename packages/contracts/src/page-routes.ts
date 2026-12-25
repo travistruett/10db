@@ -59,7 +59,6 @@ export function keptRoute(areaRoutes: readonly string[], route: string): string 
   return keptAreaRoute(areaRoutes, route)?.page ?? null;
 }
 
-/** The routes of the project's page areas. */
 export function pageAreaRoutes(areas: readonly Pick<AreaDef, 'role' | 'route'>[]): string[] {
   return areas.flatMap((a) => (a.role === AreaRole.Page && a.route !== undefined ? [a.route] : []));
 }

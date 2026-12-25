@@ -41,7 +41,6 @@ export interface KnowledgePageQuery {
    * the project's areas that are, so one whose area is gone does not count. Null is any record.
    */
   readonly everywhere?: { readonly whole: readonly string[] } | null;
-  /** Whether decisions are listed. */
   readonly decisions: boolean;
   /** The kinds of principle listed; none lists no principle. */
   readonly principleKinds: readonly PrincipleKind[];

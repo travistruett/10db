@@ -217,12 +217,10 @@ const SIGNAL_SCRIPT = [
   'exit 0',
 ].join('\n');
 
-/** The argv that signals the run's processes in a container. */
 export function signalArgv(signal: ContainerSignal, runId: string): string[] {
   return ['sh', '-c', SIGNAL_SCRIPT, 'sh', signal, `${GATE_RUN_ENV}=${runId}`];
 }
 
-/** One process a sweep signalled. */
 export interface SignalledProcess {
   readonly container: string;
   readonly pid: number;

@@ -43,7 +43,6 @@ export interface ProveInput {
   readonly profile: CopyProfile | null;
   readonly variant: StartVariant | null;
   readonly fixedComposeName: string | null;
-  readonly background: () => boolean;
   readonly onRow: (row: RowUpdate) => void;
   readonly onWait: (wait: OnboardingRunDto['wait']) => void;
   /** The live log of the setup action or the start, while one runs. */

@@ -73,7 +73,6 @@ test('a task gets its acceptance criteria from its chat, is asked about, started
   page,
   request,
 }) => {
-  test.setTimeout(120_000);
   const repo = join(E2E_DIR, 'pr-delivery-repo');
   publishRepository(repo);
   const projectId = await createDelivery(request, repo);

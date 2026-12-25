@@ -18,7 +18,6 @@ export function cardsResolvedByEvent(
     states: [InboxState.Open],
     ...(projectId ? { projectId } : {}),
   })) {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const when = CardResolvesWhen.safeParse(item.detail?.[CARD_RESOLVES_WHEN]);
     if (when.success) found.push({ item, when: when.data });
   }

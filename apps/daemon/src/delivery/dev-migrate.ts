@@ -35,7 +35,6 @@ export interface DevMigrateDeps {
   readonly usesDocker: (project: ProjectDto, command: string) => Promise<boolean>;
 }
 
-/** The longest a migrate command may run. */
 export const DEV_MIGRATE_TIMEOUT_MS = 10 * 60_000;
 
 export function createDevMigrate(deps: DevMigrateDeps): DevMigrate {

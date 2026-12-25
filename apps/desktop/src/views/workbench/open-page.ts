@@ -51,7 +51,6 @@ export type OpenFailure = (typeof OpenFailure)[keyof typeof OpenFailure];
 export interface OpenPageRefusal {
   /** What could not be done: "Couldn't open the Preview". */
   readonly title: string;
-  /** Why, in a sentence. */
   readonly reason: string;
   readonly failure: OpenFailure;
   readonly retry: () => Promise<void>;

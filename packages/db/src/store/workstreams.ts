@@ -71,10 +71,8 @@ import { getTask, mergedDespiteFailure } from './tasks';
 
 export class StaleFenceError extends Error {
   override readonly name = 'StaleFenceError';
-  readonly workstreamId: WorkstreamId;
   constructor(workstreamId: WorkstreamId) {
     super(`Workstream ${workstreamId} is owned by a newer runner`);
-    this.workstreamId = workstreamId;
   }
 }
 

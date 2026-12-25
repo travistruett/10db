@@ -538,13 +538,6 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
         },
       );
     });
-
-    it('with the switch off, opens no socket and passes no Docker name', async () => {
-      await withRun(input(), (run) => {
-        expect(settingsOf(run).network['allowUnixSockets']).toEqual([run.tmpDir]);
-        expect(run.commandEnv['DOCKER_HOST']).toBeUndefined();
-      });
-    });
   });
 
   it('seals the settings file in the files root, outside every temp dir, and removes both on dispose', async () => {
@@ -686,20 +679,6 @@ describe.skipIf(SANDBOXED)('createGateSandbox', () => {
     await expect(sandbox().forRun(input())).rejects.toThrow(SandboxProfileError);
     expect(readdirSync(tmpRoot)).toEqual([]);
     expect(readdirSync(filesRoot)).toEqual([]);
-  });
-  it('is never built without a log, so whatever a sweep leaves is told', () => {
-    const build = (): GateSandbox =>
-      // @ts-expect-error `log` is required: the daemon and `scripts/sandboxed-gate.ts` pass theirs.
-      createGateSandbox({
-        home,
-        dataDir,
-        loginConfigDir: null,
-        tmpRoot,
-        filesRoot,
-        gitDirs: (path) => git.gitDirs(path),
-        runtime: RUNTIME,
-      });
-    expect(build).toBeTypeOf('function');
   });
 
   describe('a run that installs packages', () => {

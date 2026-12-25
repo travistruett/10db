@@ -48,7 +48,6 @@ export {
   type StackContainer,
 } from './copy-stack';
 export { ContainerEngineError, distinctSockets, engineCall } from './engine-call';
-export { packageCacheEnv } from './package-cache';
 export { createLaneEnvFile, removeLaneEnvFile } from './env-file';
 export {
   claimSandboxRoots,

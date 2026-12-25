@@ -512,8 +512,6 @@ const JUDGED_PASS_RULE = judgedAutoModeRule(
 /** 10db's judge says so where auto mode's line names auto mode. */
 const TENDB_JUDGES = "10db's judge checks";
 const AUTO_MODE_JUDGES = "Claude Code's auto mode judges";
-/** Words only a sandboxed, judged Claude lane's brief holds: its limits line names its judge. */
-export const JUDGED_BRIEF_MARKS: readonly string[] = [AUTO_MODE_JUDGES, TENDB_JUDGES];
 const TENDB_WEB_SENTENCE =
   "WebSearch and WebFetch go to 10db's judge, which refuses a fetch that would send the project's code or secrets out.";
 
@@ -885,11 +883,6 @@ function renderHandoff(h: HandoffDto): string {
   ].join('\n');
 }
 
-/**
- * The knowledge in the pack as rules a session can cite (spec §9): policies, heuristics, then the
- * decisions for the task, each with its id and scope; what the budget left out is counted per shelf.
- * The bootstrap prompt and the post-compaction re-injection both use it, so they read the same.
- */
 /** "A, B and C". */
 function listed(items: readonly string[]): string {
   const last = items.at(-1);

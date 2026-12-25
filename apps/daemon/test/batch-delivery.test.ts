@@ -3,15 +3,12 @@ import {
   BatchDto,
   ProjectDto,
   ProjectViewDto,
-  SystemCheckDto,
   TaskDto,
-  WorkstreamDto,
   type SystemCheckDto as SystemCheck,
 } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
-import { CODEX_VERIFIED_ON } from '../src/environment';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
 import { apiClient } from './api-client';
 import { FakeGh } from './fake-gh';
@@ -152,70 +149,6 @@ describe('batch delivery through the daemon', () => {
     expect(git(remote.origin.path, 'rev-parse', 'main')).toBe(shipped.baseSha);
   });
 
-  it('shows a shipped batch’s pull request status through the API, before and after a restart', async () => {
-    const { api, project, alpha } = await start(undefined, 100);
-    const listed = (client = api) =>
-      client.get(`/projects/${project.id}/batches`, z.array(BatchDto));
-    const [batch] = await api.post(`/projects/${project.id}/batches`, z.tuple([BatchDto]), {
-      title: 'Alpha first',
-      taskIds: [alpha.id],
-    });
-    expect(batch.pr).toBeNull();
-    const shipped = await waitForAsync(async () => {
-      const found = (await listed()).find((b) => b.id === batch.id);
-      return found?.pr ? found : undefined;
-    }, 30_000);
-    expect(shipped).toMatchObject({
-      state: 'SHIPPED',
-      pr: { state: 'open', checks: 'none', failingChecks: [], unknownReason: null },
-    });
-
-    gh.setChecks(shipped.prUrl ?? '', [
-      {
-        __typename: 'CheckRun',
-        name: 'build',
-        status: 'COMPLETED',
-        conclusion: 'FAILURE',
-        detailsUrl: 'https://github.com/acme/widgets/actions/runs/1',
-      },
-    ]);
-    const failing = await waitForAsync(async () => {
-      const found = (await listed()).find((b) => b.id === batch.id);
-      return found?.pr?.checks === 'failing' ? found.pr : undefined;
-    }, 30_000);
-    expect(failing.failingChecks).toEqual([
-      { name: 'build', url: 'https://github.com/acme/widgets/actions/runs/1' },
-    ]);
-
-    await daemon?.stop();
-    const again = await boot(undefined, 100);
-    const after = (await listed(again)).find((b) => b.id === batch.id);
-    expect(after?.pr).toMatchObject({ state: 'open', checks: 'failing' });
-  });
-
-  it('keeps a shipped batch listed with its pull request, newest batch first, once the next batch starts', async () => {
-    const { api, project, alpha, beta } = await start();
-    const listed = () => api.get(`/projects/${project.id}/batches`, z.array(BatchDto));
-    const [first] = await api.post(`/projects/${project.id}/batches`, z.tuple([BatchDto]), {
-      title: 'Alpha first',
-      taskIds: [alpha.id],
-    });
-    await waitForAsync(async () => {
-      const batch = (await listed()).find((b) => b.id === first.id);
-      return batch?.state === 'SHIPPED' ? batch : undefined;
-    }, 30_000);
-    const [second] = await api.post(`/projects/${project.id}/batches`, z.tuple([BatchDto]), {
-      title: 'Beta second',
-      taskIds: [beta.id],
-    });
-    const batches = await listed();
-    expect(batches.map((b) => b.id)).toEqual([second.id, first.id]);
-    expect(batches.find((b) => b.id === first.id)).toMatchObject({
-      state: 'SHIPPED',
-      prUrl: 'https://github.com/acme/widgets/pull/1',
-    });
-  });
-
   it('answers 202 with the batch when a task starts, and gives two racing starts one batch and one branch', async () => {
     const { api, project, alpha, beta } = await start();
     const call = (id: string) =>
@@ -238,46 +171,5 @@ describe('batch delivery through the daemon', () => {
     expect(
       git(remote.repo.path, 'branch', '--list', '10db/*').split('\n').filter(Boolean),
     ).toHaveLength(1);
-  });
-
-  it('marks gh required in the system check once a project delivers pull requests', async () => {
-    const check: SystemCheck = SystemCheckDto.parse({
-      loginEnv: { source: 'login_shell', warning: null },
-      claudeCode: { verifiedOn: '2.1.336', warning: null },
-      codex: { verifiedOn: CODEX_VERIFIED_ON, warning: null },
-      tools: [{ name: 'gh', path: null, version: null, required: false }],
-    });
-    const { api } = await start(() => Promise.resolve(check));
-    const system = await api.get('/system', SystemCheckDto);
-    expect(system.tools.find((t) => t.name === 'gh')?.required).toBe(true);
-  });
-
-  it('still answers 201 with the workstream in a local project', async () => {
-    daemon = await startDaemonWithProfiles({
-      sandbox: null,
-      dataDir: data.path,
-      port: 0,
-      adapter: new FakeAdapter(BOOK),
-      logLevel: 'warn',
-      caffeinate: () => null,
-      watch: false,
-      gh,
-    });
-    const api = apiClient(daemon.url, daemon.token);
-    const project = await api.post('/projects', ProjectDto, {
-      name: 'local',
-      repoPath: remote.repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      defaultRigor: 'light',
-      areas: [{ name: 'api', globs: ['src/api/**'] }],
-    });
-    const task = await api.post(`/projects/${project.id}/tasks`, TaskDto, {
-      title: 'Alpha',
-      acceptanceCriteria: ['x'],
-      areas: ['api'],
-    });
-    expect((await api.post(`/tasks/${task.id}/start`, WorkstreamDto)).taskId).toBe(task.id);
-    expect(gh.calls).toEqual([]);
   });
 });

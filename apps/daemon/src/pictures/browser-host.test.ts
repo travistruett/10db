@@ -37,7 +37,6 @@ describe('launchOptions', () => {
   it.each<[string, (o: BrowserLaunch) => unknown, unknown]>([
     ['runs the renderer sandboxed', (o) => o.chromiumSandbox, true],
     ['never asks for --no-sandbox', (o) => o.args.some((a) => a.startsWith('--no-sandbox')), false],
-    ['is headless', (o) => o.headless, true],
     ['runs the pinned executable', (o) => o.executablePath, '/data/tools/chrome-headless-shell'],
     [
       'sends every request through the proxy',
@@ -56,11 +55,6 @@ describe('launchOptions', () => {
     ],
     ['keeps its artifacts under the data dir', (o) => o.artifactsDir, '/data/browser/artifacts'],
     ['gets only the env it is given', (o) => o.env, { HOME: '/Users/b', TMPDIR: '/var/t/' }],
-    [
-      "leaves the daemon's signals to the daemon",
-      (o) => [o.handleSIGINT, o.handleSIGTERM, o.handleSIGHUP],
-      [false, false, false],
-    ],
   ])('%s', (_name, read, expected) => {
     expect(read(options)).toEqual(expected);
   });

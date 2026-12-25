@@ -16,7 +16,6 @@ import { canNotify, isTauri } from './tauri';
 // registered before the notification was sent, so the listener is registered once, at mount, and every send
 // waits for it, as the Workbench's and the Sessions' do.
 
-/** How many shown notifications are remembered. */
 const REMEMBERED = 20;
 
 let shown: readonly { readonly id: number; readonly projectId: ProjectId }[] = [];

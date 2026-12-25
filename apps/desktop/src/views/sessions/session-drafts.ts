@@ -107,7 +107,6 @@ class SessionDrafts {
 
 const store = new SessionDrafts();
 
-/** A tab's key for its draft. */
 export const draftKey = {
   chat: (id: string): string => `chat:${id}`,
   fresh: (id: string): string => `fresh:${id}`,

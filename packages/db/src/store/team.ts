@@ -4,7 +4,6 @@ import {
   mintId,
   NotFoundError,
   PersonaInput,
-  PersonaPatch,
   SendMode,
   type PersonaDto,
   type PersonaId,
@@ -50,26 +49,6 @@ export function insertPersona(ctx: WriteContext, input: PersonaInput): PersonaDt
   ctx.tx.insert(schema.personas).values(row).run();
   ctx.emit({ type: EventType.PersonaSaved, entityType: 'persona', entityId: row.id });
   return personaDto(row);
-}
-
-/** Every save is an event; a changed prompt keeps its previous text there, as the prompt's history. */
-export function patchPersona(ctx: WriteContext, id: PersonaId, patch: PersonaPatch): PersonaDto {
-  const changes = PersonaPatch.parse(patch);
-  const before = getPersona(ctx.tx, id);
-  ctx.tx
-    .update(schema.personas)
-    .set({ ...changes, updatedAt: ctx.now })
-    .where(eq(schema.personas.id, id))
-    .run();
-  const promptChanged =
-    changes.instructions !== undefined && changes.instructions !== before.instructions;
-  ctx.emit({
-    type: EventType.PersonaSaved,
-    entityType: 'persona',
-    entityId: id,
-    data: promptChanged ? { previousInstructions: before.instructions } : {},
-  });
-  return getPersona(ctx.tx, id);
 }
 
 export function getPersona(db: DbReader, id: PersonaId): PersonaDto {
@@ -324,20 +303,6 @@ export function setDmChannel(
   channelId: string,
 ): void {
   touchContact(ctx, personId, teamId, { dmChannelId: channelId });
-}
-
-/** The newest `ts` of the person's DM in a workspace the reply watch has read; null before the first read. */
-export function getDmCursor(db: DbReader, personId: PersonId, teamId: string): string | null {
-  return requireContact(db, personId, teamId).dmCursor;
-}
-
-export function setDmCursor(
-  ctx: WriteContext,
-  personId: PersonId,
-  teamId: string,
-  ts: string,
-): void {
-  touchContact(ctx, personId, teamId, { dmCursor: ts });
 }
 
 /** Forgets the DM channel and cursor of every contact in a workspace; returns how many changed. */

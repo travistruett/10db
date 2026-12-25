@@ -16,7 +16,6 @@ import { appPreviewHealth } from './health-rule';
 // a change logs once and tells the windows, a repeat of the same reading says nothing.
 
 export interface AppPreviewHealthMonitor {
-  /** The project's health now. */
   read(projectId: ProjectId): AppPreviewHealthDto;
   /** Reads it again after something that bears on it; a change logs once and emits an event. */
   check(projectId: ProjectId): void;

@@ -31,16 +31,13 @@ it('Discuss on a finding or a report returns its chat, closed tab or not, and ma
   const unused = (): never => {
     throw new Error('not used by Discuss');
   };
-  const triage = createRadarTriage(
-    {
-      state: w.state,
-      services: { createTask: unused, recordDecision: unused, createPrinciple: unused },
-      chat: w.chat,
-      changed: () => undefined,
-      archived: () => undefined,
-    },
-    () => [],
-  );
+  const triage = createRadarTriage({
+    state: w.state,
+    services: { createTask: unused, recordDecision: unused, createPrinciple: unused },
+    chat: w.chat,
+    changed: () => undefined,
+    archived: () => undefined,
+  });
   const started = runs.start({ text: 'Is caching worth it?', projects: { ids: [w.project.id] } });
   const radar = conversationOf(w.state.db, { kind: ConversationOwnerKind.Radar, id: started.id });
   if (radar === null) throw new Error('no conversation');

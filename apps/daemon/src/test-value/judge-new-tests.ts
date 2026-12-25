@@ -30,7 +30,6 @@ const DIFF_BYTES = 256 * 1024;
 const FILE_BYTES = 256 * 1024;
 /** Calls in flight at once for one run. */
 const PARALLEL = 4;
-const SHORT_SHA = 10;
 
 export interface JudgeNewTestsDeps {
   readonly git: Pick<Git, 'commitMessagesSince' | 'diffSince' | 'fileAt' | 'filesAt'>;
@@ -159,7 +158,6 @@ async function collectCases(
             name: test.name,
             line: test.line,
             body: test.body,
-            commit: commit.sha.slice(0, SHORT_SHA),
             valueCard: card,
           },
           neighbours: neighbours(test.line),

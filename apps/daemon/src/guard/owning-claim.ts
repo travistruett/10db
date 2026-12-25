@@ -1,7 +1,6 @@
 import { type AreaOverlapsDto, ClaimKind, type ProjectDto } from '@10db/contracts';
 import { classifyPath } from './paths';
 
-/** The one claim a path belongs to. */
 export type OwningClaim =
   | { readonly kind: 'hazards'; readonly names: readonly string[] }
   | { readonly kind: 'area'; readonly name: string }

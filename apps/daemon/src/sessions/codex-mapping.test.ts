@@ -398,16 +398,6 @@ describe('mapCodexNotification', () => {
     ).toEqual([{ type: 'plan_update', steps: [{ text: 'Read', status: 'in_progress' }] }]);
   });
 
-  it('gives one final call for a tool item that completed with no start seen', () => {
-    const state = createTurnState();
-    mapCodexNotification(turnStarted, state);
-    expect(
-      callsIn(
-        mapCodexNotification(itemCompleted(lsCommand({ status: 'completed', exitCode: 0 })), state),
-      ),
-    ).toMatchObject([{ id: 'cmd_1', status: 'done' }]);
-  });
-
   it('gives a declined item the denial the hook told for its id, once', () => {
     const state = createTurnState();
     mapCodexNotification(turnStarted, state);
@@ -566,18 +556,6 @@ describe('mapCodexNotification', () => {
         expect(event).not.toHaveProperty('text');
       }
     });
-  });
-
-  it('shows the context but counts nothing before any total is known', () => {
-    const state = createTurnState();
-    expect(mapCodexNotification(tokenUsage({ last: 1_000, window: 272_000 }), state)).toEqual([
-      { type: 'usage', ...NO_USAGE },
-      { type: 'context', percentage: 0.4, totalTokens: 1_000, maxTokens: 272_000 },
-    ]);
-    mapCodexNotification(turnStarted, state);
-    expect(mapCodexNotification(turnCompleted({ status: 'completed' }), state)).toEqual([
-      { type: 'turn_complete', ...NO_TURN_TOKENS, calls: 1 },
-    ]);
   });
 
   it('caps the text of a turn as the Claude adapter does', () => {

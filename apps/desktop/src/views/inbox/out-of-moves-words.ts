@@ -53,7 +53,6 @@ const WORDS: Readonly<
  * any other card or answer. A task in a batch is left out of it rather than cancelled.
  */
 export function outOfMovesWords(item: InboxItemDto, label: string): string | null {
-  // The detail is JSON read back from the daemon: a boundary, so parse it.
   const parsed = OutOfMoves.safeParse(item.detail?.['outOfMoves']);
   if (!parsed.success) return null;
   const { kind, batchId } = parsed.data;

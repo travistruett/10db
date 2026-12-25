@@ -137,7 +137,6 @@ export interface Runtime {
   closing: Promise<void>;
   /** The turn starters the running turn began with. */
   starters: ConversationItemId[];
-  /** A turn has begun and not ended. */
   inTurn: boolean;
   /** How the turn that ended last ended, for `on_turn_ended`. */
   ended: TurnEnd['how'];

@@ -19,9 +19,6 @@ export class FakeCamera implements PageCamera {
   readonly stories: StoryInput[] = [];
   /** What a story answers; absent, every step is ok and a replay gets two 800x500 frames, real PNGs the GIF encoder can read. */
   story: ((input: StoryInput) => StoryPlay) | null = null;
-  /** The browser's state as each shot was asked. */
-  readonly shotWhile: string[] = [];
-  readonly drawn: DrawInput[] = [];
   readonly signIns: string[] = [];
   /** Told of each shot as it is asked, before it is answered. */
   onShoot: ((input: ShootInput) => void) | null = null;
@@ -89,7 +86,6 @@ export class FakeCamera implements PageCamera {
 
   async shoot(input: ShootInput): Promise<Shot> {
     this.shots.push(input);
-    this.shotWhile.push(this.browser.state);
     this.onShoot?.(input);
     if (this.holdNext) {
       this.holdNext = false;
@@ -137,7 +133,6 @@ export class FakeCamera implements PageCamera {
   }
   /** A mock-up drawn: always clean, sized as asked. */
   drawHtml(input: DrawInput): Promise<Shot> {
-    this.drawn.push(input);
     return Promise.resolve({
       outcome: 'clean',
       png: pngOfSize(input.viewport.width, input.viewport.height, 2),

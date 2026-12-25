@@ -95,7 +95,6 @@ export async function skipTeardown(ctx: DeliveryContext, batchId: BatchId): Prom
     if (getProject(db, batch.projectId).repoFile?.copy != null) {
       const name = (copyId === null ? null : getCopyName(db, copyId)) ?? batch.title;
       post(ctx.inbox, batch.projectId, {
-        tier: CardTier.Notice,
         taskId: null,
         key: `copy-left-running:${batchId}`,
         tone: 'warning',
@@ -356,7 +355,6 @@ async function removeStack(
     case 'engine_down':
       recordOrphanStack(ctx.state, { copyId: copy.copyId, project: stackProject });
       post(ctx.inbox, batch.projectId, {
-        tier: CardTier.Notice,
         taskId: null,
         key: `copy-stack-engine-down:${batch.id}`,
         tone: 'warning',

@@ -36,7 +36,6 @@ function bodyHeaders(body: unknown): Record<string, string> {
   return { 'content-type': 'application/json' };
 }
 
-/** The request's body for fetch. */
 function fetchBody(body: unknown): RequestInit {
   if (body === undefined) return {};
   // A stream body goes out as it is read; fetch needs `duplex` to send one.

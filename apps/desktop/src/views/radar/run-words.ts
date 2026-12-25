@@ -56,16 +56,6 @@ export function isReadyToRead(run: ResearchRunDto): boolean {
   );
 }
 
-/** The open findings in words: "1 to act on · 2 to try". Empty when nothing is open. */
-export function openWords(run: Pick<ResearchRunDto, 'openAct' | 'openTry'>): string {
-  return [
-    run.openAct > 0 ? `${String(run.openAct)} to act on` : null,
-    run.openTry > 0 ? `${String(run.openTry)} to try` : null,
-  ]
-    .filter((part): part is string => part !== null)
-    .join(' · ');
-}
-
 /** A one-off's state at the end of its list row, in dim words. */
 export function stateWords(run: ResearchRunDto, now: number): string {
   switch (run.state) {
@@ -77,7 +67,6 @@ export function stateWords(run: ResearchRunDto, now: number): string {
       return 'Failed';
     case ResearchRunState.CutShort:
     case ResearchRunState.Filed:
-      if (openWords(run) !== '') return openWords(run);
       if (run.state === ResearchRunState.CutShort) return 'Cut short';
       return run.tally.act + run.tally.try + run.tally.watch === 0
         ? 'Nothing to act on'

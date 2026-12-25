@@ -56,7 +56,6 @@ afterEach(() => {
 
 const signal = new AbortController().signal;
 
-/** The batch's notices with this key. */
 const noticesKeyed = (batchId: BatchId, key: string) =>
   getBatch(h.store.db, batchId).notices.filter((n) => n.key === key);
 
@@ -99,7 +98,6 @@ function withLockfile(): void {
   mkdirSync(join(h.repo, 'node_modules', 'pkg'), { recursive: true });
 }
 
-/** The delivery log's lines with message `msg`. */
 const logged = (msg: string) => h.logs.lines().filter((line) => line['msg'] === msg);
 
 /** What the gate would see of a checkout: its branch, HEAD and changes. */

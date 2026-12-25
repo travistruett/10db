@@ -36,7 +36,6 @@ export const FINISHED: readonly BatchState[] = [
   BatchState.Abandoned,
 ];
 
-/** What `retireWorktree` did. */
 export type Retirement =
   /** Removed (or found gone), the pin dropped and the path cleared. */
   | { readonly kind: 'retired' }

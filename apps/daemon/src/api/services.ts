@@ -58,7 +58,6 @@ import type {
   ConversationLiveDto,
   FolderDto,
   FolderWhileHeld,
-  Effort,
   KindDto,
   KindId,
   KindInput,
@@ -80,7 +79,6 @@ import type {
   PlanImportIssue,
   PlanImportPreview,
   PlanImportResult,
-  AaModelDto,
   AccountConfig,
   AccountModelDto,
   AccountCreatedDto,
@@ -92,7 +90,6 @@ import type {
   AccountPatch,
   AccountPauseDto,
   AccountSecretInput,
-  AccountSignInDto,
   AccountUsageDto,
   AutoCeilingTodayDto,
   BatchDto,
@@ -167,7 +164,6 @@ import type {
   DecisionStatsListDto,
   RuleStatsListDto,
   RuleStatsQuery,
-  JudgeCallDto,
   JudgeCallsPageDto,
   JudgeCallsPageQuery,
   JudgeConfigPatch,
@@ -214,18 +210,14 @@ import type {
   RepoMcpServersDto,
   SetRepoMcpVerdict,
   LiveSystemProposalsDto,
-  ModelProfileDto,
   ModelMeasuresDto,
   ModelRowDto,
   RolePicksDto,
   NetworkHostDto,
-  ModelProfileId,
-  ModelProfilePatch,
   DecisionId,
   GoalPassPagesDto,
   WorkbenchSetupDto,
   AreaOverlapsDto,
-  PassDto,
   PassId,
   PassOpenedDto,
   PassAbandonedDto,
@@ -239,7 +231,6 @@ import type {
   PassPullRequestDto,
   PassPullRequestRequest,
   PassPullRequestPreviewDto,
-  PassRename,
   PassSignOffDto,
   PassStartDto,
   PassTurnId,
@@ -250,9 +241,6 @@ import type {
   TakeOutRequest,
   TakeOutResultDto,
   PersonaDto,
-  PersonaId,
-  PersonaInput,
-  PersonaPatch,
   PersonDto,
   PersonInput,
   PickerProposalDto,
@@ -291,7 +279,6 @@ import type {
   ShapeId,
   OpenCheckDto,
   ShipTogetherDto,
-  ShapeMessageDto,
   ShapeOfDto,
   ShapeProposalId,
   ShapeApprovalInput,
@@ -299,7 +286,6 @@ import type {
   ShapeRehearseResult,
   ShapeViewDto,
   StartShapeInput,
-  StepPlanDto,
   StartTaskInput,
   SystemCheckDto,
   AgentCopy,
@@ -512,8 +498,6 @@ export interface ApiServices extends PlanRecordServices {
   patchJudge(patch: JudgeConfigPatch): Promise<JudgeStatusDto>;
   /** One tiny decision call with that OpenRouter account's own key. */
   testAccount(id: AccountId): Promise<JudgeTestResultDto>;
-  /** The most recent calls, newest first. */
-  listJudgeCalls(limit: number): JudgeCallDto[];
   /** One page of the call log, newest first, filtered; `total` counts every call the filters match. */
   pageJudgeCalls(query: JudgeCallsPageQuery): JudgeCallsPageDto;
   /** What each decision's calls of the last 30 days came to. */
@@ -656,8 +640,6 @@ export interface ApiServices extends PlanRecordServices {
    * or for a task that can't join; (400) for a page it can't take.
    */
   addPassPages(passId: PassId, input: PassJoinRequest): Promise<PassViewDto>;
-  /** Names the pass anew; refused (409) once it is settled or abandoned. */
-  renamePass(passId: PassId, input: PassRename): PassDto;
   /** Discard Saved Work: forgets the task's saved Workbench work and deletes its kept ref; 409 in a pass. */
   discardKeptWork(taskId: TaskId): Promise<void>;
   /** The checks the task's merged change left open; empty until it is out. */
@@ -773,12 +755,6 @@ export interface ApiServices extends PlanRecordServices {
   /** Everything the Shape screen renders for the conversation. Throws NotFoundError for an unknown one. */
   getShapeView(id: ShapeId): ShapeViewDto;
   /**
-   * Runs the conversation on `model` from its next turn, or on the `plan` role's with null, at `effort`
-   * or, with null, the model's own default. Throws
-   * InvalidError for a model the account doesn't offer and ConflictError while a turn runs.
-   */
-  chooseShapeModel(id: ShapeId, model: string | null, effort: Effort | null): ShapeDto;
-  /**
    * Converts the selected proposals into goals, tasks and decisions and starts nothing. A refusal
    * lists every error and writes nothing; a turn that runs goes on.
    */
@@ -788,11 +764,6 @@ export interface ApiServices extends PlanRecordServices {
    * makes its proposal pending again. Throws InvalidError for any other goal.
    */
   removeDraftGoal(goalId: GoalId): void;
-  /**
-   * Open conversation and Re-plan in Shape: records the event as a note the session may cite and
-   * tells it where each converted row stands; starts no turn. Throws NotFoundError for an unknown conversation.
-   */
-  resumeShape(id: ShapeId, event: string): ShapeMessageDto;
   /** The conversation that made a goal or a task, for its drawer's Open conversation; none for work filed by hand. */
   getGoalShape(goalId: GoalId): ShapeOfDto;
   getTaskShape(taskId: TaskId): ShapeOfDto;
@@ -1190,14 +1161,11 @@ export interface ApiServices extends PlanRecordServices {
   chatChanges(id: ChatId): Promise<WorkstreamChangesDto>;
   /** The git and GitHub facts the title row and the bar are drawn from; `signal` ends the GitHub read. */
   chatWorkState(id: ChatId, signal: AbortSignal): Promise<ChatWorkStateDto>;
-  /** Stops a chat's wait for Your folder: what it queued runs reading only. */
-  stopChatWaiting(id: ChatId): ChatDto;
   /** Who holds the project's checkout now, and the branch it is on. */
   projectFolder(projectId: ProjectId): Promise<FolderDto>;
   chatModels(projectId: ProjectId, accountId?: AccountId): ChatModelsDto;
   /** The chat's second-opinion Draft, made when none, and a turn that asks the agent to fill its brief. */
   openSecondOpinion(chatId: ChatId): SecondOpinionBody;
-  getSecondOpinion(id: SecondOpinionId): SecondOpinionBody;
   /** Draft only. */
   patchSecondOpinion(id: SecondOpinionId, patch: SecondOpinionPatch): SecondOpinionBody;
   /** Sends the brief to the reviewer on the account picked: the only way anything leaves. */
@@ -1503,8 +1471,6 @@ export interface ApiServices extends PlanRecordServices {
   /** Takes one of 10db's additions back out of its hazard; it is not added again. */
   undoHazardAddition(projectId: ProjectId, additionId: string): HazardAssessmentDto;
   listPersonas(): PersonaDto[];
-  createPersona(input: PersonaInput): PersonaDto;
-  patchPersona(id: PersonaId, patch: PersonaPatch): PersonaDto;
   listPeople(): PersonDto[];
   createPerson(input: PersonInput): PersonDto;
   updatePerson(id: PersonId, input: PersonInput): PersonDto;
@@ -1525,8 +1491,8 @@ export interface ApiServices extends PlanRecordServices {
   setSlackToken(input: SlackTokenInput): Promise<SlackStatusDto>;
   /** Signs a workspace out: its token and entry go; its contacts and project bindings stay. */
   removeSlackWorkspace(teamId: string): Promise<SlackStatusDto>;
-  /** The GitHub login a project uses and the Slack workspace it is bound to. */
-  projectIntegrations(projectId: ProjectId): Promise<ProjectIntegrationsDto>;
+  /** The Slack workspace a project is bound to, and its Linear reporting. */
+  projectIntegrations(projectId: ProjectId): ProjectIntegrationsDto;
   /** From Linear: a Plan session that imports issues through the project's account; ConflictError when the account has no Linear. */
   importFromLinear(projectId: ProjectId, issueIds?: readonly string[]): Promise<ChatDto>;
   /** The open issues the project's key sees; ConflictError without a usable key. */
@@ -1542,10 +1508,7 @@ export interface ApiServices extends PlanRecordServices {
     taskIds: readonly TaskId[],
   ): Promise<LinearImportUndoResult> | LinearImportUndoResult;
   /** Turns the project's Linear reporting on or off and keeps its note; off drops the updates still owed. */
-  setLinearReporter(
-    projectId: ProjectId,
-    input: LinearReporterSettings,
-  ): Promise<ProjectIntegrationsDto>;
+  setLinearReporter(projectId: ProjectId, input: LinearReporterSettings): ProjectIntegrationsDto;
   /** Reads the project's docs for its Linear status convention, for the builder to confirm; ConflictError when the model can't answer now. */
   readLinearConvention(projectId: ProjectId): Promise<ProjectIntegrationsDto>;
   /**
@@ -1562,7 +1525,7 @@ export interface ApiServices extends PlanRecordServices {
   setProjectIntegrations(
     projectId: ProjectId,
     input: ProjectIntegrationsInput,
-  ): Promise<ProjectIntegrationsDto>;
+  ): ProjectIntegrationsDto;
   /** How each agent account reaches Linear, from what is already read; it starts no probe. */
   linearSignIns(): Promise<LinearSignInsDto>;
   getLinearReads(projectId: ProjectId): LinearReadsDto;
@@ -1590,16 +1553,12 @@ export interface ApiServices extends PlanRecordServices {
   /** The builder's reply to a stakeholder's question, posted in its thread. */
   stakeholderReply(id: InboxItemId, input: StakeholderReplyInput): Promise<InboxItemDto>;
   composeFor(id: InboxItemId, personIds: PersonId[]): ComposePreviewDto;
-  listModelProfiles(): ModelProfileDto[];
-  patchModelProfile(id: ModelProfileId, patch: ModelProfilePatch): ModelProfileDto;
   /** The sync's last outcome; whether a key is set is read from the Keychain now. */
   benchmarkStatus(): Promise<BenchmarkStatusDto>;
   syncBenchmarks(): Promise<BenchmarkStatusDto>;
   /** Keeps the Artificial Analysis key in the Keychain and starts a sync with it; the status says it is running. */
   setBenchmarkKey(input: BenchmarkKeyInput): Promise<BenchmarkStatusDto>;
   removeBenchmarkKey(): Promise<BenchmarkStatusDto>;
-  /** AA's list as stored locally; the UI shows it only with AA's attribution. */
-  listAaModels(): AaModelDto[];
   /**
    * Every model any account can reach, one row each. With an account, a model it offers lists the efforts it
    * offers, priced on it. Throws NotFoundError for an unknown or archived account.
@@ -1655,8 +1614,6 @@ export interface ApiServices extends PlanRecordServices {
   patchBoardColumn(id: BoardColumnId, patch: BoardColumnPatch): BoardColumnDto[];
   /** Moves the column's tasks to another column or to planned, then deletes it. */
   deleteBoardColumn(id: BoardColumnId, del: BoardColumnDelete): BoardColumnDto[];
-  /** What starting the task would run; throws InvalidError when no flow or profile fits. */
-  stepPlan(taskId: TaskId): StepPlanDto;
   /**
    * The picker's proposal for the approval sheet; reads only. A `goalId` limits the pool to the
    * goal's tasks; a goal of another project throws InvalidError.
@@ -1669,7 +1626,6 @@ export interface ApiServices extends PlanRecordServices {
   archiveAccount(id: AccountId): AccountDto;
   /** Write-only: the secret goes to the Keychain; the answer carries `secretSet`, never the secret. */
   setAccountSecret(id: AccountId, input: AccountSecretInput): AccountDto;
-  accountSignIn(id: AccountId): AccountSignInDto;
   /** Starts Claude Code on the account, with no prompt, to read who it is now. */
   accountIdentity(id: AccountId): Promise<AccountIdentityDto>;
   /** Starts an account's browser sign-in and answers the page to open, if the agent names one; its end is an `account.login_ended` event. */

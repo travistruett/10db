@@ -589,7 +589,6 @@ export function closeFinishedSkippedCards(
   let closed = 0;
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
     if (item.kind !== InboxKind.Flag) continue;
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const run = WorkstreamId.safeParse(item.detail?.[SKIPPED_DETAIL]);
     if (!run.success) continue;
     let status: TaskStatus;
@@ -630,7 +629,6 @@ export function closeSkippedCardsThatTell(
   for (const item of listInbox(db, { states: [InboxState.Open] })) {
     if (item.kind !== InboxKind.Flag || !isCardType(item, CardType.SkippedCalls)) continue;
     if (!isBuilderCard(item) || item.detail?.[CONFIG_DETAIL] === true) continue;
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const listed = SkippedDetail.safeParse(item.detail);
     if (!listed.success || asksForDoubt(db, listed.data[SKIPPED_DETAIL], listed.data.skipIds))
       continue;

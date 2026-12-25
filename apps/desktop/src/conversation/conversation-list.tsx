@@ -121,7 +121,6 @@ function revealFor(articles: readonly ConversationArticle[], find: FindTarget): 
   };
 }
 
-/** The entry ids a row draws. */
 function idsOf(row: ConversationRow): readonly string[] {
   switch (row.kind) {
     case 'entry':

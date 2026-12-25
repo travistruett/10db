@@ -64,7 +64,6 @@ export function BackgroundTasks({
     <Box
       px="md"
       py={6}
-      data-background-tasks
       style={{ flex: 'none', borderTop: '1px solid var(--mantine-color-default-border)' }}
     >
       <UnstyledButton

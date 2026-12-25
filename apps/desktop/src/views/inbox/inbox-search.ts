@@ -114,7 +114,6 @@ export function withoutFilters(search: InboxSearch): InboxSearch {
   return inboxSearch({ state: search.state, q: search.q });
 }
 
-/** The search with its text removed. */
 export function withoutQuery(search: InboxSearch): InboxSearch {
   return withFilter(search, 'q', null);
 }
@@ -148,12 +147,10 @@ const memory: Record<InboxTab, TabMemory> = {
 /** A tab's selected row key and list scroll, kept across switching tabs and leaving the page. */
 export const inboxTabMemory = (tab: InboxTab): TabMemory => memory[tab];
 
-/** Remembers a tab's selected row key. */
 export function rememberSelected(tab: InboxTab, selected: string | null): void {
   memory[tab].selected = selected;
 }
 
-/** Remembers a tab's list scroll position. */
 export function rememberScroll(tab: InboxTab, scrollTop: number): void {
   memory[tab].scrollTop = scrollTop;
 }

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { Title } from './entities';
 import { TaskId } from './ids';
 import { PASS_PAGE_CAP_MAX, PassFileChange, PassTurnDto } from './passes';
 import { ShapeModelOption } from './shape-view';
@@ -67,10 +66,6 @@ export const PassJoinRequest = z
     error: 'Add at least one page or task',
   });
 export type PassJoinRequest = z.infer<typeof PassJoinRequest>;
-
-/** `PATCH /passes/:passId`. */
-export const PassRename = z.object({ name: Title });
-export type PassRename = z.infer<typeof PassRename>;
 
 /**
  * `POST /passes/:passId/open-in-editor`: with a file, that file of the copy (a path relative to it), at

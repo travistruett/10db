@@ -2139,7 +2139,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       const title = getTask(db, row.taskId).title;
       opts.state.write((ctx) => {
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: row.projectId,
           taskId: row.taskId,
           key: `stopped-run:${row.id}`,
@@ -2227,7 +2226,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         recordParked(ctx, row.id, parked.why);
         if (parked.needs === ParkedNeed.Nothing)
           postNotice(ctx, {
-            tier: CardTier.Notice,
             projectId: row.projectId,
             taskId: row.taskId,
             key: `stopped-run:${row.id}`,
@@ -2352,7 +2350,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         : gateWords({
             exitCode: failed.exitCode,
             checks: [],
-            line: firstWorryingLine(failed.summary),
             quote: gateTailLines(failed.summary),
           });
     }
@@ -2460,7 +2457,6 @@ export function createRunner(opts: RunnerOptions): Runner {
    */
   function blockedEvidence(id: WorkstreamId): { setup: boolean; skipped: string[] } {
     const skips = listSkipsForWorkstream(db, id).filter((skip) => skip.kind !== SkipKind.Question);
-    // The stored result is JSON read back from the database: a boundary, so parse it.
     const lastClaim = McpToolOutputs.request_claim.safeParse(
       listToolOps(db, id, McpToolName.RequestClaim).at(-1)?.result,
     ).data;
@@ -3347,7 +3343,6 @@ export function createRunner(opts: RunnerOptions): Runner {
   function postPlanAhead(ctx: WriteContext, row: WorkstreamRow, afterDoubt: boolean): void {
     const task = getTask(ctx.tx, row.taskId);
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: row.projectId,
       taskId: row.taskId,
       key: `plan-ahead:${row.id}`,
@@ -4103,7 +4098,6 @@ export function createRunner(opts: RunnerOptions): Runner {
   /** Whether the session's latest `wait_on_prerequisite` answer told it to wait. */
   function toldToWait(sessionId: SessionId): boolean {
     const latest = listSessionToolOpResults(db, sessionId, McpToolName.WaitOnPrerequisite).at(-1);
-    // The stored result is JSON read back from the database: a boundary, so parse it.
     return McpToolOutputs.wait_on_prerequisite.safeParse(latest).data?.waiting === true;
   }
 
@@ -4620,7 +4614,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (retry && !nothingLeft) {
       // 10db is already running the step on another model: nothing is asked, so it is a notice on the task.
       opts.inbox.notice({
-        tier: CardTier.Notice,
         projectId: row.projectId,
         taskId: row.taskId,
         key: foldKey,
@@ -7526,7 +7519,6 @@ export function createRunner(opts: RunnerOptions): Runner {
       setAsideTaskPaths(ctx, row.taskId, stood);
     });
     opts.inbox.notice({
-      tier: CardTier.Notice,
       projectId: row.projectId,
       taskId: row.taskId,
       key: `written-by-another:${row.id}`,
@@ -7667,7 +7659,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     try {
       opts.gateWaits?.gateUncommitted(id, paths);
       opts.inbox.notice({
-        tier: CardTier.Notice,
         projectId: row.projectId,
         taskId: row.taskId,
         key: `uncommitted-held:${id}`,
@@ -8872,8 +8863,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           afterTurnPassed(ctx, project.id, gatedBase.branch);
       };
       const step = currentStep(row);
-      // A Commit Directly task has no ship: once its last implement step's own check passed, the full
-      // gate runs before any review or Done, and the diff reads wait for that gate's pass.
       // The full gate of a Commit Directly task passed: its steps and checks were done before it ran.
       if (final) {
         if (stopRequested(ctl) === 'cancelled') {
@@ -9152,7 +9141,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           words: gateWords({
             exitCode: result.exitCode,
             checks,
-            line: firstWorryingLine(printed),
             quote: gateTailLines(printed),
             timedOutOnly,
           }),
@@ -9284,7 +9272,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const notice = (line: string, body: string): void => {
       opts.state.write((ctx) => {
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: row.projectId,
           taskId: row.taskId,
           key: `gate-held:${id}`,
@@ -9329,7 +9316,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           // The owner is told what failed in its files, on its own task, once per holder.
           opts.state.write((ctx) => {
             postNotice(ctx, {
-              tier: CardTier.Notice,
               projectId: row.projectId,
               taskId: owner.taskId,
               key: `gate-foreign:${id}`,
@@ -9772,7 +9758,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           if (changed.length > 0) {
             const role = currentStep(finished).role;
             opts.inbox.notice({
-              tier: CardTier.Notice,
               projectId: finished.projectId,
               taskId: finished.taskId,
               key: `left-changes:${id}:${role}`,
@@ -9792,7 +9777,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           if (outcome.withoutHandoff) {
             const row = finished;
             opts.inbox.notice({
-              tier: CardTier.Notice,
               projectId: row.projectId,
               taskId: row.taskId,
               key: `no-handoff:${id}:${currentStep(row).role}`,

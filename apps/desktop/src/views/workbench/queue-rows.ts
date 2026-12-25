@@ -3,7 +3,6 @@ import { askOf, pageStatus, type PageState } from './page-status';
 import { isDimmed, queueOrder } from './queue-order';
 import { medianTurnMinutes } from './timing';
 
-/** One page as the queue draws it. */
 export interface QueueRow {
   readonly page: PassPageDto;
   readonly state: PageState;

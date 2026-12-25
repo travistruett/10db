@@ -6,7 +6,6 @@ import { PageStatus } from './page-status';
 // group. Open in Browser is always a default button and is not in this table. Stop and Redo is never disabled: with an empty composer it is a
 // plain Stop.
 
-/** Where a page is, as its composer reads it. */
 export const PagePhase = {
   Ready: 'ready',
   /** A turn works, or is paused by a usage limit: Stop and Redo can end it. */

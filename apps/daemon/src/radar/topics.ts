@@ -43,7 +43,6 @@ import type { ChatService } from '../chat';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
-import { CardTier } from '../inbox';
 import type { Logger } from '../log';
 import { checkReads } from './read-paths';
 import { nextDue, nextDueAfterRun } from './rhythm';
@@ -142,7 +141,6 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
     if (projectId === undefined) return;
     try {
       deps.inbox.notice({
-        tier: CardTier.Notice,
         projectId,
         taskId: null,
         key: `radar-held:${row.id}:${localDay()}`,

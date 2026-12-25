@@ -52,7 +52,6 @@ export interface SessionsPanelProps {
   readonly groups: readonly PanelGroup[];
   readonly projects: readonly ProjectViewDto[];
   readonly selectedKey: string | null;
-  /** What each chat row shows. */
   readonly states: ReadonlyMap<string, RowState>;
   /** The rows folded over those nested in them, by key. */
   readonly folded: ReadonlySet<string>;

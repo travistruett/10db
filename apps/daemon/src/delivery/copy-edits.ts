@@ -1,5 +1,4 @@
 import type { BatchDto } from '@10db/contracts';
-import { CardTier } from '../inbox';
 import { listPaths } from './cards';
 import { post, type DeliveryContext } from './context';
 import { keptRoot, saveKept } from './kept-files';
@@ -17,7 +16,6 @@ export type CopyEditsContext = Pick<
   'state' | 'git' | 'clock' | 'keptRoot' | 'inbox' | 'logger'
 >;
 
-/** What setting aside came to. */
 export type CopySetAside =
   /** The copy is clean: the ship goes on. */
   | { readonly cleared: true }
@@ -74,7 +72,6 @@ export async function setAsideCopyEdits(
   );
   const gone = dirty.filter((path) => !present.includes(path));
   post(ctx.inbox, batch.projectId, {
-    tier: CardTier.Notice,
     taskId: null,
     key: `copy-set-aside:${batch.id}`,
     tone: 'warning',

@@ -34,7 +34,6 @@ import { browserDir, writeStorageState, type StorageState } from './storage-stat
 // project's Docker on. Its output holds a sign-in token, so its log lies under the data directory,
 // made 0600 before the command writes it, and is deleted once read; the address is never logged.
 
-/** The longest a dev login may run. */
 const DEV_LOGIN_TIMEOUT_MS = 60_000;
 
 /** The roots a file path printed by a command starts with; a route of the app never does. */
@@ -85,7 +84,6 @@ function otherLoginOrigin(appUrl: AppUrl, output: string): string | null {
   return null;
 }
 
-/** What a dev login needs of its project. */
 export type SignInProject = Pick<
   ProjectDto,
   | 'id'

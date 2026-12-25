@@ -4,7 +4,6 @@ import { assumedQuestionsTitle, assumptionOf } from './assumption';
 const count = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
-/** An update's title, on its row and over its content. */
 export function updateTitle(update: UpdateDto): string {
   switch (update.kind) {
     case UpdateKind.Watchpoint:

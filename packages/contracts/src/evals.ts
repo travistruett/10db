@@ -42,7 +42,6 @@ export const EvalGateDto = z.object({
 });
 export type EvalGateDto = z.infer<typeof EvalGateDto>;
 
-/** One model's result in one run. */
 export const EvalModelResultDto = z.object({
   /** The model as the run asked for it (a slug or preset). */
   model: z.string(),
@@ -77,7 +76,6 @@ export const EvalRunSummaryDto = z.object({
 });
 export type EvalRunSummaryDto = z.infer<typeof EvalRunSummaryDto>;
 
-/** One run in a suite's trend. */
 export const EvalTrendPointDto = z.object({ passed: z.boolean(), evalChanged: z.boolean() });
 export type EvalTrendPointDto = z.infer<typeof EvalTrendPointDto>;
 
@@ -127,7 +125,6 @@ export type EvalGap = z.infer<typeof EvalGap>;
 export const EvalGapSource = { Assessed: 'assessed', Found: 'found' } as const;
 export type EvalGapSource = (typeof EvalGapSource)[keyof typeof EvalGapSource];
 
-/** A gap as the page shows it. */
 export const EvalGapDto = z.object({
   label: z.string().min(1).max(200),
   where: z.string().min(1).max(300),
@@ -262,9 +259,6 @@ export const EvalSuiteDetailDto = z.object({
     .object({
       path: RepoPath,
       at: z.iso.datetime(),
-      passed: z.boolean(),
-      /** The dataset's fingerprint, when the format records one. */
-      fingerprint: z.string().nullable(),
       repeat: z.int().min(1).nullable(),
       models: z.array(EvalModelResultDto),
     })
@@ -440,7 +434,6 @@ export const EvalLiveRun = z
   );
 export type EvalLiveRun = z.infer<typeof EvalLiveRun>;
 
-/** One suite as an assessment records it. */
 export const EvalManifestSuite = z.strictObject({
   key: EvalSuiteKey,
   label: z.string().min(1).max(200).optional(),
@@ -809,7 +802,6 @@ export const EvalSuggestStatusDto = z.strictObject({
 });
 export type EvalSuggestStatusDto = z.infer<typeof EvalSuggestStatusDto>;
 
-/** Where a live run is. */
 export const EvalLiveRunState = {
   Running: 'running',
   Passed: 'passed',
@@ -883,19 +875,15 @@ export class EvalLiveRefused extends Error {
 /** One live run of a suite: its state, exit and the output's last lines. */
 export const EvalLiveRunDto = z.object({
   id: EvalLiveRunId,
-  projectId: ProjectId,
   suiteKey: EvalSuiteKey,
   state: z.enum(EvalLiveRunState),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
   exitCode: z.number().nullable(),
   tail: z.string(),
-  costShownUsd: z.number().nullable(),
   stopRan: z.boolean(),
   /** Stop was pressed (or the run is being ended) and the run has not settled yet. */
   stopping: z.boolean(),
-  /** The account the run bills; null for a run started before runs named one, or a sweep's step. */
-  accountId: AccountId.nullable(),
   /** That account's label, or null when it is gone. */
   accountLabel: z.string().nullable(),
   /** How the run's spend is counted; null when it bills no account. */
@@ -946,7 +934,6 @@ export type EvalFiledTaskDto = z.infer<typeof EvalFiledTaskDto>;
 
 /** What the confirm window shows before a Run: the command and everything it may touch. */
 export const EvalLivePreviewDto = z.object({
-  suiteKey: EvalSuiteKey,
   /** The suite's name as the manifest gives it; null when it gives none. */
   suiteLabel: z.string().nullable(),
   command: z.string(),
@@ -979,15 +966,6 @@ export const RunEvalLiveBody = z.strictObject({
   capUsd: z.number().positive().max(EVAL_LIVE_MAX_CAP_USD).optional(),
 });
 export type RunEvalLiveBody = z.infer<typeof RunEvalLiveBody>;
-
-/** `eval.live_run_changed`: a live run started, was asked to stop, or ended. */
-export const EvalLiveRunChangedData = z.object({
-  projectId: ProjectId,
-  suiteKey: EvalSuiteKey,
-  runId: EvalLiveRunId,
-  state: z.enum(EvalLiveRunState),
-});
-export type EvalLiveRunChangedData = z.infer<typeof EvalLiveRunChangedData>;
 
 export const EvalSweepKind = { Try: 'try', Cheapest: 'cheapest' } as const;
 export type EvalSweepKind = (typeof EvalSweepKind)[keyof typeof EvalSweepKind];
@@ -1049,8 +1027,6 @@ export const EvalSweepDto = z.object({
       runId: EvalLiveRunId.nullable(),
     }),
   ),
-  startedAt: z.string(),
-  endedAt: z.string().nullable(),
 });
 export type EvalSweepDto = z.infer<typeof EvalSweepDto>;
 
@@ -1072,12 +1048,3 @@ export const EvalSwitchBody = z.strictObject({
   slot: z.string().min(1).max(100).nullable(),
 });
 export type EvalSwitchBody = z.infer<typeof EvalSwitchBody>;
-
-/** `eval.sweep_changed`: a sweep started, moved to its next step or ended. */
-export const EvalSweepChangedData = z.object({
-  projectId: ProjectId,
-  suiteKey: EvalSuiteKey,
-  sweepId: EvalSweepId,
-  state: z.enum(EvalSweepState),
-});
-export type EvalSweepChangedData = z.infer<typeof EvalSweepChangedData>;

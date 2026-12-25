@@ -99,7 +99,6 @@ export interface KeptWorkGate {
   isParking(taskId: TaskId): boolean;
 }
 
-/** What the kept-work gate reads of the delivery context. */
 export type KeptWorkGateContext = Pick<DeliveryContext, 'onWorkQueued'>;
 
 /** Holds a task's runs back while a park moves its work out of Your folder. */
@@ -122,7 +121,6 @@ export function createKeptWorkGate(ctx: KeptWorkGateContext): KeptWorkGate {
   };
 }
 
-/** What the start's put-back reads of the delivery context. */
 export type PutBackAtStartContext = Pick<
   DeliveryContext,
   'state' | 'jobs' | 'folderHold' | 'putBack' | 'logger'

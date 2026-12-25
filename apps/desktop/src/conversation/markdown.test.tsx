@@ -171,19 +171,6 @@ describe('a link', () => {
     vi.restoreAllMocks();
   });
 
-  it("opens through the shell's confirming command in Tauri, never the opener plugin", async () => {
-    const calls: { cmd: string; args: unknown }[] = [];
-    mockIPC((cmd, args) => {
-      calls.push({ cmd, args });
-      return true;
-    });
-    draw('[docs](https://ok.example/a)');
-    fireEvent.click(screen.getByRole('link', { name: 'docs' }));
-    await vi.waitFor(() => {
-      expect(calls).toEqual([{ cmd: 'open_web_link', args: { url: 'https://ok.example/a' } }]);
-    });
-  });
-
   it('is focusable and opens on Enter, with no address in the page to open unasked', async () => {
     const calls: { cmd: string; args: unknown }[] = [];
     mockIPC((cmd, args) => {

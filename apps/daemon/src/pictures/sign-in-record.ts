@@ -55,7 +55,6 @@ export function signInRecordOf(db: DbReader, projectId: ProjectId): SignInRecord
   return parsed.success ? parsed.data : null;
 }
 
-/** A sign-in that failed, as the record keeps it. */
 export interface FailedSignIn {
   readonly problem: string;
   readonly exitCode: number | null;

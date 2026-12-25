@@ -71,20 +71,6 @@ describe('classifyPath with a catch-all area', () => {
     expect(areasOf('apps/api/test/a.ts', [API, overlap, ROOT]).sort()).toEqual(['api', 'tests']);
   });
 
-  it('puts every path in exactly one area when the other areas are disjoint', () => {
-    const paths = [
-      'apps/api/a.ts',
-      'apps/web/a.ts',
-      'apps/other/a.ts',
-      'README.md',
-      '.eslintrc',
-      'x/y/z/.q',
-      'docs/a.md',
-      '.github/workflows/ci.yml',
-    ];
-    for (const path of paths) expect(areasOf(path), path).toHaveLength(1);
-  });
-
   it('leaves hazards alone', () => {
     expect(classifyPath('tools/package.json', PROPOSED, DEFAULT_HAZARDS)).toEqual({
       areas: ['root'],

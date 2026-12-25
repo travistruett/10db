@@ -38,7 +38,6 @@ export function useMergeTo(view: PassViewDto): string | null {
   return lands === 'close' ? view.pass.returnBranch : null;
 }
 
-/** Where the gate runs, in words. */
 function gateLine(gate: PassPullRequestGate): string {
   switch (gate) {
     case PassPullRequestGate.Scratch:

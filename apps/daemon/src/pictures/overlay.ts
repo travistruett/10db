@@ -7,7 +7,6 @@ export interface OverlaySelector {
   readonly framework: string;
   /** Present only while the overlay is up. */
   readonly selector: string;
-  /** The overlay's own text. */
   readonly text: string;
 }
 

@@ -45,11 +45,6 @@ async fn chosen_in_panel(app: &tauri::AppHandle) -> Result<Vec<PathBuf>, String>
         .map_err(|error| error.to_string())
 }
 
-#[cfg(not(target_os = "macos"))]
-async fn chosen_in_panel(_app: &tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
-    Err("There is no Mac panel here.".to_owned())
-}
-
 /// Opens the panel and answers what was picked. What an earlier panel left unread can't be read from here on.
 #[tauri::command]
 pub async fn pick_files_or_folders(

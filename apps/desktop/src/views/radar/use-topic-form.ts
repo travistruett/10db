@@ -88,8 +88,6 @@ export interface TopicForm {
   readonly problems: FormProblems;
   /** A line for the bar when any field has a problem; each says its own reason. */
   readonly error: string | null;
-  /** When the topic's last patch landed. */
-  readonly savedAt: Date | null;
   readonly saving: boolean;
   /** Sets a field; `commit` also saves it now (a draft's selects and toggles). */
   readonly update: <K extends BriefField>(
@@ -207,7 +205,6 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   const [seen, setSeen] = useState(server);
   const [changed, setChanged] = useState<ReadonlySet<BriefField>>(new Set());
   const [problems, setProblems] = useState<FormProblems>({});
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
   // Mutable bookkeeping the handlers share: the patch queue, what was last sent per field, the newest value of each
   // edited field (a blur can arrive before a render with the value its change just set) and failures not yet shown.
   const [work] = useState(() => new FormWork());
@@ -262,7 +259,6 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
       try {
         await patch.mutateAsync(next);
         work.saved(sentFields);
-        setSavedAt(new Date());
         setProblems((now) =>
           Object.fromEntries(Object.entries(now).filter(([k]) => !fields.includes(k))),
         );
@@ -304,7 +300,6 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     unsaved,
     problems,
     error: Object.keys(problems).length > 0 ? 'Fix the fields marked in red.' : null,
-    savedAt,
     saving: patch.isPending,
     update: (field, value, commit = false) => {
       setEdits((now) => ({ ...now, [field]: value }));

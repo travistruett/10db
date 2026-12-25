@@ -26,7 +26,6 @@ export function secretReadCardFoldKey(real: string): string {
 /** The fold-key prefixes of every Read card, for closing one whose runs are finished. */
 export const READ_CARD_PREFIXES = [PREFIX, SECRET_PREFIX] as const;
 
-/** The path a Read card's fold key names. */
 const pathOf = (foldKey: string): string => foldKey.slice(PREFIX.length);
 
 /**

@@ -47,7 +47,6 @@
         --cyan: #009c8f;
         --orange: #c25d1e;
         --violet: #8762c6;
-        --shadow: rgba(16, 60, 72, 0.22);
         color-scheme: light;
       }
       .app {
@@ -813,12 +812,6 @@
         font-style: normal;
         color: var(--dim);
       }
-      @media (prefers-reduced-motion: reduce) {
-        .ttab .run,
-        .cursor {
-          animation: none;
-        }
-      }
 
       /* features: a spine between the rail and the content ties them together.
    The active rail item marks the spine; each panel branches off it with a hairline and a node;
@@ -1051,7 +1044,6 @@
       }
       .cap {
         font-size: 13.5px;
-        color: var(--dim);
         margin-top: 10px;
         line-height: 1.5;
       }
@@ -1064,9 +1056,6 @@
       .card {
         border-radius: 14px;
         padding: 18px;
-        box-shadow:
-          0 24px 60px -20px var(--shadow),
-          0 0 0 1px rgba(16, 60, 72, 0.3);
         background: var(--bg0);
         min-width: 0;
         font-size: 13px;
@@ -1246,13 +1235,6 @@
         color: var(--dim);
       }
 
-      h2 {
-        letter-spacing: -0.03em;
-        line-height: 1.06;
-        font-weight: 600;
-        font-size: clamp(2.2rem, 4.4vw, 3.6rem);
-      }
-
       @media (prefers-reduced-motion: reduce) {
         * {
           animation: none !important;
@@ -1265,7 +1247,6 @@
           gap: 0;
         }
         .frail {
-          position: sticky;
           top: 0;
           z-index: 4;
           flex-direction: row;
@@ -1330,7 +1311,6 @@
         .hero-shot .win {
           left: 0;
           top: 0;
-          transform: none;
           width: 760px;
           height: 500px;
         }
@@ -1562,9 +1542,6 @@
       .card.ext {
         background: #ffffff;
         color: #1d1c1d;
-        box-shadow:
-          0 24px 60px -20px var(--shadow),
-          0 0 0 1px rgba(29, 28, 29, 0.12);
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         padding: 0;
       }
@@ -1823,8 +1800,6 @@
         margin-top: 12px;
       }
       .page {
-        background: #fbfbf8;
-        border-radius: 10px;
         padding: 18px 20px;
         color: #1f2a30;
         display: grid;
@@ -1930,10 +1905,6 @@
       .share .sh-bar b {
         color: #1d1c1d;
         font-weight: 600;
-      }
-      .share .page {
-        background: none;
-        border-radius: 0;
       }
       .sh-note {
         display: flex;
@@ -2090,7 +2061,6 @@
           display: none;
         }
         .pb {
-          font-size: 10.5px;
           grid-template-columns: 54px repeat(5, minmax(0, 1fr));
         }
       }
@@ -3134,20 +3104,6 @@
         );
         addEventListener('resize', track);
         track();
-
-        var seg = document.getElementById('segue');
-        if ('IntersectionObserver' in window) {
-          var io2 = new IntersectionObserver(
-            function (es) {
-              if (es[0].isIntersecting) {
-                seg.classList.add('scene-on');
-                io2.disconnect();
-              }
-            },
-            { threshold: 0.3 },
-          );
-          io2.observe(seg);
-        }
 
         document.getElementById('copy').addEventListener('click', function () {
           var btn = this,

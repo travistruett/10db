@@ -294,7 +294,6 @@ export function supersedePrincipleRecord(
   );
 }
 
-/** The builder retires a principle. */
 export function retirePrincipleRecord(
   ctx: WriteContext,
   id: PrincipleId,

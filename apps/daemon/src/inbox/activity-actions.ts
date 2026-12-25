@@ -24,7 +24,6 @@ import {
   type WriteContext,
 } from '@10db/db';
 import type { StateStore } from '../events';
-import { CardTier } from './card-tier';
 import { postNotice } from './notice';
 import { postRuleAsksNotice, type UndoneLine } from './rule-asks-card';
 
@@ -132,7 +131,6 @@ export function createActivityActions(deps: {
       deps.state.write((ctx) => {
         markRowUndone(ctx, seq);
         postNotice(ctx, {
-          tier: CardTier.Notice,
           projectId: data.projectId,
           taskId: data.taskId,
           key: `undo:${String(seq)}`,

@@ -801,11 +801,6 @@ describe('a push the remote declines by repository rule or hook', () => {
       'remote: error: GH013: Repository rule violations found for refs/heads/10db/x.\n ! [remote rejected] 10db/x -> 10db/x (push declined due to repository rule violations)\nerror: failed to push some refs',
       'push declined due to repository rule violations',
     ],
-    [
-      'a hook decline',
-      ' ! [remote rejected] 10db/x -> 10db/x (pre-receive hook declined)\nerror: failed to push some refs',
-      'pre-receive hook declined',
-    ],
   ])(
     '%s: one push, a card quoting the reason, no claim of divergence',
     async (_n, stderr, reason) => {

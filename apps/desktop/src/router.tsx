@@ -375,15 +375,6 @@ const boardRoute = createRoute({
   },
   component: BoardPage,
 });
-const tasksRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/tasks',
-  beforeLoad: () => {
-    // TanStack Router's redirect is thrown by design.
-    // oxlint-disable-next-line typescript/only-throw-error -- TanStack Router redirects by throwing.
-    throw redirect({ to: '/board' });
-  },
-});
 
 const settingsIndexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -432,7 +423,6 @@ const routeTree = rootRoute.addChildren([
   radarTopicRoute,
   knowledgeRoute,
   evalsRoute,
-  tasksRoute,
   settingsIndexRoute,
   settingsRoute,
 ]);

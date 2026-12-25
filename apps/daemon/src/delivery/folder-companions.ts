@@ -52,7 +52,6 @@ const SCRIPT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](
 const PYTHON_FROM = /^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(.+)$/gm;
 const PYTHON_IMPORT = /^[ \t]*import[ \t]+(.+)$/gm;
 
-/** The module specifiers a script file imports. */
 function scriptSpecifiers(text: string): string[] {
   return [...text.matchAll(SCRIPT_SPECIFIER)].map((m) => m[1] ?? '');
 }

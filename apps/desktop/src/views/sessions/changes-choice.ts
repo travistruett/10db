@@ -9,8 +9,4 @@ export const changesChoice = {
   set: (chatId: string, open: boolean): void => {
     chosen.set(chatId, open);
   },
-  /** A session starts afresh. */
-  forget: (chatId: string): void => {
-    chosen.delete(chatId);
-  },
 };

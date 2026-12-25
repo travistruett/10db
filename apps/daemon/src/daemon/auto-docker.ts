@@ -95,15 +95,11 @@ export function autoDocker(inner: GateRunner, deps: AutoDockerDeps): GateRunner 
       if (!on && !project.sandboxDockerOptOut && (await seenToCallDocker(project, request.command)))
         on = turnOn(project, DockerWhy.Called);
       const result = await inner.run(withSwitch(request, on));
-      // A refused docker turns nothing on and reruns nothing: the gate runs lane-written code, so a
-      // lane could cause the refusal. The builder gets one note and decides, unless they already
-      // turned Docker off by hand.
       const failedOnRefusal =
         result.exitCode !== 0 &&
         !result.timedOut &&
         !result.aborted &&
         result.dockerRefused === true;
-      // One note per project, ever: once the builder answered one, a later refusal raises none.
       if (
         !on &&
         !project.sandboxDockerOptOut &&

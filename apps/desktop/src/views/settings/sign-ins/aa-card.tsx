@@ -27,7 +27,6 @@ import { IntegrationCard, StateText } from './integration-card';
 const KEY_FIELD = 'Artificial Analysis key';
 const LAST_GOOD = 'Routing uses the last good scores.';
 
-/** The card's state line, in words. */
 function headline(status: BenchmarkStatusDto): string {
   if (status.off) return 'Off: 10db was started with TENDB_BENCHMARKS=off';
   if (!status.keyConfigured) return 'No key.';

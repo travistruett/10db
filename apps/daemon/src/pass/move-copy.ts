@@ -45,7 +45,6 @@ function notNowAnswered(db: DbReader, pass: PassDto, taskId: TaskId): InboxItemD
     projectId: pass.projectId,
     states: [InboxState.Answered, InboxState.Delivering, InboxState.Resolved],
   }).find((item) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const detail = PassMoveToCopyDetail.safeParse(item.detail);
     return (
       detail.success &&
@@ -103,7 +102,6 @@ export function askMoveToCopy(
   const open = findOpenByFoldKey(ctx.tx, input.pass.projectId, key);
   // A hazard's card says what the agent waits on: a broken preview never words it over.
   if (open !== undefined) {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const held = PassMoveToCopyDetail.safeParse(open.detail);
     if (held.success && held.data.hazard !== null)
       return { inboxId: open.id, notNow: false, hazardCard: true };
@@ -168,7 +166,6 @@ export async function answerMoveToCopy(
   item: InboxItemDto,
   answer: InboxAnswer,
 ): Promise<void> {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const detail = PassMoveToCopyDetail.safeParse(item.detail);
   if (!detail.success || answer.choice !== PASS_MOVE_TO_COPY_CHOICE) return;
   const { taskId, workstreamId, hazard, route } = detail.data;

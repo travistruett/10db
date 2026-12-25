@@ -95,25 +95,6 @@ mod keychain {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
-impl TokenStore for LoginKeychain {
-    fn exists(&self, _url: &str) -> Result<bool, HostError> {
-        Err(HostError::Store("There is no Keychain here.".to_owned()))
-    }
-
-    fn read(&self, _url: &str) -> Result<Option<String>, HostError> {
-        Err(HostError::Store("There is no Keychain here.".to_owned()))
-    }
-
-    fn write(&self, _url: &str, _token: &str) -> Result<(), HostError> {
-        Err(HostError::Store("There is no Keychain here.".to_owned()))
-    }
-
-    fn delete(&self, _url: &str) -> Result<(), HostError> {
-        Err(HostError::Store("There is no Keychain here.".to_owned()))
-    }
-}
-
 /// One host as `host_state` answers it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HostEntry {

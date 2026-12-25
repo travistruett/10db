@@ -23,7 +23,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import type { EventBus } from '../events';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import { carryOverDue, followOnKey, isMergedClose, mergedClosePlanToken } from '../delivery';
 import type { CloseDeps } from './close';
 
@@ -177,7 +177,6 @@ export async function carryOver(deps: CloseDeps, passId: PassId): Promise<void> 
   ].join(' ');
   deps.state.write((ctx) => {
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: pass.projectId,
       taskId: null,
       key: followOnKey(passId),

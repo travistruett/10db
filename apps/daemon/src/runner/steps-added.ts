@@ -1,6 +1,6 @@
 import { rigorTitle, StepRole, type Rigor, type WorkstreamStep } from '@10db/contracts';
 import type { WorkstreamRow, WriteContext } from '@10db/db';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 
 /** How a step is named where the builder reads why the run gained it. */
 const STEP_NAME: Readonly<Record<StepRole, string>> = {
@@ -55,7 +55,6 @@ export function noteStepsAdded(
   });
   const names = input.added.map((s) => STEP_NAME[s.role]).join(' and ');
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId: row.projectId,
     taskId: row.taskId,
     key: `steps-added:${row.id}`,

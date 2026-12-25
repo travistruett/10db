@@ -10,7 +10,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { settleLandedRuns } from '../acceptance';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import type { RereadOutcome } from '../runner';
 import { linkHolderOf, queueIssueCheck } from './loop';
 
@@ -70,7 +70,6 @@ export interface RereadLoopDeps {
   readonly onQueued?: (holder: TaskId) => void;
 }
 
-/** What one pass did, by outcome. */
 export interface RereadLoopResult {
   readonly read: number;
   readonly missed: number;
@@ -89,7 +88,6 @@ function recordMiss(
     setAppSetting(ctx, rereadKey(id), { tries, nextAt: next.toISOString() });
     const row = getWorkstreamRow(ctx.tx, id);
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: row.projectId,
       taskId: row.taskId,
       key: `unread:${id}`,

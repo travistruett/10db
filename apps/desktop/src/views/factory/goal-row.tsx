@@ -43,8 +43,6 @@ interface GoalLinkRowProps extends GoalRowLine {
 interface GoalFoldRowProps extends GoalRowLine {
   readonly goalId?: undefined;
   readonly expanded: boolean;
-  /** The region's rows are goal rows themselves (the Done line), so it keeps the card's columns: no inset. */
-  readonly flush?: boolean;
   readonly onToggle: () => void;
   /** The region under the row; rendered only while the row is open. */
   readonly children: ReactNode;
@@ -76,7 +74,6 @@ export function GoalRow(props: GoalRowProps) {
     button.current?.focus();
   }
 
-  const flush = fold?.flush ?? false;
   return (
     <Box
       onKeyDown={onKeyDown}
@@ -143,14 +140,7 @@ export function GoalRow(props: GoalRowProps) {
         </HoverCard.Dropdown>
       </HoverCard>
       {fold !== null && expanded ? (
-        <Box
-          id={regionId}
-          role="region"
-          aria-labelledby={titleId}
-          px={flush ? 0 : 'md'}
-          pt={flush ? 0 : 'xs'}
-          pb={flush ? 0 : 'md'}
-        >
+        <Box id={regionId} role="region" aria-labelledby={titleId}>
           {fold.children}
         </Box>
       ) : null}

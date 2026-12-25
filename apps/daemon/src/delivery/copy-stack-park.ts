@@ -1,7 +1,6 @@
 import { BatchState, type BatchId, type CopyId, type ProjectId } from '@10db/contracts';
 import { getBatch, getProject, listWorkstreamPlaces } from '@10db/db';
 import { pause } from '../clock';
-import { CardTier } from '../inbox';
 import {
   ContainerStart,
   copyContainers,
@@ -228,7 +227,6 @@ const bullets = (lines: readonly string[]): string => lines.map((line) => `- ${l
 
 const parkNotices = {
   stillRunning: (batch: Subject, left: readonly string[]): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `copy-containers-running:${batch.key}`,
     tone: 'warning',
@@ -239,7 +237,6 @@ const parkNotices = {
         : `Its check did not pass, and 10db could not stop everything its copy runs in Docker:\n${bullets(left)}`,
   }),
   notStarted: (batch: Subject, left: readonly string[]): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     key: `copy-containers-stopped:${batch.key}`,
     tone: 'warning',

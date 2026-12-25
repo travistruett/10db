@@ -39,7 +39,6 @@ interface DoneTask {
   readonly effectiveRigor: Rigor;
 }
 
-/** What one done task took. */
 interface TaskWork {
   readonly task: DoneTask;
   readonly steps: number;

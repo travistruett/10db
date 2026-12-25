@@ -50,7 +50,6 @@ export const chatKeys = {
 const ChatList = z.array(ChatDto);
 const FileMatches = z.array(ProjectFileMatchDto);
 
-/** How many sessions Recent lists. */
 export const RECENT_SESSIONS = 6;
 
 const NO_CHATS: readonly ChatDto[] = [];
@@ -347,7 +346,6 @@ export function useShowPlan() {
   });
 }
 
-/** Brings an archived chat back. */
 export function useUnarchiveChat() {
   const { client } = useDaemon();
   const queryClient = useQueryClient();

@@ -93,7 +93,6 @@ const undescribed: SignOffDeps['describePage'] = () => Promise.resolve(null);
 export interface PassWorld {
   readonly h: DeliveryHarness;
   readonly opened: PassOpened;
-  /** The pass's branch. */
   readonly branch: string;
   /** The folder of the pass's copy, where its pages' files are. */
   readonly copy: string;
@@ -117,7 +116,6 @@ export interface PassWorld {
   git$(...args: string[]): string;
   /** Commits a file on the pass's branch in the copy, as the builder's own hand commit does; the commit. */
   commit(path: string, content?: string): string;
-  /** The task's run. */
   runOf(task: TaskDto): WorkstreamId;
   /** Starts the task's next turn, as a message going into its session does, or answers the open one. */
   startTurn(task: TaskDto): PassTurnDto;

@@ -23,7 +23,6 @@ import {
 } from '../delivery';
 import { WORKTREE_LOCK_PREFIX } from '../git';
 import { forgetCopyStorageState, trackedEnvFilesAt } from '../pictures';
-import { CardTier } from '../inbox';
 import { copyAppPort, removeCopyStack } from '../sandbox';
 import { copyDocker } from './copy-docker';
 
@@ -176,7 +175,6 @@ export async function retireCut(
         recordOrphanStack(deps.state, { copyId: journal.copyId, project: stackProject });
         deps.inbox.notice({
           projectId: project.id,
-          tier: CardTier.Notice,
           taskId: null,
           key: `copy-stack-engine-down:${journal.copyId}`,
           tone: 'warning',
@@ -191,7 +189,6 @@ export async function retireCut(
         );
         deps.inbox.notice({
           projectId: project.id,
-          tier: CardTier.Notice,
           taskId: null,
           key: `copy-stack-not-removed:${journal.copyId}`,
           tone: 'warning',

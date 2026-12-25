@@ -25,7 +25,6 @@ export const KnowledgeSource = z.strictObject({
 });
 export type KnowledgeSource = z.infer<typeof KnowledgeSource>;
 
-/** What a list item is: a decision or a principle. */
 export const KnowledgeItemKind = { Decision: 'decision', Principle: 'principle' } as const;
 export type KnowledgeItemKind = (typeof KnowledgeItemKind)[keyof typeof KnowledgeItemKind];
 

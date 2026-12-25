@@ -1,6 +1,6 @@
 import { BuilderToolName, ChatGitToolName, ChatToolName } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { CHAT_MCP_TOOLS, chatProfile } from './hooks';
+import { chatProfile } from './hooks';
 import { CHAT_TOOL_POLICY } from './tool-policy';
 
 // Sessions spec §6.6: every builder tool is on a chat's server, plus set_title and the git tools; four ask the builder.
@@ -14,18 +14,6 @@ const JUDGED: string[] = [
 ];
 
 describe('the chat tool policy', () => {
-  it.each(
-    [
-      ...Object.values(BuilderToolName),
-      ChatToolName.SetTitle,
-      ...Object.values(ChatGitToolName),
-    ].map((name) => ({ name })),
-  )('$name has its policy', ({ name }) => {
-    expect(CHAT_TOOL_POLICY[name]).toBe(
-      ASKS.includes(name) ? 'asks' : JUDGED.includes(name) ? 'judged' : 'runs',
-    );
-  });
-
   it('names every builder tool, set_title, get_task, get_inbox_card, offer_task_actions, suggest_criteria, get_radar_finding, get_radar_report, the topic draft tools and the git tools, and nothing else', () => {
     expect(new Set(Object.values(ChatToolName))).toEqual(
       new Set([
@@ -62,6 +50,5 @@ describe('the chat tool policy', () => {
         .map(([name]) => name)
         .sort(),
     ).toEqual([...JUDGED].sort());
-    expect(CHAT_MCP_TOOLS).toHaveLength(Object.values(ChatToolName).length);
   });
 });

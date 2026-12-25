@@ -57,7 +57,6 @@ function locked(): WorktreeEntry[] {
   return worktrees().filter((e) => e.locked?.startsWith('10db bat_') === true);
 }
 
-/** git in a batch's worktree. */
 function gitIn(path: string, ...args: string[]): string {
   return execFileSync('git', ['-C', path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
     .toString()

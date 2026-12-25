@@ -35,7 +35,6 @@ const choose = (
 ) =>
   chooseLandingHead(candidates, {
     protection: LandingProtection.UpToDate,
-    fullRound: true,
     baseRed: false,
     memory: EMPTY,
     now: NOW,
@@ -68,11 +67,6 @@ describe('chooseLandingHead', () => {
       'no rule is left alone',
       choose([candidate(a, 3)], { protection: LandingProtection.None }),
       none(LineWait.NotProtected),
-    ],
-    [
-      'a partial round does nothing',
-      choose([candidate(a, 3)], { fullRound: false }),
-      none(LineWait.PartialRound),
     ],
     [
       'a red base does nothing',

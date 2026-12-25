@@ -24,11 +24,8 @@ const DAEMON_MARK = /^10db-daemon-([1-9][0-9]*)$/;
 /** A 10db daemon's entry on its command line: a bundle's `daemon.mjs`, or `src/main.ts` from source. */
 const DAEMON_ENTRY = /(?:^|[\s/])(?:daemon\.mjs|src\/main\.ts)(?:\s|$)/;
 
-/** What a sweep did. */
 export interface SweepReport {
-  /** Stale entries removed. */
   readonly removed: number;
-  /** Stale ones that could not be removed. */
   readonly failed: number;
   /** A live daemon whose mark kept the sweep from running, or null. */
   readonly sharedWith: number | null;

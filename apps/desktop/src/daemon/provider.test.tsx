@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION } from '@10db/contracts';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse, ws } from 'msw';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { baseHandlers, daemonUrl, renderWithDaemon, server, TEST_CONNECTION } from '../test/daemon';
@@ -37,31 +37,6 @@ describe('DaemonProvider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hide Steps' }));
   });
 
-  it('shows the steps behind a control, in the order they happened, and remembers the choice', async () => {
-    const failing: ConnectionResolver = () => Promise.reject(new Error('no daemon yet'));
-    const readShell: ShellStartupReader = () =>
-      Promise.resolve({
-        daemonStartedAt: Date.now(),
-        steps: [{ label: 'Updating the database', at: Date.now() }],
-        exit: null,
-        updatingTo: null,
-      });
-    const first = renderWithDaemon(<StatusProbe />, { resolve: failing, readShell });
-    expect(await screen.findByText('Updating the database…')).toBeTruthy();
-    expect(screen.queryByText('Window loaded')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show Steps' }));
-    expect(await screen.findByText('Window loaded')).toBeTruthy();
-    expect(screen.getByText('Daemon started')).toBeTruthy();
-    expect(await screen.findByText(/Asked the daemon, try 1/)).toBeTruthy();
-    // A new window opens on the list again.
-    cleanup();
-    first.queryClient.clear();
-    renderWithDaemon(<StatusProbe />, { resolve: failing, readShell });
-    expect(await screen.findByText('Window loaded')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Steps' }));
-    expect(screen.queryByText('Window loaded')).toBeNull();
-  });
-
   it.each([
     [
       'the daemon exited',
@@ -81,14 +56,6 @@ describe('DaemonProvider', () => {
     for (const word of words) expect(await screen.findByText(word)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try Again' }) !== null).toBe(signal.exit !== null);
     expect(screen.queryByRole('button', { name: 'Open Log' }) !== null).toBe(signal.exit !== null);
-  });
-
-  it('renders the app once the daemon answers', async () => {
-    server.use(...baseHandlers());
-    renderWithDaemon(<StatusProbe />);
-    await waitFor(() => {
-      expect(probeText()).toBe(`connected ${TEST_CONNECTION.url}`);
-    });
   });
 
   it('stops at a version mismatch instead of rendering the app', async () => {

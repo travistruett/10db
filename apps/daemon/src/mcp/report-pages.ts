@@ -28,7 +28,6 @@ export interface ReportedRoutes {
  */
 export function judgeReportedRoutes(input: {
   readonly appUrl: AppUrl | null;
-  /** The routes of the project's page areas. */
   readonly areaRoutes: readonly string[];
   readonly refusal: string | null;
   readonly per: 'turn' | 'run';

@@ -76,7 +76,6 @@ export function GoalList({
           title="Done"
           status={done.length === 1 ? '1 goal' : `${String(done.length)} goals`}
           expanded={doneShown}
-          flush
           onToggle={() => {
             setDoneShown(!doneShown);
           }}

@@ -30,7 +30,6 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
   { route: '/goals/:goalId' },
   { route: '/goals/:goalId/shape' },
   { route: '/tasks/:taskId/shape' },
-  { route: '/tasks/:taskId/step-plan' },
   { route: '/shapes/:shapeId' },
   // A mock-up the builder dropped into Plan: one file read from the data directory, drawn as an <img>.
   { route: '/shapes/:shapeId/attachments/:attachmentId/image' },
@@ -94,8 +93,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "Reading a goal's digest moves the goal's last-opened mark, which is a write.",
   '/accounts/:accountId/identity':
     "Reading an account's identity runs a command against the account's login.",
-  '/accounts/:accountId/signin':
-    "The sign-in command is for the builder's own terminal, not for a screen; a screen can't start a sign-in either (POST /accounts/:accountId/connect).",
   '/system':
     'A system check probes the machine and runs commands; ?recheck=1 runs them again on every read.',
   '/workstreams/:id/changes':
@@ -230,13 +227,11 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/stakeholders/timers': 'No screen draws a setting.',
   '/tasks/:taskId/question-routes': 'No screen draws who answers a task.',
   '/inbox/:id/compose': "A drafted message is for the builder's own window, not for a screen.",
-  '/model-profiles': 'No screen draws a setting.',
   '/kinds': 'No screen draws a setting.',
   '/playbook': 'No screen draws a setting.',
   '/playbook/move-report': 'No screen draws a setting.',
   '/projects/:projectId/playbook': 'No screen draws a setting.',
   '/judge': 'No screen draws a setting.',
-  '/judge/calls': 'No screen draws a setting.',
   '/judge/calls/page': 'No screen draws a setting.',
   '/judge/decisions': 'No screen draws a setting.',
   '/judge/replay': 'No screen draws a setting.',
@@ -244,7 +239,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/rules/stats': 'No screen draws a setting.',
   '/judge/models': 'No screen draws a setting.',
   '/benchmarks/status': 'No screen draws a benchmark.',
-  '/benchmarks/models': 'No screen draws a benchmark.',
   '/models': 'No screen draws the model list.',
   '/models/picks': 'No screen draws the model list.',
   '/models/measures': 'No screen draws the model list.',
@@ -315,8 +309,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/chats/:chatId/files':
     "A session's files are the builder's own, and no screen Plan draws shows them.",
-  '/second-opinions/:id':
-    "A second opinion is the builder's own brief to another model, and no screen Plan draws shows it.",
   '/chats/:chatId/work':
     "A session's git state reads its checkout, and no screen Plan draws shows it.",
   '/chats/:chatId/changes':

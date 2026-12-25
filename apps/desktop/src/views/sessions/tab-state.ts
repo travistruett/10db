@@ -50,7 +50,6 @@ export interface TabWords {
   readonly mark: 'dot_blue' | 'dot_yellow' | 'alert_red' | 'pause_orange' | 'terminal_dim' | null;
   readonly ring: 'yellow' | 'red' | null;
   readonly bold: boolean;
-  /** The title is dimmed. */
   readonly dim: boolean;
 }
 

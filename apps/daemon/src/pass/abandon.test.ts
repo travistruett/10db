@@ -573,9 +573,6 @@ describe('abandonPass', () => {
           await restarted.jobs.idle();
 
           expectAbandoned(w, name);
-          expect
-            .soft(getPass(w.h.store.db, w.opened.pass.id), name)
-            .toMatchObject({ state: PassState.Abandoned });
         }
       },
     );

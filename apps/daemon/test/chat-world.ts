@@ -6,28 +6,19 @@ import {
   type SupportedAccountKind,
   type ChatDto,
   type ChatId,
-  type ConversationId,
   type DaemonEvent,
   type Effort,
   type ProjectDto,
   type ProjectInput,
 } from '@10db/contracts';
-import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import {
-  chatOfConversation,
-  createTestStore,
-  seedProject,
-  setChatWork,
-  type Store,
-} from '@10db/db';
+import { createTestStore, seedProject, setChatWork, type Store } from '@10db/db';
 import { ManualClock } from '../src/clock';
 import {
   chatHooks,
   createChatLiveSessions,
   createChatService,
   applyChatWorkAnswer,
-  chatRoot,
   createChatWorkService,
   type ChatMoveDeps,
   type ChatWorktrees,
@@ -36,7 +27,6 @@ import {
   type ChatHooksDeps,
   type ChatService,
 } from '../src/chat';
-import { KeychainService } from '../src/environment';
 import { createFolderHold, type FolderHold } from '../src/folder-hold';
 import { createExploreEngine, pictureLimitsFor, type ExploreEngine } from '../src/conversation';
 import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../src/events';
@@ -48,7 +38,6 @@ import { fileAccessJudge } from '../src/sandbox';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
 import type { ShapeLaunch } from '../src/shape';
 import { shapeAgentModels } from '../src/shape';
-import { createTakeoverService, prepareTakeover, type TakeoverService } from '../src/takeover';
 import { tempDir } from './fixtures';
 
 // A project's chats on a real store, the explore engine and the fake adapter: the chat service and
@@ -83,27 +72,6 @@ export interface ChatWorld {
   readonly project: ProjectDto;
   readonly dataDir: string;
   readonly events: DaemonEvent[];
-  /** The builder's terminal: Open in Terminal, Again, Copy the Command and Hand Back. */
-  readonly takeover: TakeoverService;
-  /** What the opener was asked to open, in order. */
-  readonly opened: { readonly app: string; readonly script: string }[];
-  /** The terminal side of the world, which a test sets. */
-  readonly terminal: {
-    app: 'terminal' | 'iterm' | 'copy';
-    /** The opener fails with this. */
-    openerFails: Error | null;
-    /** The servers' preparation waits for this. */
-    prepareGate: Promise<void> | null;
-    /** What the project's checkout differs from HEAD in. */
-    changed: string[];
-    /** Reading what changed fails with this (a git failure). */
-    changedFails: Error | null;
-    /** Removing a set's servers throws. */
-    removeFails: boolean;
-    /** What the servers' preparation says it left out. */
-    serverNotes: string[];
-    setupNotes: string[];
-  };
   /** Moves the project to an account of this kind: the next launch and the next `models` see it. */
   launchOn(kind: SupportedAccountKind): void;
   /** Puts a chat where it works in the builder's checkout, as a choice of Here does. */
@@ -266,17 +234,14 @@ export function chatWorld(
       ...(opts.tendb === undefined ? {} : { judge: opts.tendb({ store }) }),
     }),
   );
-  let takeoverService: TakeoverService | null = null;
   const chat = createChatService({
     fullAccessNotes: () => [],
     state,
     engine,
     folderHold,
-    clock,
     dataDir: dir.path,
     shapesDir: join(dir.path, 'shapes'),
     log: silentLogger,
-    now: () => clock.now(),
     modelsOf: () => ({
       default: 'claude-opus-5-5',
       offered: [
@@ -285,112 +250,10 @@ export function chatWorld(
       ],
     }),
     webSearchOf: () => adapter.capabilities(launched, null).webSearch,
-    takeover: () => takeoverService,
     reopenBranch: (chatId) => work.reopen(chatId),
     ...(opts.worktrees === undefined ? {} : { worktrees: opts.worktrees({ state }) }),
   });
   chatService = chat;
-  const terminal: ChatWorld['terminal'] = {
-    app: 'copy',
-    openerFails: null,
-    prepareGate: null,
-    changed: [],
-    changedFails: null,
-    removeFails: false,
-    serverNotes: [],
-    setupNotes: [],
-  };
-  const opened: { app: string; script: string }[] = [];
-  const sourceRoot = (conversationId: ConversationId): string => {
-    const row = chatOfConversation(state.db, conversationId);
-    const checkout = opts.checkout ?? '/repo';
-    return row === null ? checkout : chatRoot(row, { repoPath: checkout }).root;
-  };
-  const takeover = createTakeoverService({
-    state,
-    engine,
-    folderHold,
-    chats: () => chat,
-    work: () => work,
-    dataDir: dir.path,
-    now: () => clock.now(),
-    log: silentLogger,
-    app: () => terminal.app,
-    opener: (app, script) => {
-      opened.push({ app, script });
-      return terminal.openerFails === null
-        ? Promise.resolve()
-        : Promise.reject(terminal.openerFails);
-    },
-    sourceOf: (conv) => ({
-      // As production's: the session's root, which a branch session's worktree is.
-      cwd: sourceRoot(conv.id),
-      accountId: project.accountId,
-      kind: launched.kind,
-      harness: launched.harness,
-      model: 'claude-opus-5-5',
-      effort: 'high',
-      launch: {
-        set: {},
-        unset: [],
-        unsetPrefixes: ['TENDB_'],
-        keychain: [],
-        keychainService: KeychainService.Dev,
-        apiKeyHelperAccount: null,
-        scrub: false,
-        model: 'claude-opus-5-5',
-      },
-      web: false,
-    }),
-    prepare: (input, signal) =>
-      prepareTakeover(
-        {
-          adapter,
-          servers: async () => {
-            await terminal.prepareGate;
-            return {
-              instructions: 'Be kind.',
-              pluginDirs: [],
-              projectMcpServers: {},
-              yourMcpServers: {
-                docs: {
-                  connect: { type: 'http', url: 'https://docs.example/mcp', headers: null },
-                  claudeName: null,
-                  claudeOAuth: null,
-                  codex: {
-                    enabledTools: null,
-                    disabledTools: [],
-                    startupTimeoutSec: null,
-                    toolTimeoutSec: null,
-                    oauth: null,
-                    scopes: null,
-                    oauthResource: null,
-                    unused: [],
-                  },
-                },
-              },
-              notes: terminal.serverNotes,
-              tempDirs: [join(dir.path, 'server-temp')],
-              remove: () =>
-                terminal.removeFails
-                  ? Promise.reject(new Error('could not remove a set'))
-                  : Promise.resolve(),
-            };
-          },
-          onboard: () => Promise.resolve(),
-          newSetId: () => randomBytes(4).toString('hex'),
-        },
-        input,
-        signal,
-      ),
-    notesOf: () => adapter.takeoverNotes(),
-    setupNotes: () => terminal.setupNotes,
-    changedPaths: () =>
-      terminal.changedFails === null
-        ? Promise.resolve(terminal.changed)
-        : Promise.reject(terminal.changedFails),
-  });
-  takeoverService = takeover;
   return {
     store,
     state,
@@ -405,9 +268,6 @@ export function chatWorld(
     project,
     dataDir: dir.path,
     events,
-    takeover,
-    opened,
-    terminal,
     launchOn(kind) {
       launched.kind = kind;
       launched.harness = signInHarnessOf(kind);

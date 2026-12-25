@@ -52,7 +52,6 @@ export interface ShapeJevDeps {
   /** Null when the daemon has no judge. */
   readonly judge: Judge | null;
   readonly log: Logger;
-  readonly now: () => Date;
 }
 
 export interface ShapeJev {
@@ -127,7 +126,6 @@ type Truth = boolean | null;
 /** A conversation's rows and transcript, read once for every answer about it. */
 interface Conversation {
   readonly closed: boolean;
-  readonly messages: ReturnType<typeof listShapeMessages>;
   readonly proposals: ReturnType<typeof listShapeProposals>;
 }
 
@@ -174,7 +172,6 @@ function conversationReader(db: DbReader, now: Date): (shapeId: ShapeId) => Conv
       closed:
         shape.state === ShapeState.Converted ||
         now.getTime() - Date.parse(shape.updatedAt) >= IDLE_MS,
-      messages: listShapeMessages(db, shapeId),
       proposals: listShapeProposals(db, shapeId),
     };
     conversations.set(shapeId, conv);

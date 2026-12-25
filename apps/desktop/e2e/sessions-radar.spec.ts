@@ -1,12 +1,10 @@
-import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { claudeIsInstalled } from './claude-is-installed';
 import { openBriefRow } from './open-brief-row';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { escapeMenu } from './escape-menu';
-import { E2E_DIR } from './paths';
-import { FILES, Workstreams } from './session-fixtures';
+import { FILES } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
 
@@ -164,8 +162,6 @@ test.describe.serial('Radar', () => {
     expect(second.ok()).toBe(true);
     const secondId = ((await second.json()) as { account: { id: string } }).account.id;
     // The way Settings confirms a signed-in account: read what the agent reports, then record it.
-    const signin = await request.get(`${daemonUrl}/accounts/${secondId}/signin`, { headers: auth });
-    expect(signin.status(), await signin.text()).toBe(200);
     const seen = (await (
       await request.get(`${daemonUrl}/accounts/${secondId}/identity`, { headers: auth })
     ).json()) as { email: string | null; refusal: { seenIdentity: string | null } | null };
@@ -386,7 +382,6 @@ test.describe.serial('Radar', () => {
     await expect(
       page.getByRole('article', { name: /Drop the lane profile's disallowed list/ }),
     ).toBeVisible();
-    await page.screenshot({ path: join(E2E_DIR, 'updates-radar.png') });
     await page.getByRole('button', { name: 'Open in Radar' }).click();
     await expect(page).toHaveURL(/\/radar\/runs\/rrn_/);
   });
@@ -726,14 +721,5 @@ test.describe.serial('Radar', () => {
     await expect(
       page.getByText(/^(Web search|Live web search|No web search)$/).first(),
     ).toBeVisible();
-
-    // Later specs read Factory across projects: the task the report made is not left running.
-    const streams = Workstreams.parse(
-      await (
-        await request.get(`${daemonUrl}/workstreams?active=true`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    ).filter((w) => w.projectId === projectId);
-    for (const stream of streams)
-      await request.post(`${daemonUrl}/workstreams/${stream.id}/cancel`, { headers: auth });
   });
 });

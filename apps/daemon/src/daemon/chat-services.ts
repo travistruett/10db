@@ -44,11 +44,9 @@ export type ChatApiServices = Pick<
   | 'chatCommit'
   | 'chatPullRequest'
   | 'chatMerge'
-  | 'stopChatWaiting'
   | 'projectFolder'
   | 'chatModels'
   | 'openSecondOpinion'
-  | 'getSecondOpinion'
   | 'patchSecondOpinion'
   | 'askSecondOpinion'
   | 'cancelSecondOpinion'
@@ -75,7 +73,6 @@ export function createChatApiServices(deps: {
   readonly git: (repo: string, args: readonly string[]) => Promise<string>;
   /** What a session changed, read from its root. */
   readonly changes: ChatChanges;
-  /** The title row's git steps. */
   readonly titleRow: TitleRowGit;
   readonly now: () => Date;
   readonly log: Logger;
@@ -120,10 +117,6 @@ export function createChatApiServices(deps: {
     chatCommit: (id, request, signal) => deps.titleRow.commit(id, request, signal),
     chatPullRequest: (id, signal) => deps.titleRow.openPullRequest(id, signal),
     chatMerge: (id, signal) => deps.titleRow.merge(id, signal),
-    stopChatWaiting(id) {
-      chat.stopWaiting(id);
-      return chat.get(id);
-    },
     async projectFolder(projectId) {
       const project = getProject(state.db, projectId);
       let branch: string | null = null;
@@ -143,7 +136,6 @@ export function createChatApiServices(deps: {
     },
     chatModels: (projectId, accountId) => chat.models(projectId, accountId),
     openSecondOpinion: (chatId) => deps.secondOpinions.openDraft(chatId),
-    getSecondOpinion: (id) => deps.secondOpinions.get(id),
     patchSecondOpinion: (id, patch) => deps.secondOpinions.edit(id, patch),
     askSecondOpinion: (id) => deps.secondOpinions.ask(id),
     cancelSecondOpinion: (id) => deps.secondOpinions.cancel(id),

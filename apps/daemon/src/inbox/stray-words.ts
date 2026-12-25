@@ -13,14 +13,12 @@ function fileIn(rel: string): string | null {
 /** The title of the card for one file no task was working on; the card's source line and body name the file. */
 export const STRAY_TITLE = 'A file changed that no task was working on';
 
-/** The title of the card for several of them. */
 export const strayBulkTitle = (count: number): string =>
   fitTitle(`${String(count)} files changed that no task was working on`);
 
 /** The title of the card for one file written inside another task's claim. */
 export const FOREIGN_CLAIM_TITLE = 'A task wrote in files another task holds';
 
-/** The title of the card for several of them. */
 export const foreignBulkTitle = (count: number): string =>
   fitTitle(`${String(count)} writes in files another task holds`);
 
@@ -87,7 +85,6 @@ export function foreignBrief(rel: string): CardBrief {
   };
 }
 
-/** The brief of several of them. */
 export function foreignBulkBrief(count: number): CardBrief {
   return {
     happened: fitSentence(

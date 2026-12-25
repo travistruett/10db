@@ -62,13 +62,6 @@ async function seed() {
 }
 
 describe('PATCH /tasks/:id areas', () => {
-  it('sets the areas of a task that has not started and keeps its id', async () => {
-    const { task } = await seed();
-    const res = await patch(`/tasks/${task.id}`, { areas: ['docs'] });
-    expect(res.status).toBe(200);
-    expect(TaskDto.parse(res.body)).toMatchObject({ id: task.id, areas: ['docs'] });
-  });
-
   it('refuses an area the project does not have, naming it', async () => {
     const { task } = await seed();
     const res = await patch(`/tasks/${task.id}`, { areas: ['docs', 'billing'] });

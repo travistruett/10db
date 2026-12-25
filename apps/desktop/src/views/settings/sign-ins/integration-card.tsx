@@ -47,7 +47,6 @@ export function IntegrationCard({
   );
 }
 
-/** The card's one state line. */
 export function StateText({ children }: { readonly children: ReactNode }) {
   return (
     <Text size="sm" c="dimmed">

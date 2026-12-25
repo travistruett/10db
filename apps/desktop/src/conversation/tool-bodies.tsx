@@ -98,7 +98,6 @@ export function LiveTail({ call }: { readonly call: Call<'command'> }) {
   return (
     <Box
       component="pre"
-      data-testid="command-live-tail"
       m={0}
       pl={28}
       pb={4}
@@ -163,11 +162,7 @@ export function CommandBody({
 export function EditPeek({ call }: { readonly call: Call<'edit'> }) {
   const [first] = call.hunks;
   if (first === undefined) return null;
-  return (
-    <Box data-peek={call.id}>
-      <HunkDiff hunk={first} first maxLines={PEEK_LINES} />
-    </Box>
-  );
+  return <HunkDiff hunk={first} first maxLines={PEEK_LINES} />;
 }
 
 export function EditBody({

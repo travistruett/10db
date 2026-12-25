@@ -1,6 +1,5 @@
 import { GitError } from './run';
 
-/** What `Git.inspect` reads of a repository. */
 export interface RepoFacts {
   /** The working tree's top level, as a real path. */
   readonly root: string;

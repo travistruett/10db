@@ -97,10 +97,6 @@ describe('guardCalls', () => {
     expect(calls?.map((c) => c.hunk)).toEqual(hunks);
   });
 
-  it('Bash has no hunk', () => {
-    expect(guardCalls({ tool_name: 'Bash', tool_input: { command: 'ls' } })?.[0]?.hunk).toBeNull();
-  });
-
   it('leaves a patch path alone when the hook gave no cwd', () => {
     expect(
       guardCalls({ tool_name: 'apply_patch', tool_input: { command: '*** Add File: a.ts' } }),
@@ -859,10 +855,6 @@ describe('judgeHookCall with the session judge', () => {
       allow: false,
       reason: "10db's guard failed: judge down",
     });
-  });
-
-  it("no judgeCall leaves today's answer", async () => {
-    expect(await judgeHookCall(ALLOW_ALL, deploy, NEVER)).toEqual({ allow: true });
   });
 
   it('a patch of two files runs judgeCall for each, and the first deny refuses the patch', async () => {

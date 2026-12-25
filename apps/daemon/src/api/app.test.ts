@@ -367,7 +367,6 @@ describe('API', () => {
         ...noSharing,
         startedAt,
         allowedOrigins: ['http://localhost:1420'],
-        devUiOrigin: devUiToken === null ? null : 'http://localhost:1420',
         devUi: devUiToken === null ? null : { token: devUiToken, mayRead: devUiMayRead },
         token: TOKEN,
         services: stubServices(),

@@ -123,14 +123,6 @@ pub struct FreezeKills {
 }
 
 impl FreezeKills {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            last: None,
-            count: 0,
-        }
-    }
-
     /// The kills that still count at `now`: none once the last is `FREEZE_WINDOW` old.
     fn counted(&self, now: Instant) -> u32 {
         match self.last {
@@ -405,7 +397,6 @@ impl Supervisor {
         }
     }
 
-    /// Where the sidecar's output is kept.
     #[must_use]
     pub fn sidecar_log(&self) -> PathBuf {
         self.log_dir.join(SIDECAR_LOG)
@@ -501,7 +492,7 @@ struct ChildEnd {
 
 fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_dir: &Path) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_MAX);
-    let mut freezes = FreezeKills::new();
+    let mut freezes = FreezeKills::default();
     // Consecutive starts killed for hanging; a start that finished resets it.
     let mut hung_starts: u32 = 0;
     loop {
@@ -936,7 +927,7 @@ mod tests {
     fn each_freeze_kill_in_the_window_doubles_the_threshold_up_to_the_max_and_a_quiet_window_starts_over()
      {
         let start = Instant::now();
-        let mut freezes = FreezeKills::new();
+        let mut freezes = FreezeKills::default();
         let mut now = start;
         let mut thresholds = vec![freezes.frozen_after(now).as_secs()];
         for _ in 0..5 {
@@ -974,21 +965,6 @@ mod tests {
         let took = health_probe(slow_health_server(delay), HEALTH_TIMEOUT).expect("answered");
         assert!(took >= delay, "took {took:?}");
         assert!(took < HEALTH_TIMEOUT, "took {took:?}");
-    }
-
-    #[test]
-    fn the_kill_line_lists_how_long_the_latest_probes_took() {
-        let probes = [
-            Some(Duration::from_millis(3_240)),
-            Some(Duration::from_millis(9_960)),
-            None,
-            None,
-        ];
-        assert_eq!(
-            describe_probes(&probes),
-            "3.2 s, 10.0 s, no answer, no answer"
-        );
-        assert_eq!(describe_probes(&[]), "none");
     }
 
     #[test]

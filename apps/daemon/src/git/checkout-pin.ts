@@ -32,16 +32,12 @@ export function sameCheckoutIdentity(a: string, b: string): boolean {
   return identityInodes(a) === identityInodes(b);
 }
 
-/** The app setting a project checkout's pin is kept under. */
 export const projectPinKey = (projectId: ProjectId): string => `checkout_pin.${projectId}`;
 
-/** The app setting a batch's worktree pin is kept under. */
 export const worktreePinKey = (batchId: BatchId): string => `checkout_pin.${batchId}`;
 
-/** The app setting a chat's worktree pin is kept under. */
 export const chatWorktreePinKey = (chatId: ChatId): string => `checkout_pin.${chatId}`;
 
-/** The app setting the pin of a review link's copy is kept under. */
 export const shareCopyPinKey = (copyId: CopyId): string => `checkout_pin.${copyId}`;
 
 /** Where pins live, keyed by the checkout's real path. */

@@ -34,7 +34,6 @@ const READ_ONLY_REFUSED = [
 ] as const;
 
 export interface LaneRefusedToolsInput {
-  /** The step's tools are read-only. */
   readonly readOnly: boolean;
   /** The project's Web switch is on. */
   readonly webOn: boolean;

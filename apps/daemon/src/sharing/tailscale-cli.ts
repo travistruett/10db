@@ -65,7 +65,6 @@ export interface TailscaleSelf {
   readonly login: string | null;
   readonly tags: readonly string[];
   readonly certDomains: readonly string[];
-  readonly version: string;
 }
 
 export class TailscaleUnreadableError extends Error {
@@ -74,7 +73,6 @@ export class TailscaleUnreadableError extends Error {
 
 const StatusJson = z.object({
   BackendState: z.string(),
-  Version: z.string().optional(),
   CertDomains: z.array(z.string()).nullish(),
   Self: z
     .object({
@@ -94,7 +92,6 @@ const NOT_RUNNING_SELF: TailscaleSelf = {
   login: null,
   tags: [],
   certDomains: [],
-  version: '',
 };
 
 /** Reads `status --json`; a backend that is not running is `running: false`, output that doesn't parse throws. */
@@ -128,7 +125,6 @@ export async function readTailscaleSelf(run: TailscaleRun): Promise<TailscaleSel
     login: userId === undefined ? null : (status.User?.[String(userId)]?.LoginName ?? null),
     tags: status.Self?.Tags ?? [],
     certDomains: status.CertDomains ?? [],
-    version: status.Version ?? '',
   };
 }
 

@@ -2323,7 +2323,6 @@ export const chats = sqliteTable(
     workPlace: text('work_place').$type<WorkPlace>(),
     /** The worktree a branch session works in, named before the worktree exists. */
     worktreePath: text('worktree_path'),
-    /** The branch the session works on. */
     branch: text('branch'),
     /** The commit the branch was cut from; the base of the session's changes. */
     baseHead: text('base_head'),
@@ -2780,7 +2779,6 @@ export const shapeShadowAnswers = sqliteTable(
       .notNull()
       .references((): AnySQLiteColumn => conversationItems.id),
     decision: text('decision').$type<JudgeDecision>().notNull(),
-    /** `yes` or `no`. */
     answer: text('answer').$type<'yes' | 'no'>().notNull(),
     confidence: real('confidence').notNull(),
     judgeCallId: text('judge_call_id').$type<JudgeCallId>().notNull(),
@@ -3997,7 +3995,6 @@ export const researchFindings = sqliteTable(
       .$type<ResearchRunId>()
       .notNull()
       .references(() => researchRuns.id),
-    /** The finding's place in the report. */
     position: integer('position').notNull(),
     verdict: text('verdict').$type<FindingVerdict>().notNull(),
     title: text('title').notNull(),

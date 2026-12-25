@@ -15,7 +15,6 @@ import type { Git } from '../git';
 
 const key = (passId: PassId): string => `pass_review_left.${passId}`;
 
-/** One read of a diff, as `Git.diffSince` answers it. */
 export type DiffSince = Awaited<ReturnType<Git['diffSince']>>;
 
 /** What the pass's reviews have not read yet. */
@@ -30,7 +29,6 @@ export type ReviewLeft = z.infer<typeof ReviewLeft>;
 
 /** What the pass's reviews have left unread, or null when they read all of it. */
 export function reviewLeft(db: DbReader, passId: PassId): ReviewLeft | null {
-  // Read from the database: parsed, as at every boundary.
   const stored = ReviewLeft.safeParse(getAppSetting(db, key(passId)));
   return stored.success ? stored.data : null;
 }

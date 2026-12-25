@@ -24,7 +24,6 @@ export interface ClaudeRowInput {
   readonly claude: ToolCheck | undefined;
   /** The pinned Claude Code copy 10db fetches and checks; absent where nothing is managed. */
   readonly copy?: AgentCopy | undefined;
-  /** The identity probe is running. */
   readonly probing: boolean;
   readonly identity: AccountIdentityDto | null;
   /** Why the probe request itself failed. */

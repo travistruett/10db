@@ -543,16 +543,6 @@ export function listGoalTasks(db: DbReader, goalId: GoalId): TaskDto[] {
   );
 }
 
-/** When the person last opened the goal in Factory; null before the first time. */
-export function lastGoalView(db: DbReader, goalId: GoalId, personId: PersonId): string | null {
-  const row = db
-    .select({ openedAt: schema.goalViews.openedAt })
-    .from(schema.goalViews)
-    .where(and(eq(schema.goalViews.goalId, goalId), eq(schema.goalViews.personId, personId)))
-    .get();
-  return row?.openedAt ?? null;
-}
-
 /**
  * A visit lasts while the goal is opened again within this long of its last opening. A refetch or
  * a remount during it answers the window the visit began with; after a quiet spell the next

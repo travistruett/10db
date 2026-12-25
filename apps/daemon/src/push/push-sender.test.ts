@@ -370,12 +370,6 @@ describe('the durable phone push queue', () => {
       },
     });
     h.bus.publish([h.opened]);
-    await vi.waitFor(
-      () => {
-        expect(releaseKeys).toBeDefined();
-      },
-      { timeout: 20_000 },
-    );
     change(h);
     releaseKeys?.({ publicKey: 'pub', privateKey: 'priv' });
     await vi.waitFor(
@@ -408,12 +402,6 @@ describe('the durable phone push queue', () => {
       },
     });
     h.bus.publish([h.opened]);
-    await vi.waitFor(
-      () => {
-        expect(releaseKeys).toBeDefined();
-      },
-      { timeout: 20_000 },
-    );
     stop();
     releaseKeys?.({ publicKey: 'pub', privateKey: 'priv' });
     await Promise.resolve();

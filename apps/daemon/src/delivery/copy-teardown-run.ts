@@ -12,7 +12,6 @@ import type { CommandRecorder } from '../pictures';
 import type { GateResult, GateRunner } from '../verify';
 import type { Logger } from '../log';
 
-/** Runs a copy's pinned teardown command. */
 export interface CopyTeardown {
   /**
    * Runs `command` in `project.repoPath` (a scratch worktree of the pinned commit) under the gate's

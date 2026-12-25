@@ -23,7 +23,6 @@ export function askingRules(db: DbReader, projectId: ProjectId): ReadonlySet<Dec
   return new Set(readAsking(db)[projectId] ?? []);
 }
 
-/** Whether `rule` is set to ask in the project. */
 export function isRuleAsking(db: DbReader, projectId: ProjectId, rule: DecisionRule): boolean {
   return askingRules(db, projectId).has(rule);
 }

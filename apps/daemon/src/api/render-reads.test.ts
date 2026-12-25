@@ -37,11 +37,6 @@ describe('every GET the daemon serves is classified for a screen', () => {
     expect(classified.filter((path) => !gets.includes(path))).toEqual([]);
   });
 
-  it('gives each refused read a reason', () => {
-    for (const reason of Object.values(RENDER_REFUSED_READS))
-      expect(reason.length).toBeGreaterThan(8);
-  });
-
   it('allows a route and refuses it at once never', () => {
     const allowed = RENDER_READS.map((r) => r.route);
     expect(allowed.filter((route) => route in RENDER_REFUSED_READS)).toEqual([]);

@@ -1,7 +1,6 @@
-import { JudgeBudget, JudgeDecision, type JudgeCallId, type TaskId } from '@10db/contracts';
+import { JudgeBudget, JudgeDecision, type TaskId } from '@10db/contracts';
 import { fenced, type JudgeAnswer, type JudgeRequest } from '../judge';
 
-/** What the judge makes of a new test. */
 export const TestValueVerdict = {
   Keep: 'keep',
   /** It is a case of a test or table that exists, and belongs there. */
@@ -20,10 +19,8 @@ export interface TestRef {
   readonly line: number;
 }
 
-/** A test a commit added. */
 export interface NewTest extends TestRef {
   readonly body: string;
-  readonly commit: string;
   /** The commit message's value card, when it has one. */
   readonly valueCard: string | null;
 }
@@ -48,7 +45,6 @@ export interface TestValueFlag {
   readonly test: NewTest;
   /** The test or table it folds into or duplicates; none for a move to a cheaper level. */
   readonly existing: TestRef | null;
-  readonly callId: JudgeCallId;
 }
 
 export const TEST_VALUE_QUESTION = 'Does this new test earn its place beside the tests that exist?';
@@ -129,7 +125,6 @@ export function readTestValue(
     confidence: answer.confidence,
     test: c.test,
     existing,
-    callId: answer.callId,
   });
   if (answer.choice === MOVE) return flag(TestValueVerdict.MoveCheaper, null);
   for (const [prefix, verdict] of [

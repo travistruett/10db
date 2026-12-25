@@ -123,7 +123,6 @@ export const AccountView = z.looseObject({
   kind: z.unknown(),
   settings: z.record(z.string(), z.unknown()).optional(),
 });
-export type AccountView = z.infer<typeof AccountView>;
 
 /** A task, batch, card or workstream the daemon answers an action with. */
 export const ActedOn = z.looseObject({
@@ -133,7 +132,6 @@ export const ActedOn = z.looseObject({
   status: z.string().optional(),
   boardStatus: z.string().optional(),
 });
-export type ActedOn = z.infer<typeof ActedOn>;
 
 /** A task closed or removed, with the tasks released from waiting on it. */
 export const ReleasedOn = ActedOn.extend({
@@ -251,7 +249,6 @@ export const BatchRunView = WorkstreamSummaryDto.pick({
   createdAt: true,
   updatedAt: true,
 });
-export type BatchRunView = z.infer<typeof BatchRunView>;
 
 /**
  * All `workstream --wait` reads of a run of `GET /workstreams/:id`: the daemon's own shape, with no
@@ -344,7 +341,6 @@ const ReviewResultView = z.object({
     .optional(),
   followUps: z.array(z.object({ taskId: z.string(), title: z.string() })).optional(),
 });
-export type ReviewResultView = z.infer<typeof ReviewResultView>;
 
 const ReviewStepView = z.object({
   role: z.enum(StepRole),
@@ -354,7 +350,6 @@ const ReviewStepView = z.object({
   result: ReviewResultView.nullable(),
   earlier: z.array(ReviewResultView).default([]),
 });
-export type ReviewStepView = z.infer<typeof ReviewStepView>;
 
 /** A run as `workstream --review` takes it, with what its steps recorded. */
 export const ReviewedRunView = WorkstreamView.extend({ steps: z.array(ReviewStepView) });
@@ -371,7 +366,6 @@ export const BatchView = z.looseObject({
   ciStopped: z.string().nullable().default(null),
   notices: z.array(z.looseObject({ line: z.string() })).default([]),
 });
-export type BatchView = z.infer<typeof BatchView>;
 
 /**
  * All `overview` and `batch` read of a batch, and so all they can print: the daemon's own shape, so an
@@ -437,4 +431,3 @@ export const AdmissionView = z.looseObject({
   /** An update holds new work. Null from a host too old to say, so unknown rather than no. */
   updateHold: z.boolean().nullable().default(null),
 });
-export type AdmissionView = z.infer<typeof AdmissionView>;

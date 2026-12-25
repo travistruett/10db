@@ -88,7 +88,6 @@ export type StepResult = z.infer<typeof StepResult>;
  */
 export const StepReport = z.object({
   summary: z.string().min(1).max(MAX_STEP_SUMMARY),
-  /** The session that wrote it. */
   sessionId: SessionId,
   at: z.iso.datetime(),
   /** The step's attempt that wrote it, 1 for the first: one more than its `attempts` then. Absent on an older row. */

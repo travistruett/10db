@@ -16,8 +16,6 @@ import { Framework, inferServeCommand, readServePackages } from '../preview';
 import { composeFact, composeNameIn, projectNamesIn } from './compose-facts';
 import {
   includedMakefiles,
-  makeRecipe,
-  makeTargetOf,
   makeTargets,
   makeVariants,
   scriptsRun,
@@ -29,14 +27,11 @@ import { startGuard, type StartGuard } from './start-guard';
 // tree is opened, so a lane's edit or an unfinished checkout never changes what 10db noticed.
 
 export interface RepoFacts {
-  readonly sha: string;
   readonly packageManager: string | null;
   readonly web: readonly {
     readonly dir: string;
     readonly framework: string;
     readonly serve: string | null;
-    /** The serve command itself passes `$PORT`. */
-    readonly portVariable: boolean;
   }[];
   readonly compose: readonly {
     readonly file: string;
@@ -52,11 +47,6 @@ export interface RepoFacts {
     readonly variable: string;
     readonly adds: readonly string[];
   }[];
-  /**
-   * The text a start command runs: its make target's recipe and prerequisites' recipes, included makefiles,
-   * a package script, and one level of script file a recipe runs, all at `sha`.
-   */
-  readonly startRecipe: (command: string) => string;
   /** Whether the start gives a copy its own compose project, judged on what Notice read (fails closed). */
   readonly startGuard: (command: string) => StartGuard;
   /** Every compose stack name Notice found: a file's `name:`, `COMPOSE_PROJECT_NAME` in the Makefile or an env file. */
@@ -64,13 +54,10 @@ export interface RepoFacts {
   /** The paths Notice read that a change to re-proves the setup: makefiles, compose files, env files, scripts. */
   readonly readFiles: readonly string[];
   readonly scripts: Readonly<Record<string, string>>;
-  readonly envExample: readonly string[];
   readonly procfile: readonly { readonly name: string; readonly command: string }[];
   readonly devcontainer: {
     readonly forwardPorts: readonly number[];
-    readonly postCreate: string | null;
   } | null;
-  readonly readmeRuns: readonly string[];
   readonly file: ProjectFileSnapshot | null;
   readonly settings: AppCommandSettings;
   readonly pages: { readonly count: number; readonly labels: readonly string[] };
@@ -87,12 +74,9 @@ const MAX_COMPOSE_DEPTH = 4;
 const COMPOSE_FILE = /(?:^|\/)(?:docker-)?compose[\w.-]*\.ya?ml$/;
 const ENV_FILES = ['.env', '.env.example'] as const;
 const MAX_SCRIPT_FILES = 12;
-const MAX_LINES = 40;
-const MAX_LINE = 200;
 /** The names GNU make looks for when no `-f` is given, in the order it tries them. */
 const MAKEFILES = ['GNUmakefile', 'makefile', 'Makefile'] as const;
 const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'package-lock.json'];
-const FENCE_OPEN = /^\s*```(?:sh|bash|shell|zsh|console)\b/;
 
 const RootPackage = z.looseObject({
   scripts: z.record(z.string(), z.string()).optional(),
@@ -100,13 +84,6 @@ const RootPackage = z.looseObject({
 });
 const Devcontainer = z.looseObject({
   forwardPorts: z.array(z.unknown()).optional(),
-  postCreateCommand: z
-    .union([
-      z.string(),
-      z.array(z.string()),
-      z.record(z.string(), z.union([z.string(), z.array(z.string())])),
-    ])
-    .optional(),
 });
 
 function jsonOf(text: string): unknown {
@@ -137,36 +114,6 @@ function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnaps
     case 'too_large':
       return unusableProjectFile(`It is larger than ${String(PROJECT_FILE_MAX_BYTES / 1024)} KB.`);
   }
-}
-
-function commandText(
-  value: string | readonly string[] | Readonly<Record<string, string | readonly string[]>>,
-): string {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.join(' ');
-  return Object.values(value)
-    .map((v) => (typeof v === 'string' ? v : v.join(' ')))
-    .join(' && ');
-}
-
-function readmeRuns(text: string): string[] {
-  const lines: string[] = [];
-  let inside = false;
-  // One pass over the lines: a fence opens at a shell tag and closes at the next fence.
-  for (const raw of text.split('\n')) {
-    if (!inside) {
-      inside = FENCE_OPEN.test(raw);
-      continue;
-    }
-    if (raw.trimStart().startsWith('```')) {
-      inside = false;
-      continue;
-    }
-    const line = raw.replace(/^\s*\$\s+/, '').trim();
-    if (line !== '' && !line.startsWith('#')) lines.push(line.slice(0, MAX_LINE));
-    if (lines.length >= MAX_LINES) break;
-  }
-  return lines;
 }
 
 /** The facts of `project`'s repository at `sha`; throws only for an abort or a git failure. */
@@ -260,7 +207,6 @@ export async function readRepoFacts(
             dir: pkg.dir,
             framework: serve.framework,
             serve: serve.command,
-            portVariable: serve.namesPort,
           },
         ];
   });
@@ -276,20 +222,6 @@ export async function readRepoFacts(
     // A script too large to read stays out, so the guard counts it unread.
     if (body !== null) scriptTexts.set(path, body);
   }
-
-  const startRecipe = (command: string): string => {
-    const target = makeTargetOf(command);
-    const script = /^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?([\w:.-]+)/.exec(command.trim())?.[1];
-    const base =
-      target !== null
-        ? makeRecipe(makefile, target)
-        : script === undefined
-          ? ''
-          : (scripts[script] ?? '');
-    const own = `${command}\n${base}`;
-    const ran = scriptsRun(own, fileSet).map((path) => scriptTexts.get(path) ?? '');
-    return [own, ...ran].join('\n');
-  };
 
   const guard = (command: string): StartGuard =>
     startGuard({ makefile: makefileRaw, scripts, files: fileSet, scriptTexts, command });
@@ -307,7 +239,6 @@ export async function readRepoFacts(
     return { target: v.target, variable: v.variable, adds: adds.length > 0 ? adds : [v.profile] };
   });
 
-  const envText = fileSet.has('.env.example') ? await text('.env.example') : null;
   const procfileText = fileSet.has('Procfile') ? await text('Procfile') : null;
   const devcontainerPath = ['.devcontainer/devcontainer.json', '.devcontainer.json'].find((p) =>
     fileSet.has(p),
@@ -316,8 +247,6 @@ export async function readRepoFacts(
   const devcontainer = Devcontainer.safeParse(
     devcontainerText === null ? null : jsonOf(withoutJsonComments(devcontainerText)),
   );
-  const readme = files.find((p) => /^readme(?:\.md)?$/i.test(p));
-  const readmeText = readme === undefined ? null : await text(readme);
   const fileText = fileSet.has(PROJECT_FILE_NAME)
     ? await deps.git.fileAt(repo, sha, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES)
     : ({ kind: 'missing' } as const);
@@ -325,7 +254,6 @@ export async function readRepoFacts(
 
   const pageAreas = project.areas.filter((a) => a.role === AreaRole.Page);
   return {
-    sha,
     packageManager,
     web,
     compose: composes.map((c) => ({
@@ -336,7 +264,6 @@ export async function readRepoFacts(
     })),
     makeTargets: makeTargets(makefile),
     makeVariants: makeVariantFacts,
-    startRecipe,
     startGuard: guard,
     composeNames: [...new Set(composeNames)],
     readFiles: [
@@ -349,13 +276,6 @@ export async function readRepoFacts(
       ...scriptTexts.keys(),
     ],
     scripts,
-    envExample: [
-      ...new Set(
-        (envText ?? '')
-          .split('\n')
-          .flatMap((line) => /^\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)\s*=/.exec(line)?.[1] ?? []),
-      ),
-    ].slice(0, 100),
     procfile: (procfileText ?? '').split('\n').flatMap((line) => {
       const m = /^([\w-]+):\s*(.+)$/.exec(line.trim());
       return m === null ? [] : [{ name: m[1] ?? '', command: m[2] ?? '' }];
@@ -365,13 +285,8 @@ export async function readRepoFacts(
           forwardPorts: (devcontainer.data.forwardPorts ?? []).flatMap((p) =>
             typeof p === 'number' ? p : [],
           ),
-          postCreate:
-            devcontainer.data.postCreateCommand === undefined
-              ? null
-              : commandText(devcontainer.data.postCreateCommand),
         }
       : null,
-    readmeRuns: readmeText === null ? [] : readmeRuns(readmeText),
     file: snapshotOf(fileText),
     settings: project.repoFile?.settings ?? {
       appStartCommand: project.appStartCommand,

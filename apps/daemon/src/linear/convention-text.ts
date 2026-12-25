@@ -5,7 +5,6 @@ import { z } from 'zod';
 const MAX_FILE_CHARS = 12_000;
 const MAX_TOTAL_CHARS = 40_000;
 
-/** A doc as read from the repository. */
 export interface DocText {
   readonly path: string;
   readonly text: string;

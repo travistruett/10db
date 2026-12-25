@@ -11,7 +11,6 @@ import { onlyProjectByRef } from './project-ref';
 const LINKED_USAGE = usageOf('linked');
 /** The shape `linked` prints; it goes up when a field is renamed or removed. */
 const LINKED_FORMAT = 1;
-/** The most keys one call takes. */
 const MAX_KEYS = 100;
 /** A Linear issue key: the team's key, a dash and the issue's number. */
 const ISSUE_KEY = /^[A-Z][A-Z0-9]*-[1-9][0-9]*$/;

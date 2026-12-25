@@ -9,9 +9,7 @@ import { z } from 'zod';
 import { KEYCHAIN_COMMENT } from './keychain-labels';
 import { KeychainService } from './keychain-service';
 
-/** The Keychain account of the builder's Artificial Analysis key. */
 export const AA_KEY_ACCOUNT = 'artificial-analysis-api-key';
-/** The Keychain account of the builder's OpenRouter key. */
 export const OPENROUTER_KEY_ACCOUNT = 'openrouter-api-key';
 /**
  * The Keychain account of the token that signs this Mac's calls to its review router.

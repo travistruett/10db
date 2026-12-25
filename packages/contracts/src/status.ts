@@ -34,7 +34,6 @@ export const StatusLine = z.object({
   line: z.string().min(1),
   /** Why, and what the builder can do about it; the busy processes are in `culprits`, not here. */
   details: z.string(),
-  /** When the hold began. */
   since: z.iso.datetime(),
   /** Plain names of what is busiest, at most three ("Docker", "Spotlight", "10db's own work"); empty where none. */
   busiest: z.array(z.string()),

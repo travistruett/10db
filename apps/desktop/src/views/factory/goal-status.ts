@@ -26,7 +26,6 @@ const ORDER: readonly Status[] = [
 const plural = (n: number, one: string, many = `${one}s`): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
-/** The open cards on a goal's tasks. */
 export function openCards(digest: GoalDigestDto): number {
   return digest.waitingOn.recent.length + digest.waitingOn.earlier.length;
 }

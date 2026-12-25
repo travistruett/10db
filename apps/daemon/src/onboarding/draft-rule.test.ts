@@ -3,21 +3,17 @@ import { draftProjectFile } from './draft-rule';
 import type { RepoFacts } from './repo-facts';
 
 const NOTHING: RepoFacts = {
-  sha: 'a'.repeat(40),
   packageManager: null,
   web: [],
   compose: [],
   makeTargets: [],
   makeVariants: [],
-  startRecipe: (command) => command,
   startGuard: () => ({ copyAware: false, unread: false, mentionsCompose: false, names: [] }),
   composeNames: [],
   readFiles: [],
   scripts: {},
-  envExample: [],
   procfile: [],
   devcontainer: null,
-  readmeRuns: [],
   file: null,
   settings: {
     appStartCommand: null,
@@ -33,7 +29,6 @@ const VITE = {
   dir: 'apps/web',
   framework: 'vite',
   serve: 'pnpm --dir apps/web exec vite --port $PORT --strictPort --host 127.0.0.1',
-  portVariable: true,
 };
 const stack = (name: string | null) => ({
   file: 'docker-compose.yml',

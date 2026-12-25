@@ -88,7 +88,6 @@ async function refusalOf(
   return moved.length > 0 ? `${quoted(moved)} changed on disk since` : null;
 }
 
-/** What a drop did. */
 export interface DropDone {
   readonly seq: number;
   /** The drop's number on the chain; null when nothing was dropped. */

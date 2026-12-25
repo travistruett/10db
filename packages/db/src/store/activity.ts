@@ -161,7 +161,6 @@ export function noticesByKey(
     .orderBy(asc(events.seq))
     .all()
     .flatMap((row) => {
-      // A logged event's data is JSON read back from the database: a boundary, so parse it.
       const data = NoticePostedData.safeParse(row.data);
       return data.success ? [{ at: row.at, line: data.data.line }] : [];
     });
@@ -224,7 +223,6 @@ export function latestProjectNoticeBody(
     .orderBy(desc(events.seq))
     .limit(1)
     .get();
-  // A logged event's data is JSON read back from the database: a boundary, so parse it.
   const data = NoticePostedData.safeParse(row?.data);
   return data.success ? data.data.body : null;
 }

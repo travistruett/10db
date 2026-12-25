@@ -65,10 +65,6 @@
   background: color-mix(in srgb, var(--tone) 9%, var(--mantine-color-body));
 }
 
-.bandHead + .row {
-  border-top: 0;
-}
-
 .fold {
   display: flex;
   width: 100%;

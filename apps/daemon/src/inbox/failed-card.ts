@@ -50,7 +50,6 @@ export function failedCardTaskId(foldKey: string | null): TaskId | null {
 const FAILED_RUNS = 'failedRuns';
 const FailedRuns = z.number().int().min(2);
 
-/** The run that failed, as the card needs it. */
 export interface FailedRun {
   readonly id: WorkstreamId;
   readonly taskId: TaskId;
@@ -122,7 +121,6 @@ export function flagFailedRun(ctx: WriteContext, run: FailedRun, content: Failed
   const foldKey = failedCardKey(run.taskId);
   const open = findOpenByFoldKey(ctx.tx, run.projectId, foldKey);
   const earlier = (open?.targets ?? []).map((t) => t.workstreamId).filter((id) => id !== run.id);
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const counted = FailedRuns.safeParse(open?.detail?.[FAILED_RUNS]).data ?? 1;
   const runs = open === undefined ? 1 : counted + (earlier.length > 0 ? 1 : 0);
   const released = [

@@ -37,7 +37,6 @@ import type { AddressProbe } from './loopback-probe';
 export const DOCKER_NOTE =
   'A container can mount any folder on this Mac and reach every local port, so a gate or task with Docker can reach outside the sandbox, past Allow localhost too.';
 
-/** The most of one repository file read. */
 const MAX_FILE_BYTES = 256 * 1024;
 /** The most `package.json` files read to find the UI package and its dev login scripts. */
 const MAX_PACKAGE_FILES = 50;

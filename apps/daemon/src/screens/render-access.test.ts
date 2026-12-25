@@ -16,7 +16,6 @@ describe('what a render token may do', () => {
       '/goals/gol_1',
       '/goals/gol_1/shape',
       '/tasks/tsk_1/shape',
-      '/tasks/tsk_1/step-plan',
       '/shapes/shp_1',
       '/workstreams',
       '/inbox',
@@ -31,12 +30,7 @@ describe('what a render token may do', () => {
   });
 
   it('never reads what probes the machine, an account’s login or a lane’s copy', () => {
-    for (const path of [
-      '/system',
-      '/accounts/acc_1/identity',
-      '/accounts/acc_1/signin',
-      '/workstreams/wks_1/changes',
-    ])
+    for (const path of ['/system', '/accounts/acc_1/identity', '/workstreams/wks_1/changes'])
       expect(renderMayRead('GET', path), path).toBe(false);
   });
 

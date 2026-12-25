@@ -65,13 +65,6 @@ export interface ProposedPaneProps {
   readonly onAskForChanges: (text: string) => void;
   /** Files dropped or picked in the empty panel. */
   readonly onFiles?: (files: File[]) => Promise<void> | void;
-  /**
-   * A count in the bar's summary line asked for this section while the pane was a drawer. The pane
-   * focuses the section's first row once it has the rows (a drawer mounts it on open) and calls
-   * `onJumped`, so a later open starts at the top.
-   */
-  readonly jumpRequest?: { readonly section: SectionKey; readonly nonce: number } | null;
-  readonly onJumped?: () => void;
   /** Whether the head names the Plan; the Plan page names it in its own title row. */
   readonly titled?: boolean;
 }
@@ -97,8 +90,6 @@ export function ProposedPane({
   onWhy,
   onAskForChanges,
   onFiles,
-  jumpRequest = null,
-  onJumped,
   titled = true,
 }: ProposedPaneProps) {
   // On the Plan page the page's padding does most of the inset; beside the conversation the panel keeps its own.
@@ -176,19 +167,6 @@ export function ProposedPane({
     focusSection(pendingJump.current);
     pendingJump.current = null;
   }, [filtering, folded]);
-
-  // The rows exist once the view has loaded; until then the request waits.
-  const ready = view !== undefined && !loading && error === null;
-  useEffect(() => {
-    if (jumpRequest === null || !ready) return;
-    // Only the rendered list can say whether the filter hides the section, so a request that it
-    // does lifts the filter from here: one extra render, once per request.
-    // oxlint-disable-next-line react/set-state-in-effect
-    jump(jumpRequest.section);
-    onJumped?.();
-    // A request is handled once, by its nonce.
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [jumpRequest?.nonce, ready]);
 
   const actionsFor = (row: ShapeProposalDto): RowAction[] => {
     if (row.state !== 'accepted') return [];

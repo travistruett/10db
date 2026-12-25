@@ -12,7 +12,6 @@ import { MOST_TRIES, TryMove } from '../team';
 // the answer reaches the next session as 10db's information (`keepRetryContext`), never as the builder's word, and a
 // commit it names counts only when it is one 10db listed.
 
-/** What a stopped run's diagnosis is read from. */
 export interface StopFacts {
   readonly title: string;
   readonly why: string | null;

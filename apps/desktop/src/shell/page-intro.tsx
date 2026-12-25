@@ -2,7 +2,6 @@ import { Anchor, Group, Stack, Tabs, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import classes from './page-intro.module.css';
 
-/** One tab of a page's toolbar. */
 export interface PageTab<T extends string> {
   readonly value: T;
   readonly label: string;

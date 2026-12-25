@@ -91,10 +91,8 @@ import {
   TrustSwitches,
   ApproveYourMcpServer,
   StartMcpSignIn,
-  ModelProfileId,
   NetworkHostInput,
   Month,
-  ModelProfilePatch,
   StakeholderReplyInput,
   AskSomeoneInput,
   PersonId,
@@ -112,9 +110,6 @@ import {
   ProjectIntegrationsInput,
   ProjectSlackSharingInput,
   StakeholderTimersDto,
-  PersonaId,
-  PersonaInput,
-  PersonaPatch,
   EvalManifest,
   type NewEvalBody,
   EvalSuggestRequest,
@@ -164,7 +159,6 @@ import {
   PassId,
   PassJoinRequest,
   PassOpenRequest,
-  PassRename,
   PassTurnId,
   SmallProposalLimitDto,
   SCREEN_READ_HEADER,
@@ -183,9 +177,7 @@ import {
   ShapeApprovalInput,
   ShapeId,
   ShapeProposalId,
-  ShapeModelInput,
   ShapeRehearseInput,
-  ShapeResumeInput,
   ShapeUnpinInput,
   ShapeWithdrawInput,
   ShapeJevSettingDto,
@@ -453,8 +445,6 @@ export interface ApiDeps {
    * with 409; null or absent when it ships none, or for a call with no header.
    */
   readonly skillVersion?: string | null;
-  /** The browser origin opted in as 10db's own dev UI, for `/health`; absent when none is. */
-  readonly devUiOrigin?: string | null;
   /** Every origin that is 10db's own dev UI now (`devUiOrigins`), read at each request. */
   readonly devUiOrigins?: () => ReadonlySet<string>;
   /**
@@ -524,15 +514,6 @@ const Cursor = z.coerce.number().int().min(0).catch(0);
 const SystemQuery = z.object({ recheck: z.literal('1').optional() });
 const AgentToolParam = z.object({ tool: AgentCopy.shape.tool });
 const Limit = z.coerce.number().int().min(1).max(1000).catch(500);
-/** How many judge calls to list: 1 to 100, and a larger number is read as 100. */
-const JudgeCallsQuery = z.object({
-  limit: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .catch(20)
-    .transform((n) => Math.min(n, 100)),
-});
 const StateList = z
   .string()
   .optional()
@@ -848,7 +829,6 @@ export function createApp(deps: ApiDeps) {
               protocolVersion: PROTOCOL_VERSION,
               startedAt: deps.startedAt.toISOString(),
               commit: deps.commit ?? null,
-              devUiOrigin: deps.devUiOrigin ?? null,
               devUiOrigins: [...(deps.devUiOrigins?.() ?? [])],
             }),
       ),
@@ -1590,9 +1570,6 @@ export function createApp(deps: ApiDeps) {
           await deps.services.patchChat(ChatId.parse(c.req.param('chatId')), c.req.valid('json')),
         ),
     )
-    .post('/chats/:chatId/stop-waiting', (c) =>
-      c.json(deps.services.stopChatWaiting(ChatId.parse(c.req.param('chatId')))),
-    )
     .get('/projects/:projectId/folder', async (c) =>
       c.json(await deps.services.projectFolder(ProjectId.parse(c.req.param('projectId')))),
     )
@@ -1649,9 +1626,6 @@ export function createApp(deps: ApiDeps) {
     )
     .post('/chats/:chatId/second-opinions/draft', (c) =>
       c.json(deps.services.openSecondOpinion(ChatId.parse(c.req.param('chatId')))),
-    )
-    .get('/second-opinions/:id', (c) =>
-      c.json(deps.services.getSecondOpinion(SecondOpinionId.parse(c.req.param('id')))),
     )
     .patch(
       '/second-opinions/:id',
@@ -1808,18 +1782,6 @@ export function createApp(deps: ApiDeps) {
         return c.body(null, 204);
       },
     )
-    .put(
-      '/shapes/:shapeId/model',
-      validator('json', (value): ShapeModelInput => ShapeModelInput.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.chooseShapeModel(
-            ShapeId.parse(c.req.param('shapeId')),
-            c.req.valid('json').model,
-            c.req.valid('json').effort,
-          ),
-        ),
-    )
     .get(
       '/shapes/:shapeId/start-counts',
       validator('query', (value): ShapeStartCountsQuery => ShapeStartCountsQuery.parse(value)),
@@ -1842,17 +1804,6 @@ export function createApp(deps: ApiDeps) {
         if (outcome.kind === 'converted') return c.json(outcome.result, 200);
         return c.json({ errors: outcome.errors } satisfies ShapeConvertError, 400);
       },
-    )
-    .post(
-      '/shapes/:shapeId/resume',
-      validator('json', (value): ShapeResumeInput => ShapeResumeInput.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.resumeShape(
-            ShapeId.parse(c.req.param('shapeId')),
-            c.req.valid('json').event,
-          ),
-        ),
     )
     .get('/goals/:goalId/shape', (c) =>
       c.json(deps.services.getGoalShape(GoalId.parse(c.req.param('goalId')))),
@@ -2520,12 +2471,6 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .patch(
-      '/passes/:passId',
-      validator('json', (value): PassRename => PassRename.parse(value)),
-      (c) =>
-        c.json(deps.services.renamePass(PassId.parse(c.req.param('passId')), c.req.valid('json'))),
-    )
     .delete('/tasks/:taskId/kept-work', async (c) => {
       await deps.services.discardKeptWork(TaskId.parse(c.req.param('taskId')));
       return c.body(null, 204);
@@ -2990,9 +2935,6 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .get('/accounts/:accountId/signin', (c) =>
-      c.json(deps.services.accountSignIn(AccountId.parse(c.req.param('accountId')))),
-    )
     .get('/accounts/:accountId/identity', async (c) =>
       c.json(await deps.services.accountIdentity(AccountId.parse(c.req.param('accountId')))),
     )
@@ -3054,22 +2996,6 @@ export function createApp(deps: ApiDeps) {
       },
     )
     .get('/personas', (c) => c.json(deps.services.listPersonas()))
-    .post(
-      '/personas',
-      validator('json', (value): PersonaInput => PersonaInput.parse(value)),
-      (c) => c.json(deps.services.createPersona(c.req.valid('json')), 201),
-    )
-    .patch(
-      '/personas/:personaId',
-      validator('json', (value): PersonaPatch => PersonaPatch.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.patchPersona(
-            PersonaId.parse(c.req.param('personaId')),
-            c.req.valid('json'),
-          ),
-        ),
-    )
     .get('/people', (c) => c.json(deps.services.listPeople()))
     .post(
       '/people',
@@ -3116,15 +3042,15 @@ export function createApp(deps: ApiDeps) {
         await deps.services.removeSlackWorkspace(z.string().min(1).parse(c.req.param('teamId'))),
       ),
     )
-    .get('/projects/:projectId/integrations', async (c) =>
-      c.json(await deps.services.projectIntegrations(ProjectId.parse(c.req.param('projectId')))),
+    .get('/projects/:projectId/integrations', (c) =>
+      c.json(deps.services.projectIntegrations(ProjectId.parse(c.req.param('projectId')))),
     )
     .put(
       '/projects/:projectId/integrations',
       validator('json', (value): ProjectIntegrationsInput => ProjectIntegrationsInput.parse(value)),
-      async (c) =>
+      (c) =>
         c.json(
-          await deps.services.setProjectIntegrations(
+          deps.services.setProjectIntegrations(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
           ),
@@ -3191,9 +3117,9 @@ export function createApp(deps: ApiDeps) {
     .put(
       '/projects/:projectId/integrations/linear',
       validator('json', (value): LinearReporterSettings => LinearReporterSettings.parse(value)),
-      async (c) =>
+      (c) =>
         c.json(
-          await deps.services.setLinearReporter(
+          deps.services.setLinearReporter(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
           ),
@@ -3345,18 +3271,6 @@ export function createApp(deps: ApiDeps) {
       deps.services.deleteKind(KindId.parse(c.req.param('kindId')));
       return c.body(null, 204);
     })
-    .get('/model-profiles', (c) => c.json(deps.services.listModelProfiles()))
-    .patch(
-      '/model-profiles/:profileId',
-      validator('json', (value): ModelProfilePatch => ModelProfilePatch.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.patchModelProfile(
-            ModelProfileId.parse(c.req.param('profileId')),
-            c.req.valid('json'),
-          ),
-        ),
-    )
     .get('/judge', async (c) => c.json(await deps.services.judgeStatus()))
     .patch(
       '/judge',
@@ -3373,11 +3287,6 @@ export function createApp(deps: ApiDeps) {
       },
     )
     .get('/judge/models', async (c) => c.json(await deps.services.listDecisionModels()))
-    .get(
-      '/judge/calls',
-      validator('query', (query) => JudgeCallsQuery.parse(query)),
-      (c) => c.json(deps.services.listJudgeCalls(c.req.valid('query').limit)),
-    )
     .get(
       '/judge/calls/page',
       validator('query', (query) => JudgeCallsPageQuery.parse(query)),
@@ -3403,7 +3312,6 @@ export function createApp(deps: ApiDeps) {
     )
     .delete('/benchmarks/key', async (c) => c.json(await deps.services.removeBenchmarkKey()))
     .post('/benchmarks/sync', async (c) => c.json(await deps.services.syncBenchmarks()))
-    .get('/benchmarks/models', (c) => c.json(deps.services.listAaModels()))
     .get(
       '/models',
       validator('query', (query) => ModelsQuery.parse(query)),
@@ -3857,9 +3765,6 @@ export function createApp(deps: ApiDeps) {
       await deps.services.restartPreview(ProjectId.parse(c.req.param('projectId')));
       return c.body(null, 204);
     })
-    .get('/tasks/:taskId/step-plan', (c) =>
-      c.json(deps.services.stepPlan(TaskId.parse(c.req.param('taskId')))),
-    )
     .post('/tasks/:taskId/remove', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
       if (!deps.taskRemoval) return c.json({ error: 'not_implemented' }, 501);

@@ -50,13 +50,11 @@ import { flagCard } from './service';
 // One card per project proposes the kinds of command 10db's judge keeps doubting. The answer writes the rows and
 // rewords or resolves the card in the same write; nothing here writes a trust grant.
 
-/** The fold key of a project's proposal card. */
 export const precedentFoldKey = (projectId: ProjectId): string => `precedent:${projectId}`;
 /** The fold key of the card raised when a precedent is paused. */
 export const precedentConflictFoldKey = (id: TrustPrecedentId): string =>
   `precedent-conflict:${id}`;
 
-/** The detail key naming the precedent a conflict card is about. */
 export const PRECEDENT_CONFLICT_DETAIL = 'precedentConflict';
 
 /** The answers of a conflict card; the card shows them as written. */
@@ -394,7 +392,6 @@ export function postPrecedentChanged(
   hash: string,
 ): void {
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId,
     taskId: null,
     key: `precedent-changed:${precedent.id}:${hash}`,

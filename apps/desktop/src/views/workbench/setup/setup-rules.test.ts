@@ -10,14 +10,12 @@ import {
   addPagesPatch,
   dismissPagePatch,
   areasChanged,
-  areasSummary,
   leftOutAfter,
   newPagesOf,
   relabelOf,
   setUpCount,
   settledSetup,
   setupPatch,
-  suggestionCount,
 } from './setup-rules';
 
 const CURRENT: AreaDef[] = [
@@ -145,7 +143,6 @@ describe('setupPatch', () => {
 
 describe('areasChanged and suggestionCount', () => {
   it('counts the page and setting rows, and sees a list that differs only in order as the same', () => {
-    expect(suggestionCount(SETUP)).toBe(3);
     expect(areasChanged(PROPOSED, CURRENT)).toBe(true);
     expect(areasChanged([...CURRENT].reverse(), CURRENT)).toBe(false);
   });
@@ -260,31 +257,6 @@ describe('a label difference', () => {
     const moved = had.map((a) => (a.name === 'backend' ? { ...a, globs: ['server/**'] } : a));
     expect(relabelOf(setup, moved, ['inbox'])).toBeNull();
     expect(relabelOf({ ...SETUP, areas: { ...SETUP.areas, pages: [] } }, PROPOSED, [])).toBeNull();
-  });
-});
-
-describe('areasSummary', () => {
-  it('says how many page labels the rebuild sets, whatever else it changes', () => {
-    const labelled = PROPOSED.map((a) => (a.role === AreaRole.Page ? { ...a, label: 'X' } : a));
-    expect(areasSummary(PROPOSED, labelled)).toBe(
-      '5 areas → 5: 2 pages, 1 shared, 2 other; repo, board, inbox and 2 more keep their names; 2 page labels set',
-    );
-    expect(areasSummary(PROPOSED, PROPOSED)).not.toContain('label');
-    const one = PROPOSED.map((a) => (a.name === 'board' ? { ...a, label: 'Work' } : a));
-    expect(areasSummary(PROPOSED, one)).toContain('; 1 page label set');
-  });
-
-  it('says how many areas become how many, of which kind, and which names stay', () => {
-    expect(areasSummary(CURRENT, PROPOSED)).toBe(
-      '2 areas → 5: 2 pages, 1 shared, 2 other; repo and backend keep their names',
-    );
-  });
-
-  it('names three that stay and counts the rest', () => {
-    const names = ['a', 'b', 'c', 'd', 'e'].map((name) => ({ name, globs: [`${name}/**`] }));
-    expect(areasSummary(names, names)).toBe(
-      '5 areas → 5: 0 pages, 0 shared, 5 other; a, b, c and 2 more keep their names',
-    );
   });
 });
 

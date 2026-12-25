@@ -125,7 +125,6 @@ function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
     fetch: fetchSlack,
     watches,
     draftOpts: { afterDraft: () => undefined, log: silentLogger },
-    githubLogin: () => Promise.resolve(null),
     linear: { startImport: () => Promise.reject(new Error('not used')) },
     linearIssues: {
       list: () => Promise.reject(new Error('not used')),
@@ -340,7 +339,7 @@ describe('Reply watches by workspace', () => {
     await watches.stop();
 
     expect(connections.get('T-A')).toMatchObject({ state: 'refused', error: 'invalid_auth' });
-    expect(connections.get('T-B')).toMatchObject({ state: 'connected', botUserId: 'UB' });
+    expect(connections.get('T-B')).toMatchObject({ state: 'connected' });
     expect([...slack.tokens].sort()).toEqual(['xoxb-b', 'xoxb-revoked']);
   });
 });

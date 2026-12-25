@@ -14,13 +14,10 @@
 
 import { PicturesNeed } from '@10db/contracts';
 
-/** What the before rule reads of a task. */
 export interface BeforeFacts {
   readonly inPass: boolean;
   /** Whether it works in a local or pull-request copy that is pictured, outside a pass. */
   readonly inCopy: boolean;
-  /** Its pass turns, on any run. */
-  readonly turns: number;
   /** Its sessions, on any run. */
   readonly sessions: number;
   /** Work a take-out kept for it; null with none. */

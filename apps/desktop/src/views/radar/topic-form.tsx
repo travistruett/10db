@@ -81,7 +81,6 @@ export function WhatFields({
   );
 }
 
-/** When the topic runs. */
 export function WhenFields({ form }: SectionProps) {
   return (
     <Field form={form} name="rhythm">

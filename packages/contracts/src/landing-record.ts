@@ -6,7 +6,6 @@ import { GateCheckDetail } from './gate-check';
 export const LandingRoute = { Copy: 'copy', Lane: 'lane', PullRequest: 'pull_request' } as const;
 export type LandingRoute = (typeof LandingRoute)[keyof typeof LandingRoute];
 
-/** Why a landing is not credited as verified. */
 export const UnverifiedWhy = {
   NoCheck: 'no_check',
   CheckRed: 'check_red',

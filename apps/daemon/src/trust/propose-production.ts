@@ -4,9 +4,7 @@ import type { Git } from '../git';
 /** One proposed entry and the line of the repo file it was read from. */
 type ProductionProposal = LiveSystemProposalsDto['proposals'][number];
 
-/** The most of one repository file read. */
 const MAX_FILE_BYTES = 128 * 1024;
-/** The most files read. */
 const MAX_FILES = 80;
 /** A line longer than this is not read: it is minified or generated, and scanning it costs more than it finds. */
 const MAX_LINE_CHARS = 4096;
@@ -14,7 +12,6 @@ const MAX_LINE_CHARS = 4096;
 const MAX_PATH_CHARS = 512;
 /** Characters that can hide or reorder text the builder reads; a path holding one is not proposed from. */
 const UNSAFE_PATH = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
-/** The most proposals returned. */
 const MAX_PROPOSALS = 30;
 
 const ENV_EXAMPLE = /(^|\/)\.env(\.[\w-]+)*\.example$|(^|\/)\.env\.example(\.[\w-]+)*$/;

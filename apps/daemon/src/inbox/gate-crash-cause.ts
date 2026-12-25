@@ -54,7 +54,6 @@ export function crashedFoldKey(key: string): string {
   return `gate-crash:${key}`;
 }
 
-/** The project's open gate-crash card, if any. */
 export function openGateCrashCause(db: DbReader, projectId: ProjectId): InboxItemDto | undefined {
   return findOpenByFoldKey(db, projectId, gateCrashKey(projectId));
 }

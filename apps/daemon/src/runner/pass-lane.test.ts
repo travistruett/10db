@@ -74,7 +74,6 @@ import { DEFAULT_RUNNER_LIMITS } from './runner';
 import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
 import { ConversationUnreadError, type FakeScriptBook } from '../sessions';
 
-/** One step of a fake session's script. */
 type FakeStep = FakeScriptBook[string][number][number];
 
 // Workbench spec §6.2, §6.3: a pass task's session runs turn after turn. A turn ends Ready with its

@@ -40,7 +40,7 @@ import {
   withdrawWaitCards,
 } from '../delivery';
 import type { Git } from '../git';
-import { CardTier, postNotice } from '../inbox';
+import { postNotice } from '../inbox';
 import { switchRefusal, withdrawFolderCard } from './folder';
 import { passBranch, readKeptRef, type PassWorkDeps } from './kept-work';
 import { keepOrLetGo } from './shared-chain';
@@ -195,7 +195,6 @@ export async function moveBackWhenHeld(
       : `Your folder stays on ${branch}: every commit on it is already on ${held.heldBy}, so there is nothing to merge, but 10db could not move it: ${switchRefusal(outcome)}`;
   deps.state.write((ctx) => {
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: pass.projectId,
       taskId: null,
       key: `pass-abandon:${pass.id}`,

@@ -27,7 +27,6 @@ export class TakeoverFilesError extends Error {
 /** The folder under the data dir that holds every chat's takeover folder. */
 export const TAKEOVERS = 'takeovers';
 const RECORD_FILE = 'takeover.json';
-/** The most notes one record keeps. */
 const MAX_NOTES = 50;
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -45,7 +44,6 @@ export const TakeoverRecord = z.object({
 });
 export type TakeoverRecord = z.infer<typeof TakeoverRecord>;
 
-/** The folder a chat's takeover files go in. */
 export const takeoverFolderOf = (dataDir: string, conversationId: ConversationId): string =>
   join(dataDir, TAKEOVERS, ConversationId.parse(conversationId));
 

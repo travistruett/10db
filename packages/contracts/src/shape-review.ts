@@ -72,7 +72,6 @@ export const ShapeCeremonyDto = z.object({
   reasons: z.array(z.enum(CeremonyReason)),
   /** Forced to `spec`, and the builder pinned `direct`. */
   skippedByYou: z.boolean(),
-  /** The session has written the effort's spec. */
   specWritten: z.boolean(),
   /** The spec, when written. */
   spec: z.string().nullable(),

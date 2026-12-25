@@ -239,7 +239,6 @@ function rollouts(codexHome: string): readonly string[] {
 const addFile = (path: string, line: string): string =>
   `*** Begin Patch\n*** Add File: ${path}\n+${line}\n*** End Patch\n`;
 
-// ---------------------------------------------------------------------------------------------
 // The 10db MCP server, as far as a lane calls it: a `commit` tool behind the session's token.
 
 interface FakeMcp {
@@ -359,7 +358,6 @@ async function startFakeMcp(token: string): Promise<FakeMcp> {
   };
 }
 
-// ---------------------------------------------------------------------------------------------
 // The account, at the process boundary: real Codex runs with no login, on the fake model.
 
 const RpcLine = z.looseObject({
@@ -459,8 +457,6 @@ function codexOnFakeModel(dir: string, codex: string, baseUrl: string): string {
   chmodSync(path, 0o755);
   return path;
 }
-
-// ---------------------------------------------------------------------------------------------
 
 interface GuardCall {
   readonly toolName: string;

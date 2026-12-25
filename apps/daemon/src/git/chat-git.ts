@@ -83,7 +83,6 @@ export type PullMoved =
   | { readonly kind: 'checked_out'; readonly path: string }
   | { readonly kind: 'ignored'; readonly paths: readonly string[] };
 
-/** What a pull did. */
 export type PullResult =
   | { readonly kind: 'up_to_date' }
   | { readonly kind: 'ahead' }

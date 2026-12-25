@@ -109,10 +109,8 @@ export class AccountLaunchError extends Error {
 /** A step named a tier, not a model: its account offered nothing to run, so there is nothing to launch. */
 export class ModelNotLaunchableError extends Error {
   override readonly name = 'ModelNotLaunchableError';
-  readonly model: string;
   constructor(model: string) {
     super(`"${model}" names a model tier, not a model, so there is nothing to launch`);
-    this.model = model;
   }
 }
 

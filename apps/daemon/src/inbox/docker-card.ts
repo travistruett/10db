@@ -41,7 +41,6 @@ export function postDockerOnNotice(
   },
 ): void {
   deps.inbox.notice({
-    tier: CardTier.Notice,
     projectId: input.project.id,
     taskId: null,
     key: `docker-on:${input.project.id}`,

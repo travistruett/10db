@@ -33,7 +33,6 @@ export const handMadeKey = {
 /** What the answers did, for the builder to read in Activity: they offer nothing to answer. */
 export const handMadeNotices = {
   removed: (folder: string, removed: readonly string[]): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     tone: 'info',
     line: `Removed ${String(removed.length)} merged working folder${removed.length === 1 ? '' : 's'} from ${folder}`,
@@ -53,7 +52,6 @@ export const handMadeNotices = {
     readonly branch: string;
     readonly keptDir: string | null;
   }): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     tone: 'info',
     line: `Removed the merged working folder ${basename(input.path)}; its branch is kept`,
@@ -83,7 +81,6 @@ export const handMadeNotices = {
   }),
   /** A removal the builder asked for failed part-way; the offer is not made again. */
   removeFailed: (error: unknown): DeliveryNotice => ({
-    tier: CardTier.Notice,
     taskId: null,
     tone: 'warning',
     line: "Merged working folders weren't all removed",

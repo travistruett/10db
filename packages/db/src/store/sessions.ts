@@ -25,7 +25,6 @@ import type { DbReader, WriteContext } from './store';
 
 export type SessionRow = typeof schema.sessions.$inferSelect;
 
-/** A lane's session: the session runs its workstream. */
 export type LaneSessionRow = SessionRow & { readonly workstreamId: WorkstreamId };
 
 /** Whether the session runs a lane's workstream, rather than only a conversation. */

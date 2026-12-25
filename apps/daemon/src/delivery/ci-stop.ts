@@ -85,7 +85,6 @@ const NONE: CiOutOfMoves = {
 
 /** The root's setting; unset or unreadable reads as nothing stored. */
 export function readCiOutOfMoves(db: DbReader, rootId: BatchId): CiOutOfMoves {
-  // Read from the database: parsed, as at every boundary.
   const stored = CiOutOfMoves.safeParse(getAppSetting(db, ciOutOfMovesKey(rootId)));
   return stored.success ? stored.data : NONE;
 }
@@ -306,7 +305,6 @@ export function createCiStopAnswers(
   ctx: DeliveryContext,
 ): (item: InboxItemDto, answer: InboxAnswer) => void {
   return (item, answer) => {
-    // The detail is JSON read back from the database: a boundary, so parse it.
     const rerun = RerunDetail.safeParse(item.detail?.[CI_RERUN_DETAIL]);
     if (rerun.success) {
       if (answer.choice !== CI_RERUN_CHOICE) return;

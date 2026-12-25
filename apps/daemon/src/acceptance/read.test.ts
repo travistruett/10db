@@ -13,7 +13,6 @@ import {
   productCalls,
   readAcceptance,
   secondQuestions,
-  unaskedDescription,
   unprovenResults,
 } from './read';
 import { proofNeedsHands } from './hands';
@@ -362,16 +361,5 @@ describe('where an open criterion is placed', () => {
     expect(read([judged]).map((r) => r.class)).toEqual([undefined]);
     // The process and the outside ones are never unproven; the code one is.
     expect(unprovenResults(out, false).map((r) => r.criterion)).toEqual([code]);
-  });
-});
-
-describe('unaskedDescription', () => {
-  it('has nothing to say for a reading that is only a likelihood, so the card shows no empty line', () => {
-    expect(
-      unaskedDescription("The change may do something the task didn't ask for (0.97)."),
-    ).toBeNull();
-    expect(unaskedDescription("The change may do something the task didn't ask for.")).toBeNull();
-    expect(unaskedDescription('It also logs the name.')).toBe('It also logs the name.');
-    expect(unaskedDescription(null)).toBeNull();
   });
 });

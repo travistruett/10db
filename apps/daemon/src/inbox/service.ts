@@ -449,7 +449,6 @@ export function flagCard(ctx: WriteContext, given: FlagInput): InboxItemDto {
   // run it is about.
   if (input.tier === CardTier.Status)
     postNotice(ctx, {
-      tier: CardTier.Notice,
       projectId: input.projectId,
       taskId: input.workstreamId ? getWorkstreamRow(ctx.tx, input.workstreamId).taskId : null,
       key: `status:${input.foldKey ?? input.title}`,
@@ -666,7 +665,6 @@ function postDelegatedAnswerNotice(
 ): void {
   const [taskId = null] = targetTaskIds(ctx.tx, item.targets);
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId: item.projectId,
     taskId,
     key: `delegated-answer:${item.id}`,
@@ -692,7 +690,6 @@ export function postWaitingSettledNotice(
   const [taskId = null] = targetTaskIds(ctx.tx, item.targets);
   const by = settled.by === Answerer.Agent ? 'An agent' : `A ${settled.by}`;
   postNotice(ctx, {
-    tier: CardTier.Notice,
     projectId: item.projectId,
     taskId,
     key: `waiting-answer:${item.id}`,
@@ -887,7 +884,6 @@ function ownWords(
   item: InboxItemDto,
   sent: InboxAnswer,
 ): { readonly answer: InboxAnswer; readonly context: string | undefined } {
-  // The detail is JSON read back from the database: a boundary, so parse it.
   const retry = RetryNote.safeParse(item.detail?.[RETRY_NOTE_DETAIL]);
   if (!retry.success || sent.note === undefined) return { answer: sent, context: undefined };
   const { own, context } = splitRetryNote(sent.note, retry.data.note);

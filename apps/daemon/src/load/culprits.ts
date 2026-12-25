@@ -42,7 +42,6 @@ export interface KnownProcesses {
 }
 
 export interface FindOptions {
-  /** How many to list. */
   readonly top?: number;
   /** Processes using less than this percentage of one core are left out. */
   readonly minCpu?: number;

@@ -183,7 +183,6 @@ export function readQueuedRuns(db: DbReader): QueuedRuns {
   return { runs, tasks, projects, accounts, batches, passes, started, dependents };
 }
 
-/** A run that holds a claim, and its task. */
 export interface ClaimHolderRun {
   readonly workstreamId: WorkstreamId;
   readonly taskId: TaskId;

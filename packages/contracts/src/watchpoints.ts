@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { NOISY_MIN_RAISED, NOISY_SHARE } from './inbox-card-types';
 import { AreaName, DEFAULT_HAZARDS, DEPS_HAZARD, PathPattern } from './entities';
 import { TopicKey } from './knowledge';
 import { StoredLoudness, WatchpointLoudness } from './watchpoint-hit';
@@ -25,7 +24,6 @@ export type WatchpointLinePattern = z.infer<typeof WatchpointLinePattern>;
 /** The most Knowledge topics one watchpoint links. */
 export const MAX_WATCHPOINT_KNOWLEDGE = 8;
 
-/** The longest question a watchpoint asks. */
 export const MAX_WATCHPOINT_QUESTION_LENGTH = 400;
 
 /**
@@ -470,8 +468,3 @@ export const WatchpointCostDto = z.object({
   passed: z.int().nonnegative().default(0),
 });
 export type WatchpointCostDto = z.infer<typeof WatchpointCostDto>;
-
-/** Whether a watchpoint's cards were mostly waved through: at least the noisy minimum, at least the noisy share. */
-export function isNoisyWatchpoint(counts: { cards: number; waved: number }): boolean {
-  return counts.cards >= NOISY_MIN_RAISED && counts.waved / counts.cards >= NOISY_SHARE;
-}

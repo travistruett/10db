@@ -19,7 +19,6 @@ export interface Paging {
   readonly onPageSize: (pageSize: number) => void;
 }
 
-/** One page of a list, and how to ask for another. */
 export interface TablePage extends Paging {
   /** How many records the list holds on every page together. */
   readonly total: number;

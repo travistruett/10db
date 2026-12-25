@@ -361,16 +361,6 @@ function addPeople(
   }
 }
 
-export function addPeopleToSend(
-  ctx: WriteContext,
-  id: StakeholderSendId,
-  added: readonly SendPersonInput[],
-): void {
-  const row = guarded(ctx, id, 'take more people', [SendState.Sent]);
-  addPeople(ctx, id, added);
-  change(ctx, row, {});
-}
-
 /** The question reposted in a group DM; the old thread is kept so a reply there still counts. */
 export function moveSend(
   ctx: WriteContext,
@@ -756,15 +746,6 @@ export function openSends(db: DbReader, teamId?: string): OpenSendRow[] {
     .orderBy(asc(schema.stakeholderSends.sentAt), asc(schema.stakeholderSends.id))
     .all()
     .flatMap((row) => toOpen(db, row) ?? []);
-}
-
-/** Open sends in a channel's thread, whether it is their current thread or the one they moved from. */
-export function sendsInThread(db: DbReader, channelId: string, threadTs: string): OpenSendRow[] {
-  return openSends(db).filter(
-    (s) =>
-      (s.channelId === channelId && s.threadTs === threadTs) ||
-      (s.movedFrom?.channelId === channelId && s.movedFrom.threadTs === threadTs),
-  );
 }
 
 /** Every draft, with the card it belongs to, for the start sweep. */

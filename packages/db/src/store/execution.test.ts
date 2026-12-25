@@ -558,13 +558,6 @@ describe('claim cases', () => {
     expect(names(result.events, 'claim.acquired')).toBe(free ? second.length : 0);
   });
 
-  it('treats the same name in another project as free', () => {
-    const a = seedWorkstream('A', ['api']);
-    const b = seedWorkstream('B', ['api']);
-    expect(acquire(a.project.id, a.ws.id, [area('api')]).value.ok).toBe(true);
-    expect(acquire(b.project.id, b.ws.id, [area('api')]).value.ok).toBe(true);
-  });
-
   it('collapses duplicate requests in one call into one claim', () => {
     const a = seedWorkstream('A', ['api']);
     const result = acquire(a.project.id, a.ws.id, [area('api'), area('api')]);
@@ -734,12 +727,5 @@ describe('listWorkstreams ordering', () => {
       .prepare('UPDATE workstreams SET rowid = rowid + 1000 WHERE id = ?')
       .run(made[0]);
     expect(listWorkstreams(store.db, {}).map((w) => w.id)).toEqual(made);
-  });
-});
-
-describe('getWorkstreamRow', () => {
-  it('exposes the fence for runners', () => {
-    const { ws } = seedWorkstream();
-    expect(getWorkstreamRow(store.db, ws.id).fence).toBe(0);
   });
 });

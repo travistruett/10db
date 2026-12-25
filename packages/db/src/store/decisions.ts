@@ -9,7 +9,6 @@ import {
   mintId,
   NotFoundError,
   type DecisionId,
-  type KnowledgeHit,
   type KnowledgeTags,
   type ProjectId,
   type QuestionCategory,
@@ -159,8 +158,6 @@ function currentOne(db: DbReader, id: DecisionId): string {
 
 export interface DecisionFilter {
   readonly projectId: ProjectId;
-  readonly scope?: KnowledgeScope;
-  readonly area?: string;
   /** Also superseded and withdrawn decisions. */
   readonly history?: boolean;
   /** Only these, in this order. */
@@ -171,8 +168,6 @@ export interface DecisionFilter {
 export function listDecisions(db: DbReader, filter: DecisionFilter): DecisionDto[] {
   if (filter.ids?.length === 0) return [];
   const where: SQL[] = [sql`(d.project_id = ${filter.projectId} OR d.project_id IS NULL)`];
-  if (filter.scope) where.push(sql`d.scope = ${filter.scope}`);
-  if (filter.area) where.push(sql`d.area = ${filter.area}`);
   if (!filter.history) where.push(currentDecisionSql);
   if (filter.ids)
     where.push(
@@ -316,36 +311,4 @@ export function decidedQuestions(
     )
     .orderBy(desc(d.id))
     .all();
-}
-
-export function listRecentDecisions(
-  db: DbReader,
-  projectId: ProjectId,
-  limit: number,
-): KnowledgeHit[] {
-  return db
-    .select({
-      id: schema.decisions.id,
-      question: schema.decisions.question,
-      choice: schema.decisions.choice,
-      rationale: schema.decisions.rationale,
-      scope: schema.decisions.scope,
-      area: schema.decisions.area,
-      tags: schema.decisions.tags,
-    })
-    .from(schema.decisions)
-    .where(
-      and(
-        or(eq(schema.decisions.projectId, projectId), isNull(schema.decisions.projectId)),
-        isNull(schema.decisions.withdrawnAt),
-        // A decision a later one replaced is history, not context.
-        sql`NOT EXISTS (
-          SELECT 1 FROM decisions s WHERE s.supersedes_id = ${schema.decisions.id} AND s.withdrawn_at IS NULL
-        )`,
-      ),
-    )
-    .orderBy(desc(schema.decisions.id))
-    .limit(limit)
-    .all()
-    .map((r) => ({ kind: 'decision', ...r }));
 }

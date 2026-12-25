@@ -480,7 +480,6 @@ export function createGateSandbox(deps: GateSandboxDeps): GateSandbox {
         const profile = buildLaneProfile({
           checkout,
           tmpDir,
-          home: deps.home,
           protectedReads: access.protectedReads,
           secretFiles: secrets.closed,
           toolchainSecrets: toolchain.secretFiles,

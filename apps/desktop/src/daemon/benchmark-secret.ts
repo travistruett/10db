@@ -13,7 +13,6 @@ export async function sendBenchmarkKey(
   return readJson(await client.benchmarks.key.$put({ json: input }), BenchmarkStatusDto);
 }
 
-/** Deletes the Keychain item. */
 export async function removeBenchmarkKey(client: DaemonClient): Promise<BenchmarkStatusDto> {
   return readJson(await client.benchmarks.key.$delete(), BenchmarkStatusDto);
 }

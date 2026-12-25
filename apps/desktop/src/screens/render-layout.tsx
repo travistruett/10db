@@ -119,7 +119,6 @@ export function RenderLayout() {
         {panelSection === null ? null : (
           <div
             ref={setPanelHost}
-            data-render-panel=""
             style={{
               width: PANEL_WIDTH,
               flexShrink: 0,

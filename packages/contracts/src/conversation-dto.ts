@@ -198,7 +198,6 @@ export const ConversationItemsPage = z.object({
 });
 export type ConversationItemsPage = z.infer<typeof ConversationItemsPage>;
 
-/** The most items one page holds. */
 export const CONVERSATION_PAGE_ITEMS = 200;
 
 export const LiveItemDto = z.discriminatedUnion('kind', [

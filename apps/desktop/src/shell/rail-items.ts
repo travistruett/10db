@@ -1,4 +1,3 @@
-/** A section the rail opens. */
 export const RailSection = {
   Inbox: 'inbox',
   Factory: 'factory',

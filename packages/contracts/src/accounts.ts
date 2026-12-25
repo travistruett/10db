@@ -42,9 +42,6 @@ export function powersDecisions(kind: SupportedAccountKind): boolean {
   return DECISION_KINDS.has(kind);
 }
 
-/** Why a plan login can't be the account decisions run on. */
-export const PLAN_LOGIN_CANT_DECIDE = 'a plan login has no API for quick decisions';
-
 /**
  * Whether the account answers decisions in a short, tool-less session on its own CLI rather than through an API: a
  * Claude or ChatGPT plan login.
@@ -112,7 +109,6 @@ export const AccountProblem = {
 } as const;
 export type AccountProblem = ValueOf<typeof AccountProblem>;
 
-/** Why an account's lanes are paused. */
 export const AccountPauseReason = {
   UsageLimit: 'usage_limit',
   MonthlyCap: 'monthly_cap',
@@ -347,7 +343,6 @@ export type AccountDto = z.infer<typeof AccountDto>;
 export const AccountPauseDto = z.object({
   accountId: AccountId,
   reason: z.enum(AccountPauseReason),
-  /** When the pause began. */
   since: Timestamp,
   until: Timestamp.nullable(),
 });

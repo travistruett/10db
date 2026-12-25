@@ -167,7 +167,6 @@ export function lastItems(
     .reverse();
 }
 
-/** Whether the conversation holds any item of `kind`. */
 export function hasItemOfKind(
   db: DbReader,
   conversationId: ConversationId,

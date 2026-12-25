@@ -87,7 +87,6 @@ export interface AppVerifierDeps {
     readonly storageState: StorageState | null;
     readonly signal: AbortSignal;
   }) => Promise<Shot>;
-  /** The commit of a folder. */
   readonly head: (folder: string) => Promise<string>;
   readonly now: () => Date;
   /** A command's last lines, with addresses, tokens and secrets masked. */

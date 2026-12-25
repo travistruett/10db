@@ -63,7 +63,6 @@ export interface RadarTriageDeps {
 }
 
 export interface RadarTriage {
-  runs(): ResearchRunDto[];
   detail(id: ResearchRunId): { run: ResearchRunDto; findings: ResearchFindingDto[] };
   finding(id: ResearchFindingId): ResearchFindingDto;
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
@@ -92,10 +91,7 @@ function rigorFor(size: FindingSize, projectDefault: Rigor): Rigor | undefined {
     : undefined;
 }
 
-export function createRadarTriage(
-  deps: RadarTriageDeps,
-  listRuns: () => ResearchRunDto[],
-): RadarTriage {
+export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
   const { state } = deps;
 
   const runOf = (id: ResearchRunId): ResearchRunDto =>
@@ -159,8 +155,6 @@ export function createRadarTriage(
   });
 
   return {
-    runs: listRuns,
-
     detail(id) {
       return {
         run: runOf(id),
