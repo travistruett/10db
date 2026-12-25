@@ -1872,18 +1872,6 @@
     </header>
 
     <nav class="rail" aria-label="Sections">
-      <a href="#stack"><span>01</span><em>The stack</em></a>
-      <a href="#history"><span>02</span><em>How we got here</em></a>
-      <a href="#decide"><span>03</span><em>Two kinds of model</em></a>
-      <a href="#context"><span>04</span><em>What the model sees</em></a>
-      <a href="#knowledge"><span>05</span><em>Where knowledge lives</em></a>
-      <a href="#tools"><span>06</span><em>Tools and MCP</em></a>
-      <a href="#run"><span>07</span><em>Where agents run</em></a>
-      <a href="#cost"><span>08</span><em>What it costs</em></a>
-      <a href="#evals"><span>09</span><em>Evals</em></a>
-      <a href="#trust"><span>10</span><em>How much to hand over</em></a>
-      <a href="#need"><span>11</span><em>Which you need</em></a>
-      <a href="#terms"><span>12</span><em>Jargon</em></a>
       <i class="rail-line"><i></i></i>
     </nav>
     <main>
@@ -3360,6 +3348,15 @@
 
         // Section rail: where you are, and how far through.
         const rail = $('.rail');
+        // The rail repeats the contents list, its labels in <em> to show on hover.
+        const railLine = $('.rail-line', rail);
+        $$('.toc a').forEach((item) => {
+          const link = item.cloneNode(true);
+          const label = document.createElement('em');
+          label.append(...[...link.childNodes].slice(1));
+          link.append(label);
+          railLine.before(link);
+        });
         const links = $$('a', rail);
         const parts = links.map((a) => document.getElementById(a.hash.slice(1)));
         const onScroll = () => {
