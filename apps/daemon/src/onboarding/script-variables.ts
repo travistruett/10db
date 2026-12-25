@@ -16,6 +16,8 @@ const MAX_VARIABLES = 200;
 const VALUE_MAX_CHARS = 400;
 /** A quoted text with nothing interpolated, or a name. */
 const PARTS = /(["'])([^"'`{$\n]*)\1|[A-Za-z_]\w*/g;
+/** A text no variable is read from: single quotes, or double ones with nothing interpolated. */
+const QUOTED = /'[^'\n]*'|"[^"`{$\n]*"/g;
 const FALLBACK = /\$\{\w+:?-[^$}]+\}/;
 
 /** The text that starts at `start`: to the end of its statement, argument or, for a shell's `A=b`, its word. */
@@ -41,23 +43,67 @@ function valueAt(text: string, start: number, spaced: boolean): string {
   return text.slice(start, at);
 }
 
-/** What the functions called `name` answer: each `return`, and what a shell's function prints. */
-function answersOf(script: string, name: string): string[] {
+/** The bodies of the functions called `name`. */
+function bodiesOf(script: string, name: string): string[] {
   const defined = new RegExp(
     `^([ \\t]*)(?:(?:export |async )*(?:def|function)[ \\t]+${name}\\b|${name}[ \\t]*\\(\\)[ \\t]*\\{)`,
     'gm',
   );
-  return [...script.matchAll(defined)].flatMap((m) => {
+  return [...script.matchAll(defined)].map((m) => {
     const from = m.index + m[0].length;
     // To the next line no deeper than the definition's own; a signature's closing bracket is not one.
     const deeper = `\\n(?!${m[1] ?? ''}[ \\t]|[ \\t]*(?:\\n|\\)))`;
     const rest = script.slice(from);
     const end = rest.search(new RegExp(deeper));
-    const body = end === -1 ? rest : rest.slice(0, end);
-    return [...body.matchAll(/(?:^|[\s;{])(?:return|echo|printf)[ \t]+/g)].map((r) =>
-      valueAt(body, r.index + r[0].length, true),
-    );
+    return end === -1 ? rest : rest.slice(0, end);
   });
+}
+
+/** What the functions called `name` answer: each `return`, and what a shell's function prints. */
+const answersOf = (script: string, name: string): string[] =>
+  bodiesOf(script, name).flatMap((body) =>
+    [...body.matchAll(/(?:^|[\s;{])(?:return|echo|printf)[ \t]+/g)].map((r) =>
+      valueAt(body, r.index + r[0].length, true),
+    ),
+  );
+
+/**
+ * Reads `script` and answers what the names in an expression stand for, and the names in that in turn: the values
+ * they are set to or added to, and the bodies of the functions among them. A name is looked up once; null once there
+ * are more than it follows.
+ */
+export function definitionsIn(script: string): (expression: string) => string | null {
+  const known = new Map<string, readonly string[]>();
+  const definitionsOf = (name: string): readonly string[] | null => {
+    const found = known.get(name);
+    if (found !== undefined) return found;
+    if (known.size >= MAX_VARIABLES) return null;
+    const set = new RegExp(
+      `(?:^|[\\s;(,.])${name}(?::[^=\\n]{1,60})?(?:([ \\t]*)(?::|\\+)?=(?![=~])[ \\t]*|\\.(?:append|extend|push|insert)\\()`,
+      'gm',
+    );
+    const values = [...script.matchAll(set)].map((m) =>
+      valueAt(script, m.index + m[0].length, m[1] !== ''),
+    );
+    const definitions = [...values, ...bodiesOf(script, name)];
+    known.set(name, definitions);
+    return definitions;
+  };
+  return (expression) => {
+    const followed = new Set<string>();
+    const texts = [expression];
+    // Grows as it is read: a definition's own names are followed after it.
+    for (const text of texts) {
+      for (const [name] of text.replace(QUOTED, ' ').matchAll(/[A-Za-z_]\w*/g)) {
+        if (followed.has(name) || name.startsWith('TENDB_')) continue;
+        followed.add(name);
+        const definitions = definitionsOf(name);
+        if (definitions === null) return null;
+        texts.push(...definitions);
+      }
+    }
+    return texts.slice(1).join('\n');
+  };
 }
 
 /** Reads `script` and answers where an expression in it gets its text; a name is looked up once. */
@@ -71,7 +117,7 @@ export function originsIn(script: string): (expression: string) => Origin {
     // While it is being read, a name set from itself is unseen.
     known.set(name, Origin.Unseen);
     const set = new RegExp(
-      `(?:^|[\\s;(,])(?:for[ \\t]+${name}[ \\t]+in([ \\t]+)|${name}(?::[^=\\n]{1,60})?([ \\t]*):?=(?![=~])[ \\t]*)`,
+      `(?:^|[\\s;(,]|\\b(?:self|this)\\.)(?:for[ \\t]+${name}[ \\t]+in([ \\t]+)|${name}(?::[^=\\n]{1,60})?([ \\t]*):?=(?![=~])[ \\t]*)`,
       'gm',
     );
     const values = [...script.matchAll(set)].map((m) =>

@@ -53,7 +53,7 @@ const PROJECT_FLAGS = /(?<![\w-])(?:-p|--project-name)["']?(?:\s*[=,]\s*|\s+|(?=
 /** The variables a value takes its text from: `$NAME`, `${NAME`, and `{name}` in a template. */
 const VALUE_VARIABLES = /\$\{?([A-Za-z_]\w*)|\{([A-Za-z_]\w*)/g;
 /** A project flag in an argument list whose value is an expression (`"--project-name", project`), not a text. */
-const LISTED_EXPRESSION = /^(?:-p|--project-name)["']\s*,\s*(?![fFrRbB]{0,2}["'`])/;
+const LISTED_EXPRESSION = /^(?:-p|--project-name)["']\s*,\s*(?!\s|[fFrRbB]{0,2}["'`])/;
 const PROJECT_ASSIGNMENTS = /\bCOMPOSE_PROJECT_NAME[ \t]*[:?]?=[ \t]*(\S+)/g;
 /** A runner Notice does not read the tasks of: whatever it runs is unseen. An install is not one. */
 const OTHER_RUNNER =
@@ -194,7 +194,7 @@ export function startGuard(input: StartGuardInput): StartGuard {
     name.startsWith('TENDB_') || derived.includes(name);
   // A value that is exactly a copy's variable names the copy's own project; anything else, written or not, is a pin.
   const copyValue = (value: string): boolean => {
-    const bare = value.replace(/^['"]+|['"]+$/g, '');
+    const bare = value.replace(/^['"]+|['";]+$/g, '');
     const m = /^\$[({]?(\w+)[)}]?$/.exec(bare);
     return m !== null && copyVariable(m[1] ?? '');
   };
@@ -235,14 +235,14 @@ export function startGuard(input: StartGuardInput): StartGuard {
   const named = { copy: false, unseen: false, project: false };
   let branches = false;
   // `fromCopyScript`: a script that reads a TENDB_ variable builds its project name from it when the value is
-  // interpolated (`f"amps-e2e-{id}"`), unless what it interpolates is only ever written out, or when an argument
-  // list takes it from a variable that is set from one. A literal value there still pins.
+  // interpolated (`f"amps-e2e-{id}"`) or an argument list takes it from a variable, unless what it takes it from is
+  // only ever written out. A literal value there still pins.
   const pinsIn = (text: string, fromCopyScript = false): void => {
     const originOf = originsIn(text);
     const judged = (value: string, listed = false): Origin => {
       if (copyValue(value)) return Origin.Copy;
       if (!fromCopyScript) return Origin.Written;
-      if (listed) return originOf(value) === Origin.Copy ? Origin.Copy : Origin.Written;
+      if (listed) return originOf(value);
       if (!/[{$]/.test(value)) return Origin.Written;
       const origins = [...value.matchAll(VALUE_VARIABLES)].map((m) => originOf(m[1] ?? m[2] ?? ''));
       if (origins.includes(Origin.Copy)) return Origin.Copy;
