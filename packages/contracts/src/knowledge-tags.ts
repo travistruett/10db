@@ -19,6 +19,8 @@ const PART_PATH_MAX = 300;
 export const PartPath = z
   .string()
   .trim()
+  // Written as a shell or an editor gives it, `./apps/desktop/` is the same place.
+  .overwrite((path) => path.replace(/^(?:\.\/+)+/, '').replace(/\/+$/, ''))
   .min(1)
   .max(PART_PATH_MAX)
   .refine(
@@ -111,6 +113,8 @@ export const ProjectPart = z.object({
   name: z.string(),
   /** The path of the part it is listed under; null at the top. */
   parent: z.string().nullable(),
+  /** Whether it is one file, with nothing to open. */
+  file: z.boolean(),
   /** Which of the recent changes touched it, by index, so several parts can be counted together. */
   changes: z.array(z.int()),
 });
@@ -139,6 +143,27 @@ export const ProjectPartsDto = z.object({
   gone: z.array(z.string()),
 });
 export type ProjectPartsDto = z.infer<typeof ProjectPartsDto>;
+
+/** A folder or file of the repository below the tree's parts, or one a search found. */
+export const RepoPath = z.object({ path: z.string(), file: z.boolean() });
+export type RepoPath = z.infer<typeof RepoPath>;
+
+/**
+ * The query of `GET /projects/:projectId/paths`: what a folder holds that the tree has no part for, or the
+ * folders and files whose path holds `q`, the ones named for it first.
+ */
+export const RepoPathsQuery = z.union([
+  z.strictObject({ within: PartPath }),
+  z.strictObject({ q: z.string().trim().min(1).max(PART_PATH_MAX) }),
+]);
+export type RepoPathsQuery = z.infer<typeof RepoPathsQuery>;
+
+export const RepoPathsDto = z.object({
+  paths: z.array(RepoPath),
+  /** How many more there are than the answer holds. */
+  more: z.int().nonnegative(),
+});
+export type RepoPathsDto = z.infer<typeof RepoPathsDto>;
 
 /** The parts a record names, by its own tags or by its area; none is everywhere in the project. */
 export const partsOfRecord = (r: Pick<TaggedRecord, 'tags' | 'areaParts'>): readonly string[] =>

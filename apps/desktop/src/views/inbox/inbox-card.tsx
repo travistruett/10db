@@ -27,7 +27,6 @@ import { CodeSpans } from '../../shell/code-spans';
 import { ShowAllFold } from '../../shell/show-all-fold';
 import { ExternalLink } from '../board/pull-request-link';
 import { TaskAttachments } from '../board/task-attachments';
-import { agentOsRows, AgentOsRows } from './agent-os-rows';
 import { blockRowsOf, CallBlock } from './call-block';
 import { StepLogLink, useBatchActions } from './batch-card-actions';
 import { CardOpensLink, cardOpens } from './card-opens-link';
@@ -430,8 +429,6 @@ export function InboxCard({
   // The answers about waiting tasks sit under a small heading that counts and names them.
   const waitingHeading = waitingTasksOf(item);
   const firstWaitingAnswer = item.options.findIndex((o) => WAITING_TASK_ANSWERS.has(o.label));
-  // Its rows are what the card is for, so they stay open rather than folding under Details.
-  const principleRows = agentOsRows(item);
   const brief = briefOf(item);
   // The chosen answer asks for the builder's note: the field says so, and Send Answer waits for it.
   const noteRequired = item.options.find((option) => option.label === choice)?.needsNote === true;
@@ -454,8 +451,8 @@ export function InboxCard({
   const recordable =
     item.kind === InboxKind.Question && hasOptions && !(choice !== null && isParkChoice(choice));
 
-  // A card's own rows or listing take the body's place, so it has none to fold.
-  const replacesBody = principleRows !== null || review !== null || hooks !== null;
+  // A card's own listing takes the body's place, so it has none to fold.
+  const replacesBody = review !== null || hooks !== null;
   const lane = laneQuestionOf(item);
   // What an answer approves, or says in words nothing else does, stays above the answers: a permission's command or
   // paths, a run's skipped calls, and the body of any card with answers and no brief, which has no other words for
@@ -507,9 +504,7 @@ export function InboxCard({
           </>,
           sentence,
         )}
-        {principleRows !== null ? (
-          <AgentOsRows rows={principleRows} />
-        ) : review ? (
+        {review ? (
           <McpApprovalDetails review={review} body={item.body} />
         ) : hooks ? (
           <HookApprovalDetails item={item} review={hooks} />

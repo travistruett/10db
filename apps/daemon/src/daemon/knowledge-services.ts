@@ -40,7 +40,7 @@ import {
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import type { StateStore } from '../events';
-import { partTree } from '../folders';
+import { partTree, pathsNamed, pathsWithin } from '../folders';
 import type { Git } from '../git';
 import {
   acceptProposal,
@@ -60,6 +60,7 @@ import {
   supersedeDecisionRecord,
   supersedePrincipleRecord,
   taggedRecords,
+  whatApplies,
   withdrawDecisionRecord,
   withdrawPrincipleRecord,
 } from '../knowledge';
@@ -79,6 +80,8 @@ export type KnowledgeApiServices = Pick<
   ApiServices,
   | 'listKnowledge'
   | 'projectParts'
+  | 'repoPaths'
+  | 'knowledgeApplying'
   | 'suggestTags'
   | 'tagRecords'
   | 'recordDecision'
@@ -275,6 +278,23 @@ export function createKnowledgeServices(deps: {
         records,
         gone: read === null ? [] : named.filter((path) => !known.has(path)).sort(),
       };
+    },
+
+    async repoPaths(projectId, query, signal) {
+      const project = getProject(db, projectId);
+      const survey = await deps.git.survey(project.repoPath, 0, signal);
+      if ('refused' in survey) return { paths: [], more: 0 };
+      if ('q' in query) return pathsNamed(survey.files, query.q);
+      const named = taggedRecords(db, projectId).flatMap((r) => r.tags.parts);
+      const parts = partTree(survey.files, [], project.areas, [...new Set(named)]);
+      return pathsWithin(survey.files, parts, query.within);
+    },
+
+    async knowledgeApplying(projectId, query, signal) {
+      const project = getProject(db, projectId);
+      const survey = 'path' in query ? await deps.git.survey(project.repoPath, 0, signal) : null;
+      const files = survey === null || 'refused' in survey ? null : survey.files;
+      return whatApplies(db, project, query, files);
     },
 
     async suggestTags(projectId, ask, signal) {

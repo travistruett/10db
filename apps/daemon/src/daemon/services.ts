@@ -320,7 +320,6 @@ import {
 } from '../pass';
 import type { AgentSkill } from '../agent-skill';
 import type { KeepAwake } from '../keep-awake';
-import type { AgentOsSync } from '../agent-os';
 import type { OffsiteBackup } from '../backups';
 import type { BandTrialReview, Runner } from '../runner';
 import type { Admission, QueueWaits, Scheduler } from '../scheduler';
@@ -515,7 +514,6 @@ export function createServices(deps: {
   /** How each base lands pull requests, as stored; the board and the settings show it. */
   readonly landingProtections: Pick<LandingProtections, 'withBatch' | 'withProject'>;
   readonly offsite: Pick<OffsiteBackup, 'status' | 'setFolder'>;
-  readonly agentOs: Pick<AgentOsSync, 'status' | 'setFolder' | 'apply'>;
   /** Export, restore and pointing a restored project at its repository. */
   readonly dataTransfer: DataTransfer;
   readonly agentSkill: AgentSkill;
@@ -1628,12 +1626,6 @@ export function createServices(deps: {
     setRepoPath: (projectId, repoPath) => deps.dataTransfer.setRepoPath(projectId, repoPath),
     offsiteBackup: () => deps.offsite.status(),
     setOffsiteBackup: (folder) => deps.offsite.setFolder(folder),
-    agentOs: () => deps.agentOs.status(),
-    setAgentOsFolder: (folder) => deps.agentOs.setFolder(folder),
-    applyAgentOs: (input) => {
-      deps.agentOs.apply(input);
-      return deps.agentOs.status();
-    },
     agentSkill: () => deps.agentSkill.status(),
     setAgentSkill: (enabled) => deps.agentSkill.setEnabled(enabled),
     agentSkillInfo: () => ({ version: deps.agentSkill.shippedVersion() }),

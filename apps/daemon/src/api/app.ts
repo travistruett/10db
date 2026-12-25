@@ -18,6 +18,8 @@ import {
   DecisionWrite,
   TagRecords,
   TagSuggestionAsk,
+  RepoPathsQuery,
+  AppliesQuery,
   DomainError,
   KnowledgeListQuery,
   KnowledgeReason,
@@ -68,8 +70,6 @@ import {
   AgentSkillInput,
   KeepAwakeInput,
   OffsiteBackupInput,
-  AgentOsApply,
-  AgentOsInput,
   ExportInput,
   RepoPathInput,
   RestoreInput,
@@ -1294,6 +1294,30 @@ export function createApp(deps: ApiDeps) {
           c.req.raw.signal,
         ),
       ),
+    )
+    .get(
+      '/projects/:projectId/paths',
+      validator('query', (value): RepoPathsQuery => RepoPathsQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.repoPaths(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query'),
+            c.req.raw.signal,
+          ),
+        ),
+    )
+    .get(
+      '/projects/:projectId/applies',
+      validator('query', (value): AppliesQuery => AppliesQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.knowledgeApplying(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query'),
+            c.req.raw.signal,
+          ),
+        ),
     )
     .post(
       '/projects/:projectId/tag-suggestions',
@@ -4027,6 +4051,12 @@ export function createApp(deps: ApiDeps) {
     .get('/inbox/:id/context', (c) =>
       c.json(deps.services.inboxCardContext(InboxItemId.parse(c.req.param('id')))),
     )
+    .get('/inbox/:id/discussion', (c) =>
+      c.json(deps.services.cardDiscussion(InboxItemId.parse(c.req.param('id')))),
+    )
+    .post('/inbox/:id/discuss', (c) =>
+      c.json(deps.services.discussCard(InboxItemId.parse(c.req.param('id')))),
+    )
     .post(
       '/inbox/:id/answer',
       validator('json', (value): InboxAnswer => InboxAnswer.parse(value)),
@@ -4117,17 +4147,6 @@ export function createApp(deps: ApiDeps) {
       '/settings/offsite-backup',
       validator('json', (value): OffsiteBackupInput => OffsiteBackupInput.parse(value)),
       (c) => c.json(deps.services.setOffsiteBackup(c.req.valid('json').folder)),
-    )
-    .get('/settings/agent-os', (c) => c.json(deps.services.agentOs()))
-    .put(
-      '/settings/agent-os',
-      validator('json', (value): AgentOsInput => AgentOsInput.parse(value)),
-      (c) => c.json(deps.services.setAgentOsFolder(c.req.valid('json').folder)),
-    )
-    .post(
-      '/agent-os/apply',
-      validator('json', (value): AgentOsApply => AgentOsApply.parse(value)),
-      (c) => c.json(deps.services.applyAgentOs(c.req.valid('json'))),
     )
     .post(
       '/settings/export',

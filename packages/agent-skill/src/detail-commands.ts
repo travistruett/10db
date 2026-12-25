@@ -13,7 +13,6 @@ import { taskId, type CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { outOfMovesOf } from './out-of-moves-summary';
 import { parkedOf } from './parked';
-import { principleDifferencesOf } from './principle-differences';
 import { onlyProjectByRef, projectWithId } from './project-ref';
 import { printTaskBoard } from './task-board';
 import { printTaskProgress } from './task-progress';
@@ -82,17 +81,11 @@ export const openCards = (deps: CommandDeps) =>
 
 /** What a card with no options takes, as the short list's last column says it. */
 function withoutOptions(card: InboxCardView): string {
-  const takes = isDismissable(card)
+  return isDismissable(card)
     ? '(dismiss)'
     : card.detail?.[CARD_CLOSES_ITSELF] === true
       ? '(closes itself)'
       : '(no choices)';
-  const differences = principleDifferencesOf(card);
-  if (differences === null) return takes;
-  // Dismissing applies nothing, so what the app holds is said beside it.
-  return differences.some((d) => d.appAction !== null)
-    ? `${takes} (principle actions in the app)`
-    : `${takes} (principles too long to apply)`;
 }
 
 /** A card as the detail reads print it: named fields only, never its `detail`. */
@@ -107,7 +100,6 @@ function cardOf(card: InboxCardView) {
     dismissible: card.state === InboxState.Open && isDismissable(card),
     workstreamIds: [...new Set(targets.map((t) => t.workstreamId))],
     outOfMoves: outOfMovesOf(card),
-    principleDifferences: principleDifferencesOf(card),
   };
 }
 

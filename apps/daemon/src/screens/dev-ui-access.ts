@@ -106,8 +106,6 @@ export const DEV_UI_READS: readonly string[] = [
   // Settings › Lanes: each handoff arm's share and counts of finished tasks. A database read.
   '/settings/band-trial',
   '/settings/offsite-backup',
-  // A folder path, and how many principles one file in it names.
-  '/settings/agent-os',
   // Project names and folder paths, which the project list already answers.
   '/settings/missing-repos',
   '/settings/watchpoints',
@@ -224,6 +222,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/chats/search': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/tasks/:taskId/discussion':
     "A chat is the builder's own words to an agent, kept to the 10db app.",
+  '/inbox/:id/discussion': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId/files': "A session's files are the builder's own, kept to the 10db app.",
   '/second-opinions/:id':

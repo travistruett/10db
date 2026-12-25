@@ -9,6 +9,8 @@ import {
   type KnowledgeTags,
   type ProjectPart,
   type ProjectPartsDto,
+  type RepoPath,
+  type RepoPathsDto,
   type TaggedRecord,
 } from '@10db/contracts';
 import type { TreeNodeData } from '@mantine/core';
@@ -21,21 +23,99 @@ export const ALL_RECORDS = '/all';
 export const EVERYWHERE = '/everywhere';
 /** The heading over the parts records name that are no longer in the repository. */
 export const GONE = '/gone';
+/** The heading over the folders and files a search found that the tree doesn't show. */
+export const FOUND = '/found';
+/** The line that says a folder holds more than it lists. */
+const MORE = '/more:';
+
+/** Whether a node of the tree only says something, and is no place to choose. */
+export const isHeading = (value: string): boolean =>
+  value === GONE || value === FOUND || value.startsWith(MORE);
 
 /** The part a place is, or null for the places that are none. */
 export const partAt = (place: string): string | null => (place.startsWith('/') ? null : place);
 
-/** The nodes of the parts under `parent`, each holding its own. */
+/** What the tree shows below its parts, down to a file: the folders opened so far, and what a search found. */
+export interface BelowParts {
+  readonly opened: ReadonlyMap<string, RepoPathsDto>;
+  readonly found: readonly RepoPath[];
+}
+export const NOTHING_BELOW: BelowParts = { opened: new Map(), found: [] };
+
+const lastName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const folderOf = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
+type Listed = Pick<ProjectPart, 'path' | 'name' | 'parent' | 'file'>;
+
+/** The parts, then what the opened folders hold, then the chosen paths that neither shows, under what holds them. */
+function listed(
+  parts: readonly ProjectPart[],
+  { opened, found }: BelowParts,
+  chosen: readonly string[],
+): ReadonlyMap<string, Listed> {
+  const all = new Map<string, Listed>(parts.map((p) => [p.path, p]));
+  for (const [parent, { paths }] of opened)
+    for (const { path, file } of paths)
+      if (!all.has(path)) all.set(path, { path, name: lastName(path), parent, file });
+  for (const path of chosen) {
+    if (all.has(path)) continue;
+    const holder = [...all.values()]
+      .filter((p) => !p.file && isWithin(path, p.path))
+      .reduce<Listed | null>(
+        (best, p) => (best === null || p.path.length > best.path.length ? p : best),
+        null,
+      );
+    const parent = holder?.path ?? null;
+    // Until its folder or a search says which it is, a name with an ending is a file's.
+    const file = found.find((p) => p.path === path)?.file ?? /[^/]\.[^/]+$/.test(path);
+    all.set(path, { path, name: parent === null ? path : lastName(path), parent, file });
+  }
+  return all;
+}
+
+/**
+ * The repository's parts as nodes, each holding its own and, once opened, the folders and files in it that are no
+ * part. What a search found and nothing else shows comes last, under its own heading.
+ */
 export function partNodes(
   parts: readonly ProjectPart[],
-  parent: string | null = null,
+  below: BelowParts = NOTHING_BELOW,
+  chosen: readonly string[] = [],
 ): TreeNodeData[] {
-  return parts
-    .filter((p) => p.parent === parent)
-    .map((p) => {
-      const children = partNodes(parts, p.path);
-      return { value: p.path, label: p.name, ...(children.length > 0 ? { children } : {}) };
+  const all = listed(parts, below, chosen);
+  const held = Map.groupBy(all.values(), (p) => p.parent);
+  const under = (parent: string | null): TreeNodeData[] =>
+    (held.get(parent) ?? []).map((p) => {
+      if (p.file) return { value: p.path, label: p.name };
+      const more = below.opened.get(p.path)?.more ?? 0;
+      const children = [
+        ...under(p.path),
+        ...(more === 0
+          ? []
+          : [{ value: `${MORE}${p.path}`, label: `${String(more)} more, by name` }]),
+      ];
+      return {
+        value: p.path,
+        label: p.name,
+        ...(children.length > 0 ? { children } : { hasChildren: !below.opened.has(p.path) }),
+      };
     });
+  const found = below.found.filter((p) => !all.has(p.path));
+  return [
+    ...under(null),
+    ...(found.length === 0
+      ? []
+      : [
+          {
+            value: FOUND,
+            label: 'Files and Folders',
+            children: found.map(({ path }) => ({
+              value: path,
+              label: folderOf(path) === '' ? path : `${lastName(path)} · ${folderOf(path)}`,
+            })),
+          },
+        ]),
+  ];
 }
 
 /** Whether any record names a part; until one does, the whole project's records are all of them. */
@@ -50,12 +130,14 @@ export function placeNodes(
   tree: ProjectPartsDto,
   records: readonly TaggedRecord[],
   place: string,
+  below: BelowParts = NOTHING_BELOW,
 ): TreeNodeData[] {
+  const part = partAt(place);
   return [
     ...(anyNamesPart(records) || place === EVERYWHERE
       ? [{ value: EVERYWHERE, label: 'Whole Project' }]
       : []),
-    ...partNodes(tree.parts),
+    ...partNodes(tree.parts, below, part === null || tree.gone.includes(part) ? [] : [part]),
     ...(tree.gone.length > 0
       ? [
           {
@@ -68,17 +150,26 @@ export function placeNodes(
   ];
 }
 
-/** Finds a part by its name or by its path. */
-export const partMatches = (query: string, node: TreeNodeData): boolean => {
-  const q = query.trim().toLowerCase();
-  return `${typeof node.label === 'string' ? node.label : ''} ${node.value}`
-    .toLowerCase()
-    .includes(q);
-};
+/** A path as it is pasted from an editor or a terminal, as the repository spells it: no checkout, no line number. */
+export function typedPath(text: string, repoPath: string): string {
+  const typed = text.trim();
+  return (typed.startsWith(`${repoPath}/`) ? typed.slice(repoPath.length + 1) : typed)
+    .replace(/^\.\//, '')
+    .replace(/(:\d+){1,2}$/, '')
+    .replace(/\/+$/, '');
+}
+
+/** Finds a part, a folder or a file by its name or by its path. */
+export const partFinder =
+  (repoPath: string) =>
+  (query: string, node: TreeNodeData): boolean =>
+    `${typeof node.label === 'string' ? node.label : ''} ${node.value}`
+      .toLowerCase()
+      .includes(typedPath(query, repoPath).toLowerCase());
 
 /** What a part is called: its name in the tree, else the end of its path. */
 export function partName(path: string, parts: readonly ProjectPart[]): string {
-  return parts.find((p) => p.path === path)?.name ?? path.slice(path.lastIndexOf('/') + 1);
+  return parts.find((p) => p.path === path)?.name ?? lastName(path);
 }
 
 /** What several parts are called side by side: two of one name also say what holds them, "Desktop › Evals". */
@@ -86,7 +177,8 @@ export function partNames(paths: readonly string[], parts: readonly ProjectPart[
   const names = paths.map((path) => partName(path, parts));
   return paths.map((path, i) => {
     const name = names[i] ?? path;
-    const holder = parts.find((p) => p.path === path)?.parent ?? null;
+    const part = parts.find((p) => p.path === path);
+    const holder = part === undefined ? folderOf(path) || null : part.parent;
     return holder === null || names.indexOf(name) === names.lastIndexOf(name)
       ? name
       : `${partName(holder, parts)} › ${name}`;

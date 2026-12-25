@@ -152,7 +152,7 @@ function targetOf(p: PrincipleDto): KnowledgeTarget {
 }
 
 /** The current principle with this key at exactly this target, if any. */
-export function currentPrincipleFor(
+function currentPrincipleFor(
   db: DbReader,
   topicKey: string,
   target: KnowledgeTarget,

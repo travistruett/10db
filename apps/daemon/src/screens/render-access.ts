@@ -254,7 +254,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/settings/keep-awake': 'No screen draws a setting.',
   '/settings/band-trial': 'No screen draws a setting.',
   '/settings/offsite-backup': 'No screen draws a setting.',
-  '/settings/agent-os': 'No screen draws a setting.',
   '/settings/missing-repos': 'It reads which repository folders are on this Mac, for one notice.',
   '/settings/watchpoints': 'No screen draws a setting.',
   '/projects/:projectId/watchpoints': 'No screen draws a setting.',
@@ -307,6 +306,8 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/chats/search':
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/tasks/:taskId/discussion':
+    "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
+  '/inbox/:id/discussion':
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",
   '/chats/:chatId':
     "A chat is the builder's own words to an agent, and no screen Plan draws shows it.",

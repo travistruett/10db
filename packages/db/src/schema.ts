@@ -2343,11 +2343,16 @@ export const chats = sqliteTable(
     aboutTaskId: text('about_task_id')
       .$type<TaskId>()
       .references(() => tasks.id),
+    /** The Inbox card it was started to ask about, from under that card; null for any other chat. */
+    aboutCardId: text('about_card_id')
+      .$type<InboxItemId>()
+      .references(() => inboxItems.id),
   },
   (t) => [
     index('chats_project_idx').on(t.projectId),
     index('chats_parent_idx').on(t.parentChatId),
     index('chats_about_task_idx').on(t.aboutTaskId),
+    index('chats_about_card_idx').on(t.aboutCardId),
     uniqueIndex('chats_conversation_unique').on(t.conversationId),
     uniqueIndex('chats_worktree_path_unique')
       .on(t.worktreePath)

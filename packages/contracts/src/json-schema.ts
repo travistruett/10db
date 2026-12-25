@@ -20,10 +20,10 @@ import {
   FullAccessPreviewDto,
   ChatPatchInput,
   ConversationFilesQuery,
+  DiscussionDto,
   ProjectFileMatchDto,
   SessionsSettingsDto,
   SessionsSettingsPatch,
-  TaskDiscussionDto,
 } from './chat';
 import { TakeoverCommandDto, TakeoverDto, TakeoverPreviewDto } from './takeover';
 import { ChatToolResult } from './chat-tools';
@@ -291,7 +291,8 @@ import {
   TagSuggestionAsk,
   TagSuggestionsDto,
 } from './knowledge-api';
-import { ProjectPartsDto } from './knowledge-tags';
+import { AppliesDto } from './knowledge-applies';
+import { ProjectPartsDto, RepoPathsDto } from './knowledge-tags';
 import { CodexFeaturesDto } from './harness-settings';
 import { SelfUpdateInput, SelfUpdateStatusDto, SelfUpdateWaitInput } from './self-update';
 import {
@@ -531,7 +532,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'chat-create-input': ChatCreateInput,
   'chat-dto': ChatDto,
   'task-session-dto': TaskSessionDto,
-  'task-discussion-dto': TaskDiscussionDto,
+  'discussion-dto': DiscussionDto,
   'chat-models-dto': ChatModelsDto,
   'full-access-preview-dto': FullAccessPreviewDto,
   'chat-patch-input': ChatPatchInput,
@@ -721,6 +722,8 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'provenance-dto': ProvenanceDto,
   'knowledge-list-dto': KnowledgeListDto,
   'project-parts-dto': ProjectPartsDto,
+  'repo-paths-dto': RepoPathsDto,
+  'applies-dto': AppliesDto,
   'tag-suggestion-ask': TagSuggestionAsk,
   'tag-suggestions-dto': TagSuggestionsDto,
   'tag-records': TagRecords,

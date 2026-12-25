@@ -78,9 +78,6 @@ const DaemonEnv = z.object({
   // The gh to run, in place of the search of /opt/homebrew/bin, /usr/local/bin and /usr/bin. For a gh in an
   // unusual place, and for the e2e's stand-in. Read once at start, from the daemon's own environment only.
   TENDB_GH_PATH: z.string().startsWith('/').optional(),
-  // The folder to read the builder's principles from until Settings names one, in place of
-  // `~/Projects/agent-os`. A throwaway daemon names a folder of its own, so it never reads the builder's.
-  TENDB_AGENT_OS_FOLDER: z.string().startsWith('/').optional(),
   // Dev only: the Slack Web API's address, in place of https://slack.com/api, for the fake Slack that
   // `TENDB_FAKE_SLACK=on pnpm dev:window` starts (scripts/fake-slack.mjs).
   TENDB_SLACK_API: z.url().optional(),

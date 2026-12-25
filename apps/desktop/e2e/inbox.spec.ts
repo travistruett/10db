@@ -165,7 +165,17 @@ test('answering a question with a digit and Enter selects the next row and lower
   expect(before).toBeGreaterThanOrEqual(3);
   await expect(rowsOf(page).first()).toHaveAttribute('aria-selected', 'true');
   // A card with answers and no brief keeps its whole body above them: nothing else says what they do.
-  await expect(page.getByRole('main').getByText('Seeded for the answer check.')).toBeVisible();
+  const main = page.getByRole('main');
+  await expect(main.getByText('Seeded for the answer check.')).toBeVisible();
+  // What the card leaves open is asked under it: the answer ends the card's own text, and the card is still the
+  // one the keys answer.
+  await page.keyboard.press('a');
+  await expect(main.getByRole('textbox', { name: 'Ask about this card' })).toBeFocused();
+  await main.getByRole('button', { name: 'Which would you pick, and why?' }).click();
+  const exchange = main.getByRole('region', { name: 'Questions about this card' });
+  await expect(exchange).toContainText('I would pick 1, Yes');
+  await expect(exchange.getByRole('button', { name: 'Open in Sessions' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('1');
   await page.keyboard.press('Enter');
   await expect(rowsOf(page)).toHaveCount(2);
@@ -1237,105 +1247,5 @@ test('with Answer From Records on, a repeat question lands in Resolved naming th
       data: { answerFromRecords: false },
     });
     expect(off.ok()).toBe(true);
-  }
-});
-
-const Notices = z.looseObject({
-  rows: z.array(z.looseObject({ line: z.string(), body: z.string() })),
-});
-
-const Records = z.looseObject({
-  items: z.array(z.looseObject({ id: z.string(), topicKey: z.string(), statement: z.string() })),
-});
-
-test('principles that differ from agent-os are told once in Activity, with no card', async ({
-  page,
-  request,
-}) => {
-  // A folder like the builder's agent-os, with made-up principles; 10db only reads it.
-  const folder = join(E2E_DIR, 'agent-os-inbox');
-  const differs = 'e2e.name-the-evidence';
-  const missing = 'e2e.like-with-like';
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(
-    join(folder, 'principles.md'),
-    [
-      '# Principles',
-      '',
-      `1. **Name the evidence.** Keep its date. *Knowledge:* \`${differs}\`.`,
-      `2. **Compare like with like.** *Knowledge:* \`${missing}\`.`,
-      '',
-    ].join('\n'),
-  );
-  const recorded = await request.post(`${daemonUrl}/projects/${projectId}/principles`, {
-    headers: auth,
-    data: { scope: 'you', topicKey: differs, statement: 'Name the evidence.', kind: 'policy' },
-  });
-  expect(recorded.ok()).toBe(true);
-  const records = async () => {
-    const listed = await request.get(
-      `${daemonUrl}/projects/${projectId}/knowledge?kind=principle&scope=you&pageSize=100`,
-      { headers: auth, maxRetries: 2 },
-    );
-    return Records.parse(await listed.json()).items.filter((r) =>
-      [differs, missing].includes(r.topicKey),
-    );
-  };
-
-  try {
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/settings/agent-skill');
-    const field = page.getByRole('textbox', { name: 'Agent OS Folder' });
-    await field.fill(join(E2E_DIR, 'no-agent-os'));
-    await field.press('Enter');
-    await expect(page.getByText("agent-os wasn't found")).toBeVisible();
-    await field.fill(folder);
-    await field.press('Enter');
-    await expect(page.getByText('Found 2 principles')).toBeVisible();
-
-    // Nothing waits on the builder, so the difference is one line in Activity and no Inbox card.
-    const title = 'agent-os and Knowledge differ on 2 principles';
-    const told = async (): Promise<string[]> => {
-      const activity = await request.get(`${daemonUrl}/activity/page`, {
-        headers: auth,
-        maxRetries: 2,
-      });
-      return Notices.parse(await activity.json())
-        .rows.filter((row) => row.line === title)
-        .map((row) => row.body);
-    };
-    await expect.poll(told, { timeout: 30_000 }).toHaveLength(1);
-    expect((await told())[0]).toContain('10db: no record');
-    const open = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
-      headers: auth,
-      maxRetries: 2,
-    });
-    expect(OpenCards.parse(await open.json()).filter((c) => c.title === title)).toHaveLength(0);
-
-    // 10db changed nothing in Knowledge; the builder's words are taken only when they say so.
-    expect((await records()).map((r) => r.statement)).toEqual(['Name the evidence.']);
-    for (const [topicKey, statement] of [
-      [differs, 'Name the evidence. Keep its date.'],
-      [missing, 'Compare like with like.'],
-    ] as const) {
-      const applied = await request.post(`${daemonUrl}/agent-os/apply`, {
-        headers: auth,
-        data: { topicKey, statement },
-      });
-      expect(applied.ok()).toBe(true);
-    }
-    expect((await records()).map((r) => r.statement).sort()).toEqual([
-      'Compare like with like.',
-      'Name the evidence. Keep its date.',
-    ]);
-  } finally {
-    // Back to the run's empty folder, and no All Projects rule left for a later spec.
-    await request.put(`${daemonUrl}/settings/agent-os`, { headers: auth, data: { folder: null } });
-    for (const record of await records()) {
-      await request.post(`${daemonUrl}/principles/${record.id}/retire`, {
-        headers: auth,
-        data: { reason: 'The e2e flow is over.' },
-      });
-    }
   }
 });

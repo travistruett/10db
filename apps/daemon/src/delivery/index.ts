@@ -3,6 +3,7 @@ export { batchBranchName, LANE_BRANCH_PREFIX, TRY_PREFIX } from './branch-name';
 export {
   copyJournalKey,
   COPY_JOURNAL_PREFIX,
+  STANDING_UNKNOWN,
   readCopyJournal,
   shareCopyAt,
   CopyJournal,

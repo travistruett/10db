@@ -58,7 +58,9 @@ const verdict = (failed: VerifyStep | null): AppVerdict => ({
 });
 
 /** The app runtime's answer for a draft: it signs in only when the draft names a sign-in command. */
-function runtimeFor(folder: string): Pick<AppRuntime, 'hold' | 'retire' | 'resources' | 'stop'> {
+function runtimeFor(
+  folder: string,
+): Pick<AppRuntime, 'hold' | 'retire' | 'takenStack' | 'resources' | 'stop'> {
   return {
     hold: (target) => {
       const signsIn = target.kind === 'onboarding' && target.file?.signIn !== undefined;
@@ -103,6 +105,7 @@ function runtimeFor(folder: string): Pick<AppRuntime, 'hold' | 'retire' | 'resou
       return Promise.resolve(held);
     },
     retire: () => Promise.resolve(null),
+    takenStack: () => Promise.resolve(null),
     resources: () => ({ apps: [], inUseBytes: 0, budgetBytes: 1, totalBytes: 1 }),
     stop: () => Promise.resolve(null),
   };
@@ -246,7 +249,6 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
           baseHas: () => Promise.resolve(() => false),
           runtime,
           leftovers: () => Promise.resolve([]),
-          stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),
           clock: live.clock,
         }),
       });

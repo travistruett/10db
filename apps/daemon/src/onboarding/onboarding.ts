@@ -543,7 +543,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         endedAt: ended,
         wait: null,
         failure: { ...result.failure, repairBlocked: blocked },
-        tookOver: result.tookOver,
+        tookOverAt: result.tookOver ? current.sha : null,
       });
       deps.ended?.(
         projectId,
@@ -640,7 +640,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       endedAt: null,
       wait: null,
       failure: result.failure,
-      tookOver: result.tookOver,
+      tookOverAt: result.tookOver ? current.sha : null,
       repair: { taskId, wait: null },
       rows: fixingRows(current.rows, result.failure.step),
     });
@@ -773,7 +773,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         ...current,
         wait: null,
         failure: result.failure,
-        tookOver: result.tookOver,
+        tookOverAt: result.tookOver ? head : current.tookOverAt,
         // The session now fixes the step this proof stopped at, which may be past the one it began on.
         rows: fixingRows(provedRows(current.rows, rows), result.failure.step),
       });
@@ -857,6 +857,12 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       entry.controller.signal,
     );
     if (!checked.ok) return checked.refusal;
+    const { tookOverAt } = record;
+    if (
+      tookOverAt !== null &&
+      (await deps.git.filesChangedBetween(project.repoPath, tookOverAt, checked.head)).length === 0
+    )
+      return `Nothing has changed since ${shortSha(tookOverAt)}, whose start took over a compose stack that was already there. Give each copy a stack of its own, commit, then call prove_app again.`;
     const flight = laneProofs.get(projectId);
     if (flight !== undefined && flight.head !== checked.head)
       return `A proof of ${shortSha(flight.head)} is running; wait for it, then call prove_app again.`;
@@ -1199,7 +1205,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         fixedComposeName: null,
         noApp: false,
         tip: null,
-        tookOver: false,
+        tookOverAt: null,
         notNow: false,
         openedTask: null,
         pending: null,

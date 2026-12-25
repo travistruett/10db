@@ -101,7 +101,7 @@ const HealthSchema = z.object({
 /** The engines behind the sockets `sockets` names at each call. */
 export function socketParkEngine(sockets: () => readonly string[]): ParkEngine {
   return {
-    list: () => socketEngine(sockets()).list(),
+    list: (options) => socketEngine(sockets()).list(options),
     stop: (container) => socketEngine(sockets()).stop(container),
     async start(container) {
       const { status } = await engineCall(

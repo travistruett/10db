@@ -15,6 +15,9 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /projects/:projectId/proposals',
   // The tree the Knowledge view picks from; the skill writes a part's path.
   'GET /projects/:projectId/parts',
+  'GET /projects/:projectId/paths',
+  // What Applies Here is the builder's look at what agents get; an agent has its briefing.
+  'GET /projects/:projectId/applies',
   // Suggestions are asked for, and taken, in the Knowledge view.
   'POST /projects/:projectId/tag-suggestions',
   'PATCH /projects/:projectId/tags',
@@ -23,10 +26,6 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /principles/:id/withdraw',
   'POST /proposals/:id/accept',
   'POST /proposals/:id/reject',
-  // Where the builder's own principles are read from, and taking their words into Knowledge.
-  'GET /settings/agent-os',
-  'PUT /settings/agent-os',
-  'POST /agent-os/apply',
 
   // Credentials, and who can reach this Mac.
   // This Mac's sharing state and address; turning sharing on or off; whether it stays awake.
@@ -250,6 +249,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /goals/:goalId/shape',
   'GET /inbox/:id/compose',
   'GET /inbox/:id/context',
+  'GET /inbox/:id/discussion',
   'GET /inbox/page',
   'GET /model-profiles',
   'GET /models',
@@ -401,6 +401,7 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /goals/:goalId/discuss',
   'POST /goals/:goalId/remove-draft',
   'POST /inbox/:id/ask',
+  'POST /inbox/:id/discuss',
   'POST /inbox/:id/keep-waiting',
   'POST /inbox/:id/send',
   'POST /inbox/:id/stakeholder-reply',
