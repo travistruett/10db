@@ -4,7 +4,7 @@ import {
   AgentSkillTool,
   type AgentSkillStatus,
 } from '@10db/contracts';
-import { Badge, Box, Group, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Badge, Box, Group, Stack, Switch, Text } from '@mantine/core';
 import { IconAdjustments, IconBulb, IconListCheck } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { useAgentSkill, useSetAgentSkill } from '../../daemon/queries';
@@ -177,6 +177,7 @@ export function AgentSkillSection() {
           </Group>
         </SettingRow>
       </SettingsCard>
+      {set.isError ? <Alert color="red">{set.error.message}</Alert> : null}
       {status ? (
         <SettingsCard title="Status">
           {status.installable === true ? (
