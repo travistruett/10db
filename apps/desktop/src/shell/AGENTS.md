@@ -24,7 +24,7 @@ Drawers), spec `~/Agents/notes/10db/specs/2026-11-17-10db-app-shell-design.md`.
   by the panel's hairline; a column's hairline crosses the bar as a short divider centred in it, 12 px clear above
   and below (`--shell-bar-divider-inset`), for the labelled rail and the panel. Sheets draw their own edges and
   stand over the box. The traffic lights sit at y 20, centred on the bar with the button in the installed app.
-  Lists in the panel and the rail scroll without a scrollbar. The rail's foot holds the agent download's status, the host
+  Lists in the panel and the rail scroll without a scrollbar. The rail's foot holds the agent downloads' status (one icon for all of them), the host
   switcher in the app (`hosts/host-switcher.tsx`, right above Settings, naming the shown Mac, This Mac included) and Settings; the theme and keep-awake are set in Settings › App. The window never scrolls; the content is exactly
   the window's height less the bar and the gutter and scrolls inside it, and it is its own stacking context so a
   sheet always stands over it.
