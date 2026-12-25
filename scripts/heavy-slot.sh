@@ -135,7 +135,9 @@ forward() {
   # shellcheck disable=SC2046
   [[ -n "$child" ]] && kill -"$1" $(tree_of "$child") 2> /dev/null
 }
-trap 'forward TERM' TERM INT
+trap 'forward TERM' TERM
+interrupted=0
+trap 'interrupted=1; forward TERM' INT
 trap 'forward HUP' HUP
 
 export HEAVY_SLOT_HELD=1
@@ -153,4 +155,6 @@ while kill -0 "$child" 2> /dev/null; do
   wait "$child"
   status=$?
 done
+# The command was sent TERM for a Ctrl-C, and the caller is told of the Ctrl-C.
+((interrupted && status == 143)) && status=130
 exit "$status"
