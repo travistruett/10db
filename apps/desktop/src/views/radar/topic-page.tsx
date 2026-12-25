@@ -138,7 +138,7 @@ function Loaded({
   const remove = useDeleteTopic(topic.id);
   const [tab, setTab] = useState<Tab>(Tab.Reports);
   const form = useTopicForm(topic, false);
-  useReportUnsaved(form.unsaved.length > 0, 'the topic’s settings');
+  useReportUnsaved(form.unsaved.length > 0);
   const [deleting, setDeleting] = useState(false);
   const paused = topic.state === TopicState.Paused;
   const onRelease = topic.rhythm?.every === TopicEvery.OnRelease;

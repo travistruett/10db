@@ -19,26 +19,21 @@ const PAIR_PATH = '/app/pair';
 
 /** The pairing page and the notice for a phone with no token need no daemon; the rest is the app. */
 function Served() {
-  if (window.location.pathname.replace(/\/$/, '') === PAIR_PATH) {
-    return (
-      <MantineProvider
-        theme={theme}
-        cssVariablesResolver={cssVariablesResolver}
-        defaultColorScheme="dark"
-      >
-        <PairPage />
-      </MantineProvider>
-    );
-  }
   // A page run by Vite (`pnpm dev`) with no pairing uses the dev connection (served-connection.ts).
-  if (readDevice() === null && !import.meta.env.DEV) {
+  const page =
+    window.location.pathname.replace(/\/$/, '') === PAIR_PATH ? (
+      <PairPage />
+    ) : readDevice() === null && !import.meta.env.DEV ? (
+      <UnpairedPage />
+    ) : null;
+  if (page !== null) {
     return (
       <MantineProvider
         theme={theme}
         cssVariablesResolver={cssVariablesResolver}
         defaultColorScheme="dark"
       >
-        <UnpairedPage />
+        {page}
       </MantineProvider>
     );
   }
