@@ -62,12 +62,7 @@ export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 export { cutChatWorktree } from './chat-worktree-cut';
 export { ensureWorktreeWhole } from './worktree-repair';
 export { reserveGitNaming } from './folder-wait';
-export {
-  DEFAULT_DELIVERY_LIMITS,
-  networkCall,
-  type DeliveryContext,
-  type DeliveryLimits,
-} from './context';
+export { DEFAULT_DELIVERY_LIMITS, networkCall, type DeliveryContext } from './context';
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
 export {
   noteCopiesToRemake,
