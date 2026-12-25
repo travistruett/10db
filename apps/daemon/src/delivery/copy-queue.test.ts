@@ -22,10 +22,12 @@ import {
   unfinishedCopyOf,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
-import { recoverBatches, START_REFUSED_OF_THESE_TASKS } from './index';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
+import { START_REFUSED_OF_THESE_TASKS } from './index';
 import { subscribeCopyQueue } from './copy-queue';
 
 let h: DeliveryHarness;
@@ -202,19 +204,7 @@ describe("a local project's copy tasks wait their turn", () => {
     const first = h.starter.startTask(inCopy('Alpha').id);
     await h.jobs.idle();
     const second = h.starter.startTask(inCopy('Beta').id);
-    const restart = (): Promise<unknown> =>
-      recoverBatches({
-        jobs: h.jobs,
-        folderHold: h.ctx.folderHold,
-        state: h.state,
-        git: h.git,
-        inbox: h.inbox,
-        processes: systemProcesses,
-        shipper: h.shipper,
-        starter: h.starter,
-        logger: silentLogger,
-        worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-      });
+    const restart = (): Promise<unknown> => recoverOn(h);
 
     await restart();
     await h.jobs.idle();

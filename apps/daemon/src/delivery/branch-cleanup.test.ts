@@ -11,17 +11,19 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { commitIn, opened, shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
 import { PrState } from '../github';
 import { createInboxService, type InboxService } from '../inbox';
 import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
 import {
   createBranchCardAnswers,
   createPrWatch,
-  recoverBatches,
   removeMergedBranches,
   type PrWatch,
 } from './index';
@@ -93,19 +95,7 @@ const cardsAbout = (branch: string | null): InboxItemDto[] =>
   h.cards().filter((c) => c.body.includes(branch ?? '?'));
 
 /** Startup batch recovery as the daemon runs it, with this test's inbox. */
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-    worktrees: { ctx: { ...h.ctx, inbox }, root: h.worktreeRoot },
-  });
+const recover = () => recoverOn(h, { inbox });
 
 /** A pull request watch that cleans merged branches after each round, as the daemon wires it. */
 function watch(): PrWatch {

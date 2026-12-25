@@ -50,7 +50,11 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { noisePng, pngImage } from '../../test/png';
 import { FakeCamera } from '../../test/fake-camera';
 import { fakeSlack } from '../../test/fake-slack';
@@ -65,7 +69,7 @@ import { ManualClock } from '../clock';
 import { pageScreensOf, picturePlan, postedImages } from './pr-pictures';
 import { SANDBOXED, waitFor, writeIn } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
-import { recoverBatches, type PutBackKeptWork } from './index';
+import type { PutBackKeptWork } from './index';
 import { createPassChecks } from './pass-checks';
 import { createPassPullRequests, type PassPullRequests } from './pass-pr';
 import {
@@ -1533,18 +1537,7 @@ async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
         abandonPassAndBatch(w, passId);
       });
 
-    await recoverBatches({
-      folderHold: h.ctx.folderHold,
-      jobs: h.jobs,
-      state: h.state,
-      git: h.git,
-      inbox: h.inbox,
-      processes: systemProcesses,
-      shipper: h.shipper,
-      starter: h.starter,
-      logger: silentLogger,
-      worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-    });
+    await recoverOn(h);
 
     await gate.exited;
     await waitFor(() => !alive(gate.grandchildPid));

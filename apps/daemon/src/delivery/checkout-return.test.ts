@@ -20,11 +20,12 @@ import {
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { tempDir, waitForAsync } from '../../test/fixtures';
-import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
-import { recoverBatches } from './index';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -85,18 +86,7 @@ function endedWhileDown(batch: BatchDto, end: End): void {
   });
 }
 
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-  });
+const recover = () => recoverOn(h, { worktrees: false });
 
 /** A chat of the project the builder has taken to the terminal; returns its conversation. */
 function inTheTerminal() {

@@ -4,12 +4,14 @@ import { OnboardingState, OnboardingWhy } from '@10db/contracts';
 import { latestWorkstreamOf, openOnboardingTasks } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { copyAppRuntime } from '../../test/copy-app-runtime';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
-import { recoverBatches } from '../delivery';
 import { createFolderHold } from '../folder-hold';
 import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
 import { onboardingRef } from './branch';
 import { createOnboarding, createProver, createRunHosts, createRepair, leftoversOf } from './index';
 import { readRecord, writeRecord } from './run-record';
@@ -168,18 +170,7 @@ describe('prove_app on a repair session', () => {
     expect(readRecord(h.store.db, h.project.id)?.branchChanges).toContain('10db.json');
     await until(() => !existsSync(at), 'the session to end');
     // A restart's recovery, which sweeps abandoned branches, leaves the session's branch and its edits alone.
-    await recoverBatches({
-      folderHold: h.ctx.folderHold,
-      jobs: h.jobs,
-      state: h.state,
-      git: h.git,
-      inbox: h.inbox,
-      processes: systemProcesses,
-      shipper: h.shipper,
-      starter: h.starter,
-      logger: silentLogger,
-      worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-    });
+    await recoverOn(h);
     expect(h.git$('rev-parse', '10db/work-out-app')).toBe(head);
     expect(openOnboardingTasks(h.store.db, h.project.id)).toEqual([]);
     await onboarding.stop();

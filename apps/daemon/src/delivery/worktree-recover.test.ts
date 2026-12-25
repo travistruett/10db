@@ -35,13 +35,16 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { tempDir, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit, parseWorktreeList, type Git } from '../git';
 import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
-import { batchBranchName, createBatchStarter, recoverBatches, type DeliveryJobs } from './index';
+import { batchBranchName, createBatchStarter, type DeliveryJobs } from './index';
 import { sweepWorktrees } from './worktree-sweep';
 
 let h: DeliveryHarness;
@@ -58,19 +61,7 @@ afterEach(() => {
 });
 
 /** Startup batch recovery as the daemon runs it, with `git` as the restarted daemon's. */
-const recover = (git: Git = h.git) =>
-  recoverBatches({
-    jobs: h.jobs,
-    folderHold: h.ctx.folderHold,
-    state: h.state,
-    git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-    worktrees: { ctx: { ...h.ctx, git }, root: h.worktreeRoot },
-  });
+const recover = (git: Git = h.git) => recoverOn(h, { git });
 
 /** A Careful task ships alone, so one start of two of them makes two batches. */
 function addAlone(title: string, opts: { readonly landing?: TaskLanding } = {}): TaskId {

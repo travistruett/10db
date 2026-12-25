@@ -50,6 +50,7 @@ import {
   createDevMigrate,
   createWorktreeGenerators,
   DEFAULT_DELIVERY_LIMITS,
+  recoverBatches,
   subscribeShipTrigger,
   templatesRoot,
   type BaseUpdates,
@@ -590,3 +591,28 @@ export function createDeliveryHarness(
     },
   };
 }
+
+/**
+ * Start-up's batch recovery over the harness, as the daemon runs it after a restart. `git` and `inbox`
+ * stand in for a restarted daemon's own; `worktrees: false` runs it without worktree cleanup.
+ */
+export const recoverOn = (
+  h: DeliveryHarness,
+  {
+    worktrees = true,
+    ...own
+  }: { readonly worktrees?: boolean; readonly git?: Git; readonly inbox?: InboxService } = {},
+) =>
+  recoverBatches({
+    folderHold: h.ctx.folderHold,
+    jobs: h.jobs,
+    state: h.state,
+    git: h.git,
+    inbox: h.inbox,
+    processes: systemProcesses,
+    shipper: h.shipper,
+    starter: h.starter,
+    logger: silentLogger,
+    ...own,
+    ...(worktrees ? { worktrees: { ctx: { ...h.ctx, ...own }, root: h.worktreeRoot } } : {}),
+  });
