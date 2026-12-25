@@ -860,7 +860,8 @@ open task waits on. No field says a task is ready, which branch it is on or that
   each refusal is printed and the command exits 1. Don't attach what belongs in the repository.
 - **Remove** takes an open task that never started (a run on Hold goes with it), or whose latest run was
   cancelled with no work landed, on its way or saved; one whose earlier work landed is marked Done instead.
-  Otherwise the daemon refuses and says why: a live run is cancelled first, a failed task is closed.
+  Otherwise the daemon refuses and says why: a live run is cancelled first, a failed task is closed, and a
+  task that an open task depends on stays.
 - **Start** only when the user asks. It starts work and spends usage, as the card menu's Start does.
   The daemon can still refuse after answering (a dirty checkout, a git trust card); that refusal lands
   in the Inbox, so check it if the task doesn't move to In progress.
