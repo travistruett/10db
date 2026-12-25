@@ -1539,14 +1539,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
     batch: BatchDto,
     checkout: string,
     head: string | null,
-  ): Promise<{
-    guardrail: GuardrailReading;
-    watchpoints: ReturnType<typeof watchpointHoldOf>;
-    held: boolean;
-  }> {
+  ): Promise<{ guardrail: GuardrailReading; held: boolean }> {
     const guardrail = await readHold(batch, checkout, head);
     const watchpoints = watchpointHoldOf(db, getBatch(db, holdRootOf(batch)));
-    return { guardrail, watchpoints, held: guardrail.action === 'hold' || watchpoints.held };
+    return { guardrail, held: guardrail.action === 'hold' || watchpoints.held };
   }
 
   /**
