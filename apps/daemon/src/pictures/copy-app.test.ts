@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { tempDir } from '../../test/fixtures';
 import { copyAppPort } from '../sandbox';
 import type { GateResult } from '../verify';
 import { printedAddress, runCopyApp } from './copy-app';
@@ -41,7 +40,12 @@ describe('runCopyApp', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  const run = (printed: string, ownApp = 'http://localhost:3000', silent = 0) => {
+  const run = (
+    printed: string,
+    ownApp = 'http://localhost:3000',
+    silent = 0,
+    ended: Partial<GateResult> = {},
+  ) => {
     const dataDir = mkdtempSync(join(tmpdir(), '10db-copy-app-'));
     dirs.push(dataDir);
     const asked: string[] = [];
@@ -59,6 +63,7 @@ describe('runCopyApp', () => {
               durationMs: 1,
               logPath: request.logPath,
               blockedHosts: [],
+              ...ended,
             });
           },
         },
@@ -116,67 +121,20 @@ describe('runCopyApp', () => {
     const { result } = run(`ready\n${line}\n`);
     expect(await result).toMatchObject({ ok: false });
   });
-});
 
-// A pass was once sent to setup on a start command's timeout.
-describe('runCopyApp timeout', () => {
+  // A pass was once sent to setup on a start command's timeout.
   it('says a run that ran out of time did, with the line it was on', async () => {
-    const data = tempDir('copy-app-data');
-    const copy = tempDir('copy-app-copy');
-    try {
-      const gate = {
-        run: (): Promise<GateResult> =>
-          Promise.resolve({
-            exitCode: 1,
-            durationMs: 1_200_000,
-            tail: 'migrating\nrebuilding the template database\n',
-            logPath: '',
-            timedOut: true,
-            aborted: false,
-            blockedHosts: [],
-          }),
-      };
-      const result = await runCopyApp(
-        {
-          gate,
-          camera: { signIn: () => Promise.reject(new Error('unused')) },
-          dataDir: data.path,
-          now: () => 1,
-          sessionEnv: () => ({}),
-          rules: () => [],
-          checkouts: () => [],
-          answers: () => Promise.resolve(false),
-          stacks: {
-            containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-            stackOnPort: () => Promise.resolve([]),
-          },
-          copyName: () => null,
-          statusAt: () => Promise.resolve(200),
-        },
-        {
-          id: mintId('Project'),
-          repoPath: copy.path,
-          sandboxLoopback: true,
-          sandboxDocker: false,
-          appUrl: null,
-          devLoginCommand: null,
-          appStartCommand: 'make migrate && make up',
-          copiesRunApp: true,
-        },
-        { copyId: CopyId.parse('3f2a9c4b7e1d'), folder: copy.path, appUrl: null },
-        7420,
-        new AbortController().signal,
-      );
-      expect(result).toMatchObject({
-        ok: false,
-        timedOut: true,
-        problem: expect.stringContaining(
-          'ran out of time after 20 minutes while: rebuilding the template database',
-        ) as string,
-      });
-    } finally {
-      data.cleanup();
-      copy.cleanup();
-    }
+    const { result } = run('migrating\nrebuilding the template database\n', undefined, 0, {
+      exitCode: 1,
+      durationMs: 1_200_000,
+      timedOut: true,
+    });
+    expect(await result).toMatchObject({
+      ok: false,
+      timedOut: true,
+      problem: expect.stringContaining(
+        'ran out of time after 20 minutes while: rebuilding the template database',
+      ) as string,
+    });
   });
 });
