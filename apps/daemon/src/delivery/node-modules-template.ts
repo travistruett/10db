@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { readFile, readdir, rename, rm, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, lstat, readFile, readdir, rename, rm, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, normalize } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { existsAsEntry, removeFolder } from '../git';
+import { existsAsEntry } from '../git';
 import { realPathOf } from '../guard';
 import type { Logger } from '../log';
 import { readRepoFileBytesIn } from '../sessions';
@@ -240,10 +240,14 @@ export function createNodeModulesTemplates(deps: {
     else busy.delete(name);
   };
 
-  /** Removes a template or its staging folder, read-only folders in it included. */
+  /** Removes a tree the daemon made, opening any directory whose mode keeps its children from it. */
   async function removeTree(dir: string): Promise<void> {
-    const remove = (): Promise<void> => rm(dir, { recursive: true, force: true });
-    await remove().catch(() => removeFolder(dir).catch(remove));
+    try {
+      await rm(dir, { recursive: true, force: true });
+    } catch {
+      await openUp(dir);
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 
   /**
@@ -259,6 +263,16 @@ export function createNodeModulesTemplates(deps: {
           await rm(target, { recursive: true, force: true });
       }),
     );
+  }
+
+  async function openUp(dir: string): Promise<void> {
+    try {
+      if (!(await lstat(dir)).isDirectory()) return;
+      await chmod(dir, 0o700);
+      for (const name of await readdir(dir)) await openUp(join(dir, name));
+    } catch {
+      // The removal that follows says what is left.
+    }
   }
 
   async function readMarker(dir: string, key: string): Promise<readonly string[]> {

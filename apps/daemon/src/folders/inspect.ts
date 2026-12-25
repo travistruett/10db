@@ -1,5 +1,5 @@
-import type { Stats } from 'node:fs';
-import { lstat, stat } from 'node:fs/promises';
+import { constants, type Stats } from 'node:fs';
+import { lstat, open, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
   FolderRefusalReason,
@@ -10,7 +10,6 @@ import {
 } from '@10db/contracts';
 import { comparablePath, equalOrUnder, samePath, type Git } from '../git';
 import { githubOf } from '../github';
-import { readRepoBytesIn } from '../sessions';
 import { gateCandidates, type FolderFiles } from './gate-candidates';
 
 /** A file bigger than this counts as absent: a gate is named by a small file. */
@@ -52,8 +51,24 @@ const GIT_MESSAGES = {
  * absent and is never followed), is over the size cap, or can't be read.
  */
 async function readSmallFile(dir: string, name: string): Promise<string | null> {
+  const path = join(dir, name);
   try {
-    return (await readRepoBytesIn(dir, name, MAX_FILE_BYTES))?.bytes.toString('utf8') ?? null;
+    const before = await lstat(path);
+    if (!before.isFile() || before.size > MAX_FILE_BYTES) return null;
+    // The file may be swapped for a link or a pipe after the lstat: never follow, never block.
+    const handle = await open(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.size > MAX_FILE_BYTES) return null;
+      const buffer = Buffer.alloc(MAX_FILE_BYTES + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      return bytesRead > MAX_FILE_BYTES ? null : buffer.toString('utf8', 0, bytesRead);
+    } finally {
+      await handle.close();
+    }
   } catch {
     return null;
   }

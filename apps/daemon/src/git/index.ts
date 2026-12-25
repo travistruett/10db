@@ -82,4 +82,3 @@ export {
   type BuilderRefusal,
   type BuilderRun,
 } from './run-as-builder';
-export { removeFolder } from './remove-folder';

@@ -98,6 +98,7 @@ const BY_PATH: Record<string, string> = {
   'environment/agent-updates.ts': DATA_DIR,
   'onboarding/onboarding.ts': `${DATA_DIR}: the proof's picture and the log of what runs in a copy`,
   'environment/pinned-install.ts': DATA_DIR,
+  'folders/inspect.ts': BUILDER_PICKED,
   'git/git.ts': `${GIT_DIR}, and a merge's own temp files; a checkout's file opens by openInRoot`,
   'git/run-as-builder.ts': GIT_DIR,
   'goals/adopt.ts': BUILDER_PICKED,
