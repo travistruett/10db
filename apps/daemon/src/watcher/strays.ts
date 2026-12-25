@@ -143,19 +143,6 @@ export function foreignNoticeBulkKey(scope: string): string {
 
 type HeldClaims = readonly { readonly kind: ClaimKind; readonly name: string }[];
 
-/** Whether the held claims cover the path: they hold what owns it (`owningClaim`). */
-function isClaimed(
-  rel: string,
-  project: Pick<ProjectDto, 'areas' | 'hazards'>,
-  held: HeldClaims,
-): boolean {
-  const hit = classifyPath(rel, project.areas, project.hazards);
-  // The whole-project page covers every file but a hazard's, which is covered only by its hazard claim.
-  if (hit.areas.includes(WHOLE_PROJECT_PAGE.name) && hit.hazards.length > 0)
-    return hit.hazards.every((h) => held.some((c) => c.kind === ClaimKind.Hazard && c.name === h));
-  return holdsOwner(rel, project, held);
-}
-
 /**
  * Whether any held claim names one of the path's areas or hazards. A pass's pages are judged this way:
  * a page covers every file its area matches, not only the files that area owns.
@@ -193,7 +180,7 @@ export function findClaimed(
   project: Pick<ProjectDto, 'areas' | 'hazards'>,
   claims: HeldClaims,
 ): string[] {
-  return paths.filter((rel) => isClaimed(rel, project, claims));
+  return paths.filter((rel) => holdsOwner(rel, project, claims));
 }
 
 /** Paths any of a pass's held claims names: the pass's own page rule, not the one-owner partition. */
