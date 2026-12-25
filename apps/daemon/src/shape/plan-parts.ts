@@ -542,7 +542,11 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
         converted: convertedStateNote(state.db, shapeId),
       };
       const budget: Budget = {
-        limits: session.limits,
+        // The message's own pictures have used their share of what one message carries.
+        limits: {
+          ...session.limits,
+          messageMaxBytes: session.limits.messageMaxBytes - (session.carrying ?? 0),
+        },
         spent:
           (session.fresh ? 0 : inlineBytesSpent(state, deps.filesDir, shapeId, session.limits)) +
           (session.carrying ?? 0),

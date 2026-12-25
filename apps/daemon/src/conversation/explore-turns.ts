@@ -50,17 +50,20 @@ export interface ExploreTurns {
 
 /**
  * Several starters as one message, in `seq` order: what waited goes in one turn. None is marked sent until
- * all are, so each is told how many pictures the ones ahead of it send, which the same request holds.
+ * all are, so each is told how many pictures and how many picture bytes the ones ahead of it send, which
+ * the same request holds.
  */
 export const combined = (
   items: readonly ConversationItemRow[],
-  outgoing: (item: ConversationItemRow, picturesAhead: number) => Outgoing,
+  outgoing: (item: ConversationItemRow, picturesAhead: number, bytesAhead: number) => Outgoing,
 ): Outgoing => {
   const outs: Outgoing[] = [];
   let pictures = 0;
+  let bytes = 0;
   for (const item of items) {
-    const out = outgoing(item, pictures);
+    const out = outgoing(item, pictures, bytes);
     pictures += out.images.length;
+    bytes += out.images.reduce((sum, image) => sum + Buffer.byteLength(image.data, 'base64'), 0);
     outs.push(out);
   }
   return {
@@ -90,8 +93,14 @@ export function createTurns(core: EngineCore): ExploreTurns {
     const conv = core.conversation(rt.id);
     const hooks = core.hooksOf(conv);
     const limits = session.open.launch.limits;
-    const out = combined(items, (item, picturesAhead) =>
-      hooks.outgoing(conv, item, { fresh: false, digest: null, limits, picturesAhead }),
+    const out = combined(items, (item, picturesAhead, bytesAhead) =>
+      hooks.outgoing(conv, item, {
+        fresh: false,
+        digest: null,
+        limits,
+        picturesAhead,
+        bytesAhead,
+      }),
     );
     const uuid = clientUuid(first, randomUUID);
     const ids = items.map((item) => item.id);
