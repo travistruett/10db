@@ -49,7 +49,6 @@ function AttachedChip({
   const thumbnail = useAttachmentThumbnail(taskId, file.id, THUMBNAIL_KINDS.has(file.mediaType));
   return (
     <AttachChip
-      listItem
       name={file.name}
       kind={attachKind(file.mediaType, file.name)}
       note={sizeText(file.size)}
@@ -83,7 +82,6 @@ function LinkedChip({
   const name = lastPart(link.path);
   return (
     <AttachChip
-      listItem
       name={name}
       kind={link.kind === TaskLinkKind.File ? attachKind('', name) : LINK_KIND[link.kind]}
       note={gone ? `Nothing readable at ${link.path}` : link.path}
@@ -205,7 +203,6 @@ export function TaskAttachments({
           {attach.items.map((item) => (
             <FileChip
               key={item.id}
-              listItem
               file={item.file}
               progress={item.progress}
               onRemove={() => {

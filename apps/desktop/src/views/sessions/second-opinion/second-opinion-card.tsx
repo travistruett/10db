@@ -1,8 +1,9 @@
 import { SecondOpinionState, type SecondOpinionBody, ShapeFindingSeverity } from '@10db/contracts';
 import { Badge, Button, Group, Loader, Modal, ScrollArea, Text, Textarea } from '@mantine/core';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Markdown } from '../../../conversation';
+import { useNow } from '../../../shell/relative';
 import {
   useAskSecondOpinionAgain,
   useCancelSecondOpinion,
@@ -29,15 +30,7 @@ export interface SecondOpinionCardProps {
 
 /** Minutes and seconds since the run started, ticking while it runs. */
 function Elapsed({ since }: { readonly since: string | null }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, []);
+  const now = useNow(1000);
   if (since === null) return null;
   const seconds = Math.max(0, Math.floor((now - dayjs(since).valueOf()) / 1000));
   return (

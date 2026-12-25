@@ -15,7 +15,7 @@ import {
 import { Button, Code, Group, Modal, NumberInput, Select, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { z } from 'zod';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { DaemonRequestError } from '../../daemon/client';
@@ -32,6 +32,7 @@ import { SettingsSectionKey } from '../settings/sections';
 import { AssessAction, useEvalAssessment } from './assess-action';
 import { costText, dayTimeText } from './eval-figures';
 import { ModalActions } from '../../shell/modal-actions';
+import { useNow } from '../../shell/relative';
 
 const RefusalBody = z.object({ refusal: z.string() });
 
@@ -114,15 +115,7 @@ function elapsedText(startedAt: string, now: number): string {
 }
 
 function Elapsed({ startedAt }: { readonly startedAt: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, []);
+  const now = useNow(1000);
   return <>{elapsedText(startedAt, now)}</>;
 }
 

@@ -369,7 +369,6 @@ export function Composer({
               <FileChip
                 key={`${String(index)}-${picture.name}`}
                 file={picture}
-                listItem
                 onRemove={() => {
                   onDraft((now) => ({
                     ...now,

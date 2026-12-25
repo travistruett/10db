@@ -220,7 +220,6 @@ export function NewTaskForm({
                     <FileChip
                       // The same file can be picked twice; its place tells the two apart.
                       key={`${String(index)}:${file.name}`}
-                      listItem
                       file={file}
                       onRemove={() => {
                         setFiles((held) => held.filter((_, at) => at !== index));
