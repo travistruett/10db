@@ -698,7 +698,6 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
         })
       ).json(),
     ).entries;
-  const yoursBefore = await readYours();
   await page.goto('/settings/all-watchpoints');
   // When It Matches is a fader of four stops: a stop's tooltip says what it gets, and one click sets it.
   const promptsFader = page.getByRole('radiogroup', { name: 'When Prompts matches' });
@@ -771,12 +770,6 @@ test('saves the Linear, Integrations and Watchpoints settings, and the QA step s
     'greeting-doubt',
     'evals',
   ]);
-  // Later specs run under your list, so it goes back to how it was.
-  const restored = await request.put(`${daemonUrl}/settings/watchpoints`, {
-    headers: auth,
-    data: yoursBefore,
-  });
-  expect(restored.ok()).toBe(true);
 });
 
 test('records a decision, shows the lane screenshot, and lists what the watchpoints matched under Updates', async ({
@@ -1339,7 +1332,7 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   await expect(page.getByRole('alert').filter({ hasText: 'This project moved' })).toBeVisible();
   // The refused save did not move the project back or clear its backup.
   expect(await pairOf()).toMatchObject({ accountId: routerId, fallbackAccountId: routerId });
-  // Back on the Claude plan with no backup, for the specs that share this daemon.
+  // Back on the Claude plan with no backup, for the tests after this one.
   expect(
     (
       await request.patch(`${daemonUrl}/projects/${projectId}`, {
@@ -1356,7 +1349,7 @@ test('adds a board column and accounts, sets a backup harness, and saves Gates a
   await chooseScope(page, 'All Projects');
 
   // Capacity: this Mac's cores and memory, a suggestion under each limit, and Gates at Once saved on blur.
-  // The specs after this one share the daemon, so it goes back to the default of two gates.
+  // The tests after this one share the daemon, so it goes back to the default of two gates.
   await page
     .getByRole('navigation', { name: 'Settings sections' })
     .getByRole('link', { name: 'Capacity', exact: true })
@@ -1401,7 +1394,7 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   await expect(page.getByRole('group', { name: 'Exploring, collapsed' })).toBeVisible();
 
   // A column draws its first page of cards and the next as its foot scrolls into view. The tasks go
-  // again after, so the specs that share this daemon see the board as it was.
+  // again after, so the tests after this one see the board as it was.
   const paged: string[] = [];
   for (let i = 0; i < 30; i += 1) {
     const made = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
@@ -1517,14 +1510,13 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
     },
   });
   expect(follower.ok()).toBe(true);
-  const followerId = taskIdOf.parse(await follower.json()).id;
   await open(page, 'Board');
   const followerCard = page.getByRole('listitem', { name: FOLLOWER, exact: true });
   await expect(followerCard.getByText(`After ${PULLED}`, { exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: FOLLOWER, exact: true }),
   ).toHaveAccessibleDescription(/filed it as a prerequisite of another task/);
-  // Off stops new starts and leaves the running task alone; it is stopped after, so later specs see a
+  // Off stops new starts and leaves the running task alone; it is stopped after, so later tests see a
   // quiet Factory.
   await open(page, 'Settings');
   await chooseScope(page, 'This Project');
@@ -1561,10 +1553,6 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
   await expect(taskDrawer).toBeHidden();
   expect((await projectRuns()).some((run) => run.taskTitle === FOLLOWER)).toBe(false);
   await setAutoStart(false);
-  const removed = await request.post(`${daemonUrl}/tasks/${followerId}/remove`, {
-    headers: auth,
-  });
-  expect(removed.ok()).toBe(true);
 });
 
 /** Shows a Knowledge list's shelf, chosen in its first column's filter. */
