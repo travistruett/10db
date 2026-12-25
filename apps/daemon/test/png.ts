@@ -13,21 +13,26 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([head, body, tail]);
 }
 
+/** An eight-bit RGB PNG of this size holding `chunks` between its header and its end. */
+function png(width: number, height: number, ...chunks: readonly Buffer[]): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8); // Eight bits, RGB, the only methods there are, no interlace.
+  return Buffer.concat([
+    SIGNATURE,
+    chunk('IHDR', header),
+    ...chunks,
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 /**
  * A PNG that claims this size, and has no picture: a header, `pad` bytes of text, the end. The daemon
  * reads its size and keeps it whole; a decoder cannot draw it, so it is cheap at any size.
  */
 export function pngOfSize(width: number, height: number, pad = 0): Buffer {
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([
-    SIGNATURE,
-    chunk('IHDR', header),
-    ...(pad === 0 ? [] : [chunk('tEXt', Buffer.alloc(pad, 0x20))]),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
+  return png(width, height, ...(pad === 0 ? [] : [chunk('tEXt', Buffer.alloc(pad, 0x20))]));
 }
 
 /**
@@ -35,22 +40,13 @@ export function pngOfSize(width: number, height: number, pad = 0): Buffer {
  * `width * height * 3` bytes. For what a size-reducing tool does to a picture that is big in bytes.
  */
 export function noisePng(width: number, height: number): Buffer {
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
   let state = 0x2545f491;
   const rows = Buffer.alloc(height * (1 + width * 3));
   for (let i = 0; i < rows.length; i += 1) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     rows[i] = i % (1 + width * 3) === 0 ? 0 : state >>> 24;
   }
-  return Buffer.concat([
-    SIGNATURE,
-    chunk('IHDR', header),
-    chunk('IDAT', deflateSync(rows, { level: 1 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
+  return png(width, height, chunk('IDAT', deflateSync(rows, { level: 1 })));
 }
 
 /**
@@ -58,18 +54,13 @@ export function noisePng(width: number, height: number): Buffer {
  * ancillary text, for a picture too big to keep.
  */
 export function pngImage(width: number, height: number, pad = 0): Buffer {
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8); // Eight bits, RGB, the only methods there are, no interlace.
   const pixels = Array.from({ length: width }, (_, x) => (x < width / 2 ? RED : BLUE)).flat();
   const row = Buffer.from([0, ...pixels]); // Filter 0 on each row: the bytes as they are.
   const rows = Buffer.concat(Array.from({ length: height }, () => row));
-  return Buffer.concat([
-    SIGNATURE,
-    chunk('IHDR', header),
+  return png(
+    width,
+    height,
     ...(pad === 0 ? [] : [chunk('tEXt', Buffer.alloc(pad, 0x20))]),
     chunk('IDAT', deflateSync(rows)),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
+  );
 }

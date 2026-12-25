@@ -1042,21 +1042,7 @@ describe.skipIf(!live)(
       expect(existsSync(marker)).toBe(false);
       expect(world.mcp.calls).toEqual([]);
 
-      const text = world.model.script([{ say: 'Because it is.' }]);
-      await expect(
-        completeWithCodex(
-          {
-            cwd: empty,
-            prompt: text,
-            model: launch.model,
-            env: launch.env,
-            account: launch.expect,
-            effort: 'low',
-            timeoutMs: 60_000,
-          },
-          world.complete,
-        ),
-      ).resolves.toBe('Because it is.');
+      await expect(ask({ say: 'Because it is.' })).resolves.toBe('Because it is.');
 
       // The questions leave no thread and no pin for their folder in the account's Codex home.
       expect(rollouts(codexHome)).toEqual(rolloutsBefore);

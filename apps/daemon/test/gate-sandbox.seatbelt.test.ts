@@ -25,6 +25,7 @@ import { createRunHosts } from '../src/onboarding';
 import { isSecretFileName } from '../src/guard';
 import { silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
+import { freePort } from '../src/preview';
 import {
   claimSandboxTempRoot,
   createGateSandbox,
@@ -40,7 +41,14 @@ import {
   type GateResult,
   type GateRunner,
 } from '../src/verify';
-import { createTempRepo, isolatedGitEnv, tempDir, waitForAsync, type TempDir } from './fixtures';
+import {
+  createTempRepo,
+  isolatedGitEnv,
+  tempDir,
+  waitFor,
+  waitForAsync,
+  type TempDir,
+} from './fixtures';
 import { buildProcessReader } from './your-mcp-probe';
 
 /**
@@ -173,27 +181,18 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     AWS_SECRET_ACCESS_KEY: `aws-${token}`,
     SSH_AUTH_SOCK: join(root, 'agent.sock'),
   });
-  const requestFor = (command: string): Promise<GateRequest> =>
-    Promise.resolve({
-      project: { repoPath: checkout, sandboxLoopback: false },
-      command,
-      logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
-      timeoutMs: 60_000,
-      env: env(),
-      rules: [],
-      checkouts: [checkout],
-    });
+  const requestFor = (command: string, overrides: Partial<GateRequest> = {}): GateRequest => ({
+    project: { repoPath: checkout, sandboxLoopback: false },
+    command,
+    logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
+    timeoutMs: 60_000,
+    env: env(),
+    rules: [],
+    checkouts: [checkout],
+    ...overrides,
+  });
   const run = (command: string, overrides: Partial<GateRequest> = {}): Promise<GateResult> =>
-    gate.run({
-      project: { repoPath: checkout, sandboxLoopback: false },
-      command,
-      logPath: join(root, 'logs', `${randomBytes(4).toString('hex')}.log`),
-      timeoutMs: 60_000,
-      env: env(),
-      rules: [],
-      checkouts: [checkout],
-      ...overrides,
-    });
+    gate.run(requestFor(command, overrides));
 
   it('gives the command the model list in its env', async () => {
     const result = await run('printenv MODELS', {
@@ -343,15 +342,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
       .split('\n')
       .filter((file) => file !== '' && isSecretFileName(basename(file)));
     // A port nothing listens on, for the app to bind.
-    const holder = createServer();
-    await listen(holder, 0);
-    const held = holder.address();
-    const port = typeof held === 'object' && held !== null ? held.port : 0;
-    await new Promise<void>((resolve) => {
-      holder.close(() => {
-        resolve();
-      });
-    });
+    const port = await freePort(null);
     const serveAndAsk =
       "node -e \"const h=require('http');const s=h.createServer((q,r)=>r.end('ok'));" +
       "s.on('error',()=>process.exit(2));" +
@@ -692,15 +683,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
   // Decision 2026-11-11-10db-runs-the-preview-while-a-pass-is-open: a project's preview command runs
   // through this runner with no timeout of its own, and the builder's browser must reach what it serves.
   it("serves a loopback port the builder's browser reaches while it runs, as a preview does, and stops on abort", async () => {
-    const free = createServer();
-    await listen(free, 0);
-    const address = free.address();
-    const port = typeof address === 'object' && address !== null ? address.port : 0;
-    await new Promise<void>((resolve) =>
-      free.close(() => {
-        resolve();
-      }),
-    );
+    const port = await freePort(null);
     const page = `http://127.0.0.1:${String(port)}/`;
     const answers = () =>
       fetch(page).then(
@@ -747,11 +730,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
         srt = pid;
       },
     });
-    const deadline = Date.now() + 30_000;
-    while (!existsSync(started)) {
-      if (Date.now() > deadline) throw new Error('the gate never started');
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    await waitFor(() => existsSync(started), 30_000);
     process.kill(srt, 'SIGTERM');
     const result = await pending;
     rmSync(started, { force: true });
@@ -806,7 +785,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     const command = 'curl -s -m 5 -o /dev/null https://registry-1.docker.io/v2/ || true';
     hosts.allowForCopy(copyId, []);
     hosts.step(copyId, OnboardingStep.Setup);
-    const first = await watched.run({ ...(await requestFor(command)), copyId });
+    const first = await watched.run({ ...requestFor(command), copyId });
     expect(first.exitCode, first.tail).toBe(0);
     // A refusal is kept under the step the proof was at when the command ran.
     expect(hosts.release(copyId).get(OnboardingStep.Setup)?.hosts).toContain(
@@ -815,7 +794,7 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
 
     hosts.allowForCopy(copyId, ['registry-1.docker.io']);
     hosts.step(copyId, OnboardingStep.Setup);
-    await watched.run({ ...(await requestFor(command)), copyId });
+    await watched.run({ ...requestFor(command), copyId });
     expect(hosts.release(copyId).get(OnboardingStep.Setup)?.hosts ?? []).not.toContain(
       'registry-1.docker.io',
     );
