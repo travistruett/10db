@@ -135,6 +135,7 @@ export {
   flagCard,
   ParkedError,
   postWaitingSettledNotice,
+  resolveCard,
   rewordCard,
   withdrawCard,
   type FlagInput,
@@ -158,7 +159,6 @@ export {
 export { blockedBySetup, failureCauseLine } from './failure-cause';
 export { CauseChoice, causeSymptomsOf, storedBody, WHOLE_BODY } from './cause-detail';
 export {
-  closeEndedPrerequisiteCard,
   ENDED_PREREQUISITE_KEY_PREFIX,
   endedPrerequisiteKey,
   endedPrerequisiteOf,
