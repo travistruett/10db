@@ -1893,7 +1893,8 @@ export function createRunner(opts: RunnerOptions): Runner {
           projectId: row.projectId,
           baseHead: row.baseHead ?? 'unknown',
           head: 'unknown',
-          commits: [],
+          commits: null,
+          reason: `The last answer could not carry this task on (${error instanceof Error ? error.message : String(error)}).`,
           evalLines: coverageLinesOf(ctx.tx, id),
         });
         patchWorkstream(ctx, id, null, {
