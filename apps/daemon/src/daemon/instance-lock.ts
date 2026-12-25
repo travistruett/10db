@@ -8,6 +8,7 @@ import { pause, systemClock, type Clock } from '../clock';
 import { outboundFetch } from '../outbound';
 import { readRuntimeInfo } from '../runtime-files';
 import { errorCode } from '../error-code';
+import { processAlive } from '../sandbox';
 
 const run = promisify(execFile);
 
@@ -106,15 +107,6 @@ function withLockExclusion<T>(
   }
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return errorCode(error) === 'EPERM';
-  }
-}
-
 /** How long one read of the holder's state may take. */
 const PS_TIMEOUT_MS = 5_000;
 
@@ -157,7 +149,7 @@ function statMeansGone(stat: string): boolean {
 
 /** True only on proof: no such pid, or a state read from ps that says zombie or exiting. */
 async function gone(pid: number): Promise<boolean> {
-  if (!alive(pid)) return true;
+  if (!processAlive(pid)) return true;
   const state = await holderState(pid);
   return state !== null && statMeansGone(state.stat);
 }
@@ -235,7 +227,7 @@ async function settleHolder(
     await pause(clock, HEALTH_POLL_MS, undefined);
   }
 
-  if (!alive(holder)) return;
+  if (!processAlive(holder)) return;
   const state = await holderState(holder);
   if (state === null) throw new AlreadyRunningError(holder);
   if (statMeansGone(state.stat)) return;
