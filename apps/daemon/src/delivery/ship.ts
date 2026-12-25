@@ -1299,14 +1299,16 @@ export function createShipper(deps: ShipperDeps): Shipper {
    * included, so a later fix never takes an earlier task's numbers out of the body.
    */
   function measurementsFor(batch: BatchDto): MeasuredCriterion[] {
+    return measurementsOfRuns(db, pullRequestRunsOf(batch));
+  }
+
+  /** The runs whose work is in the pull request `batch` ships into: its own and its fixes'. */
+  function pullRequestRunsOf(batch: BatchDto): WorkstreamId[] {
     const root = getBatch(db, holdRootOf(batch));
-    const runs = [root, ...fixesOf(db, root)]
+    return [root, ...fixesOf(db, root)]
       .flatMap((b) => members(db, b.id))
-      .filter((w) => !leftOut(w));
-    return measurementsOfRuns(
-      db,
-      runs.map((w) => w.id),
-    );
+      .filter((w) => !leftOut(w))
+      .map((w) => w.id);
   }
 
   /**
@@ -1320,10 +1322,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     signal: AbortSignal,
   ): Promise<void> {
     try {
-      const hits = watchpointsOfRuns(
-        db,
-        members(db, batch.id).map((w) => w.id),
-      );
+      const hits = watchpointsOfRuns(db, pullRequestRunsOf(batch));
       const section = forYouSection(hits);
       const measured = measurementsFor(batch);
       const call = ghCall(deps, signal);
@@ -1427,10 +1426,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         ci: { repo: target.repo, sha },
         template: await readPrTemplate(deps.git, target.checkout, sha, deps.logger),
         testBudget: await testBudgetFor(batch, target, sha),
-        watchpoints: watchpointsOfRuns(
-          db,
-          members(db, batch.id).map((w) => w.id),
-        ),
+        watchpoints: watchpointsOfRuns(db, pullRequestRunsOf(batch)),
         measurements: measurementsFor(batch),
       }),
     );

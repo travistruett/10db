@@ -9,12 +9,20 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { FixBatchKind, mintId, type BatchDto, type WorkstreamDto } from '@10db/contracts';
+import {
+  EvidenceKind,
+  FixBatchKind,
+  mintId,
+  WatchpointLoudness,
+  type BatchDto,
+  type WorkstreamDto,
+} from '@10db/contracts';
 import {
   findOpenByFoldKey,
   getBatch,
   getWorkstreamRow,
   insertBatch,
+  insertEvidence,
   listBatches,
   listWorkstreams,
   patchBatch,
@@ -376,6 +384,50 @@ describe('cutting a fix batch', () => {
 });
 
 describe('shipping a fix batch', () => {
+  // Value: protects=the root task's For you list on the pull request; fails_when=a shipped fix batch
+  // rewrites it from its own runs alone; why_new=escaped bug in delivery; no_claim=the section's wording.
+  it("keeps the root batch's For you section", async () => {
+    const { batch: root, head, prUrl } = await shipped(h);
+    const [first] = listWorkstreams(h.store.db, { batchId: root.id });
+    h.state.write((w) => {
+      insertEvidence(w, {
+        workstreamId: first?.id ?? mintId('Workstream'),
+        kind: EvidenceKind.Watchpoint,
+        command: null,
+        exitCode: null,
+        summary: 'A watchpoint file changed.',
+        logPath: null,
+        commitShas: [],
+        detail: {
+          head,
+          skipped: null,
+          hits: [
+            {
+              watchpoint: {
+                key: 'migrations',
+                label: 'Migrations',
+                why: 'A revert cannot undo one',
+                guidance: 'Check it runs on existing data',
+                loudness: WatchpointLoudness.Show,
+              },
+              files: [
+                { path: 'db/a.sql', status: 'A', added: 1, removed: 0, patch: '', clipped: false },
+              ],
+            },
+          ],
+        },
+      });
+    });
+    const { fix, ws } = await cutFix(root, head);
+    await commitIn(h, fix, 'src/api/fix.txt');
+    h.settle(ws.id, 'DONE');
+
+    h.shipper.checkBatch(fix.id);
+    await h.jobs.idle();
+
+    expect(h.gh.body(prUrl)).toContain('Migrations');
+  });
+
   it('adds its commits to the existing pull request without force and opens no second one', async () => {
     const { batch: root, head, prUrl } = await shipped(h);
     const branch = branchOf(root);
