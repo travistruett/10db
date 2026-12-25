@@ -202,10 +202,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
 
   it("runs the install again when the base changed the lockfile, and names the host the sandbox blocked that install from, in the gate's note and on a card", async () => {
     h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
-    h.commit('.gitignore', 'node_modules/\n');
-    h.commit('pnpm-lock.yaml', 'lockfileVersion: 9\n');
-    h.git$('push', '-q', 'origin', 'main');
-    mkdirSync(join(h.repo, 'node_modules', 'pkg'), { recursive: true });
+    withLockfile();
     const { batch } = await opened(h, { sessionStarted: true });
     const path = realpathSync(pathOf(batch));
     expect(h.pnpm.calls()).toHaveLength(1);
@@ -1460,6 +1457,20 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
         return { batch, ws, own, teammate, path: pathOf(batch) };
       }
 
+      /** Both sides changed `src/index.ts` and added a migration; the batch has its own commits first. */
+      async function conflictingMigrations() {
+        h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
+        seedMain(true);
+        const { batch } = await opened(h, { sessionStarted: true });
+        await commitOnBatch(batch, 'src/index.ts', "import a from './mine';\nexport {};\n");
+        await commitOnBatch(batch, `${DB}/meta/_journal.json`, '["0000","0001_mine"]\n');
+        await commitOnBatch(batch, `${DB}/0001_mine.sql`, MINE);
+        h.teammatePush('main', 'src/index.ts', "import a from './theirs';\nexport {};\n");
+        h.teammatePush('main', `${DB}/meta/_journal.json`, '["0000","0001_theirs"]\n');
+        h.teammatePush('main', `${DB}/0001_theirs.sql`, 'alter table a add c;\n');
+        return batch;
+      }
+
       it('merges the base with its markers in the files, committed with the base as second parent, and runs no gate on the branch; then runs the gate on the merged branch once the session has committed the resolution, and clears the notice', async () => {
         const { batch, ws, own, teammate, path } = await overlapping();
         const updates = createBaseUpdates(h.ctx);
@@ -1581,15 +1592,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
       });
 
       it('regenerates the generated files only once the session has resolved the sources they come from', async () => {
-        h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
-        seedMain(true);
-        const { batch } = await opened(h, { sessionStarted: true });
-        await commitOnBatch(batch, 'src/index.ts', "import a from './mine';\nexport {};\n");
-        await commitOnBatch(batch, `${DB}/meta/_journal.json`, '["0000","0001_mine"]\n');
-        await commitOnBatch(batch, `${DB}/0001_mine.sql`, MINE);
-        h.teammatePush('main', 'src/index.ts', "import a from './theirs';\nexport {};\n");
-        h.teammatePush('main', `${DB}/meta/_journal.json`, '["0000","0001_theirs"]\n');
-        h.teammatePush('main', `${DB}/0001_theirs.sql`, 'alter table a add c;\n');
+        const batch = await conflictingMigrations();
         const run = { ran: 0 };
         const regenerated = {
           [`${DB}/meta/_journal.json`]: '["0000","0001_theirs","0002_mine"]\n',
@@ -1677,15 +1680,7 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
       });
 
       it('raises one card naming the generated directories when the merge note cannot be kept, since nothing else would regenerate them', async () => {
-        h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
-        seedMain(true);
-        const { batch } = await opened(h, { sessionStarted: true });
-        await commitOnBatch(batch, 'src/index.ts', "import a from './mine';\nexport {};\n");
-        await commitOnBatch(batch, `${DB}/meta/_journal.json`, '["0000","0001_mine"]\n');
-        await commitOnBatch(batch, `${DB}/0001_mine.sql`, MINE);
-        h.teammatePush('main', 'src/index.ts', "import a from './theirs';\nexport {};\n");
-        h.teammatePush('main', `${DB}/meta/_journal.json`, '["0000","0001_theirs"]\n');
-        h.teammatePush('main', `${DB}/0001_theirs.sql`, 'alter table a add c;\n');
+        const batch = await conflictingMigrations();
         const git = {
           ...h.git,
           keepNote: () => Promise.reject(new Error('update-ref failed')),

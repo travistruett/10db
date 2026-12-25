@@ -1,19 +1,10 @@
 import { existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  mintId,
-  WorkPlace,
-  type ChatId,
-} from '@10db/contracts';
+import { ConversationState, WorkPlace, type ChatId } from '@10db/contracts';
 import {
   archiveChat,
   getAppSetting,
   getChat,
-  insertChat,
-  insertConversation,
   listInbox,
   moveChatTab,
   setAppSetting,
@@ -21,7 +12,7 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { gitIn } from '../../test/fixtures';
+import { gitIn, seedChat } from '../../test/fixtures';
 import { chatWorktreePinKey } from '../git';
 import { PrState } from '../github';
 import { silentLogger } from '../log';
@@ -48,23 +39,14 @@ async function cut(
   place: WorkPlace = WorkPlace.Branch,
   open = false,
 ): Promise<MadeChat> {
-  const id = mintId('Chat');
   const path = join(h.worktreeRoot, name);
   const branch = `chat/${name}`;
   const baseHead = gitIn(h.repo, 'rev-parse', 'main');
-  const conversationId = h.state.write(
-    (ctx) =>
-      insertConversation(ctx, {
-        projectId: h.project.id,
-        owner: { kind: ConversationOwnerKind.Chat, id },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      }).id,
-  );
-  h.state.write((ctx) => {
-    insertChat(ctx, { id, projectId: h.project.id, conversationId, title: name, tabPosition: 0 });
+  const id = h.state.write((ctx) => {
+    const { id } = seedChat(ctx, h.project.id, { title: name, state: ConversationState.IdleCold });
     setChatWork(ctx, id, null, { place, worktreePath: path, branch, baseHead });
     if (!open) moveChatTab(ctx, id, null);
+    return id;
   });
   await h.git.addWorktree({
     repo: h.repo,

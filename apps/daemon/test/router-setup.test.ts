@@ -23,12 +23,8 @@ import {
   type RouterSetup,
 } from '../src/review-links';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
-import {
-  idleCloudflared,
-  memoryKeychain,
-  plainDoorLaunch,
-  standinLookup,
-} from './review-road-flow';
+import { createMemoryKeychain } from './fixtures';
+import { idleCloudflared, plainDoorLaunch, standinLookup } from './review-road-flow';
 import { listen } from './listen';
 
 /**
@@ -201,7 +197,7 @@ describe('Set Up Review Links', () => {
     const port = await listen(router);
     const made = createTestStore();
     closeStore = made.close;
-    const keychain = memoryKeychain();
+    const keychain = createMemoryKeychain();
     const door = createDoorHost({
       dir: join(root, 'door'),
       launch: plainDoorLaunch,

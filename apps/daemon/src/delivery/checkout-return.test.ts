@@ -1,18 +1,9 @@
 import { realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  EventType,
-  mintId,
-  type BatchDto,
-} from '@10db/contracts';
+import { ConversationState, EventType, type BatchDto } from '@10db/contracts';
 import {
   getBatch,
   getBatchRow,
-  insertChat,
-  insertConversation,
   insertWorkstream,
   listWorkstreams,
   schema,
@@ -25,7 +16,7 @@ import {
   type DeliveryHarness,
   recoverOn,
 } from '../../test/delivery-harness';
-import { tempDir, waitForAsync } from '../../test/fixtures';
+import { tempDir, waitForAsync, seedChat } from '../../test/fixtures';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -90,23 +81,11 @@ const recover = () => recoverOn(h, { worktrees: false });
 
 /** A chat of the project the builder has taken to the terminal; returns its conversation. */
 function inTheTerminal() {
-  return h.state.write((ctx) => {
-    const id = mintId('Chat');
-    const conv = insertConversation(ctx, {
-      projectId: h.project.id,
-      owner: { kind: ConversationOwnerKind.Chat, id },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.TakenOver,
-    });
-    insertChat(ctx, {
-      id,
-      projectId: h.project.id,
-      conversationId: conv.id,
-      title: 'In terminal',
-      tabPosition: 0,
-    });
-    return conv.id;
-  });
+  return h.state.write(
+    (ctx) =>
+      seedChat(ctx, h.project.id, { title: 'In terminal', state: ConversationState.TakenOver })
+        .conversationId,
+  );
 }
 
 /** The checkout states a batch can end in, and what 10db then does with it. */

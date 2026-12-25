@@ -83,20 +83,18 @@ import { createTunnel, type Tunnel } from '../src/review-tunnel';
 import type { AppRuntime } from '../src/app-runtime';
 import { createGit, memoryPinStore, type Git } from '../src/git';
 import { copyAppRuntime } from './copy-app-runtime';
-import { waitForAsync } from './fixtures';
+import { waitForAsync, createMemoryKeychain, type MemoryKeychain } from './fixtures';
 import { openPassWorld, type PassWorld, type WorldDeps } from './pass-world';
 import {
   appHost,
   doorGone,
   enter,
   idleCloudflared,
-  memoryKeychain,
   openApp,
   plainDoorLaunch,
   sendTo,
   standinLookup,
   startStandinRouter,
-  type MemoryKeychain,
   type RoadWorld,
   UNTIL_TEST_RUN_ENDS,
 } from './review-road-flow';
@@ -262,7 +260,7 @@ describe('review links', () => {
   /** A pass world whose project's app runs in a copy, with loopback allowed. */
   async function openWorld(): Promise<void> {
     w = await openPassWorld();
-    keychain = memoryKeychain();
+    keychain = createMemoryKeychain();
     clock = new ManualClock(new Date());
     setProject({ sandboxLoopback: true, copiesRunApp: true, appStartCommand: serves() });
   }

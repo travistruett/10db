@@ -1,16 +1,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  mintId,
-  WorkPlace,
-} from '@10db/contracts';
-import { getChat, insertChat, insertConversation, setChatWork, type ChatRow } from '@10db/db';
+import { ConversationState, WorkPlace } from '@10db/contracts';
+import { getChat, setChatWork, type ChatRow } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { gitIn } from '../../test/fixtures';
+import { gitIn, seedChat } from '../../test/fixtures';
 import { chatWorktreeLockReason, ChatWorktreeError, cutChatWorktree } from './chat-worktree-cut';
 
 // A session's worktree is cut at the checkout's HEAD, seeded and installed, or fully undone. Real git, a real
@@ -28,24 +22,15 @@ const branchExists = (branch: string): boolean => gitIn(h.repo, 'branch', '--lis
 
 /** A chat that has recorded where its move goes: the branch and the path, no base yet. */
 function moving(name: string, baseHead: string | null = null): ChatRow {
-  const id = mintId('Chat');
-  const conversationId = h.state.write(
-    (ctx) =>
-      insertConversation(ctx, {
-        projectId: h.project.id,
-        owner: { kind: ConversationOwnerKind.Chat, id },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      }).id,
-  );
-  h.state.write((ctx) => {
-    insertChat(ctx, { id, projectId: h.project.id, conversationId, title: name, tabPosition: 0 });
+  const id = h.state.write((ctx) => {
+    const { id } = seedChat(ctx, h.project.id, { title: name, state: ConversationState.IdleCold });
     setChatWork(ctx, id, null, {
       place: WorkPlace.Moving,
       worktreePath: join(h.worktreeRoot, name),
       branch: name,
       baseHead,
     });
+    return id;
   });
   return getChat(h.state.db, id);
 }

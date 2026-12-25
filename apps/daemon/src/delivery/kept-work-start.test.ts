@@ -2,10 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ClaimKind,
-  ConversationOwnerKind,
-  ConversationProfile,
   ConversationState,
-  mintId,
   TaskMessageAuthor,
   WorkspaceMode,
   WorkstreamState,
@@ -17,8 +14,6 @@ import {
   acquireClaims,
   claimRequestsForTask,
   getProject,
-  insertChat,
-  insertConversation,
   getBatch,
   getTask,
   getTaskKeptWork,
@@ -33,6 +28,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { startTaskWithPlan } from '../team';
 import { createKeptWorkGate, putBackAtStart, subscribeKeptWorkLanding } from './index';
+import { seedChat } from '../../test/fixtures';
 
 // Workbench spec §5.4, call 33: an ordinary start of a task taken out of a pass puts its saved work
 // back in the checkout it runs in once the run holds its lane and claims, names a file that did not
@@ -147,22 +143,11 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     h = createDeliveryHarness({ delivery: 'local' } satisfies Partial<ProjectInput>);
     const task = taskWithSavedWork();
     const queued = startTaskWithPlan(h.state, task.id);
-    const chat = h.state.write((ctx) => {
-      const id = mintId('Chat');
-      const conv = insertConversation(ctx, {
-        projectId: queued.projectId,
-        owner: { kind: ConversationOwnerKind.Chat, id },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      });
-      return insertChat(ctx, {
-        id,
-        projectId: queued.projectId,
-        conversationId: conv.id,
-        title: 'Retry login',
-        tabPosition: 0,
-      }).id;
-    });
+    const chat = h.state.write(
+      (ctx) =>
+        seedChat(ctx, queued.projectId, { title: 'Retry login', state: ConversationState.IdleCold })
+          .id,
+    );
     h.ctx.folderHold.takeTurn(queued.projectId, chat);
     const run = starting(task);
 

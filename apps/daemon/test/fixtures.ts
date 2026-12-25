@@ -11,8 +11,13 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
+  ConversationOwnerKind,
+  ConversationProfile,
+  mintId,
   TRUST_DEFAULTS,
+  type ConversationState,
   type ProjectDto,
+  type ProjectId,
   type TaskDto,
   type TrustPolicy,
   type TrustSurface,
@@ -20,13 +25,17 @@ import {
 } from '@10db/contracts';
 import {
   getSession,
+  insertChat,
+  insertConversation,
   insertSession,
   insertTask,
   insertWorkstream,
   seedProject,
   updateSessionUsage,
+  type ChatRow,
   type SessionRow,
   type Store,
+  type WriteContext,
 } from '@10db/db';
 import { inject, onTestFinished } from 'vitest';
 import { KeychainService, type Keychain } from '../src/environment';
@@ -424,8 +433,13 @@ export async function waitForAsync<T>(
   }
 }
 
+export interface MemoryKeychain extends Keychain {
+  /** The accounts that hold an item, sorted. */
+  accounts(): string[];
+}
+
 /** A Keychain double at the `Keychain` interface: items live in memory, `items` seeds it (with no label). */
-export function createMemoryKeychain(items: Record<string, string> = {}): Keychain {
+export function createMemoryKeychain(items: Record<string, string> = {}): MemoryKeychain {
   const map = new Map<string, { secret: string; label: string | null }>(
     Object.entries(items).map(([account, secret]) => [account, { secret, label: null }]),
   );
@@ -440,7 +454,30 @@ export function createMemoryKeychain(items: Record<string, string> = {}): Keycha
       map.delete(account);
     },
     items: () => Promise.resolve([...map].map(([account, { label }]) => ({ account, label }))),
+    accounts: () => [...map.keys()].sort(),
   };
+}
+
+/** A chat of `projectId` in the first tab, its conversation in `state`. */
+export function seedChat(
+  ctx: WriteContext,
+  projectId: ProjectId,
+  { title, state }: { readonly title: string; readonly state: ConversationState },
+): ChatRow {
+  const id = mintId('Chat');
+  const conversation = insertConversation(ctx, {
+    projectId,
+    owner: { kind: ConversationOwnerKind.Chat, id },
+    profile: ConversationProfile.Explore,
+    state,
+  });
+  return insertChat(ctx, {
+    id,
+    projectId,
+    conversationId: conversation.id,
+    title,
+    tabPosition: 0,
+  });
 }
 
 /** One session on `project`'s account that has spent `costUsd`, started at the store's now. */

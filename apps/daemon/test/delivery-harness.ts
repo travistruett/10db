@@ -60,6 +60,7 @@ import {
   type Shipper,
   copyIdForBatch,
 } from '../src/delivery';
+import type { PullRequestLanding } from '../src/delivery/pr-watch';
 import { createEventBus, createStateStore, type EventBus, type StateStore } from '../src/events';
 import { createFolderHold } from '../src/folder-hold';
 import { createGit, memoryPinStore, type Git, type GitTrustError, type PinStore } from '../src/git';
@@ -84,6 +85,16 @@ import {
   NETWORK_ENV,
   tempDir,
 } from './fixtures';
+
+/** A landing that does nothing: every ask is taken and no pull request's branch is busy. */
+export const quietLanding: PullRequestLanding = {
+  catchUp: () => undefined,
+  restartCi: () => true,
+  catchUpToBase: () => true,
+  retryMerge: () => undefined,
+  lineBusyNow: () => null,
+  lineBusy: () => Promise.resolve({ kind: 'free' }),
+};
 
 /** A state a test moves a workstream to, along the shortest run of allowed transitions. */
 type Settled = WorkstreamState;

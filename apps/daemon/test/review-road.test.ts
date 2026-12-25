@@ -14,13 +14,13 @@ import { silentLogger } from '../src/log';
 import { createDoorHost } from '../src/review-door';
 import { createControlClient, createRouterConnection } from '../src/review-links';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
+import { createMemoryKeychain } from './fixtures';
 import {
   appHost,
   doorGone,
   doorLink,
   enter,
   idleCloudflared,
-  memoryKeychain,
   newLink,
   openApp,
   plainDoorLaunch,
@@ -87,7 +87,7 @@ describe('the review road', () => {
 
     const made = createTestStore();
     closeStore = made.close;
-    const keychain = memoryKeychain();
+    const keychain = createMemoryKeychain();
     const door = createDoorHost({
       dir: join(root, 'door'),
       launch: plainDoorLaunch,

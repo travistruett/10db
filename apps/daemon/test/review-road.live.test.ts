@@ -23,10 +23,10 @@ import { createDoorHost, gateDoorLaunch } from '../src/review-door';
 import { createRouterConnection, type RouterConnection } from '../src/review-links';
 import { createTunnel, type Tunnel } from '../src/review-tunnel';
 import { claimSandboxTempRoot, ensurePrivateRoot, laneTempRoot } from '../src/sandbox';
+import { createMemoryKeychain } from './fixtures';
 import {
   appHost,
   doorLink,
-  memoryKeychain,
   newLink,
   openApp,
   roadFlow,
@@ -105,7 +105,7 @@ describe.skipIf(!live)('the review road, live', () => {
     appPorts = await Promise.all(apps.map((app) => listen(app)));
     const made = createTestStore();
     closeStore = made.close;
-    const keychain = memoryKeychain();
+    const keychain = createMemoryKeychain();
     const door = createDoorHost({
       dir: join(root, '.10db', 'review-door'),
       launch: gateDoorLaunch({
