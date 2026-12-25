@@ -51,6 +51,8 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/:projectId/candidates',
   '/projects/:projectId/knowledge',
   '/projects/:projectId/parts',
+  '/projects/:projectId/paths',
+  '/projects/:projectId/applies',
   '/radar/runs',
   '/radar/runs/:id',
   '/radar/findings/:id',

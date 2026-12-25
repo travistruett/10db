@@ -89,6 +89,7 @@ export * from './pictures-need';
 export * from './model-sources';
 export * from './knowledge';
 export * from './knowledge-api';
+export * from './knowledge-applies';
 export * from './knowledge-search';
 export * from './knowledge-tags';
 export * from './landing';

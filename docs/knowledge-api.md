@@ -181,6 +181,18 @@ Knowledge page draws it: `parts` (`path`, `name`, `parent`, and `changes`, the i
 it), `recentChanges`, `records` (each current record's `tags` and the parts its area covers) and `gone`, the parts a
 record names that the repository no longer has. A record's `untagged` is true while nobody has said what it applies to.
 
+`GET /projects/:projectId/paths` (**Refused to agent-skill-token (403)**) answers the repository's folders and files that
+are not parts of that tree. With `within=<folder>` it lists the folder's direct children, at most 500; with `q=<text>` the
+paths that hold that text, whatever its case, at most 50. Each of `paths` has its `path` and `file`; `more` counts those
+left out.
+
+`GET /projects/:projectId/applies` (**Refused to agent-skill-token (403)**) says which current records an agent gets and
+why, from the code that writes a briefing. It takes `path=<folder or file>`, or `task=<id>&stage=building` (or
+`planning`, `reviewing`). `applies`, `might`, `hidden` (a more specific principle on the same topic stands in) and
+`leftOut` (a task's, when its briefing is full) each list records with their `words` and `because`. `searchOnly` counts
+those that reach an agent only by a search or a task's words, `elsewhere` those for other work, and `found` is false for
+a path the repository doesn't have.
+
 `POST /projects/:projectId/tag-suggestions` (**Refused to agent-skill-token (403)**) asks a model on the project's account
 what records are about, and writes nothing. The body is `{ "text": "…", "ofProject": true }` for one being written, or
 `{ "untagged": "principle" }` (or `"decision"`) for the newest 40 that nobody has said the place of. Each of
