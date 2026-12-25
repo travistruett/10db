@@ -318,7 +318,7 @@ export function createJudgeServices(deps: {
         const firstDefault = next.decisions?.[JudgeDecision.CrossesLimit]?.model;
         // Another decision the switch saves on the same model keeps the refusal: it would be saved on a model that failed.
         const otherUses = Object.entries(next.decisions ?? {}).some(
-          ([decision, c]) => decision !== JudgeDecision.CrossesLimitSecond && c?.model === model,
+          ([decision, c]) => decision !== JudgeDecision.CrossesLimitSecond && c.model === model,
         );
         if (
           switching &&

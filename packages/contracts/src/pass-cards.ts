@@ -6,31 +6,6 @@ import { PageRoute } from './task-screens';
 // §8.4: the Inbox cards a pass raises. A card's `detail` is told apart by `kind`, so the built
 // `POST /inbox/:id/answer` dispatches on it.
 
-/** Why the folder's branch was not realigned with the base by itself (D22). */
-export const PassMoveReason = {
-  /** The pass closed; its pull request has not merged yet. */
-  Closed: 'closed',
-  /** Another pull request reached the base first. */
-  Drift: 'drift',
-  /** A CI fix was pushed to the pull request. */
-  CiFix: 'ci_fix',
-  /** The pull request closed without merging. */
-  ClosedUnmerged: 'closed_unmerged',
-} as const;
-export type PassMoveReason = (typeof PassMoveReason)[keyof typeof PassMoveReason];
-
-/** D22's card: Move puts the folder on the base, where the pass's work is once merged. */
-export const PassMoveDetail = z.object({
-  kind: z.literal('pass_move'),
-  passId: PassId,
-  returnBranch: z.string(),
-  base: z.string(),
-  reason: z.enum(PassMoveReason),
-  prUrl: z.string().nullable(),
-});
-export type PassMoveDetail = z.infer<typeof PassMoveDetail>;
-export const PASS_MOVE_CHOICE = 'Move';
-
 /** D24's card: the pass this one is stacked on closed unmerged; Retarget bases its pull request on `base`. */
 export const PassRetargetDetail = z.object({
   kind: z.literal('pass_retarget'),

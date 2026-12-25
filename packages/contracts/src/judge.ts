@@ -205,37 +205,10 @@ export type JudgeConfig = z.infer<typeof JudgeConfig>;
 /** A decision 10db still asks a model, and so still configures: every one but the retired ones. */
 export type AskedDecision = keyof JudgeConfig['decisions'];
 
-export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
+export const DEFAULT_JUDGE_CONFIG: JudgeConfig = JudgeConfig.parse({
   enabled: true,
-  accountId: null,
-  decisions: {
-    [JudgeDecision.ShapeRecord]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ShapeElsewhere]: { ...DEFAULT_DECISION },
-    [JudgeDecision.QuestionRoute]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ThreadAnswer]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ReplyMatch]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ApprovalRead]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ReplyKind]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskMerge]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ShipTogether]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskRigor]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskKinds]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskPictures]: { ...DEFAULT_DECISION },
-    [JudgeDecision.TaskArea]: { ...TASK_AREA_DECISION },
-    [JudgeDecision.CrossesLimit]: { ...CROSSES_LIMIT_DECISION },
-    [JudgeDecision.CrossesLimitSecond]: { ...SECOND_OPINION_DECISION },
-    [JudgeDecision.TestValue]: { ...DEFAULT_DECISION },
-    [JudgeDecision.FindingSort]: { ...DEFAULT_DECISION },
-    [JudgeDecision.StepFailure]: { ...DEFAULT_DECISION },
-    [JudgeDecision.Acceptance]: { ...ACCEPTANCE_DECISION },
-    [JudgeDecision.AcceptanceSecond]: { ...ACCEPTANCE_SECOND_DECISION },
-    [JudgeDecision.CriteriaKind]: { ...CRITERIA_KIND_DECISION },
-    [JudgeDecision.WatchpointQuestion]: { ...WATCHPOINT_QUESTION_DECISION },
-    [JudgeDecision.OwnershipTest]: { ...DEFAULT_DECISION },
-    [JudgeDecision.ProposalMatch]: { ...DEFAULT_DECISION },
-    [JudgeDecision.CapabilityGap]: { ...DEFAULT_DECISION },
-  },
-};
+  decisions: {},
+});
 
 /** Whether 10db still asks this decision, so it has a config; a retired one only labels logged calls. */
 export function isAskedDecision(decision: JudgeDecision): decision is AskedDecision {
@@ -299,36 +272,7 @@ export const JudgeConfigPatch = z
   .object({
     enabled: z.boolean(),
     accountId: AccountId.nullable(),
-    decisions: z
-      .object({
-        [JudgeDecision.ShapeRecord]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ShapeElsewhere]: JudgeDecisionConfigPatch,
-        [JudgeDecision.QuestionRoute]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ThreadAnswer]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ReplyMatch]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ApprovalRead]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ReplyKind]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskMerge]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ShipTogether]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskRigor]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskKinds]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskPictures]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TaskArea]: JudgeDecisionConfigPatch,
-        [JudgeDecision.CrossesLimit]: JudgeDecisionConfigPatch,
-        [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfigPatch,
-        [JudgeDecision.TestValue]: JudgeDecisionConfigPatch,
-        [JudgeDecision.FindingSort]: JudgeDecisionConfigPatch,
-        [JudgeDecision.StepFailure]: JudgeDecisionConfigPatch,
-        [JudgeDecision.Acceptance]: JudgeDecisionConfigPatch,
-        [JudgeDecision.AcceptanceSecond]: JudgeDecisionConfigPatch,
-        [JudgeDecision.CriteriaKind]: JudgeDecisionConfigPatch,
-        [JudgeDecision.WatchpointQuestion]: JudgeDecisionConfigPatch,
-        [JudgeDecision.OwnershipTest]: JudgeDecisionConfigPatch,
-        [JudgeDecision.ProposalMatch]: JudgeDecisionConfigPatch,
-        [JudgeDecision.CapabilityGap]: JudgeDecisionConfigPatch,
-      })
-      .partial()
-      .strict(),
+    decisions: z.partialRecord(JudgeConfig.shape.decisions.keyof(), JudgeDecisionConfigPatch),
   })
   .partial()
   .strict();
