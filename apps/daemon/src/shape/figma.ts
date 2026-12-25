@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import {
   FigmaFile,
   FigmaFrame,
@@ -8,17 +7,14 @@ import {
   figmaFileKey,
   figmaFrameKey,
   mockupDocument,
-  ShapeMessageAuthor,
-  ShapeMessageKind,
   type ConversationItemId,
   type ProjectId,
   type ShapeAttachmentId,
   type ShapeId,
 } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   insertShapeAttachment,
-  insertShapeMessage,
   listShapeAttachments,
   setAppSetting,
   setShapeAttachmentApproved,
@@ -28,6 +24,7 @@ import {
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import { isMockupRow, pictureOf } from './mockup-rows';
+import { insertToolLine } from './review';
 
 // The Figma round trip of a Plan mock-up. `html_to_figma` (the agent's Figma server) hands back a one-time
 // upload address; the agent gives it to `send_mockup_to_figma`, and the daemon posts the mock-up it stored,
@@ -63,14 +60,12 @@ const SubmitAnswer = z.looseObject({
 
 /** A mock-up's stored frame, or null when it has none or the stored value is malformed. */
 export function frameOf(db: DbReader, attachmentId: ShapeAttachmentId): FigmaFrame | null {
-  const parsed = FigmaFrame.safeParse(getAppSetting(db, figmaFrameKey(attachmentId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, figmaFrameKey(attachmentId), FigmaFrame, null);
 }
 
 /** A project's stored draft file, or null. */
 export function fileOf(db: DbReader, projectId: ProjectId): FigmaFile | null {
-  const parsed = FigmaFile.safeParse(getAppSetting(db, figmaFileKey(projectId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, figmaFileKey(projectId), FigmaFile, null);
 }
 
 /** Whether a link is a Figma design on `www.figma.com`, the only kind 10db opens. */
@@ -110,16 +105,6 @@ function checkedSubmitUrl(raw: string): string {
       `submitUrl must be the address html_to_figma returned (https://${SUBMIT_HOST}/mcp/html_to_figma/<id>/submit)`,
     );
   return url.href;
-}
-
-/** Opens a page in the builder's browser with `/usr/bin/open`. */
-export function openWithSystem(url: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile('/usr/bin/open', [url], (error) => {
-      if (error === null) resolve();
-      else reject(error instanceof Error ? error : new Error('open failed'));
-    });
-  });
 }
 
 /**
@@ -247,11 +232,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
   };
   const line = (shapeId: ShapeId, body: string): void => {
     state.write((ctx) => {
-      insertShapeMessage(ctx, shapeId, {
-        author: ShapeMessageAuthor.Claude,
-        kind: ShapeMessageKind.Tool,
-        body,
-      });
+      insertToolLine(ctx, shapeId, body);
     });
   };
   return {
@@ -296,11 +277,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
       state.write((ctx) => {
         setAppSetting(ctx, figmaFrameKey(row.id), { fileKey, nodeId, fileUrl: answer.fileUrl });
         if (kept === null) setAppSetting(ctx, figmaFileKey(projectId), { fileKey });
-        insertShapeMessage(ctx, shapeId, {
-          author: ShapeMessageAuthor.Claude,
-          kind: ShapeMessageKind.Tool,
-          body: `send_mockup_to_figma · ${row.key} · ${answer.fileUrl}`,
-        });
+        insertToolLine(ctx, shapeId, `send_mockup_to_figma · ${row.key} · ${answer.fileUrl}`);
       });
       // The frame exists and is kept by now, so a browser that will not open does not fail the send.
       try {
@@ -351,11 +328,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
           (a) => isMockupRow(a) && a.key === row.key && a.approvedAt !== null,
         );
         if (approved) setShapeAttachmentApproved(ctx, shapeId, next.id, true);
-        insertShapeMessage(ctx, shapeId, {
-          author: ShapeMessageAuthor.Claude,
-          kind: ShapeMessageKind.Tool,
-          body: `file_figma_version · mockup · ${row.key}`,
-        });
+        insertToolLine(ctx, shapeId, `file_figma_version · mockup · ${row.key}`);
         return next;
       });
       return { attachmentId: made.id, fileUrl: frame.fileUrl };

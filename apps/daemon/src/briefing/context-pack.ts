@@ -1,4 +1,5 @@
 import {
+  agentAnswererOf,
   ClaimKind,
   EventType,
   implementationReportFor,
@@ -59,7 +60,6 @@ function prerequisitesOf(db: DbReader, workstream: WorkstreamDto): ContextPack['
 export function buildContextPack(
   db: DbReader,
   workstream: WorkstreamDto,
-  budgetTokens: number = CONTEXT_PACK_BUDGET_TOKENS,
   opts: {
     /** The base the session reads; a first session's row has none until its session is written. */
     readonly base?: string;
@@ -72,7 +72,12 @@ export function buildContextPack(
       ? getHandoff(db, action.handoffId)
       : latestHandoffForStep(db, workstream);
   const answered = action.kind === 'answer' ? getInboxItem(db, action.inboxId) : null;
-  const k = packForTask(db, workstream.projectId, workOf(db, workstream), budgetTokens);
+  const k = packForTask(
+    db,
+    workstream.projectId,
+    workOf(db, workstream),
+    CONTEXT_PACK_BUDGET_TOKENS,
+  );
   const shown = k.policies.length + k.heuristics.length + k.decisions.length;
   return {
     task: {
@@ -90,7 +95,7 @@ export function buildContextPack(
           question: askedQuestionOf(answered),
           answer: answered.answer.choice,
           note: answered.answer.note ?? null,
-          answeredBy: answerer(db, answered.answer.answeredBy),
+          answeredBy: agentAnswererOf(answered.answer) ?? answerer(db, answered.answer.answeredBy),
           via: answered.answer.via ?? 'inbox',
           words: answered.answer.words ?? null,
           conversation: answered.answer.conversation ?? [],

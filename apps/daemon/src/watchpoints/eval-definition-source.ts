@@ -21,16 +21,13 @@ export function evalDefinitionSource(suiteOf: ReadonlyMap<string, string>): Watc
     });
     if (defined.length === 0) return [];
     return watchpoints.flatMap((watchpoint): WatchpointHit[] => {
-      const covered = defined.filter((file) => watchpointCovers(watchpoint, file, verdicts));
       // The Evals starter also takes the definition files no watchpoint covers.
-      const own =
-        watchpoint.key === EVALS_WATCHPOINT_KEY
-          ? defined.filter(
-              (file) =>
-                watchpointCovers(watchpoint, file, verdicts) ||
-                !watchpoints.some((w) => watchpointCovers(w, file, verdicts)),
-            )
-          : covered;
+      const own = defined.filter(
+        (file) =>
+          watchpointCovers(watchpoint, file, verdicts) ||
+          (watchpoint.key === EVALS_WATCHPOINT_KEY &&
+            !watchpoints.some((w) => watchpointCovers(w, file, verdicts))),
+      );
       return own.length === 0 ? [] : [{ watchpoint: snapshot(watchpoint), files: own }];
     });
   };

@@ -5,24 +5,14 @@ import {
   type EvalDriftDto,
   type EvalSuiteDto,
 } from '@10db/contracts';
+import { parseEvalAnswer } from './checked-call';
 import { TendbError } from './errors';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
+import { parseJson, readJson } from './read-json';
 import { send, sentUnread } from './sent-action';
 
 const REFUSED = /failed with 400: (.*)$/su;
-
-function parse<T>(
-  schema: { safeParse(v: unknown): { success: boolean; data?: T } },
-  raw: unknown,
-  what: string,
-): T {
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success || parsed.data === undefined) {
-    throw new TendbError(`${what} answered something this skill doesn't understand.`);
-  }
-  return parsed.data;
-}
 
 function suiteLine(s: EvalSuiteDto): string {
   const latest =
@@ -61,20 +51,11 @@ export async function evalsCommand(args: readonly string[], deps: CommandDeps): 
   if (!id) throw new TendbError(`usage: ${usageOf('evals')}`);
   const base = `/projects/${id}/evals`;
   if (file === undefined) {
-    const evals = parse(EvalsDto, await deps.api('GET', base), `GET ${base}`);
+    const evals = parseEvalAnswer(EvalsDto, await deps.api('GET', base), `GET ${base}`);
     for (const line of summary(evals)) deps.out(line);
     return;
   }
-  let text: string;
-  let raw: unknown;
-  try {
-    text = deps.readFile(file);
-    raw = JSON.parse(text);
-  } catch (e) {
-    throw new TendbError(
-      `Couldn't read ${file} as JSON: ${e instanceof Error ? e.message : String(e)}`,
-    );
-  }
+  const raw = readJson(deps, file);
   const manifest = EvalManifest.safeParse(raw);
   if (!manifest.success) {
     throw new TendbError(`${file} is not a manifest: ${manifest.error.message}`);
@@ -85,7 +66,7 @@ export async function evalsCommand(args: readonly string[], deps: CommandDeps): 
   } catch (e) {
     const body =
       e instanceof TendbError && e.status === 400 ? REFUSED.exec(e.message)?.[1] : undefined;
-    const refusal = EvalManifestResult.safeParse(body === undefined ? undefined : safeJson(body));
+    const refusal = EvalManifestResult.safeParse(body === undefined ? undefined : parseJson(body));
     if (refusal.success && !refusal.data.ok) {
       throw new TendbError(`Refused, nothing recorded. ${refusal.data.message}`);
     }
@@ -97,12 +78,4 @@ export async function evalsCommand(args: readonly string[], deps: CommandDeps): 
     `Recorded ${String(manifest.data.suites.length)} suites, ${String(manifest.data.gaps.length)} gaps and ${String(manifest.data.callPatterns.length)} call patterns.`,
   );
   for (const line of summary(result.evals)) deps.out(line);
-}
-
-function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown; // checked by EvalManifestResult next
-  } catch {
-    return undefined;
-  }
 }

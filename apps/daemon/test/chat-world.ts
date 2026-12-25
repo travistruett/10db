@@ -21,7 +21,6 @@ import {
   applyChatWorkAnswer,
   createChatWorkService,
   type ChatMoveDeps,
-  type ChatWorktrees,
   type ChatWorkService,
   type ChatWorkStateReader,
   type ChatHooksDeps,
@@ -31,11 +30,10 @@ import { createFolderHold, type FolderHold } from '../src/folder-hold';
 import { createExploreEngine, pictureLimitsFor, type ExploreEngine } from '../src/conversation';
 import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../src/events';
 import { createInboxService, type InboxService } from '../src/inbox';
-import type { Judge } from '../src/judge';
 import { silentLogger } from '../src/log';
 import { mintSessionToken } from '../src/mcp';
 import { fileAccessJudge } from '../src/sandbox';
-import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
+import { FakeAdapter } from '../src/sessions';
 import type { ShapeLaunch } from '../src/shape';
 import { shapeAgentModels } from '../src/shape';
 import { tempDir } from './fixtures';
@@ -66,8 +64,6 @@ export interface ChatWorld {
   readonly chat: ChatService;
   readonly work: ChatWorkService;
   readonly folderHold: FolderHold;
-  /** The sessions whose next start says they moved; the move adds one, the start takes it. */
-  readonly firstStartAfterMove: Set<ChatId>;
   readonly inbox: InboxService;
   readonly project: ProjectDto;
   readonly dataDir: string;
@@ -76,6 +72,8 @@ export interface ChatWorld {
   launchOn(kind: SupportedAccountKind): void;
   /** Puts a chat where it works in the builder's checkout, as a choice of Here does. */
   here(chatId: ChatDto['id']): void;
+  /** Holds the next turn until `release`; the turns after it answer "Done.". */
+  holdNextTurn(): { readonly started: Promise<void>; readonly release: () => void };
   /** A chat in its tab at `tabPosition`. */
   open(tabPosition?: number): ChatDto;
   close(): Promise<void>;
@@ -84,29 +82,18 @@ export interface ChatWorld {
 export function chatWorld(
   opts: {
     readonly prepare?: ChatHooksDeps['prepare'];
-    /** What the checkout's HEAD and working tree read as; unchanged by default. */
-    readonly checkoutState?: ChatHooksDeps['checkoutState'];
-    /** The fake adapter's scripts, by `Chat: <first message>`. */
-    readonly book?: FakeScriptBook;
-    readonly judge?: JudgeKind;
-    /** 10db's judge, made over the world's store; absent, a `tendb` chat is on the rules. */
-    readonly tendb?: (world: { readonly store: Store }) => Judge;
     /** A daemon restart: a new engine, hold and service over the earlier world's store and folders. */
     readonly over?: ChatWorld;
     /** The project's checkout the session works in: a real repository, where a test reads what landed. */
     readonly checkout?: string;
     /** The project's own fields, such as the real `repoPath` a git-reading test needs. */
     readonly project?: Partial<ProjectInput>;
-    /** What the move to a new branch uses of git; a world with none refuses it. */
-    readonly move?: (world: { readonly state: StateStore }) => ChatMoveDeps;
     /** What the title row's facts read of git and GitHub; a world with none refuses them. */
     readonly facts?: (world: {
       readonly state: StateStore;
       readonly folderHold: FolderHold;
       readonly clock: ManualClock;
     }) => ChatWorkStateReader;
-    /** Git's side of Archive for a session on its own branch. */
-    readonly worktrees?: (world: { readonly state: StateStore }) => ChatWorktrees;
   } = {},
 ): ChatWorld {
   const { store, close } =
@@ -120,7 +107,7 @@ export function chatWorld(
   const state = createStateStore(store, bus);
   const folderHold = createFolderHold({ state, bus });
   const firstStartAfterMove = new Set<ChatId>();
-  const adapter = new FakeAdapter(opts.book ?? {});
+  const adapter = new FakeAdapter({});
   const clock = new ManualClock();
   const dir =
     opts.over === undefined
@@ -198,7 +185,7 @@ export function chatWorld(
     engine,
     folderHold,
     firstStartAfterMove,
-    move: opts.move === undefined ? NO_MOVE : opts.move({ state }),
+    move: NO_MOVE,
     facts: opts.facts === undefined ? NO_FACTS : opts.facts({ state, folderHold, clock }),
     carryOn: (chatId, text, shown) => {
       chatService?.carryOn(chatId, text, shown);
@@ -213,7 +200,7 @@ export function chatWorld(
       live: createChatLiveSessions(),
       state,
       folderHold,
-      checkoutState: opts.checkoutState ?? (() => Promise.resolve('unchanged')),
+      checkoutState: () => Promise.resolve('unchanged'),
       firstStartAfterMove,
       log: silentLogger,
       dataDir: dir.path,
@@ -222,7 +209,7 @@ export function chatWorld(
       launch: (_projectId, model, effort) => launch(model, effort),
       ...(opts.prepare === undefined ? {} : { prepare: opts.prepare }),
       limitsFor: pictureLimitsFor,
-      judgeOf: () => opts.judge ?? JudgeKind.Native,
+      judgeOf: () => JudgeKind.Native,
       webSearchOf: (account, model) => adapter.capabilities(account, model).webSearch,
       subagentsOf: (account, model) => adapter.capabilities(account, model).subagents,
       clock,
@@ -231,7 +218,6 @@ export function chatWorld(
       firstChange: (chatId, kind) => {
         work.firstChange(chatId, kind);
       },
-      ...(opts.tendb === undefined ? {} : { judge: opts.tendb({ store }) }),
     }),
   );
   const chat = createChatService({
@@ -251,7 +237,6 @@ export function chatWorld(
     }),
     webSearchOf: () => adapter.capabilities(launched, null).webSearch,
     reopenBranch: (chatId) => work.reopen(chatId),
-    ...(opts.worktrees === undefined ? {} : { worktrees: opts.worktrees({ state }) }),
   });
   chatService = chat;
   return {
@@ -263,7 +248,6 @@ export function chatWorld(
     chat,
     work,
     folderHold,
-    firstStartAfterMove,
     inbox,
     project,
     dataDir: dir.path,
@@ -274,6 +258,25 @@ export function chatWorld(
     },
     here(chatId) {
       store.write((ctx) => setChatWork(ctx, chatId, null, { place: 'here' }));
+    },
+    holdNextTurn() {
+      let release: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => {
+        adapter.shapeBehaviour = async () => {
+          resolve();
+          await new Promise<void>((r) => {
+            release = r;
+          });
+          adapter.shapeBehaviour = () => Promise.resolve({ text: 'Done.' });
+          return { text: 'Understood.' };
+        };
+      });
+      return {
+        started,
+        release: () => {
+          release();
+        },
+      };
     },
     open: (tabPosition = 0) => chat.create({ projectId: project.id, model: null, tabPosition }),
     async close() {

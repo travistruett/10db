@@ -1,18 +1,9 @@
 import { realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  EventType,
-  mintId,
-  type BatchDto,
-} from '@10db/contracts';
+import { ConversationState, EventType, type BatchDto } from '@10db/contracts';
 import {
   getBatch,
   getBatchRow,
-  insertChat,
-  insertConversation,
   insertWorkstream,
   listWorkstreams,
   schema,
@@ -20,11 +11,12 @@ import {
 } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { tempDir, waitForAsync } from '../../test/fixtures';
-import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
-import { recoverBatches } from './index';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
+import { tempDir, waitForAsync, seedChat } from '../../test/fixtures';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -85,38 +77,15 @@ function endedWhileDown(batch: BatchDto, end: End): void {
   });
 }
 
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-  });
+const recover = () => recoverOn(h, { worktrees: false });
 
 /** A chat of the project the builder has taken to the terminal; returns its conversation. */
 function inTheTerminal() {
-  return h.state.write((ctx) => {
-    const id = mintId('Chat');
-    const conv = insertConversation(ctx, {
-      projectId: h.project.id,
-      owner: { kind: ConversationOwnerKind.Chat, id },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.TakenOver,
-    });
-    insertChat(ctx, {
-      id,
-      projectId: h.project.id,
-      conversationId: conv.id,
-      title: 'In terminal',
-      tabPosition: 0,
-    });
-    return conv.id;
-  });
+  return h.state.write(
+    (ctx) =>
+      seedChat(ctx, h.project.id, { title: 'In terminal', state: ConversationState.TakenOver })
+        .conversationId,
+  );
 }
 
 /** The checkout states a batch can end in, and what 10db then does with it. */

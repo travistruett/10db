@@ -41,13 +41,8 @@ export interface KnownProcesses {
   readonly worktrees: readonly { path: string; workstreamId: string; label: string }[];
 }
 
-export interface FindOptions {
-  readonly top?: number;
-  /** Processes using less than this percentage of one core are left out. */
-  readonly minCpu?: number;
-}
-
 const DEFAULT_TOP = 5;
+/** Processes using less than this percentage of one core are left out. */
 const DEFAULT_MIN_CPU = 20;
 const MAX_COMMAND = 120;
 
@@ -199,13 +194,12 @@ function ownerOf(
 export async function findCulprits(
   source: ProcessSnapshot,
   known: () => KnownProcesses,
-  options: FindOptions = {},
 ): Promise<Culprit[]> {
   const rows = await source.rows();
   const top = [...rows]
-    .filter((r) => r.cpu >= (options.minCpu ?? DEFAULT_MIN_CPU))
+    .filter((r) => r.cpu >= DEFAULT_MIN_CPU)
     .sort((a, b) => b.cpu - a.cpu)
-    .slice(0, options.top ?? DEFAULT_TOP);
+    .slice(0, DEFAULT_TOP);
   if (top.length === 0) return [];
   const files = await source.files(top.map((r) => r.pid)).catch(() => new Map<number, string[]>());
   const byPid = new Map(rows.map((r) => [r.pid, r] as const));

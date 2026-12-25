@@ -94,9 +94,6 @@ describe('a runtime launch Compose publisher', () => {
     }
   });
 
-  // Value: protects=a busy engine's one late answer neither refuses a launch nor signs its browser out, and
-  // silence never reads as proof; fails_when=a read that threw is final, or is taken for a yes;
-  // why_new=permissions core; no_claim=how long a real engine stalls.
   it('asks an engine that gave no answer again, and never takes silence for the publisher', async () => {
     let containers: readonly StackContainer[] = [exact()];
     let silent = 0;

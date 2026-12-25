@@ -1,4 +1,4 @@
-import { createChannel } from './channel';
+import { refusedSession } from './refused-session';
 import { TakeoverRefusedError } from './takeover-command';
 import {
   AccountLoginError,
@@ -7,7 +7,6 @@ import {
   ConversationUnreadError,
   McpSignInError,
   type AgentAdapter,
-  type SessionEvent,
 } from './types';
 
 /**
@@ -19,12 +18,6 @@ export function createUnavailableAdapter(
   capabilities: AgentAdapter['capabilities'],
   notes: AgentAdapter['takeoverNotes'] = () => [],
 ): AgentAdapter {
-  const ended = () => {
-    const channel = createChannel<SessionEvent>();
-    channel.push({ type: 'ended', reason: 'error', message });
-    channel.end();
-    return channel;
-  };
   return {
     capabilities: (account, model) => capabilities(account, model),
     takeoverCommand: () => {
@@ -37,14 +30,6 @@ export function createUnavailableAdapter(
     mcpAuthStatus: () => Promise.reject(new McpSignInError(message)),
     complete: () => Promise.reject(new CompletionError(message)),
     readClientUuids: () => Promise.reject(new ConversationUnreadError(message)),
-    open() {
-      return {
-        events: ended(),
-        send: () => undefined,
-        interrupt: () => Promise.resolve(null),
-        stop: () => Promise.resolve(),
-        setModel: () => Promise.resolve(),
-      };
-    },
+    open: () => refusedSession(message),
   };
 }

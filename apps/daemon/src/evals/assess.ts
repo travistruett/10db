@@ -58,8 +58,6 @@ export interface EvalsAssessorDeps {
   /** The model question the areas use: it gets text and no tool. Null when there is no model. */
   readonly asker: AreaNamer | null;
   readonly logger: Logger;
-  /** Overrides `ASSESS_MS`. */
-  readonly askMs?: number;
   /** Overrides `SCHEDULE_MS`. */
   readonly scheduleMs?: number;
 }
@@ -184,7 +182,7 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
         definitions: picked.definitions,
         callSites: picked.callSites,
       }),
-      deps.askMs ?? ASSESS_MS,
+      ASSESS_MS,
       signal,
       project,
     );

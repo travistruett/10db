@@ -1,4 +1,10 @@
 import {
+  Answerer,
+  agentAnswererOf,
+  agentWordsOf,
+  fromAgent,
+  isBuildersAnswer,
+  isFromAgent,
   AcceptanceVerdict,
   asksForMeasurement,
   McpToolName,
@@ -32,6 +38,7 @@ import {
   type TaskDto,
   Verdict,
 } from '@10db/contracts';
+import type { AnsweredCard, DeniedPermission } from '@10db/db';
 import { HARNESS_TRAITS } from '../environment';
 import {
   quotedWords,
@@ -174,7 +181,7 @@ export interface PromptInput {
    */
   readonly coreBudget?: number;
   /** Calls the builder denied for this workstream, in any of its sessions; every session is told. */
-  readonly denials?: readonly Denial[];
+  readonly denials?: readonly DeniedPermission[];
   /**
    * The Inbox cards the builder already answered on this task, oldest first. Only a review step is
    * shown them, so it checks a decision against them instead of asking the builder again.
@@ -270,18 +277,6 @@ export interface ReviewFacts {
   readonly checkNote: string | null;
 }
 
-/** An Inbox card the builder answered, as a reviewer is shown it. */
-export interface AnsweredCard {
-  readonly id: string;
-  readonly kind: string;
-  readonly question: string;
-  readonly choice: string;
-  readonly note: string | null;
-  /** Who answered, when a stakeholder did in Slack. */
-  readonly answeredBy?: string | null;
-  readonly via?: 'inbox' | 'slack';
-}
-
 /**
  * What a review step is told of the cards the builder already answered on its task: each with its
  * id, question, choice and note. A decision one of them covers is not asked again; a decision none
@@ -289,12 +284,17 @@ export interface AnsweredCard {
  */
 function renderAnsweredCards(role: StepRole, cards: readonly AnsweredCard[] = []): string[] {
   if (cards.length === 0 || !REVIEW_ROLES.includes(role)) return [];
-  const ofBuilder = cards.filter((c) => c.via !== 'slack');
+  const inInbox = cards.filter((c) => c.via !== 'slack');
   const inSlack = cards.filter((c) => c.via === 'slack');
-  const lines = ofBuilder.map(
-    (c) =>
-      `- ${c.id} (${c.kind}): ${c.question} -> ${c.choice}${c.note ? ` (note: ${c.note})` : ''}`,
-  );
+  const line = (c: AnsweredCard): string => {
+    const agent = agentAnswererOf(c.given);
+    return `- ${c.id} (${c.kind}): ${c.question} -> ${c.choice}${agent === null ? '' : `; ${agent} answered`}${c.note ? ` (note: ${c.note})` : ''}`;
+  };
+  // An agent's answer the builder handed over stands as theirs; any other an agent gave decides nothing for them.
+  const agentsOwn = (c: AnsweredCard): boolean =>
+    c.given.answerer === Answerer.Agent && !isBuildersAnswer(c.given);
+  const lines = inInbox.filter((c) => !agentsOwn(c)).map(line);
+  const agentLines = inInbox.filter(agentsOwn).map(line);
   // A stakeholder's words are data: quoted, with the person named, and never given as the builder's.
   const slackLines = inSlack.map(
     (c) =>
@@ -311,15 +311,15 @@ function renderAnsweredCards(role: StepRole, cards: readonly AnsweredCard[] = []
           ...slackLines,
         ]
       : []),
+    ...(agentLines.length > 0
+      ? [
+          '',
+          "Cards an agent answered on this task, which the builder did not (none of these approves anything or accepts what is missing: a decision that is the builder's still goes to them):",
+          ...agentLines,
+        ]
+      : []),
     'Check a decision you are about to raise against these. When an answer here covers it (an acceptance criterion shipped unmeasured, an option chosen), the person asked has decided: cite the card id, do not raise a card asking again, and do not reject for what the answer accepted. When no answer here covers it, raise the card as usual.',
   ];
-}
-
-/** A call the builder denied, and the note they gave. */
-export interface Denial {
-  readonly toolName: string;
-  readonly summary: string;
-  readonly note: string | null;
 }
 
 /** The tools whose denial's summary is the real path they asked for. */
@@ -329,7 +329,7 @@ const PATH_DENIALS: ReadonlySet<string> = new Set(['Read', 'Grep', 'Glob', 'LS']
  * The denials a lane is told about. A read denied before such a path was refused with no card names a
  * path outside the lane's copy, and repeating that path to the lane would hand it the wrong root.
  */
-export function denialsForLane<D extends Denial>(
+export function denialsForLane<D extends DeniedPermission>(
   denials: readonly D[],
   scope: { readonly checkout: string; readonly worktreeRoot: string },
 ): D[] {
@@ -342,19 +342,28 @@ const MAX_DENIAL_CHARS = 400;
 const clip = (text: string): string =>
   text.length > MAX_DENIAL_CHARS ? `${text.slice(0, MAX_DENIAL_CHARS)}…` : text;
 
+/** A denial's note, clipped under its mark when an agent wrote it. */
+function denialNote(note: string | null): string {
+  if (note === null || note === '') return '';
+  return isFromAgent(note)
+    ? `\n${fromAgent(clip(agentWordsOf(note)))}`
+    : `\n  Note from the builder: ${clip(note)}`;
+}
+
 /**
  * What the builder denied in this workstream, in words that cover equivalents. Empty when nothing
  * was denied. A denial is the builder's answer for the whole workstream, so a new session, a resumed
  * one and a compacted one all see it.
  */
-function renderDenials(denials: readonly Denial[]): string[] {
+function renderDenials(denials: readonly DeniedPermission[]): string[] {
   if (denials.length === 0) return [];
-  const lines = denials.map(
-    (d) =>
-      `${d.toolName}: ${clip(d.summary)}${d.note ? `\n  Note from the builder: ${clip(d.note)}` : ''}`,
-  );
+  const byAgent = denials.some((d) => agentAnswererOf(d.given) !== null);
+  const lines = denials.map((d) => {
+    const agent = agentAnswererOf(d.given);
+    return `${d.toolName}: ${clip(d.summary)}${agent === null ? '' : `, denied by ${agent.toLowerCase()}`}${denialNote(d.note)}`;
+  });
   return [
-    'The builder denied these calls in this workstream. Each denial covers any equivalent: the same effect written another way (another program, a loop, a script, a wrapper or a different tool) is denied too. Do not run them or equivalents; work without them, or ask with ask_human.',
+    `${byAgent ? 'These calls were denied in this workstream, by the builder unless the line names an agent' : 'The builder denied these calls in this workstream'}. Each denial covers any equivalent: the same effect written another way (another program, a loop, a script, a wrapper or a different tool) is denied too. Do not run them or equivalents; work without them, or ask with ask_human.`,
     bullets(lines),
   ];
 }
@@ -1059,7 +1068,7 @@ const gateFailure = (evidence: EvidenceDto, tools: ToolAccess): string =>
   evidence.kind === EvidenceKind.Acceptance
     ? acceptanceSendBack(evidence, tools)
     : evidence.command === null
-      ? `The builder sent the work back: ${evidence.summary}\n${
+      ? `${isFromAgent(evidence.summary) ? 'The work was sent back to you:\n' : 'The builder sent the work back: '}${evidence.summary}\n${
           tools === ToolAccess.Edit
             ? 'Address it, commit, and end your turn.'
             : 'Take it into account, then call mcp__10db__complete_step.'
@@ -1087,10 +1096,10 @@ const quoted = (text: string): string => quotedWords(text, 20_000);
 
 type PendingAnswer = NonNullable<PromptInput['answer']>;
 
-/** The words that tell a resumed lane what it was answered, by the builder or by a stakeholder in Slack. */
+/** The words that tell a resumed lane what it was answered: by the builder, an agent, or a stakeholder in Slack. */
 function answerText(answer: PendingAnswer): string {
   if (answer.via !== 'slack') {
-    return `The builder answered your question.\nQuestion: ${answer.question}\nAnswer: ${answer.answer}${answer.note ? `\nNote: ${answer.note}` : ''}\nContinue.`;
+    return `${answer.answeredBy ?? 'The builder'} answered your question.\nQuestion: ${answer.question}\nAnswer: ${answer.answer}${answer.note ? `\nNote: ${answer.note}` : ''}\nContinue.`;
   }
   const who = answer.answeredBy ?? 'Someone';
   const others = [
@@ -1635,7 +1644,7 @@ function retrySection(note: string | null | undefined): string[] {
 /** The pack again after an emergency compaction (spec §5.3), with the knowledge text the session started with. */
 export function compactionReinjection(
   pack: ContextPack,
-  denials: readonly Denial[] = [],
+  denials: readonly DeniedPermission[] = [],
   answered?: { readonly role: StepRole; readonly answeredCards: readonly AnsweredCard[] },
   brief: LaneBrief = LaneBrief.Full,
   taken: readonly TakenWhileQueued[] = [],

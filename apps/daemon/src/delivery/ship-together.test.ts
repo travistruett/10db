@@ -11,29 +11,12 @@ import { cancelWorkstreamIn } from '../runner';
 import { createLanePull } from '../scheduler';
 import { members as batchMembers } from './batch-members';
 import { shipTogetherOf, splitShipTogether } from './ship-together';
+import { openRouterReading } from '../../test/fake-noul-answers';
 
 let h: DeliveryHarness;
 afterEach(() => {
   h.close();
 });
-
-/** A fake OpenRouter that answers every yes/no question with `yes`. */
-const openRouterSaying =
-  (yes: number): typeof fetch =>
-  (_input, init) => {
-    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
-      questions?: Record<string, unknown>;
-    };
-    return Promise.resolve(
-      Response.json({
-        model: 'typesafe/jev-1.13-20260917',
-        answers: Object.fromEntries(
-          Object.keys(body.questions ?? {}).map((id) => [id, { type: 'noul', noul: yes }]),
-        ),
-        usage: { input_tokens: 10, output_tokens: 2, cost: 0 },
-      }),
-    );
-  };
 
 describe('two Ready tasks the judge says ship together', () => {
   it.each([
@@ -69,7 +52,7 @@ describe('two Ready tasks the judge says ship together', () => {
         judge: createJudge({
           state: h.state,
           clock: systemClock,
-          fetch: openRouterSaying(0.95),
+          fetch: openRouterReading([], 0.95).openRouter.fetch,
           readCredential: () => Promise.resolve({ kind: 'openrouter', key: 'router-key-0123' }),
           decisionModelIds: () => null,
           off: false,

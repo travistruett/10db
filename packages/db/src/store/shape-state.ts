@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { ShapeId } from '@10db/contracts';
 import {
   ConversationItemKind,
-  EventType,
   mintId,
   NotFoundError,
   ShapeMessageAuthor,
@@ -33,9 +32,9 @@ import {
   listUntoldFiles,
   type ConversationFileRow,
 } from './conversation-files';
-import { getItem, insertItem, listItems, type ConversationItemRow } from './conversation-items';
+import { insertItem, listItems, type ConversationItemRow } from './conversation-items';
 import { patchConversation } from './conversations';
-import { getShape, planOfConversation, shapeConversation } from './shapes';
+import { emitShapeChanged, getShape, planOfConversation, shapeConversation } from './shapes';
 import type { DbReader, WriteContext } from './store';
 import { shapeItemOf, shapeMessageOf } from './transcript-kinds';
 
@@ -62,12 +61,7 @@ export function patchShape(ctx: WriteContext, id: ShapeId, patch: ShapePatch): S
     .run();
   if (sdkSessionId !== undefined)
     patchConversation(ctx, shapeConversation(ctx.tx, id).id, { providerSessionId: sdkSessionId });
-  ctx.emit({
-    type: EventType.ShapeChanged,
-    entityType: 'shape',
-    entityId: id,
-    data: { projectId: before.projectId },
-  });
+  emitShapeChanged(ctx, id, before.projectId);
   return getShape(ctx.tx, id);
 }
 
@@ -125,26 +119,13 @@ export function insertShapeMessage(
     body: pressed,
     deliveredAt: builderText ? ctx.now : null,
   });
-  ctx.emit({
-    type: EventType.ShapeChanged,
-    entityType: 'shape',
-    entityId: shapeId,
-    data: { projectId: shape.projectId },
-  });
+  emitShapeChanged(ctx, shapeId, shape.projectId);
   return { id: row.id, shapeId, ...message, createdAt: row.createdAt };
 }
 
-/** The conversation's transcript, oldest first; `after` skips up to and including that message. */
-export function listShapeMessages(
-  db: DbReader,
-  shapeId: ShapeId,
-  after?: ConversationItemId,
-): ShapeMessageDto[] {
-  const conversation = shapeConversation(db, shapeId).id;
-  if (after === undefined) return toMessageDtos(shapeId, listItems(db, conversation));
-  const from = getItem(db, after);
-  if (from.conversationId !== conversation) throw new NotFoundError('shape message', after);
-  return toMessageDtos(shapeId, listItems(db, conversation, { afterSeq: from.seq }));
+/** The conversation's transcript, oldest first. */
+export function listShapeMessages(db: DbReader, shapeId: ShapeId): ShapeMessageDto[] {
+  return toMessageDtos(shapeId, listItems(db, shapeConversation(db, shapeId).id));
 }
 
 // --- Proposals ----------------------------------------------------------------------------------
@@ -269,12 +250,7 @@ export function insertShapeFile(
     { ...file, sha256: null },
   ]);
   if (row === undefined) throw new Error('insertFiles wrote no row for one file');
-  ctx.emit({
-    type: EventType.ShapeChanged,
-    entityType: 'shape',
-    entityId: shapeId,
-    data: { projectId: shape.projectId },
-  });
+  emitShapeChanged(ctx, shapeId, shape.projectId);
   return toShapeFile(shapeId, row);
 }
 

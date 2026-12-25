@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
@@ -11,7 +10,7 @@ import {
   schema,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isolatedGitEnv } from '../../test/fixtures';
+import { hashText } from '../../test/fixtures';
 import { openPassWorld, PASS_PROJECT, type PassWorld } from '../../test/pass-world';
 import { grantSharedHold, keepHold, keepTurnWork, landSharedChanges, sharedRef } from './index';
 import { createGit, GitTrustError, GitTrustFailure } from '../git';
@@ -25,10 +24,7 @@ afterEach(() => {
   w.close();
 });
 
-const hash = (text: string) =>
-  execFileSync('git', ['hash-object', '--stdin'], { input: text, env: isolatedGitEnv() })
-    .toString()
-    .trim();
+const hash = (text: string) => hashText(w.h.repo, text);
 
 /** A pass with two more shared areas, `styles` and `assets`. */
 const twoSharedAreas = () =>

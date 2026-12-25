@@ -1,5 +1,6 @@
 import {
-  type Answerer,
+  ANSWERED_STATES,
+  Answerer,
   type CardDecider,
   clipText,
   endedOnBranch,
@@ -372,40 +373,34 @@ export function findOpenProposalCard(
   return row ? toInboxItemDto(db, row) : undefined;
 }
 
-/** The states of a card the builder answered, whether or not the answer has been delivered. */
-const ANSWERED_STATES: InboxState[] = [
-  InboxState.Answered,
-  InboxState.Delivering,
-  InboxState.Resolved,
-];
+/** Whether the project has a card with this fold key that also meets `also`, when given. */
+function hasFoldKeyCard(db: DbReader, projectId: ProjectId, foldKey: string, also?: SQL): boolean {
+  const row = db
+    .select({ id: schema.inboxItems.id })
+    .from(schema.inboxItems)
+    .where(
+      and(eq(schema.inboxItems.projectId, projectId), eq(schema.inboxItems.foldKey, foldKey), also),
+    )
+    .get();
+  return row !== undefined;
+}
 
 /**
  * Whether the builder ever answered a card of the project with this fold key. A card that is still
  * open, or that was withdrawn or expired unanswered, doesn't count.
  */
 export function hasAnsweredByFoldKey(db: DbReader, projectId: ProjectId, foldKey: string): boolean {
-  const row = db
-    .select({ id: schema.inboxItems.id })
-    .from(schema.inboxItems)
-    .where(
-      and(
-        eq(schema.inboxItems.projectId, projectId),
-        eq(schema.inboxItems.foldKey, foldKey),
-        inArray(schema.inboxItems.state, ANSWERED_STATES),
-      ),
-    )
-    .get();
-  return row !== undefined;
+  return hasFoldKeyCard(
+    db,
+    projectId,
+    foldKey,
+    inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
+  );
 }
 
 /** Whether the project ever had a card with this fold key, in any state: for a card that is raised once. */
 export function hasCardByFoldKey(db: DbReader, projectId: ProjectId, foldKey: string): boolean {
-  const row = db
-    .select({ id: schema.inboxItems.id })
-    .from(schema.inboxItems)
-    .where(and(eq(schema.inboxItems.projectId, projectId), eq(schema.inboxItems.foldKey, foldKey)))
-    .get();
-  return row !== undefined;
+  return hasFoldKeyCard(db, projectId, foldKey);
 }
 
 /**
@@ -418,18 +413,7 @@ export function hasRecentCardByFoldKey(
   foldKey: string,
   since: string,
 ): boolean {
-  const row = db
-    .select({ id: schema.inboxItems.id })
-    .from(schema.inboxItems)
-    .where(
-      and(
-        eq(schema.inboxItems.projectId, projectId),
-        eq(schema.inboxItems.foldKey, foldKey),
-        gte(schema.inboxItems.updatedAt, since),
-      ),
-    )
-    .get();
-  return row !== undefined;
+  return hasFoldKeyCard(db, projectId, foldKey, gte(schema.inboxItems.updatedAt, since));
 }
 
 /**
@@ -450,10 +434,28 @@ export function listAnsweredByFoldKey(
         and(
           eq(schema.inboxItems.projectId, projectId),
           eq(schema.inboxItems.foldKey, foldKey),
-          inArray(schema.inboxItems.state, ANSWERED_STATES),
+          inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
         ),
       )
       .orderBy(desc(schema.inboxItems.createdAt), desc(schema.inboxItems.id))
+      .all(),
+  );
+}
+
+/** The cards agents answered since `since`, dated by the card's last write, for a caller that counts them by kind. */
+export function listAnsweredByAgentsSince(db: DbReader, since: string): InboxItemDto[] {
+  return toInboxItemDtos(
+    db,
+    db
+      .select()
+      .from(schema.inboxItems)
+      .where(
+        and(
+          inArray(schema.inboxItems.state, ANSWERED_STATES),
+          gte(schema.inboxItems.updatedAt, since),
+          sql`json_extract(${schema.inboxItems.answer}, '$.answerer') = ${Answerer.Agent}`,
+        ),
+      )
       .all(),
   );
 }
@@ -617,7 +619,7 @@ export function answeredItemsForWorkstream(
       .from(schema.inboxItems)
       .where(
         and(
-          inArray(schema.inboxItems.state, ANSWERED_STATES),
+          inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
           eq(schema.inboxItems.kind, kind),
           sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
         ),
@@ -659,6 +661,8 @@ export interface AnsweredCard {
   /** Who answered, when it was a stakeholder in Slack: their name. */
   readonly answeredBy: string | null;
   readonly via: 'inbox' | 'slack';
+  /** Whose answer it is; empty for one stored before answers named who gave them. */
+  readonly given: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>;
 }
 
 /**
@@ -674,7 +678,7 @@ export function answeredCardsForTask(db: DbReader, taskId: TaskId): AnsweredCard
     .from(schema.inboxItems)
     .where(
       and(
-        inArray(schema.inboxItems.state, ANSWERED_STATES),
+        inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
         notInArray(schema.inboxItems.kind, ['permission', 'proposal']),
         sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) AS t JOIN ${schema.workstreams} AS w ON w.id = json_extract(t.value, '$.workstreamId') WHERE w.task_id = ${taskId})`,
       ),
@@ -695,17 +699,28 @@ export function answeredCardsForTask(db: DbReader, taskId: TaskId): AnsweredCard
                   ? null
                   : (findPersonByHandle(db, row.answer.answeredBy)?.name ?? row.answer.answeredBy),
               via: row.answer.via ?? 'inbox',
+              given: givenBy(row.answer),
             },
           ]
         : [],
     );
 }
 
-/** A call the builder denied, as a later session of the workstream is told about it. */
+/** Who gave an answer, without the answer. */
+const givenBy = (
+  answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>,
+): Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'> => ({
+  ...(answer.answerer === undefined ? {} : { answerer: answer.answerer }),
+  ...(answer.onBehalfOf === undefined ? {} : { onBehalfOf: answer.onBehalfOf }),
+});
+
+/** A call denied on its card, as a later session of the workstream is told about it. */
 export interface DeniedPermission {
   readonly toolName: string;
   readonly summary: string;
   readonly note: string | null;
+  /** Who denied it. */
+  readonly given: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>;
 }
 
 /**
@@ -724,7 +739,7 @@ export function deniedPermissionsForWorkstream(
     .where(
       and(
         eq(schema.inboxItems.kind, 'permission'),
-        inArray(schema.inboxItems.state, ANSWERED_STATES),
+        inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
         sql`json_extract(${schema.inboxItems.answer}, '$.choice') = 'deny'`,
         sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
       ),
@@ -736,6 +751,8 @@ export function deniedPermissionsForWorkstream(
     const toolName = row.detail?.['toolName'];
     const summary = row.detail?.['summary'];
     if (typeof toolName !== 'string' || typeof summary !== 'string') return [];
-    return [{ toolName, summary, note: row.answer?.note ?? null }];
+    return [
+      { toolName, summary, note: row.answer?.note ?? null, given: givenBy(row.answer ?? {}) },
+    ];
   });
 }

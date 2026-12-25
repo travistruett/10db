@@ -116,8 +116,6 @@ import { FREE_SESSION_WAIT_KEY, freeSessionWait, laneToYield, type WarmLane } fr
 
 /** The notice key of a queued task that waits for a claim another task holds. */
 const CLAIM_WAIT_NOTICE_KEY = 'claim-wait';
-/** The key of the notice a task in Your folder once showed while a pass held the folder. */
-const RETIRED_PASS_WAIT_NOTICE_KEY = 'workbench-pass';
 
 /** What a slow tick is logged as: the unit is the scheduler's work, whatever timer or request started it. */
 const TICK_UNIT = 'scheduler tick';
@@ -532,17 +530,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
   function endFolderWait(id: WorkstreamId): void {
     opts.state.write((ctx) => {
       if (getWorkstreamRow(ctx.tx, id).notice?.key === FOLDER_HOLD_WAIT_NOTICE_KEY)
-        setWorkstreamNotice(ctx, id, null);
-    });
-  }
-
-  /**
-   * Takes down the wait a run of an earlier version was left holding for a pass in Your folder, which
-   * nothing waits for now; any other notice stays.
-   */
-  function endPassWait(id: WorkstreamId): void {
-    opts.state.write((ctx) => {
-      if (getWorkstreamRow(ctx.tx, id).notice?.key === RETIRED_PASS_WAIT_NOTICE_KEY)
         setWorkstreamNotice(ctx, id, null);
     });
   }
@@ -1049,10 +1036,6 @@ export function createScheduler(opts: SchedulerOptions): Scheduler {
       const batch = reads.batch(ws.batchId);
       // The run's notice as the waits below leave it: one that no longer applies is taken down.
       let notice = ws.notice;
-      if (notice?.key === RETIRED_PASS_WAIT_NOTICE_KEY) {
-        endPassWait(ws.id);
-        notice = null;
-      }
       // A task's first start in Your folder waits for a chat's turn, or a chat waiting for the folder; a task
       // already started goes on between its steps.
       const firstInFolder =

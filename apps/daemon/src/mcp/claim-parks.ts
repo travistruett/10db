@@ -1,11 +1,11 @@
-import { ClaimKind, isTerminal, NotFoundError, WorkstreamId } from '@10db/contracts';
+import { ClaimKind, WorkstreamId } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
-  getWorkstreamRow,
   setAppSetting,
   type DbReader,
   type WriteContext,
+  runHasEnded,
 } from '@10db/db';
 import { z } from 'zod';
 
@@ -37,8 +37,7 @@ interface ClaimRef {
 
 /** Unset or unreadable reads as no parks. */
 function readParks(db: DbReader): ClaimPark[] {
-  const parsed = z.array(ClaimPark).safeParse(getAppSetting(db, CLAIM_PARKS_KEY));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, CLAIM_PARKS_KEY, z.array(ClaimPark), []);
 }
 
 function writeParks(w: WriteContext, parks: readonly ClaimPark[]): void {
@@ -101,19 +100,9 @@ export function markParkReported(w: WriteContext, id: WorkstreamId, claim: Claim
   );
 }
 
-/** A run whose row is gone, with its deleted project, has ended too. */
-function ended(db: DbReader, id: WorkstreamId): boolean {
-  try {
-    return isTerminal(getWorkstreamRow(db, id).state);
-  } catch (error) {
-    if (error instanceof NotFoundError) return true;
-    throw error;
-  }
-}
-
 /** Drops the parks of runs that have ended. */
 export function forgetEndedParks(w: WriteContext): void {
   const parks = readParks(w.tx);
-  const live = parks.filter((park) => !ended(w.tx, park.workstreamId));
+  const live = parks.filter((park) => !runHasEnded(w.tx, park.workstreamId));
   if (live.length !== parks.length) writeParks(w, live);
 }

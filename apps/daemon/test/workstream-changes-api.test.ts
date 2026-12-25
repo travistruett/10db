@@ -1,14 +1,12 @@
-import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { mintId, ProjectDto, TaskDto, WorkstreamChangesDto, WorkstreamDto } from '@10db/contracts';
 import { insertToolOp, patchWorkstream } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, isolatedGitEnv, tempDir } from './fixtures';
+import { createTempRepo, tempDir, gitIn } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
 let data: { path: string; cleanup(): void };
@@ -36,20 +34,9 @@ afterEach(async () => {
 });
 
 const api = () => apiClient(daemon.url, daemon.token);
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-async function get(path: string) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    headers: { Authorization: `Bearer ${daemon.token}` },
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const get = (path: string) => api().send('GET', path);
 
 async function startedWorkstream() {
   const project = await api().post('/projects', ProjectDto, {

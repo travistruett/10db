@@ -86,19 +86,14 @@ export const Title = z
 /** The longest task why: one sentence. */
 export const WHY_MAX = 200;
 
-/** One line of at most `max` characters, empty allowed; each refusal names the field. */
-function oneLine(field: string, max: number) {
-  return z
-    .string()
-    .max(max, `The ${field} is at most ${String(max)} characters`)
-    .refine(
-      (t) => !CONTROL_CHARACTER.test(t),
-      `The ${field} is one line, with no control characters such as newlines or tabs`,
-    );
-}
-
 /** Why a task matters, in one sentence; empty means none. */
-export const Why = oneLine('why', WHY_MAX);
+export const Why = z
+  .string()
+  .max(WHY_MAX, `The why is at most ${String(WHY_MAX)} characters`)
+  .refine(
+    (t) => !CONTROL_CHARACTER.test(t),
+    'The why is one line, with no control characters such as newlines or tabs',
+  );
 
 const GlobbedDef = z.object({ name: Name, globs: z.array(z.string().min(1)).min(1) });
 
@@ -797,14 +792,18 @@ export const APP_URL_VARIABLE = 'TENDB_APP_URL';
 export const APP_URL_IS_DAEMON =
   "That is 10db's own address: an app address names your dev server's port";
 
+/** The port an app address reaches: the one it names, else its scheme's. */
+export function appPortOf(url: string): number {
+  const { port, protocol } = new URL(url);
+  return port === '' ? (protocol === 'https:' ? 443 : 80) : Number(port);
+}
+
 /**
  * Whether the app address is on the port the daemon listens on. Every app address is a loopback
  * origin, so its port alone says it would reach the daemon's API.
  */
 export function isDaemonAddress(appUrl: AppUrl, daemonPort: number): boolean {
-  const url = new URL(appUrl);
-  const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-  return port === daemonPort;
+  return appPortOf(appUrl) === daemonPort;
 }
 
 /**
@@ -986,7 +985,6 @@ export const ProjectDto = z.object({
 });
 export type ProjectDto = z.infer<typeof ProjectDto>;
 
-/** Fields the builder can change after creation; the nudge/handoff rule is checked against the merged values. */
 /**
  * An area split into `into` in the same patch that replaces the project's areas: every open task that names
  * `from` names every `into` area instead, so no task loses a file. `into` names areas of that patch's list.
@@ -994,6 +992,7 @@ export type ProjectDto = z.infer<typeof ProjectDto>;
 export const AreaSplit = z.object({ from: AreaName, into: z.array(AreaName).min(2) });
 export type AreaSplit = z.infer<typeof AreaSplit>;
 
+/** Fields the builder can change after creation; the nudge/handoff rule is checked against the merged values. */
 export const ProjectPatch = z
   .object({
     name: z.string().min(1),
@@ -1718,6 +1717,8 @@ export const ANSWERER_HEADER = 'x-10db-answerer';
  * drops them, so a client cannot answer as someone else.
  */
 export const RecordedAnswer = InboxAnswer.extend({
+  /** Longer than a sent note may be: an agent's is stored under its mark, each line quoted (`fromAgent`). */
+  note: z.string().max(20000).optional(),
   /**
    * Who answered. Absent only on an answer stored before this was recorded; every answer written now
    * names one.
@@ -1746,6 +1747,19 @@ export type RecordedAnswer = z.infer<typeof RecordedAnswer>;
 export function isBuildersAnswer(answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>): boolean {
   if (answer.answerer === undefined || answer.answerer === Answerer.Builder) return true;
   return answer.answerer === Answerer.Agent && answer.onBehalfOf === Answerer.Builder;
+}
+
+/**
+ * Who gave an agent's answer, as a session is told; null for anyone else's. An agent is never called the builder,
+ * not even when the builder let it answer for them.
+ */
+export function agentAnswererOf(
+  answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>,
+): string | null {
+  if (answer.answerer !== Answerer.Agent) return null;
+  return isBuildersAnswer(answer)
+    ? "An agent (on the builder's behalf)"
+    : 'An agent (not the builder)';
 }
 
 /** `POST /workstreams/:id/retry`: the builder's note, for the session a retry sends the work to. */

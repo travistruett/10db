@@ -9,6 +9,7 @@ import {
   type ProjectDto,
   type TaskDto,
   type TaskId,
+  type PassPageWaitDto,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -33,7 +34,6 @@ import {
   type DeliveryContext,
   type NewPageTask,
   type PassOpenDeps,
-  type PassPageWait,
   passCheckout,
   refuseBeforeReady,
 } from '../delivery';
@@ -44,7 +44,7 @@ import {
 /** What Add Page did: the tasks now in the pass, in the order named, and those that wait for a page. */
 export interface PassJoined {
   readonly joined: readonly TaskId[];
-  readonly waiting: readonly PassPageWait[];
+  readonly waiting: readonly PassPageWaitDto[];
 }
 
 /** Throws what refuses these tasks and pages a place in the pass, read from the database. */

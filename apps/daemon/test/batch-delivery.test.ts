@@ -1,97 +1,36 @@
-import { execFileSync } from 'node:child_process';
-import {
-  BatchDto,
-  ProjectDto,
-  ProjectViewDto,
-  TaskDto,
-  type SystemCheckDto as SystemCheck,
-} from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { BatchDto, ProjectDto, ProjectViewDto, TaskDto } from '@10db/contracts';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
 import { apiClient } from './api-client';
-import { FakeGh } from './fake-gh';
-import {
-  createTempRepoWithOrigin,
-  githubOrigin,
-  isolatedGitEnv,
-  NETWORK_ENV,
-  tempDir,
-  waitForAsync,
-} from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { waitForAsync, gitIn, commitStep, writeStep } from './fixtures';
+import { useRemoteDaemon } from './remote-daemon';
 
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: `${path}\n` },
-});
-const commit = (opId: string, path: string) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths: [path], message: `Add ${path}` },
-});
 const BOOK: FakeScriptBook = {
   Alpha: [
     [
-      write('src/api/alpha.txt'),
-      commit('op-alpha-0001', 'src/api/alpha.txt'),
+      writeStep('src/api/alpha.txt'),
+      commitStep('op-alpha-0001', 'src/api/alpha.txt'),
       { do: 'turn_complete' },
     ],
   ],
   Beta: [
-    [write('src/ui/beta.txt'), commit('op-beta-00001', 'src/ui/beta.txt'), { do: 'turn_complete' }],
+    [
+      writeStep('src/ui/beta.txt'),
+      commitStep('op-beta-00001', 'src/ui/beta.txt'),
+      { do: 'turn_complete' },
+    ],
   ],
 };
 
-let data: { path: string; cleanup(): void };
-let remote: ReturnType<typeof createTempRepoWithOrigin>;
-let gh: FakeGh;
-let network: ReturnType<typeof githubOrigin>;
-let daemon: RunningDaemon | null = null;
-beforeEach(() => {
-  data = tempDir('batch-daemon');
-  remote = createTempRepoWithOrigin();
-  network = githubOrigin(remote.repo.path, remote.origin.path);
-  gh = new FakeGh();
-});
-afterEach(async () => {
-  await daemon?.stop();
-  daemon = null;
-  remote.cleanup();
-  network.cleanup();
-  data.cleanup();
-});
+const world = useRemoteDaemon('batch-daemon');
 
-const git = (dir: string, ...args: string[]) =>
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv() })
-    .toString()
-    .trim();
-
-/** Starts a daemon on the test's data dir; a second call after `daemon.stop()` is a restart. */
-async function boot(systemCheck?: () => Promise<SystemCheck>, prWatchIntervalMs?: number) {
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter(BOOK),
-    logLevel: 'warn',
-    caffeinate: () => null,
-    watch: false,
-    gh,
-    networkEnv: () => ({ ...NETWORK_ENV, GIT_CONFIG_GLOBAL: network.global }),
-    ...(systemCheck ? { systemCheck } : {}),
-    ...(prWatchIntervalMs ? { prWatchIntervalMs } : {}),
-  });
-  return apiClient(daemon.url, daemon.token);
-}
-
-async function start(systemCheck?: () => Promise<SystemCheck>, prWatchIntervalMs?: number) {
-  const api = await boot(systemCheck, prWatchIntervalMs);
+async function start() {
+  const daemon = await world.boot(new FakeAdapter(BOOK), world.gh);
+  const api = apiClient(daemon.url, daemon.token);
   const project = await api.post('/projects', ProjectDto, {
     name: 'shop',
-    repoPath: remote.repo.path,
+    repoPath: world.remote.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     defaultRigor: 'light',
@@ -129,7 +68,7 @@ describe('batch delivery through the daemon', () => {
       id: batch.id,
       prUrl: 'https://github.com/acme/widgets/pull/1',
     });
-    expect(gh.prCreates()).toEqual([
+    expect(world.gh.prCreates()).toEqual([
       {
         repo: 'acme/widgets',
         base: 'main',
@@ -137,24 +76,24 @@ describe('batch delivery through the daemon', () => {
         title: 'feat(app): greetings for everyone',
       },
     ]);
-    expect(git(remote.origin.path, 'rev-parse', `refs/heads/${shipped.branch ?? ''}`)).toBe(
-      git(remote.repo.path, 'rev-parse', 'HEAD'),
+    expect(gitIn(world.remote.origin.path, 'rev-parse', `refs/heads/${shipped.branch ?? ''}`)).toBe(
+      gitIn(world.remote.repo.path, 'rev-parse', 'HEAD'),
     );
     expect(
-      git(remote.repo.path, 'log', '--format=%s', `${shipped.baseSha ?? ''}..HEAD`)
+      gitIn(world.remote.repo.path, 'log', '--format=%s', `${shipped.baseSha ?? ''}..HEAD`)
         .split('\n')
         .sort(),
     ).toEqual(['Add src/api/alpha.txt', 'Add src/ui/beta.txt']);
-    expect(gh.body(shipped.prUrl ?? '')).toContain(`Shipped by 10db, batch ${shipped.id}`);
-    expect(git(remote.origin.path, 'rev-parse', 'main')).toBe(shipped.baseSha);
+    expect(world.gh.body(shipped.prUrl ?? '')).toContain(`Shipped by 10db, batch ${shipped.id}`);
+    expect(gitIn(world.remote.origin.path, 'rev-parse', 'main')).toBe(shipped.baseSha);
   });
 
   it('answers 202 with the batch when a task starts, and gives two racing starts one batch and one branch', async () => {
     const { api, project, alpha, beta } = await start();
     const call = (id: string) =>
-      fetch(`${daemon?.url ?? ''}/tasks/${id}/start`, {
+      fetch(`${world.daemon?.url ?? ''}/tasks/${id}/start`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${daemon?.token ?? ''}` },
+        headers: { Authorization: `Bearer ${world.daemon?.token ?? ''}` },
       });
     const [a, b] = await Promise.all([call(alpha.id), call(beta.id)]);
     // The second start joins the batch (202) or meets it still CUTTING (409); it never makes a second one.
@@ -169,7 +108,7 @@ describe('batch delivery through the daemon', () => {
         : undefined;
     }, 30_000);
     expect(
-      git(remote.repo.path, 'branch', '--list', '10db/*').split('\n').filter(Boolean),
+      gitIn(world.remote.repo.path, 'branch', '--list', '10db/*').split('\n').filter(Boolean),
     ).toHaveLength(1);
   });
 });

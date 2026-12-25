@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import {
   AccountCreatedDto,
+  Answerer,
+  ANSWERER_HEADER,
   mintId,
   PASS_SIGN_OFF_CHOICE,
   PassAbandonedDto,
@@ -66,7 +68,7 @@ import type { RunningDaemon } from '../src/daemon';
 import { createEventBus, createStateStore } from '../src/events';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
-import { createTempRepo, isolatedGitEnv, tempDir, waitFor } from './fixtures';
+import { createTempRepo, isolatedGitEnv, tempDir, waitFor, gitIn } from './fixtures';
 import { alive, orphanGateGroup } from './orphan-gate';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
@@ -157,22 +159,10 @@ afterEach(async () => {
 });
 
 const api = () => apiClient(daemon.url, daemon.token);
-const rawGit = (...args: string[]) =>
-  execFileSync('git', ['-C', repo.path, ...args], {
-    env: isolatedGitEnv(),
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-    .toString()
-    .trim();
+const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-async function post(path: string, body: unknown) {
-  const res = await fetch(`${daemon.url}${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, body: z.unknown().parse(await res.json()) };
-}
+const post = (path: string, body: unknown) =>
+  api().send('POST', path, body, { [ANSWERER_HEADER]: Answerer.Builder });
 
 /** A commit of `path` off HEAD that no branch names, as a turn's kept commit is. */
 function keptCommit(path: string, content: string): string {
@@ -370,6 +360,14 @@ const firstMessages = (task: TaskDto) =>
     .filter((m) => m.author === 'builder')
     .map((m) => m.body);
 
+/** The pass as the list of live passes reads it. */
+async function viewOf(passId: string): Promise<PassViewDto> {
+  const views = await api().get('/passes?live=true', z.array(PassViewDto));
+  const view = views.find((v) => v.pass.id === passId);
+  if (!view) throw new Error(`no live pass ${passId}`);
+  return view;
+}
+
 describe('POST /projects/:projectId/passes', () => {
   it("opens a pass on the folder with each page's first message, and the pass reads back", async () => {
     const project = await projectWith(PAGES);
@@ -387,7 +385,7 @@ describe('POST /projects/:projectId/passes', () => {
     // A task with a description starts from it; one without has nothing to start from.
     expect(firstMessages(settings)).toEqual(['Tidy the form']);
     expect(firstMessages(people)).toEqual([]);
-    const view = await api().get(`/passes/${opened.pass.id}`, PassViewDto);
+    const view = await viewOf(opened.pass.id);
     expect(view.pass.id).toBe(opened.pass.id);
     expect(view.pages.map((p) => [p.taskId, p.area])).toEqual([
       [settings.id, 'settings'],
@@ -804,7 +802,7 @@ describe("a page's failed turn over HTTP", () => {
 
   it('shows why on the page, and Retry Turn queues the failed message and withdraws the flag', async () => {
     const { task, pass, flag } = await failedPage();
-    const view = await api().get(`/passes/${pass.id}`, PassViewDto);
+    const view = await viewOf(pass.id);
     expect(view.pages[0]?.failure).toEqual({ failureKind: 'session_failed', retryItemId: flag.id });
 
     const res = await post(`/inbox/${flag.id}/answer`, { choice: 'retry_turn' });

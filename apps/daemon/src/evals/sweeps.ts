@@ -38,6 +38,7 @@ import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { previewHash, refusalText, type EvalLiveRuns } from './live-runs';
 import { readEvalManifest } from './manifest-store';
+import { runCost } from './run-summary';
 import { modelEnvValue } from './model-env';
 import { aliasesOf } from './model-aliases';
 import type { EvalsService } from './service';
@@ -306,9 +307,7 @@ export function createEvalSweeps(deps: EvalSweepsDeps): EvalSweeps {
     const results = newest.models.filter((m) => aliases.includes(m.model));
     return {
       state: results.every((m) => m.passed) ? EvalSweepStepState.Passed : EvalSweepStepState.Failed,
-      costUsd: results.some((m) => m.costUsd === null)
-        ? null
-        : results.reduce((sum, m) => sum + (m.costUsd ?? 0), 0),
+      costUsd: runCost(results),
       runId: run.id,
     };
   }

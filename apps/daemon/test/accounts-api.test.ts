@@ -16,7 +16,7 @@ import { getAccountRow } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
-import { secretFingerprint, type Keychain } from '../src/environment';
+import { secretFingerprint } from '../src/environment';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { taskListOf } from './task-list';
@@ -37,36 +37,18 @@ afterEach(async () => {
   data.cleanup();
 });
 
-async function start(
-  opts: {
-    keychain?: Keychain;
-    adapter?: FakeAdapter;
-    tickMs?: number;
-    loginEnv?: Record<string, string>;
-  } = {},
-) {
-  const keychain = opts.keychain ?? createMemoryKeychain();
-  const adapter = opts.adapter ?? new FakeAdapter({});
+async function start() {
+  const keychain = createMemoryKeychain();
   daemon = await startDaemonWithProfiles({
     sandbox: null,
     dataDir: data.path,
     port: 0,
-    adapter,
+    adapter: new FakeAdapter({}),
     logLevel: 'debug',
     keychain,
-    ...(opts.tickMs === undefined ? {} : { tickMs: opts.tickMs }),
-    ...(opts.loginEnv === undefined ? {} : { loginEnv: opts.loginEnv }),
     ...QUIET,
   });
-  return {
-    api: apiClient(daemon.url, daemon.token),
-    keychain,
-    adapter,
-    url: daemon.url,
-    token: daemon.token,
-    state: daemon.state,
-    scheduler: daemon.scheduler,
-  };
+  return { api: apiClient(daemon.url, daemon.token), keychain, state: daemon.state };
 }
 
 type Api = Awaited<ReturnType<typeof start>>['api'];
@@ -82,7 +64,7 @@ const projectBody = (repoPath: string) => ({
 /** A project on `accountId` with one started task, which waits when the account can't start a session. */
 async function startedTaskOn(api: Api, repoPath: string, accountId: string) {
   const project = await api.post('/projects', ProjectDto, projectBody(repoPath));
-  const moved = await api.patch(`/projects/${project.id}`, ProjectDto, {
+  await api.patch(`/projects/${project.id}`, ProjectDto, {
     accountId,
     expectedAccountId: project.accountId,
     expectedFallbackAccountId: project.fallbackAccountId,
@@ -95,7 +77,6 @@ async function startedTaskOn(api: Api, repoPath: string, accountId: string) {
   const task = (await api.get(`/projects/${project.id}/tasks`, taskListOf(project.id)))[0];
   if (!task) throw new Error('no task');
   await api.post(`/tasks/${task.id}/start`, z.unknown());
-  return { project: moved, task };
 }
 
 const accountCards = async (api: Api, accountId: string, problem: string) =>

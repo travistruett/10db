@@ -1,6 +1,3 @@
-import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   EvidenceKind,
   InboxKind,
@@ -23,67 +20,25 @@ import {
   listWorkstreams,
   patchWorkstream,
   setBatchNotice,
-  transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { announceWatchpointReading } from '../watchpoints';
 import { DEFAULT_RUNNER_LIMITS } from '../runner';
 import { silentLogger } from '../log';
-import { createGateRunner, type GateRunner, type Hold, HoldKind } from '../verify';
+import { createGateRunner, type GateRunner, type Hold } from '../verify';
 import type { BaseUpdate, BaseUpdates, MigrationsBase, MigrationsBaseTake } from '../delivery';
 import type { FakeScriptBook } from '../sessions';
-import { handoffArgs, isolatedGitEnv, tempDir, waitFor, type TempDir } from '../../test/fixtures';
+import { fakeHold } from '../../test/fake-hold';
+import { handoffArgs, waitFor } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { noticesPosted } from '../../test/notices-posted';
-import { write, commit, turn, runnerScenario } from '../../test/runner-scenario';
+import { write, commit, turn, runnerScenario, worktreeBatch } from '../../test/runner-scenario';
 
 let engine: TestEngine;
 const { ws } = runnerScenario(() => engine);
 
-const HELD_SINCE = new Date('2026-11-14T00:49:40.000Z');
-
-/**
- * A hold the test opens and closes, as the load guard and an update's drain do: it holds from the
- * start unless told otherwise. `asked` lists every wait on it, and `parked` those still waiting.
- */
-function fakeHold(holdingAtFirst = true) {
-  let holding = holdingAtFirst;
-  const waiting = new Set<() => void>();
-  const asked: (AbortSignal | undefined)[] = [];
-  return {
-    asked,
-    parked: () => waiting.size,
-    begin: () => {
-      holding = true;
-    },
-    release: () => {
-      holding = false;
-      for (const open of [...waiting]) open();
-    },
-    hold: {
-      holding: () => holding,
-      reason: () => (holding ? { kind: HoldKind.Overload, since: HELD_SINCE } : null),
-      untilClear: (signal?: AbortSignal) => {
-        asked.push(signal);
-        if (!holding) return Promise.resolve(true);
-        return new Promise<boolean>((resolve) => {
-          const open = (): void => {
-            waiting.delete(open);
-            resolve(true);
-          };
-          waiting.add(open);
-          signal?.addEventListener('abort', () => {
-            waiting.delete(open);
-            resolve(false);
-          });
-        });
-      },
-    },
-  };
-}
-
 describe('a worktree batch two tasks share', () => {
-  let worktrees: TempDir | null = null;
+  let worktrees: { cleanup(): void } | null = null;
   afterEach(() => {
     worktrees?.cleanup();
     worktrees = null;
@@ -107,24 +62,9 @@ describe('a worktree batch two tasks share', () => {
       prTitlePrefix: 'feat(app)',
       gateCommand: 'test -f src/ui/beta.txt -o -f src/api/migrations/0001_x.sql',
     });
-    worktrees = tempDir('runner-shared-worktree');
-    const path = join(worktrees.path, 'wt');
-    execFileSync('git', ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/two', path], {
-      env: isolatedGitEnv(),
-      stdio: 'pipe',
-    });
-    const batch = engine.state.write((ctx) => {
-      const inserted = insertBatch(ctx, {
-        projectId: engine.project.id,
-        title: 'Two tasks',
-        baseBranch: 'main',
-        worktreePath: realpathSync(path),
-      });
-      return transitionBatch(ctx, inserted.id, {
-        to: 'OPEN',
-        patch: { branch: 'batch/two', baseSha: 'x' },
-      });
-    });
+    const made = worktreeBatch(engine, { title: 'Two tasks', branch: 'batch/two' });
+    worktrees = made;
+    const { batch } = made;
     const beta = engine.addTask('Beta', ['ui'], [], undefined, batch.id).workstream;
     engine.launch(beta.id);
     await engine.runner.idle();
@@ -175,25 +115,10 @@ describe('a worktree batch two tasks share', () => {
       prTitlePrefix: 'feat(app)',
       gateCommand: 'test -f src/ui/beta.txt -o -f src/api/alpha.txt',
     });
-    worktrees = tempDir('runner-shared-review');
-    const path = join(worktrees.path, 'wt');
-    execFileSync('git', ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/two', path], {
-      env: isolatedGitEnv(),
-      stdio: 'pipe',
-    });
-    const batch = engine.state.write((ctx) => {
-      const inserted = insertBatch(ctx, {
-        projectId: engine.project.id,
-        title: 'Two tasks',
-        baseBranch: 'main',
-        worktreePath: realpathSync(path),
-      });
-      return transitionBatch(ctx, inserted.id, {
-        to: 'OPEN',
-        patch: { branch: 'batch/two', baseSha: 'x' },
-      });
-    });
-    const beta = engine.addTask('Beta', ['ui'], [], { flow: 'standard' }, batch.id).workstream;
+    const made = worktreeBatch(engine, { title: 'Two tasks', branch: 'batch/two' });
+    worktrees = made;
+    const { batch } = made;
+    const beta = engine.addTask('Beta', ['ui'], [], { rigor: 'standard' }, batch.id).workstream;
     engine.launch(beta.id);
     await engine.runner.idle();
     expect(ws(beta.id).state).toBe('QUEUED');
@@ -363,20 +288,20 @@ describe('the base merge leaving conflict markers in a task that used its fix at
     return workstream;
   }
 
-  it('is told which of its migrations the merge of its base renumbered, when the next session starts', async () => {
-    const notice = {
-      key: MIGRATIONS_RENUMBERED_NOTICE_KEY,
-      tone: 'info',
-      line: '1 of this batch migrations was renumbered',
-      body: "- 0042_x → 0043_x\n\nDocs that name a renumbered migration are the lane's to fix",
-    } as const;
-    const answers: BaseUpdate[] = [conflicted];
+  /**
+   * A batch task launched twice, each gate's base update posting `notice` on the batch and answering
+   * as `answer` says.
+   */
+  async function launchedTwiceOn(
+    notice: Parameters<typeof setBatchNotice>[2],
+    answer: () => BaseUpdate,
+  ): Promise<void> {
     const baseUpdates: BaseUpdates = {
       beforeGate: (batchId) => {
         engine.state.write((c) => {
           setBatchNotice(c, batchId, notice);
         });
-        return Promise.resolve(answers.shift() ?? { kind: 'up_to_date', note: null });
+        return Promise.resolve(answer());
       },
       gate: (_batchId, _signal, go) => go(),
       holdsBase: () => Promise.resolve(true),
@@ -391,6 +316,17 @@ describe('the base merge leaving conflict markers in a task that used its fix at
     await engine.runner.idle();
     engine.launch(workstream.id);
     await engine.runner.idle();
+  }
+
+  it('is told which of its migrations the merge of its base renumbered, when the next session starts', async () => {
+    const notice = {
+      key: MIGRATIONS_RENUMBERED_NOTICE_KEY,
+      tone: 'info',
+      line: '1 of this batch migrations was renumbered',
+      body: "- 0042_x → 0043_x\n\nDocs that name a renumbered migration are the lane's to fix",
+    } as const;
+    const answers: BaseUpdate[] = [conflicted];
+    await launchedTwiceOn(notice, () => answers.shift() ?? { kind: 'up_to_date', note: null });
     expect(engine.adapter.prompts[0]?.prompt).not.toContain('0042_x');
     expect(engine.adapter.prompts[1]?.prompt).toContain(notice.body);
   });
@@ -402,26 +338,7 @@ describe('the base merge leaving conflict markers in a task that used its fix at
       line: '1 of this batch migrations was lost',
       body: 'The lane re-creates each after the base',
     } as const;
-    const baseUpdates: BaseUpdates = {
-      beforeGate: (batchId) => {
-        engine.state.write((c) => {
-          setBatchNotice(c, batchId, notice);
-        });
-        return Promise.resolve(conflicted);
-      },
-      gate: (_batchId, _signal, go) => go(),
-      holdsBase: () => Promise.resolve(true),
-      atLaunch: () => Promise.resolve({ kind: 'up_to_date', note: null }),
-    };
-    engine = await createTestEngine({ Alpha: [[turn], [turn]] }, {}, { baseUpdates });
-    const batch = engine.state.write((ctx) =>
-      insertBatch(ctx, { projectId: engine.project.id, title: 'Greetings', baseBranch: 'main' }),
-    );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
-    engine.launch(workstream.id);
-    await engine.runner.idle();
-    engine.launch(workstream.id);
-    await engine.runner.idle();
+    await launchedTwiceOn(notice, () => conflicted);
     expect(engine.adapter.prompts[1]?.prompt).toContain("won't clear this notice");
     expect(engine.adapter.prompts[1]?.prompt).not.toContain(notice.body);
   });
@@ -831,7 +748,7 @@ describe("a batch's gate while new work is held", () => {
 
   it("parks before it takes the batch's turn, so nothing of the batch waits behind it", async () => {
     const order: string[] = [];
-    const fake = fakeHold(false);
+    const fake = fakeHold();
     const { workstream, endSession } = await laneInBatch(fake.hold, recordingBase(order), order);
     fake.begin();
     endSession();
@@ -845,7 +762,7 @@ describe("a batch's gate while new work is held", () => {
 
   it('starts no gate when the hold came on while its base came in', async () => {
     const order: string[] = [];
-    const fake = fakeHold(false);
+    const fake = fakeHold();
     const recording = recordingBase(order);
     let cameIn = false;
     const { workstream, endSession } = await laneInBatch(

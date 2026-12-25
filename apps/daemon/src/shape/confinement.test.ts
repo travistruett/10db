@@ -71,6 +71,24 @@ const call = (toolName: string, toolInput: unknown, extra: Partial<ShapeCall> = 
 });
 const path = (rel: string): string => join(root, rel);
 
+/** `access` with the read-only sandbox's commands. */
+const inSandbox = (access: ShapeAccess): ShapeAccess => ({
+  ...access,
+  commands: {
+    protectedPaths: [{ path: dataDir, refusal: `${dataDir} is 10db's data.` }],
+    fileAccess: fileAccessJudge({
+      checkout: access.checkout,
+      home: access.home,
+      protectedReads: access.protectedReads,
+      readList: [],
+      systemDocRoots: [],
+      configDir: join(root, 'tmp', 'no-claude-config'),
+      providerSessionId: null,
+      sandboxTemp: { roots: access.sandboxRoots, own: join(root, 'tmp', '10db-ownabc') },
+    }),
+  },
+});
+
 const REFUSED: readonly (readonly [string, () => ShapeCall])[] = [
   [
     'an Edit',
@@ -544,22 +562,7 @@ describe('judgeShapeCall', () => {
 describe('judgeShapeCall in the read-only sandbox', () => {
   let sandboxed: ShapeAccess;
   beforeEach(() => {
-    sandboxed = {
-      ...access,
-      commands: {
-        protectedPaths: [{ path: dataDir, refusal: `${dataDir} is 10db's data.` }],
-        fileAccess: fileAccessJudge({
-          checkout: access.checkout,
-          home: access.home,
-          protectedReads: access.protectedReads,
-          readList: [],
-          systemDocRoots: [],
-          configDir: join(root, 'tmp', 'no-claude-config'),
-          providerSessionId: null,
-          sandboxTemp: { roots: access.sandboxRoots, own: join(root, 'tmp', '10db-ownabc') },
-        }),
-      },
-    };
+    sandboxed = inSandbox(access);
   });
 
   const researcher = { agentId: 'agent-1', agentType: 'tendb-code-researcher' };
@@ -884,23 +887,7 @@ describe('judgeShapeCall in the read-only sandbox', () => {
 describe('judgeShapeCall by the session’s judge', () => {
   let sandboxed: ShapeAccess;
   beforeEach(() => {
-    sandboxed = {
-      ...access,
-      secretFiles: [join(access.checkout, '.env')],
-      commands: {
-        protectedPaths: [{ path: dataDir, refusal: `${dataDir} is 10db's data.` }],
-        fileAccess: fileAccessJudge({
-          checkout: access.checkout,
-          home: access.home,
-          protectedReads: access.protectedReads,
-          readList: [],
-          systemDocRoots: [],
-          configDir: join(root, 'tmp', 'no-claude-config'),
-          providerSessionId: null,
-          sandboxTemp: { roots: access.sandboxRoots, own: join(root, 'tmp', '10db-ownabc') },
-        }),
-      },
-    };
+    sandboxed = { ...inSandbox(access), secretFiles: [join(access.checkout, '.env')] };
   });
 
   const RESEARCHER = { agentId: 'r1', agentType: 'tendb-researcher' } as const;

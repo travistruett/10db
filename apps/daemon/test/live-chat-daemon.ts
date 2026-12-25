@@ -11,6 +11,8 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
+  Answerer,
+  ANSWERER_HEADER,
   ChatDto,
   ConversationDto,
   ConversationItemDto,
@@ -197,7 +199,11 @@ export async function startLiveDaemon(
       async api(schema, path, init = {}) {
         const res = await fetch(`${url}${path}`, {
           method: init.method ?? 'GET',
-          headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+          headers: {
+            Authorization: `Bearer ${TOKEN}`,
+            'Content-Type': 'application/json',
+            [ANSWERER_HEADER]: Answerer.Builder,
+          },
           ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
         });
         if (!res.ok)

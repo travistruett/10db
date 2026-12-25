@@ -16,7 +16,20 @@ import {
   type TaskScreenDto,
   type TaskScreenId,
 } from '@10db/contracts';
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 import { compositeNamed } from './picture-verdicts';
@@ -217,33 +230,7 @@ function pairedWhere(taskId: TaskId) {
   );
 }
 
-const pairedColumns = {
-  id: schema.taskScreens.id,
-  taskId: schema.taskScreens.taskId,
-  turnId: schema.taskScreens.turnId,
-  kind: schema.taskScreens.kind,
-  route: schema.taskScreens.route,
-  viewport: schema.taskScreens.viewport,
-  theme: schema.taskScreens.theme,
-  sha256: schema.taskScreens.sha256,
-  size: schema.taskScreens.size,
-  width: schema.taskScreens.width,
-  height: schema.taskScreens.height,
-  storedPath: schema.taskScreens.storedPath,
-  keptSha: schema.taskScreens.keptSha,
-  settled: schema.taskScreens.settled,
-  settleReason: schema.taskScreens.settleReason,
-  pageTime: schema.taskScreens.pageTime,
-  motionCells: schema.taskScreens.motionCells,
-  fullSha256: schema.taskScreens.fullSha256,
-  liveBoxes: schema.taskScreens.liveBoxes,
-  url: schema.taskScreens.url,
-  title: schema.taskScreens.title,
-  note: schema.taskScreens.note,
-  sentSessionId: schema.taskScreens.sentSessionId,
-  createdAt: schema.taskScreens.createdAt,
-  prunedAt: schema.taskScreens.prunedAt,
-};
+const { ariaText: _ariaText, ...pairedColumns } = getTableColumns(schema.taskScreens);
 
 /** A task's unpruned before and after rows, settled or not, oldest first, without their aria text. */
 export function listPairedScreenRows(db: DbReader, taskId: TaskId): PairedScreenRow[] {
@@ -398,7 +385,6 @@ export function listFinishedTurnScreens(db: DbReader): {
   readonly id: TaskScreenId;
   readonly taskId: TaskId;
   readonly kind: ScreenKind;
-  readonly sha256: string;
   readonly doneAt: string;
 }[] {
   return db
@@ -406,7 +392,6 @@ export function listFinishedTurnScreens(db: DbReader): {
       id: schema.taskScreens.id,
       taskId: schema.taskScreens.taskId,
       kind: schema.taskScreens.kind,
-      sha256: schema.taskScreens.sha256,
       doneAt: schema.tasks.updatedAt,
     })
     .from(schema.taskScreens)

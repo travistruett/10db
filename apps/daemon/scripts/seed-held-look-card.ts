@@ -8,17 +8,15 @@ import {
   type WatchpointDetail,
 } from '@10db/contracts';
 import {
-  createStore,
-  getTask,
   insertBatch,
   insertWorkstream,
-  openDatabase,
   patchBatch,
   transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
 import { z } from 'zod';
 import { raiseLookCard } from '../src/watchpoints';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds the Look card of a task whose change hit a watchpoint set to Hold, as the run's reading raises it for a pull
@@ -36,10 +34,7 @@ const Seed = z.object({
   watchpoint: z.object({ key: z.string().min(1), label: z.string().min(1) }),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-held-look-card.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-held-look-card.ts', Seed);
 
 store.write((ctx) => {
   const batch = insertBatch(ctx, {
@@ -88,7 +83,6 @@ store.write((ctx) => {
   raiseLookCard(ctx, {
     workstreamId: workstream.id,
     projectId: seed.projectId,
-    taskTitle: getTask(ctx.tx, seed.taskId).title,
     detail,
     landing: { batchId: batch.id, prUrl: seed.prUrl, alsoWaiting: [] },
   });

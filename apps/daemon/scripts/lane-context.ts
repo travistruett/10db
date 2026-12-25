@@ -44,13 +44,7 @@ import {
   type LaneSession,
   type SkillListing,
 } from '../src/sandbox';
-import {
-  leftOutNote,
-  planSessionSetup,
-  readInstalledPlugins,
-  setupSkillOverrides,
-  SWITCHED_OFF_REASON,
-} from '../src/session-setup';
+import { planSessionSetup, readInstalledPlugins, setupSkillOverrides } from '../src/session-setup';
 import {
   ClaudeAutoModeSettings,
   claudeQueryOptions,
@@ -199,40 +193,6 @@ function newestBrief(): string {
     if (text?.includes('You are working on one task')) return text;
   }
   throw new LaneContextError('no lane transcript in the window holds a brief; pass --brief');
-}
-
-const NOTE_HEAD = 'Note from 10db: left out of this session:';
-const LOADED_LIST = /Left out: (.+?), see the note at the end\./;
-
-/**
- * A brief with its left-out text in both forms: every path named in the loaded line and one note line
- * each (`before`), or the count and the expected ones folded (`after`). Null when its note is already folded.
- */
-function leftOutForms(brief: string): { before: string; after: string } | null {
-  const start = brief.indexOf(NOTE_HEAD);
-  if (start < 0) return null;
-  const tail = brief.slice(start + NOTE_HEAD.length).split('\n');
-  const itemLines: string[] = [];
-  for (const line of tail.slice(1)) {
-    if (!line.startsWith('- ')) break;
-    itemLines.push(line);
-  }
-  const items = itemLines.map((line) => {
-    const at = line.indexOf(': ', 2);
-    return { what: line.slice(2, at), why: line.slice(at + 2) };
-  });
-  if (
-    items.some(
-      (i) =>
-        i.what.startsWith('already loaded under the same name') || i.what === SWITCHED_OFF_REASON,
-    )
-  )
-    return null;
-  const noteEnd = start + NOTE_HEAD.length + 1 + itemLines.join('\n').length;
-  const head = brief.slice(0, start);
-  const rest = brief.slice(noteEnd);
-  const after = `${head.replace(LOADED_LIST, `Left out: ${String(items.length)} items, see the note at the end.`)}${leftOutNote(items) ?? ''}${rest}`;
-  return { before: brief, after };
 }
 
 interface Usage {
@@ -649,13 +609,8 @@ async function main(): Promise<void> {
     console.info(`10db tools loaded after the cut: ${loaded.join(', ') || 'none'}`);
 
     const brief = args.brief === undefined ? newestBrief() : readFileSync(args.brief, 'utf8');
-    const forms = leftOutForms(brief);
-    const briefed = await measure(withTools(tools.after.url), sandboxEnv, forms?.before ?? brief);
+    const briefed = await measure(withTools(tools.after.url), sandboxEnv, brief);
     rows.push(delta('Brief (first user prompt)', Whose.TenDb, briefed, after));
-    if (forms !== null) {
-      const folded = await measure(withTools(tools.after.url), sandboxEnv, forms.after);
-      rows.push(delta('Brief, left-out text folded (after)', Whose.TenDb, folded, after));
-    }
 
     const plan = planSessionSetup({
       home,
@@ -670,7 +625,7 @@ async function main(): Promise<void> {
       fullLane = await measure(
         { ...withTools(tools.after.url), systemPrompt: { type: 'custom', prompt } },
         sandboxEnv,
-        forms?.after ?? brief,
+        brief,
       );
       const instructed = await measure(
         { ...withTools(tools.after.url), systemPrompt: { type: 'custom', prompt } },
@@ -811,7 +766,7 @@ function setupItems(
   ];
 }
 
-/** The note is public, so a path under the builder's home is written from `~`. */
+/** A path under the builder's home, written from `~`. */
 function underHome(path: string): string {
   const home = homedir();
   return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;

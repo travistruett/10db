@@ -20,9 +20,7 @@ const idle: PageEvidence = {
   readySelector: null,
 };
 
-// Value: protects=an app's own error or loading state is never a ready page; fails_when=an error box or
-// a failed call passes as clean; why_new=readiness rule table, escaped bug (the 'Accounts did not load' After);
-// no_claim=a real browser reads the DOM the way the script says.
+// A page showing 'Accounts did not load' was once shot as the After.
 describe('whether a page is ready to be shot', () => {
   it.each<[string, PageEvidence, SettleReason | null]>([
     ['nothing busy, nothing animating', idle, null],

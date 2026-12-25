@@ -133,11 +133,7 @@ test('answering a question with a digit and Enter selects the next row and lower
 
   // Three identical flags are one row, and one in the daemon's total and the badge.
   const totalBefore = await openTotal(request);
-  runSeed(
-    'seed-inbox-cards',
-    resolve(E2E_DATA, '10db.sqlite'),
-    JSON.stringify({ projectId, count: 3, state: 'open', grouped: 1 }),
-  );
+  runSeed('seed-inbox-cards', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ projectId }));
   expect(await openTotal(request)).toBe(totalBefore + 1);
   await page.goto(inboxUrl('&kind=flag'));
   const grouped = rowsOf(page).filter({ hasText: 'repeated' });
@@ -413,6 +409,7 @@ test('an agent answers an acceptance card for the builder only once they let it 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/settings/lane-permissions');
   await page.getByLabel('Acceptance', { exact: true }).check();
+  await page.getByLabel('Plans', { exact: true }).check();
   await page.getByRole('combobox', { name: 'Projects', exact: true }).click();
   await page.getByRole('option', { name: PROJECT_NAME }).click();
   const delegation = page.getByRole('switch', { name: 'Let an Agent Answer for You' });
@@ -423,6 +420,9 @@ test('an agent answers an acceptance card for the builder only once they let it 
   await expect(page.getByText(/^On until /)).toBeVisible();
   try {
     expect((await agentDrops()).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByLabel('Plans', { exact: true })).toBeChecked();
+    await expect(page.getByText(/Agents answered \d+ of these in the last 30 days/)).toBeVisible();
     await page.goto(inboxUrl('&state=resolved'));
     await rowsOf(page).filter({ hasText: title }).click();
     await expect(page.getByText(/Answered by an agent on your behalf: Not Needed/)).toBeVisible();
@@ -592,19 +592,16 @@ async function seedOutOfMovesProject(request: APIRequestContext): Promise<string
     resolve(E2E_DATA, '10db.sqlite'),
     JSON.stringify({
       projectId: id,
-      worktreeRoot: E2E_DIR,
       open: [
         {
           taskId: z.looseObject({ id: z.string() }).parse(await task.json()).id,
           title: OOM_BATCH,
           state: 'DONE',
-          worktree: false,
           branch: OOM_BRANCH,
           baseSha,
           repo: 'e2e/out-of-moves',
         },
       ],
-      shipped: [],
     }),
   );
   return id;

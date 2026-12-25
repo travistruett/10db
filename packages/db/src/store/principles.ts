@@ -449,9 +449,6 @@ export function withdrawPrinciple(
 
 export interface PrincipleFilter {
   readonly projectId: ProjectId;
-  readonly scope?: KnowledgeScope;
-  readonly area?: string;
-  readonly kind?: PrincipleKind;
   /** Also proposed, superseded, retired and withdrawn principles. */
   readonly history?: boolean;
   /** Only these, in this order. */
@@ -462,9 +459,6 @@ export interface PrincipleFilter {
 export function listPrinciples(db: DbReader, filter: PrincipleFilter): PrincipleDto[] {
   if (filter.ids?.length === 0) return [];
   const where: SQL[] = [sql`(p.project_id = ${filter.projectId} OR p.project_id IS NULL)`];
-  if (filter.scope) where.push(sql`p.scope = ${filter.scope}`);
-  if (filter.area) where.push(sql`p.area = ${filter.area}`);
-  if (filter.kind) where.push(sql`p.kind = ${filter.kind}`);
   if (!filter.history) where.push(currentPrincipleSql);
   if (filter.ids)
     where.push(

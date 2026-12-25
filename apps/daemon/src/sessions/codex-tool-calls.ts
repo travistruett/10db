@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { ClaudeDenial } from './claude-tool-calls';
 import { hunksOfPatch, hunksOfTexts, type EditHunks } from './hunks';
 import { mcpToolPrefix } from './mcp-tool-names';
-import { titled, type UntitledToolCall } from './tool-target';
+import { preview, titled, type Common, type UntitledToolCall } from './tool-target';
 import { PlanStepStatus, type PlanStep, type ToolCallFull } from './types';
 
 // Sessions spec §5.2 and §5.5: a Codex thread item as the typed calls every card reads. Each item is
@@ -119,32 +119,7 @@ function statusOf(status: string, times: ItemTimes, failedExit: boolean): ToolCa
   }
 }
 
-function preview(value: unknown): string {
-  let json: string | undefined;
-  try {
-    json = JSON.stringify(value);
-  } catch {
-    json = undefined;
-  }
-  return (json ?? '').slice(0, PREVIEW_CHARS);
-}
-
 const tail = (text: string): string => text.slice(-OUTPUT_TAIL_CHARS);
-
-type Common = Pick<
-  ToolCallView,
-  | 'id'
-  | 'harnessTool'
-  | 'status'
-  | 'startedAt'
-  | 'durationMs'
-  | 'parentId'
-  | 'refusal'
-  | 'deniedBy'
-  | 'limit'
-  | 'soft'
-  | 'failure'
->;
 
 function common(
   id: string,

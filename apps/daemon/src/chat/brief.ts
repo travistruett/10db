@@ -44,13 +44,13 @@ export function chatLines(
   return lines;
 }
 
-/** The newest `max` characters of the chat's lines, cut at the front with an ellipsis. */
+/** The newest `DIGEST_MAX_CHARS` characters of the chat's lines, cut at the front with an ellipsis. */
 export function digestText(
   items: readonly ConversationItemRow[],
   fileLines: AttachedFileLines,
-  max = DIGEST_MAX_CHARS,
 ): string {
-  if (max <= 1) return '';
   const text = chatLines(items, fileLines).join('\n\n');
-  return text.length > max ? `…${text.slice(text.length - max + 1)}` : text;
+  return text.length > DIGEST_MAX_CHARS
+    ? `…${text.slice(text.length - DIGEST_MAX_CHARS + 1)}`
+    : text;
 }

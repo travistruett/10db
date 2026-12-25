@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -31,7 +30,11 @@ import {
   type DbReader,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import {
   branchOf,
   commitIn,
@@ -40,16 +43,13 @@ import {
   pathOf,
   shipped,
 } from '../../test/delivery-worlds';
-import { createTempClone, isolatedGitEnv } from '../../test/fixtures';
+import { createTempClone, gitIn } from '../../test/fixtures';
 import { GhError, PrState } from '../github';
 import { createInboxService, type InboxService } from '../inbox';
 import { CI_LOGS_IN_COPY, stageCiLogs, stagedCiLogsDir } from './ci-fix-logs';
 import { createGuardrailHoldAnswers, guardrailHoldCardKey } from './guardrail-hold-card';
-import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { createBaseUpdates, diffOfRanges, runCommits } from './index';
-import { recoverBatches } from './recover';
 import { worktreePathFor } from './worktree-path';
 import { cutWorktree } from './worktree-cut';
 
@@ -61,12 +61,6 @@ beforeEach(() => {
 afterEach(() => {
   h.close();
 });
-
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-}
 
 /** The SHA of local branch `branch`, or null when there is none. */
 function local(branch: string): string | null {
@@ -119,19 +113,7 @@ function fixBatchOf(
 }
 
 /** Startup batch recovery as the daemon runs it. */
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-    worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-  });
+const recover = () => recoverOn(h);
 
 /** Cuts a fix batch on the root's branch and returns it as it is after the cut. */
 async function cutFix(root: BatchDto, head: string): Promise<{ fix: BatchDto; ws: WorkstreamDto }> {

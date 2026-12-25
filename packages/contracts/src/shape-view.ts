@@ -210,6 +210,8 @@ export const ShapeUndoAcceptResult = z.object({
   decisions: z.int().min(0),
   principles: z.int().min(0),
   questions: z.int().min(0),
+  /** What the Accept wrote that Undo leaves: changes and removals of Board tasks, a decision superseded or a
+   *  principle replaced since, a landing group holding a task with a run or one it didn't make. */
   kept: z.int().min(0),
 });
 export type ShapeUndoAcceptResult = z.infer<typeof ShapeUndoAcceptResult>;

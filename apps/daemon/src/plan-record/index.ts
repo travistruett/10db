@@ -1,5 +1,6 @@
 export { checkTaskAnchors } from './anchor-check';
 export { backfillAttachmentRevisions } from './backfill';
+export { anchorCheckDto } from './check-dto';
 export { exportPlan } from './export';
 export { exportLayout } from './export-layout';
 export { readRecordForExport } from './lookup';

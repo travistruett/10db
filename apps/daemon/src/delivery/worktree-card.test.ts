@@ -3,14 +3,16 @@ import { dirname, join } from 'node:path';
 import { CARD_NO_PUSH, type InboxItemDto } from '@10db/contracts';
 import { clearWorktreePath, getBatch, getBatchRow } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { comparablePath, samePath } from '../git';
 import { createInboxService, lastParts, type InboxService } from '../inbox';
-import { silentLogger } from '../log';
-import { systemProcesses } from '../recovery';
 import { checkoutCards, CheckoutChoice, WorktreeChoice, worktreeCards } from './cards';
-import { createWorktreeCardAnswers, recoverBatches } from './index';
+import { createWorktreeCardAnswers } from './index';
 import { raise } from './context';
 
 let h: DeliveryHarness;
@@ -32,19 +34,7 @@ afterEach(() => {
 
 const labels = (card: InboxItemDto): string[] => card.options.map((o) => o.label);
 
-const recover = () =>
-  recoverBatches({
-    folderHold: h.ctx.folderHold,
-    jobs: h.jobs,
-    state: h.state,
-    git: h.git,
-    inbox: h.inbox,
-    processes: systemProcesses,
-    shipper: h.shipper,
-    starter: h.starter,
-    logger: silentLogger,
-    worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-  });
+const recover = () => recoverOn(h);
 
 describe('a batch whose worktree is missing', () => {
   beforeEach(() => {

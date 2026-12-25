@@ -7,11 +7,19 @@ import { ProjectId } from './ids';
  * - `try_it`: Accept closes the check the builder was asked to try, untried.
  * - `read_permission`: a plain Read, Grep, Glob or LS card; Allow for project opens the folder to every later
  *   session of the project. A judged card or one for the checkout's secret is never delegated.
+ * - `plan`: Approve starts Build on a plan the builder asked to see.
+ * - `checks`: Approve on finished work and Ready pages, and Looks Right on a watchpoint. A held Merge is never
+ *   delegated.
+ * - `allow_once`: Allow once on a card for a sandboxed command or an edit in the task's own copy. A call a judge
+ *   or a limit stopped, one outside the sandbox and any longer allow are never delegated.
  */
 export const DelegableCard = {
   Acceptance: 'acceptance',
   TryIt: 'try_it',
   ReadPermission: 'read_permission',
+  Plan: 'plan',
+  Checks: 'checks',
+  AllowOnce: 'allow_once',
 } as const;
 export type DelegableCard = (typeof DelegableCard)[keyof typeof DelegableCard];
 
@@ -42,6 +50,28 @@ export const InboxDelegationInput = z.strictObject({
 });
 export type InboxDelegationInput = z.infer<typeof InboxDelegationInput>;
 
-/** `GET /settings/inbox-delegation`: the delegation in force now, or null when none is. */
-export const InboxDelegationDto = z.object({ delegation: InboxDelegation.nullable() });
+/** The days `answeredByAgents` counts back from now. */
+export const ANSWERED_BY_AGENTS_DAYS = 30;
+
+/** `answeredByAgents` where no agent answered a card. */
+export const NONE_ANSWERED_BY_AGENTS: Record<DelegableCard, number> = {
+  [DelegableCard.Acceptance]: 0,
+  [DelegableCard.TryIt]: 0,
+  [DelegableCard.ReadPermission]: 0,
+  [DelegableCard.Plan]: 0,
+  [DelegableCard.Checks]: 0,
+  [DelegableCard.AllowOnce]: 0,
+};
+
+/**
+ * `GET /settings/inbox-delegation`: the delegation in force now, or null when none is, and how many answers of each
+ * kind agents gave in the last `ANSWERED_BY_AGENTS_DAYS` days, handed over or not.
+ */
+export const InboxDelegationDto = z.object({
+  delegation: InboxDelegation.nullable(),
+  // A window also shows a Mac whose daemon is older and sends no counts.
+  answeredByAgents: z
+    .record(z.enum(DelegableCard), z.int().nonnegative())
+    .default(NONE_ANSWERED_BY_AGENTS),
+});
 export type InboxDelegationDto = z.infer<typeof InboxDelegationDto>;

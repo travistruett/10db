@@ -1,3 +1,4 @@
+import { AgentCopyState } from '@10db/contracts';
 import { join } from 'node:path';
 import type { SystemCheckDto } from '@10db/contracts';
 import { SchemaMismatchError } from '@10db/db';
@@ -19,7 +20,6 @@ import { EnvError, loadEnv, type DaemonEnv } from './env';
 import {
   AA_KEY_ACCOUNT,
   buildNetworkEnv,
-  AgentState,
   AgentTool,
   captureLoginEnv,
   loginConfigDirOf,
@@ -46,7 +46,7 @@ import {
   resolveSqliteBinding,
 } from './paths';
 import { agentSkillPlacement } from './agent-skill';
-import { defaultDataDir } from './runtime-files';
+import { defaultDataDir, readWindowToken, WindowTokenError } from './runtime-files';
 import { readBuildInfo } from './self-update';
 import {
   claudeCapabilities,
@@ -136,7 +136,7 @@ if (login.warning) console.warn(`10db daemon: ${login.warning}`);
 
 // The daemon's services keep the last answer and ask again only on a recheck.
 const check = (resolved: ResolvedTools, ghLogin: GhLoginProbe): Promise<SystemCheckDto> =>
-  systemCheck(login, resolved, { ghLogin });
+  systemCheck(login, resolved, ghLogin);
 
 // Real sessions run the pinned copies of Claude Code and Codex, fetched into the data dir and checked
 // against the recorded checksums; the builder's own installs are never run. Fake sessions run neither.
@@ -151,9 +151,9 @@ const agents: RunningAgentTools | null = env.TENDB_FAKE_SCRIPTS
 /** What an agent's adapter runs on, or why it can't start a session yet. */
 function sourceOf(tool: AgentTool): AdapterSource {
   const status = agents?.statuses().find((s) => s.tool === tool);
-  if (status?.state === AgentState.Ready && status.path !== null)
+  if (status?.state === AgentCopyState.Ready && status.path !== null)
     return { ready: true, path: status.path };
-  if (status?.state === AgentState.Refused)
+  if (status?.state === AgentCopyState.Refused)
     return {
       ready: false,
       message: `${status.problem ?? `${status.label} ${status.running} was refused`}. No session runs on it; Fetch It Again in Settings › Updates or the Inbox removes the copy under ${pinnedToolsRoot(dataDir)} and fetches it again.`,
@@ -231,10 +231,27 @@ const shellLeftDuringStart = (): void => {
   console.error('10db daemon: the shell left during start-up; exiting');
   process.exit(1);
 };
-if (env.TENDB_PARENT_STDIN === '1') {
-  process.stdin.once('end', shellLeftDuringStart);
-  process.stdin.resume();
+if (env.TENDB_PARENT_STDIN === '1') process.stdin.once('end', shellLeftDuringStart);
+
+/** How long the shell, which writes the window's token as it spawns the daemon, may take to do so. */
+const WINDOW_TOKEN_DEADLINE_MS = 10_000;
+
+/** The window's token as the shell handed it over, or null when this daemon makes its own. */
+async function handedWindowToken(): Promise<string | null> {
+  if (env.TENDB_WINDOW_TOKEN_STDIN !== '1') return null;
+  try {
+    return await readWindowToken(process.stdin, WINDOW_TOKEN_DEADLINE_MS);
+  } catch (error) {
+    if (!(error instanceof WindowTokenError)) throw error;
+    console.error(`10db daemon: ${error.message}; exiting`);
+    process.exit(1);
+  }
 }
+
+// Asked for before stdin flows: a line that comes while nobody listens is lost.
+const windowTokenRead = handedWindowToken();
+if (env.TENDB_PARENT_STDIN === '1') process.stdin.resume();
+const windowToken = await windowTokenRead;
 
 try {
   const sqliteBinding = resolveSqliteBinding(env);
@@ -247,6 +264,7 @@ try {
   const daemon = await startDaemon({
     ...(build ? { build } : {}),
     ...daemonOptionsFromEnv(env, build !== null),
+    ...(windowToken === null ? {} : { uiToken: windowToken, uiTokenHandedOver: true }),
     dataDir,
     adapter: chooseAdapter(),
     // With the fake adapter, Figma answers as it did when the round trip was first run: no network.

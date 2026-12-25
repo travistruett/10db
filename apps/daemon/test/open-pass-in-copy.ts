@@ -1,3 +1,4 @@
+import type { PassOpenedDto } from '@10db/contracts';
 import { getBatch, getPass } from '@10db/db';
 import {
   createPassCopyRuns,
@@ -5,7 +6,6 @@ import {
   type DeliveryContext,
   type PassCopyDeps,
   type PassCopyRuns,
-  type PassOpened,
   type PassOpenDeps,
   type PassOpenInput,
 } from '../src/delivery';
@@ -37,7 +37,7 @@ export const QUIET_COPY_DEPS: PassCopyDeps = {
 };
 
 /** The folder of the pass's copy, once it is cut. */
-export function copyFolderOf(ctx: Pick<DeliveryContext, 'state'>, opened: PassOpened): string {
+export function copyFolderOf(ctx: Pick<DeliveryContext, 'state'>, opened: PassOpenedDto): string {
   const folder = getBatch(ctx.state.db, opened.batch.id).worktreePath;
   if (folder === null) throw new Error(`pass ${opened.pass.name} has no copy folder`);
   return folder;
@@ -53,7 +53,7 @@ export async function openPassInCopy(
   input: PassOpenInput,
   deps: PassOpenDeps,
   copies: PassCopyRuns = createPassCopyRuns(ctx, QUIET_COPY_DEPS),
-): Promise<PassOpened> {
+): Promise<PassOpenedDto> {
   const opened = await openPass(ctx, input, { ...deps, copies });
   await waitFor(() => getPass(ctx.state.db, opened.pass.id).copy.state === 'ready');
   return opened;

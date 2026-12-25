@@ -227,9 +227,8 @@ export const ROLE_LABEL: Readonly<Record<StepRole, string>> = {
   qa: 'QA',
 };
 
-/** A task's plan as the builder reads it, and the step that wrote it. */
+/** A task's plan as the builder reads it, and who wrote it. */
 export interface TaskPlan {
-  readonly role: StepRole;
   readonly personaName: string;
   readonly summary: string;
   /** When the plan was recorded. */
@@ -250,7 +249,6 @@ export function planOf(steps: readonly PlanningStep[]): TaskPlan | null {
   );
   if (!step?.result) return null;
   return {
-    role: step.role,
     personaName: step.personaName,
     summary: step.result.summary,
     at: step.result.at,

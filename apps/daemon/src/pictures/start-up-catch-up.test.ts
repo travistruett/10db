@@ -1,4 +1,3 @@
-import { readAppPreviewHealth } from '../app-preview-health';
 import { AppUrl, PictureFormat } from '@10db/contracts';
 import {
   getPictureVerdict,
@@ -15,15 +14,13 @@ import {
   setTaskPageStory,
 } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
-import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { waitFor } from '../../test/fixtures';
 import { noisePng, pngImage } from '../../test/png';
 import { ManualClock } from '../clock';
-import { silentLogger } from '../log';
-import { createGateRunner } from '../verify';
-import { createSignInReporter, startPictures, writePicture, type Pictures } from './index';
+import { writePicture, type Pictures } from './index';
 import type { PicturesDeps } from './pictures';
 
 let h: DeliveryHarness;
@@ -37,36 +34,8 @@ function start(
   changedFiles?: PicturesDeps['changedFiles'],
   clock = new ManualClock(),
 ): Pictures {
-  return startPictures({
-    state: h.ctx.state,
-    bus: h.bus,
-    camera,
-    appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-    daemonPort: Promise.resolve(8800),
-    prepareBrowser: () => undefined,
-    git: h.git,
-    signIn: {
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      dataDir: h.dataDir,
-      now: () => Date.now(),
-      sessionEnv: () => ({}),
-      rules: () => [],
-      checkouts: () => [],
-      answers: () => Promise.resolve(true),
-      stacks: {
-        containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-        stackOnPort: () => Promise.resolve([]),
-      },
-      copyName: () => null,
-      statusAt: () => Promise.resolve(200),
-    },
-    signInReporter: createSignInReporter({ state: h.ctx.state }),
-    appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
-    dataDir: h.dataDir,
+  return picturesOver(h, camera, {
     clock,
-    logger: silentLogger,
-    devUi: null,
-    picturesNeed: () => null,
     ...(changedFiles === undefined ? {} : { changedFiles }),
   });
 }
@@ -157,9 +126,7 @@ it('retries a local copy when an early route is loading and a later one is ready
   }
 });
 
-// Value: protects=a page that failed to load once beside another that did is asked for again;
-// fails_when=one failed load is final, so the route goes out of the post with no word;
-// why_new=escaped bug: a page answering an error once lost its picture; no_claim=which failures the browser reports.
+// A page answering an error once lost its picture.
 it('asks again for the one route whose page failed to load', async () => {
   const { task } = finishedCopy();
   const camera = new FakeCamera();
@@ -173,9 +140,7 @@ it('asks again for the one route whose page failed to load', async () => {
   }
 });
 
-// Value: protects=a verified replay outlives a later try that cannot play it, on the same code only;
-// fails_when=a retry's failed replay replaces the kept GIF, or a GIF of older code stands for newer code;
-// why_new=escaped bug: the retry of one slow page deleted another page's verified replay; no_claim=what the GIF shows.
+// The retry of one slow page once deleted another page's verified replay.
 it.each([
   { what: 'keeps a verified replay a later try of the same code cannot play', moves: false },
   { what: 'drops a verified replay that newer code cannot play', moves: true },
@@ -228,10 +193,7 @@ it.each([
   }
 });
 
-// Value: protects=start-up's catch-up composes a pending verdict and keeps it instead of crashing the
-// daemon; fails_when=the catch-up reads state the service declares after it runs;
-// why_new=escaped bug: a restart with a pending changed page crashed the daemon on every start;
-// no_claim=the composite looks right.
+// A restart with a pending changed page once crashed the daemon on every start.
 it('keeps the pending verdict of a done task with a changed page when the service starts', async () => {
   h = createDeliveryHarness({});
   h.state.write((w) =>
@@ -272,10 +234,7 @@ it('keeps the pending verdict of a done task with a changed page when the servic
   expect(verdict.routes.map((r) => [r.route, r.verdict])).toEqual([['/people', 'changed']]);
 });
 
-// Value: protects=a done task that names no page is asked for its after, and the capture follows its
-// changed files to the page they fall in; fails_when=an after is asked only of a task naming a page, or
-// the capture is not handed the changed files; why_new=escaped bug: tasks that edited a page's files but
-// named none got no after; no_claim=the route rule itself (picture-routes.test.ts) or a copy's app.
+// Tasks that edited a page's files but named none once got no after.
 it('takes the after of a done task that names no page, of the page its change fell in', async () => {
   h = createDeliveryHarness({});
   h.state.write((w) =>

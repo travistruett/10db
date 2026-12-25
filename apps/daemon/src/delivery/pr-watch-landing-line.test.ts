@@ -1,7 +1,12 @@
 import { LandingProtection, type BatchId, type ProjectId } from '@10db/contracts';
-import { getBatch, insertBatch, transitionBatch } from '@10db/db';
+import { getBatch } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  quietLanding,
+} from '../../test/delivery-harness';
+import { shippedBatch } from '../../test/shipped-batch';
 import { ManualClock } from '../clock';
 import { PrState, type RequiredChecks } from '../github';
 import { insertPlannedWorkstream, planForStart } from '../team';
@@ -45,23 +50,7 @@ function shipped(
   head: string,
 ): { id: BatchId; prUrl: string } {
   const prUrl = h.gh.openPr(`10db/${title}`, PrState.Open, 'main');
-  const id = h.state.write((ctx) =>
-    insertBatch(ctx, {
-      projectId,
-      title,
-      baseBranch: 'main',
-      autoMerge: true,
-      worktreePath: `/tmp/wt/${title}`,
-    }),
-  ).id;
-  for (const to of ['OPEN', 'SHIPPING'] as const)
-    h.state.write((ctx) => transitionBatch(ctx, id, { to }));
-  h.state.write((ctx) =>
-    transitionBatch(ctx, id, {
-      to: 'SHIPPED',
-      patch: { repo: 'acme/widgets', prUrl, branch: `10db/${title}` },
-    }),
-  );
+  const { id } = shippedBatch(h, { projectId, title, prUrl });
   h.gh.setHead(prUrl, head);
   h.gh.behindBy.set(prUrl, 3);
   h.gh.setRequiredChecks(prUrl, requiredOf('passing'));
@@ -95,28 +84,26 @@ function failsE2e({ id, prUrl }: { id: BatchId; prUrl: string }): void {
 const fixesOf = (id: BatchId): number => ciFixesOf(h.store.db, getBatch(h.store.db, id)).length;
 
 /**
- * Starts a watch that fixes CI over a base already known to require up-to-date branches, and returns
- * what runs its next round `ms` later.
+ * Starts a watch over a base that requires up-to-date branches, which it has already read when
+ * `known`, and returns what runs its next round `ms` later.
  */
-async function watchInLine(
-  lineBusy: PullRequestLanding['lineBusy'],
-): Promise<(ms?: number) => Promise<void>> {
+async function watchInLine({
+  ciFix = false,
+  known = false,
+  ...asks
+}: Partial<Pick<PullRequestLanding, 'lineBusy' | 'catchUpToBase'>> & {
+  readonly ciFix?: boolean;
+  readonly known?: boolean;
+} = {}): Promise<(ms?: number) => Promise<void>> {
   h.gh.landingProtection = LandingProtection.UpToDate;
   const protections = createLandingProtections(h.ctx);
-  await protections.refresh('acme/widgets', 'main', new AbortController().signal);
+  if (known) await protections.refresh('acme/widgets', 'main', new AbortController().signal);
   const w = createPrWatch({
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: true,
-    landing: {
-      catchUp: () => undefined,
-      restartCi: () => true,
-      catchUpToBase: () => true,
-      retryMerge: () => undefined,
-      lineBusyNow: () => null,
-      lineBusy,
-    },
+    ...(ciFix ? { ciFix } : {}),
+    landing: { ...quietLanding, ...asks },
     landingLine: protections,
   });
   watches.push(w);
@@ -130,30 +117,9 @@ async function watchInLine(
 
 describe('the landing line in the pull request watch', () => {
   it('moves one behind pull request at a time, the lower number first, and the next once it has landed', async () => {
-    h.gh.landingProtection = LandingProtection.UpToDate;
     const first = shipped(h.project.id, 'Alpha', 'a'.repeat(40));
     shipped(h.project.id, 'Beta', 'b'.repeat(40));
-    const w = createPrWatch({
-      ctx: h.ctx,
-      clock,
-      intervalMs: INTERVAL,
-      landing: {
-        catchUp: () => undefined,
-        restartCi: () => true,
-        catchUpToBase: () => true,
-        retryMerge: () => undefined,
-        lineBusyNow: () => null,
-        lineBusy: () => Promise.resolve({ kind: 'free' }),
-      },
-      landingLine: createLandingProtections(h.ctx),
-    });
-    watches.push(w);
-    const round = async (): Promise<void> => {
-      clock.advance(INTERVAL);
-      await w.idle();
-    };
-    w.start();
-    await w.idle();
+    const round = await watchInLine();
     expect(h.gh.updates).toEqual([
       { repo: 'acme/widgets', number: 1, expectedHeadSha: 'a'.repeat(40) },
     ]);
@@ -173,31 +139,16 @@ describe('the landing line in the pull request watch', () => {
   });
 
   it('leaves a pull request whose local branch is not free out of the line, and moves the next in the same round', async () => {
-    h.gh.landingProtection = LandingProtection.UpToDate;
     const ahead = shipped(h.project.id, 'Alpha', 'a'.repeat(40));
     shipped(h.project.id, 'Beta', 'b'.repeat(40));
-    const w = createPrWatch({
-      ctx: h.ctx,
-      clock,
-      intervalMs: INTERVAL,
-      landing: {
-        catchUp: () => undefined,
-        restartCi: () => true,
-        catchUpToBase: () => true,
-        retryMerge: () => undefined,
-        lineBusyNow: () => null,
-        lineBusy: (id) =>
-          Promise.resolve(
-            id === ahead.id
-              ? { kind: 'not_free', why: 'the local branch has commits' }
-              : { kind: 'free' },
-          ),
-      },
-      landingLine: createLandingProtections(h.ctx),
+    await watchInLine({
+      lineBusy: (id) =>
+        Promise.resolve(
+          id === ahead.id
+            ? { kind: 'not_free', why: 'the local branch has commits' }
+            : { kind: 'free' },
+        ),
     });
-    watches.push(w);
-    w.start();
-    await w.idle();
     expect(h.gh.updates.map((u) => u.number)).toEqual([2]);
     expect(getBatch(h.store.db, ahead.id).notices.map((n) => n.key)).toEqual([
       'landing-line-branch',
@@ -205,36 +156,20 @@ describe('the landing line in the pull request watch', () => {
   });
 
   it('waits, and skips nothing, when the local branch could not be checked', async () => {
-    h.gh.landingProtection = LandingProtection.UpToDate;
     const unchecked = shipped(h.project.id, 'Alpha', 'a'.repeat(40));
     shipped(h.project.id, 'Beta', 'b'.repeat(40));
-    const w = createPrWatch({
-      ctx: h.ctx,
-      clock,
-      intervalMs: INTERVAL,
-      landing: {
-        catchUp: () => undefined,
-        restartCi: () => true,
-        catchUpToBase: () => true,
-        retryMerge: () => undefined,
-        lineBusyNow: () => null,
-        lineBusy: (id) =>
-          Promise.resolve(
-            id === unchecked.id ? { kind: 'unchecked', why: 'git timed out' } : { kind: 'free' },
-          ),
-      },
-      landingLine: createLandingProtections(h.ctx),
+    await watchInLine({
+      lineBusy: (id) =>
+        Promise.resolve(
+          id === unchecked.id ? { kind: 'unchecked', why: 'git timed out' } : { kind: 'free' },
+        ),
     });
-    watches.push(w);
-    w.start();
-    await w.idle();
     // The lower number waits for its check: the next is not moved past it, and nothing is skipped.
     expect(h.gh.updates).toEqual([]);
     expect(getBatch(h.store.db, unchecked.id).notices).toEqual([]);
   });
 
   it('gives a recovered base the catch-up it always had when the line will not move the pull request', async () => {
-    h.gh.landingProtection = LandingProtection.UpToDate;
     const { prUrl } = shipped(h.project.id, 'Alpha', 'a'.repeat(40));
     // Up to date with the base, failing a check the base fails too: nothing for the line to move.
     h.gh.behindBy.set(prUrl, 0);
@@ -254,28 +189,10 @@ describe('the landing line in the pull request watch', () => {
     h.gh.setJobLog('e2e', { kind: 'ready', log: 'boom\n' });
     h.gh.baseNotGreen.set('e2e', 'failing');
     const asked: string[] = [];
-    const w = createPrWatch({
-      ctx: h.ctx,
-      clock,
-      intervalMs: INTERVAL,
-      ciFix: true,
-      landing: {
-        catchUp: () => undefined,
-        restartCi: () => true,
-        catchUpToBase: (id) => asked.push(id) > 0,
-        retryMerge: () => undefined,
-        lineBusyNow: () => null,
-        lineBusy: () => Promise.resolve({ kind: 'free' }),
-      },
-      landingLine: createLandingProtections(h.ctx),
-    });
-    watches.push(w);
-    w.start();
-    await w.idle();
+    const round = await watchInLine({ catchUpToBase: (id) => asked.push(id) > 0, ciFix: true });
     expect(asked).toEqual([]);
     h.gh.baseNotGreen.delete('e2e');
-    clock.advance(INTERVAL);
-    await w.idle();
+    await round();
     expect(asked).toHaveLength(1);
   });
 
@@ -293,7 +210,11 @@ describe('the landing line in the pull request watch', () => {
       kind: 'unchecked',
       why: 'git timed out',
     };
-    const round = await watchInLine(() => Promise.resolve(branch));
+    const round = await watchInLine({
+      lineBusy: () => Promise.resolve(branch),
+      ciFix: true,
+      known: true,
+    });
     await round(SHARED_FIX_WAIT_MS);
     await round();
     expect(fixesOf(held.id)).toBe(0);
@@ -308,9 +229,11 @@ describe('the landing line in the pull request watch', () => {
     const held = shipped(h.project.id, 'Alpha', 'a'.repeat(40));
     failsE2e(held);
     h.gh.baseNotGreen.set('e2e', 'failing');
-    const round = await watchInLine(() =>
-      Promise.resolve({ kind: 'unchecked', why: 'git timed out' }),
-    );
+    const round = await watchInLine({
+      lineBusy: () => Promise.resolve({ kind: 'unchecked', why: 'git timed out' }),
+      ciFix: true,
+      known: true,
+    });
     h.gh.baseNotGreen.delete('e2e');
     await round();
 

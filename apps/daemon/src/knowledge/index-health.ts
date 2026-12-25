@@ -8,8 +8,6 @@ import {
 import type { Logger } from '../log';
 
 export interface KnowledgeIndexRepair {
-  /** Indexes that disagreed with their tables and were rebuilt. */
-  readonly rebuilt: readonly KnowledgeIndex[];
   /** Indexes that could not be rebuilt; search over them fails until they are repaired. */
   readonly failed: readonly KnowledgeIndex[];
 }
@@ -29,13 +27,11 @@ export function repairKnowledgeIndex(db: TendbDatabase, log: Logger): KnowledgeI
     log.error({ err: error }, 'checking the knowledge search indexes failed; rebuilding both');
     broken = Object.values(KnowledgeIndex);
   }
-  const rebuilt: KnowledgeIndex[] = [];
   const failed: KnowledgeIndex[] = [];
   for (const index of broken) {
     log.error({ index }, 'knowledge search index disagreed with its table; rebuilding it');
     try {
       rebuildKnowledgeIndex(db, index);
-      rebuilt.push(index);
     } catch (error) {
       log.error(
         { err: error, index },
@@ -54,5 +50,5 @@ export function repairKnowledgeIndex(db: TendbDatabase, log: Logger): KnowledgeI
   } catch (error) {
     log.error({ err: error }, 'composing the stored knowledge text failed; search may miss it');
   }
-  return { rebuilt, failed };
+  return { failed };
 }

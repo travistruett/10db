@@ -1,10 +1,11 @@
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   EventType,
   ProjectId,
-  type DaemonEvent,
   type PermissionRuleDto,
   type ProjectDto,
+  appPortOf,
 } from '@10db/contracts';
 import { getProject } from '@10db/db';
 import type { EventBus, StateStore } from '../events';
@@ -97,11 +98,6 @@ interface Run {
   /** Whether the slow-start line was said. */
   said: boolean;
 }
-
-const portOf = (appUrl: string): number => {
-  const url = new URL(appUrl);
-  return url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-};
 
 const tailOf = (output: string): string => output.trim().split('\n').slice(-TAIL_LINES).join('\n');
 
@@ -259,7 +255,7 @@ export function startPreview(deps: PreviewDeps): Preview {
         rules: deps.rules(project),
         checkouts: deps.checkouts(),
         // The command serves where the project's app address says, and reads that port from PORT.
-        appPort: portOf(appUrl),
+        appPort: appPortOf(appUrl),
         signal: abort.signal,
         onSpawn: (pid) => {
           void held?.track(pid);
@@ -358,10 +354,8 @@ export function startPreview(deps: PreviewDeps): Preview {
         };
       if (Date.now() >= deadline)
         return { up: false, why: `nothing answered at ${appUrl} in time` };
-      await new Promise<void>((resolve) => {
-        // A real timer on purpose, as the other preview timers; not tracked, so a stop never strands this wait.
-        setTimeout(resolve, timing.probeEveryMs);
-      });
+      // A real timer on purpose, as the other preview timers; not tracked, so a stop never strands this wait.
+      await delay(timing.probeEveryMs);
     }
     return { up: false, why: 'the daemon is stopping' };
   }
@@ -370,18 +364,10 @@ export function startPreview(deps: PreviewDeps): Preview {
     return enqueue(projectId, () => reconcile(projectId));
   }
 
-  const projectOf = (event: DaemonEvent): ProjectId | null => {
-    const parsed = ProjectId.safeParse(
-      event.type === EventType.ProjectChanged ? event.entityId : event.data['projectId'],
-    );
-    return parsed.success ? parsed.data : null;
-  };
-
   const unsubscribe = deps.bus.subscribe((event) => {
     if (event.type !== EventType.ProjectChanged) return;
-    const projectId = projectOf(event);
-    if (projectId === null) return;
-    void ensure(projectId);
+    const parsed = ProjectId.safeParse(event.entityId);
+    if (parsed.success) void ensure(parsed.data);
   });
 
   /** Holds the preview up for the hold's length past now, renewing an earlier hold, and starts it. */

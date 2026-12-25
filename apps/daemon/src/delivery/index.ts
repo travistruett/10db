@@ -40,7 +40,7 @@ export {
   type MigrationsBase,
   type MigrationsBaseTake,
 } from './migrations-base';
-export { heldLeftOutNotices, uncarriedSaid } from './notices';
+export { heldLeftOutNotices, shortPaths, uncarriedSaid } from './notices';
 export { baseConflictFilingRefusal } from './base-conflict-proposals';
 export { createDependencyChanges, type DependencyChanges } from './dependency-change';
 export { createLaneBaseMerges, type LaneBaseMerges } from './lane-base-merge';
@@ -62,12 +62,7 @@ export { madeWorktreeRoot, worktreePathFor } from './worktree-path';
 export { cutChatWorktree } from './chat-worktree-cut';
 export { ensureWorktreeWhole } from './worktree-repair';
 export { reserveGitNaming } from './folder-wait';
-export {
-  DEFAULT_DELIVERY_LIMITS,
-  networkCall,
-  type DeliveryContext,
-  type DeliveryLimits,
-} from './context';
+export { DEFAULT_DELIVERY_LIMITS, networkCall, type DeliveryContext } from './context';
 export { createDeliveryJobs, jobKey, JobQueue, type DeliveryJobs } from './jobs';
 export {
   noteCopiesToRemake,
@@ -93,17 +88,17 @@ export {
   passPlan,
   type PassOpenDeps,
   type PassOpenWithCopyDeps,
-  type PassOpened,
   type PassOpenInput,
-  type PassPageWait,
   type PutBackHolding,
   type PutBackKeptWork,
 } from './pass-open';
+export { signedOffTasks } from './pass-signed-off';
 export {
   createPassPullRequests,
   PASS_GATE_NOTICE,
   passGateKind,
   type PassPullRequests,
+  type PassShipDeps,
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
@@ -302,7 +297,12 @@ export {
   skippedParts,
   sweepUnlistedRuns,
 } from './skipped-card';
-export { skipFollowUpStarter, type FollowUpStarts, type SkipFollowUpDeps } from './skip-follow-up';
+export {
+  sayWhyItWaits,
+  skipFollowUpStarter,
+  type FollowUpStarts,
+  type SkipFollowUpDeps,
+} from './skip-follow-up';
 export { changeTaskStart, heldFollowUps } from './follow-up-held';
 export {
   askShipTogether,

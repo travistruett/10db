@@ -35,34 +35,46 @@ const turn: FakeStep = { do: 'turn_complete' };
 
 /** Holds a session where a question would, until the test says the answer came. */
 const waits: FakeStep = { do: 'await_signal', name: 'answered' };
-/** Mark and Ana, with an area route for `category` on the `api` area that the engine's tasks claim. */
-function routeTo(category: string, handles: ('mark' | 'ana')[], areaScoped = true) {
-  const person = (handle: string, name: string, userId: string) =>
-    engine.store.write((ctx) =>
-      insertPerson(ctx, {
-        handle,
-        name,
-        slack: [{ teamId: 'T1', userId, sendMode: 'review', dailyLimit: 10 }],
-      }),
-    ).value;
-  const people = { mark: person('mark', 'Mark', 'U1'), ana: person('ana', 'Ana', 'U2') };
+/** Mark, with a route for product questions, on the `api` area that the engine's tasks claim. */
+function routeToMark(areaScoped = true) {
+  const mark = engine.store.write((ctx) =>
+    insertPerson(ctx, {
+      handle: 'mark',
+      name: 'Mark',
+      slack: [{ teamId: 'T1', userId: 'U1', sendMode: 'review', dailyLimit: 10 }],
+    }),
+  ).value;
   engine.store.write((ctx) =>
     setRoutingRules(ctx, engine.project.id, {
-      rules: handles.map((h) => ({
-        category: category as 'product',
-        area: areaScoped ? 'api' : null,
-        personId: people[h].id,
-      })),
+      rules: [{ category: 'product', area: areaScoped ? 'api' : null, personId: mark.id }],
     }),
   );
 }
+
+/** The judge's answer that sends a question to whoever takes product ones. */
+const routedToProduct = () =>
+  new Response(
+    JSON.stringify({
+      model: 'typesafe/jev-1.13',
+      answers: {
+        decision: {
+          type: 'choice',
+          choice: 'category:product',
+          confidence: 0.9,
+          probabilities: { 'category:product': 0.95, nobody: 0.05 },
+        },
+      },
+      usage: { cost: 0 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
 
 const oneAsk = (...first: FakeStep[]): FakeScriptBook => ({ Alpha: [[...first, turn], [turn]] });
 
 describe('a question routed to someone else', () => {
   it('parks the session at once, and the answer requeues it with the answer in its prompt', async () => {
     engine = await createTestEngine(oneAsk(waits));
-    routeTo('product', ['mark']);
+    routeToMark();
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     const { item: card } = await waitOnQuestion(engine, workstream.id, 'product');
@@ -157,28 +169,11 @@ describe('a question the judge routes after the lane asked', () => {
       {},
       {
         openRouter: {
-          fetch: () =>
-            Promise.resolve(
-              new Response(
-                JSON.stringify({
-                  model: 'typesafe/jev-1.13',
-                  answers: {
-                    decision: {
-                      type: 'choice',
-                      choice: 'category:product',
-                      confidence: 0.9,
-                      probabilities: { 'category:product': 0.95, nobody: 0.05 },
-                    },
-                  },
-                  usage: { cost: 0 },
-                }),
-                { status: 200, headers: { 'content-type': 'application/json' } },
-              ),
-            ),
+          fetch: () => Promise.resolve(routedToProduct()),
         },
       },
     );
-    routeTo('product', ['mark'], false);
+    routeToMark(false);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     const { item: card } = await waitOnQuestion(engine, workstream.id, 'product');
@@ -208,26 +203,12 @@ describe('a task cancelled while its question waits for triage', () => {
         openRouter: {
           fetch: async () => {
             await gate;
-            return new Response(
-              JSON.stringify({
-                model: 'typesafe/jev-1.13',
-                answers: {
-                  decision: {
-                    type: 'choice',
-                    choice: 'category:product',
-                    confidence: 0.9,
-                    probabilities: { 'category:product': 0.95, nobody: 0.05 },
-                  },
-                },
-                usage: { cost: 0 },
-              }),
-              { status: 200, headers: { 'content-type': 'application/json' } },
-            );
+            return routedToProduct();
           },
         },
       },
     );
-    routeTo('product', ['mark'], false);
+    routeToMark(false);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     const { item: card } = await waitOnQuestion(engine, workstream.id, 'product');
@@ -253,7 +234,7 @@ describe('a task waiting on a person', () => {
       Alpha: [[waits, turn], [turn]],
       Gamma: [[waits, turn], [turn]],
     });
-    routeTo('product', ['mark'], false);
+    routeToMark(false);
     const alpha = engine.addTask('Alpha');
     const gamma = engine.addTask('Gamma', ['ui']);
     engine.launch(alpha.workstream.id);

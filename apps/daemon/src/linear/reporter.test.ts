@@ -29,6 +29,8 @@ import {
   type TaskDto,
 } from '@10db/contracts';
 import {
+  attachLinearCommentId,
+  attachLinearStatusSet,
   createTestStore,
   enqueueLinearPost,
   findOpenByFoldKey,
@@ -177,6 +179,14 @@ function recordingScript(postId: LinearPostId, closing = `${postId}: comment-1`)
       result: JSON.stringify({ id: 'comment-1' }),
     },
     { do: 'say', text: closing },
+    { do: 'turn_complete' },
+  ];
+}
+
+/** Hands 10db the body and ends the turn without writing anything. */
+function reportOnly(postId: LinearPostId, body = BODY): FakeStep[] {
+  return [
+    { do: 'mcp', tool: 'report_linear_post', args: { postId, body, status: STATUS } },
     { do: 'turn_complete' },
   ];
 }
@@ -441,7 +451,22 @@ const oweOne = (
 
 const rows = () => listLinearPosts(store.db, task.id);
 
+/** Polls what `read` gives, firing the clock's zero-delay timers before each look. */
+const expectSoon = <T>(read: () => T) =>
+  expect.poll(
+    () => {
+      clock.advance(0);
+      return read();
+    },
+    { timeout: 10_000 },
+  );
+
 describe('the Linear reporter', () => {
+  const landed = (key = 'landed:bat-1'): LinearPostId =>
+    oweOne(key, LinearEventKind.Landed, {
+      detail: { baseBranch: 'build', commit: 'a'.repeat(40), localCopy: true },
+    });
+
   it('runs a pending row on a linked task after 30 s and records what the session wrote', async () => {
     const id = oweOne();
     book[KEY] = [recordingScript(id)];
@@ -580,10 +605,6 @@ describe('the Linear reporter', () => {
         transitionWorkstream(ctx, run.id, { to, fence: null });
       setTaskStatus(ctx, task.id, TaskStatus.Done);
     });
-    const landed = (key: string) =>
-      oweOne(key, LinearEventKind.Landed, {
-        detail: { baseBranch: 'build', commit: 'a'.repeat(40), localCopy: true },
-      });
     // One script per reporter run, in the order the runs start.
     const scripts: FakeStep[][] = [];
     book[KEY] = scripts;
@@ -636,10 +657,10 @@ describe('the Linear reporter', () => {
     store.write((ctx) => {
       recordLinearPosts(ctx, [started], {
         state: 'recorded',
-        commentIds: ['comment-0'],
-        statusSet: 'In Progress',
         attachmentUrl: null,
       });
+      attachLinearCommentId(ctx, started, 'comment-0');
+      attachLinearStatusSet(ctx, started, 'In Progress');
     });
     clock.advance(60_000);
     const check = oweOne('reconcile:task:2026-11-30', LinearEventKind.Reconcile, {
@@ -761,15 +782,7 @@ describe('the Linear reporter', () => {
     ];
     const first = clock.now().getTime() + 30_000;
     clock.advance(30_000);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return rows()[0]?.tries;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(1);
+    await expectSoon(() => rows()[0]?.tries).toBe(1);
     expect(rows()[0]).toMatchObject({
       state: LinearPostState.Pending,
       lastError: '10db wrote the comment, but the agent stopped before sending it to Linear',
@@ -819,15 +832,7 @@ describe('the Linear reporter', () => {
       ],
     ];
     clock.advance(30_000);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return rows()[0]?.commentIds;
-        },
-        { timeout: 10_000 },
-      )
-      .toEqual(['comment-1']);
+    await expectSoon(() => rows()[0]?.commentIds).toEqual(['comment-1']);
     expect(rows()[0]).toMatchObject({ state: LinearPostState.Recorded, tries: 0 });
     expect(adapter.shapeSessions).toHaveLength(1);
   });
@@ -840,15 +845,7 @@ describe('the Linear reporter', () => {
     // The fresh session is scripted by its own first message, the second ask.
     book['Chat: These updates are still owed:'] = [recordingScript(id)];
     clock.advance(30_000);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return rows()[0]?.commentIds;
-        },
-        { timeout: 10_000 },
-      )
-      .toEqual(['comment-1']);
+    await expectSoon(() => rows()[0]?.commentIds).toEqual(['comment-1']);
     expect(rows()[0]?.tries).toBe(0);
     expect(adapter.shapeSessions).toHaveLength(2);
   });
@@ -873,15 +870,7 @@ describe('the Linear reporter', () => {
     // A sign-in, a move or Linear switched on wakes the project: the held row goes out without waiting the
     // hold out. Only zero-delay timers fire here (the settle's retire, the woken arm), never the hold's retry.
     reporter.wake(project.id);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return rows()[0]?.state;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(LinearPostState.Recorded);
+    await expectSoon(() => rows()[0]?.state).toBe(LinearPostState.Recorded);
     expect(card()).toBeUndefined();
   });
 
@@ -913,12 +902,7 @@ describe('the Linear reporter', () => {
       },
     ];
     const id = oweOne();
-    book[KEY] = [
-      [
-        { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY, status: STATUS } },
-        { do: 'turn_complete' },
-      ],
-    ];
+    book[KEY] = [reportOnly(id)];
     clock.advance(30_000);
     await expect.poll(() => rows()[0]?.state, { timeout: 10_000 }).toBe(LinearPostState.Recorded);
     expect(written).toHaveLength(1);
@@ -965,16 +949,7 @@ describe('the Linear reporter', () => {
     const theirs = oweOne('run_started:2:0', LinearEventKind.RunStarted, { of: betaTask });
     const betaRows = () => listLinearPosts(store.db, betaTask.id);
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
-    book[KEY] = [
-      [
-        {
-          do: 'mcp',
-          tool: 'report_linear_post',
-          args: { postId: theirs, body: BODY, status: STATUS },
-        },
-        { do: 'turn_complete' },
-      ],
-    ];
+    book[KEY] = [reportOnly(theirs)];
     clock.advance(30_000);
     await expect
       .poll(() => rows()[0]?.lastError ?? null, { timeout: 10_000 })
@@ -1046,15 +1021,9 @@ describe('the Linear reporter', () => {
     const second = oweOne('run_started:2:0');
     book[KEY].push([{ do: 'turn_complete' }], recordingScript(second));
     clock.advance(30_000);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return rows().find((r) => r.id === second)?.state;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(LinearPostState.Recorded);
+    await expectSoon(() => rows().find((r) => r.id === second)?.state).toBe(
+      LinearPostState.Recorded,
+    );
     expect(launchedOn[0]).toBe(project.accountId);
     expect(launchedOn.at(-1)).toBe(other.id);
     expect(rows().find((r) => r.id === second)?.tries).toBe(0);
@@ -1130,29 +1099,13 @@ describe('the Linear reporter', () => {
       recordingScript(id),
     ];
     clock.advance(30_000);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return rows()[0]?.tries;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(1);
+    await expectSoon(() => rows()[0]?.tries).toBe(1);
     expect(rows()[0]?.state).toBe(LinearPostState.Pending);
     expect(rows()[0]?.lastError).toContain('without calling Linear');
     expect(rows()[0]?.lastError).not.toContain("isn't signed in");
     // The account is not taken as signed out: the retry gets a session, and its write and report tools.
     clock.advance(5 * 60_000);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return rows()[0]?.state;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(LinearPostState.Recorded);
+    await expectSoon(() => rows()[0]?.state).toBe(LinearPostState.Recorded);
   });
 
   it('does not take the account as signed out when a run that made no Linear call left nothing to hold', async () => {
@@ -1174,15 +1127,9 @@ describe('the Linear reporter', () => {
     const second = oweOne('run_started:2:0');
     book[KEY].push(recordingScript(second));
     clock.advance(30_000);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return rows().find((r) => r.id === second)?.state;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(LinearPostState.Recorded);
+    await expectSoon(() => rows().find((r) => r.id === second)?.state).toBe(
+      LinearPostState.Recorded,
+    );
   });
 
   it('fails the rows of a run whose session cannot be made, and does not run again before the backoff', async () => {
@@ -1309,16 +1256,7 @@ describe('the Linear reporter', () => {
 
   /** Hands 10db a body for the one owed row and lets its own write finish. */
   const endedComment = async (id: LinearPostId): Promise<string> => {
-    book[KEY] = [
-      [
-        {
-          do: 'mcp',
-          tool: 'report_linear_post',
-          args: { postId: id, body: 'The run ended and its change landed.', status: STATUS },
-        },
-        { do: 'turn_complete' },
-      ],
-    ];
+    book[KEY] = [reportOnly(id, 'The run ended and its change landed.')];
     clock.advance(30_000);
     await expect.poll(() => rows()[0]?.state, { timeout: 10_000 }).toBe(LinearPostState.Recorded);
     return written[0]?.body ?? '';
@@ -1413,35 +1351,12 @@ describe('the Linear reporter', () => {
   const landingComment = async (id: LinearPostId): Promise<string> => {
     const before = written.length;
     // A script per session, in order: the earlier ones stay where the adapter counted them.
-    book[KEY] = [
-      ...(book[KEY] ?? []),
-      [
-        {
-          do: 'mcp',
-          tool: 'report_linear_post',
-          args: { postId: id, body: 'The change landed on build.', status: STATUS },
-        },
-        { do: 'turn_complete' },
-      ],
-    ];
+    book[KEY] = [...(book[KEY] ?? []), reportOnly(id, 'The change landed on build.')];
     clock.advance(30_000);
     // The settle of the run before re-arms the task on the clock, so the clock is nudged while it is awaited.
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return written.length;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(before + 1);
+    await expectSoon(() => written.length).toBe(before + 1);
     return written[before]?.body ?? '';
   };
-
-  const landed = (key = 'landed:bat-1'): LinearPostId =>
-    oweOne(key, LinearEventKind.Landed, {
-      detail: { baseBranch: 'build', commit: 'a'.repeat(40), localCopy: true },
-    });
 
   it('carries the after picture of a local copy in its landing comment, though its ended comment showed the before', async () => {
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
@@ -1504,16 +1419,7 @@ describe('the Linear reporter', () => {
       return { kind: 'wait', cause: OutlookCause.CaptureQueued };
     };
     const id = oweOne('ended:1:0', LinearEventKind.Ended);
-    book[KEY] = [
-      [
-        {
-          do: 'mcp',
-          tool: 'report_linear_post',
-          args: { postId: id, body: 'The run ended and its change landed.', status: STATUS },
-        },
-        { do: 'turn_complete' },
-      ],
-    ];
+    book[KEY] = [reportOnly(id, 'The run ended and its change landed.')];
     clock.advance(30_000);
     await expect.poll(() => outlookCalls, { timeout: 10_000 }).toBeGreaterThan(0);
     // Nothing was written, and no try was spent.
@@ -1529,16 +1435,7 @@ describe('the Linear reporter', () => {
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
     outlook = () => ({ kind: 'wait', cause: OutlookCause.CaptureQueued });
     const id = oweOne('ended:1:0', LinearEventKind.Ended);
-    book[KEY] = [
-      [
-        {
-          do: 'mcp',
-          tool: 'report_linear_post',
-          args: { postId: id, body: 'The run ended and its change landed.', status: STATUS },
-        },
-        { do: 'turn_complete' },
-      ],
-    ];
+    book[KEY] = [reportOnly(id, 'The run ended and its change landed.')];
     clock.advance(30_000);
     await expect.poll(() => outlookCalls, { timeout: 10_000 }).toBeGreaterThan(0);
     clock.advance(PICTURES_WAIT_MS);
@@ -1550,12 +1447,7 @@ describe('the Linear reporter', () => {
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
     writeError = { message: 'Issue not found', refused: true };
     const id = oweOne();
-    book[KEY] = [
-      [
-        { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY, status: STATUS } },
-        { do: 'turn_complete' },
-      ],
-    ];
+    book[KEY] = [reportOnly(id)];
     clock.advance(30_000);
     await expect.poll(() => rows()[0]?.tries, { timeout: 10_000 }).toBe(1);
     expect(rows()[0]).toMatchObject({
@@ -1572,16 +1464,7 @@ describe('the Linear reporter', () => {
     if (how === 'direct') {
       linearHeaders = { Authorization: 'Bearer lin_api_x' };
       writeError = { message: 'HTTP 401', refused: true, signedOut: true };
-      book[KEY] = [
-        [
-          {
-            do: 'mcp',
-            tool: 'report_linear_post',
-            args: { postId: id, body: BODY, status: STATUS },
-          },
-          { do: 'turn_complete' },
-        ],
-      ];
+      book[KEY] = [reportOnly(id)];
     } else {
       book[KEY] = [
         [
@@ -1639,15 +1522,7 @@ describe('the Linear reporter', () => {
     const now = clock.now().toISOString();
     expect(row(started)).toMatchObject({ state: LinearPostState.Pending, tries: 0, dueAt: now });
     expect(row(verdict)?.dueAt).toBe(now);
-    await expect
-      .poll(
-        () => {
-          clock.advance(0);
-          return row(started)?.state;
-        },
-        { timeout: 10_000 },
-      )
-      .toBe(LinearPostState.Recorded);
+    await expectSoon(() => row(started)?.state).toBe(LinearPostState.Recorded);
     // The run wrote no verdict: it fails again and is still owed.
     await expect.poll(() => row(verdict)?.tries, { timeout: 10_000 }).toBe(6);
     expect(row(verdict)?.state).toBe(LinearPostState.Pending);
@@ -1696,12 +1571,7 @@ describe('the Linear reporter', () => {
     linearHeaders = { Authorization: 'Bearer lin_api_x' };
     writeError = { message: 'Request timed out', refused: false };
     const id = oweOne();
-    book[KEY] = [
-      [
-        { do: 'mcp', tool: 'report_linear_post', args: { postId: id, body: BODY, status: STATUS } },
-        { do: 'turn_complete' },
-      ],
-    ];
+    book[KEY] = [reportOnly(id)];
     clock.advance(30_000);
     await expect.poll(() => rows()[0]?.lastError, { timeout: 10_000 }).toContain('timed out');
     expect(rows()[0]).toMatchObject({ state: LinearPostState.Recorded, tries: 0, commentIds: [] });

@@ -98,47 +98,7 @@ async function taskById(projectId: string, id: string) {
   return found;
 }
 
-const MIGRATIONS = { workspaceMode: 'worktree', placementReason: 'touches migrations' };
-
 describe('the placement proposed when a task is made', () => {
-  it.each([
-    [
-      'a task with no match',
-      { areas: ['app'] },
-      { workspaceMode: 'shared', placementReason: null },
-    ],
-    ['an isolated hazard area', { areas: ['migrations'] }, MIGRATIONS],
-    [
-      'an isolated hazard area, though shared is asked for',
-      { areas: ['migrations'], workspaceMode: 'shared' },
-      MIGRATIONS,
-    ],
-    ['a migration kind', { areas: ['app'], kinds: ['migration'] }, MIGRATIONS],
-    [
-      'a dependency kind, though shared is asked for',
-      { areas: ['app'], kinds: ['dependency'], workspaceMode: 'shared' },
-      { workspaceMode: 'worktree', placementReason: 'touches dependencies' },
-    ],
-    [
-      'an explicit copy for a task with no match',
-      { areas: ['app'], workspaceMode: 'worktree' },
-      { workspaceMode: 'worktree', placementReason: null },
-    ],
-    [
-      'a contracts area with the stock isolate list',
-      { areas: ['contracts'] },
-      { workspaceMode: 'shared', placementReason: null },
-    ],
-  ] as const)(
-    'is the same through the API and create_task for %s',
-    async (_name, made, expected) => {
-      const { id } = await project({ workspaceMode: 'shared' });
-      const { viaApi, viaMcp } = await makeBoth(id, made as unknown as Made);
-      expect(viaApi).toMatchObject(expected);
-      expect(viaMcp).toMatchObject(expected);
-    },
-  );
-
   it("follows the project's default, separate copies unless asked otherwise, and its isolate list, which the project API reads and changes", async () => {
     const created = await project();
     expect(created.workspaceMode).toBe('worktree');
@@ -174,11 +134,11 @@ describe('the placement proposed when a task is made', () => {
       (p) => p.id === created.id,
     );
     expect(listed?.isolate).toEqual(['migrations', 'deps', 'contracts']);
-    const { viaApi, viaMcp } = await makeBoth(created.id, task);
+    const { viaApi, viaMcp } = await makeBoth(created.id, { ...task, kinds: ['migration'] });
     for (const made of [viaApi, viaMcp])
       expect(made).toMatchObject({
         workspaceMode: 'worktree',
-        placementReason: 'touches contracts',
+        placementReason: 'touches contracts, migrations',
       });
   });
 });

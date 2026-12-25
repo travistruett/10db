@@ -262,7 +262,7 @@ describe('removeTaskFromBoard', () => {
     ).value;
     walk(later.id, [S.Cancelled]);
 
-    const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
+    const { task: value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id)).value;
 
     expect(value.status).toBe(TaskStatus.Cancelled);
     expect(getWorkstream(store.db, failed.id).state).toBe(S.Failed);
@@ -311,7 +311,7 @@ describe('removeTaskFromBoard', () => {
     ).value;
     store.write((ctx) => moveTask(ctx, task.id, { to: column.id, after: null, before: null }));
 
-    const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
+    const { task: value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id)).value;
 
     expect(value.status).toBe(TaskStatus.Done);
     expect(value.boardColumnId).toBeNull();
@@ -440,7 +440,7 @@ describe('a closed pull request', () => {
       why: 'Its pull request was closed without merging',
       next: expect.stringContaining('Close Task') as string,
     });
-    const closed = store.write((ctx) => closeTask(ctx, task.id)).value;
+    const closed = store.write((ctx) => closeTask(ctx, task.id)).value.task;
     expect(closed.boardStatus).not.toBe(BoardStatus.Blocked);
     expect(closed.blocked).toBeUndefined();
   });

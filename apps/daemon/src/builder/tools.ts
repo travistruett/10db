@@ -1,4 +1,5 @@
 import {
+  Answerer,
   AuthoredTaskPatch,
   BoardStatus,
   BUILDER_MCP_VIA,
@@ -9,6 +10,7 @@ import {
   DecisionWrite,
   DomainError,
   endedOnBranch,
+  fromAgent,
   InboxState,
   KnowledgeListQuery,
   KnowledgeReason,
@@ -67,7 +69,8 @@ function taskSummary(task: TaskDto) {
 
 /**
  * The builder source every knowledge write here carries. The server is stateless and sees no
- * client session, so the tool and the builder's own words are all it can say.
+ * client session, so the tool and the words the caller says are the builder's are all it can say.
+ * Who made the record is the caller, never this source.
  */
 function builderSource(quote: string | undefined): KnowledgeSource {
   return KnowledgeSource.parse({ via: BUILDER_MCP_VIA, ...(quote === undefined ? {} : { quote }) });
@@ -81,10 +84,13 @@ function defined(args: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(args).filter(([, value]) => value !== undefined));
 }
 
-/** Every handler takes a tool's raw arguments, parses them and answers the JSON the client reads. */
+/** One tool: its raw arguments, and who the call acts as, which a record of knowledge names as its maker. */
+type BuilderTool = (args: unknown, by: Answerer) => unknown;
+
+/** Every handler parses a tool's raw arguments and answers the JSON the client reads. */
 export function createBuilderTools(
   services: BuilderServices,
-): Record<BuilderToolName, (args: unknown) => unknown> {
+): Record<BuilderToolName, BuilderTool> {
   /** The state of an open task's latest run, read as that one row; null when it has no run. */
   const latestRunState = (task: TaskDto): WorkstreamState | null =>
     task.workstreamId !== null && task.status === TaskStatus.Open
@@ -301,10 +307,14 @@ export function createBuilderTools(
       const { workstream, waitingOn } = services.runNext(taskId);
       return { taskId, workstreamId: workstream.id, state: workstream.state, waitingOn };
     },
-    // A brainstorm from a terminal session moves into Shape (spec §5.6): the summary is the builder's
-    // first message and the files are inline text. It starts no turn; the app lists the conversation.
-    [BuilderToolName.StartShape]: (args) => {
-      const shape = services.startShape(BuilderToolInputs.start_shape.parse(args));
+    // A brainstorm from a terminal session moves into Shape (spec §5.6): the summary is the conversation's
+    // first message, marked when an agent wrote it, and the files are inline text. It starts no turn; the app
+    // lists the conversation.
+    [BuilderToolName.StartShape]: (args, by) => {
+      const input = BuilderToolInputs.start_shape.parse(args);
+      const shape = services.startShape(
+        by === Answerer.Agent ? { ...input, summary: fromAgent(input.summary) } : input,
+      );
       return { id: shape.id, title: shape.title };
     },
     // A planning effort hands over through the same service as POST /projects/:id/plans/import,
@@ -343,28 +353,30 @@ export function createBuilderTools(
         KnowledgeListQuery.parse({ ...defined(query), match: SearchMatch.AnyWord }),
       );
     },
-    [BuilderToolName.SaveDecision]: (args) => {
+    [BuilderToolName.SaveDecision]: (args, by) => {
       const { projectId, quote, ...fields } = BuilderToolInputs.save_decision.parse(args);
       return services.recordDecision(
         projectId,
         DecisionWrite.parse({ ...fields, source: builderSource(quote) }),
+        by,
       );
     },
-    [BuilderToolName.SavePrinciple]: (args) => {
+    [BuilderToolName.SavePrinciple]: (args, by) => {
       const { projectId, quote, ...fields } = BuilderToolInputs.save_principle.parse(args);
       return services.createPrinciple(
         projectId,
         PrincipleWrite.parse({ ...fields, source: builderSource(quote) }),
+        by,
       );
     },
-    [BuilderToolName.SupersedeKnowledge]: (args) => {
+    [BuilderToolName.SupersedeKnowledge]: (args, by) => {
       const { id, quote, ...fields } = BuilderToolInputs.supersede_knowledge.parse(args);
       const edit = { ...defined(fields), source: builderSource(quote) };
       return isDecision(id)
-        ? services.supersedeDecision(DecisionId.parse(id), DecisionEdit.parse(edit))
-        : services.supersedePrinciple(PrincipleId.parse(id), PrincipleEdit.parse(edit));
+        ? services.supersedeDecision(DecisionId.parse(id), DecisionEdit.parse(edit), by)
+        : services.supersedePrinciple(PrincipleId.parse(id), PrincipleEdit.parse(edit), by);
     },
-    [BuilderToolName.RetireKnowledge]: (args) => {
+    [BuilderToolName.RetireKnowledge]: (args, by) => {
       const { id, reason, quote } = BuilderToolInputs.retire_knowledge.parse(args);
       if (isDecision(id)) {
         throw new DomainError(
@@ -375,14 +387,15 @@ export function createBuilderTools(
       return services.retirePrinciple(
         PrincipleId.parse(id),
         KnowledgeReason.parse({ reason, source: builderSource(quote) }),
+        by,
       );
     },
-    [BuilderToolName.WithdrawKnowledge]: (args) => {
+    [BuilderToolName.WithdrawKnowledge]: (args, by) => {
       const { id, reason, quote } = BuilderToolInputs.withdraw_knowledge.parse(args);
       const body = KnowledgeReason.parse({ reason, source: builderSource(quote) });
       return isDecision(id)
-        ? services.withdrawDecision(DecisionId.parse(id), body)
-        : services.withdrawPrinciple(PrincipleId.parse(id), body);
+        ? services.withdrawDecision(DecisionId.parse(id), body, by)
+        : services.withdrawPrinciple(PrincipleId.parse(id), body, by);
     },
     // A proposal's text is written by a managed session, so the builder's clients get the proposed
     // rule and its title, not the card body.

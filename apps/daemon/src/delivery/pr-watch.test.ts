@@ -29,6 +29,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { waitFor } from '../../test/fixtures';
+import { shippedBatch } from '../../test/shipped-batch';
 import { ownedScopeOf } from '../acceptance';
 import { decidedByBuilder } from '../inbox';
 import { ManualClock } from '../clock';
@@ -62,8 +63,8 @@ function setup(): void {
   clock = new ManualClock();
 }
 
-function watcher(ctx = h.ctx): PrWatch {
-  const w = createPrWatch({ ctx, clock, intervalMs: INTERVAL });
+function watcher(): PrWatch {
+  const w = createPrWatch({ ctx: h.ctx, clock, intervalMs: INTERVAL });
   watches.push(w);
   return w;
 }
@@ -81,35 +82,12 @@ const run = (
   detailsUrl: url,
 });
 
-/** A SHIPPED batch with a pull request, as shipping leaves one. */
-function shipped(
-  projectId: ProjectId,
-  title: string,
-  /** A url GitHub has no pull request for; by default the batch's pull request exists. */
-  missing?: string,
-  /** Whether the batch asked to be merged by itself, as batches do by default. */
-  autoMerge = true,
-): { id: BatchId; prUrl: string } {
-  const prUrl = missing ?? h.gh.openPr(`10db/${title}`);
-  const id = h.state.write((ctx) =>
-    insertBatch(ctx, {
-      projectId,
-      title,
-      baseBranch: 'main',
-      autoMerge,
-      worktreePath: `/tmp/wt/${title}`,
-    }),
-  ).id;
-  for (const to of ['OPEN', 'SHIPPING'] as const)
-    h.state.write((ctx) => transitionBatch(ctx, id, { to }));
-  h.state.write((ctx) =>
-    transitionBatch(ctx, id, {
-      to: 'SHIPPED',
-      patch: { repo: 'acme/widgets', prUrl, branch: `10db/${title}` },
-    }),
-  );
-  return { id, prUrl };
-}
+/**
+ * A SHIPPED batch with a pull request: `missing` is a url GitHub has no pull request for,
+ * `autoMerge` whether the batch asked to be merged by itself.
+ */
+const shipped = (projectId: ProjectId, title: string, missing?: string, autoMerge = true) =>
+  shippedBatch(h, { projectId, title, prUrl: missing, autoMerge });
 
 const pr = (id: BatchId) => getBatch(h.store.db, id).pr;
 
@@ -137,10 +115,19 @@ const round = async (w: PrWatch, ms = INTERVAL) => {
   await w.idle();
 };
 
+/** Records the batch's pull request as merged with passing checks. */
+const recordMerged = (id: BatchId) =>
+  h.state.write((ctx) =>
+    recordPullRequestStatus(ctx, id, {
+      state: PullRequestState.Merged,
+      checks: PullRequestChecks.Passing,
+      failingChecks: [],
+      checkedAt: new Date().toISOString(),
+      unknownReason: null,
+    }),
+  );
+
 it('prefilters merged history before checking the one root with an unlanded fix', () => {
-  // Value: protects=the pull request watch stays responsive with deep shipped history;
-  //   fails_when=every recent root is expanded before missing landing evidence is known;
-  //   why_new=escaped performance bug; no_claim=GitHub is reachable
   setup();
   const root = shipped(h.project.id, 'Landing root');
   const fix = h.state.write((ctx) => {
@@ -166,15 +153,7 @@ it('prefilters merged history before checking the one root with an unlanded fix'
     }),
   );
   h.settle(run.id, 'DONE');
-  h.state.write((ctx) =>
-    recordPullRequestStatus(ctx, root.id, {
-      state: PullRequestState.Merged,
-      checks: PullRequestChecks.Passing,
-      failingChecks: [],
-      checkedAt: new Date().toISOString(),
-      unknownReason: null,
-    }),
-  );
+  recordMerged(root.id);
   const foreign = seedProject(h.store, { name: 'foreign', repoPath: '/fixture/foreign' });
   h.state.write((ctx) => {
     const made = insertBatch(ctx, {
@@ -193,15 +172,7 @@ it('prefilters merged history before checking the one root with an unlanded fix'
   });
   for (let index = 0; index < 100; index++) {
     const unrelated = shipped(h.project.id, `Unrelated ${String(index)}`);
-    h.state.write((ctx) =>
-      recordPullRequestStatus(ctx, unrelated.id, {
-        state: PullRequestState.Merged,
-        checks: PullRequestChecks.Passing,
-        failingChecks: [],
-        checkedAt: new Date().toISOString(),
-        unknownReason: null,
-      }),
-    );
+    recordMerged(unrelated.id);
   }
 
   const before = queryCount();
@@ -213,9 +184,6 @@ it('prefilters merged history before checking the one root with an unlanded fix'
 });
 
 it('still diagnoses invalid landing evidence while prefiltering merged history', () => {
-  // Value: protects=corrupt landing proof is reported instead of silently treated as complete;
-  //   fails_when=the SQL prefilter skips an invalid stored landing row;
-  //   why_new=core evidence contract; no_claim=the landing itself is valid
   setup();
   const root = shipped(h.project.id, 'Invalid landing');
   const task = h.addTask('Invalid proof task');
@@ -226,15 +194,7 @@ it('still diagnoses invalid landing evidence while prefiltering merged history',
     }),
   );
   h.settle(run.id, 'DONE');
-  h.state.write((ctx) =>
-    recordPullRequestStatus(ctx, root.id, {
-      state: PullRequestState.Merged,
-      checks: PullRequestChecks.Passing,
-      failingChecks: [],
-      checkedAt: new Date().toISOString(),
-      unknownReason: null,
-    }),
-  );
+  recordMerged(root.id);
   h.store.db.$client
     .prepare(
       'INSERT INTO evidence (id, workstream_id, kind, summary, commit_shas, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -428,9 +388,6 @@ describe('the pull request watch', () => {
     expect(started).toEqual([]);
   });
 
-  // Value: protects=a pull request merged by hand has its checks rerun once the base recovers;
-  // fails_when=a rerun refused as still running counts as asked, so it is never asked again;
-  // why_new=escaped bug in delivery; no_claim=what GitHub words a refusal as.
   it('asks again for the rerun GitHub refused while the run was still going', async () => {
     setup();
     const { prUrl } = shipped(
@@ -878,38 +835,8 @@ describe('gh unavailable', () => {
 
   it('keeps shipping while the pull request read fails', async () => {
     setup();
-    const offline: Gh = {
-      authStatus: () => h.gh.authStatus(),
-      authLogin: () => h.gh.authLogin(),
-      noreplyEmail: () => h.gh.noreplyEmail(),
-      prView: (input) => h.gh.prView(input),
-      prBody: (input) => h.gh.prBody(input),
-      prBranches: (input) => h.gh.prBranches(input),
-      prCreate: (input) => h.gh.prCreate(input),
-      repoAllowsAutoMerge: () => h.gh.repoAllowsAutoMerge(),
-      prAutoMerge: (input) => h.gh.prAutoMerge(input),
-      prDisableAutoMerge: (input) => h.gh.prDisableAutoMerge(input),
-      prMerge: (input) => h.gh.prMerge(input),
-      prRequiredChecks: (input) => h.gh.prRequiredChecks(input),
-      jobLog: (input) => h.gh.jobLog(input),
-      runFailedJobs: (input) => h.gh.runFailedJobs(input),
-      rerunFailed: (input) => h.gh.rerunFailed(input),
-      jobHadNoRunner: (input) => h.gh.jobHadNoRunner(input),
-      jobRefusedForBilling: (input) => h.gh.jobRefusedForBilling(input),
-      baseChecks: (input) => h.gh.baseChecks(input),
-      baseRequiredContexts: (input) => h.gh.baseRequiredContexts(input),
-      baseLandingRules: (input) => h.gh.baseLandingRules(input),
-      prUpdateBranch: (input) => h.gh.prUpdateBranch(input),
-      prInMergeQueue: (input) => h.gh.prInMergeQueue(input),
-      prReady: (input) => h.gh.prReady(input),
-      closePullRequest: (input) => h.gh.closePullRequest(input),
-      prEditBase: (input) => h.gh.prEditBase(input),
-      prEditBody: (input) => h.gh.prEditBody(input),
-      prStatus: (input) => h.gh.prStatus(input),
-      rateLimits: () => h.gh.rateLimits(),
-      watchPullRequests: () => Promise.reject(new GhError('failed', 'HTTP 502')),
-    };
-    const w = watcher({ ...h.ctx, gh: offline });
+    vi.spyOn(h.gh, 'watchPullRequests').mockRejectedValue(new GhError('failed', 'HTTP 502'));
+    const w = watcher();
     subscribePrWatch(h.bus, w);
     w.start();
     await w.idle();
@@ -975,44 +902,18 @@ describe('restart and stop', () => {
     setup();
     const { id } = shipped(h.project.id, 'Alpha');
     let entered = false;
-    const hanging: Gh = {
-      authStatus: () => h.gh.authStatus(),
-      authLogin: () => h.gh.authLogin(),
-      noreplyEmail: () => h.gh.noreplyEmail(),
-      prView: (input) => h.gh.prView(input),
-      prBody: (input) => h.gh.prBody(input),
-      prBranches: (input) => h.gh.prBranches(input),
-      prCreate: (input) => h.gh.prCreate(input),
-      repoAllowsAutoMerge: () => h.gh.repoAllowsAutoMerge(),
-      prAutoMerge: (input) => h.gh.prAutoMerge(input),
-      prDisableAutoMerge: (input) => h.gh.prDisableAutoMerge(input),
-      prMerge: (input) => h.gh.prMerge(input),
-      prRequiredChecks: (input) => h.gh.prRequiredChecks(input),
-      jobLog: (input) => h.gh.jobLog(input),
-      runFailedJobs: (input) => h.gh.runFailedJobs(input),
-      rerunFailed: (input) => h.gh.rerunFailed(input),
-      jobHadNoRunner: (input) => h.gh.jobHadNoRunner(input),
-      jobRefusedForBilling: (input) => h.gh.jobRefusedForBilling(input),
-      baseChecks: (input) => h.gh.baseChecks(input),
-      baseRequiredContexts: (input) => h.gh.baseRequiredContexts(input),
-      baseLandingRules: (input) => h.gh.baseLandingRules(input),
-      prUpdateBranch: (input) => h.gh.prUpdateBranch(input),
-      prInMergeQueue: (input) => h.gh.prInMergeQueue(input),
-      prReady: (input) => h.gh.prReady(input),
-      closePullRequest: (input) => h.gh.closePullRequest(input),
-      prEditBase: (input) => h.gh.prEditBase(input),
-      prEditBody: (input) => h.gh.prEditBody(input),
-      prStatus: (input) => h.gh.prStatus(input),
-      rateLimits: () => h.gh.rateLimits(),
-      watchPullRequests: (_input, call) =>
+    // The fake takes no signal; the watch passes one, as to any `Gh`.
+    const gh: Gh = h.gh;
+    vi.spyOn(gh, 'watchPullRequests').mockImplementation(
+      (_input, call) =>
         new Promise((_resolve, reject) => {
           entered = true;
           call.signal?.addEventListener('abort', () => {
             reject(new GhError('aborted', 'gh was stopped'));
           });
         }),
-    };
-    const w = watcher({ ...h.ctx, gh: hanging });
+    );
+    const w = watcher();
     w.start();
     await waitFor(() => entered);
     await w.stop();
@@ -1038,24 +939,8 @@ describe('the required checks of a pull request', () => {
 
   /** A fix batch sharing its root's pull request, shipped as a fix leaves one. */
   function shippedFix(root: { id: BatchId; prUrl: string }, title: string, head: string): BatchId {
-    const id = h.state.write((ctx) =>
-      insertBatch(ctx, {
-        projectId: h.project.id,
-        title,
-        baseBranch: 'main',
-        worktreePath: `/tmp/wt/${title}`,
-        ciFix: { of: root.id, head, kind: FixBatchKind.Ci },
-      }),
-    ).id;
-    for (const to of ['OPEN', 'SHIPPING'] as const)
-      h.state.write((ctx) => transitionBatch(ctx, id, { to }));
-    h.state.write((ctx) =>
-      transitionBatch(ctx, id, {
-        to: 'SHIPPED',
-        patch: { repo: 'acme/widgets', prUrl: root.prUrl, branch: `10db/${title}` },
-      }),
-    );
-    return id;
+    const ciFix = { of: root.id, head, kind: FixBatchKind.Ci };
+    return shippedBatch(h, { title, prUrl: root.prUrl, ciFix }).id;
   }
 
   function doneRun(batch: BatchId, title: string, acceptanceCriteria?: string[]): WorkstreamId {

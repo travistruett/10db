@@ -2,8 +2,8 @@ import { StatusKind } from '@10db/contracts';
 import type { StatusHold } from '../status';
 import { isProgramScanner } from './culprits';
 import type { Culprit, Owner, OverloadNote, OverloadReport } from './guard';
+import type { MemoryReading } from './memory';
 
-export const OVERLOAD_FOLD_KEY = 'machine-overloaded';
 export const DISK_FOLD_KEY = 'machine-disk-low';
 export const MEMORY_FOLD_KEY = 'machine-memory-short';
 
@@ -148,15 +148,7 @@ export function diskCard(reading: {
 }
 
 /** What is short, in a clause: the sentence of the admission line and the card both say it. */
-export function memoryShortage(
-  reading: {
-    readonly pressure: number | null;
-    readonly engineFreeBytes: number | null;
-    readonly engineTotalBytes: number | null;
-    readonly floorBytes: number;
-  },
-  clearBytes: number,
-): string {
+export function memoryShortage(reading: MemoryReading, clearBytes: number): string {
   const parts: string[] = [];
   // An engine whose whole memory is at or under the floor never holds, so it is never the shortage.
   const engineCounts =
@@ -180,15 +172,7 @@ export function memoryShortage(
 }
 
 /** The one card the builder gets when memory has held new tasks for ten minutes with nothing of 10db's running. */
-export function memoryCard(
-  reading: {
-    readonly pressure: number | null;
-    readonly engineFreeBytes: number | null;
-    readonly engineTotalBytes: number | null;
-    readonly floorBytes: number;
-  },
-  clearBytes: number,
-): OverloadCard {
+export function memoryCard(reading: MemoryReading, clearBytes: number): OverloadCard {
   return {
     title: 'Memory is short, so new tasks are waiting',
     body: `${memoryShortage(reading, clearBytes)}, and nothing of 10db's is running, so quitting apps or stopping containers is what frees it. 10db starts new tasks again by itself when it eases. The Memory Floor in Capacity sets the container engine's limit; 0 turns it off.`,

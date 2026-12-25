@@ -77,6 +77,8 @@ import {
   type PreviewSignInDto,
   type TaskPreviewDto,
   type TaskPreviewOpenDto,
+  pageAreaRoutes,
+  pageRouteLoads,
 } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
 import { passAppProject } from '../project-file';
@@ -175,11 +177,9 @@ import {
   taskInPrCopy,
   type TaskCopy,
 } from './copy-task';
-import { pageAreaRoutes } from './kept-route';
 import {
   afterMayFollowChange,
   pageRoute,
-  pageRouteLoads,
   pictureRoutes,
   takesPictures,
   turnChangedSomething,

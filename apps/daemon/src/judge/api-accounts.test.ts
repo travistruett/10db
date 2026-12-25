@@ -9,7 +9,6 @@ import { ModelApi, OpenRouterError } from './openrouter';
 import { JudgeTransientError } from './transient';
 
 // Bedrock's runtime client speaks HTTP/2, so the stand-in runtime does too (cleartext, on loopback).
-// Value: protects=the request shape and answer parse of a decision on an Anthropic key or Bedrock; fails_when=the schema loses its option enum, the choice is not matched to an offered option, or a malformed answer is accepted; why_new=core: these answers decide crosses_limit; no_claim=a live call to either API succeeds
 
 const base = {
   model: 'claude-haiku-4-5',
@@ -131,7 +130,7 @@ describe('a Bedrock account', () => {
     await expect(askModel(question)).rejects.toBeInstanceOf(JudgeCallError);
   });
 
-  // Value: protects=one try of a decision with its own tries is one request, and a dropped Bedrock connection may clear; fails_when=the SDK retries inside the try or a statusless drop reads as final; why_new=escaped bug found in review: up to 9 requests under a rate limit; no_claim=which errors a live Bedrock raises
+  // A rate limit once turned one decision into up to 9 requests.
   it('sends one request a try when told to, and takes a dropped connection as one that may clear', async () => {
     let requests = 0;
     const { endpoint } = await runtime((request) => {

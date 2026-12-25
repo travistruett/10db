@@ -71,17 +71,9 @@ export function getDesignCheck(db: DbReader, id: DesignCheckId): DesignCheckDto 
 
 /** Every check the task's newest `check_design` call made (one per mock-up), oldest first; empty when none. */
 export function latestTaskDesignChecks(db: DbReader, taskId: TaskId): DesignCheckDto[] {
-  const rows = db
-    .select()
-    .from(schema.designChecks)
-    .where(eq(schema.designChecks.taskId, taskId))
-    .orderBy(desc(schema.designChecks.createdAt), desc(schema.designChecks.id))
-    .all();
+  const rows = listTaskDesignChecks(db, taskId);
   const newest = rows[0]?.createdAt;
-  return rows
-    .filter((r) => r.createdAt === newest)
-    .reverse()
-    .map(toDto);
+  return rows.filter((r) => r.createdAt === newest).reverse();
 }
 
 /** Every check of the task, newest first, for what its calls have already sent. */

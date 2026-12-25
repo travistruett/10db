@@ -1,4 +1,4 @@
-import { createDeliveryJobs, workstreamChanges } from '../delivery';
+import { workstreamChanges } from '../delivery';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -52,44 +52,45 @@ import { parkOnClaim, recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
 import { insertPlannedWorkstream, planForStart } from '../team';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import { DEFAULT_RUNNER_LIMITS } from '../runner';
 import { createGit, type Git } from '../git';
 import { silentLogger } from '../log';
 import type { FakeScriptBook } from '../sessions';
-import { handoffArgs, isolatedGitEnv, waitFor } from '../../test/fixtures';
-import { createTestEngine, type TestEngine } from '../../test/engine';
+import { handoffArgs, isolatedGitEnv, waitFor, gitIn } from '../../test/fixtures';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
 import { bundleJson, inlineBodies, parseBundle } from '../../test/plan-bundle-fixture';
 import { importBundle, planImportChanges } from '../plan-record';
-import { write, commit, turn, runnerScenario } from '../../test/runner-scenario';
+import {
+  write,
+  commit,
+  turn,
+  runnerScenario,
+  approve,
+  implement,
+} from '../../test/runner-scenario';
 
 let engine: TestEngine;
-const { ws, transitions } = runnerScenario(() => engine);
+const { ws, transitions, until } = runnerScenario(() => engine);
+
+/** Gate waits a test sets once its engine exists, since the queue waits read that engine's state. */
+function lateGateWaits(held: {
+  waits?: ReturnType<typeof createQueueWaits>;
+}): NonNullable<NonNullable<Parameters<typeof createTestEngine>[2]>['gateWaits']> {
+  return {
+    gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+    gateTurn: (id) => held.waits?.gateTurn(id),
+    gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+    gateFix: (id, input) => held.waits?.gateFix(id, input),
+    gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+    gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
+    endGate: (id) => held.waits?.endGate(id),
+  };
+}
 
 describe('without a gate command', () => {
-  const approve = (opId: string) => ({
-    do: 'mcp' as const,
-    tool: 'complete_step',
-    args: { opId, summary: 'Looks right.', verdict: 'approve' },
-  });
-  const implement = (opId: string) => [
-    write('src/api/a.txt', opId),
-    commit(opId, ['src/api/a.txt']),
-    turn,
-  ];
   const checkCards = () => listInbox(engine.store.db, {}).filter((i) => i.kind === 'check');
   const openChecks = () => checkCards().filter((i) => i.state === 'OPEN');
-  const recover = () =>
-    recoverOnStartup({
-      state: engine.state,
-      inbox: engine.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: engine.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-    });
+  const recover = () => recoverEngine(engine);
 
   /** Runs the lane to wherever it stops; a workstream that waits stays HELD. */
   const runToWait = async (id: Parameters<typeof ws>[0]) => {
@@ -211,7 +212,7 @@ describe('without a gate command', () => {
       { Alpha: [implement('op-nogate-0001'), [approve('op-nogate-0002'), turn]] },
       { gateCommand: null },
     );
-    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     await runToWait(workstream.id);
     expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
     expect(ws(workstream.id).nextAction).toEqual({ kind: 'start' });
@@ -356,7 +357,7 @@ describe('without a gate command', () => {
         },
       },
     );
-    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
     const stepsBefore = ws(workstream.id).steps;
     await runToWait(workstream.id);
     expect(reads).toBeGreaterThan(0);
@@ -540,7 +541,7 @@ describe('without a gate command', () => {
 
       it('after a restart that finds the fix session mid resume', async () => {
         engine = await createTestEngine({ Alpha: [implement('op-check-0065')] }, noGate);
-        const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+        const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
         await runToWait(workstream.id);
         exhaust(workstream.id);
         const [evidence] = listEvidence(engine.store.db, workstream.id);
@@ -639,7 +640,7 @@ describe('without a gate command', () => {
         { Alpha: [implement('op-check-0024'), implement('op-check-0025')] },
         { gateCommand: null },
       );
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
       await runToWait(workstream.id);
       expect(ws(workstream.id).steps.map((s) => s.status)).toEqual(['done']);
       answerCheck('send_back', note);
@@ -649,23 +650,7 @@ describe('without a gate command', () => {
 });
 
 describe("a Light task's review safety net", () => {
-  const approve = (opId: string) => ({
-    do: 'mcp' as const,
-    tool: 'complete_step',
-    args: { opId, summary: 'Looks right.', verdict: 'approve' },
-  });
-  const implement = (opId: string, path = 'src/api/a.txt', content = opId) => [
-    write(path, content),
-    commit(opId, [path]),
-    turn,
-  ];
   const step = (id: WorkstreamId, i: number) => ws(id).steps[i];
-  const until = async (id: WorkstreamId, done: (state: string) => boolean) => {
-    for (let i = 0; i < 10 && !done(ws(id).state); i += 1) {
-      engine.launch(id);
-      await engine.runner.idle();
-    }
-  };
   const reasons = (id: WorkstreamId) =>
     listEventsAfter(engine.store.db, 0, 1000)
       .filter((e) => e.type === 'workstream.changed' && e.entityId === id)
@@ -679,7 +664,7 @@ describe("a Light task's review safety net", () => {
       ],
     });
     // The dependencies area is the claim a manifest needs.
-    const { workstream } = engine.addTask('Alpha', ['api', 'deps'], [], { flow: 'quick' });
+    const { workstream } = engine.addTask('Alpha', ['api', 'deps'], [], { rigor: 'light' });
     expect(ws(workstream.id).steps.map((s) => s.role)).toEqual(['implement']);
     await until(workstream.id, (s) => s === 'DONE');
     expect(ws(workstream.id).state).toBe('DONE');
@@ -717,9 +702,9 @@ describe("a Light task's review safety net", () => {
         [approve('op-qa-0006'), turn],
       ],
     });
-    const frontend = engine.addTask('Alpha', ['ui'], [], { flow: 'quick' }).workstream;
-    const docs = engine.addTask('Beta', ['ui'], [], { flow: 'quick' }).workstream;
-    const standard = engine.addTask('Gamma', ['ui'], [], { flow: 'standard' }).workstream;
+    const frontend = engine.addTask('Alpha', ['ui'], [], { rigor: 'light' }).workstream;
+    const docs = engine.addTask('Beta', ['ui'], [], { rigor: 'light' }).workstream;
+    const standard = engine.addTask('Gamma', ['ui'], [], { rigor: 'standard' }).workstream;
     await until(frontend.id, (s) => s === 'DONE');
     await until(docs.id, (s) => s === 'DONE');
     await until(standard.id, (s) => s === 'DONE');
@@ -772,8 +757,8 @@ describe("a Light task's review safety net", () => {
     engine.state.write((ctx) =>
       patchProject(ctx, engine.project.id, { appUrl: AppUrl.parse('http://127.0.0.1:8801') }),
     );
-    const visible = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
-    const tests = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    const visible = engine.addTask('Alpha', ['api'], [], { rigor: 'light' }).workstream;
+    const tests = engine.addTask('Beta', ['api'], [], { rigor: 'light' }).workstream;
     await until(visible.id, (s) => s === 'DONE');
     await until(tests.id, (s) => s === 'DONE');
     expect(ws(visible.id).steps.map((s) => [s.role, s.status])).toEqual([
@@ -789,8 +774,8 @@ describe("a Light task's review safety net", () => {
       Alpha: [implement('op-qa-0011', 'src/ui/a.txt'), [approve('op-qa-0012'), turn]],
       Beta: [implement('op-qa-0013', 'src/ui/notes.md', '# notes')],
     });
-    const shown = engine.addTask('Alpha', ['ui'], [], { flow: 'quick', kinds: ['ui'] }).workstream;
-    const docs = engine.addTask('Beta', ['ui'], [], { flow: 'quick', kinds: ['ui'] }).workstream;
+    const shown = engine.addTask('Alpha', ['ui'], [], { rigor: 'light', kinds: ['ui'] }).workstream;
+    const docs = engine.addTask('Beta', ['ui'], [], { rigor: 'light', kinds: ['ui'] }).workstream;
     expect(ws(shown.id).steps.map((s) => s.role)).toEqual(['implement', 'qa']);
     await until(shown.id, (s) => s === 'DONE');
     await until(docs.id, (s) => s === 'DONE');
@@ -812,12 +797,8 @@ describe("a Light task's review safety net", () => {
         ],
       ],
     });
-    const repoGit = (...args: string[]) =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
     engine.launch(workstream.id);
     // The builder commits a migration on the shared branch between the task's two commits.
     // Once the commit tool has answered, so the builder's commit does not race it.
@@ -876,7 +857,7 @@ describe("a Light task's review safety net", () => {
       {},
       { git },
     );
-    const { workstream } = engine.addTask('Alpha', ['api', 'deps'], [], { flow: 'quick' });
+    const { workstream } = engine.addTask('Alpha', ['api', 'deps'], [], { rigor: 'light' });
     engine.launch(workstream.id);
     await waitFor(() => reading);
     // The cancel waits for the lane, which is held in the read until it is let go.
@@ -889,16 +870,9 @@ describe("a Light task's review safety net", () => {
     expect(engine.adapter.prompts).toHaveLength(1);
   });
 
-  // Value: protects=a run whose gate passed still lands when the builder commits on the base during the
-  // landing; fails_when=the landing's lost compare-and-swap fails the run instead of landing from the new
-  // tip; why_new=git landing (lane landings); no_claim=a base that keeps moving through every retry.
   it("lands a passed run's work from the new tip when the builder commits on the base during the landing", async () => {
     const real = createGit();
-    const repoGit = (...args: string[]): string =>
-      execFileSync('git', ['-C', engine.repoPath, ...args], {
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     let raced = 0;
     const git: Git = {
       ...real,
@@ -1115,15 +1089,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       {
         ...(git ? { git } : {}),
         ...(onLaneFreed ? { onLaneFreed } : {}),
-        gateWaits: {
-          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-          gateTurn: (id) => held.waits?.gateTurn(id),
-          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-          gateFix: (id, input) => held.waits?.gateFix(id, input),
-          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-          endGate: (id) => held.waits?.endGate(id),
-        },
+        gateWaits: lateGateWaits(held),
       },
       claims ? { claims } : {},
     );
@@ -1155,9 +1121,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(alpha.id).attempt).toBe(0);
   });
 
-  // Value: protects=a held run waits for an owner that ended its turn with the files uncommitted;
-  // fails_when=the hold ends once the owner leaves a writing state, so the gate reruns on the same
-  // files; why_new=escaped bug (held shared-folder gate); no_claim=a ship gate's hold.
   it('keeps holding when its owner ends its turn with the files uncommitted, until the owner commits them', async () => {
     const real = createGit();
     let reads = 0;
@@ -1203,10 +1166,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(alpha.id).attempt).toBe(0);
   });
 
-  // Value: protects=a held gate and the run it waits on never wait for each other when that run asks
-  // for an area the held run keeps; fails_when=request_claim keeps the asker waiting in its session,
-  // or its park leaves its claims on the held files; why_new=claims and recovery (gate hold
-  // deadlock); no_claim=a Workbench page, or a gate read while the park is still moving the files.
   it('lets the held run go when its owner leaves to wait for a claim the held run keeps', async () => {
     const { alpha, beta, waits } = await startBothLanes(
       'src/api/a.txt',
@@ -1240,9 +1199,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(beta.id)).toMatchObject({ state: 'QUEUED', attempt: 0 });
   });
 
-  // Value: protects=of two verifying runs whose gates blame each other, only one holds on the other;
-  // fails_when=a gate-held run counts as an owner, so both wait for ever; why_new=recovery (gate hold
-  // deadlock); no_claim=two gates that read their facts at the same instant.
   it('never makes a run wait on an owner whose own gate is held', async () => {
     // The first gate run (Alpha's) blames Beta's file, and every later one Alpha's.
     const blameEachOther = [
@@ -1265,15 +1221,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       },
       { delivery: 'local', gateCommand: 'true', changedCheckCommand: blameEachOther },
       {
-        gateWaits: {
-          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-          gateTurn: (id) => held.waits?.gateTurn(id),
-          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-          gateFix: (id, input) => held.waits?.gateFix(id, input),
-          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-          endGate: (id) => held.waits?.endGate(id),
-        },
+        gateWaits: lateGateWaits(held),
       },
     );
     const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
@@ -1295,9 +1243,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     await engine.runner.cancel(alpha.id);
   });
 
-  // Value: protects=a gate already waiting for a fix task stops waiting once a gate-held run keeps an
-  // area the task needs; fails_when=only the run's own claims are read, so two held runs wait on fix
-  // tasks that can never start; why_new=recovery (gate hold deadlock); no_claim=a ship gate's wait.
   it('stops waiting for a fix task once a held run keeps the area it needs', async () => {
     // The first gate (Beta's) names a file nobody claims in api, the second (Alpha's) one in docs, and
     // every later one the api file again.
@@ -1323,15 +1268,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
         })),
       },
       {
-        gateWaits: {
-          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-          gateTurn: (id) => held.waits?.gateTurn(id),
-          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-          gateFix: (id, input) => held.waits?.gateFix(id, input),
-          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-          endGate: (id) => held.waits?.endGate(id),
-        },
+        gateWaits: lateGateWaits(held),
       },
     );
     const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
@@ -1355,9 +1292,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     await engine.runner.cancel(alpha.id);
   });
 
-  // Value: protects=a gate never waits for a fix task whose session needs a hazard the run keeps;
-  // fails_when=only the fix task's areas are compared with the run's claims; why_new=claims (gate hold
-  // deadlock); no_claim=a hazard no glob ties to the files that the session never asks for.
   it.each([
     { needs: 'its files sit under', globs: ['src/db/**'], asks: false },
     { needs: 'its session parked on', globs: ['migrations/**'], asks: true },
@@ -1373,15 +1307,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
         hazards: [{ name: 'schema', globs, commands: [] }],
       },
       {
-        gateWaits: {
-          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-          gateTurn: (id) => held.waits?.gateTurn(id),
-          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-          gateFix: (id, input) => held.waits?.gateFix(id, input),
-          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-          endGate: (id) => held.waits?.endGate(id),
-        },
+        gateWaits: lateGateWaits(held),
       },
     );
     const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
@@ -1408,10 +1334,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(listWorkstreams(engine.store.db, {})).toHaveLength(asks ? 2 : 1);
   });
 
-  // Value: protects=the fix task a held gate waits on starts beside that run in Your Folder, through the
-  // real scheduler, in either delivery; fails_when=it asks for the folder claim the held run keeps, gives
-  // way to a chat that waits for that run, or has no batch where only batched work launches;
-  // why_new=escaped bug (gate hold deadlock); no_claim=a chat's turn or a takeover.
+  // A held run and the fix task it waited on once deadlocked.
   it.each([Delivery.Local, Delivery.PullRequest])(
     'starts the fix task a held run waits for although that run keeps Your Folder (%s delivery)',
     async (delivery) => {
@@ -1435,15 +1358,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
         },
         { delivery, gateCommand: 'true', changedCheckCommand: check, prTitlePrefix: 'feat(app)' },
         {
-          gateWaits: {
-            gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-            gateTurn: (id) => held.waits?.gateTurn(id),
-            gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-            gateFix: (id, input) => held.waits?.gateFix(id, input),
-            gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-            gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-            endGate: (id) => held.waits?.endGate(id),
-          },
+          gateWaits: lateGateWaits(held),
         },
       );
       const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
@@ -1451,11 +1366,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       // Pull-request work in Your Folder runs in a batch whose branch is checked out there.
       let batchId: BatchId | undefined;
       if (delivery === Delivery.PullRequest) {
-        const git = (...args: string[]) =>
-          execFileSync('git', ['-C', engine.repoPath, ...args], {
-            env: isolatedGitEnv(),
-            encoding: 'utf8',
-          }).trim();
+        const git = (...args: string[]) => gitIn(engine.repoPath, ...args);
         git('checkout', '-q', '-b', 'batch/one');
         batchId = engine.state.write((ctx) => {
           const inserted = insertBatch(ctx, {
@@ -1544,9 +1455,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(alpha.id).attempt).toBe(1);
   });
 
-  // Value: protects=a fix task a lane gate files starts without waiting for the periodic tick;
-  // fails_when=the hold files it and asks the scheduler for nothing; why_new=escaped bug (unowned
-  // fix left queued); no_claim=that the scheduler then launches it.
+  // An unowned fix task was once left queued.
   it('ends the hold when its owner is cancelled, reads the gate afresh and asks for the fix task to be scheduled', async () => {
     // The number of runs there were at each request for a scheduler tick.
     const ticks: number[] = [];
@@ -1606,9 +1515,7 @@ describe('a gate whose database connection drops', () => {
     ).toEqual([1, 0]);
   });
 
-  // Value: protects=a drop printed only in a failing step's log costs no attempt and is on record for
-  // the two-run rule; fails_when=only the gate's own output is read for a crash; why_new=escaped bug
-  // (a run charged for a dropped Postgres connection); no_claim=a log from any runner but this shape.
+  // A run was once charged for a dropped Postgres connection.
   it('reads the drop from the failing step’s log when the gate’s output only names the log', async () => {
     const loggedDrop = [
       'if test -f .git/dropped-once; then exit 0; fi',

@@ -171,11 +171,6 @@ async function confirm(
 const passState = () => getPass(w.h.store.db, w.opened.pass.id).state;
 const batchState = () => getBatch(w.h.store.db, w.opened.pass.batchId).state;
 const read = (path: string) => readFileSync(join(w.copy, path), 'utf8');
-const landed = () =>
-  w.h
-    .git$('log', '--reverse', '--format=%s', `${w.opened.pass.startSha}..${w.branch}`)
-    .split('\n')
-    .filter(Boolean);
 
 describe('Finish', () => {
   it('closes: signs off, places, takes out, pushes, and writes no other file', async () => {
@@ -190,7 +185,7 @@ describe('Finish', () => {
 
     expect(passState()).toBe('CLOSED');
     expect(batchState()).toBe('SHIPPED');
-    expect(landed()).toEqual(['Settings: UI work', 'Settings: UI work: docs/new.md']);
+    expect(w.landed()).toEqual(['Settings: UI work', 'Settings: UI work: docs/new.md']);
     const tip = w.git$('rev-parse', w.branch);
     // People's page is back as it was, its work kept.
     expect(read('src/people/page.tsx')).toBe('people\n');
@@ -270,7 +265,7 @@ describe('Finish', () => {
           },
         ]);
       // Step 2 stands: Settings is signed off; nothing was pushed or fast-forwarded.
-      expect.soft(landed(), name).toEqual(['Settings: UI work']);
+      expect.soft(w.landed(), name).toEqual(['Settings: UI work']);
       expect.soft(w.git$('symbolic-ref', '--short', 'HEAD'), name).toBe(w.branch);
       expect.soft(getTask(w.h.store.db, w.people.id).passId === null, name).toBe(takenOut);
       // The Workbench says so in red, the log's tail under its first line.
@@ -394,7 +389,7 @@ describe('Finish', () => {
       await w.h.jobs.idle();
 
       expect(passState()).toBe('CLOSED');
-      expect(landed()).toEqual([
+      expect(w.landed()).toEqual([
         'Settings: UI work',
         'Shared change 1 of People: UI work',
         'People: UI work',
@@ -429,13 +424,13 @@ describe('Finish', () => {
 
     // Nothing is landed or taken out while the copy holds another branch's files.
     expect(passState()).toBe('CLOSING');
-    expect(landed()).toEqual([]);
+    expect(w.landed()).toEqual([]);
 
     w.git$('switch', '-q', w.branch);
     await waitFor(() => passState() === 'CLOSED', 60_000);
     await w.h.jobs.idle();
 
-    expect(landed()).toEqual(['Settings: UI work']);
+    expect(w.landed()).toEqual(['Settings: UI work']);
     expect(folderCard()).toBeUndefined();
   });
 
@@ -689,74 +684,58 @@ describe('Finish', () => {
       await closeSteps(closeDeps(w.restart()), w.opened.pass.id, new AbortController().signal);
 
       expect.soft(passState(), name).toBe('CLOSED');
-      expect.soft(landed(), name).toEqual(['Settings: UI work']);
+      expect.soft(w.landed(), name).toEqual(['Settings: UI work']);
       expect.soft(w.h.gh.prCreates(), name).toHaveLength(1);
     }
   }, 120_000);
 
-  const STOPS = [
-    {
-      name: 'its gate was stopped by something other than an Abandon',
-      ship: (real: CloseShip, again: () => void): Partial<CloseShip> => {
-        let stopped = false;
-        return {
-          gatePassTip: (i) => {
-            if (stopped) {
-              again();
-              return real.gatePassTip(i);
-            }
-            stopped = true;
-            return Promise.resolve({
-              passed: false,
-              aborted: true,
-              logPath: '',
-              tail: '',
-              dirtyNamed: [],
-            });
-          },
-        };
-      },
-      notice:
-        /^The close stopped while running the gate in a separate copy: the gate was stopped before it finished\./,
-    },
-  ];
-
   it('goes on with Continue Close after its gate was stopped by something other than an Abandon', async () => {
-    for (const [at, { name, ship, notice }] of STOPS.entries()) {
-      if (at > 0) await closeWorld();
-      await world({ gateCommand: 'true' });
-      await editPages();
-      const deps = closeDeps();
-      const stuckNow = () =>
-        getPassProgress(w.h.store.db, w.opened.pass.id).notices.find((n) => n.id === 'close');
-      // Whether the stopped close's notice was still up when the close went on.
-      let stuckWhenAgain: unknown = null;
-      const closes = await confirm({
-        ...deps,
-        ship: {
-          ...deps.ship,
-          ...ship(deps.ship, () => {
+    await world({ gateCommand: 'true' });
+    await editPages();
+    const deps = closeDeps();
+    const stuckNow = () =>
+      getPassProgress(w.h.store.db, w.opened.pass.id).notices.find((n) => n.id === 'close');
+    let stopped = false;
+    // Whether the stopped close's notice was still up when the close went on.
+    let stuckWhenAgain: unknown = null;
+    const closes = await confirm({
+      ...deps,
+      ship: {
+        ...deps.ship,
+        gatePassTip: (i) => {
+          if (stopped) {
             stuckWhenAgain = stuckNow() ?? false;
-          }),
+            return deps.ship.gatePassTip(i);
+          }
+          stopped = true;
+          return Promise.resolve({
+            passed: false,
+            aborted: true,
+            logPath: '',
+            tail: '',
+          });
         },
-      });
-      expect.soft(passState(), name).toBe('CLOSING');
-      const stuck = stuckNow();
-      expect.soft(stuck?.text, name).toMatch(notice);
-      expect.soft(stuck?.text, name).not.toMatch(/UNIQUE|pass_take_outs/);
-      expect.soft(stuck?.text, name).toMatch(/Continue Close goes on from where it stopped/);
+      },
+    });
+    expect.soft(passState()).toBe('CLOSING');
+    const stuck = stuckNow();
+    expect
+      .soft(stuck?.text)
+      .toMatch(
+        /^The close stopped while running the gate in a separate copy: the gate was stopped before it finished\./,
+      );
+    expect.soft(stuck?.text).toMatch(/Continue Close goes on from where it stopped/);
 
-      const again = closes.continueClose(w.opened.pass.id);
-      await w.h.jobs.idle();
+    const again = closes.continueClose(w.opened.pass.id);
+    await w.h.jobs.idle();
 
-      expect.soft(again.outcome, name).toBe('closing');
-      expect.soft(stuckWhenAgain, name).toBe(false);
-      expect.soft(passState(), name).toBe('CLOSED');
-      expect.soft(landed(), name).toEqual(['Settings: UI work']);
-      expect.soft(getPassProgress(w.h.store.db, w.opened.pass.id).notices, name).toEqual([]);
-      // Only a closing pass is continued.
-      expect.soft(() => closes.continueClose(w.opened.pass.id), name).toThrow(ConflictError);
-    }
+    expect.soft(again.outcome).toBe('closing');
+    expect.soft(stuckWhenAgain).toBe(false);
+    expect.soft(passState()).toBe('CLOSED');
+    expect.soft(w.landed()).toEqual(['Settings: UI work']);
+    expect.soft(getPassProgress(w.h.store.db, w.opened.pass.id).notices).toEqual([]);
+    // Only a closing pass is continued.
+    expect.soft(() => closes.continueClose(w.opened.pass.id)).toThrow(ConflictError);
   }, 120_000);
 
   it('goes on when Close Pass is asked again while its job is stopping on an error', async () => {

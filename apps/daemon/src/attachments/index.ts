@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import type { TaskAttachmentDto, TaskAttachmentId, TaskId } from '@10db/contracts';
 import {
   getTask,
@@ -7,6 +6,7 @@ import {
   toTaskAttachmentDto,
   type DbReader,
 } from '@10db/db';
+import { openWithSystem } from '../mac-open';
 
 export { placeAttachments, placedAttachments } from './materialize';
 export { addTaskAttachment } from './receive';
@@ -23,14 +23,6 @@ export function taskAttachments(db: DbReader, taskId: TaskId): TaskAttachmentDto
 
 /** Opens a path on the Mac with `/usr/bin/open`; rejects when it can't. */
 export type OpenPath = (path: string) => Promise<void>;
-
-const openWithSystem: OpenPath = (path) =>
-  new Promise((resolve, reject) => {
-    execFile('/usr/bin/open', [path], (error) => {
-      if (error === null) resolve();
-      else reject(error instanceof Error ? error : new Error('open failed'));
-    });
-  });
 
 /**
  * Opens the task's kept file on the Mac, in the app macOS picks for its kind. NotFoundError when the task

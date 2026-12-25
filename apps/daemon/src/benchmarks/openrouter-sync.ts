@@ -1,7 +1,7 @@
 import { noOpenRouterSync, type OpenRouterSyncStatusDto } from '@10db/contracts';
 import {
+  readAppSetting,
   endpointStatsReadAt,
-  getAppSetting,
   replaceEndpointStats,
   type OpenRouterScoreInput,
   replaceOpenRouterScores,
@@ -117,8 +117,7 @@ export function createOpenRouterSync(deps: OpenRouterSyncDeps): OpenRouterSync {
 
   const stored = (): StoredStatus => {
     try {
-      const parsed = StoredStatus.safeParse(getAppSetting(state.db, STATUS_KEY));
-      return parsed.success ? parsed.data : remembered;
+      return readAppSetting(state.db, STATUS_KEY, StoredStatus, remembered);
     } catch {
       return remembered;
     }

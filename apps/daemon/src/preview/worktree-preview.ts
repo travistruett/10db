@@ -1,16 +1,18 @@
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   APP_URL_VARIABLE,
   AppUrl,
   type CopyId,
   type PermissionRuleDto,
   type ProjectDto,
+  appPortOf,
 } from '@10db/contracts';
 import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
-import { freePort as anyFreePort } from './free-port';
-import { answers as defaultAnswers } from './probe';
+import { freePort } from './free-port';
+import { answers } from './probe';
 import { addressOnPort, commandOnPort } from './worktree-port';
 
 // A lane in a worktree has no app of its own: the project's preview serves the shared checkout. For the
@@ -51,10 +53,6 @@ export interface WorktreePreviewDeps {
   readonly logger: Logger;
   /** Where its processes are remembered for a later start to reap; null keeps no ledger. */
   readonly ledgers?: PreviewLedgers | null;
-  /** Whether anything answers at an address; a real look by default. */
-  readonly answers?: (appUrl: string) => Promise<boolean>;
-  /** A loopback port nothing listens on; the system's pick by default. */
-  readonly freePort?: () => Promise<number>;
   readonly timing?: Partial<WorktreePreviewTiming>;
 }
 
@@ -90,23 +88,10 @@ interface Run {
   readonly ledger: PreviewLedger | null;
 }
 
-const portOf = (appUrl: string): number => {
-  const url = new URL(appUrl);
-  return url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-};
-
 const tailOf = (output: string): string => output.trim().split('\n').slice(-TAIL_LINES).join('\n');
-
-/** A real timer on purpose: it paces a real child process, as the shared preview's do. */
-const pause = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePreviews {
   const timing = { ...DEFAULT_TIMING, ...deps.timing };
-  const answers = deps.answers ?? defaultAnswers;
-  const freePort = deps.freePort ?? (() => anyFreePort(null));
   const log = deps.logger;
   const runs = new Set<Run>();
   const life = { stopping: false };
@@ -135,7 +120,7 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
   /** A port no running worktree preview, the app address or `avoid` names; null when none came up. */
   async function pickPort(taken: ReadonlySet<number>): Promise<number | null> {
     for (let i = 0; i < PORT_TRIES; i += 1) {
-      const port = await freePort();
+      const port = await freePort(null);
       if (port > 0 && !taken.has(port) && ![...runs].some((r) => r.port === port)) return port;
     }
     return null;
@@ -204,7 +189,7 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
         why: "a worktree's preview needs Allow localhost in Project Settings › Sandbox: the gate's sandbox lets nothing listen without it",
       };
     if (stopped() || input.signal.aborted) return { ok: false, why: 'the check was stopped' };
-    const port = await pickPort(new Set([portOf(appUrl), ...input.avoid]));
+    const port = await pickPort(new Set([appPortOf(appUrl), ...input.avoid]));
     if (port === null) return { ok: false, why: 'no free port was found for its preview' };
     const own = AppUrl.parse(addressOnPort(appUrl, port));
     // Whether the shared address answered before: a command that hard-codes its port serves there instead.
@@ -224,7 +209,7 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
       if (result?.exitCode !== 0) failed.result = result;
     });
     const deadline = Date.now() + timing.answerWithinMs;
-    const howToMove = `10db runs it with PORT=${String(port)}${new URL(appUrl).port === '' ? '' : ` and moves ${String(portOf(appUrl))} on its command line to ${String(port)}`}; make it take its port from that, so a worktree can serve its own app`;
+    const howToMove = `10db runs it with PORT=${String(port)}${new URL(appUrl).port === '' ? '' : ` and moves ${String(appPortOf(appUrl))} on its command line to ${String(port)}`}; make it take its port from that, so a worktree can serve its own app`;
     /** Read through a call: the lane may end during an await. */
     const laneEnded = (): boolean => input.signal.aborted;
     for (;;) {
@@ -245,7 +230,8 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
             : `nothing answered at ${own} in ${String(Math.round(timing.answerWithinMs / 1000))} seconds, so \`${command}\` may not take another port. ${howToMove}`,
         );
       }
-      await pause(timing.probeEveryMs);
+      // A real timer on purpose: it paces a real child process, as the shared preview's do.
+      await delay(timing.probeEveryMs);
     }
     log.info({ projectId: project.id, port }, 'a worktree preview answers');
     return {

@@ -15,8 +15,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough, type Readable } from 'node:stream';
@@ -42,6 +41,7 @@ import {
   signInAgentOf,
 } from '../src/environment';
 import { createGit } from '../src/git';
+import { NO_EXTRAS } from '../src/session-setup/your-mcp-entry';
 import { createLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
 import { openSandboxRoots, sandboxDepsOf, type SandboxRoots } from '../src/daemon';
@@ -72,11 +72,14 @@ import {
   type ShapeImage,
 } from '../src/sessions';
 import {
+  readBody,
+  serveLoopback,
   startFakeResponses,
   type FakeRequest,
   type FakeResponses,
   type FakeStep,
 } from './fake-responses';
+import { yourSessionServers } from './live-your-mcp';
 import { createMemoryKeychain, isolatedGitEnv, TEST_REPO_CONFIG, testPolicy } from './fixtures';
 import { noisePng } from './png';
 import {
@@ -254,13 +257,6 @@ const McpRequest = z.looseObject({
   params: z.looseObject({}).optional(),
 });
 
-async function readBody(req: IncomingMessage): Promise<string> {
-  req.setEncoding('utf8');
-  let body = '';
-  for await (const chunk of req) body += String(chunk);
-  return body;
-}
-
 /** A 1x1 PNG, and the path its answer names, as the lane browser's screenshot tool answers one. */
 const PIXEL_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -334,28 +330,8 @@ async function startFakeMcp(token: string): Promise<FakeMcp> {
         : { jsonrpc: '2.0', id: message.id, result: answer },
     );
   };
-  const server = createServer((req, res) => {
-    handle(req, res).catch(() => {
-      if (!res.headersSent) res.writeHead(500);
-      res.end();
-    });
-  });
-  await new Promise<void>((done) => {
-    server.listen(0, '127.0.0.1', done);
-  });
-  // A listening TCP server's address is always an AddressInfo.
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${String(port)}/mcp`,
-    calls,
-    close: () =>
-      new Promise<void>((done) => {
-        server.close(() => {
-          done();
-        });
-        server.closeAllConnections();
-      }),
-  };
+  const { port, close } = await serveLoopback(handle);
+  return { url: `http://127.0.0.1:${String(port)}/mcp`, calls, close };
 }
 
 // The account, at the process boundary: real Codex runs with no login, on the fake model.
@@ -721,32 +697,6 @@ function laneInput(
   };
 }
 
-/** The builder's servers a lane session launched, as a session spec takes them. */
-function yourSessionServers(
-  laneSession: Awaited<ReturnType<LaneSandbox['forSession']>>,
-): LaneSessionSpec['yourMcpServers'] {
-  return Object.fromEntries(
-    Object.entries(laneSession.yourMcpServers ?? {}).map(([name, connect]) => [
-      name,
-      {
-        connect,
-        claudeName: null,
-        claudeOAuth: null,
-        codex: {
-          enabledTools: null,
-          disabledTools: [],
-          startupTimeoutSec: null,
-          toolTimeoutSec: null,
-          oauth: null,
-          scopes: null,
-          oauthResource: null,
-          unused: [],
-        },
-      },
-    ]),
-  );
-}
-
 /**
  * One stdio server standing in for the builder's, in a folder no lane writes, and what the test sees of it
  * from outside the sandbox while a session's shell runs.
@@ -817,81 +767,72 @@ async function runSession(
   const launch = launcher.session(world.account, signInHarnessOf(world.account.kind), MODEL, []);
   const laneSession = await world.laneSandbox.forSession(laneInput(world, launch.env, opts));
   try {
-    return await runOnLane(world, steps, opts, launch, laneSession);
+    const prompt = world.model.script(steps);
+    const opened: { handle?: SessionHandle } = {};
+    const spec: LaneSessionSpec = {
+      sessionId: opts.sessionId ?? mintId('Session'),
+      conversationId: null,
+      policy: testPolicy(),
+      profile: { kind: 'lane', workstreamId: mintId('Workstream'), sequence: 1, allowedTools: [] },
+      cwd: world.checkout,
+      prompt,
+      ...(opts.promptUuid === undefined ? {} : { promptUuid: opts.promptUuid }),
+      ...(opts.images === undefined ? {} : { images: opts.images }),
+      model: launch.model,
+      effort: 'low',
+      resumeProviderSessionId: opts.resume ?? null,
+      ...(opts.copy === undefined ? {} : { resumeAsCopy: opts.copy }),
+      env: launch.env,
+      account: launch.expect,
+      projectMcpServers: {},
+      yourMcpServers: yourSessionServers(laneSession.yourMcpServers ?? {}),
+      sandbox: laneSession.spec,
+      ...(opts.instructions === undefined ? {} : { instructions: opts.instructions }),
+      setup: {
+        plugins: laneSession.setup.pluginDirs,
+        skillRoots: laneSession.setup.skillRoots,
+        skillOverrides: laneSession.setup.skillOverrides,
+      },
+      mcp: { url: world.mcp.url, token: world.mcpToken, toolTimeoutMs: 60_000 },
+      preToolUse: (req) => {
+        const call = {
+          toolName: req.toolName,
+          input: JSON.stringify(req.input),
+          toolUseId: req.toolUseId ?? null,
+        };
+        world.calls.push(call);
+        world.onCall(call, spec);
+        // What the daemon's MCP endpoint does for a tool whose result is pictures, as the call is made.
+        if (req.toolName.startsWith('mcp__') && opts.toolImages !== undefined)
+          opened.handle?.send('A tool returned this picture.', opts.toolImages);
+        return call.input.includes(DENIED)
+          ? { decision: 'deny', reason: DENIAL_REASON }
+          : { decision: 'allow' };
+      },
+      judgeCall: (req) =>
+        Promise.resolve(
+          JSON.stringify(req.input).includes(JUDGED)
+            ? { decision: 'deny', reason: 'Skipped: a limit.', judged: { limit: 'writes_live' } }
+            : { decision: 'allow' },
+        ),
+      canUseTool: () =>
+        Promise.resolve({ behavior: 'deny', message: 'Nothing asks in this test.', by: '10db' }),
+    };
+    const handle = world.adapter.open(spec);
+    opened.handle = handle;
+    return await firstTurnOf(world, handle, spec, prompt);
   } finally {
     await laneSession.dispose();
   }
 }
 
-async function runOnLane(
+/** Keeps a session's events to the end of its first turn, then stops it. */
+async function firstTurnOf(
   world: World,
-  steps: Parameters<FakeResponses['script']>[0],
-  opts: {
-    readonly resume?: string | null;
-    readonly copy?: boolean;
-    readonly sessionId?: SessionId;
-    readonly promptUuid?: string;
-    readonly images?: readonly ShapeImage[];
-    readonly instructions?: string;
-    /** Pictures a tool answered, handed to the session while the first call of an MCP tool runs. */
-    readonly toolImages?: readonly ShapeImage[];
-  },
-  launch: ReturnType<Launcher['session']>,
-  laneSession: Awaited<ReturnType<LaneSandbox['forSession']>>,
+  handle: SessionHandle,
+  spec: SessionRun['spec'],
+  prompt: string,
 ): Promise<SessionRun> {
-  const prompt = world.model.script(steps);
-  const opened: { handle?: SessionHandle } = {};
-  const spec: LaneSessionSpec = {
-    sessionId: opts.sessionId ?? mintId('Session'),
-    conversationId: null,
-    policy: testPolicy(),
-    profile: { kind: 'lane', workstreamId: mintId('Workstream'), sequence: 1, allowedTools: [] },
-    cwd: world.checkout,
-    prompt,
-    ...(opts.promptUuid === undefined ? {} : { promptUuid: opts.promptUuid }),
-    ...(opts.images === undefined ? {} : { images: opts.images }),
-    model: launch.model,
-    effort: 'low',
-    resumeProviderSessionId: opts.resume ?? null,
-    ...(opts.copy === undefined ? {} : { resumeAsCopy: opts.copy }),
-    env: launch.env,
-    account: launch.expect,
-    projectMcpServers: {},
-    yourMcpServers: yourSessionServers(laneSession),
-    sandbox: laneSession.spec,
-    ...(opts.instructions === undefined ? {} : { instructions: opts.instructions }),
-    setup: {
-      plugins: laneSession.setup.pluginDirs,
-      skillRoots: laneSession.setup.skillRoots,
-      skillOverrides: laneSession.setup.skillOverrides,
-    },
-    mcp: { url: world.mcp.url, token: world.mcpToken, toolTimeoutMs: 60_000 },
-    preToolUse: (req) => {
-      const call = {
-        toolName: req.toolName,
-        input: JSON.stringify(req.input),
-        toolUseId: req.toolUseId ?? null,
-      };
-      world.calls.push(call);
-      world.onCall(call, spec);
-      // What the daemon's MCP endpoint does for a tool whose result is pictures, as the call is made.
-      if (req.toolName.startsWith('mcp__') && opts.toolImages !== undefined)
-        opened.handle?.send('A tool returned this picture.', opts.toolImages);
-      return call.input.includes(DENIED)
-        ? { decision: 'deny', reason: DENIAL_REASON }
-        : { decision: 'allow' };
-    },
-    judgeCall: (req) =>
-      Promise.resolve(
-        JSON.stringify(req.input).includes(JUDGED)
-          ? { decision: 'deny', reason: 'Skipped: a limit.', judged: { limit: 'writes_live' } }
-          : { decision: 'allow' },
-      ),
-    canUseTool: () =>
-      Promise.resolve({ behavior: 'deny', message: 'Nothing asks in this test.', by: '10db' }),
-  };
-  const handle = world.adapter.open(spec);
-  opened.handle = handle;
   const events: SessionEvent[] = [];
   try {
     for await (const event of handle.events) {
@@ -969,7 +910,7 @@ async function runExplore(
       env: launch.env,
       account: launch.expect,
       projectMcpServers: {},
-      yourMcpServers: yourSessionServers(laneSession),
+      yourMcpServers: yourSessionServers(laneSession.yourMcpServers ?? {}),
       sandbox:
         opts.escalates === true
           ? {
@@ -1003,23 +944,7 @@ async function runExplore(
         return Promise.resolve({ behavior: 'allow' });
       },
     };
-    const handle = world.adapter.open(spec);
-    const events: SessionEvent[] = [];
-    try {
-      for await (const event of handle.events) {
-        events.push(event);
-        if (event.type === 'turn_complete') await handle.stop();
-      }
-    } finally {
-      await handle.stop();
-    }
-    const started = events.find((e) => e.type === 'started');
-    return {
-      events,
-      threadId: started?.type === 'started' ? started.providerSessionId : null,
-      request: world.model.lastRequest(prompt),
-      spec,
-    };
+    return await firstTurnOf(world, world.adapter.open(spec), spec, prompt);
   } finally {
     await laneSession.dispose();
   }
@@ -1117,21 +1042,7 @@ describe.skipIf(!live)(
       expect(existsSync(marker)).toBe(false);
       expect(world.mcp.calls).toEqual([]);
 
-      const text = world.model.script([{ say: 'Because it is.' }]);
-      await expect(
-        completeWithCodex(
-          {
-            cwd: empty,
-            prompt: text,
-            model: launch.model,
-            env: launch.env,
-            account: launch.expect,
-            effort: 'low',
-            timeoutMs: 60_000,
-          },
-          world.complete,
-        ),
-      ).resolves.toBe('Because it is.');
+      await expect(ask({ say: 'Because it is.' })).resolves.toBe('Because it is.');
 
       // The questions leave no thread and no pin for their folder in the account's Codex home.
       expect(rollouts(codexHome)).toEqual(rolloutsBefore);
@@ -1460,16 +1371,7 @@ describe.skipIf(!live)(
         connect: { type: 'http' as const, url: server.url, headers: null },
         claudeName: null,
         claudeOAuth: null,
-        codex: {
-          enabledTools: null,
-          disabledTools: [],
-          startupTimeoutSec: null,
-          toolTimeoutSec: null,
-          oauth: null,
-          scopes: null,
-          oauthResource: null,
-          unused: [],
-        },
+        codex: NO_EXTRAS,
       };
       const agent = signInAgentOf(world.account);
       const status = await signIns.mcpAuthStatus({

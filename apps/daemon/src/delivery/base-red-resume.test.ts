@@ -15,15 +15,13 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
+import { isolatedGitEnv, tempDir, waitFor, gitIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import { createBaseRedResume } from './base-red-resume';
 import { syncBaseRedCards } from './base-red-hold';
 import { baseRedKey } from './cards';
-import { createDeliveryJobs } from './jobs';
 
 /** Fails while the base has the file BROKEN; its output names no test, so its one key is `exit:1`. */
 const GATE = 'test ! -f BROKEN';
@@ -37,24 +35,13 @@ afterEach(async () => {
 });
 
 describe('runs held on a red base branch', () => {
-  // Value: protects=a gate that fails only on its base's own failures holds the run on one card with no
-  // attempt, and when the base moves exactly one held run gates in the card's turn, its pass releases the
-  // rest and the card goes, across a restart, and a card its last run left another way is withdrawn;
-  // fails_when=a held run takes the fix loop or an attempt, both gate at once, recovery requeues one, a
-  // pass leaves the other held or the card open, or a cancelled run's card stays open; why_new=recovery
-  // and gate scheduling are core; no_claim=a worktree or copy's tip and fetch, or the File Fix Task answer.
   it('holds two runs on one card, gates one when the base moves, and releases the other on its pass', async () => {
     engine = await createTestEngine(
       { Alpha: [[turn], [turn]], Beta: [[turn]], Gamma: [[turn]] },
       { gateCommand: GATE },
     );
     const e = engine;
-    const git = (...args: string[]): string =>
-      execFileSync('git', args, {
-        cwd: e.repoPath,
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
     writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
     git('add', 'BROKEN');
     git('commit', '-q', '-m', 'break the base');
@@ -113,16 +100,7 @@ describe('runs held on a red base branch', () => {
     await waitFor(() => [alpha, beta].every((id) => activeClaims(e.store.db, id).length === 0));
 
     // A restart leaves both waiting on the same card, and charges no recovery attempt.
-    await recoverOnStartup({
-      state: e.state,
-      inbox: e.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: e.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-    });
+    await recoverEngine(e);
     for (const id of [alpha, beta])
       expect(ws(id)).toMatchObject({
         state: 'WAITING_HUMAN',
@@ -166,10 +144,6 @@ describe('runs held on a red base branch', () => {
     expect([alpha, beta].map((id) => ws(id).attempt)).toEqual([1, 0]);
   });
 
-  // Value: protects=two unrelated tasks in their own copies that fail the same test on one base are
-  // held for the base, not sent to fix it; fails_when=no record is written for a run that is not yet held,
-  // so a copy project never starts a hold; why_new=recovery of held runs, an escaped bug; no_claim=a
-  // failure with no test name, or the runs' resume.
   it('holds the second of two unrelated runs in worktrees that fail the same test', async () => {
     engine = await createTestEngine(
       { Alpha: [[turn]], Beta: [[turn]] },
@@ -183,12 +157,7 @@ describe('runs held on a red base branch', () => {
       },
     );
     const e = engine;
-    const git = (...args: string[]): string =>
-      execFileSync('git', args, {
-        cwd: e.repoPath,
-        env: isolatedGitEnv(),
-        encoding: 'utf8',
-      }).trim();
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
     writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
     git('add', 'BROKEN');
     git('commit', '-q', '-m', 'break the base');
@@ -227,19 +196,13 @@ describe('runs held on a red base branch', () => {
     worktrees.cleanup();
   });
 
-  // Value: protects=File Fix Task on a base-red card stands while its task is open; fails_when=the next
-  // tick or restart raises the card again, so a second answer files a second copy of the task;
-  // or the fix task is held on the base it is to fix, with no card to say so; why_new=escaped bugs in the
-  // recovery of held runs; no_claim=what happens once the fix task closes.
   it('raises no second card after File Fix Task, and never holds the fix task', async () => {
     engine = await createTestEngine(
       { Alpha: [[turn], [turn]], 'main passes its checks again': [[turn]] },
       { gateCommand: GATE },
     );
     const e = engine;
-    const git = (...args: string[]): void => {
-      execFileSync('git', args, { cwd: e.repoPath, env: isolatedGitEnv() });
-    };
+    const git = (...args: string[]) => gitIn(e.repoPath, ...args);
     writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
     git('add', 'BROKEN');
     git('commit', '-q', '-m', 'break the base');

@@ -16,6 +16,7 @@ import {
 } from '@10db/contracts';
 import { and, eq, gte, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
+import { chunks } from './id-chunks';
 import { projectFollowUpSources } from './follow-up-chain';
 import type { DbReader } from './store';
 
@@ -25,7 +26,6 @@ import type { DbReader } from './store';
 
 const DAY_MS = 86_400_000;
 const LOOKBACK_DAYS = 30;
-const CHUNK = 500;
 
 export interface NightReportProject {
   readonly id: ProjectId;
@@ -138,12 +138,6 @@ export interface NightReportInputs {
   }[];
 }
 
-function chunks<T>(items: readonly T[]): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
-  return out;
-}
-
 /** A row stored before the tier and decider were kept is the builder's ask, as the Inbox reads it. */
 const isAsk = (tier: string | null, decider: string | null): boolean =>
   (tier ?? 'ask') === 'ask' && (decider ?? 'builder') === 'builder';
@@ -218,11 +212,7 @@ export type MorningInputs = Pick<
   'projects' | 'cards' | 'assumptions' | 'openAsks' | 'accountUse'
 >;
 
-/** Reads only what `morningSections` needs, so the Report never replays the runs' history. */
-export function readMorningInputs(
-  db: DbReader,
-  window: { since: string; until: string },
-): MorningInputs {
+function readMorningInputs(db: DbReader, window: { since: string; until: string }): MorningInputs {
   const projects = db
     .select({
       id: schema.projects.id,

@@ -46,6 +46,13 @@ export const InboxState = {
 } as const;
 export type InboxState = ValueOf<typeof InboxState>;
 
+/** The states of a card the builder answered, whether or not the answer has been delivered. */
+export const ANSWERED_STATES: readonly InboxState[] = [
+  InboxState.Answered,
+  InboxState.Delivering,
+  InboxState.Resolved,
+];
+
 export const ClaimKind = { Area: 'area', Hazard: 'hazard', Folder: 'folder' } as const;
 export type ClaimKind = ValueOf<typeof ClaimKind>;
 

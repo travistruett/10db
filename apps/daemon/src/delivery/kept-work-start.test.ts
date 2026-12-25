@@ -2,10 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ClaimKind,
-  ConversationOwnerKind,
-  ConversationProfile,
   ConversationState,
-  mintId,
   TaskMessageAuthor,
   WorkspaceMode,
   WorkstreamState,
@@ -17,8 +14,6 @@ import {
   acquireClaims,
   claimRequestsForTask,
   getProject,
-  insertChat,
-  insertConversation,
   getBatch,
   getTask,
   getTaskKeptWork,
@@ -33,6 +28,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { startTaskWithPlan } from '../team';
 import { createKeptWorkGate, putBackAtStart, subscribeKeptWorkLanding } from './index';
+import { seedChat } from '../../test/fixtures';
 
 // Workbench spec §5.4, call 33: an ordinary start of a task taken out of a pass puts its saved work
 // back in the checkout it runs in once the run holds its lane and claims, names a file that did not
@@ -147,22 +143,11 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     h = createDeliveryHarness({ delivery: 'local' } satisfies Partial<ProjectInput>);
     const task = taskWithSavedWork();
     const queued = startTaskWithPlan(h.state, task.id);
-    const chat = h.state.write((ctx) => {
-      const id = mintId('Chat');
-      const conv = insertConversation(ctx, {
-        projectId: queued.projectId,
-        owner: { kind: ConversationOwnerKind.Chat, id },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      });
-      return insertChat(ctx, {
-        id,
-        projectId: queued.projectId,
-        conversationId: conv.id,
-        title: 'Retry login',
-        tabPosition: 0,
-      }).id;
-    });
+    const chat = h.state.write(
+      (ctx) =>
+        seedChat(ctx, queued.projectId, { title: 'Retry login', state: ConversationState.IdleCold })
+          .id,
+    );
     h.ctx.folderHold.takeTurn(queued.projectId, chat);
     const run = starting(task);
 
@@ -179,11 +164,8 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(read(h.repo, 'src/api/a.ts')).toBe('kept\n');
   });
 
-  // Value: protects=saved work goes back whole or not at all, at most once, and a refusal keeps it at
-  // its ref; fails_when=a put-back writes some files, then fails on the ref and leaves them in the
-  // folder for the next start to merge in again; why_new=escaped bug (a lane's saved work, recorded with
-  // no kept ref, left half-applied files in the builder's folder and a copy's ship dirty); no_claim=how
-  // the session reads the notice.
+  // A lane's saved work once left half-applied files in the builder's folder and a copy's ship
+  // dirty.
   it('writes no file when one does not merge, keeps the work saved at its ref, and says so once', async () => {
     h = createDeliveryHarness({}, { trigger: false });
     const task = taskWithSavedWork({ noRef: true });
@@ -220,9 +202,6 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(existsSync(join(h.repo, 'src/api/new.ts'))).toBe(false);
   });
 
-  // Value: protects=a run puts back only the saved files its claims own in Your folder, and the rest
-  // stay saved and named; fails_when=a put-back writes a file another area owns into the shared
-  // folder; why_new=claims and recovery (core); no_claim=what a later run holding that area does.
   it('puts back only the files its claims own in Your folder, and names the rest', async () => {
     h = createDeliveryHarness({ delivery: 'local' } satisfies Partial<ProjectInput>);
     const task = taskWithSavedWork({ alsoUi: true });
@@ -298,10 +277,7 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     },
   );
 
-  // Value: protects=saved work put back into a copy and never committed stays saved with its task, at
-  // its ref and with its claims, when the copy ships; fails_when=the landing deletes the ref as if the
-  // work had landed, or records it with no claims; why_new=escaped bug (review of the set-aside: the
-  // work left its task), recovery/data loss; no_claim=what the next start does with it.
+  // Saved work once left its task this way.
   it('keeps the saved work, its ref and its claims when its copy ships without it', async () => {
     h = createDeliveryHarness();
     const unsubscribe = subscribeKeptWorkLanding(h.bus, h.ctx);
@@ -329,11 +305,6 @@ describe('an ordinary start of a task with saved UI Workbench work', () => {
     expect(h.git$('rev-parse', keptRef(task))).toBe(saved.keptSha);
   });
 
-  // Value: protects=at a landing the saved files the shipped branch never held stay saved, with those
-  // that never went back; fails_when=work the run committed and went on editing is saved again (its
-  // next start then refuses whole), or work it discarded or committed and reverted is dropped, from a
-  // put-back of all or of part of it; why_new=escaped bug (review of the set-aside), recovery/data
-  // loss; no_claim=a file the run rewrote on the same lines before its first commit, which stays saved.
   it.each<{
     readonly name: string;
     /** The saved work also holds a file the run's claims do not own, so it goes back in part. */

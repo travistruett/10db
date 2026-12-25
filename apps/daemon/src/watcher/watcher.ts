@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync, watch as fsWatch } from 'node:fs';
 import { join, sep } from 'node:path';
 import {
+  ANSWERED_STATES,
   ACTIVE_STATES,
   cardType,
   CardType,
@@ -88,7 +89,6 @@ import {
 import type { Logger } from '../log';
 import {
   ANSWERED_CARDS_READ,
-  ANSWERED_STATES,
   cardAllowances,
   cardUseKeys,
   isDeletionStamp,

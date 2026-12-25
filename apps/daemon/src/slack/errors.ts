@@ -18,6 +18,9 @@ export class SlackError extends Error {
   }
 }
 
+/** Codes that say the connection is down, not that Slack refused: a call may or may not have landed. */
+export const SLACK_TRANSPORT_FAILURE = /^(?:unreachable|timeout|ratelimited|bad_reply|http_5\d\d)$/;
+
 const REFUSED_CODES: ReadonlySet<string> = new Set([
   'invalid_auth',
   'token_revoked',

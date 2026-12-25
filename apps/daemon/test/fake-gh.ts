@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { LandingProtection } from '@10db/contracts';
+import type { LandingProtection, RequiredCheckJobDto } from '@10db/contracts';
 import {
   failuresMidRun,
   GhError,
@@ -10,7 +10,6 @@ import {
   type BaseCheckState,
   type BaseStatus,
   type CheckRollupEntry,
-  type CiJob,
   type Gh,
   type JobLog,
   type MergeBlocked,
@@ -105,14 +104,10 @@ export class FakeGh implements Gh {
   readonly baseNotGreen = new Map<string, BaseCheckState>();
   /** The Actions job that failed each check on the base, by check name; a check not set has none. */
   readonly baseFailedJobs = new Map<string, { readonly runId: string; readonly jobId: string }>();
-  /** The status check contexts the base requires, as `baseRequiredContexts` reads them. */
-  readonly baseRequired = new Set<string>();
   /** How the base lands pull requests, as `baseLandingRules` reads it. */
   landingProtection: LandingProtection = 'none';
   /** The commits each pull request's base has that its head lacks, by URL, as the shared query reads them. */
   readonly behindBy = new Map<string, number>();
-  /** What `prUpdateBranch` answers; its default takes the update. */
-  updateAnswer: UpdateBranchResult = { kind: 'accepted' };
   /** The update-branch requests made, in order. */
   readonly updates: {
     readonly repo: string;
@@ -120,7 +115,7 @@ export class FakeGh implements Gh {
     readonly expectedHeadSha: string;
   }[] = [];
   /** The failed jobs of each Actions run, by run id, as `runFailedJobs` reads them; a run not set has none. */
-  readonly runJobs = new Map<string, readonly CiJob[]>();
+  readonly runJobs = new Map<string, readonly RequiredCheckJobDto[]>();
   private readonly required = new Map<string, RequiredChecks>();
   private readonly jobLogs = new Map<string, JobLog>();
   private readonly byRef = new Map<
@@ -253,7 +248,7 @@ export class FakeGh implements Gh {
   }): Promise<UpdateBranchResult> {
     return this.call('prUpdateBranch', input, () => {
       this.updates.push(input);
-      return this.updateAnswer;
+      return { kind: 'accepted' };
     });
   }
 
@@ -320,7 +315,10 @@ export class FakeGh implements Gh {
     );
   }
 
-  runFailedJobs(input: { readonly repo: string; readonly runId: string }): Promise<CiJob[]> {
+  runFailedJobs(input: {
+    readonly repo: string;
+    readonly runId: string;
+  }): Promise<RequiredCheckJobDto[]> {
     return this.call('runFailedJobs', input, () => [...(this.runJobs.get(input.runId) ?? [])]);
   }
 
@@ -328,7 +326,7 @@ export class FakeGh implements Gh {
     readonly repo: string;
     readonly branch: string;
   }): Promise<ReadonlySet<string>> {
-    return this.call('baseRequiredContexts', input, () => new Set(this.baseRequired));
+    return this.call('baseRequiredContexts', input, () => new Set());
   }
 
   jobHadNoRunner(input: { readonly repo: string; readonly jobId: string }): Promise<boolean> {
@@ -386,8 +384,7 @@ export class FakeGh implements Gh {
 
   closePullRequest(input: { readonly repo: string; readonly url: string }): Promise<void> {
     return this.call('closePullRequest', input, () => {
-      const found = this.byRef.get(input.url);
-      if (!found) throw new Error(`no PR ${input.url}`);
+      const found = this.found(input.url);
       found.pr.state = PrState.Closed;
       this.closed.push(input.url);
     });
@@ -445,8 +442,7 @@ export class FakeGh implements Gh {
     readonly headSha: string;
   }): Promise<void> {
     return this.call('prMerge', input, () => {
-      const found = this.byRef.get(input.url);
-      if (!found) throw new Error(`no PR ${input.url}`);
+      const found = this.found(input.url);
       // As GitHub does for a merge pinned with --match-head-commit.
       if (found.headSha !== null && found.headSha !== input.headSha)
         throw new GhError(
@@ -465,35 +461,26 @@ export class FakeGh implements Gh {
     return url;
   }
 
-  /** Whether the PR is a draft from now on, as if someone changed it on GitHub. */
-  setDraft(url: string, draft: boolean): void {
-    this.found(url).isDraft = draft;
-  }
-
   setState(url: string, state: PrState): void {
-    const found = this.byRef.get(url);
-    if (!found) throw new Error(`no PR ${url}`);
+    const found = this.found(url);
     found.pr.state = state;
   }
 
   /** The commit the PR's branch is at on GitHub from now on; a new PR has none. */
   setHead(url: string, sha: string | null): void {
-    const found = this.byRef.get(url);
-    if (!found) throw new Error(`no PR ${url}`);
+    const found = this.found(url);
     found.headSha = sha;
   }
 
   /** Why GitHub will not merge the PR as it is from now on; a new PR has no reason. */
   setMergeBlocked(url: string, blocked: MergeBlocked | null): void {
-    const found = this.byRef.get(url);
-    if (!found) throw new Error(`no PR ${url}`);
+    const found = this.found(url);
     found.mergeBlocked = blocked;
   }
 
   /** Whether GitHub says the PR waits on a required check (BLOCKED, not for a review) from now on; a new PR does not. */
   setBlockedOnChecks(url: string, blocked: boolean): void {
-    const found = this.byRef.get(url);
-    if (!found) throw new Error(`no PR ${url}`);
+    const found = this.found(url);
     found.blockedOnChecks = blocked;
   }
 
@@ -509,8 +496,7 @@ export class FakeGh implements Gh {
 
   /** Whether the PR waits in its base's merge queue from now on; a new PR does not. */
   setInMergeQueue(url: string, inQueue: boolean): void {
-    const found = this.byRef.get(url);
-    if (!found) throw new Error(`no PR ${url}`);
+    const found = this.found(url);
     found.inMergeQueue = inQueue;
   }
 
@@ -526,15 +512,13 @@ export class FakeGh implements Gh {
 
   /** Whether GitHub says the PR merges cleanly from now on; a new PR does. */
   setMergeable(url: string, mergeable: PrMergeable): void {
-    const found = this.byRef.get(url);
-    if (!found) throw new Error(`no PR ${url}`);
+    const found = this.found(url);
     found.mergeable = mergeable;
   }
 
   /** The checks the PR's rollup shows from now on; a new PR has none. */
   setChecks(url: string, rollup: readonly CheckRollupEntry[]): void {
-    const found = this.byRef.get(url);
-    if (!found) throw new Error(`no PR ${url}`);
+    const found = this.found(url);
     found.rollup = rollup;
   }
 

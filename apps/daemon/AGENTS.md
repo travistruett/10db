@@ -16,6 +16,8 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   `catalogue/`, `judge/` and `slack/AGENTS.md`.
 - `TENDB_PARENT_STDIN=1` makes the end of stdin mean the shell is gone: `main.ts` listens before `startDaemon`, exits 1 if it
   ends while starting (nothing is serving, and an open migration rolls back), and stops as for SIGTERM once serving.
+  `TENDB_WINDOW_TOKEN_STDIN=1` makes its first line the window's token (`src/runtime-files/AGENTS.md`); `main.ts`
+  attaches that reader in the tick that resumes stdin, or the line is lost.
 - Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; `10db/no-global-fetch` refuses the global `fetch`
   elsewhere in `src`), and a worker thread kills a daemon whose main thread stalls for 15 s (`src/watchdog/`;
   `TENDB_WATCHDOG=off` for a debugger). So a tree a lane, a build or the builder's project can fill is removed
@@ -62,7 +64,7 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 `src/<module>/` directories are flat; each exports its public surface from `index.ts`, and other
 modules import only that (the lint config enforces it). Dependencies point one way:
 
-`slow-work`, `clock`, `log`, `events`, `agent-skill`, `judge`, `slack`, `guard`, `permissions`, `trust`, `sandbox`, `git`, `watchpoints`, `github`, `verify`, `routing`, `picker`, `folders`, `placement`, `knowledge`, `sizing`, `test-value` → `plan-record` → `sessions`, `inbox`, `briefing`, `team` → `session-setup` →
+`slow-work`, `json-or-null`, `map-at-most`, `mac-open`, `clock`, `log`, `events`, `agent-skill`, `judge`, `slack`, `guard`, `permissions`, `trust`, `sandbox`, `git`, `watchpoints`, `github`, `verify`, `routing`, `picker`, `folders`, `placement`, `knowledge`, `sizing`, `test-value` → `plan-record` → `sessions`, `inbox`, `briefing`, `team` → `session-setup` →
 `delivery`, `stakeholders`, `accounts` → `conversation` → `attachments` → `pass` → `pictures` → `mcp` → `screens` → `thread`, `shape` → `chat` → `runner` → `watcher`, `scheduler`, `recovery`, `backups`, `benchmarks`, `self-update` → `daemon` (composition root) → `main.ts`.
 `api` depends only on `@10db/contracts` and its own `ApiServices` interface; the composition root
 implements it and hands it to `createApp` in `ApiDeps`.
@@ -91,10 +93,13 @@ This file keeps what crosses modules.
 - `goals/`: adopting a goal brief, and goal digests (`src/goals/AGENTS.md`)
 - `guard/`: the PreToolUse guard: protected paths, hazards and the shell judge (`src/guard/AGENTS.md`)
 - `hazards/`: a project's hazards, read from its repository, and claims per copy or project (`src/hazards/AGENTS.md`)
+- `json-or-null/`: the JSON a text holds, or null
 - `judge/`: routine decisions asked of a fast model through OpenRouter, and each decision model's cost and time (`src/judge/AGENTS.md`)
 - `keep-awake/`: keeps the Mac awake while lanes run (`src/keep-awake/AGENTS.md`)
 - `knowledge/`: the knowledge rules: scope, the context pack and promotion (`src/knowledge/AGENTS.md`)
 - `load/`: the load guard that holds work while the Mac is overloaded (`src/load/AGENTS.md`)
+- `mac-open/`: opens a path or a page with `/usr/bin/open`
+- `map-at-most/`: an async map with a limit on runs at once
 - `mcp/`: 10db's MCP tools for sessions: commits, claims, report_pages (`src/mcp/AGENTS.md`)
 - `outbound/`: the one `fetch` for outbound calls (`src/outbound/AGENTS.md`)
 - `pass/`: a Workbench pass: turns, sign-off, close and the work kept in Your folder (`src/pass/AGENTS.md`)

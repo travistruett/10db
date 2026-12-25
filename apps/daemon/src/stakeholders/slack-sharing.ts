@@ -1,5 +1,5 @@
 import { ProjectSlackSharingDto, type ProjectId } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type DbReader, type WriteContext } from '@10db/db';
+import { readAppSetting, setAppSetting, type DbReader, type WriteContext } from '@10db/db';
 
 const sharingSetting = (projectId: ProjectId): string => `slack-sharing.${projectId}`;
 
@@ -12,8 +12,7 @@ const OFF: ProjectSlackSharingDto = {
 
 /** The project's pictures-to-Slack setting; no setting, or one of another shape, is off with no channel. */
 export function readSlackSharing(db: DbReader, projectId: ProjectId): ProjectSlackSharingDto {
-  const stored = ProjectSlackSharingDto.safeParse(getAppSetting(db, sharingSetting(projectId)));
-  return stored.success ? stored.data : OFF;
+  return readAppSetting(db, sharingSetting(projectId), ProjectSlackSharingDto, OFF);
 }
 
 export function writeSlackSharing(

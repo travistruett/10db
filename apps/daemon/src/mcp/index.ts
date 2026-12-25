@@ -34,4 +34,4 @@ export { KEEP_NOT_OFFERED, TOOL_DESCRIPTIONS } from './tools';
 export { mintSessionToken } from './tokens';
 export { ToolImages, TOOL_PICTURES_CAPTION } from './tool-images';
 export type { ShapeToolHandlers, ShapeToolsFor } from './shape-tools';
-export type { ChatToolHandlers, ChatToolsFor } from './chat-tools';
+export type { ChatSessionIds, ChatToolHandlers, ChatToolsFor } from './chat-tools';

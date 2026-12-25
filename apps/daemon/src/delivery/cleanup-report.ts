@@ -9,7 +9,7 @@ import {
   type BatchDto,
   type CleanupItem,
 } from '@10db/contracts';
-import { getAppSetting, getBatch, setAppSetting, type DbReader } from '@10db/db';
+import { readAppSetting, getBatch, setAppSetting, type DbReader } from '@10db/db';
 import { z } from 'zod';
 import type { DeliveryContext } from './context';
 import { jobKey, JobQueue } from './jobs';
@@ -28,8 +28,7 @@ type CleanupContext = Pick<DeliveryContext, 'state' | 'clock'>;
 
 /** What cleanup has removed so far; an unreadable or missing report reads as an empty one. */
 export function readCleanupReport(db: DbReader): CleanupReport {
-  const parsed = CleanupReport.safeParse(getAppSetting(db, REPORT_KEY));
-  return parsed.success ? parsed.data : EMPTY_CLEANUP_REPORT;
+  return readAppSetting(db, REPORT_KEY, CleanupReport, EMPTY_CLEANUP_REPORT);
 }
 
 /**

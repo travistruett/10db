@@ -6,6 +6,7 @@ export { SEEDED_KINDS } from './seed-kinds';
 export { seedTeam } from './seed';
 export {
   actionEntering,
+  insertBuilderNote,
   insertJoinedWorkstream,
   insertPlannedWorkstream,
   neverRetried,
@@ -40,7 +41,7 @@ export {
   sendBackTarget,
   type StepEntry,
 } from './step-flow';
-export { builderNotesOf } from './builder-notes';
+export { builderNotesOf, planCheckNote } from './builder-notes';
 export { outstandingRetryContext } from './retry-context';
 export {
   handOverStoppedRun,

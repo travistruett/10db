@@ -189,7 +189,6 @@ export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
   '/projects/:projectId/auto-ceiling': 'No screen draws a setting.',
   '/projects/:projectId/precedents': 'No screen draws a setting.',
   '/projects/:projectId/candidates': 'No screen draws what Run next would pick.',
-  '/passes/:passId': 'Only the UI Workbench draws a pass, and it is not a screen.',
   '/passes': 'Only the UI Workbench draws a pass, and it is not a screen.',
   '/pass-turns/:turnId/activity': 'Only the UI Workbench draws a pass, and it is not a screen.',
   '/goals/:goalId/pass-pages': "A goal's pass pages are read from its tasks' commits with git.",

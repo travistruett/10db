@@ -217,6 +217,19 @@ function unstarted(logPath: string, message: string): GateResult {
   };
 }
 
+/** A gate stopped before it started: nothing ran, so it has no output. */
+export function stoppedGate(logPath: string): GateResult {
+  return {
+    exitCode: ABORT_EXIT,
+    durationMs: 0,
+    tail: '',
+    logPath,
+    timedOut: false,
+    aborted: true,
+    blockedHosts: [],
+  };
+}
+
 /** Runs one spawnable in its own process group, logging its output, until it exits. */
 function runGroup(
   target: Spawnable,
@@ -415,15 +428,7 @@ export function createGateRunner(options: GateRunnerOptions): GateRunner {
   return {
     async run(request) {
       if (request.beforeStart && !(await request.beforeStart()))
-        return {
-          exitCode: ABORT_EXIT,
-          durationMs: 0,
-          tail: '',
-          logPath: request.logPath,
-          timedOut: false,
-          blockedHosts: [],
-          aborted: true,
-        };
+        return stoppedGate(request.logPath);
       const timeoutMs =
         typeof request.timeoutMs === 'function' ? request.timeoutMs() : request.timeoutMs;
       request.onStarted?.();

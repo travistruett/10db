@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
 import type { SupportedAccountKind } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
+import { openWithSystem } from '../mac-open';
 import { CODEX_INITIALIZE, type CodexCall } from './codex-account-read';
 import { PORT_IN_USE } from './codex-connect';
 import {
@@ -14,10 +14,10 @@ import {
 import { readCodexMcpAuth, type McpAuthState } from './codex-mcp-auth';
 import { InitializeResponse } from './codex-protocol';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
-import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
+import { createCodexRpc, spawnAppServer, type CodexSpawn, stopRpc } from './codex-app-server';
 import { codexProcessEnv } from './codex-key-delivery';
 import { codexYourServers } from './codex-your-servers';
-import { stopLoginProcess, whenAborted } from './login-stop';
+import { whenAborted } from './login-stop';
 import {
   LOGIN_MS,
   McpSignInError,
@@ -65,14 +65,6 @@ const LoginCompleted = z.looseObject({
   success: z.boolean(),
   error: z.string().nullish(),
 });
-
-const openWithSystem = (url: string): Promise<void> =>
-  new Promise((resolve, reject) => {
-    execFile('/usr/bin/open', [url], (error) => {
-      if (error === null) resolve();
-      else reject(error instanceof Error ? error : new Error('open failed'));
-    });
-  });
 
 /** The parsed address of a page that is plain https with no userinfo, the only kind 10db hands the browser; else null. */
 function plainHttpsHref(url: string): string | null {
@@ -129,15 +121,7 @@ export async function openCodexHome(
     deps.logger,
   );
   const close = async (): Promise<void> => {
-    await stopLoginProcess(
-      {
-        kill: (signal) => {
-          rpc.close(signal);
-        },
-        exited: rpc.exited,
-      },
-      clock,
-    );
+    await stopRpc(rpc, clock);
   };
   let timer: { cancel(): void } = { cancel: () => undefined };
   const deadline = new Promise<never>((_, reject) => {

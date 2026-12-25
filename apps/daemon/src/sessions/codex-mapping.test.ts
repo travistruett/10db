@@ -1,3 +1,4 @@
+import { MAX_STEP_SUMMARY } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { codexMcpResult } from './codex-tool-calls';
 import type { SessionEvent } from './types';
@@ -567,9 +568,7 @@ describe('mapCodexNotification', () => {
       state,
     );
     const [event] = mapCodexNotification(turnCompleted({ status: 'completed' }), state);
-    expect(event?.type === 'turn_complete' ? event.text?.length : 0).toBeGreaterThan(0);
-    expect(event?.type === 'turn_complete' ? event.text?.length : 0).toBeLessThan(20_000);
-    expect(event?.type === 'turn_complete' ? event.text?.startsWith('x') : false).toBe(true);
+    expect(event).toMatchObject({ type: 'turn_complete', text: 'x'.repeat(MAX_STEP_SUMMARY) });
   });
 
   it.each([
@@ -692,10 +691,6 @@ describe('mapCodexNotification', () => {
   });
 });
 
-// Value: protects=the commands a Codex session reports as still running after its turn, which hold a lane's step and a
-// Full access chat's folder; fails_when=a command that outlives its turn is left out, or one that ended stays listed;
-// why_new=recovery and the folder hold read this list (core), and Codex reported none before; no_claim=that a real
-// app-server completes the item when the process exits.
 describe('background commands', () => {
   const server = (over: Record<string, unknown> = {}) =>
     lsCommand({ id: 'srv', command: 'npm run dev', processId: '4242', ...over });

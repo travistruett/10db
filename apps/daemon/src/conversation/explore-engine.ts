@@ -451,7 +451,6 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const core: EngineCore = {
     deps,
     stopGraceMs: STOP_GRACE_MS,
-    owners,
     isClosed: () => closed,
     conversation,
     hooksOf,
@@ -610,7 +609,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
             author: ConversationItemAuthor.System,
             kind: ConversationItemKind.Notice,
             body: {
-              text: hooksOf(conversation(rt.id)).words?.freshSession ?? FRESH_SESSION_NOTICE,
+              text: FRESH_SESSION_NOTICE,
             },
           });
         });

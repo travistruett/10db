@@ -72,8 +72,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
   const startFailed = async (rt: Runtime, made: Made, error: unknown): Promise<void> => {
     await unmake(rt, made);
     const reason = error instanceof Error ? error.message : String(error);
-    const words = core.owners.get(core.conversation(rt.id).ownerKind)?.words;
-    core.notice(rt, words?.startFailed?.(reason) ?? reason);
+    core.notice(rt, reason);
     core.reduce(rt, { type: 'ended', how: 'error' });
   };
 

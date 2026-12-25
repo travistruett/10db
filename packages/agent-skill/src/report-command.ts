@@ -2,6 +2,7 @@ import { NightReportDto, NightReportProject, NightReportRoot } from '@10db/contr
 import { z } from 'zod';
 import { isOption } from './command-arguments';
 import { usageOf } from './command-specs';
+import { read } from './checked-call';
 import type { CommandDeps } from './commands';
 import { TendbError } from './errors';
 import { onlyProjectByRef } from './project-ref';
@@ -71,15 +72,10 @@ function flagsOf(args: readonly string[]): ReadonlyMap<string, string> {
   return flags;
 }
 
-async function nightReport(deps: CommandDeps, query: URLSearchParams): Promise<NightReportDto> {
+function nightReport(deps: CommandDeps, query: URLSearchParams): Promise<NightReportDto> {
   const text = query.toString();
   const path = text === '' ? '/night-report' : `/night-report?${text}`;
-  const parsed = NightReportDto.safeParse(await deps.api('GET', path));
-  if (!parsed.success)
-    throw new TendbError(
-      `GET ${path} answered something this skill doesn't understand: ${parsed.error.message}`,
-    );
-  return parsed.data;
+  return read(deps, path, NightReportDto);
 }
 
 /**

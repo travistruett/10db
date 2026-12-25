@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  fromAgent,
   ACTIVE_STATES,
   type AppAnswer,
   AppTargetKind,
@@ -86,6 +87,8 @@ import {
   type InboxItemDto,
   Answerer,
   isWaitingCard,
+  OPEN_PASS_STATES,
+  type PassOpenedDto,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -113,6 +116,7 @@ import {
   insertProject,
   insertTask,
   latestEventSeq,
+  listLivePasses,
   listKinds,
   humanTouchDays,
   inboxCardTypes,
@@ -241,7 +245,6 @@ import {
   workstreamChanges,
   type BatchStarter,
   type LandingProtections,
-  type PassOpened,
   type PassOpenInput,
   type PassPullRequests,
   type Shipper,
@@ -288,6 +291,7 @@ import {
   openFailedCardFor,
   postWaitingSettledNotice,
   prerequisiteDepths,
+  answeredByAgents,
   readDelegation,
   requestMcpApproval,
   setDelegation,
@@ -298,7 +302,6 @@ import type { SlackConnections } from '../stakeholders';
 import {
   createTurnFiles,
   goalPassPages,
-  livePassViews,
   openTurn,
   openFailure,
   passStartPreview,
@@ -597,7 +600,7 @@ export function createServices(deps: {
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
-  readonly openPass: (input: PassOpenInput) => Promise<PassOpened>;
+  readonly openPass: (input: PassOpenInput) => Promise<PassOpenedDto>;
   /** Takes a task out of its pass in the project's delivery queue, stopping its lane through the runner. */
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
@@ -1174,7 +1177,7 @@ export function createServices(deps: {
     },
     async openPass(projectId, input) {
       refuseArchived(db, projectId);
-      let opened: PassOpened;
+      let opened: PassOpenedDto;
       try {
         opened = await deps.openPass({
           projectId,
@@ -1193,7 +1196,6 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
-    passView: (passId) => passView(db, passId, waitOf, setupActionOf),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);
@@ -1235,12 +1237,7 @@ export function createServices(deps: {
     },
     abandonPass(passId) {
       const pass = getPass(db, passId);
-      const states: readonly PassState[] = [
-        PassState.Open,
-        PassState.Closing,
-        PassState.Abandoning,
-      ];
-      if (!states.includes(pass.state))
+      if (!OPEN_PASS_STATES.includes(pass.state))
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open or closing pass is abandoned`,
         );
@@ -1250,7 +1247,8 @@ export function createServices(deps: {
     retryPassCopy: (passId, answer) => {
       deps.retryPassCopy(passId, answer);
     },
-    livePasses: () => livePassViews(db, waitOf, setupActionOf),
+    livePasses: () =>
+      listLivePasses(db).map((pass) => passView(db, pass.id, waitOf, setupActionOf)),
     passStart: (projectId) =>
       passStartPreview(
         {
@@ -1526,7 +1524,8 @@ export function createServices(deps: {
     },
     retryWorkstream(id, note, answerer) {
       const waiting = openFailedCardFor(db, getWorkstreamRow(db, id));
-      const ws = deps.starter.retry(id, note);
+      const theirs = answerer === Answerer.Agent && note !== undefined ? fromAgent(note) : note;
+      const ws = deps.starter.retry(id, theirs);
       tellSettledUnseen(waiting, { what: 'retried the run', by: answerer, note });
       deps.scheduler.requestTick();
       return ws;
@@ -1645,9 +1644,13 @@ export function createServices(deps: {
       });
       return { autoMode };
     },
-    inboxDelegation: () => ({ delegation: readDelegation(db, deps.state.now()) }),
+    inboxDelegation: () => ({
+      delegation: readDelegation(db, deps.state.now()),
+      answeredByAgents: answeredByAgents(db, deps.state.now()),
+    }),
     setInboxDelegation: (input) => ({
       delegation: deps.state.write((ctx) => setDelegation(ctx, input.delegation)),
+      answeredByAgents: answeredByAgents(db, deps.state.now()),
     }),
     eventsHead: () => latestEventSeq(db),
     listNetworkHosts(projectId) {

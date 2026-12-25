@@ -1,6 +1,4 @@
 import { copyAppRuntime } from '../../test/copy-app-runtime';
-import { readAppPreviewHealth } from '../app-preview-health';
-import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -50,18 +48,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { branchOf, commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { fakeSlack } from '../../test/fake-slack';
-import { isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { waitFor, gitIn } from '../../test/fixtures';
 import { noisePng } from '../../test/png';
 import { ManualClock } from '../clock';
 import { createGit, parseWorktreeList, type GitTrustError } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
 import { silentLogger } from '../log';
-import { createSignInReporter, startPictures, writePicture, type Pictures } from '../pictures';
+import { writePicture, type Pictures } from '../pictures';
 import { copyAppPort, recordedStacks, recordStacks } from '../sandbox';
 import { createSlackClient } from '../slack';
 import { retryWorkstream } from '../team';
-import { createGateRunner, type GateResult } from '../verify';
+import type { GateResult } from '../verify';
 import {
   batchCardFields,
   copyIdForBatch,
@@ -103,21 +102,19 @@ function gate(check: string): void {
   );
 }
 
-/** git in a directory, as a builder's terminal would run it. */
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-}
-
 /** Every worktree git lists for the main checkout, as real paths, the main checkout first. */
 function worktreePaths(): string[] {
-  return parseWorktreeList(
-    execFileSync('git', ['-C', h.repo, 'worktree', 'list', '--porcelain', '-z'], {
-      env: isolatedGitEnv(),
-      stdio: 'pipe',
-    }).toString(),
-  ).map((e) => (existsSync(e.path) ? realpathSync(e.path) : e.path));
+  return parseWorktreeList(h.git$('worktree', 'list', '--porcelain', '-z')).map((e) =>
+    existsSync(e.path) ? realpathSync(e.path) : e.path,
+  );
+}
+
+/** Closes the batch the way a shipped one ends, so the next `retireWorktree` finds it finished. */
+function close(batch: BatchDto): void {
+  h.state.write((c) => {
+    transitionBatch(c, batch.id, { to: 'SHIPPING' });
+    transitionBatch(c, batch.id, { to: 'CLOSED' });
+  });
 }
 
 /**
@@ -251,37 +248,46 @@ describe('shipping a worktree batch', () => {
     expect(h.cards()).toEqual([]);
   });
 
+  /**
+   * A harness whose project runs its app in each copy, its command and teardown noted in `ran`. A test
+   * puts the pictures it wires into `late`, and the shipper holds a copy's captures through them.
+   */
+  function copyAppHarness() {
+    const late: { pictures?: Pictures } = {};
+    h.close();
+    h = createDeliveryHarness(
+      { workspaceMode: 'worktree' },
+      {
+        trigger: false,
+        holdCopyCaptures: (batchId, signal) =>
+          late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
+      },
+    );
+    const ran = join(h.dataDir, 'copy-app-and-teardown');
+    h.state.write((c) =>
+      patchProject(c, h.project.id, {
+        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+        areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
+        // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
+        appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
+        copiesRunApp: true,
+        copyTeardownCommand: `echo down >> '${ran}'`,
+      }),
+    );
+    return { late, ran };
+  }
+
   it.each(['held', 'lost'] as const)(
     "takes a pull-request task's after only in its own copy while its publisher is held (%s)",
     async (proof) => {
-      const late: { pictures?: Pictures } = {};
-      h.close();
-      h = createDeliveryHarness(
-        { workspaceMode: 'worktree' },
-        {
-          trigger: false,
-          holdCopyCaptures: (batchId, signal) =>
-            late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
-        },
-      );
-      const ran = join(h.dataDir, 'copy-app-and-teardown');
-      h.state.write((c) =>
-        patchProject(c, h.project.id, {
-          appUrl: AppUrl.parse('http://127.0.0.1:8801'),
-          areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
-          // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
-          appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
-          copiesRunApp: true,
-          copyTeardownCommand: `echo down >> '${ran}'`,
-        }),
-      );
+      const { late, ran } = copyAppHarness();
       const camera = new FakeCamera();
       const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')));
       let held = true;
       camera.onShoot = () => {
         held = proof === 'held';
       };
-      const pictures = startPictures({
+      const pictures = picturesOver(h, camera, {
         appRuntime: {
           ...runtime,
           async hold(...args) {
@@ -293,34 +299,7 @@ describe('shipping a worktree batch', () => {
             };
           },
         },
-        state: h.state,
-        bus: h.bus,
-        camera,
-        daemonPort: Promise.resolve(8800),
-        prepareBrowser: () => undefined,
-        git: h.git,
-        signIn: {
-          gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-          dataDir: h.dataDir,
-          now: () => Date.now(),
-          sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
-          rules: () => [],
-          checkouts: () => [],
-          answers: () => Promise.resolve(true),
-          stacks: {
-            containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-            stackOnPort: () => Promise.resolve([]),
-          },
-          copyName: () => null,
-          statusAt: () => Promise.resolve(200),
-        },
-        signInReporter: createSignInReporter({ state: h.state }),
-        appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),
-        dataDir: h.dataDir,
-        clock: new ManualClock(),
-        logger: silentLogger,
-        devUi: null,
-        picturesNeed: () => null,
+        signIn: { sessionEnv: () => ({ PATH: '/usr/bin:/bin' }) },
       });
       late.pictures = pictures;
       try {
@@ -365,26 +344,7 @@ describe('shipping a worktree batch', () => {
    * daemon wires them, over one clock and a memory reading the test sets.
    */
   async function shippedShortOfMemory() {
-    const late: { pictures?: Pictures } = {};
-    h.close();
-    h = createDeliveryHarness(
-      { workspaceMode: 'worktree' },
-      {
-        trigger: false,
-        holdCopyCaptures: (batchId, signal) =>
-          late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
-      },
-    );
-    const ran = join(h.dataDir, 'copy-app-and-teardown');
-    h.state.write((c) =>
-      patchProject(c, h.project.id, {
-        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
-        areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
-        appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
-        copiesRunApp: true,
-        copyTeardownCommand: `echo down >> '${ran}'`,
-      }),
-    );
+    const { late, ran } = copyAppHarness();
     const clock = new ManualClock();
     const memory = { freeBytes: 1e9 };
     const slack = fakeSlack();
@@ -407,7 +367,7 @@ describe('shipping a worktree batch', () => {
     });
     const camera = new FakeCamera();
     let afterCaptures = 0;
-    const pictures = startPictures({
+    const pictures = picturesOver(h, camera, {
       appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
         clock,
         memory: () => ({
@@ -417,34 +377,8 @@ describe('shipping a worktree batch', () => {
           floorBytes: 2e9,
         }),
       }),
-      state: h.state,
-      bus: h.bus,
-      camera,
-      daemonPort: Promise.resolve(8800),
-      prepareBrowser: () => undefined,
-      git: h.git,
-      signIn: {
-        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-        dataDir: h.dataDir,
-        now: () => Date.now(),
-        sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
-        rules: () => [],
-        checkouts: () => [],
-        answers: () => Promise.resolve(true),
-        stacks: {
-          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-          stackOnPort: () => Promise.resolve([]),
-        },
-        copyName: () => null,
-        statusAt: () => Promise.resolve(200),
-      },
-      signInReporter: createSignInReporter({ state: h.state }),
-      appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),
-      dataDir: h.dataDir,
+      signIn: { sessionEnv: () => ({ PATH: '/usr/bin:/bin' }) },
       clock,
-      logger: silentLogger,
-      devUi: null,
-      picturesNeed: () => null,
       onAfterCapture: (taskId) => {
         afterCaptures += 1;
         post.announceTask(taskId);
@@ -654,10 +588,7 @@ describe('shipping a worktree batch', () => {
   it('runs one teardown of a copy at a time, and none for a caller stopped while it waited', async () => {
     h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: 'true' }));
     const { batch } = await opened(h);
-    h.state.write((c) => {
-      transitionBatch(c, batch.id, { to: 'SHIPPING' });
-      transitionBatch(c, batch.id, { to: 'CLOSED' });
-    });
+    close(batch);
     const run = h.ctx.copyTeardown.run.bind(h.ctx.copyTeardown);
     const entered = Promise.withResolvers<undefined>();
     const gate = Promise.withResolvers<undefined>();
@@ -743,10 +674,7 @@ describe('shipping a worktree batch', () => {
     expect(recordedStacks(h.store.db, ws.id)).toEqual([]);
   });
 
-  // Value: protects=a copy whose landing check failed or timed out has its containers stopped, and up
-  // again when Retry's check runs; fails_when=the stack stays up until Abandon, or Retry's check runs
-  // with it stopped; why_new=core area recovery and containers, from an escaped bug (a failed copy's
-  // stack ran for 30 hours); no_claim=a real engine, or how long health checks take.
+  // A failed copy's stack once ran for 30 hours.
   it('stops a failed copy’s containers after a failed or timed-out check, and has them up again when Retry’s check runs', async () => {
     let copy = '';
     let running = false;
@@ -819,10 +747,7 @@ describe('shipping a worktree batch', () => {
   it("keeps a CLOSED batch's branch that moved", async () => {
     const { batch } = await opened(h);
     const moved = await commitIn(h, batch, 'src/api/late.txt');
-    h.state.write((c) => {
-      transitionBatch(c, batch.id, { to: 'SHIPPING' });
-      transitionBatch(c, batch.id, { to: 'CLOSED' });
-    });
+    close(batch);
     await retireWorktree(h.ctx, batch.id);
     expect(getBatch(h.store.db, batch.id).worktreePath).toBeNull();
     expect(worktreePaths()).toEqual([realpathSync(h.repo)]);
@@ -832,10 +757,7 @@ describe('shipping a worktree batch', () => {
     expect(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`)).toBe(moved);
   });
 
-  // Value: protects=a batch's own copy holding files its runs left uncommitted ships what they
-  // committed, the files copied and checked first; fails_when=the batch stops FAILED on dirty_checkout
-  // with no way on, or the files are shipped or lost; why_new=escaped bug (a stray uncommitted file in
-  // a copy stopped its ship with only a card); no_claim=what the builder does with the copy.
+  // A stray uncommitted file in a copy once stopped its ship with only a card.
   it("sets aside the worktree's uncommitted files under the kept folder and ships what its runs committed", async () => {
     const { batch, ws } = await opened(h);
     const wt = pathOf(batch);
@@ -1663,10 +1585,7 @@ describe('a finished worktree with git-ignored files', () => {
       .replace(/^gitdir: /, '')
       .trim();
     writeFileSync(join(wt, '.git'), `gitdir: ${relative(wt, gitDir)}\n`);
-    h.state.write((c) => {
-      transitionBatch(c, batch.id, { to: 'SHIPPING' });
-      transitionBatch(c, batch.id, { to: 'CLOSED' });
-    });
+    close(batch);
 
     expect(await retireWorktree(h.ctx, batch.id)).toEqual({
       kind: 'kept',
@@ -1744,14 +1663,6 @@ describe('a finished worktree whose own files are saved first', () => {
         .map((e) => relative(dir, join(e.parentPath, e.name)))
         .sort(),
     };
-  };
-
-  /** Closes the batch the way a shipped one ends, so the next `retireWorktree` finds it finished. */
-  const close = (batch: BatchDto): void => {
-    h.state.write((c) => {
-      transitionBatch(c, batch.id, { to: 'SHIPPING' });
-      transitionBatch(c, batch.id, { to: 'CLOSED' });
-    });
   };
 
   const savedNotices = () => h.notices().filter((n) => n.key.startsWith('worktree-saved:'));

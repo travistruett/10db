@@ -8,7 +8,7 @@ import { claudeCapabilities } from './capabilities';
 import { keyOffProcessEnv } from './claude-key-delivery';
 import { claudeTakeoverCommand, claudeTakeoverNotes } from './claude-takeover';
 import { createChannel } from './channel';
-import { startClaudeLogin, type LoginSpawn } from './claude-connect';
+import { startClaudeLogin } from './claude-connect';
 import { createConnectorDirectory, type ConnectorDirectory } from './claude-connectors';
 import { seenModelsFrom } from './claude-model-list';
 import { userMessage } from './claude-mapping';
@@ -52,8 +52,6 @@ export interface ClaudeAdapterOptions extends ClaudeSessionDeps {
    * `claude auth status` on `claudePath`; tests answer it so none of them runs the builder's claude.
    */
   readonly signInCheck?: SignInCheck;
-  /** Starts `claude auth login`; tests stand in for the process. */
-  readonly spawnLogin?: LoginSpawn;
   /** The SDK's query(); tests pass a scripted one. */
   readonly query?: QueryFn;
   /**
@@ -295,7 +293,6 @@ export function createClaudeAdapter(opts: ClaudeAdapterOptions): AgentAdapter {
       startClaudeLogin(login, {
         claudePath: opts.claudePath,
         logger: opts.logger,
-        ...(opts.spawnLogin === undefined ? {} : { spawn: opts.spawnLogin }),
         ...(opts.clock === undefined ? {} : { clock: opts.clock }),
       }),
     complete: (ask) => complete(ask, opts, runQuery),

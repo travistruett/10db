@@ -15,7 +15,15 @@ import {
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { connectionFrom, runCommand, httpApi, type CommandDeps } from '@10db/agent-skill';
-import { mintId, ProjectDto, skillMailboxSigningText, TaskAttachmentDto } from '@10db/contracts';
+import {
+  Answerer,
+  AppliesDto,
+  KnowledgeListDto,
+  mintId,
+  ProjectDto,
+  skillMailboxSigningText,
+  TaskAttachmentDto,
+} from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { openSkillMailbox } from '../src/agent-skill';
@@ -228,6 +236,47 @@ describe('the 10db-task skill against the real daemon', () => {
     await skill().run('knowledge', project.id);
     await skill().run('goals', project.id);
     await skill().run('evals', project.id);
+  });
+
+  it("a decision and a principle it records are an agent's, found by search and in a task's briefing", async () => {
+    const { first } = await createTwoTasks();
+    await skill().run(
+      'decision',
+      project.id,
+      file('decision.json', {
+        question: 'Which queue does the first task use?',
+        choice: 'The durable one',
+        rationale: 'It survives a restart.',
+      }),
+    );
+    await skill().run(
+      'principle',
+      project.id,
+      file('principle.json', { statement: 'Queues are durable.', kind: 'policy' }),
+    );
+
+    const { items } = await api.get(
+      `/projects/${project.id}/knowledge?q=durable`,
+      KnowledgeListDto,
+    );
+    expect(items).toHaveLength(2);
+    expect(items).toContainEqual(
+      expect.objectContaining({ kind: 'decision', decidedBy: Answerer.Agent }),
+    );
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        kind: 'principle',
+        speaker: Answerer.Agent,
+        confirmedBy: Answerer.Agent,
+      }),
+    );
+    // What applies to a task at a step is the read its lane's briefing is made of.
+    const applies = await api.get(
+      `/projects/${project.id}/applies?task=${first.id}&stage=building`,
+      AppliesDto,
+    );
+    const briefed = [...applies.applies, ...applies.might].map((r) => r.id).sort();
+    expect(briefed).toEqual(items.map((i) => i.id).sort());
   });
 });
 

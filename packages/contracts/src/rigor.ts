@@ -354,22 +354,15 @@ export function kindsOfTask<K extends { readonly key: string }>(
 }
 
 /**
- * The task's kinds with each of `keys` added that some known kind has and the task lacks, given by `source`.
- * Keys no kind has are dropped, so what comes back is always storable.
+ * Each of `keys` that some known kind has, once, as a kind an agent gave. Keys no kind has are dropped, so
+ * what comes back is always storable.
  */
 export function withKindsNamed(
-  taskKinds: readonly TaskKind[],
   keys: readonly string[],
   known: readonly { readonly key: string }[],
-  source: TaskKindSource,
 ): TaskKind[] {
-  const have = new Set(taskKinds.map((k) => k.key));
   const exists = new Set(known.map((k) => k.key));
-  const added: TaskKind[] = [];
-  for (const key of keys) {
-    if (have.has(key) || !exists.has(key)) continue;
-    have.add(key);
-    added.push({ key, source });
-  }
-  return [...taskKinds, ...added];
+  return [...new Set(keys)]
+    .filter((key) => exists.has(key))
+    .map((key) => ({ key, source: TaskKindSource.Agent }));
 }

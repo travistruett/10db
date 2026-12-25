@@ -41,10 +41,6 @@ function expectPlain(card: { readonly title: string; readonly happened?: string 
   expect(card.happened).not.toContain(LONG_TASK.slice(0, 30));
 }
 
-// Value: protects=the title of every card a writer in this module words stays one short line that names no task
-// and no deep path, and its sentence is never cut; fails_when=a writer puts the task's title, a path or an error in
-// its title or sentence, or runs past the limits; why_new=pure rule table of the cards' words; no_claim=that each
-// card reads well.
 describe('the words of cards', () => {
   it('the failed card says what failed, and asks only when an answer is yes to it', () => {
     for (const kind of [...Object.values(WorkstreamFailure), undefined])

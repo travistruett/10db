@@ -11,9 +11,6 @@
 //   node scripts/test-report.mjs > <body file>
 // Run in the checkout of a pull request's merge commit, with full history.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   buildReport,
   mergeSpecSeconds,
@@ -52,40 +49,11 @@ function findBaseline(repository, count, prefix) {
   return null;
 }
 
-/**
- * The seconds per spec and the retried tests of each Playwright report in `dir`, in any depth of
- * folders; a bad file is left out.
- */
-function readSpecReports(dir) {
-  const reports = [];
-  // No artifact downloaded means no folder at all.
-  if (!existsSync(dir)) return reports;
-  for (const name of readdirSync(dir, { recursive: true })) {
-    const path = join(dir, String(name));
-    if (!statSync(path).isFile()) continue;
-    try {
-      const json = JSON.parse(readFileSync(path, 'utf8'));
-      reports.push({ seconds: parseSpecSeconds(json), retried: parseRetriedTests(json) });
-    } catch (error) {
-      process.stderr.write(`${path}: ${String(error)}\n`);
-    }
-  }
-  return reports;
-}
-
-/** Run `id`'s e2e reports, or null when the download fails. */
-function downloadSpecReports(repository, id) {
-  const dir = mkdtempSync(join(tmpdir(), 'main-e2e-timings-'));
-  try {
-    const args = ['run', 'download', String(id), '-R', repository, '-p', `${E2E_PREFIX}*`];
-    const result = spawnSync('gh', [...args, '-D', dir], { encoding: 'utf8' });
-    if (result.status === 0) return readSpecReports(dir);
-    process.stderr.write(`gh ${args.join(' ')}: ${result.stderr || String(result.error)}\n`);
-    return null;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+/** The seconds per spec and the retried tests of one Playwright report. */
+const parseSpecReport = (json) => ({
+  seconds: parseSpecSeconds(json),
+  retried: parseRetriedTests(json),
+});
 
 /**
  * The e2e seconds per spec section and the tests that passed only on retry, or '' when there is no
@@ -93,10 +61,11 @@ function downloadSpecReports(repository, id) {
  */
 function specSection(repository, dir) {
   try {
-    const reports = readSpecReports(dir);
+    const reports = readTimings(dir, parseSpecReport);
     if (reports.length === 0) return '';
     const found = findBaseline(repository, reports.length, E2E_PREFIX);
-    const downloaded = found === null ? null : downloadSpecReports(repository, found.id);
+    const downloaded =
+      found === null ? null : downloadTimings(repository, found.id, parseSpecReport, E2E_PREFIX);
     const baseline =
       downloaded?.length === reports.length
         ? mergeSpecSeconds(downloaded.map(({ seconds }) => seconds))

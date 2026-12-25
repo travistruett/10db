@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync } from 'node:zlib';
+import { isPlainObject } from '@10db/contracts';
 import { z } from 'zod';
 
 export class SampleError extends Error {
@@ -106,10 +107,6 @@ function unique(values: readonly unknown[]): unknown[] {
   for (const value of values)
     if (!kept.some((other) => isDeepStrictEqual(other, value))) kept.push(value);
   return kept;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** The shaping keys of a node, without the one being expanded. */

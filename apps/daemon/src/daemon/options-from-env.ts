@@ -5,35 +5,6 @@ import { outboundFetch } from '../outbound';
 import { slackApiAt } from '../slack';
 import type { DaemonOptions } from './start';
 
-/** The daemon options the entry point takes from its environment. */
-export type EnvDaemonOptions = Pick<
-  DaemonOptions,
-  | 'port'
-  | 'logLevel'
-  | 'sandbox'
-  | 'uiToken'
-  | 'devUiOrigin'
-  | 'worktreeRoot'
-  | 'limits'
-  | 'judgeOff'
-  | 'benchmarksOff'
-  | 'openRouterSync'
-  | 'shortTitles'
-  | 'slack'
-  | 'tailscaleOff'
-  | 'tailscaleCli'
-  | 'ghPath'
-  | 'monitors'
-  | 'disk'
-  | 'load'
-  | 'catalogueSync'
-  | 'pictures'
-  | 'laneBrowser'
-  | 'laneBrief'
-  | 'reviewRoad'
-  | 'fetch'
->;
-
 /**
  * The reader the benchmark sync gets for the Artificial Analysis key. With `TENDB_BENCHMARKS=off` it
  * never calls `read`, so the sync records `no_key` and makes no request.
@@ -51,7 +22,10 @@ export function aaKeyReaderFromEnv(env: DaemonEnv, read: () => string | null): (
  * it reads the whole Mac unless `TENDB_MONITORS` says otherwise: several lanes and dev daemons share one
  * Mac, and each one reading all of it multiplies that load.
  */
-export function daemonOptionsFromEnv(env: DaemonEnv, bundled: boolean): EnvDaemonOptions {
+export function daemonOptionsFromEnv(
+  env: DaemonEnv,
+  bundled: boolean,
+): Partial<DaemonOptions> & Pick<DaemonOptions, 'port' | 'logLevel' | 'sandbox'> {
   const monitors = env.TENDB_MONITORS === 'on' || (env.TENDB_MONITORS === undefined && bundled);
   return {
     port: env.TENDB_PORT,

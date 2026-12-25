@@ -14,7 +14,7 @@ import { getBatch, listWorkstreams, patchProject, patchWorkstream, setBatchNotic
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { pathOf } from '../../test/delivery-worlds';
-import { createTempRepo, isolatedGitEnv } from '../../test/fixtures';
+import { createTempRepo, isolatedGitEnv, gitIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
 import { LOST_MIGRATIONS_DETAIL, LostChoice } from './cards';
@@ -53,17 +53,10 @@ const journal = (...tags: string[]): string =>
 const snapshot = (id: string, ...tables: string[]): string =>
   `${JSON.stringify({ id, prevId: `before-${id}`, version: '6', tables })}\n`;
 
-const headOf = (dir: string): string =>
-  execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { env: isolatedGitEnv() })
-    .toString()
-    .trim();
+const headOf = (dir: string): string => gitIn(dir, 'rev-parse', 'HEAD');
 
 const statusOf = (dir: string): string =>
-  execFileSync('git', ['-C', dir, 'status', '--porcelain', '--untracked-files=all'], {
-    env: isolatedGitEnv(),
-  })
-    .toString()
-    .trim();
+  gitIn(dir, 'status', '--porcelain', '--untracked-files=all');
 
 let commits = 0;
 

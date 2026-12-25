@@ -45,7 +45,6 @@ import {
   abandonPass,
   grantSharedHold,
   keepHold,
-  keepTurnWork,
   startAbandon,
   takeOut,
   TakeOutWithin,
@@ -76,32 +75,11 @@ let w: PassWorld;
 
 /** `task` takes a turn in which `edit` writes; holding `src` when `shared`, kept at the turn's end. */
 function turn(task: TaskDto, edit: () => void, shared = false): Promise<void> {
-  return timedSetup(SetupPhase.Turns, () =>
-    w.arrange(async () => {
-      const open = w.startTurn(task);
-      const ws = w.runOf(task);
-      if (shared) {
-        const granted = await grantSharedHold(w.deps, { workstreamId: ws, area: 'src' });
-        if (!granted?.ok) throw new Error('src was not granted');
-      }
-      edit();
-      for (const hold of openHolds(w.h.store.db, w.opened.pass.id))
-        if (hold.taskId === task.id) await keepHold(w.deps, { claimId: hold.claimId });
-      w.endTurn(open);
-      await keepTurnWork(w.deps, { workstreamId: ws, turnId: open.id });
-    }),
-  );
+  return timedSetup(SetupPhase.Turns, () => w.arrange(() => w.turn(task, edit, shared)));
 }
 
 const signOff = (task: TaskDto, deps: SignOffDeps = { ...w.deps, stopLane: stopped }) =>
   signOffSteps(deps, { taskId: task.id, from: SignOffFrom.Page });
-
-/** The subjects of the commits the pass's branch has since its start, oldest first. */
-const landed = () =>
-  w.h
-    .git$('log', '--reverse', '--format=%s', `${w.opened.pass.startSha}..${w.branch}`)
-    .split('\n')
-    .filter(Boolean);
 
 const onBranch = (path: string) => w.git$('show', `${w.branch}:${path}`);
 
@@ -148,7 +126,7 @@ describe('signOffSteps', () => {
 
     expect(done).toMatchObject({ kind: 'signed_off', sharedLanded: [] });
     // The page takes its name from what changed, and the commit is titled and described with it.
-    expect(landed()).toEqual(['Tidy the settings form']);
+    expect(w.landed()).toEqual(['Tidy the settings form']);
     expect(getTask(w.h.store.db, w.settings.id).title).toBe('Tidy the settings form');
     // The git layer adds its own operation trailer after the task's.
     expect(w.git$('log', '-1', '--format=%b', w.branch)).toContain(
@@ -221,7 +199,7 @@ describe('signOffSteps', () => {
     await signOffAs('Round the corners', 'round\n');
 
     expect(getTask(w.h.store.db, w.settings.id).title).toBe('My settings');
-    expect(landed()).toEqual(['Loosen the padding', 'Add a delete button', 'My settings']);
+    expect(w.landed()).toEqual(['Loosen the padding', 'Add a delete button', 'My settings']);
   }, 120_000);
 
   it('is not taken when the page is no longer Ready, saying so, and signs off a page with no changed file with no commit', async () => {
@@ -232,7 +210,7 @@ describe('signOffSteps', () => {
 
     expect(await signOff(w.settings)).toMatchObject({ kind: 'not_now' });
 
-    expect(landed()).toEqual([]);
+    expect(w.landed()).toEqual([]);
     expect(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body).toBe(
       'Not signed off: the page is no longer Ready.',
     );
@@ -242,7 +220,7 @@ describe('signOffSteps', () => {
 
     expect(await signOff(w.people)).toMatchObject({ kind: 'signed_off', landedSha: null });
 
-    expect(landed()).toEqual([]);
+    expect(w.landed()).toEqual([]);
     // Nothing moved the branch, so nothing is pushed.
     expect(w.committed).toEqual([]);
     expect(getWorkstreamRow(w.h.store.db, w.runOf(w.people)).state).toBe('DONE');
@@ -294,7 +272,7 @@ describe('signOffSteps', () => {
         kind: 'signed_off',
         files: [between?.path ?? 'src/settings/page.tsx'],
       });
-      expect.soft(landed(), name).toEqual(subjects);
+      expect.soft(w.landed(), name).toEqual(subjects);
       if (between !== null) expect.soft(onBranch(between.path), name).toBe('more');
       expect.soft(getWorkstreamRow(w.h.store.db, w.runOf(w.settings)).state, name).toBe('DONE');
     }
@@ -340,7 +318,7 @@ describe('signOffSteps', () => {
 
       expect.soft(outcome, name).toMatchObject({ kind: 'not_now' });
       // The commit stays on the branch; the next sign-off lands what the turn adds.
-      expect.soft(landed(), name).toEqual(['Settings: UI work']);
+      expect.soft(w.landed(), name).toEqual(['Settings: UI work']);
       expect.soft(getWorkstreamRow(w.h.store.db, ws).state, name).toBe(state);
       expect
         .soft(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body, name)
@@ -369,7 +347,7 @@ describe('signOffSteps', () => {
     });
 
     expect.soft(outcome, label).toMatchObject({ kind: 'not_now' });
-    expect.soft(landed(), label).toEqual([]);
+    expect.soft(w.landed(), label).toEqual([]);
     expect.soft(getWorkstreamRow(w.h.store.db, ws).state, label).toBe('QUEUED');
     expect
       .soft(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body, label)
@@ -452,7 +430,7 @@ describe('signOffSteps', () => {
       }),
     ).toMatchObject({ kind: 'signed_off', files: ['src/settings/page.tsx'] });
 
-    expect(landed()).toEqual(['Add docs/by-hand.md', 'My settings tidy']);
+    expect(w.landed()).toEqual(['Add docs/by-hand.md', 'My settings tidy']);
     expect(getTask(w.h.store.db, w.settings.id).title).toBe('My settings tidy');
     expect(getWorkstreamRow(w.h.store.db, w.runOf(w.settings)).state).toBe('DONE');
   });
@@ -491,7 +469,7 @@ describe('signOffSteps', () => {
       expect.soft(onBranch('src/people/page.tsx'), name).toBe('people page');
       // Each change once, in chain order, each before the first page that needs it.
       expect
-        .soft(landed(), name)
+        .soft(w.landed(), name)
         .toEqual(
           order[0] === 'settings'
             ? [
@@ -550,7 +528,7 @@ describe('signOffSteps', () => {
 
     await signOff(w.people, { ...w.restart(), stopLane: stopped });
 
-    expect(landed()).toEqual([
+    expect(w.landed()).toEqual([
       'Shared change 1 of Settings: UI work',
       'Shared change 2 of People: UI work',
       'People: UI work',
@@ -572,7 +550,7 @@ describe('signOffSteps', () => {
     const waiting = await signOff(w.settings);
 
     expect(waiting).toMatchObject({ kind: 'waiting', waitsFor: { taskId: w.people.id } });
-    expect(landed()).toEqual([]);
+    expect(w.landed()).toEqual([]);
     expect(listSignOffWaits(w.h.store.db, w.opened.pass.id)).toMatchObject([
       { taskId: w.settings.id, waitsForTaskId: w.people.id },
     ]);
@@ -599,7 +577,7 @@ describe('signOffSteps', () => {
     );
 
     expect(done).toMatchObject({ kind: 'signed_off', sharedLanded: [1] });
-    expect(landed()).toEqual(['Shared change 1 of People: UI work', 'Settings: UI work']);
+    expect(w.landed()).toEqual(['Shared change 1 of People: UI work', 'Settings: UI work']);
     expect(listSignOffWaits(w.h.store.db, w.opened.pass.id)).toEqual([]);
   });
 });
@@ -611,8 +589,6 @@ describe("a sign-off from the pass's copy", () => {
     scratch.cleanup();
   });
 
-  // Value: protects=a sign-off lands from the pass's copy; fails_when=a pass git call runs in Your
-  // folder; why_new=git merges/worktrees; no_claim=take-out and hand edits
   it("lands one commit on the pass's branch from the copy and leaves Your folder as it was", async () => {
     w = await openPassWorld();
     // Your folder moves to another branch with one uncommitted edit; the pass's branch is then free
@@ -638,7 +614,7 @@ describe("a sign-off from the pass's copy", () => {
     const done = await signOff(w.settings);
 
     expect(done).toMatchObject({ kind: 'signed_off' });
-    expect(landed()).toEqual(['Settings: UI work']);
+    expect(w.landed()).toEqual(['Settings: UI work']);
     expect(onBranch('src/settings/page.tsx')).toBe('tidied in the copy');
     expect(readFileSync(join(copy, 'src/settings/page.tsx'), 'utf8')).toBe('tidied in the copy\n');
     expect(folder()).toEqual(before);
@@ -735,7 +711,7 @@ describe('a waiting sign-off', () => {
     );
 
     expect(done).toMatchObject({ kind: 'not_now' });
-    expect(landed()).toEqual([]);
+    expect(w.landed()).toEqual([]);
     expect(getWorkstreamRow(w.h.store.db, w.runOf(w.settings)).state).toBe('WAITING_HUMAN');
     expect(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body).toBe(
       'Sign-off cancelled while it waited.',
@@ -785,7 +761,7 @@ describe('a Sign Off from the Ready card that does not land', () => {
     await w.h.jobs.idle();
     w.git$('switch', '-q', w.branch);
 
-    expect(landed()).toEqual([]);
+    expect(w.landed()).toEqual([]);
     expect(getInboxItem(w.h.store.db, card).state).toBe('OPEN');
     expect(listTaskThread(w.h.store.db, w.settings.id).at(-1)?.body).toMatch(
       /^Not signed off: .*elsewhere/,
@@ -901,6 +877,6 @@ describe('a Sign Off in flight', () => {
     expect(pageOf(w.settings)?.signOff).toBe('done');
     release();
     await w.h.jobs.idle();
-    expect(landed()).toEqual(['Settings: UI work']);
+    expect(w.landed()).toEqual(['Settings: UI work']);
   });
 });

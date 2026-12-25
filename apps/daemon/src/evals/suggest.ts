@@ -56,8 +56,6 @@ export interface EvalSuggesterDeps {
   /** The model question the areas use: it gets text and no tool. Null when there is no model. */
   readonly asker: AreaNamer | null;
   readonly logger: Logger;
-  /** Overrides `SUGGEST_MS` and `PROPOSE_MS`. */
-  readonly askMs?: number;
 }
 
 const NONE_YET =
@@ -156,7 +154,7 @@ export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
     );
     return {
       prompt: evalProposalsPrompt({ suites: evals.suites, signals, files }),
-      ms: deps.askMs ?? PROPOSE_MS,
+      ms: PROPOSE_MS,
       parse: (reply) =>
         parseProposals(
           reply,
@@ -176,7 +174,7 @@ export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
     const files = await readSuggestionFiles(deps.git, repoPath, request.where).catch(() => []);
     return {
       prompt: evalSuggestPrompt(request, files),
-      ms: deps.askMs ?? SUGGEST_MS,
+      ms: SUGGEST_MS,
       parse: (reply) => parseSuggestAnswer(request.kind, reply),
     };
   }

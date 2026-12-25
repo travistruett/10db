@@ -1,0 +1,57 @@
+/** What the command tests share: the command line run against a fake app, and a row of its task list. */
+import { z } from 'zod';
+import { httpApi, runCommand, type CommandDeps } from './index';
+
+const BASE = 'http://127.0.0.1:1';
+
+/** Text an answer carries that no command may print. */
+export const PRIVATE = 'PRIVATE-xyz';
+
+/** Runs `argv` against an app that answers each path with `answer`; what it asked and printed, or its refusal. */
+export async function runAgainst(argv: readonly string[], answer: (path: string) => Response) {
+  const asked: string[] = [];
+  const lines: string[] = [];
+  const deps: CommandDeps = {
+    // The network is the boundary: a fake fetch stands in for the app.
+    api: httpApi({ base: BASE, token: 't' }, null, (url, init) => {
+      const path = z.string().parse(url).slice(BASE.length);
+      asked.push(`${init?.method ?? ''} ${path}`);
+      return Promise.resolve(answer(path));
+    }),
+    out: (line) => lines.push(line),
+    cwd: '/',
+    git: () => null,
+    readFile: () => '',
+    realpath: (path) => path,
+    fileSize: () => 0,
+  };
+  try {
+    await runCommand(argv, deps);
+    return { asked, out: lines.join('\n') };
+  } catch (e) {
+    return { asked, out: lines.join('\n'), error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** A row of the task list for an open task, with private text in the fields no view prints. */
+export function listRow(id: string, title: string, more: Record<string, unknown>) {
+  return {
+    id,
+    title,
+    why: PRIVATE,
+    boardOrder: 1,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    criteriaCount: 1,
+    status: 'open',
+    boardStatus: 'ready',
+    areas: [PRIVATE],
+    rigor: null,
+    effectiveRigor: 'standard',
+    kinds: [],
+    landing: { kind: 'base' },
+    workspaceMode: 'shared',
+    placementReason: PRIVATE,
+    boardColumnId: null,
+    ...more,
+  };
+}

@@ -160,7 +160,8 @@ export function unrehearsedTasks(
 
 // --- The tools ----------------------------------------------------------------------------------
 
-const line = (ctx: WriteContext, shapeId: ShapeId, body: string): void => {
+/** A dimmed line of the Plan's transcript: what a tool of Claude's did. */
+export const insertToolLine = (ctx: WriteContext, shapeId: ShapeId, body: string): void => {
   insertShapeMessage(ctx, shapeId, {
     author: ShapeMessageAuthor.Claude,
     kind: ShapeMessageKind.Tool,
@@ -257,7 +258,11 @@ export function reportFinding(
     !efforts(ctx.tx, shapeId).some((r) => r.key === input.effortKey)
   ) {
     const task = input.taskKey ?? input.effortKey;
-    line(ctx, shapeId, `report_finding · rehearsal · ${task} · discarded, the task changed`);
+    insertToolLine(
+      ctx,
+      shapeId,
+      `report_finding · rehearsal · ${task} · discarded, the task changed`,
+    );
     return {
       discarded: true,
       why: `${task} changed while you read it; this report is for an earlier version and was not kept.`,
@@ -274,7 +279,11 @@ export function reportFinding(
     if (input.taskKey !== undefined && !taskKeys.includes(input.taskKey))
       throw new InvalidError(`${input.effortKey} has no task ${input.taskKey}`);
     if (report.kind === 'none') {
-      line(ctx, shapeId, `report_finding · ${reviewer} · ${input.effortKey} · nothing to report`);
+      insertToolLine(
+        ctx,
+        shapeId,
+        `report_finding · ${reviewer} · ${input.effortKey} · nothing to report`,
+      );
       return { recorded: true };
     }
     const row = insertShapeFinding(ctx, {
@@ -289,7 +298,7 @@ export function reportFinding(
       taskHash:
         input.taskKey === undefined ? null : (effort.taskHashes[input.taskKey]?.hash ?? null),
     });
-    line(
+    insertToolLine(
       ctx,
       shapeId,
       `report_finding · ${reviewer} · ${report.severity} · ${input.effortKey} · ${report.text}`,
@@ -312,7 +321,11 @@ export function reportFinding(
     );
   const current = effort.taskHashes[taskKey]?.hash;
   if (current !== input.taskHash) {
-    line(ctx, shapeId, `report_finding · rehearsal · ${taskKey} · discarded, the task changed`);
+    insertToolLine(
+      ctx,
+      shapeId,
+      `report_finding · rehearsal · ${taskKey} · discarded, the task changed`,
+    );
     return {
       discarded: true,
       why: `${taskKey} changed while you read it; this report is for an earlier version and was not kept.`,
@@ -340,8 +353,8 @@ export function reportFinding(
         taskHash: input.taskHash,
       });
     }
-    line(ctx, shapeId, `report_finding · rehearsal · ${taskKey} · ${report.text}`);
-  } else line(ctx, shapeId, `report_finding · rehearsal · ${taskKey} · nothing to ask`);
+    insertToolLine(ctx, shapeId, `report_finding · rehearsal · ${taskKey} · ${report.text}`);
+  } else insertToolLine(ctx, shapeId, `report_finding · rehearsal · ${taskKey} · nothing to ask`);
   // `none` closes the rehearsal, as does a question marked final.
   if (report.kind === 'none' || input.final === true) {
     recordRehearsal(ctx, {
@@ -365,7 +378,7 @@ export function resolveFinding(
   const finding = getShapeFinding(ctx.tx, input.findingId);
   if (finding.shapeId !== shapeId) throw new NotFoundError('shape finding', input.findingId);
   settleShapeFinding(ctx, input.findingId, ShapeFindingState.Resolved, input.how);
-  line(ctx, shapeId, `resolve_finding · ${finding.effortKey} · ${input.how}`);
+  insertToolLine(ctx, shapeId, `resolve_finding · ${finding.effortKey} · ${input.how}`);
   return { resolved: true };
 }
 
@@ -401,6 +414,6 @@ export function writeSpec(
     bundleNumber: null,
     authoredAt: null,
   });
-  line(ctx, shapeId, `write_spec · ${input.effortKey}`);
+  insertToolLine(ctx, shapeId, `write_spec · ${input.effortKey}`);
   return { written: true };
 }

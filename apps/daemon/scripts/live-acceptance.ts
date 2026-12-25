@@ -10,6 +10,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import {
+  Answerer,
+  ANSWERER_HEADER,
   HealthResponse,
   InboxItemDto,
   MCP_APPROVAL_DETAIL,
@@ -257,6 +259,8 @@ async function api<T>(schema: z.ZodType<T>, path: string, init: RequestInit = {}
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
   headers.set('Content-Type', 'application/json');
+  // The person running this answers its cards as the builder.
+  headers.set(ANSWERER_HEADER, Answerer.Builder);
   const res = await fetch(`${url}${path}`, { ...init, headers });
   if (!res.ok)
     throw new Error(`${init.method ?? 'GET'} ${path} → ${String(res.status)} ${await res.text()}`);
@@ -521,7 +525,6 @@ async function main(): Promise<void> {
       'Session baseline context': baseline
         ? `${String(baseline.min)}–${String(baseline.max)}% (first reading of ${String(baseline.sessions)} session(s))`
         : 'not measured',
-      // The research notes test rejects home paths; a TMPDIR under the home folder would leak one.
       'Work dir': work.replace(homedir(), '~'),
     },
   });
