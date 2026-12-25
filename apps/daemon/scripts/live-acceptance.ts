@@ -521,7 +521,6 @@ async function main(): Promise<void> {
       'Session baseline context': baseline
         ? `${String(baseline.min)}–${String(baseline.max)}% (first reading of ${String(baseline.sessions)} session(s))`
         : 'not measured',
-      // The research notes test rejects home paths; a TMPDIR under the home folder would leak one.
       'Work dir': work.replace(homedir(), '~'),
     },
   });
