@@ -75,6 +75,17 @@ function readOnlySideEffects(verb: string, args: readonly string[]): GitVerdict 
 }
 
 /**
+ * Git's own options that take the next word as their value, so the verb stands after it; the others
+ * that do are refused outright.
+ */
+const VALUE_OPTIONS: ReadonlySet<string> = new Set([
+  '-C',
+  '--attr-source',
+  '--shallow-file',
+  '--super-prefix',
+]);
+
+/**
  * Git in a managed session is an allowlist: read-only verbs and branch listing. Anything else
  * changes the shared checkout, its config or a remote; commits go through the 10db commit tool,
  * and only the daemon pushes, to the URL pinned for the project.
@@ -89,7 +100,7 @@ export function gitVerdict(words: readonly string[]): GitVerdict {
     if (flag === '-c') {
       return { deny: 'git -c can run commands through config and is not allowed.' };
     }
-    i += flag === '-C' ? 2 : 1;
+    i += VALUE_OPTIONS.has(flag) ? 2 : 1;
   }
   const verb = words[i] ?? '';
   const args = words.slice(i + 1);

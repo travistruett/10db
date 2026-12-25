@@ -176,6 +176,8 @@ describe('passGitCall', () => {
       ['a search of pull requests for merges', 'gh pr list --search merge', null],
       ['a commit a submodule loop runs', 'git submodule foreach git commit -m x | cat', REFUSE],
       ['a push behind a word the shell fills in', 'git -C $dir log push', REFUSE],
+      ['a push after --attr-source', 'git --attr-source log push origin HEAD:main', REFUSE],
+      ['a commit after --shallow-file', 'git --shallow-file log commit -m x', REFUSE],
       ['a merge after a repository flag, piped', 'gh pr -R someone/else merge 1 | cat', REFUSE],
       ['a status beside a commit message file', 'git status && cat commit.txt', null],
     ];

@@ -269,6 +269,8 @@ const GIT_VALUE_OPTIONS: ReadonlySet<string> = new Set([
   '--namespace',
   '--super-prefix',
   '--config-env',
+  '--attr-source',
+  '--shallow-file',
 ]);
 /**
  * git commands that only read and run no other command, so a `merge`, `commit` or `push` among their

@@ -769,6 +769,17 @@ describe('shell commands', () => {
         decision: 'deny',
       },
       { name: 'git with -c config', command: 'git -c alias.s=!sh status', decision: 'deny' },
+      // An option that takes the next word as its value: the verb is the word after it.
+      ...['--attr-source', '--shallow-file', '--super-prefix'].map((option) => ({
+        name: `git ${option} before the verb`,
+        command: `git ${option} log push origin HEAD:main`,
+        decision: 'deny' as const,
+      })),
+      {
+        name: 'git --attr-source with a read-only verb',
+        command: 'git --attr-source HEAD log --oneline',
+        decision: 'allow',
+      },
       { name: 'git alias verb', command: 'git c -m x', decision: 'deny' },
       {
         name: 'git symbolic-ref',
