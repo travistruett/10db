@@ -97,6 +97,7 @@ export {
   PASS_GATE_NOTICE,
   passGateKind,
   type PassPullRequests,
+  type PassShipDeps,
 } from './pass-pr';
 export { createSlackPicturePost, type SlackPicturePost } from './slack-picture-post';
 export { taskChangedFiles } from './task-changed-files';
