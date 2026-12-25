@@ -958,14 +958,17 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     const record = readRecord(deps.state.db, projectId);
     if (record === null || !IN_FLIGHT.includes(record.state)) return;
     const reason = error instanceof Error ? error.message : String(error);
+    // A repairing run's row is fixing; one whose row already failed keeps the step it failed at.
     const step =
-      record.rows.find((row) => row.state === OnboardingRowState.Running)?.step ??
+      record.rows.find((row) => isWorking(row.state))?.step ??
+      record.failure?.step ??
       OnboardingStep.Read;
     save({
       ...record,
       state: OnboardingState.Failed,
       endedAt: now(),
       wait: null,
+      repair: null,
       rows: withRow(record.rows, step, { state: OnboardingRowState.Failed }),
       failure: {
         step,
