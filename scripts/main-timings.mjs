@@ -9,6 +9,8 @@ import { RunArtifacts, WorkflowRuns } from '../tests/repo/src/ci-runs.ts';
 import { ShardTimings } from '../tests/repo/src/test-report.ts';
 
 export const ARTIFACT_PREFIX = 'test-timings-';
+/** @param {unknown} json */
+const parseShardTimings = (json) => ShardTimings.parse(json);
 const RUNS_TO_SEARCH = 30;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
@@ -31,8 +33,11 @@ function parsedFrom(args, schema) {
   }
 }
 
-/** The parsed timings in `dir`, in any depth of folders; a file that doesn't parse is left out. */
-export function readTimings(dir) {
+/**
+ * The files in `dir` read with `parse`, a unit shard's timings unless told otherwise, in any depth of folders; a
+ * file that doesn't parse is left out.
+ */
+export function readTimings(dir, parse = parseShardTimings) {
   const timings = [];
   // No artifact downloaded means no folder at all.
   if (!existsSync(dir)) return timings;
@@ -40,7 +45,7 @@ export function readTimings(dir) {
     const path = join(dir, String(name));
     if (!statSync(path).isFile()) continue;
     try {
-      timings.push(ShardTimings.parse(JSON.parse(readFileSync(path, 'utf8'))));
+      timings.push(parse(JSON.parse(readFileSync(path, 'utf8'))));
     } catch (error) {
       process.stderr.write(`${path}: ${String(error)}\n`);
     }
@@ -64,12 +69,17 @@ export function timingArtifacts(repository, id, prefix = ARTIFACT_PREFIX) {
   return listed.filter(({ name, expired }) => name.startsWith(prefix) && !expired).length;
 }
 
-/** Run `id`'s parsed timings, or null when the download fails. */
-export function downloadTimings(repository, id) {
+/** Run `id`'s parsed timings, or null when the download fails; `parse` and `prefix` say which artifacts. */
+export function downloadTimings(
+  repository,
+  id,
+  parse = parseShardTimings,
+  prefix = ARTIFACT_PREFIX,
+) {
   const dir = mkdtempSync(join(tmpdir(), 'main-timings-'));
   try {
-    const args = ['run', 'download', String(id), '-R', repository, '-p', `${ARTIFACT_PREFIX}*`];
-    return gh([...args, '-D', dir]) === null ? null : readTimings(dir);
+    const args = ['run', 'download', String(id), '-R', repository, '-p', `${prefix}*`];
+    return gh([...args, '-D', dir]) === null ? null : readTimings(dir, parse);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
