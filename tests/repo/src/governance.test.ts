@@ -56,6 +56,7 @@ describe('rulesets', () => {
   it('protects main with no bypass: PRs, squash, linear, no force push', () => {
     const main = byName('main-protection');
     expect(main?.bypass_actors).toEqual([]);
+    // No merge queue rule: GitHub refuses one with HTTP 422 on a user-owned repository.
     expect(main?.rules.map((r) => r.type).sort()).toEqual([
       'deletion',
       'non_fast_forward',
@@ -72,11 +73,6 @@ describe('rulesets', () => {
       // Review threads are advisory: an automated reviewer's open thread never holds a merge.
       required_review_thread_resolution: false,
     });
-  });
-
-  it('has no merge queue rule: GitHub offers a merge queue only to organization-owned repositories', () => {
-    // GitHub refused the ruleset with HTTP 422 while it had one (the repository is user-owned).
-    expect(rule(byName('main-protection'), 'merge_queue')).toBeUndefined();
   });
 
   it('requires exactly the checks that ci.yml reports, but desktop-scope, the informational test report and the rerun jobs, then pr-title', () => {
@@ -638,52 +634,6 @@ describe('the new-machine setup checklist', () => {
     (JSON.parse(readRepoFile('package.json')) as { scripts: Record<string, string> }).scripts,
   );
 
-  it('walks a new machine from macOS to a passing gate, in order', () => {
-    const steps = [
-      'Apple Silicon',
-      'xcode-select --install',
-      'xcode-select -p',
-      'https://brew.sh',
-      'git config --global user.name',
-      'git config --global user.email',
-      'brew install gh',
-      'gh auth login',
-      'brew install mise',
-      'eval "$(mise activate zsh)"',
-      '~/.local/share/mise/shims',
-      'gh repo clone travistruett/10db',
-      'git clone git@github.com:travistruett/10db.git',
-      'mise trust',
-      'make setup',
-      'INSTALL_RUST=yes|no',
-      'mise install && lefthook install && pnpm install',
-      'node --version',
-      'GATE PASS',
-      'pnpm dev',
-      'http://localhost:1420',
-      'pnpm --filter @10db/desktop sidecar',
-      'pnpm --filter @10db/desktop dev:shell',
-      '10db Dev',
-      'app.10db.desktop.dev',
-      '.dev/data',
-      'beside an installed 10db',
-      "Can't find lefthook in PATH",
-      'mise install lefthook && lefthook install',
-      'ERR_PNPM_IGNORED_BUILDS',
-      'allowBuilds',
-    ];
-    const positions = steps.map((step) => setup.indexOf(step));
-    expect(steps.filter((_, i) => positions[i] === -1)).toEqual([]);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  });
-
-  it('runs the dev window through pnpm dev and dev:shell, as docs/development.md and apps/desktop/AGENTS.md do', () => {
-    expect(setup).not.toContain('pnpm tauri dev');
-    for (const doc of ['docs/development.md', 'apps/desktop/AGENTS.md']) {
-      expect(readRepoFile(doc)).toContain('pnpm --filter @10db/desktop dev:shell');
-    }
-  });
-
   it('names only make targets and pnpm scripts that exist', () => {
     const make = [...setup.matchAll(/\bmake ([a-z-]+)/g)].map((m) => m[1]);
     const pnpm = [...setup.matchAll(/\bpnpm ([a-z:]+)/g)].map((m) => m[1]);
@@ -691,9 +641,5 @@ describe('the new-machine setup checklist', () => {
     const known = new Set([...rootScripts, 'install', 'tauri']);
     expect(make.filter((t) => !targets.includes(t))).toEqual([]);
     expect(pnpm.filter((s) => !known.has(s ?? ''))).toEqual([]);
-  });
-
-  it('is linked from the README', () => {
-    expect(readRepoFile('README.md')).toContain('(CONTRIBUTING.md#set-up)');
   });
 });

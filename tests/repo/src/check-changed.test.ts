@@ -314,21 +314,25 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
+  function writeIn(dir: string, path: string, content: string): void {
+    mkdirSync(join(dir, path, '..'), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+
+  /** More files than one command line names in a FAILED line. */
+  const LONG_FILES = Array.from(
+    { length: 400 },
+    (_, n) => `apps/x/src/a-file-with-quite-a-long-name-${String(n)}.ts`,
+  );
+
   function runWithStubs(
     args: string[],
     files: Record<string, string> = {},
   ): { stdout: string; commands: string[] } {
     const dir = mkdtempSync(join(tmpdir(), 'check-changed-'));
     dirs.push(dir);
-    for (const [path, content] of Object.entries(files)) {
-      mkdirSync(join(dir, path, '..'), { recursive: true });
-      writeFileSync(join(dir, path), content);
-    }
-    mkdirSync(join(dir, 'scripts'));
-    copyFileSync(
-      join(repoRoot, 'scripts/check-changed.mjs'),
-      join(dir, 'scripts/check-changed.mjs'),
-    );
+    for (const [path, content] of Object.entries(files)) writeIn(dir, path, content);
+    copyScripts(dir);
     const bin = join(dir, 'bin');
     mkdirSync(bin);
     const log = join(dir, 'commands.log');
@@ -420,8 +424,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     const locked = ['apps/x/locked', 'apps/y/locked', 'apps/z/locked'];
     try {
       const write = (path: string, content: string) => {
-        mkdirSync(join(repo.dir, path, '..'), { recursive: true });
-        writeFileSync(join(repo.dir, path), content);
+        writeIn(repo.dir, path, content);
       };
       write('scripts/check-changed.mjs', readRepoFile('scripts/check-changed.mjs'));
       for (const name of ['x', 'y', 'z']) {
@@ -466,8 +469,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
     const repo = createThrowawayRepo('check-changed-names');
     try {
       const write = (path: string, content: string) => {
-        mkdirSync(join(repo.dir, path, '..'), { recursive: true });
-        writeFileSync(join(repo.dir, path), content);
+        writeIn(repo.dir, path, content);
       };
       write('scripts/check-changed.mjs', readRepoFile('scripts/check-changed.mjs'));
       write('apps/x/package.json', JSON.stringify({ name: 'x' }));
@@ -603,11 +605,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
   });
 
   it('keeps the FAILED line of a step with hundreds of files short, so the next ones stay in the tail 10db reads', () => {
-    const files = Array.from(
-      { length: 400 },
-      (_, n) => `apps/x/src/a-file-with-quite-a-long-name-${String(n)}.ts`,
-    );
-    const run = runFailing('exec\\ vp\\ fmt*|exec\\ vitest*', files);
+    const run = runFailing('exec\\ vp\\ fmt*|exec\\ vitest*', LONG_FILES);
     const failed = run.stdout.split('\n').filter((line) => line.startsWith('FAILED '));
     expect(failed).toEqual([
       'FAILED format: node scripts/check-changed.mjs (log .gate/format.log)',
@@ -616,11 +614,7 @@ describe('scripts/check-changed.mjs --precheck, run', () => {
   });
 
   it('names the pre-check to rerun when a step of the pre-check has too long a command', () => {
-    const files = Array.from(
-      { length: 400 },
-      (_, n) => `apps/x/src/a-file-with-quite-a-long-name-${String(n)}.ts`,
-    );
-    const run = runFailing('exec\\ vp\\ fmt*', files, ['--precheck']);
+    const run = runFailing('exec\\ vp\\ fmt*', LONG_FILES, ['--precheck']);
     expect(run.stdout).toContain(
       '\nFAILED format: node scripts/check-changed.mjs --precheck (log .gate/format.log)\n',
     );
