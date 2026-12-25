@@ -53,6 +53,30 @@ const PERMISSION_NOT_YET_BRIEFED: Readonly<Record<string, number>> = {
   'apps/daemon/src/chat/tools.ts': 1,
 };
 
+/** The daemon's own sources, each with its text. */
+function daemonSources(): { file: string; source: string }[] {
+  return globSync(SOURCE, { cwd: repoRoot })
+    .filter((file) => !file.endsWith('.test.ts'))
+    .map((file) => ({ file, source: readFileSync(`${repoRoot}/${file}`, 'utf8') }));
+}
+
+/** Where `find` finds a builder in the daemon, as `file:line`. */
+function placesOf(find: (source: string) => readonly { readonly line: number }[]): string[] {
+  return daemonSources().flatMap(({ file, source }) =>
+    find(source).map((builder) => `${file}:${String(builder.line)}`),
+  );
+}
+
+/** `count` of each daemon source, leaving out the files where it is zero. */
+function countByFile(count: (source: string) => number): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { file, source } of daemonSources()) {
+    const found = count(source);
+    if (found > 0) counts[file] = found;
+  }
+  return counts;
+}
+
 describe('every card builder declares its decider', () => {
   it('finds a builder that declares none and passes one that does', () => {
     const bare = `export const a = { tier: CardTier.Ask, urgency: Urgency.High, title: 'x' };`;
@@ -72,13 +96,7 @@ describe('every card builder declares its decider', () => {
   });
 
   it('holds for every card builder in the daemon', () => {
-    const undeclared = globSync(SOURCE, { cwd: repoRoot })
-      .filter((file) => !file.endsWith('.test.ts'))
-      .flatMap((file) =>
-        undeclaredBuilders(readFileSync(`${repoRoot}/${file}`, 'utf8')).map(
-          (builder) => `${file}:${String(builder.line)}`,
-        ),
-      );
+    const undeclared = placesOf(undeclaredBuilders);
     expect(undeclared, 'card builders with no `decision` (who decides the card)').toEqual([]);
   });
 
@@ -98,12 +116,7 @@ describe('every card builder declares its decider', () => {
   });
 
   it('holds: every builder card opens with a brief, bar the files still being converted', () => {
-    const unbriefed: Record<string, number> = {};
-    for (const file of globSync(SOURCE, { cwd: repoRoot })) {
-      if (file.endsWith('.test.ts')) continue;
-      const count = unbriefedBuilders(readFileSync(`${repoRoot}/${file}`, 'utf8')).length;
-      if (count !== 0) unbriefed[file] = count;
-    }
+    const unbriefed = countByFile((source) => unbriefedBuilders(source).length);
     // Converting a file lowers its number here; a number that is too high fails as much as one too low, so the
     // list only ever shrinks and a new builder card with no brief fails at once.
     expect(
@@ -119,14 +132,11 @@ describe('every card builder declares its decider', () => {
     expect(missing, 'files that raise a builder card and never call withBrief').toEqual([]);
 
     // A file that raises several permission cards writes a brief for each, not one for the first.
-    const unbriefed: Record<string, number> = {};
-    for (const file of globSync(SOURCE, { cwd: repoRoot })) {
-      if (file.endsWith('.test.ts')) continue;
-      const source = readFileSync(`${repoRoot}/${file}`, 'utf8');
+    const unbriefed = countByFile((source) => {
       const raised = source.match(/\bkind: (?:'permission'|InboxKind\.Permission)/g)?.length ?? 0;
       const briefed = source.match(/\bwithBrief\(/g)?.length ?? 0;
-      if (raised > briefed) unbriefed[file] = raised - briefed;
-    }
+      return raised - briefed;
+    });
     expect(
       unbriefed,
       'permission cards with no `withBrief`, by file (fix the card, not this list)',
@@ -142,12 +152,7 @@ describe('every card builder declares its decider', () => {
       1, 0, 0, 0,
     ]);
 
-    const unanswered: Record<string, number> = {};
-    for (const file of globSync(SOURCE, { cwd: repoRoot })) {
-      if (file.endsWith('.test.ts')) continue;
-      const count = unansweredBuilders(readFileSync(`${repoRoot}/${file}`, 'utf8')).length;
-      if (count !== 0) unanswered[file] = count;
-    }
+    const unanswered = countByFile((source) => unansweredBuilders(source).length);
     expect(
       unanswered,
       'cards that ask and give no `options`, by file (give the card its answers, not this list)',
@@ -164,13 +169,7 @@ describe('every card builder declares its decider', () => {
   });
 
   it("holds: no status card in the daemon is the builder's", () => {
-    const builderStatus = globSync(SOURCE, { cwd: repoRoot })
-      .filter((file) => !file.endsWith('.test.ts'))
-      .flatMap((file) =>
-        builderStatuses(readFileSync(`${repoRoot}/${file}`, 'utf8')).map(
-          (builder) => `${file}:${String(builder.line)}`,
-        ),
-      );
+    const builderStatus = placesOf(builderStatuses);
     expect(
       builderStatus,
       'status cards that name the builder (an ask, or a rule with an escalation)',

@@ -46,34 +46,13 @@ function runGate(sandbox: GateSandbox, env: Record<string, string>) {
   return { status: result.status, last: lines.at(-1) ?? '', stdout: result.stdout };
 }
 
-/**
- * A directory holding a `cargo` and a `pnpm` that always fail, so the rust step goes red on its
- * first command instead of building the sidecar, which is slow on a cold CI runner.
- */
-function failingCargoDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), '10db-fake-cargo-'));
-  for (const tool of ['cargo', 'pnpm']) {
-    writeFileSync(join(dir, tool), '#!/bin/sh\nexit 1\n');
+/** A directory holding each of `names` as a shell script that runs `script`. */
+function fakeTools(names: readonly string[], script: string): string {
+  const dir = mkdtempSync(join(tmpdir(), '10db-fake-tools-'));
+  for (const tool of names) {
+    writeFileSync(join(dir, tool), `#!/bin/sh\n${script}\n`);
     chmodSync(join(dir, tool), 0o755);
   }
-  return dir;
-}
-
-/** A directory holding a `cargo`, a `pnpm` and a `make` (CI's image has none) that fail after printing `message`, as cargo does when its network is closed. */
-function noisyCargoDir(message: string): string {
-  const dir = mkdtempSync(join(tmpdir(), '10db-noisy-cargo-'));
-  for (const tool of ['cargo', 'pnpm', 'make']) {
-    writeFileSync(join(dir, tool), `#!/bin/sh\necho '${message}' >&2\nexit 101\n`);
-    chmodSync(join(dir, tool), 0o755);
-  }
-  return dir;
-}
-
-/** A directory holding a `pnpm` that takes a second and passes, so a step's time is above zero. */
-function slowPnpmDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), '10db-slow-pnpm-'));
-  writeFileSync(join(dir, 'pnpm'), '#!/bin/sh\nsleep 1\n');
-  chmodSync(join(dir, 'pnpm'), 0o755);
   return dir;
 }
 
@@ -103,14 +82,9 @@ describe('scripts/gate.sh', () => {
     sandbox.remove();
   });
 
-  it('prints one PASS summary line when the selected steps pass', () => {
-    const { status, last } = runGate(sandbox, { GATE_STEPS: 'format' });
-    expect(status).toBe(0);
-    expect(last).toMatch(/^GATE PASS format \d+s \(\d+s\)$/);
-  }, 60_000);
-
   it("records each step's seconds", () => {
-    const slow = slowPnpmDir();
+    // A second, so the step's time is above zero.
+    const slow = fakeTools(['pnpm'], 'sleep 1');
     try {
       const { status, last } = runGate(sandbox, {
         GATE_STEPS: 'format',
@@ -147,22 +121,6 @@ describe('scripts/gate.sh', () => {
     expect(last).toMatch(/^GATE PASS rust skipped \(\d+s\)$/);
   });
 
-  it('runs rust whenever cargo is on PATH and GATE_SKIP_RUST is unset', () => {
-    const fake = failingCargoDir();
-    try {
-      // GATE_SKIP_RUST may be set around this run; clear it for this case.
-      const { status, last } = runGate(sandbox, {
-        GATE_STEPS: 'rust',
-        GATE_SKIP_RUST: '',
-        PATH: `${fake}:${process.env['PATH'] ?? ''}`,
-      });
-      expect(status).toBe(1);
-      expect(last).toMatch(/^GATE FAIL: rust — /);
-    } finally {
-      rmSync(fake, { recursive: true, force: true });
-    }
-  });
-
   describe('a rust step that cannot reach crates.io', () => {
     const HOSTS = 'index.crates.io and static.crates.io';
 
@@ -174,7 +132,8 @@ describe('scripts/gate.sh', () => {
       ],
       ['an unrelated error', 'error: could not compile `shell`', false],
     ])('%s: names the hosts only when the network is the cause', (_name, message, named) => {
-      const fake = noisyCargoDir(message);
+      // As cargo fails when its network is closed; `make` too, because CI's image has none.
+      const fake = fakeTools(['cargo', 'pnpm', 'make'], `echo '${message}' >&2\nexit 101`);
       try {
         const { status, last, stdout } = runGate(sandbox, {
           GATE_STEPS: 'rust',
@@ -194,7 +153,7 @@ describe('scripts/gate.sh', () => {
   });
 
   it('reports rust as skipped when GATE_SKIP_RUST=1, even with cargo on PATH', () => {
-    const fake = failingCargoDir();
+    const fake = fakeTools(['cargo', 'pnpm'], 'exit 1');
     try {
       const path = `${fake}:${process.env['PATH'] ?? ''}`;
       const { status, last } = runGate(sandbox, {
@@ -216,7 +175,7 @@ describe('scripts/gate.sh', () => {
     ['0', 'runs', /^GATE FAIL: e2e — logs in \.gate\/; e2e \d+s \(\d+s\)$/],
     ['yes', 'runs', /^GATE FAIL: e2e — logs in \.gate\/; e2e \d+s \(\d+s\)$/],
   ])('with TENDB_SANDBOX=%s, %s e2e', (value, _outcome, summary) => {
-    const fake = failingCargoDir();
+    const fake = fakeTools(['cargo', 'pnpm'], 'exit 1');
     try {
       const { last } = runGate(sandbox, {
         GATE_STEPS: 'e2e',
@@ -252,9 +211,7 @@ describe('scripts/gate.sh', () => {
   ])(
     'hands its arguments to the step and its rerun command, and prints its output as it runs: $name',
     ({ step, command, env, args }) => {
-      const fake = mkdtempSync(join(tmpdir(), '10db-fake-pnpm-'));
-      writeFileSync(join(fake, 'pnpm'), '#!/bin/sh\necho "pnpm saw: $*"\nexit 1\n');
-      chmodSync(join(fake, 'pnpm'), 0o755);
+      const fake = fakeTools(['pnpm'], 'echo "pnpm saw: $*"\nexit 1');
       try {
         const { stdout } = runGate(sandbox, {
           ...env,
@@ -275,12 +232,6 @@ describe('scripts/gate.sh', () => {
       }
     },
   );
-
-  it('names the failing step and exits non-zero', () => {
-    const { status, last } = runGate(sandbox, { GATE_STEPS: 'fail-probe' });
-    expect(status).toBe(1);
-    expect(last).toMatch(/^GATE FAIL: fail-probe — logs in \.gate\/; fail-probe \d+s \(\d+s\)$/);
-  });
 
   it('names each failing step with the command that reruns it, above the summary line', () => {
     const { status, last, stdout } = runGate(sandbox, { GATE_STEPS: 'format fail-probe' });

@@ -8,7 +8,6 @@ import {
   REVIEW_V,
   ReviewInstallId,
   ReviewNoteId,
-  ReviewSessionId,
   RouterCheckAnswer,
   RouterCheckBody,
   type CreateInstallAnswer,
@@ -136,67 +135,38 @@ async function route(
   config: RouterConfig,
 ): Promise<Route> {
   const method = request.method;
-  const body = async <T>(schema: z.ZodType<T>) => readJsonBody(request, schema, CONTROL_BODY_MAX);
+  const withBody = async <T>(
+    schema: z.ZodType<T>,
+    toCall: (value: T) => ControlCall,
+  ): Promise<Route> => {
+    const parsed = await readJsonBody(request, schema, CONTROL_BODY_MAX);
+    return parsed.ok ? { call: toCall(parsed.value) } : { response: badBody(parsed.reason) };
+  };
   const notFound = { response: refusal(404, 'not_found') };
-  const [first, second, third, fourth] = path;
-  if (path.length === 1 && first === 'door-key' && method === 'PUT') {
-    const parsed = await body(PutDoorKeyBody);
-    return parsed.ok
-      ? { call: { kind: 'putDoorKey', key: parsed.value.key } }
-      : { response: badBody(parsed.reason) };
-  }
+  const [first, second, third] = path;
+  if (path.length === 1 && first === 'door-key' && method === 'PUT')
+    return withBody(PutDoorKeyBody, ({ key }) => ({ kind: 'putDoorKey', key }));
   if (path.length === 1 && first === 'install' && method === 'DELETE')
     return { call: { kind: 'deleteInstall' } };
-  if (path.length === 1 && first === 'check' && method === 'POST') {
-    const parsed = await body(RouterCheckBody);
-    return parsed.ok
-      ? { call: { kind: 'check', password: parsed.value.password, label: null } }
-      : { response: badBody(parsed.reason) };
-  }
-  if (path.length === 1 && first === 'links' && method === 'POST') {
-    const parsed = await body(CreateLinkBody);
-    return parsed.ok
-      ? { call: { kind: 'createLink', body: parsed.value } }
-      : { response: badBody(parsed.reason) };
-  }
+  if (path.length === 1 && first === 'check' && method === 'POST')
+    return withBody(RouterCheckBody, ({ password }) => ({ kind: 'check', password, label: null }));
+  if (path.length === 1 && first === 'links' && method === 'POST')
+    return withBody(CreateLinkBody, (body) => ({ kind: 'createLink', body }));
   if (path.length === 1 && first === 'mail' && method === 'GET') return { call: { kind: 'mail' } };
-  if (path.length === 2 && first === 'mail' && second === 'ack' && method === 'POST') {
-    const parsed = await body(MailAckBody);
-    return parsed.ok
-      ? { call: { kind: 'ack', body: parsed.value } }
-      : { response: badBody(parsed.reason) };
-  }
+  if (path.length === 2 && first === 'mail' && second === 'ack' && method === 'POST')
+    return withBody(MailAckBody, (body) => ({ kind: 'ack', body }));
   if (path.length === 3 && first === 'notes' && third === 'status' && method === 'PUT') {
     const id = ReviewNoteId.safeParse(second);
     if (!id.success) return notFound;
-    const parsed = await body(PutNoteStatusBody);
-    return parsed.ok
-      ? { call: { kind: 'noteStatus', id: id.data, body: parsed.value } }
-      : { response: badBody(parsed.reason) };
+    return withBody(PutNoteStatusBody, (body) => ({ kind: 'noteStatus', id: id.data, body }));
   }
   if (first !== 'links' || second === undefined) return notFound;
   const label = await checkLabel(config.labelKey, second);
   if (label === null || installOf(label) !== install) return notFound;
-  if (path.length === 2 && method === 'PUT') {
-    const parsed = await body(PutLinkBody);
-    return parsed.ok
-      ? { call: { kind: 'putLink', label, body: parsed.value } }
-      : { response: badBody(parsed.reason) };
-  }
-  if (path.length === 3 && third === 'check' && method === 'POST') {
-    const parsed = await body(RouterCheckBody);
-    return parsed.ok
-      ? { call: { kind: 'check', password: parsed.value.password, label } }
-      : { response: badBody(parsed.reason) };
-  }
-  if (path.length === 3 && third === 'sessions' && method === 'GET')
-    return { call: { kind: 'listSessions', label } };
-  if (path.length === 4 && third === 'sessions' && method === 'DELETE') {
-    const session = ReviewSessionId.safeParse(fourth);
-    return session.success
-      ? { call: { kind: 'endSession', label, session: session.data } }
-      : notFound;
-  }
+  if (path.length === 2 && method === 'PUT')
+    return withBody(PutLinkBody, (body) => ({ kind: 'putLink', label, body }));
+  if (path.length === 3 && third === 'check' && method === 'POST')
+    return withBody(RouterCheckBody, ({ password }) => ({ kind: 'check', password, label }));
   return notFound;
 }
 

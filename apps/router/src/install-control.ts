@@ -1,5 +1,4 @@
 import {
-  LinkSessionsAnswer,
   REVIEW_V,
   ReviewInstallId,
   type CreateLinkBody,
@@ -8,7 +7,6 @@ import {
   type PutNoteStatusBody,
   type ReviewLabel,
   type ReviewNoteId,
-  type ReviewSessionId,
   type RouterCheckAnswer,
 } from '@10db/contracts';
 import { CloudflareApiError, deleteInstallTunnel, probeToken } from './cloudflare-api';
@@ -16,7 +14,7 @@ import { pbkdf2 } from './digests';
 import { randomBytes } from './encoding';
 import { shellHost, type RouterConfig } from './env';
 import { dropSessions, endLink, linkRow, type InstallRow } from './install-store';
-import { answer, iso, NO_CONTENT, NOT_FOUND, type ControlAnswer } from './control-answer';
+import { answer, NO_CONTENT, NOT_FOUND, type ControlAnswer } from './control-answer';
 import { ack, mail, noteStatus } from './install-mail';
 import { mintLabel } from './label';
 
@@ -29,8 +27,6 @@ export type ControlCall =
   | { kind: 'check'; password: boolean; label: ReviewLabel | null }
   | { kind: 'createLink'; body: CreateLinkBody }
   | { kind: 'putLink'; label: ReviewLabel; body: PutLinkBody }
-  | { kind: 'listSessions'; label: ReviewLabel }
-  | { kind: 'endSession'; label: ReviewLabel; session: ReviewSessionId }
   | { kind: 'mail' }
   | { kind: 'ack'; body: MailAckBody }
   | { kind: 'noteStatus'; id: ReviewNoteId; body: PutNoteStatusBody };
@@ -112,31 +108,6 @@ function putLink(at: Controller, label: ReviewLabel, body: PutLinkBody): Control
   return NO_CONTENT;
 }
 
-function listSessions(at: Controller, label: ReviewLabel): ControlAnswer {
-  if (linkRow(at.sql, label) === null) return NOT_FOUND;
-  const rows = at.sql
-    .exec<{ id: string; started_at: number; last_seen_at: number }>(
-      'SELECT id, started_at, last_seen_at FROM sessions WHERE label = ? ORDER BY started_at LIMIT 1000',
-      label,
-    )
-    .toArray();
-  const sessions = LinkSessionsAnswer.parse({
-    v: REVIEW_V,
-    sessions: rows.map((row) => ({
-      id: row.id,
-      startedAt: iso(row.started_at),
-      lastSeenAt: iso(row.last_seen_at),
-    })),
-  });
-  return answer(200, sessions);
-}
-
-function endSession(at: Controller, label: ReviewLabel, session: ReviewSessionId): ControlAnswer {
-  at.sql.exec('DELETE FROM sessions WHERE id = ? AND label = ?', session, label);
-  at.sql.exec('DELETE FROM tickets WHERE session = ? AND label = ?', session, label);
-  return NO_CONTENT;
-}
-
 async function deleteInstall(at: Controller): Promise<ControlAnswer> {
   try {
     await deleteInstallTunnel(at.config, {
@@ -164,10 +135,6 @@ export async function control(at: Controller, call: ControlCall): Promise<Contro
       return createLink(at, call.body);
     case 'putLink':
       return putLink(at, call.label, call.body);
-    case 'listSessions':
-      return listSessions(at, call.label);
-    case 'endSession':
-      return endSession(at, call.label, call.session);
     case 'mail':
       return mail(at.sql);
     case 'ack':

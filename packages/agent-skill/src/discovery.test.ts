@@ -136,10 +136,6 @@ const projectRow = (id: string, name: string) => ({
 
 // Each CLI call is a process of its own, which a loaded runner spawns slowly.
 describe('10db-task discovery, bundled, with no app, project or token', { timeout: 60_000 }, () => {
-  // Value: protects=an agent can learn the installed CLI's commands and version offline; fails_when=help
-  // needs the app, drops a registered command, or states a wrong signature or version; why_new=the CLI is
-  // the contract every agent session reads before it acts, and no test ran it without a daemon;
-  // no_claim=each usage line matches what its command parses.
   it('lists every command, its signature and the installed version', async () => {
     const all = await listing('help', '--json');
     expect(all.commands.map((c) => c.name)).toEqual(COMMAND_NAMES);
@@ -200,9 +196,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     writeFileSync(versionFile, shipped);
   });
 
-  // Value: protects=each fake app's requests and files are its own; fails_when=two fake apps share a port,
-  // token or cleanup folder; why_new=escaped bug: a timed-out test's cleanup removed the next test's app in
-  // CI; no_claim=a timed-out test's processes stop.
+  // A timed-out test's cleanup once removed the next test's app.
   it("keeps a fake app that runs late out of the next one's calls and files", async () => {
     const answer = (_call: string, response: ServerResponse) => {
       response.end(JSON.stringify({ id: 'inb_1', title: 'Which?' }));
@@ -221,9 +215,6 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     }
   });
 
-  // Value: protects=asking for help never performs the action asked about; fails_when=--help reaches the
-  // app, or a free-text note that only mentions it is taken for a request for help; why_new=permissions: help
-  // on start, create, answer or retry must not spend or write; no_claim=every command was tried.
   it('calls nothing when asked for help on an action, and keeps a note that mentions it', async () => {
     const app = await fakeApp((_call, response) => {
       response.end(JSON.stringify({ id: 'inb_1', title: 'Which?' }));
@@ -261,10 +252,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     }
   });
 
-  // Value: protects=an unsupported or mistyped argument never starts, ships, abandons or writes;
-  // fails_when=the bundled CLI sends any request for an unsupported, duplicate, missing or extra argument, or
-  // stops sending a valid call; why_new=escaped bug and permissions core: --dry-run on
-  // start/ship/abandon/retry/answer performed the action; no_claim=the daemon's handling of valid calls.
+  // `--dry-run` on start, ship, abandon, retry and answer once performed the action.
   it('refuses an argument a mutating command does not take before anything is sent', async () => {
     const task = 'tsk_01a00000-0000-7000-8000-000000000001';
     const batch = 'bat_01a00000-0000-7000-8000-000000000001';
@@ -395,10 +383,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     }
   });
 
-  // Value: protects=a harness reads one project's night without another's data; fails_when=a repeated
-  // date is silently resolved, a scoped read writes, or it prints another project's or machine-wide
-  // fields; why_new=escaped bug: report took the first of two --since dates and had no scoped read;
-  // no_claim=the daemon's figures are right.
+  // `report` once took the first of two `--since` dates.
   it('reads one project of the night report as JSON, and refuses ambiguous flags first', async () => {
     const other = 'other-secret';
     const projectOf = (projectId: string, name: string) => ({
@@ -563,10 +548,6 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     }
   });
 
-  // Value: protects=a script reads a run's latest review findings and how far they still stand;
-  // fails_when=a filed, sent-back or replaced rejection reads as current, absent findings read as none,
-  // session or summary data is printed, or a bad line calls the app; why_new=core pure rule table over
-  // retry and send-back evidence; no_claim=the daemon records results as these fixtures do.
   it("reads a run's latest review and whether it still stands, with one GET", async () => {
     const run = 'ws_01a00000-0000-7000-8000-000000000001';
     const at = (hour: number) => `2026-12-13T0${String(hour)}:00:00.000Z`;
@@ -797,10 +778,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     }
   });
 
-  // Value: protects=a paid eval bills the project the caller named by ID; fails_when=eval-run takes a name,
-  // a shared or ID-shaped name picks a project by listing order, or a refused preview or raised cap still
-  // starts; why_new=escaped bug: `eval-run same suite` started the first of two projects named same;
-  // no_claim=the daemon's own preview and cap checks.
+  // `eval-run same suite` once started the first of two projects named `same`.
   it('starts a paid eval only for an exact project ID, and reads a name only one project has', async () => {
     const idOf = (n: number) => `prj_01a00000-0000-7000-8000-00000000000${String(n)}`;
     const first = idOf(1);
@@ -958,10 +936,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     }
   });
 
-  // Value: protects=an unattended harness reads tasks only of the one project its folder is; fails_when=a
-  // strict context reads another project, picks between two or prints on a refusal, or a mistyped read line
-  // calls the app; why_new=permissions core and escaped bug: --cdw, a bare --cwd and extra words silently
-  // read every project; no_claim=the daemon's own answers.
+  // `--cdw`, a bare `--cwd` and extra words once silently read every project.
   it('reads only the one project a strict context matches, and refuses a mistyped read line', async () => {
     const base = mkdtempSync(join(root, 'repos-'));
     const env = { ...process.env, HOME: home };
@@ -1141,9 +1116,7 @@ describe('10db-task discovery, bundled, with no app, project or token', { timeou
     }
   });
 
-  // Value: protects=a name the CLI lacks fails loudly; fails_when=an Object property name such as
-  // `constructor` runs and exits 0, or unknown help exits 0; why_new=escaped bug: the registry lookup
-  // accepted inherited names; no_claim=a known command's own argument errors.
+  // The registry lookup once accepted inherited names.
   it('refuses unknown commands, inherited object names included, with exit code 2', async () => {
     for (const name of ['nope', 'constructor', 'toString', '__proto__']) {
       for (const args of [[name], ['help', name], [name, '--help']]) {

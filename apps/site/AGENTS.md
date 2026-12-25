@@ -3,19 +3,19 @@
 The 10db.app website: static pages served by a Cloudflare Worker with static assets and no script
 (`wrangler.jsonc`). Everything served is in `public/`.
 
-- **`public/index.html` is the home page**, hand-written HTML with its CSS and script inline: no build
+- **`public/index.html` is the home page**, hand-written HTML with its script and its own CSS inline: no build
   step, no framework. It commits to Selenized light; the product views inside it are Selenized dark, as
   the app ships. Its Factory, Inbox, Radar and other views are illustrative, not live data.
 - **`public/guide.html` is `/guide`**, the Field Guide: a vendor-neutral explainer of the AI coding
-  stack, linked from the home page's nav. It repeats the home page's tokens, header and footer, so a change to either
-  is made on every page (`index.html`, `guide.html`, `approach.html`). Its product names are dated ("Updated December 2026"): the field renames
+  stack, linked from the home page's nav. Its tokens, base, header and footer are
+  `public/site.css`, which all three pages link. Its product names are dated ("Updated December 2026"): the field renames
   and retires tools often, so check each name against its vendor's own page when you change it.
   Its diagrams work without script; one inline script at the end adds the interactive parts
   (stack presets, the confidence bar, the context turns, the MCP plug-in, the section rail), and
   their controls hide until it runs (`html.js`). Numbers in them are illustrative and say so.
 - **`public/approach.html` is `/approach`**, Travis's own account of why 10db exists and what product
   engineering means, in the first person. Keep it available by direct URL only. Leave it out of the
-  navigation and keep the home page headline plain text. It repeats the same tokens, header and footer,
+  navigation and keep the home page headline plain text. It links the same `site.css`
   and adds Instrument Serif for the product half
   of its split. `travis.webp` is the hedcut portrait on it, recoloured to the site's ink and paper.
 - **Headers** are in `public/_headers`. The CSP allows inline style and script (the page has both) and

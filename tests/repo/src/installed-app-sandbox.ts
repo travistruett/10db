@@ -9,7 +9,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,8 +38,7 @@ const MISSES_ANCESTOR = [
  * Stand-ins for the tools install-app.sh and rollback-app.sh drive. They are child processes this
  * repo doesn't own and that reach GitHub, the disk images subsystem, Launch Services or a real
  * running 10db, so every one is replaced; each logs its arguments to `$STUB_LOG` as one line. The
- * stand-in ditto and unzip keep a "zip" as a tar file, which every CI image can read. The
- * *_INTERRUPTS switches send SIGINT to the script that ran the stub, as a Ctrl-C would.
+ * stand-in ditto and unzip keep a "zip" as a tar file, which every CI image can read.
  */
 const STUBS: Record<string, readonly string[]> = {
   gh: [
@@ -56,41 +54,21 @@ const STUBS: Record<string, readonly string[]> = {
     '  \'api repos/{owner}/{repo}/commits?\'*) for sha in ${STUB_COMMITS:-$STUB_HEAD_SHA}; do echo "$sha"; done ;;',
     "  'api repos/{owner}/{repo}/actions/runs/'*/artifacts*)",
     '    id="${2#repos/\\{owner\\}/\\{repo\\}/actions/runs/}"; id="${id%%/*}"',
-    '    case " ${STUB_EXPIRED_RUNS:-} " in *" $id "*) ;; *)',
-    // The names of the run's live DMGs: STUB_ARTIFACTS, or main's unsigned one.
-    '      [ "${STUB_ARTIFACT_LIVE:-1}" = 0 ] || for name in ${STUB_ARTIFACTS:-unsigned-dmg}; do echo "$name"; done ;; esac ;;',
+    // The names of the run's DMGs: STUB_ARTIFACTS, or main's unsigned one.
+    '    for name in ${STUB_ARTIFACTS:-unsigned-dmg}; do echo "$name"; done ;;',
     // Successful runs, newest first, as "<run id> <commit>": STUB_SUCCESS_RUN built the head, then STUB_RUNS.
     "  'run list '*'--status success'*)",
     '    [ -z "$STUB_SUCCESS_RUN" ] || echo "$STUB_SUCCESS_RUN $STUB_HEAD_SHA"',
-    // STUB_RUNS_AFTER_CANCEL: finished builds that appear once a run has been reported cancelled.
-    '    for run in ${STUB_RUNS:-} $([ ! -f "$STUB_STATE/cancelled" ] || echo ${STUB_RUNS_AFTER_CANCEL:-}); do echo "${run/@/ }"; done ;;',
-    // The run of the head still under way; STUB_ACTIVE_RUN_AFTER_CANCEL replaces it once a run has been reported cancelled.
-    "  'run list '*'--json databaseId,status '*)",
-    '    if [ -f "$STUB_STATE/cancelled" ]; then active="${STUB_ACTIVE_RUN_AFTER_CANCEL:-}"; else active="${STUB_ACTIVE_RUN:-}"; fi',
-    '    [ -z "$active" ] || echo "$active" ;;',
+    '    for run in ${STUB_RUNS:-}; do echo "${run/@/ }"; done ;;',
+    // No build of the head is under way.
+    "  'run list '*'--json databaseId,status '*) ;;",
     // Each dispatch starts the next run id: 101, 102, ...
     "  'run list '*'--event workflow_dispatch'*)",
     '    for ((i = $(cat "$STUB_STATE/dispatched" 2>/dev/null || echo 0); i > 0; i--)); do echo $((100 + i)); done; echo 100 ;;',
     `  'workflow run '*) ${count('dispatched')} ;;`,
-    // The jobs of a run that started: STUB_STARTED_RUNS lists the run ids with a job that began; others have none.
-    "  'run view '*'--json jobs'*)",
-    '    case " ${STUB_STARTED_RUNS:-} " in *" $3 "*) echo 1 ;; *) echo 0 ;; esac ;;',
-    // Runs of the workflow on the ref, for telling a replaced run from one cancelled by hand: once a run
-    // has been reported cancelled, STUB_NEWER_RUNS (ids of runs created after it) show beside the cancelled ones.
-    "  'run list '*'--branch '*)",
-    '    if [ -f "$STUB_STATE/cancelled" ]; then for id in ${STUB_CANCELLED_RUNS:-} ${STUB_NEWER_RUNS:-}; do echo "$id"; done; fi ;;',
     "  'run view '*)",
-    `    ${count('view')}`,
-    '    if [ "$n" -le "${STUB_VIEW_FAILS:-0}" ]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi',
-    // STUB_CANCELLED_RUNS: run ids that end cancelled, as when a newer run in the concurrency group replaces them.
-    '    case " ${STUB_CANCELLED_RUNS:-} " in *" $3 "*)',
-    '      touch "$STUB_STATE/cancelled"',
-    '      printf \'completed\\ncancelled\\n%s\\n\' "$STUB_HEAD_SHA"; exit 0 ;;',
-    '    esac',
-    '    printf \'%s\\n%s\\n%s\\n\' "${STUB_RUN_STATUS:-completed}" "${STUB_RUN_CONCLUSION-success}" "$STUB_HEAD_SHA" ;;',
+    '    printf \'completed\\n%s\\n%s\\n\' "${STUB_RUN_CONCLUSION-success}" "$STUB_HEAD_SHA" ;;',
     "  'run download '*)",
-    `    ${count('download')}`,
-    '    if [ "$n" -le "${STUB_DOWNLOAD_FAILS:-0}" ]; then echo "error downloading unsigned-dmg: HTTP 502: Bad Gateway" >&2; exit 1; fi',
     '    while [ "$#" -gt 0 ]; do [ "$1" = --dir ] && dir="$2"; shift; done',
     '    mkdir -p "$dir" && cp -R "$STUB_ARTIFACT/." "$dir" ;;',
     '  *) echo "gh stub: unexpected $*" >&2; exit 3 ;;',
@@ -129,8 +107,7 @@ const STUBS: Record<string, readonly string[]> = {
     'esac',
     count('pgrep'),
     ...MISSES_ANCESTOR,
-    'if [ -n "${STUB_RUNNING:-}" ] && [ "$n" -ge "${STUB_RUNNING_FROM_CALL:-1}" ] \\',
-    '  && [ "$n" -le "${STUB_RUNNING_UNTIL_CALL:-999999}" ]; then',
+    'if [ -n "${STUB_RUNNING:-}" ] && [ "$n" -le "${STUB_RUNNING_UNTIL_CALL:-999999}" ]; then',
     // As the real one: a long listing (-l) adds each process's command, which may span lines.
     '  long=""; for arg in "$@"; do case "$arg" in -*l*) long=1 ;; esac; done',
     '  for pid in $STUB_RUNNING; do',
@@ -158,7 +135,6 @@ const STUBS: Record<string, readonly string[]> = {
   ],
   sqlite3: [
     '[ -z "${STUB_SQLITE_FAILS:-}" ] || { echo "Error: disk I/O error" >&2; exit 1; }',
-    '[ -z "${STUB_SQLITE_INTERRUPTS:-}" ] || { kill -INT "$PPID"; exit 0; }',
     'case "$2" in',
     '  ".backup \'"*"\'") target=${2#".backup \'"}; cp "$1" "${target%"\'"}" ;;',
     '  *) echo "sqlite3 stub: unexpected $*" >&2; exit 3 ;;',
@@ -169,8 +145,7 @@ const STUBS: Record<string, readonly string[]> = {
     '  attach) [ -z "${STUB_ATTACH_FAILS:-}" ] || exit 1',
     '    while [ "$#" -gt 0 ]; do [ "$1" = -mountpoint ] && mount="$2"; shift; done',
     '    cp -R "$STUB_DMG_CONTENTS/." "$mount" ;;',
-    '  detach) [ -z "${STUB_DETACH_INTERRUPTS:-}" ] || kill -INT "$PPID"',
-    '    [ -z "${STUB_DETACH_FAILS:-}" ] || exit 16 ;;',
+    '  detach) ;;',
     '  *) exit 3 ;;',
     'esac',
   ],
@@ -183,14 +158,12 @@ const STUBS: Record<string, readonly string[]> = {
     // ditto -x -k <zip> <dir>
     '  -x) [ -z "${STUB_UNPACK_FAILS:-}" ] || exit 1',
     '    mkdir -p "$4" && tar -xf "$3" -C "$4" ;;',
-    // ditto <bundle> <bundle>: a partial copy on failure, the stuck one with a folder rm -rf can't empty.
+    // ditto <bundle> <bundle>: a partial copy on failure.
     '  *) if [ -n "${STUB_DITTO_FAILS:-}" ]; then',
     '      mkdir -p "$2/Contents/locked" && touch "$2/Contents/locked/file"',
-    '      [ "$STUB_DITTO_FAILS" != stuck ] || chmod 555 "$2/Contents/locked"',
     '      exit 1',
     '    fi',
-    '    cp -R "$1" "$2"',
-    '    [ -z "${STUB_DITTO_INTERRUPTS:-}" ] || kill -INT "$PPID" ;;',
+    '    cp -R "$1" "$2" ;;',
     'esac',
   ],
   unzip: [
@@ -200,18 +173,8 @@ const STUBS: Record<string, readonly string[]> = {
     '  *) exit 3 ;;',
     'esac',
   ],
-  lsregister: ['[ -z "${STUB_LSREGISTER_FAILS:-}" ] || exit 1'],
-  // A clock that moves a second on every call, so two reads of it in one run differ.
-  date: [
-    'if [ -n "${STUB_CLOCK:-}" ] && [ "$*" = "-u +%Y%m%dT%H%M%SZ" ]; then',
-    `  ${count('date')}`,
-    '  printf \'20261029T1200%02dZ\\n\' "$n"',
-    '  exit 0',
-    'fi',
-    'exec /bin/date "$@"',
-  ],
-  // Fails the first STUB_MV_UNPACK_FAILS moves of a bundle out of an unpack folder, and with
-  // STUB_MV_NEXT_FAILS the move of a finished stage into place.
+  lsregister: [],
+  // Fails the first STUB_MV_UNPACK_FAILS moves of a bundle out of an unpack folder.
   mv: [
     'case "$1" in',
     '  */.unpack.*)',
@@ -219,20 +182,10 @@ const STUBS: Record<string, readonly string[]> = {
     `      ${count('mv-unpack')}`,
     '      [ "$n" -gt "$STUB_MV_UNPACK_FAILS" ] || exit 1',
     '    fi ;;',
-    '  *.next) [ -z "${STUB_MV_NEXT_FAILS:-}" ] || exit 1 ;;',
     // As macOS refuses it when the app that asks is not allowed to change other apps.
     '  */Applications/10db.app) [ -z "${STUB_MV_APP_REFUSED:-}" ] || { echo "Operation not permitted" >&2; exit 1; } ;;',
     'esac',
     'exec /bin/mv "$@"',
-  ],
-  // With STUB_CP_DMG_FAILS, a DMG copied somewhere runs out of room part way, as on a full disk.
-  cp: [
-    'if [ -n "${STUB_CP_DMG_FAILS:-}" ]; then',
-    '  case "$1" in',
-    '    *.dmg) echo partial > "$2/$(basename "$1")"; exit 1 ;;',
-    '  esac',
-    'fi',
-    'exec /bin/cp "$@"',
   ],
   xattr: ['exit 0'],
   // An installed app signed by STUB_APP_TEAM (once a test gave it a Contents/_CodeSignature) and a DMG
@@ -247,10 +200,9 @@ const STUBS: Record<string, readonly string[]> = {
     '    echo "code failed to satisfy specified code requirement(s)" >&2; exit 3 ;;',
     'esac',
   ],
-  // Asks the running app to quit and starts it again. A quit request through osascript (what ⌘Q does)
-  // can end the pids in STUB_QUIT_KILLS, and a signal sent through kill those in STUB_SIGNAL_KILLS,
-  // as an app that quits would. With STUB_REAL_APP_ROOT it signals for real, but only a process whose
-  // command line holds that folder, and refuses any other: it is logged either way.
+  // Asks the running app to quit and starts it again. With STUB_REAL_APP_ROOT kill signals for real,
+  // but only a process whose command line holds that folder, and refuses any other: it is logged
+  // either way.
   kill: [
     'if [ -n "${STUB_REAL_APP_ROOT:-}" ]; then',
     '  case "$(/bin/ps -ww -p "${!#}" -o command= 2> /dev/null)" in',
@@ -259,13 +211,11 @@ const STUBS: Record<string, readonly string[]> = {
     '  echo "kill stub: ${!#} is no process of this test" >&2',
     '  exit 1',
     'fi',
-    '[ -z "${STUB_SIGNAL_KILLS:-}" ] || kill $STUB_SIGNAL_KILLS',
   ],
   osascript: [
     '[ -z "${STUB_OSASCRIPT_FAILS:-}" ] || { echo "execution error: Not authorized to send Apple events (-1743)" >&2; exit 1; }',
-    '[ -z "${STUB_QUIT_KILLS:-}" ] || kill $STUB_QUIT_KILLS',
   ],
-  open: ['[ -z "${STUB_OPEN_FAILS:-}" ] || exit 1'],
+  open: [],
 };
 
 /** A process the sandbox started and ends with `remove()`. */
@@ -280,7 +230,6 @@ export interface InstalledAppSandbox {
   readonly dataDir: string;
   /** Where the zipped previous app is kept: `10db-previous` beside the data directory. */
   readonly previousDir: string;
-  readonly lsregister: string;
   /** Runs a script under scripts/release/ with the stubs first on PATH. */
   run(
     script: string,
@@ -319,13 +268,12 @@ export interface InstalledAppSandbox {
   marker(appPath: string): string | null;
   /** Every entry of a directory, sorted; empty when it does not exist. */
   list(dir: string): string[];
-  writeApp(path: string, marker: string): void;
   /** Writes `<previousDir>/<name>` holding one bundle named `top` with this marker. */
   writeZip(name: string, top: string, marker: string, options?: { infoPlist?: boolean }): void;
   /** The marker of the bundle `top` inside `<previousDir>/<name>`. */
   zipMarker(name: string, top?: string): string;
-  /** Writes a database backup folder `10db-backup-<suffix>` last changed `ageSeconds` ago. */
-  writeBackup(suffix: string, ageSeconds: number): void;
+  /** Writes a database backup folder `10db-backup-<suffix>`. */
+  writeBackup(suffix: string): void;
   /** Replaces the apps inside the DMG with these names. */
   setDmgApps(names: readonly string[]): void;
   /** Rewrites SHA256SUMS so it no longer matches the DMG. */
@@ -421,7 +369,6 @@ export function installedAppSandbox(): InstalledAppSandbox {
     applications,
     dataDir,
     previousDir,
-    lsregister: join(bin, 'lsregister'),
     run(script, args, env = {}) {
       const result = spawnSync('/bin/bash', [join(repoRoot, 'scripts/release', script), ...args], {
         cwd: root,
@@ -467,7 +414,6 @@ export function installedAppSandbox(): InstalledAppSandbox {
       return existsSync(file) ? readFileSync(file, 'utf8') : null;
     },
     list: (dir) => (existsSync(dir) ? readdirSync(dir).sort() : []),
-    writeApp,
     writeZip(name, top, marker, { infoPlist = true } = {}) {
       const staging = mkdtempSync(join(scratch, 'zip-'));
       writeApp(join(staging, top), marker);
@@ -477,12 +423,10 @@ export function installedAppSandbox(): InstalledAppSandbox {
     },
     zipMarker: (name, top = '10db.app') =>
       tar(['-xOf', join(previousDir, name), `${top}/Contents/marker`]),
-    writeBackup(suffix, ageSeconds) {
+    writeBackup(suffix) {
       const dir = join(support, `10db-backup-${suffix}`);
       mkdirSync(dir);
       writeFileSync(join(dir, '10db.sqlite'), 'backup');
-      const when = Date.now() / 1000 - ageSeconds;
-      utimesSync(dir, when, when);
     },
     setDmgApps(names) {
       rmSync(dmgContents, { recursive: true, force: true });

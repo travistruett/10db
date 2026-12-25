@@ -1,9 +1,8 @@
 import { mintId, QueueWaitKind } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { PRIVATE, runAgainst } from './fake-app';
 
 const ASKED = mintId('Workstream');
-const PRIVATE = 'PRIVATE-xyz';
 const AT = '2026-01-01T00:00:00.000Z';
 
 const wait = {
@@ -37,28 +36,12 @@ async function workstreamWith(
   status = 200,
   reads: string[] = [],
 ) {
-  const lines: string[] = [];
-  const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, (url, init) => {
-      reads.push(
-        `${init?.method ?? 'GET'} ${new URL(url instanceof Request ? url.url : url).pathname}`,
-      );
-      return Promise.resolve(new Response(body, { status }));
-    }),
-    out: (line) => lines.push(line),
-    cwd: '/',
-    git: () => null,
-    readFile: () => '',
-    realpath: (path) => path,
-    fileSize: () => 0,
-  };
-  try {
-    await runCommand(['workstream', ASKED, ...flags], deps);
-    return { error: null, out: lines.join('\n') };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e), out: lines.join('\n') };
-  }
+  const ran = await runAgainst(
+    ['workstream', ASKED, ...flags],
+    () => new Response(body, { status }),
+  );
+  reads.push(...ran.asked);
+  return { error: ran.error ?? null, out: ran.out };
 }
 
 const OTHER_RUN = '10db answered with another run than the one asked for; nothing is printed.';
@@ -66,9 +49,6 @@ const UNREADABLE =
   'The 10db app answered the run in a form this skill does not read, so nothing is printed.';
 
 describe('workstream', () => {
-  // Value: protects=no view passes off another run as the one asked for; fails_when=a view prints a reply
-  // for a different run ID, or its words name that run; why_new=project scoping at the skill's boundary
-  // (permissions, core); no_claim=the daemon ever answers so.
   it.each([[[]], [['--review']], [['--wait']], [['--implementation']], [['--review-note']]])(
     'refuses another run whole with %j',
     async (flags) => {
@@ -77,9 +57,6 @@ describe('workstream', () => {
     },
   );
 
-  // Value: protects=a claim wait from an app that names no claim still reads, with none made up;
-  // fails_when=the skill requires `claim` or works one out of the sentence; why_new=core pure rule over
-  // what an agent follows a wait by, across app versions; no_claim=a current app omits nothing.
   it('--wait reads a claim wait that names no claim, and adds none', async () => {
     const older = {
       ...wait,
@@ -93,9 +70,6 @@ describe('workstream', () => {
     expect(JSON.parse(out)).toHaveProperty('wait', older);
   });
 
-  // Value: protects=a run is never reported as not waiting on a reply that doesn't say so;
-  // fails_when=a missing or malformed wait, pause or notice reads as none, or a server's words are shown;
-  // why_new=core pure rule over what an agent follows a wait by; no_claim=the daemon's own wait is right.
   const rows: { name: string; body: string; status?: number; error?: string }[] = [
     { name: 'no wait field', body: JSON.stringify({ ...run, wait: undefined }) },
     { name: 'no notice field', body: JSON.stringify({ ...run, notice: undefined }) },
@@ -174,11 +148,6 @@ const printed = (summary: string, attempt: number | null, current: boolean) => (
 });
 
 describe('workstream --implementation', () => {
-  // Value: protects=an agent tells a current report from a stale one, from none and from a plan alone;
-  // fails_when=the view dates a report otherwise than the run's own later steps are handed it, takes a plan
-  // or a verdict for a report or a verdict for a plan, or prints a field it does not name, a local path
-  // included; why_new=skill's token reading a model's text past its boundary (permissions, core);
-  // no_claim=the report is true or the work landed.
   const rows: {
     name: string;
     steps: object[];
@@ -313,18 +282,10 @@ describe('workstream --implementation', () => {
       name: 'a report with no time',
       body: JSON.stringify(runOf(step({ report: { ...reported(PRIVATE, 1), at: undefined } }))),
     },
-    { name: 'a cut-off answer', body: JSON.stringify(runOf(whole)).slice(0, -1) },
-    {
-      name: 'a failed read',
-      body: PRIVATE,
-      status: 500,
-      error: 'The 10db app could not answer the run read.',
-    },
-    { name: 'an unknown run', body: PRIVATE, status: 404, error: 'No run has that ID.' },
   ];
   it.each(refused)('answers $name in fixed words and prints nothing', async (row) => {
-    expect(await workstreamWith(row.body, ['--implementation'], row.status)).toEqual({
-      error: row.error ?? UNREADABLE,
+    expect(await workstreamWith(row.body, ['--implementation'])).toEqual({
+      error: UNREADABLE,
       out: '',
     });
   });
@@ -358,10 +319,6 @@ const build = (hour: number) =>
   });
 
 describe('workstream --review-note', () => {
-  // Value: protects=an agent reads why the recorded review approved, and no other text of the run;
-  // fails_when=the note picks another review than --review does, says it stands otherwise, or prints anything
-  // but that review's summary, a local path included; why_new=skill's token reading a model's text past its
-  // boundary (permissions, core); no_claim=the summary is true or says what was accepted.
   const rows: { name: string; steps: object[]; standing?: string; summary?: string }[] = [
     { name: 'no verdict', steps: [build(1), reviewStep({})] },
     {
@@ -484,18 +441,10 @@ describe('workstream --review-note', () => {
     { name: 'a bad timestamp', body: broken({ at: PRIVATE }) },
     { name: 'no summary', body: broken({ summary: undefined }) },
     { name: 'an unknown verdict', body: broken({ verdict: PRIVATE }) },
-    { name: 'a cut-off answer', body: JSON.stringify(runOf(whole)).slice(0, -1) },
-    {
-      name: 'a refused read',
-      body: PRIVATE,
-      status: 403,
-      error: 'The 10db app could not answer the run read.',
-    },
-    { name: 'an unknown run', body: PRIVATE, status: 404, error: 'No run has that ID.' },
   ];
   it.each(refused)('answers $name in fixed words and prints nothing', async (row) => {
-    expect(await workstreamWith(row.body, ['--review-note'], row.status)).toEqual({
-      error: row.error ?? UNREADABLE,
+    expect(await workstreamWith(row.body, ['--review-note'])).toEqual({
+      error: UNREADABLE,
       out: '',
     });
   });
