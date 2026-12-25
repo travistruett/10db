@@ -11,10 +11,11 @@ const UUID_V7 = '[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 function idSchema<const B extends string>(prefixes: readonly [string, ...string[]], brand: B) {
   const [minted] = prefixes;
   const prefix = prefixes.length === 1 ? minted : `(?:${prefixes.join('|')})`;
-  return z
+  const schema = z
     .string()
     .regex(new RegExp(`^${prefix}_${UUID_V7}$`), `expected a ${brand} (${minted}_…)`)
     .brand<B>();
+  return Object.assign(schema, { minted });
 }
 
 const ID_SCHEMAS = {
@@ -90,79 +91,6 @@ const ID_SCHEMAS = {
   QaChecklistItem: idSchema(['qci'], 'QaChecklistItemId'),
 } as const;
 
-const ID_PREFIX = {
-  Account: 'acc',
-  Project: 'prj',
-  Task: 'tsk',
-  Workstream: 'ws',
-  Session: 'ses',
-  Handoff: 'hof',
-  Claim: 'clm',
-  InboxItem: 'inb',
-  ToolOp: 'top',
-  Evidence: 'evd',
-  BaseGateVerdict: 'bgv',
-  Decision: 'dec',
-  Deviation: 'dvn',
-  Source: 'src',
-  Proposal: 'prp',
-  PermissionRule: 'prm',
-  Persona: 'per',
-  Person: 'psn',
-  RoutingRule: 'rtr',
-  PersonContact: 'pcn',
-  StakeholderSend: 'snd',
-  ModelProfile: 'mpf',
-  Principle: 'pri',
-  Batch: 'bat',
-  BoardColumn: 'bcl',
-  Goal: 'gol',
-  GoalCriterion: 'gcr',
-  JudgeCall: 'jdg',
-  Shape: 'shp',
-  ShapeProposal: 'spp',
-  ShapeAccept: 'sac',
-  ShapeLink: 'slk',
-  ShapeFinding: 'shf',
-  SecondOpinion: 'sop',
-  ShapeQuestion: 'sqn',
-  ShapeAttachment: 'sat',
-  ShapeAttachmentRevision: 'sar',
-  ShapeEntry: 'sen',
-  ShapeEntryVersion: 'sev',
-  TaskContextCheck: 'tcx',
-  LandingGroup: 'lgp',
-  Kind: 'knd',
-  Pass: 'pas',
-  PassTurn: 'ptn',
-  TaskScreen: 'tsc',
-  LinearPost: 'lnp',
-  DesignCheck: 'dck',
-  PassPreviewMark: 'ppm',
-  TaskPageReport: 'tpr',
-  Conversation: 'cnv',
-  ConversationItem: 'cvi',
-  ConversationFile: 'cvf',
-  Chat: 'cht',
-  SkippedAction: 'skp',
-  Assumption: 'asm',
-  SkipListing: 'skl',
-  TrustGrant: 'tgr',
-  TrustPrecedent: 'tpd',
-  Device: 'dev',
-  PushSubscription: 'psh',
-  EvalLiveRun: 'elr',
-  EvalSweep: 'esw',
-  ReviewLink: 'rl',
-  ReviewGeneration: 'rg',
-  TaskAttachment: 'att',
-  TaskLink: 'tln',
-  ResearchRun: 'rrn',
-  ResearchFinding: 'rfn',
-  ResearchTopic: 'rtp',
-  QaChecklistItem: 'qci',
-} as const satisfies Record<keyof typeof ID_SCHEMAS, string>;
-
 export type IdKind = keyof typeof ID_SCHEMAS;
 export type IdOf<K extends IdKind> = z.infer<(typeof ID_SCHEMAS)[K]>;
 
@@ -172,7 +100,7 @@ export type IdOf<K extends IdKind> = z.infer<(typeof ID_SCHEMAS)[K]>;
  */
 export function mintId<K extends IdKind>(kind: K): IdOf<K> {
   // The schema for K parses a string it just built from K's prefix, so the cast is the boundary.
-  return ID_SCHEMAS[kind].parse(`${ID_PREFIX[kind]}_${uuidv7()}`) as IdOf<K>;
+  return ID_SCHEMAS[kind].parse(`${ID_SCHEMAS[kind].minted}_${uuidv7()}`) as IdOf<K>;
 }
 
 /** The UUID after an ID's prefix: what a row carries as its own id to a system that takes a UUID. */
@@ -182,7 +110,7 @@ export function idUuid(id: IdOf<IdKind>): string {
 
 /** The ID of `kind` whose UUID is `uuid`, as `idUuid` gave it; null for text that is not one. */
 export function idOfUuid<K extends IdKind>(kind: K, uuid: string): IdOf<K> | null {
-  const parsed = ID_SCHEMAS[kind].safeParse(`${ID_PREFIX[kind]}_${uuid}`);
+  const parsed = ID_SCHEMAS[kind].safeParse(`${ID_SCHEMAS[kind].minted}_${uuid}`);
   // The schema for K has just accepted the text, so the cast is the boundary, as in `mintId`.
   return parsed.success ? (parsed.data as IdOf<K>) : null;
 }
