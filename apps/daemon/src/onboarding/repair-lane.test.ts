@@ -249,20 +249,18 @@ describe.skipIf(process.env['TENDB_SANDBOX'] === '1')(
         }),
       });
       onboarding.start(live.project.id, OnboardingWhy.WorkItOut, { repair: true });
-      const deadline = Date.now() + 30_000;
-      while (readRecord(live.store.db, live.project.id)?.state !== OnboardingState.Proved) {
-        if (Date.now() > deadline) throw new Error('the run did not end proved');
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      await waitFor(
+        () => readRecord(live.store.db, live.project.id)?.state === OnboardingState.Proved,
+        30_000,
+      );
 
       // No gate ran for the session.
-      while (
-        openOnboardingTasks(live.store.db, live.project.id).length > 0 ||
-        gitIn(live.repoPath, 'worktree', 'list', '--porcelain').includes('work-out-app')
-      ) {
-        if (Date.now() > deadline + 10_000) throw new Error('the session did not end');
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+      await waitFor(
+        () =>
+          openOnboardingTasks(live.store.db, live.project.id).length === 0 &&
+          !gitIn(live.repoPath, 'worktree', 'list', '--porcelain').includes('work-out-app'),
+        40_000,
+      );
       for (const run of listWorkstreams(live.store.db, {}))
         expect(listEvidence(live.store.db, run.id).filter((e) => e.kind === 'gate')).toEqual([]);
       // The lane's sandbox and judge were told Docker is off, though the project has it on.

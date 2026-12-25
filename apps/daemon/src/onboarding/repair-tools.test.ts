@@ -10,6 +10,7 @@ import {
   recoverOn,
 } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
+import { waitFor } from '../../test/fixtures';
 import { createFolderHold } from '../folder-hold';
 import { silentLogger } from '../log';
 import { onboardingRef } from './branch';
@@ -81,14 +82,6 @@ function daemon() {
   });
 }
 
-async function until(read: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  while (!read()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
-
 const stateOf = (): string | undefined => readRecord(h.store.db, h.project.id)?.state;
 
 /** Commits `files` on the session's branch, in its own worktree. */
@@ -103,14 +96,11 @@ describe('prove_app on a repair session', () => {
   it('refuses a branch that is not ready to prove, and a pass keeps the commit it proved', async () => {
     const onboarding = daemon();
     onboarding.start(h.project.id, OnboardingWhy.WorkItOut, { repair: true });
-    await until(() => stateOf() === OnboardingState.Repairing, 'the session to begin');
+    await waitFor(() => stateOf() === OnboardingState.Repairing, 20_000);
     const record = readRecord(h.store.db, h.project.id);
     const taskId = record?.repair?.taskId;
     if (taskId === undefined) throw new Error('no session');
-    await until(
-      () => latestWorkstreamOf(h.store.db, taskId) !== undefined,
-      'the session to be cut',
-    );
+    await waitFor(() => latestWorkstreamOf(h.store.db, taskId) !== undefined, 20_000);
     const lane = h.worktreeRoot;
     const folder = (): string => {
       const out = h
@@ -168,7 +158,7 @@ describe('prove_app on a repair session', () => {
     expect(stateOf()).toBe(OnboardingState.Proved);
     expect(h.git$('rev-parse', onboardingRef(h.project.id))).toBe(head);
     expect(readRecord(h.store.db, h.project.id)?.branchChanges).toContain('10db.json');
-    await until(() => !existsSync(at), 'the session to end');
+    await waitFor(() => !existsSync(at), 20_000);
     // A restart's recovery, which sweeps abandoned branches, leaves the session's branch and its edits alone.
     await recoverOn(h);
     expect(h.git$('rev-parse', '10db/work-out-app')).toBe(head);
