@@ -129,6 +129,7 @@ const shapeDecision = (): z.ZodDefault<typeof JudgeDecisionConfig> =>
  * one minus it runs the call.
  */
 const LIMITS_FLOOR = 0.7;
+const CROSSES_LIMIT_DECISION: JudgeDecisionConfig = { ...DEFAULT_DECISION, floor: LIMITS_FLOOR };
 
 /**
  * The model the second opinion on limits starts on for an OpenRouter account: the one a replay of real lane calls
@@ -181,7 +182,7 @@ export const JudgeConfig = z.object({
     [JudgeDecision.TaskKinds]: shapeDecision(),
     [JudgeDecision.TaskPictures]: shapeDecision(),
     [JudgeDecision.TaskArea]: JudgeDecisionConfig.default({ ...TASK_AREA_DECISION }),
-    [JudgeDecision.CrossesLimit]: shapeDecision(),
+    [JudgeDecision.CrossesLimit]: JudgeDecisionConfig.default({ ...CROSSES_LIMIT_DECISION }),
     [JudgeDecision.CrossesLimitSecond]: JudgeDecisionConfig.default({ ...SECOND_OPINION_DECISION }),
     [JudgeDecision.TestValue]: shapeDecision(),
     [JudgeDecision.FindingSort]: shapeDecision(),
@@ -221,7 +222,7 @@ export const DEFAULT_JUDGE_CONFIG: JudgeConfig = {
     [JudgeDecision.TaskKinds]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskPictures]: { ...DEFAULT_DECISION },
     [JudgeDecision.TaskArea]: { ...TASK_AREA_DECISION },
-    [JudgeDecision.CrossesLimit]: { ...DEFAULT_DECISION, floor: LIMITS_FLOOR },
+    [JudgeDecision.CrossesLimit]: { ...CROSSES_LIMIT_DECISION },
     [JudgeDecision.CrossesLimitSecond]: { ...SECOND_OPINION_DECISION },
     [JudgeDecision.TestValue]: { ...DEFAULT_DECISION },
     [JudgeDecision.FindingSort]: { ...DEFAULT_DECISION },
