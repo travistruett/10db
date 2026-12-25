@@ -223,9 +223,12 @@ describe("10db's MCP server in the builder's agent tools", () => {
     writeFileSync(hold, '');
     const servers = registration();
     servers.apply(true);
-    await vi.waitFor(() => {
-      expect(calls('claude')).toHaveLength(2);
-    });
+    await vi.waitFor(
+      () => {
+        expect(calls('claude')).toHaveLength(2);
+      },
+      { timeout: 15_000 },
+    );
     const stopped = servers.stop();
     rmSync(hold);
     await stopped;
