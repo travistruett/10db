@@ -2156,6 +2156,17 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
+  /** The object the ref named exactly `ref` holds; null when there is no such ref. */
+  async function exactRef(c: Pinned, ref: string): Promise<string | null> {
+    // for-each-ref matches names, never guesses one: the line whose name is exactly `ref`, if any.
+    const listed = await git(c, ['for-each-ref', '--format=%(objectname) %(refname)', ref]);
+    const oid = listed
+      .split('\n')
+      .map((line) => line.split(' '))
+      .find(([, name]) => name === ref)?.[0];
+    return oid !== undefined && OBJECT_ID.test(oid) ? oid : null;
+  }
+
   /** Runs `fn` with a private index file seeded from `tip` (empty when null), removed afterwards. */
   async function withPrivateIndex<T>(
     c: Pinned,
@@ -5579,16 +5590,9 @@ export function createGit(opts: GitOptions = {}): Git {
       return found;
     },
     async remoteTrackingCommit(repo, branch) {
-      const ref = `refs/remotes/origin/${branch}`;
       const c = await pinned(repo);
-      // for-each-ref matches names, never guesses one: the line whose name is exactly `ref`, if any.
-      const listed = await git(c, ['for-each-ref', '--format=%(objectname) %(refname)', ref]);
-      const oid = listed
-        .split('\n')
-        .map((line) => line.split(' '))
-        .find(([, name]) => name === ref)?.[0];
-      if (oid === undefined || !OBJECT_ID.test(oid)) return null;
-      return revParse(c, `${oid}^{commit}`);
+      const oid = await exactRef(c, `refs/remotes/origin/${branch}`);
+      return oid === null ? null : revParse(c, `${oid}^{commit}`);
     },
     async filesAt(repo, rev) {
       // A rev that starts with a dash would be read as an option by ls-tree.
@@ -5937,7 +5941,7 @@ export function createGit(opts: GitOptions = {}): Git {
       return true;
     },
     async trackingTip(repo, branch) {
-      return revParse(await pinned(repo), `refs/remotes/origin/${branch}`);
+      return exactRef(await pinned(repo), `refs/remotes/origin/${branch}`);
     },
     async originBranchTips(repo, prefix, net) {
       const c = await pinned(repo);

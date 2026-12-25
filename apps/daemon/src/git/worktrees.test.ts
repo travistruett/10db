@@ -551,6 +551,9 @@ describe('deleteBranchIfAt', () => {
     pushedBranch('10db/t', first);
     await expect(git.trackingTip(main(), '10db/t')).resolves.toBe(first);
     await expect(git.trackingTip(main(), '10db/none')).resolves.toBeNull();
+    // A local branch can spell a remote ref's whole name: it is not that ref.
+    gitIn(main(), 'update-ref', 'refs/heads/refs/remotes/origin/10db/none', first);
+    await expect(git.trackingTip(main(), '10db/none')).resolves.toBeNull();
 
     gitIn(main(), 'branch', 'gone');
     await expect(git.deleteBranchIfAt(main(), 'gone', first)).resolves.toBe(true);
