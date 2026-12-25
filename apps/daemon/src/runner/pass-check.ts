@@ -108,7 +108,6 @@ export function raiseTurnFailed(
   ctx: WriteContext,
   input: {
     readonly pass: PassDto;
-    readonly task: TaskDto;
     readonly workstreamId: WorkstreamId;
     readonly turnId: PassTurnId;
     readonly reason: string;

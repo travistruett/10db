@@ -194,7 +194,6 @@ function settleTurn(
         toWaitingHuman(ctx, id, settle.fence);
         const flag = raiseTurnFailed(ctx, {
           pass,
-          task,
           workstreamId: id,
           turnId: turn.id,
           reason: settle.reason,

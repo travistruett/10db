@@ -23,7 +23,6 @@ import {
 export interface BuilderCheck {
   readonly workstreamId: WorkstreamId;
   readonly projectId: ProjectId;
-  readonly taskTitle: string;
   readonly baseHead: string;
   readonly head: string;
   readonly commits: readonly string[];

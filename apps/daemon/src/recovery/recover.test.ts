@@ -849,7 +849,6 @@ describe('recoverOnStartup for a project without a gate command', () => {
           : raiseBuilderCheck(ctx, {
               workstreamId: id,
               projectId: project.id,
-              taskTitle: seeded.task.title,
               evalLines: [],
               baseHead: 'a'.repeat(40),
               head: 'b'.repeat(40),
@@ -977,7 +976,6 @@ describe('recoverOnStartup for a workstream waiting for the builder to approve i
       const item = raisePlanApproval(ctx, {
         workstreamId: id,
         projectId: seeded.project.id,
-        taskTitle: seeded.task.title,
         plan: 'PLAN: edit src/api/a.txt.',
       });
       if (cardState !== 'OPEN') updateInboxItem(ctx, item.id, { state: cardState });
@@ -1058,7 +1056,6 @@ describe('a lane whose task is cancelled', () => {
       return raiseBuilderCheck(ctx, {
         workstreamId: plain.workstream.id,
         projectId: plain.project.id,
-        taskTitle: plain.task.title,
         evalLines: [],
         baseHead: 'a'.repeat(40),
         head: 'b'.repeat(40),

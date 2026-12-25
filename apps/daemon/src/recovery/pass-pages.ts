@@ -71,7 +71,6 @@ export async function recoverPage(
           kept === null
             ? raiseTurnFailed(ctx, {
                 pass,
-                task,
                 workstreamId: row.id,
                 turnId: latest.id,
                 reason: row.failureReason ?? UNRECORDED_FAILURE,
