@@ -26,6 +26,7 @@ import {
   StepRole,
   ShapeId,
   TaskDto,
+  type TaskId,
   TaskMessageAuthor,
   type UndoAction,
   Urgency,
@@ -447,6 +448,40 @@ describe('what an open action keeps for the builder', () => {
       expect((await send(BUILDER, method, path, body)).status, `${method} ${path}`).toBeLessThan(
         300,
       );
+  });
+
+  it("records a rigor and kinds an agent sets as the agent's, and never takes the builder's", async () => {
+    const task = { title: 'Gamma', acceptanceCriteria: ['it exists'], areas: ['src'] };
+    const set = { rigor: 'careful', kinds: [{ key: 'dependency', source: 'builder' }] };
+    const made = async (as: string) =>
+      TaskDto.parse(
+        (await send(as, 'POST', `/projects/${project.id}/tasks`, { ...task, ...set })).json,
+      );
+    const changed = async (as: string, id: TaskId, body: object) =>
+      TaskDto.parse((await send(as, 'PATCH', `/tasks/${id}`, body)).json);
+
+    const agents = await made(AGENT);
+    expect.soft(agents).toMatchObject({
+      rigorSource: 'agent',
+      kinds: [{ key: 'dependency', source: 'agent' }],
+    });
+    expect.soft(await changed(AGENT, agents.id, { rigor: 'critical' })).toMatchObject({
+      rigor: 'critical',
+      rigorSource: 'agent',
+    });
+    expect(await changed(BUILDER, agents.id, { rigor: 'critical' })).toMatchObject({
+      rigorSource: 'builder',
+    });
+
+    const yours = await made(BUILDER);
+    const both = [...set.kinds, { key: 'migration', source: 'builder' }];
+    expect(await changed(AGENT, yours.id, { rigor: 'careful', kinds: both })).toMatchObject({
+      rigorSource: 'builder',
+      kinds: [
+        { key: 'dependency', source: 'builder' },
+        { key: 'migration', source: 'agent' },
+      ],
+    });
   });
 
   it('never lets an agent make held work land by itself, over the API or the builder tools', async () => {

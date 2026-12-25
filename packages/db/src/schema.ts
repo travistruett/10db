@@ -671,7 +671,7 @@ export const tasks = sqliteTable(
       .$type<TaskKind[]>()
       .notNull()
       .default(sql`'[]'`),
-    /** Keys of kinds the builder took off the task; sizing never puts one back. */
+    /** Keys of kinds taken off the task by hand; sizing never puts one back. */
     kindsOff: text('kinds_off', { mode: 'json' })
       .$type<string[]>()
       .notNull()
