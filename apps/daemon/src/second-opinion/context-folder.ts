@@ -224,8 +224,9 @@ export async function writeContext(
         omitted.push(
           `${String(left)} secret, protected or unchecked ${left === 1 ? 'file' : 'files'} in the diff`,
         );
-    } catch {
-      omitted.push('the diff: this session has no changes to read yet');
+    } catch (error) {
+      // The error says why: no changes yet, or git or the secret check failing.
+      omitted.push(`the diff: ${error instanceof Error ? error.message : 'it could not be read'}`);
     }
   }
   if (has(opinion, SecondOpinionInclude.Conversation)) {
