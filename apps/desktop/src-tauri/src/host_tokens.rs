@@ -568,9 +568,7 @@ mod tests {
         list.write(dir).expect("write");
     }
 
-    // Value: protects=a known host's lookup never waits on another host's Keychain dialog;
-    // fails_when=ask takes the dialog lock before reading what is known; why_new=escaped bug merged in #1064;
-    // no_claim=two unknown hosts still ask one at a time.
+    // A known host's lookup never waits on another host's Keychain dialog.
     #[test]
     fn a_known_host_answers_while_a_dialog_is_open_for_another() {
         let dir = scratch("dialog");

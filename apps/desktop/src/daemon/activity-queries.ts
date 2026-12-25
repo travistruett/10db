@@ -10,6 +10,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type UseInfiniteQueryResult,
 } from '@tanstack/react-query';
 import { z } from 'zod';
 import { readJson, type DaemonClient } from './client';
@@ -46,6 +47,34 @@ async function fetchActivity(
   );
 }
 
+/** What a list that pages by cursor says beside its rows. */
+export function pagedRows(
+  query: Pick<
+    UseInfiniteQueryResult,
+    | 'hasNextPage'
+    | 'isFetchingNextPage'
+    | 'fetchNextPage'
+    | 'isPending'
+    | 'isPlaceholderData'
+    | 'isFetchNextPageError'
+    | 'error'
+  >,
+) {
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  return {
+    hasMore: hasNextPage,
+    loadingMore: isFetchingNextPage,
+    loadMore: () => {
+      if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+    },
+    isPending: query.isPending,
+    /** The rows are the previous list's, kept until the new list's first page arrives. */
+    isPlaceholder: query.isPlaceholderData,
+    error: query.isFetchNextPageError ? null : query.error,
+    moreError: query.isFetchNextPageError ? query.error : null,
+  };
+}
+
 /**
  * Notices newest first, 50 a page by the last page's cursor. The rows stay until a changed search or filter's
  * first page arrives. The return shape is `useInboxRows`'s, so `InboxRowList` takes it as is.
@@ -60,21 +89,8 @@ export function useActivityRows(list: ActivityList) {
     getNextPageParam: (page) => page.next,
     placeholderData: keepPreviousData,
   });
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
   const rows: readonly ActivityRow[] = (query.data?.pages ?? []).flatMap((page) => page.rows);
-  return {
-    rows,
-    hasMore: hasNextPage,
-    loadingMore: isFetchingNextPage,
-    loadMore: () => {
-      if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-    },
-    isPending: query.isPending,
-    /** The rows are the previous list's, kept until the new list's first page arrives. */
-    isPlaceholder: query.isPlaceholderData,
-    error: query.isFetchNextPageError ? null : query.error,
-    moreError: query.isFetchNextPageError ? query.error : null,
-  };
+  return { rows, ...pagedRows(query) };
 }
 
 /**

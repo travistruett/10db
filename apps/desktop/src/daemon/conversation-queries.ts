@@ -63,11 +63,6 @@ export function useConversation(id: ConversationId | null) {
   });
 }
 
-/** Every stored item of the conversation, in `seq` order, read a page at a time. */
-export function useConversationItems(id: ConversationId | null): readonly ConversationItemDto[] {
-  return useConversationItemsState(id).items;
-}
-
 /** Every stored item of the conversation, read a page at a time. */
 export async function readConversationItems(
   client: DaemonClient,

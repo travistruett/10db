@@ -11,7 +11,7 @@ import { toolDoing, WorkingLine } from '../../conversation';
 import { CONVERSATION_WIDTH, ConversationLayout } from '../../conversation/conversation-layout';
 import type { Draft, DraftChange } from '../../conversation/drafts';
 import { streamingOf } from '../../conversation/live-items';
-import { useConversationItems, useConversationLive } from '../../daemon/conversation-queries';
+import { useConversationItemsState, useConversationLive } from '../../daemon/conversation-queries';
 import { useMarkOpened, useTurns } from '../../daemon/pass-queries';
 import { useSignOff } from '../../daemon/pass-close-queries';
 import { CodeSpans } from '../../shell/code-spans';
@@ -73,7 +73,7 @@ export function PagePane(props: PagePaneProps) {
   const actions = usePageActions(page.taskId, page.conversationId);
   const turns = useTurns(page.taskId).data ?? [];
   const live = useConversationLive(page.conversationId);
-  const stored = useConversationItems(page.conversationId);
+  const stored = useConversationItemsState(page.conversationId).items;
   const streaming = streamingOf(live, new Set(stored.map((item) => item.id)));
   // The working turn's line: what streams names the tool, else the turn's last report does.
   const working =

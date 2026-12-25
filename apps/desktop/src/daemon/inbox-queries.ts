@@ -16,6 +16,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { useRenderMode } from '../screens/render-context';
+import { pagedRows } from './activity-queries';
 import { readJson, type DaemonClient } from './client';
 import { flattenRows, joinRows } from './inbox-live';
 import { useDaemon } from './provider';
@@ -112,20 +113,7 @@ export function useInboxRows(list: InboxList) {
     getNextPageParam: (page) => page.next,
     placeholderData: keepPreviousData,
   });
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
-  return {
-    rows: flattenRows(query.data?.pages ?? []),
-    hasMore: hasNextPage,
-    loadingMore: isFetchingNextPage,
-    loadMore: () => {
-      if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-    },
-    isPending: query.isPending,
-    /** The rows are the previous list's, kept until the new list's first page arrives. */
-    isPlaceholder: query.isPlaceholderData,
-    error: query.isFetchNextPageError ? null : query.error,
-    moreError: query.isFetchNextPageError ? query.error : null,
-  };
+  return { rows: flattenRows(query.data?.pages ?? []), ...pagedRows(query) };
 }
 
 /**
