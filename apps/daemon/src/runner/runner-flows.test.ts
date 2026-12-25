@@ -57,6 +57,11 @@ describe('flows', () => {
       findings: [{ blocking: true, text: notes.slice(0, 600), fromFix: true }],
     },
   });
+  const plan = (opId: string, summary = 'PLAN') => ({
+    do: 'mcp' as const,
+    tool: 'complete_step',
+    args: { opId, summary, verdict: null },
+  });
   const step = (id: Parameters<typeof ws>[0], i: number) => ws(id).steps[i];
 
   it('runs implement then review to DONE when the reviewer approves, ending the review as done though a command it started still runs in the background', async () => {
@@ -696,14 +701,9 @@ describe('flows', () => {
     });
 
     it('gives a Careful task raised to Critical while it builds a Plan review before Implement resumes, and a QA', async () => {
-      const plan = {
-        do: 'mcp' as const,
-        tool: 'complete_step',
-        args: { opId: 'op-raise-0001', summary: '1. Write a.', verdict: null },
-      };
       const held = await heldGate({
         Alpha: [
-          [plan, turn],
+          [plan('op-raise-0001', '1. Write a.'), turn],
           implement('op-raise-0002'),
           [approve('op-raise-0003'), turn],
           implement('op-raise-0004'),
@@ -741,17 +741,7 @@ describe('flows', () => {
 
     it('keeps the steps of a run whose rigor is lowered while it builds', async () => {
       const held = await heldGate({
-        Alpha: [
-          [
-            {
-              do: 'mcp' as const,
-              tool: 'complete_step',
-              args: { opId: 'op-lower-0001', summary: 'P', verdict: null },
-            },
-            turn,
-          ],
-          implement('op-lower-0002'),
-        ],
+        Alpha: [[plan('op-lower-0001', 'P'), turn], implement('op-lower-0002')],
       });
       const { task, workstream } = engine.addTask('Alpha', ['api'], [], {
         rigor: 'critical',
@@ -772,14 +762,9 @@ describe('flows', () => {
   });
 
   it('goes from an approving review to DONE with no QA session when only Markdown changed', async () => {
-    const plan = {
-      do: 'mcp' as const,
-      tool: 'complete_step',
-      args: { opId: 'op-docs-0001', summary: '1. Write src/api/a.md.', verdict: null },
-    };
     engine = await createTestEngine({
       Alpha: [
-        [plan, turn],
+        [plan('op-docs-0001', '1. Write src/api/a.md.'), turn],
         [write('src/api/a.md', '# A design'), commit('op-docs-0002', ['src/api/a.md']), turn],
         [approve('op-docs-0003'), turn],
       ],
@@ -803,14 +788,9 @@ describe('flows', () => {
   });
 
   it('gives the implementer the plan, and still runs QA when a commit changes a file that is not Markdown', async () => {
-    const plan = {
-      do: 'mcp' as const,
-      tool: 'complete_step',
-      args: { opId: 'op-docs-0011', summary: '1. Write both.', verdict: null },
-    };
     engine = await createTestEngine({
       Alpha: [
-        [plan, turn],
+        [plan('op-docs-0011', '1. Write both.'), turn],
         [
           write('src/api/a.md', '# A design'),
           write('src/api/b.txt', 'code'),
@@ -835,14 +815,9 @@ describe('flows', () => {
   });
 
   it('fails a sent-back plan that ends without a new result instead of reusing the old one', async () => {
-    const plan = {
-      do: 'mcp' as const,
-      tool: 'complete_step',
-      args: { opId: 'op-flow-0111', summary: 'PLAN ONE', verdict: null },
-    };
     engine = await createTestEngine({
       Alpha: [
-        [plan, turn],
+        [plan('op-flow-0111', 'PLAN ONE'), turn],
         [reject('op-flow-0112', 'Needs more.'), turn],
         [turn, { do: 'await_message', contains: RESULT_NUDGE }, turn],
       ],
@@ -861,11 +836,6 @@ describe('flows', () => {
   describe('a run whose commits were reverted, retried before its implement step', () => {
     const REVERT = 'a'.repeat(40);
     const REDO = 'Redo the work and commit it with the commit tool';
-    const plan = (opId: string) => ({
-      do: 'mcp' as const,
-      tool: 'complete_step',
-      args: { opId, summary: 'PLAN', verdict: null },
-    });
     const leaveOut = (id: WorkstreamId) => {
       engine.state.write((ctx) => {
         setWorkstreamNotice(ctx, id, {

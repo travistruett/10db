@@ -72,6 +72,21 @@ import {
 let engine: TestEngine;
 const { ws, transitions, until } = runnerScenario(() => engine);
 
+/** Gate waits a test sets once its engine exists, since the queue waits read that engine's state. */
+function lateGateWaits(held: {
+  waits?: ReturnType<typeof createQueueWaits>;
+}): NonNullable<NonNullable<Parameters<typeof createTestEngine>[2]>['gateWaits']> {
+  return {
+    gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
+    gateTurn: (id) => held.waits?.gateTurn(id),
+    gateFiles: (id, input) => held.waits?.gateFiles(id, input),
+    gateFix: (id, input) => held.waits?.gateFix(id, input),
+    gateCrash: (id, input) => held.waits?.gateCrash(id, input),
+    gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
+    endGate: (id) => held.waits?.endGate(id),
+  };
+}
+
 describe('without a gate command', () => {
   const checkCards = () => listInbox(engine.store.db, {}).filter((i) => i.kind === 'check');
   const openChecks = () => checkCards().filter((i) => i.state === 'OPEN');
@@ -1074,15 +1089,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       {
         ...(git ? { git } : {}),
         ...(onLaneFreed ? { onLaneFreed } : {}),
-        gateWaits: {
-          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-          gateTurn: (id) => held.waits?.gateTurn(id),
-          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-          gateFix: (id, input) => held.waits?.gateFix(id, input),
-          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-          endGate: (id) => held.waits?.endGate(id),
-        },
+        gateWaits: lateGateWaits(held),
       },
       claims ? { claims } : {},
     );
@@ -1214,15 +1221,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
       },
       { delivery: 'local', gateCommand: 'true', changedCheckCommand: blameEachOther },
       {
-        gateWaits: {
-          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-          gateTurn: (id) => held.waits?.gateTurn(id),
-          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-          gateFix: (id, input) => held.waits?.gateFix(id, input),
-          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-          endGate: (id) => held.waits?.endGate(id),
-        },
+        gateWaits: lateGateWaits(held),
       },
     );
     const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
@@ -1269,15 +1268,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
         })),
       },
       {
-        gateWaits: {
-          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-          gateTurn: (id) => held.waits?.gateTurn(id),
-          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-          gateFix: (id, input) => held.waits?.gateFix(id, input),
-          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-          endGate: (id) => held.waits?.endGate(id),
-        },
+        gateWaits: lateGateWaits(held),
       },
     );
     const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
@@ -1316,15 +1307,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
         hazards: [{ name: 'schema', globs, commands: [] }],
       },
       {
-        gateWaits: {
-          gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-          gateTurn: (id) => held.waits?.gateTurn(id),
-          gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-          gateFix: (id, input) => held.waits?.gateFix(id, input),
-          gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-          gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-          endGate: (id) => held.waits?.endGate(id),
-        },
+        gateWaits: lateGateWaits(held),
       },
     );
     const waits = createQueueWaits({ state: engine.state, clock: engine.clock });
@@ -1375,15 +1358,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
         },
         { delivery, gateCommand: 'true', changedCheckCommand: check, prTitlePrefix: 'feat(app)' },
         {
-          gateWaits: {
-            gateSlot: (id, ahead) => held.waits?.gateSlot(id, ahead),
-            gateTurn: (id) => held.waits?.gateTurn(id),
-            gateFiles: (id, input) => held.waits?.gateFiles(id, input),
-            gateFix: (id, input) => held.waits?.gateFix(id, input),
-            gateCrash: (id, input) => held.waits?.gateCrash(id, input),
-            gateUncommitted: (id, paths) => held.waits?.gateUncommitted(id, paths),
-            endGate: (id) => held.waits?.endGate(id),
-          },
+          gateWaits: lateGateWaits(held),
         },
       );
       const waits = createQueueWaits({ state: engine.state, clock: engine.clock });

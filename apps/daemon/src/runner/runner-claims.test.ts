@@ -313,27 +313,14 @@ describe('a step that ends with changes in its claims', () => {
     expect(laneRefs()).toBe('');
   });
 
-  // A take-out once swept 8 files of two other lanes, so a verifying lane was gated without its
-  // change.
-  it("a failed run's take-out leaves another unfinished lane's committed file in Your folder", async () => {
-    const blocked = [
-      { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
-      { do: 'billing_refused', message: 'The account is out of credit.' },
-    ] as const;
-    engine = await createTestEngine({
-      Alpha: [
-        [...blocked],
-        [write('src/api/a.txt'), commit('op-sweep-0001', ['src/api/a.txt']), ...blocked],
-      ],
-      Beta: [
-        [
-          write('src/api/b.txt', 'beta\n'),
-          commit('op-sweep-0002', ['src/api/b.txt']),
-          { do: 'await_signal', name: 'alpha-failed' },
-          turn,
-        ],
-      ],
-    });
+  /** A run that skips a command, then fails: its account is out of credit. */
+  const refused = [
+    { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
+    { do: 'billing_refused', message: 'The account is out of credit.' },
+  ] as const;
+
+  /** Alpha's run has failed; Beta is unfinished, its file committed on its lane and left unclaimed. */
+  async function unfinishedBetaLane() {
     const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     // Alpha's task first runs on a clean folder, so nothing in it later is the task's start dirt.
     const alpha = engine.addTask('Alpha', ['api'], [], { rigor: 'light' }).workstream;
@@ -357,6 +344,28 @@ describe('a step that ends with changes in its claims', () => {
     };
     await waitFor(betaCommitted);
     engine.state.write((ctx) => releaseClaims(ctx, beta.id));
+    return alpha;
+  }
+
+  // A take-out once swept 8 files of two other lanes, so a verifying lane was gated without its
+  // change.
+  it("a failed run's take-out leaves another unfinished lane's committed file in Your folder", async () => {
+    engine = await createTestEngine({
+      Alpha: [
+        [...refused],
+        [write('src/api/a.txt'), commit('op-sweep-0001', ['src/api/a.txt']), ...refused],
+      ],
+      Beta: [
+        [
+          write('src/api/b.txt', 'beta\n'),
+          commit('op-sweep-0002', ['src/api/b.txt']),
+          { do: 'await_signal', name: 'alpha-failed' },
+          turn,
+        ],
+      ],
+    });
+    const alpha = await unfinishedBetaLane();
+    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     // Alpha's Retry commits its own file and fails again, while Beta's file is in Alpha's area.
     engine.retry(alpha.id);
     await engine.jobs.idle();
@@ -380,13 +389,9 @@ describe('a step that ends with changes in its claims', () => {
 
   // Runs were once sent back for 20 files other lanes committed, and one failed.
   it("a step is not sent back for another unfinished lane's committed file in its area", async () => {
-    const blocked = [
-      { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
-      { do: 'billing_refused', message: 'The account is out of credit.' },
-    ] as const;
     engine = await createTestEngine({
       Alpha: [
-        [...blocked],
+        [...refused],
         [write('src/api/a.txt'), commit('op-own-0001', ['src/api/a.txt']), turn],
       ],
       Beta: [
@@ -398,29 +403,7 @@ describe('a step that ends with changes in its claims', () => {
         ],
       ],
     });
-    const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
-    // Alpha's task first runs on a clean folder, so nothing in it later is the task's start dirt.
-    const alpha = engine.addTask('Alpha', ['api'], [], { rigor: 'light' }).workstream;
-    engine.launch(alpha.id);
-    await engine.runner.idle();
-    await engine.jobs.idle();
-    expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
-    // Beta commits on its lane, then stays unfinished with its file in Your folder and no claim over
-    // it, as a run sent back to the queue is.
-    const beta = engine.addTask('Beta', ['api'], [], { rigor: 'light' }).workstream;
-    const betaLane = `10db/lane/${beta.id.slice(-8)}`;
-    engine.launch(beta.id);
-    const betaCommitted = (): true | undefined => {
-      try {
-        return repoGit('ls-tree', '-r', '--name-only', betaLane).includes('src/api/b.txt')
-          ? true
-          : undefined;
-      } catch {
-        return undefined;
-      }
-    };
-    await waitFor(betaCommitted);
-    engine.state.write((ctx) => releaseClaims(ctx, beta.id));
+    const alpha = await unfinishedBetaLane();
     // Alpha's Retry commits only its own file and finishes, with Beta's file still in its area.
     engine.retry(alpha.id);
     await engine.jobs.idle();

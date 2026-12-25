@@ -101,6 +101,20 @@ function confirmRulesFloorIdentity(): void {
   );
 }
 
+/** Runs Alpha, approves the repo's MCP servers its run asked about, then runs Beta. */
+async function runApprovedLane() {
+  const first = engine.addTask('Alpha');
+  engine.launch(first.workstream.id);
+  await engine.runner.idle();
+  for (const card of listInbox(engine.store.db, { states: ['OPEN'] }))
+    if (card.detail?.[MCP_APPROVAL_DETAIL] !== undefined)
+      engine.inbox.answer(card.id, { choice: 'approve' });
+  const second = engine.addTask('Beta');
+  engine.launch(second.workstream.id);
+  await engine.runner.idle();
+  return second;
+}
+
 // The probe's temp root is a short path under the shared `/tmp`, which no sandbox can write.
 describe.skipIf(SANDBOXED)('lane sandbox', () => {
   const lanesGit = createGit();
@@ -914,6 +928,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       setup: Parameters<typeof createTestEngine>[3] = RULES_FLOOR_ACCOUNT,
       project: Parameters<typeof createTestEngine>[1] = {},
       launchId?: string,
+      web?: boolean,
     ) => {
       const probe = sandboxProbe();
       engine = await createTestEngine(
@@ -941,6 +956,10 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
             },
           ]),
         );
+      if (web !== undefined)
+        engine.state.write((ctx) => {
+          setAppTrustSwitches(ctx, { ...TRUST_DEFAULTS, web });
+        });
       const specs = recordSpecs(engine);
       const { task, workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
@@ -1073,36 +1092,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       await engine.runner.idle();
     });
 
-    const CODEX: Parameters<typeof createTestEngine>[3] = {
-      account: { kind: 'codex_signin', label: 'ChatGPT plan' },
-    };
-    const startCodex = async (switches: { web: boolean } = { web: true }) => {
-      const probe = sandboxProbe();
-      engine = await createTestEngine(
-        { Alpha: [[turn]] },
-        {},
-        { laneSandbox: probe.laneSandbox, codexLaneTempRoot: probe.codexLanes },
-        { ...CODEX, openRouter: { fetch: judgeFetch } },
-      );
-      engine.state.write((ctx) =>
-        patchAccount(ctx, engine.project.accountId, {
-          expectedIdentity: 'chatgpt@example.com · ws-1',
-        }),
-      );
-      engine.state.write((ctx) => {
-        setAppTrustSwitches(ctx, { ...TRUST_DEFAULTS, ...switches });
-      });
-      const specs = recordSpecs(engine);
-      const { workstream } = engine.addTask('Alpha');
-      engine.launch(workstream.id);
-      const spec = await waitFor(() => specs[0]);
-      const judgeCall = spec.judgeCall;
-      if (judgeCall === undefined) throw new Error('the lane has no session judge');
-      return { spec, judgeCall, workstream };
-    };
-
     it("a Codex lane's patch that deletes a file reaches the model with the hunk named, and its deploy is a tendb_judge skip, with web search live under the Web switch", async () => {
-      const { spec, judgeCall, workstream } = await startCodex();
+      const { spec, judgeCall, workstream } = await start();
       expect(spec.webSearch).toBe('live');
       await hook(spec, judgeCall, {
         ...call('Edit', { file_path: join(spec.cwd, 'src', 'api', 'a.txt') }, 'call_2'),
@@ -1117,7 +1108,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     });
 
     it("a Codex lane's web search is disabled with the Web switch off", async () => {
-      const { spec } = await startCodex({ web: false });
+      const { spec } = await start(RULES_FLOOR_ACCOUNT, {}, undefined, false);
       expect(spec.webSearch).toBe('disabled');
     });
 
@@ -1390,15 +1381,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       JSON.stringify({ mcpServers: { mantine, docs } }),
     );
     const specs = recordSpecs(engine);
-    const first = engine.addTask('Alpha');
-    engine.launch(first.workstream.id);
-    await engine.runner.idle();
-    for (const card of listInbox(engine.store.db, { states: ['OPEN'] }))
-      if (card.detail?.[MCP_APPROVAL_DETAIL] !== undefined)
-        engine.inbox.answer(card.id, { choice: 'approve' });
-    const second = engine.addTask('Beta');
-    engine.launch(second.workstream.id);
-    await engine.runner.idle();
+    await runApprovedLane();
 
     expect(probe.inputs.map((input) => input.mcpServers)).toEqual([
       {},
@@ -1438,15 +1421,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       JSON.stringify({ mcpServers: { inArgs, inEnv } }),
     );
     const specs = recordSpecs(engine);
-    const first = engine.addTask('Alpha');
-    engine.launch(first.workstream.id);
-    await engine.runner.idle();
-    for (const card of listInbox(engine.store.db, { states: ['OPEN'] }))
-      if (card.detail?.[MCP_APPROVAL_DETAIL] !== undefined)
-        engine.inbox.answer(card.id, { choice: 'approve' });
-    const second = engine.addTask('Beta');
-    engine.launch(second.workstream.id);
-    await engine.runner.idle();
+    await runApprovedLane();
 
     const servers = specs[1]?.projectMcpServers ?? {};
     expect(Object.keys(servers)).toEqual(['inEnv']);
@@ -1478,15 +1453,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       JSON.stringify({ mcpServers: { mantine, broken } }),
     );
     const specs = recordSpecs(engine);
-    const first = engine.addTask('Alpha');
-    engine.launch(first.workstream.id);
-    await engine.runner.idle();
-    for (const card of listInbox(engine.store.db, { states: ['OPEN'] }))
-      if (card.detail?.[MCP_APPROVAL_DETAIL] !== undefined)
-        engine.inbox.answer(card.id, { choice: 'approve' });
-    const second = engine.addTask('Beta');
-    engine.launch(second.workstream.id);
-    await engine.runner.idle();
+    const second = await runApprovedLane();
 
     expect(ws(second.workstream.id).state).toBe('DONE');
     expect(Object.keys(specs[1]?.projectMcpServers ?? {})).toEqual(['mantine']);
