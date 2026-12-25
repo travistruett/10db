@@ -144,6 +144,8 @@ export function refreshPrecedentCard(
   const skips = offered.reduce((sum, c) => sum + c.skips, 0);
   const runs = offered.reduce((sum, c) => sum + c.runCount, 0);
   const only = offered.length === 1 ? offered[0] : undefined;
+  // One run can skip calls of several kinds, so their run counts don't add up: each kind's own line gives its count.
+  const inRuns = only === undefined ? '' : ` in ${String(runs)} ${plural(runs, 'run', 'runs')}`;
   const asked =
     only === undefined
       ? `${String(offered.length)} kinds of command`
@@ -157,7 +159,7 @@ export function refreshPrecedentCard(
   const body = [
     skips === 0
       ? PRECEDENT_NOTHING_SKIPPED
-      : `${String(skips)} skipped ${plural(skips, 'call', 'calls')} in ${String(runs)} ${plural(runs, 'run', 'runs')}.`,
+      : `${String(skips)} skipped ${plural(skips, 'call', 'calls')}${inRuns}.`,
     ...Object.values(PrecedentChoice).map(
       (choice) => `${PRECEDENT_CHOICE_LABELS[choice]}: ${PRECEDENT_CHOICE_EFFECTS[choice]}`,
     ),
@@ -181,7 +183,7 @@ export function refreshPrecedentCard(
         skips === 0
           ? PRECEDENT_NOTHING_SKIPPED
           : fitSentence(
-              `10db's check was unsure about ${String(skips)} ${plural(skips, 'call', 'calls')} in ${String(runs)} ${plural(runs, 'run', 'runs')} and skipped ${plural(skips, 'it', 'them')}.`,
+              `10db's check was unsure about ${String(skips)} ${plural(skips, 'call', 'calls')}${inRuns} and skipped ${plural(skips, 'it', 'them')}.`,
             ),
       yours:
         "Allowing a kind of command makes 10db's check weigh your yes; it never lets a call cross a hard limit.",
