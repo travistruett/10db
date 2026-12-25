@@ -16,9 +16,7 @@ import { Rows } from './rows';
 
 export interface WorkItOutProps {
   readonly projectId: ProjectId;
-  /** Where the checklist is drawn; the sentence under the heading follows it. */
-  readonly place: 'add_project' | 'workbench' | 'settings';
-  /** Told when the builder presses Continue on a new project, so the dialog can close while setup runs on. */
+  /** Given on a new project: shows Continue, and is told when it is pressed, so the dialog can close while setup runs on. */
   readonly onBackground?: () => void;
   /** Puts the checklist away; given where it is drawn inline, so the card closes itself. */
   readonly onHide?: () => void;
@@ -39,7 +37,7 @@ const HEADINGS: Readonly<Record<OnboardingState, string>> = {
  * line, then the proof or why it failed. It never blocks: setup runs on when the checklist closes, and a new
  * project's Continue leaves it to the sidebar, the Inbox and a notification.
  */
-export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutProps) {
+export function WorkItOut({ projectId, onBackground, onHide }: WorkItOutProps) {
   const run = useOnboarding(projectId);
   const actions = useOnboardingActions(projectId);
   const now = useNow();
@@ -71,7 +69,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
   const current = run.data;
   if (current === null)
     return (
-      <Group wrap="nowrap" align="flex-start" gap="sm" data-place={place}>
+      <Group wrap="nowrap" align="flex-start" gap="sm">
         <Stack gap="xs" align="flex-start">
           <Text size="sm" c="dimmed">
             10db hasn't set up this project's app yet.
@@ -93,7 +91,7 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
   const proved =
     current.state === OnboardingState.Proved || current.state === OnboardingState.Committed;
   return (
-    <Stack gap="md" data-place={place} data-onboarding-state={current.state}>
+    <Stack gap="md" data-onboarding-state={current.state}>
       <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
         <Group gap="xs" align="center" wrap="nowrap" style={{ minWidth: 0 }}>
           {proved ? (
@@ -180,22 +178,22 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
       )}
       {current.state === OnboardingState.Failed ? (
         // In the new project's modal the task opens behind it, so the modal closes.
-        <Failure run={current} onOpened={place === 'add_project' ? onBackground : undefined} />
+        <Failure run={current} onOpened={onBackground} />
       ) : null}
       {running ? (
         <Group gap="sm">
-          {place === 'add_project' ? (
+          {onBackground === undefined ? null : (
             <Button
               variant="default"
               loading={actions.background.isPending}
               onClick={() => {
                 actions.background.mutate();
-                onBackground?.();
+                onBackground();
               }}
             >
               Continue
             </Button>
-          ) : null}
+          )}
           <Button
             variant="subtle"
             color="gray"

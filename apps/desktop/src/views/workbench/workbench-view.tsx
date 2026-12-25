@@ -187,7 +187,6 @@ export function WorkbenchScreen(props: WorkbenchScreenProps) {
         <Paper withBorder radius="md" p="md" mb="md" aria-label="App Setup">
           <WorkItOut
             projectId={props.project.id}
-            place="workbench"
             onHide={() => {
               void navigate({
                 to: '/workbench',
@@ -318,7 +317,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
           <SetupCard project={project} />
         ) : (
           <Paper withBorder radius="md" p="md" aria-label="App Setup">
-            <WorkItOut projectId={project.id} place="workbench" />
+            <WorkItOut projectId={project.id} />
           </Paper>
         )}
       </>

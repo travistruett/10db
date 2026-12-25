@@ -5,8 +5,8 @@ The checklist that works out a project's app (`WorkItOut`), read from `GET /proj
 moves). The daemon owns the run (`apps/daemon/src/onboarding/AGENTS.md`); this view only draws it and posts its
 buttons.
 
-- **One component, three places.** `WorkItOut place=add_project|workbench|settings`: the New Project modal after Create
-  (`shell/new-project-modal.tsx`: closing it posts `background`), the Workbench start page inline (`work-it-out-line.tsx`
+- **One component, three places.** `WorkItOut`: the New Project modal after Create
+  (`shell/new-project-modal.tsx`: closing it posts `background`; `onBackground` shows Continue), the Workbench start page inline (`work-it-out-line.tsx`
   is its line: Set Up the App, Review, Show App Setup; `?workItOut=true` opens it), and the top of Settings › App Preview.
 - **Rows** (`rows.tsx`) are a Mantine `Accordion` (multiple, chevron right): each control has the step's mark, name, a
   one-line dimmed summary and its time; the panel holds the detail (facts under Read the repository, the live last line,
