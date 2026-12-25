@@ -1,24 +1,41 @@
-.panel {
-  position: sticky;
-  top: 0;
+/* The tree and the list share one card. `clip`, not `hidden`: it scrolls nothing, so the tree can stick. */
+.card {
+  overflow: clip;
+}
+
+.pane {
   width: 240px;
   flex: none;
+  border-inline-end: 1px solid var(--mantine-color-default-border);
+  /* A panel list's row tones (DESIGN.md, Panel lists), on the card's tone. */
+  --panel-row-hover: color-mix(
+    in srgb,
+    var(--mantine-color-default-hover) 50%,
+    var(--tendb-color-card)
+  );
+  --panel-row-selected: var(--mantine-color-default-hover);
+}
+
+.stuck {
+  position: sticky;
+  top: 0;
+  padding: 12px;
 }
 
 .row {
   border-radius: var(--mantine-radius-sm);
   /* The start is the tree's own: it indents each level. */
   padding-block: 3px;
-  padding-inline-end: 16px;
+  padding-inline-end: 12px;
   cursor: pointer;
 }
 
 .row:hover {
-  background: var(--mantine-color-default-hover);
+  background: var(--panel-row-hover);
 }
 
 .row[data-chosen] {
-  background: var(--mantine-color-default);
+  background: var(--panel-row-selected);
 }
 
 .name {
