@@ -184,29 +184,6 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       throw new ConflictError(`This second opinion is ${body.state}.`);
   };
 
-  /** Starts the run for an opinion that is Running; a start that throws leaves it Failed, saying why. */
-  const startRun = (
-    running: SecondOpinionBody,
-    chat: ChatRow,
-    followUp: string | null = null,
-  ): SecondOpinionBody => {
-    try {
-      deps.runs.start(running, chat, followUp);
-      return running;
-    } catch (error) {
-      const failed: SecondOpinionBody = {
-        ...running,
-        state: SecondOpinionState.Failed,
-        error: error instanceof Error ? error.message : String(error),
-        finishedAt: deps.now().toISOString(),
-      };
-      state.write((ctx) => {
-        saveOpinion(ctx, failed);
-      });
-      return failed;
-    }
-  };
-
   return {
     openDraft(chatId) {
       const chat = getChat(state.db, chatId);
@@ -317,7 +294,8 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
       state.write((ctx) => {
         saveOpinion(ctx, running);
       });
-      return startRun(running, chat);
+      deps.runs.start(running, chat);
+      return running;
     },
 
     async cancel(id) {
@@ -370,7 +348,8 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
             );
         saveOpinion(ctx, running);
       });
-      return startRun(running, chat, question);
+      deps.runs.start(running, chat, question);
+      return running;
     },
   };
 }

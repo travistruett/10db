@@ -1,20 +1,12 @@
 import {
   ConversationState,
-  ShapeFindingState,
   SecondOpinionState,
   TASK_MESSAGE_MAX_CHARS,
   type FinishSecondOpinionInput,
   type SecondOpinionBody,
   type SecondOpinionId,
 } from '@10db/contracts';
-import {
-  findAccountRow,
-  getConversation,
-  planOfChat,
-  settleShapeFinding,
-  getShapeFinding,
-  type ChatRow,
-} from '@10db/db';
+import { findAccountRow, getConversation, planOfChat, type ChatRow } from '@10db/db';
 import type { ChatService } from '../chat';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
@@ -78,16 +70,6 @@ export function createSecondOpinionReturn(deps: SecondOpinionReturnDeps): Second
         if (body.state !== SecondOpinionState.Running) return null;
         const chat = chatOfOpinion(ctx.tx, conversationId);
         const plan = planOfChat(ctx.tx, chat.id);
-        // An Ask Again replaces what the earlier answer stored on rows.
-        for (const earlier of body.landed) {
-          if (getShapeFinding(ctx.tx, earlier.findingId).state === ShapeFindingState.Open)
-            settleShapeFinding(
-              ctx,
-              earlier.findingId,
-              ShapeFindingState.Dismissed,
-              'Replaced by Ask Again',
-            );
-        }
         const landed = input.findings.flatMap((finding, index) => {
           if (plan === null || finding.rowKey === null) return [];
           const findingId = recordOpinionFinding(ctx, plan, {
