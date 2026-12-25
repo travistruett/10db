@@ -82,18 +82,50 @@ export function SecondOpinionDialog({
       },
     );
 
+  // What was typed and is not saved yet. Esc and the X unmount the dialog with no blur and no pause, so
+  // the unmount saves it.
+  const unsavedBrief = useRef<string | null>(null);
+  const unsavedQuestion = useRef<string | null>(null);
+  const saveTyped = (field: 'brief' | 'question', text: string): void => {
+    void save({ [field]: text }).then((done) => {
+      const unsaved = field === 'brief' ? unsavedBrief : unsavedQuestion;
+      if (done && unsaved.current === text) unsaved.current = null;
+    });
+  };
+
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearTimer = (): void => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
   };
-  useEffect(() => clearTimer, []);
+  const { mutate: patchDraft } = patch;
+  useEffect(
+    () => () => {
+      clearTimer();
+      const brief = unsavedBrief.current;
+      const question = unsavedQuestion.current;
+      if (brief === null && question === null) return;
+      patchDraft({
+        id: opinion.id,
+        ...(brief === null ? {} : { brief }),
+        ...(question === null ? {} : { question }),
+      });
+    },
+    [opinion.id, patchDraft],
+  );
   const typeBrief = (text: string): void => {
     setTyped(text);
+    unsavedBrief.current = text;
     clearTimer();
     timer.current = setTimeout(() => {
-      void save({ brief: text });
+      saveTyped('brief', text);
     }, SAVE_BRIEF_MS);
+  };
+  /** Closes with nothing left to save: the Draft was sent or cancelled. */
+  const closeDone = (): void => {
+    unsavedBrief.current = null;
+    unsavedQuestion.current = null;
+    onClose();
   };
 
   const runnable = (accounts.data ?? []).filter(
@@ -128,7 +160,7 @@ export function SecondOpinionDialog({
       return;
     ask.mutate(opinion.id, {
       onSuccess: () => {
-        onClose();
+        closeDone();
       },
       onError: (error) => {
         setRefusal(error.message);
@@ -164,7 +196,7 @@ export function SecondOpinionDialog({
             loading={cancel.isPending}
             onClick={() => {
               clearTimer();
-              cancel.mutate(opinion.id, { onSuccess: onClose });
+              cancel.mutate(opinion.id, { onSuccess: closeDone });
             }}
           >
             Cancel
@@ -252,9 +284,10 @@ export function SecondOpinionDialog({
               defaultValue={current.question ?? ''}
               onChange={(event) => {
                 setTypedQuestion(event.currentTarget.value);
+                unsavedQuestion.current = event.currentTarget.value;
               }}
               onBlur={(event) => {
-                void save({ question: event.currentTarget.value });
+                saveTyped('question', event.currentTarget.value);
               }}
             />
           ) : null}

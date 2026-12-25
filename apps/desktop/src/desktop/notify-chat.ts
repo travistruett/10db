@@ -1,7 +1,7 @@
 import type { ChatId, InboxItemDto, ProjectId } from '@10db/contracts';
 import { onAction, sendNotification } from '@tauri-apps/plugin-notification';
 import { z } from 'zod';
-import { takeNotificationId } from './notify-pass';
+import { markAllPassNotificationsActed, takeNotificationId } from './notify-pass';
 import { canNotify, isTauri } from './tauri';
 
 // Sessions UI spec §5.7: a chat's reply and a chat's card each raise one notification while the window is
@@ -32,6 +32,7 @@ export function listenForChatClicks(onClick: (target: ChatTarget) => void): () =
     if (!clicked.success) return;
     const target = shown.find((n) => n.id === clicked.data.notification.id);
     if (target === undefined) return;
+    markAllPassNotificationsActed();
     onClick({ chatId: target.chatId, projectId: target.projectId });
   });
   const mine = registered.then(() => undefined);

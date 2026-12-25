@@ -92,6 +92,8 @@ function Request({
   };
   // 1-5 pick an option and ⌘↩ sends, as in the Inbox; a key typed into the note is the note's.
   const onKeyDown = (event: KeyboardEvent): void => {
+    // The note sends on ⌘↩ itself, and its key still bubbles here.
+    if (event.defaultPrevented) return;
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       submit();

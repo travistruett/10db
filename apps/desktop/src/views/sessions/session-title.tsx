@@ -1,4 +1,4 @@
-import type { ChatDto, ConversationDto } from '@10db/contracts';
+import { CHAT_RENAME_MAX, type ChatDto, type ConversationDto } from '@10db/contracts';
 import { ActionIcon, Box, Menu, TextInput } from '@mantine/core';
 import { IconDots } from '@tabler/icons-react';
 import { useRef, useState, type ReactNode } from 'react';
@@ -38,19 +38,29 @@ function Title({
   chat,
   editing,
   onDone,
+  onFailed,
   switcherFor,
 }: {
   readonly chat: ChatDto;
   readonly editing: boolean;
   readonly onDone: () => void;
+  readonly onFailed: (message: string) => void;
   readonly switcherFor: (label: string) => ReactNode;
 }) {
   if (!editing) return switcherFor(chat.title);
-  return <TitleEditor chat={chat} onDone={onDone} />;
+  return <TitleEditor chat={chat} onDone={onDone} onFailed={onFailed} />;
 }
 
 /** The title, edited in place: Enter saves through `usePatchChat`, Esc puts the old one back. */
-function TitleEditor({ chat, onDone }: { readonly chat: ChatDto; readonly onDone: () => void }) {
+function TitleEditor({
+  chat,
+  onDone,
+  onFailed,
+}: {
+  readonly chat: ChatDto;
+  readonly onDone: () => void;
+  readonly onFailed: (message: string) => void;
+}) {
   const patch = usePatchChat();
   // Mounted each time a rename starts, so the field opens on the title as it is now.
   const [draft, setDraft] = useState(chat.title);
@@ -59,7 +69,11 @@ function TitleEditor({ chat, onDone }: { readonly chat: ChatDto; readonly onDone
     if (finished.current) return;
     finished.current = true;
     const title = draft.trim();
-    if (title !== '' && title !== chat.title) patch.mutate({ chatId: chat.id, title });
+    // Awaited, not a mutate callback: the field is gone by the time the daemon answers.
+    if (title !== '' && title !== chat.title)
+      patch.mutateAsync({ chatId: chat.id, title }).catch((error: unknown) => {
+        onFailed(error instanceof Error ? error.message : String(error));
+      });
     onDone();
   };
   return (
@@ -67,6 +81,7 @@ function TitleEditor({ chat, onDone }: { readonly chat: ChatDto; readonly onDone
       <TextInput
         size="xs"
         aria-label="Session name"
+        maxLength={CHAT_RENAME_MAX}
         value={draft}
         ref={(field) => {
           // The field opens for typing: renaming starts with the cursor in it.
@@ -112,7 +127,8 @@ export function SessionTitle({
 }: SessionTitleProps) {
   const [typing, setEditing] = useState(false);
   const [askedHere, setAskedHere] = useState(false);
-  const [accessError, setAccessError] = useState<string | null>(null);
+  // Why a change made from this row was refused: an access change or a rename.
+  const [refusal, setRefusal] = useState<string | null>(null);
   const editing = typing || renaming;
   const openOrigin = useOpenOrigin();
   const { from } = chat;
@@ -130,6 +146,7 @@ export function SessionTitle({
             chat={chat}
             editing={editing}
             switcherFor={switcherFor}
+            onFailed={setRefusal}
             onDone={() => {
               setEditing(false);
               onRenamed?.();
@@ -140,18 +157,12 @@ export function SessionTitle({
       actions={
         <>
           <AccessRefusal
-            message={accessError}
+            message={refusal}
             onClose={() => {
-              setAccessError(null);
+              setRefusal(null);
             }}
           />
-          <ChatAccessControl
-            chat={chat}
-            conversation={conversation}
-            onFailed={(message) => {
-              setAccessError(message);
-            }}
-          />
+          <ChatAccessControl chat={chat} conversation={conversation} onFailed={setRefusal} />
           {steps}
           {offersTerminal ? (
             <TerminalButton

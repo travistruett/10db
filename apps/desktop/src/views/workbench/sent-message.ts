@@ -1,4 +1,4 @@
-import { PICKS_GUIDANCE, PICKS_ONLY_WORDS } from './pick-message';
+import { NOTES_ONLY_WORDS, PICKS_GUIDANCE, PICKS_ONLY_WORDS } from './pick-message';
 
 // What a Send made of picks and a reviewer's notes (`picksMessage`, `reviewNotesMessage`), read back for the
 // thread: the typed words, then a row a pick or note. The fenced blocks are the message the agent got and
@@ -92,7 +92,9 @@ export function parseSentMessage(sent: string): SentMessage | null {
   // 10db's guidance, and the older filler for a Send with no typed words, are the agent's, not the builder's:
   // the thread shows only what was typed.
   const words = text.slice(0, first.index).trim().replace(PICKS_GUIDANCE, '').trim();
-  return rows.length === 0 ? null : { words: words === PICKS_ONLY_WORDS ? '' : words, rows };
+  return rows.length === 0
+    ? null
+    : { words: words === PICKS_ONLY_WORDS || words === NOTES_ONLY_WORDS ? '' : words, rows };
 }
 
 /** What an element's tag is, in the builder's words. */
@@ -111,7 +113,8 @@ function tagWord(tag: string): string {
  * its word; anything else (an area, several elements, the whole page) as it is.
  */
 export function rowLabel(title: string): string {
-  const named = /^([a-z][a-z0-9-]*) “(.*)”$/.exec(title);
+  // Straight quotes are a reviewer's note, curly ones a pick.
+  const named = /^([a-z][a-z0-9-]*) ["“](.*)["”]$/.exec(title);
   if (named !== null) return `${tagWord(named[1] ?? '')} · ${named[2] ?? ''}`;
   return /^[a-z][a-z0-9-]*$/.test(title) ? tagWord(title) : title;
 }

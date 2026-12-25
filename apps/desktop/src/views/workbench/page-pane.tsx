@@ -116,7 +116,7 @@ export function PagePane(props: PagePaneProps) {
   // Commit's variant follows the composer's phase: the primary once the page is ready and nothing is typed.
   const { commit: commitVariant } = pageComposerPhase(pagePhase(status), {
     typed: hasTyped(draft),
-    picks: (draft.picks?.length ?? 0) > 0,
+    picks: (draft.picks?.length ?? 0) > 0 || (draft.reviewNotes?.length ?? 0) > 0,
     label: page.label,
     firstMessage: !page.spokenTo,
   });

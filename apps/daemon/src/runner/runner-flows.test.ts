@@ -774,7 +774,7 @@ describe('flows', () => {
       const notice = listEventsAfter(engine.store.db, 0, 1000).find(
         (e) => e.data['key'] === `steps-added:${workstream.id}`,
       );
-      expect(notice?.data['body']).toContain('Plan review runs before Implement continues');
+      expect(notice?.data['body']).toContain('Plan Review runs before Build continues');
       await until(workstream.id, (s) => s === 'DONE');
       expect(ws(workstream.id).state).toBe('DONE');
       expect(engine.adapter.prompts).toHaveLength(6);

@@ -241,6 +241,11 @@ export function CopyProgress(props: CopyProgressProps) {
             }}
           />
         )}
+        {refusal === null ? null : (
+          <Text size="sm" c="red" role="alert">
+            {refusal}
+          </Text>
+        )}
         {usual === null || wait !== null || memory !== null ? null : (
           <Text size="xs" c="dimmed">
             {usual}

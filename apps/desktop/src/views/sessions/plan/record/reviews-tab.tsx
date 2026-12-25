@@ -112,13 +112,11 @@ export function ReviewsTab({
 }) {
   const [narrowing, setNarrowing] = useState(NOT_NARROWED);
   const dismiss = useDismissFinding(shapeId);
-  const { query, page, paging } = useRecordPage(shapeId, 'reviews', narrowing);
+  const { query, page, paging, narrowed } = useRecordPage(shapeId, 'reviews', narrowing);
   // Outcome is shown once a note on the page has one.
   const hasOutcome = (page?.rows ?? []).some(
     (row) => row.outcomeText !== null || row.how !== null || row.howDetail !== null,
   );
-  const narrowed =
-    narrowing.q.trim() !== '' || narrowing.state !== ANY || narrowing.document !== ANY;
   const finding = (render: (row: PlanReviewRow) => ReactNode) => (line: Line) =>
     line.kind === 'finding' ? render(line.row) : null;
   const columns: DataTableColumn<Line>[] = [

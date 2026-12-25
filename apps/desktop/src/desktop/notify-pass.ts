@@ -67,6 +67,14 @@ export function markPassNotificationsActed(taskId: TaskId): void {
   shown = shown.map((n) => (n.taskId === taskId ? { ...n, acted: true } : n));
 }
 
+/**
+ * Marks every shown notification acted on: a click on any notification, this module's or another's, answers
+ * them all, so the focus that follows it selects no page.
+ */
+export function markAllPassNotificationsActed(): void {
+  shown = shown.map((n) => ({ ...n, acted: true }));
+}
+
 /** The page a `check` item says is Ready, when its detail is a Workbench pass's; else null. */
 export function readyPageOf(item: InboxItemDto): PassCheckDetail | null {
   if (item.kind !== InboxKind.Check) return null;
@@ -93,7 +101,7 @@ export function listenForPassClicks(onClick: (target: PassPageTarget) => void): 
     if (target === undefined) return;
     // The click is the builder's answer to every notification on screen: the focus that follows it
     // must not take another one, a later one, as the click.
-    shown = shown.map((n) => ({ ...n, acted: true }));
+    markAllPassNotificationsActed();
     onClick({ projectId: target.projectId, taskId: target.taskId });
   });
   const mine = registered.then(() => undefined);

@@ -126,19 +126,27 @@ function faceOf(preview: TaskPreviewDto, tryIt: TryIt): Face {
         <Text size="sm" c="dimmed">{`Its app runs on ${tryIt.elsewhere}, so open it there.`}</Text>
       ),
     };
-  if (preview.state === TaskPreviewState.Running && url !== null && tryIt.problem === null)
+  if (preview.state === TaskPreviewState.Running && url !== null)
     return {
       title: 'Running',
       state: 'running',
       body: (
-        <Text size="sm" c="dimmed">
-          <Text span inherit ff="monospace" c="var(--mantine-color-text)">
-            {new URL(url).host}
+        <Stack gap={4}>
+          <Text size="sm" c="dimmed">
+            <Text span inherit ff="monospace" c="var(--mantine-color-text)">
+              {new URL(url).host}
+            </Text>
+            {tryIt.inWindow
+              ? '. Point at anything in its window, and your note lands here for the next run.'
+              : '. It stops by itself once nobody uses it.'}
           </Text>
-          {tryIt.inWindow
-            ? '. Point at anything in its window, and your note lands here for the next run.'
-            : '. It stops by itself once nobody uses it.'}
-        </Text>
+          {/* Opening it can fail while it runs: Stop stays, under why it did not open. */}
+          {tryIt.problem === null ? null : (
+            <Text size="sm" c="red" role="alert" style={{ overflowWrap: 'anywhere' }}>
+              {`It is running, but it didn't open: ${tryIt.problem}`}
+            </Text>
+          )}
+        </Stack>
       ),
     };
   if (preview.state === TaskPreviewState.Waiting)

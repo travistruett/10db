@@ -130,10 +130,21 @@ export function startPicker(config: PickerConfig): void {
       ? `${String(picksMax)} picks is the most one message takes`
       : `${String(picksMax)} picks is the most one send takes`;
 
+  /** The element under the pointer that is outlined; null when none is, so the next move outlines it afresh. */
+  let hovered: Element | null = null;
+
+  function hideHover() {
+    ui.hover.style.display = 'none';
+    hovered = null;
+  }
+
   function setPicking(on: boolean) {
     picking = on;
     if (!on) {
-      ui.hover.style.display = 'none';
+      hideHover();
+      // A drag under way is given up: its release picks nothing.
+      drag = null;
+      ui.marquee.style.display = 'none';
       closeNote();
     }
     render();
@@ -145,8 +156,11 @@ export function startPicker(config: PickerConfig): void {
     y: r.y - window.scrollY,
   });
 
+  /** An element the app has taken off the page has no box: its rect would read as the top-left corner. */
   function boxesOf(pick: Pick): PickRect[] {
-    return pick.area === null ? pick.elements.map(boxOf) : [scrollBox(pick.area)];
+    return pick.area === null
+      ? pick.elements.filter((element) => element.isConnected).map(boxOf)
+      : [scrollBox(pick.area)];
   }
 
   function render() {
@@ -246,7 +260,7 @@ export function startPicker(config: PickerConfig): void {
     ui.note.style.left = `${String(left)}px`;
     ui.note.style.top = `${String(top)}px`;
     ui.noteText.focus();
-    ui.hover.style.display = 'none';
+    hideHover();
     render();
   }
 
@@ -522,7 +536,6 @@ export function startPicker(config: PickerConfig): void {
   }
 
   // --- events, all in the capture phase so the page never sees a click made in pick mode ---
-  let hovered: Element | null = null;
   window.addEventListener(
     'pointermove',
     (event) => {
@@ -530,7 +543,7 @@ export function startPicker(config: PickerConfig): void {
         if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > DRAG_START_PX)
           drag.moved = true;
         if (drag.moved) {
-          ui.hover.style.display = 'none';
+          hideHover();
           ui.marquee.style.display = 'block';
           place(ui.marquee, {
             x: Math.min(drag.x, event.clientX),
@@ -621,7 +634,7 @@ export function startPicker(config: PickerConfig): void {
       }
       if (event.key === 'Alt' && picking) {
         passthrough = true;
-        ui.hover.style.display = 'none';
+        hideHover();
       }
     },
     true,
@@ -722,6 +735,14 @@ export function startPicker(config: PickerConfig): void {
   };
   window.addEventListener('scroll', redraw, true);
   window.addEventListener('resize', redraw);
+  // A client-side route change takes picked elements off the page with no scroll or resize to redraw for.
+  let gone = 0;
+  new MutationObserver(() => {
+    const now = picks.flatMap((pick) => pick.elements).filter((e) => !e.isConnected).length;
+    if (now === gone) return;
+    gone = now;
+    redraw();
+  }).observe(document.documentElement, { childList: true, subtree: true });
   // ⌥ let go in another window never reaches this one.
   window.addEventListener('blur', () => {
     passthrough = false;

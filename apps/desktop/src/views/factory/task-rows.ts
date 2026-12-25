@@ -1,7 +1,6 @@
 import {
   BoardStatus,
   RunStopState,
-  StepRole,
   TaskStatus,
   WorkstreamState,
   type BatchDto,
@@ -13,18 +12,10 @@ import {
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import { withSteps, type RunSteps, type RunWithSteps } from '../../daemon/run-steps';
+import { STEP_LABEL } from '../board/step-names';
 import { canRetryRun, taskState } from '../board/task-state';
 
 const S = WorkstreamState;
-
-/** What a running row says of its step: its role, its place in the plan, then the model it runs on. */
-export const STEP_LABEL: Readonly<Record<StepRole, string>> = {
-  [StepRole.Plan]: 'Plan',
-  [StepRole.PlanReview]: 'Plan Review',
-  [StepRole.Implement]: 'Implement',
-  [StepRole.Review]: 'Review',
-  [StepRole.Qa]: 'QA',
-};
 
 const RUNNING_STATES: ReadonlySet<WorkstreamState> = new Set([S.Starting, S.Running, S.Verifying]);
 
@@ -77,6 +68,7 @@ export function latestRuns(
   return latest;
 }
 
+/** What a running row says of its step: its role, its place in the plan, then the model it runs on. */
 function runningStep(ws: RunWithSteps): string {
   const step = ws.steps[ws.stepIndex];
   if (!step) return `Building · ${ws.model}`;

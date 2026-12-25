@@ -99,6 +99,9 @@ function elementLines(element: PickElement): string[] {
 /** What a Send of picks with no typed words said to the agent before it carried the guidance; the thread shows none. */
 export const PICKS_ONLY_WORDS = 'Change these.';
 
+/** The words of a Send that holds only a reviewer's notes: the agent's, never shown as the builder's. */
+export const NOTES_ONLY_WORDS = 'Look at these notes.';
+
 /**
  * What every Send of picks tells the agent before the picks: how many, where, and how to read them. The thread
  * shows only the builder's typed words; `PICKS_GUIDANCE` finds this paragraph at their end.
@@ -224,8 +227,7 @@ export function reviewNotesMessage(draft: Draft): Draft {
   const base = picksMessage(draft);
   if (notes.length === 0) return base;
   const words = draft.text.trim();
-  const head =
-    (draft.picks ?? []).length > 0 ? base.text : words === '' ? 'Look at these notes.' : words;
+  const head = (draft.picks ?? []).length > 0 ? base.text : words === '' ? NOTES_ONLY_WORDS : words;
   const byLink = new Map<string, DraftReviewNote[]>();
   for (const entry of notes) {
     const group = byLink.get(entry.note.linkId) ?? [];
