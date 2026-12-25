@@ -120,7 +120,21 @@ export function gigabytes(bytes: number): string {
   return String(Math.floor(bytes / 1_000_000_000));
 }
 
-/** The one card the builder gets while free disk is below the floor. */
+/**
+ * The free space, with the floor only while it is below it: the hold lasts until the floor is cleared by
+ * a margin.
+ */
+export function diskFree(
+  reading: { readonly freeBytes: number; readonly floorBytes: number },
+  where = '',
+): string {
+  const free = `${gigabytes(reading.freeBytes)} GB free${where}`;
+  return reading.freeBytes < reading.floorBytes
+    ? `${free}, below the ${gigabytes(reading.floorBytes)} GB floor`
+    : free;
+}
+
+/** The one card the builder gets while free disk is low. */
 export function diskCard(reading: {
   readonly freeBytes: number;
   readonly floorBytes: number;
@@ -128,7 +142,7 @@ export function diskCard(reading: {
 }): OverloadCard {
   return {
     title: 'Free disk is low, so new tasks are waiting',
-    body: `${gigabytes(reading.freeBytes)} GB free on the volume 10db makes worktrees on, below the ${gigabytes(reading.floorBytes)} GB floor. 10db starts no new task until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Tasks, checks and ships already running carry on, and each piece of work that ships removes its copy.`,
+    body: `${diskFree(reading, ' on the volume 10db makes worktrees on')}. 10db starts no new task until more than ${gigabytes(reading.clearBytes)} GB is free, and starts them again by itself then. Tasks, checks and ships already running carry on, and each piece of work that ships removes its copy.`,
     foldKey: DISK_FOLD_KEY,
   };
 }
