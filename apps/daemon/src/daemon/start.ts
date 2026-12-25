@@ -1202,7 +1202,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // The sandbox's roots, made private before anything is put there. A refused one refuses every lane
   // session and gate, as a temp dir the sandbox can't make does.
   const sandboxRoots = opts.sandbox ? openSandboxRoots(opts.sandbox, homedir()) : null;
-  /** Logs what a sweep of the system temp dirs removed, or which daemon's mark kept it. */
   // The roots lanes write: Claude lanes', ChatGPT lanes', and the system temp dirs, which Codex's base
   // policy opens to every ChatGPT lane. With no sandbox no lane runs, so none is.
   const laneWrittenRoots = sandboxRoots === null ? [] : laneWrittenRootsOf(sandboxRoots);

@@ -333,6 +333,7 @@ function refuseSecretsOverNeeds(
         'secretFiles',
         `a .env* link in the checkout leads to ${secret}, which holds ${held} that every lane command needs; remove the link or point it at a file`,
       );
+    // A `.env*` link is listed beside the real path it leads to, so only a directory itself counts.
     if (!isRealDirectory(secret)) continue;
     const inside = rootSpellings.find((root) => isEqualOrUnder(secret, root));
     if (inside !== undefined)

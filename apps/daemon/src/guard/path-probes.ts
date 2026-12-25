@@ -58,6 +58,7 @@ export function resolvedOrNull(path: string): string | null {
   }
 }
 
+/** What a directory holds, in the order the file system lists it. */
 export function directoryEntries(dir: string): Dirent[] {
   try {
     return readdirSync(dir, { withFileTypes: true });
@@ -66,6 +67,7 @@ export function directoryEntries(dir: string): Dirent[] {
   }
 }
 
+/** The names in a directory by code unit, so the same folder always reads in the same order. */
 export function sortedNames(dir: string): string[] {
   try {
     return readdirSync(dir).sort();

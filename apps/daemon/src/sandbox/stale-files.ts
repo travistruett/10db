@@ -11,7 +11,8 @@ const SEALED_FILE = /^10db-(?:env|gate|mcp|ymcp)-[0-9a-f]{12}\.(?:json|sh|cjs|lo
 const SETUP_DIR = /^10db-(?:setup|read)-[0-9a-f]{12}$/;
 /** A running daemon's mark in a sandbox root, named by its pid. */
 const DAEMON_MARK = /^10db-daemon-([1-9][0-9]*)$/;
-export interface SweepReport {
+
+interface SweepReport {
   readonly removed: number;
   readonly failed: number;
   /** A live daemon whose mark kept the sweep from running, or null. */

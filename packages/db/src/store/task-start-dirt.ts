@@ -55,7 +55,7 @@ export function leaveTaskPaths(
 }
 
 /**
- * Writes `added` over the record's entries for the same paths, except a path a session of the task
+ * Writes `given` over the record's entries for the same paths, except a path a session of the task
  * named as someone else's, which keeps its entry.
  */
 function addTaskEntries(ctx: WriteContext, taskId: TaskId, given: readonly StartDirtEntry[]): void {

@@ -42,7 +42,7 @@ function judgeEntry(path: string): Found {
   }
 }
 
-function realPathOrNull(path: string): string | null {
+function foldedRealPathOrNull(path: string): string | null {
   try {
     return foldPathCase(realpathSync.native(path));
   } catch {
@@ -63,7 +63,7 @@ export function findBuilderSkills(
   const leftOut: LeftOut[] = [];
   const firstFrom = new Map<string, string>();
   const off = new Set<string>();
-  const own = realPathOrNull(installedSkillDir(home));
+  const own = foldedRealPathOrNull(installedSkillDir(home));
   for (const [top, skills] of SKILL_DIRS) {
     for (const name of sortedNames(join(home, top, skills))) {
       // Claude Code keeps the skills it syncs from claude.ai in one folder, which is no skill itself.
@@ -75,7 +75,7 @@ export function findBuilderSkills(
         leftOut.push({ what: shown, why: found.refused });
         continue;
       }
-      if (own !== null && realPathOrNull(path) === own) {
+      if (own !== null && foldedRealPathOrNull(path) === own) {
         leftOut.push({ what: shown, why: OWN_SKILL_REASON });
         continue;
       }
