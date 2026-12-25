@@ -569,7 +569,7 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
     const watch = createRoadWatch(started);
     let first = true;
     let last: RouterCheckAnswer | null = null;
-    let lastError: string | null = null;
+    let lastError: string | null;
     for (;;) {
       let status: number | null = null;
       try {
@@ -579,6 +579,8 @@ export function createReviewLinks(deps: ReviewLinksDeps): ReviewLinks {
           link.label,
           first && link.passwordSet,
         );
+        // An answered call leaves no earlier call's error to report.
+        lastError = null;
         if (last.ok) return null;
         status = last.status ?? null;
       } catch (error) {
