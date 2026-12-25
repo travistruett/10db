@@ -69,11 +69,13 @@ import {
   createInboxService,
   createLimitNotes,
   createPermissionBroker,
+  raiseGateHostCards,
   setDelegation,
   type LimitNotes,
   type InboxService,
   type WaitObserver,
 } from './index';
+import { GateHostChoice } from './gate-host-card';
 import { secretReadCardFoldKey } from './read-card-fold';
 
 /** A git that reads no repository: a project with no reading gets none from it. */
@@ -1609,6 +1611,18 @@ describe('permission broker in a sandboxed lane', () => {
     } finally {
       remote.cleanup();
     }
+  });
+
+  it('refuses an agent’s Allow on a blocked gate’s host card', () => {
+    const { project } = seedWorkstream(base);
+    const [card] = raiseGateHostCards(
+      { state, inbox },
+      { projectId: project.id, run: 'gate', command: 'make gate', hosts: ['example.com'] },
+    );
+    if (card === undefined) throw new Error('expected a card');
+    const allow = { choice: GateHostChoice.Allow };
+    expect(() => inbox.answer(card.id, allow, Answerer.Agent)).toThrow(/Only the builder/);
+    expect(listPermissionRules(state.db, project.id, null)).toEqual([]);
   });
 
   it('recommends nothing for a host no project file names', async () => {

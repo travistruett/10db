@@ -144,7 +144,7 @@ import {
   STATUS_ESCALATION,
   type StatusEscalation,
 } from './status-escalation';
-import { applyGateHostChoice } from './gate-host-card';
+import { applyGateHostChoice, isGateHostAllow } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
 import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
@@ -1342,6 +1342,9 @@ export function createInboxService(deps: {
           answerer !== Answerer.Builder
         )
           throw new InboxAnswerRefused('Only the builder keeps a repo hook off');
+        // Which hosts tasks reach is the builder's list: an agent never adds to it from this card.
+        if (isGateHostAllow(current, answer) && answerer !== Answerer.Builder)
+          throw new InboxAnswerRefused('Only the builder can let tasks reach a new host');
         deps.onFlagAnswer?.(current, answer, context);
       }
       if (current.kind === InboxKind.Check && current.state === InboxState.Open) {

@@ -168,6 +168,10 @@ export function raiseGateHostCards(
   return cards;
 }
 
+/** Whether the answer opens a host for the whole project from a blocked-gate card. */
+export const isGateHostAllow = (item: InboxItemDto, answer: InboxAnswer): boolean =>
+  typeof item.detail?.[GATE_HOST_DETAIL] === 'string' && answer.choice === GateHostChoice.Allow;
+
 /**
  * Allow for the project on a blocked-gate card stores the project-wide rule a permission card's
  * Always allow does, in the answer's own transaction. Any other card, and any other answer, is left alone.
