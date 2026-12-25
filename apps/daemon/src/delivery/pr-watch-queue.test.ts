@@ -214,4 +214,20 @@ describe('a pull request the merge queue removed', () => {
     expect(stored(id).prRequired?.state).toBe('failing');
     expect(stored(id).ciStopped).toBe('no_log');
   });
+
+  // Value: protects=a removal from the merge queue stays a failure through a restart; fails_when=a
+  // restart after the removal was stored clears the stop, withdraws its card and reads the pull request
+  // as passing; why_new=escaped bug in delivery recovery; no_claim=a head pushed while the daemon was down.
+  it('stays removed after a restart that follows the stored removal', async () => {
+    const { id, prUrl, w } = await queued();
+    h.gh.setInMergeQueue(prUrl, false);
+    await round(w);
+    await w.stop();
+    const { w: next } = watching();
+    next.start();
+    await next.idle();
+    expect(stored(id).prRequired?.state).toBe('failing');
+    expect(stored(id).ciStopped).toBe('no_log');
+    expect(h.cards()).toHaveLength(1);
+  });
 });
