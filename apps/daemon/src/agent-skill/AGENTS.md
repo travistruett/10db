@@ -9,9 +9,11 @@ Installs the `10db-task` skill the app ships into `<builderHome>/.10db/skills/10
 - Turning the skill off removes only links that resolve to 10db's copy.
 - `mcp-registration.ts` keeps 10db's MCP server `10db-builder` in Claude Code's and Codex's own settings while the
   same switch is on (`docs/architecture/decisions/2026-12-25-10db-adds-its-own-tools-to-claude-code-and-codex.md`):
-  - It changes them only through `mcp add` and `mcp remove`, and only an entry that runs an app's own bridge. Before
-    any `codex mcp add` the entry is read, because that command replaces one of the same name without a word.
-  - `claude mcp get` starts the server to check on it, so Claude Code's entry is read from its `.claude.json`.
+  - It changes them only through `mcp add` and `mcp remove`, and only an entry that is just as `mcp add` writes it
+    (`AsAdded`). A CLI release whose `mcp add` writes another key makes 10db's own entries read as the builder's: add the
+    key there.
+  - Both files are read, never written. `claude mcp get` starts the server to check on it, `codex mcp get` leaves out part
+    of an entry, and `codex mcp add` replaces one of the same name without a word.
   - A tool with no settings on this Mac counts as not installed: 10db makes no `~/.codex` for a builder without Codex.
   - No session of 10db's own loads the server, and two places hold that: `refusalOf` in `session-setup` leaves it out of
     what 10db relays, and `fullAccessOptions` in `sessions` denies it where Claude Code reads the builder's settings.

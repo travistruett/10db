@@ -114,13 +114,14 @@ export const BUILDER_MCP_SERVER = '10db-builder';
 
 /**
  * What 10db did about its MCP server in one agent tool's settings: not looked yet, added it, left it out (the
- * switch is off), left another server of that name alone, found the tool never used here, or could not.
+ * switch is off), left alone an entry of that name that is the builder's, theirs from the start or 10db's with a
+ * change of theirs, found the tool never used here, or could not.
  */
 export const AgentServerState = {
   Checking: 'checking',
   Added: 'added',
   NotAdded: 'not_added',
-  NameTaken: 'name_taken',
+  LeftAsIs: 'left_as_is',
   NotInstalled: 'not_installed',
   Failed: 'failed',
 } as const;

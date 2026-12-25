@@ -50,7 +50,8 @@ export interface AgentSkill {
   atStart(): void;
   /** Settles 10db's MCP server in each agent tool, in the background; called once the daemon serves. */
   onceServing(): void;
-  stop(): void;
+  /** Waits a short while for a change to an agent tool's settings that is under way. */
+  stop(): Promise<void>;
   /** The version the app ships; null when it ships none. */
   shippedVersion(): string | null;
 }
@@ -132,8 +133,8 @@ export function createAgentSkill(deps: {
     onceServing() {
       servers?.apply(enabled());
     },
-    stop() {
-      servers?.stop();
+    async stop() {
+      await servers?.stop();
     },
     shippedVersion,
   };

@@ -14,11 +14,17 @@ builder's own Claude Code and Codex settings. Turning the switch off takes it ou
   10db that does it.
 - It uses each tool's own `mcp add` and `mcp remove`, for the settings folder the builder's terminal uses (Claude Code's
   user scope), never an account's.
-- An entry is 10db's when its command ends `10db.app/Contents/MacOS/tendb-node` and its one argument ends
-  `daemon/builder-mcp.mjs`, a hand registration included. 10db rewrites it when its app has moved. Any other entry of
-  that name is left as it is, on or off.
+- An entry is 10db's when it is just as `mcp add` writes it, with a command that ends
+  `10db.app/Contents/MacOS/tendb-node` and one argument that ends `daemon/builder-mcp.mjs`, a hand registration
+  included. 10db rewrites it when its app has moved. Any other entry of that name is the builder's and is left as it is,
+  on or off: a server of theirs, or 10db's with anything added, such as a variable, a time limit, `enabled = false` or a
+  tool they told Codex to always allow, which Codex keeps in the entry.
 - A tool with no settings on this Mac (no `.claude.json`, no Codex folder) counts as not installed and is skipped. A
-  command that fails or takes over 20 seconds is given up. Either is tried again at the next launch.
+  command that fails is given up, and tried again at the next launch.
+- A command that takes over 20 seconds is told to end and given five more, and a 10db that closes waits up to five
+  seconds for one under way. None is ever killed.
+- An app macOS runs from a translocated path (downloaded and never moved) adds nothing: the path is gone at its next
+  launch.
 - Settings shows what 10db did for each tool.
 - No session 10db runs loads the entry, on Claude or Codex. A lane, a chat and Plan get the builder's servers from
   10db, which leaves this one out and names it in the session's note with what the builder expects left out; so does a
@@ -29,7 +35,11 @@ builder's own Claude Code and Codex settings. Turning the switch off takes it ou
 
 - **Setup nobody does.** The server was one command away, so almost no session had it.
 - **The tool's own command.** Each settings format is its tool's to change, and both hold much that isn't 10db's.
-- **Read before writing.** `codex mcp add` replaces an entry of the same name without a word.
+- **Read before writing.** `codex mcp add` replaces an entry of the same name without a word, and `codex mcp get`
+  leaves out part of one, the tools always allowed among it. So 10db reads both settings files itself, and writes
+  neither.
+- **A cut write loses nothing.** Each tool writes a temporary file and renames it over its settings, and where the
+  settings are a link, over what it links to, so the link stays (Claude Code 2.1.345, 2.1.346 and 2.1.353, Codex 0.174.0).
 - **One set of tools in a session.** A chat already has 10db's own, held to its project and drawn as cards, so the
   server would give it a second set over the same app.
 - **No settings for a tool the builder doesn't use.** 10db runs its own copies of both CLIs, so it could write to

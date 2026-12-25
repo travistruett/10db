@@ -385,7 +385,6 @@ import { watchProjectFiles } from '../project-file';
 import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
-  AUTOUPDATE_OFF,
   AccountLaunchError,
   type AgentTool,
   ModelNotLaunchableError,
@@ -408,7 +407,6 @@ import {
   projectAgentOf,
   type AccountAgent,
   toolReadyOn,
-  stripBillingSwitches,
 } from '../environment';
 import { outboundFetch } from '../outbound';
 import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../events';
@@ -1283,6 +1281,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   state.write((ctx) => {
     addStockHazardCommands(ctx);
   });
+  const launcher = createLauncher({
+    base: opts.loginEnv ?? { PATH: DEFAULT_SESSION_PATH },
+    clientApp: CLIENT_APP,
+    keychain: opts.keychain ?? unavailableKeychain,
+  });
   const agentSkill = createAgentSkill({
     state,
     placement: opts.agentSkill ?? {
@@ -1297,18 +1300,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         : createMcpRegistration({
             ...opts.agentServers,
             home: builderHome,
-            env: { ...stripBillingSwitches(opts.loginEnv ?? {}), ...AUTOUPDATE_OFF },
+            launcher,
             logger: logger.child({ component: 'agent-servers' }),
           }),
     logger,
   });
   // A failed install is kept for Settings and never stops the daemon.
   agentSkill.atStart();
-  const launcher = createLauncher({
-    base: opts.loginEnv ?? { PATH: DEFAULT_SESSION_PATH },
-    clientApp: CLIENT_APP,
-    keychain: opts.keychain ?? unavailableKeychain,
-  });
   // The builder's current login is the default account, so a project made without one binds to it: the
   // login shell's own Claude Code directory, else Claude Code's default.
   const seeded = state.write((ctx) =>
@@ -6093,7 +6091,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     sessionEventsPruneAbort.abort();
     openReadsAbort.abort();
     unsubscribeOpenReads();
-    agentSkill.stop();
+    // It waits only for an agent tool writing its own settings, so the rest stops beside it.
+    const agentToolsSettled = agentSkill.stop();
     judgeLog.stop();
     bandTrial.stop();
     try {
@@ -6263,6 +6262,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ledgerSweep?.stop();
       await preparer.idle();
       await loginStopped;
+      await agentToolsSettled;
       // A tick asked for before the stop may still be reading the branches; it launches nothing now,
       // but it reads and writes the database until it ends.
       await createdScheduler.idle();

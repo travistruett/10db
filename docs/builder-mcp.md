@@ -11,16 +11,17 @@ The installed app adds `10db-builder` to Claude Code's user settings and to Code
 their own `claude mcp` and `codex mcp` commands. Start a new session in either and the tools are there. Settings ›
 Agent Skill shows one line for each:
 
-| Shown         | Means                                                                                      |
-| ------------- | ------------------------------------------------------------------------------------------ |
-| Added         | The server is in that tool's settings and starts this copy of the app.                     |
-| Not Installed | That tool has no settings folder on this Mac. 10db adds the server the next time it opens. |
-| Name Taken    | A server of your own is called `10db-builder`. 10db leaves it alone.                       |
-| Not Added     | The switch is off.                                                                         |
-| Failed        | The tool's command failed, with its message. 10db tries again the next time it opens.      |
+| Shown         | Means                                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------------------- |
+| Added         | The server is in that tool's settings and starts this copy of the app.                                         |
+| Not Installed | That tool has no settings folder on this Mac. 10db adds the server the next time it opens.                     |
+| Left As Is    | An entry named `10db-builder` there is yours, or has a change of yours. Remove it there and 10db adds its own. |
+| Not Added     | The switch is off.                                                                                             |
+| Failed        | The tool's command failed, with its message. 10db tries again the next time it opens.                          |
 
 **Agents in any repo can use 10db**, the switch there, takes the server and the `10db-task` skill out of both tools
-again. A run from source adds nothing.
+again. A run from source adds nothing, and neither does an app opened from where it was downloaded: move it to
+Applications first.
 
 ## Add it to another client
 

@@ -1,22 +1,23 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { AgentServerState, AgentSkillTool } from '@10db/contracts';
 import { createTestStore } from '@10db/db';
+import { parse, stringify } from 'smol-toml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tempDir, type TempDir } from '../../test/fixtures';
+import { createLauncher, unavailableKeychain } from '../environment';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
-import { appBridge, createAgentSkill, createMcpRegistration } from './index';
+import {
+  type AgentSkillPlacement,
+  appBridge,
+  createAgentSkill,
+  createMcpRegistration,
+} from './index';
 
 const { ClaudeCode, Codex } = AgentSkillTool;
-const { Added, NotAdded, NameTaken, NotInstalled, Failed, Checking } = AgentServerState;
+const { Added, NotAdded, LeftAsIs, NotInstalled, Failed, Checking } = AgentServerState;
 
 const APP = '/Applications/10db.app/Contents';
 const bridge = {
@@ -30,34 +31,38 @@ const moved = {
 };
 const theirs = { command: '/Users/me/bin/10db-builder', args: ['--mine'] };
 
-/** `mcp add`, `get` and `remove` as each real CLI answers them, over one JSON file, with every call logged. */
+/**
+ * `mcp add` and `mcp remove` as each real CLI does them on its own settings file, with every call logged. An add
+ * holds while a `.hold` file is beside it.
+ */
 const FAKE_CLI = `#!${process.execPath}
-const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+const toml = require(${JSON.stringify(createRequire(import.meta.url).resolve('smol-toml'))});
 const claude = process.argv[1].endsWith('claude');
 const file = claude
   ? (process.env.CLAUDE_CONFIG_DIR ?? process.env.HOME) + '/.claude.json'
-  : (process.env.CODEX_HOME ?? process.env.HOME + '/.codex') + '/servers.json';
+  : (process.env.CODEX_HOME ?? process.env.HOME + '/.codex') + '/config.toml';
+const { parse, stringify } = claude ? JSON : toml;
 const args = process.argv.slice(2);
 appendFileSync(process.argv[1] + '.calls', args.join(' ') + '\\n');
 const fail = (text) => { console.error(text); process.exit(1); };
-const settings = JSON.parse(readFileSync(file, 'utf8'));
+const settings = existsSync(file) ? parse(readFileSync(file, 'utf8')) : {};
 if (settings.broken) fail('Error: the settings are broken\\n  token = "sk-canary"');
-const save = () => writeFileSync(file, JSON.stringify(settings));
 const [, verb, ...rest] = claude ? args.filter((a) => a !== '--scope' && a !== 'user') : args;
 const [name] = rest;
-const servers = (settings.mcpServers ??= {});
-if (verb === 'get') {
-  if (!servers[name]) fail("Error: No MCP server named '" + name + "' found.");
-  console.log(JSON.stringify({ name, transport: { type: 'stdio', ...servers[name] } }));
-} else if (verb === 'remove') {
+const servers = (settings[claude ? 'mcpServers' : 'mcp_servers'] ??= {});
+if (verb === 'remove') {
   delete servers[name];
-  save();
 } else {
   if (claude && servers[name]) fail('MCP server ' + name + ' already exists in user config');
   const [command, ...tail] = rest.slice(rest.indexOf('--') + 1);
-  servers[name] = { command, args: tail };
-  save();
+  servers[name] = claude ? { type: 'stdio', command, args: tail, env: {} } : { command, args: tail };
 }
+const save = () => {
+  if (verb === 'add' && existsSync(process.argv[1] + '.hold')) return setTimeout(save, 20);
+  writeFileSync(file, stringify(settings));
+};
+save();
 `;
 
 let root: TempDir;
@@ -79,24 +84,32 @@ afterEach(() => {
 });
 
 const claudeFile = (): string => join(home, '.claude.json');
-const codexFile = (): string => join(home, '.codex', 'servers.json');
-/** Both tools' settings, each holding a server and a setting of the builder's beside `entry`. */
-function seed(entry: unknown): void {
-  const mcpServers = {
-    linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
-    ...(entry === null ? {} : { '10db-builder': entry }),
-  };
-  for (const file of [claudeFile(), codexFile()])
-    writeFileSync(file, JSON.stringify({ theme: 'dark', mcpServers }));
+const codexFile = (): string => join(home, '.codex', 'config.toml');
+/** A tool's settings as text: a server and a setting of the builder's, beside `entry` under 10db's name. */
+const claudeWith = (entry: object | null): string =>
+  JSON.stringify({
+    theme: 'dark',
+    mcpServers: {
+      linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
+      ...(entry === null ? {} : { '10db-builder': { type: 'stdio', env: {}, ...entry } }),
+    },
+  });
+const codexWith = (entry: object | null): string =>
+  stringify({
+    model: 'made-up',
+    mcp_servers: {
+      linear: { url: 'https://mcp.linear.app/mcp' },
+      ...(entry === null ? {} : { '10db-builder': entry }),
+    },
+  });
+function seed(entry: object | null): void {
+  writeFileSync(claudeFile(), claudeWith(entry));
+  writeFileSync(codexFile(), codexWith(entry));
 }
-const settingsIn = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
-const withEntry = (entry: unknown): unknown => ({
-  theme: 'dark',
-  mcpServers: {
-    linear: { type: 'http', url: 'https://mcp.linear.app/mcp' },
-    ...(entry === null ? {} : { '10db-builder': entry }),
-  },
-});
+function expectLeft(entry: object | null): void {
+  expect(JSON.parse(readFileSync(claudeFile(), 'utf8'))).toEqual(JSON.parse(claudeWith(entry)));
+  expect(parse(readFileSync(codexFile(), 'utf8'))).toEqual(parse(codexWith(entry)));
+}
 const calls = (name: string): string[] =>
   existsSync(join(bin, `${name}.calls`))
     ? readFileSync(join(bin, `${name}.calls`), 'utf8')
@@ -104,20 +117,22 @@ const calls = (name: string): string[] =>
         .split('\n')
     : [];
 
-const registration = () =>
+const registration = (login: Readonly<Record<string, string>> = {}) =>
   createMcpRegistration({
     bridge,
     cliOf: (tool) =>
       Promise.resolve({ ready: true, path: join(bin, tool === ClaudeCode ? 'claude' : 'codex') }),
     home,
-    env: { PATH: '/usr/bin:/bin' },
+    launcher: createLauncher({
+      base: { PATH: '/usr/bin:/bin', ...login },
+      clientApp: 'test/0',
+      keychain: unavailableKeychain,
+    }),
     logger: silentLogger,
   });
 
-/** Applies the switch once and answers each tool's state and reason when both are settled. */
-async function settled(enabled: boolean) {
-  const servers = registration();
-  servers.apply(enabled);
+/** Each tool's state and reason, once none is still being looked at. */
+async function settled(servers: Pick<ReturnType<typeof registration>, 'servers'>) {
   await vi.waitFor(
     () => {
       expect(servers.servers().map((s) => s.state)).not.toContain(Checking);
@@ -126,42 +141,99 @@ async function settled(enabled: boolean) {
   );
   return Object.fromEntries(servers.servers().map((s) => [s.tool, s]));
 }
+function applied(enabled: boolean, login?: Readonly<Record<string, string>>) {
+  const servers = registration(login);
+  servers.apply(enabled);
+  return settled(servers);
+}
 
 describe("10db's MCP server in the builder's agent tools", () => {
   it.each([
     { found: 'nothing', entry: null, enabled: true, state: Added, left: ours },
     { found: 'its own', entry: ours, enabled: true, state: Added, left: ours },
     { found: 'its own, of a moved app', entry: moved, enabled: true, state: Added, left: ours },
-    { found: "another's", entry: theirs, enabled: true, state: NameTaken, left: theirs },
+    { found: "another's", entry: theirs, enabled: true, state: LeftAsIs, left: theirs },
     { found: 'nothing', entry: null, enabled: false, state: NotAdded, left: null },
     { found: 'its own', entry: moved, enabled: false, state: NotAdded, left: null },
-    { found: "another's", entry: theirs, enabled: false, state: NotAdded, left: theirs },
+    { found: "another's", entry: theirs, enabled: false, state: LeftAsIs, left: theirs },
+    ...[
+      { env: { A: 'b' } },
+      { enabled: false },
+      { tools: { tendb_run: { approval_mode: 'approve' } } },
+    ].flatMap((change) =>
+      [true, false].map((enabled) => {
+        const changed = { ...moved, ...change };
+        const [key = ''] = Object.keys(change);
+        const found = `its own, with ${key} changed`;
+        return { found, entry: changed, enabled, state: LeftAsIs, left: changed };
+      }),
+    ),
   ])(
     'with $found there and the switch $enabled, ends $state and leaves the rest alone',
     async ({ entry, enabled, state, left }) => {
       seed(entry);
-      const servers = await settled(enabled);
-      expect(servers).toMatchObject({ [ClaudeCode]: { state }, [Codex]: { state } });
-      expect(settingsIn(claudeFile())).toEqual(withEntry(left));
-      expect(settingsIn(codexFile())).toEqual(withEntry(left));
+      expect(await applied(enabled)).toMatchObject({ [ClaudeCode]: { state }, [Codex]: { state } });
+      expectLeft(left);
     },
   );
 
-  it('skips a tool never used here, and says why another could not be read', async () => {
-    writeFileSync(codexFile(), JSON.stringify({ broken: true }));
-    const servers = await settled(true);
-    expect(servers[ClaudeCode]?.state).toBe(NotInstalled);
-    expect(calls('claude')).toEqual([]);
-    expect(existsSync(claudeFile())).toBe(false);
-    // An entry the read missed would be replaced by an add, so none is tried; the settings are never quoted.
-    expect(servers[Codex]).toMatchObject({
-      state: Failed,
-      reason: 'the settings are broken',
+  it('changes the settings the terminal uses, and none for a tool never used', async () => {
+    const [claude, codex] = [join(root.path, 'claude'), join(root.path, 'codex')];
+    const login = { CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex };
+    seed(null);
+    expect(await applied(true, login)).toMatchObject({
+      [ClaudeCode]: { state: NotInstalled },
+      [Codex]: { state: NotInstalled },
     });
-    expect(calls('codex')).toEqual(['mcp get 10db-builder --json']);
+    expect([existsSync(claude), existsSync(codex), calls('claude'), calls('codex')]).toEqual([
+      false,
+      false,
+      [],
+      [],
+    ]);
+
+    mkdirSync(claude);
+    mkdirSync(codex);
+    writeFileSync(join(claude, '.claude.json'), claudeWith(null));
+    expect(await applied(true, login)).toMatchObject({
+      [ClaudeCode]: { state: Added },
+      [Codex]: { state: Added },
+    });
+    expect(readFileSync(join(claude, '.claude.json'), 'utf8')).toContain(bridge.script);
+    expect(readFileSync(join(codex, 'config.toml'), 'utf8')).toContain(bridge.script);
+    expectLeft(null);
   });
 
-  it('is named only by the installed app, and registered only on its own data folder', () => {
+  it('says why settings could not be read or changed, and never quotes them', async () => {
+    writeFileSync(claudeFile(), JSON.stringify({ broken: true }));
+    writeFileSync(codexFile(), 'token = "sk-canary');
+    const servers = await applied(true);
+    expect(servers[ClaudeCode]).toMatchObject({ state: Failed, reason: 'the settings are broken' });
+    expect(servers[Codex]).toMatchObject({
+      state: Failed,
+      reason: `${codexFile()} can't be read as Codex writes it`,
+    });
+    // An entry the read missed would be replaced by an add, so none is tried.
+    expect(calls('codex')).toEqual([]);
+  });
+
+  it('lets a change under way finish when it stops, and starts no other', async () => {
+    seed(moved);
+    const hold = join(bin, 'claude.hold');
+    writeFileSync(hold, '');
+    const servers = registration();
+    servers.apply(true);
+    await vi.waitFor(() => {
+      expect(calls('claude')).toHaveLength(2);
+    });
+    const stopped = servers.stop();
+    rmSync(hold);
+    await stopped;
+    expect(JSON.parse(readFileSync(claudeFile(), 'utf8'))).toEqual(JSON.parse(claudeWith(ours)));
+    expect(calls('codex')).toEqual([]);
+  });
+
+  it('is named only by the installed app, and registered only on its own data folder', async () => {
     expect(appBridge(bridge.node, `${APP}/Resources/daemon`)).toEqual(bridge);
     expect(appBridge(process.execPath, join(root.path, 'dist'))).toBeNull();
     expect(
@@ -170,22 +242,31 @@ describe("10db's MCP server in the builder's agent tools", () => {
         '/Applications/10db Dev.app/Contents/Resources/daemon',
       ),
     ).toBeNull();
+    const translocated = '/private/var/folders/x/T/AppTranslocation/0A1B/d/10db.app/Contents';
+    expect(
+      appBridge(`${translocated}/MacOS/tendb-node`, `${translocated}/Resources/daemon`),
+    ).toBeNull();
 
     const { store, close } = createTestStore();
-    const servers = registration();
-    const apply = vi.spyOn(servers, 'apply');
-    const skill = createAgentSkill({
-      state: createStateStore(store, createEventBus()),
-      placement: { kind: 'not_installable', reason: 'other_data_dir', shippedDir: null },
-      home,
-      servers,
-      logger: silentLogger,
-    });
-    skill.atStart();
-    skill.onceServing();
-    expect(skill.setEnabled(true).servers).toEqual([]);
-    expect(apply).not.toHaveBeenCalled();
-    expect(readdirSync(home)).toEqual(['.codex']);
+    seed(null);
+    const start = (placement: AgentSkillPlacement) => {
+      const skill = createAgentSkill({
+        state: createStateStore(store, createEventBus()),
+        placement,
+        home,
+        servers: registration(),
+        logger: silentLogger,
+      });
+      skill.onceServing();
+      return skill;
+    };
+    const shippedDir = join(root.path, 'shipped');
+    const elsewhere = start({ kind: 'not_installable', reason: 'other_data_dir', shippedDir });
+    expect(elsewhere.setEnabled(true).servers).toEqual([]);
+    // The app's own, started after it, settles last: every call by then is this one's.
+    const installed = start({ kind: 'installable', shippedDir });
+    await settled({ servers: () => installed.status().servers });
+    expect([calls('claude').length, calls('codex').length]).toEqual([1, 1]);
     close();
   });
 });

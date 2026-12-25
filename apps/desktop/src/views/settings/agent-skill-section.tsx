@@ -96,8 +96,8 @@ function serverBadge(state: AgentServerState): { readonly label: string; readonl
       return { label: 'Added', color: 'teal' };
     case AgentServerState.NotAdded:
       return { label: 'Not Added', color: 'gray' };
-    case AgentServerState.NameTaken:
-      return { label: 'Name Taken', color: 'yellow' };
+    case AgentServerState.LeftAsIs:
+      return { label: 'Left As Is', color: 'gray' };
     case AgentServerState.NotInstalled:
       return { label: 'Not Installed', color: 'gray' };
     case AgentServerState.Failed:
@@ -108,8 +108,8 @@ function serverBadge(state: AgentServerState): { readonly label: string; readonl
 /** Why a tool has no server of 10db's, when it isn't plain from the badge. */
 function serverNote({ state, reason }: AgentServer): string | null {
   switch (state) {
-    case AgentServerState.NameTaken:
-      return `Another server is already named ${BUILDER_MCP_SERVER}; left as it is.`;
+    case AgentServerState.LeftAsIs:
+      return `An entry named ${BUILDER_MCP_SERVER} is already there, with settings that aren't 10db's; left as it is.`;
     case AgentServerState.Failed:
       return `${reason ?? 'It could not be changed'}. 10db tries again the next time it opens.`;
     case AgentServerState.Checking:
