@@ -49,6 +49,7 @@ export const KNOWLEDGE_ACTIONS = {
   'PATCH /projects/:projectId/tags': {
     name: 'knowledge.set-places',
     says: 'Set the places and tags of decisions and principles',
+    did: 'set the places and tags of decisions and principles',
     who: Who.Agent,
     body: { kind: 'json', schema: TagRecords },
     dryRun: true,
@@ -56,6 +57,7 @@ export const KNOWLEDGE_ACTIONS = {
   'POST /projects/:projectId/decisions': {
     name: 'knowledge.record-decision',
     says: 'Record a decision',
+    did: 'recorded a decision',
     who: Who.Agent,
     body: { kind: 'json', schema: DecisionWrite },
     dryRun: true,
@@ -63,6 +65,7 @@ export const KNOWLEDGE_ACTIONS = {
   'POST /decisions/:id/supersede': {
     name: 'knowledge.supersede-decision',
     says: 'Replace a decision with a new one',
+    did: 'replaced a decision with a new one',
     who: Who.Agent,
     body: { kind: 'json', schema: DecisionEdit },
     dryRun: true,
@@ -70,6 +73,7 @@ export const KNOWLEDGE_ACTIONS = {
   'POST /decisions/:id/withdraw': {
     name: 'knowledge.withdraw-decision',
     says: 'Withdraw a decision, saying why',
+    did: 'withdrew a decision',
     who: Who.Agent,
     body: { kind: 'json', schema: KnowledgeReason },
     dryRun: true,
@@ -82,6 +86,7 @@ export const KNOWLEDGE_ACTIONS = {
   'POST /projects/:projectId/principles': {
     name: 'knowledge.record-principle',
     says: 'Record a principle',
+    did: 'recorded a principle',
     who: Who.Agent,
     body: { kind: 'json', schema: PrincipleWrite },
     dryRun: true,
@@ -89,6 +94,7 @@ export const KNOWLEDGE_ACTIONS = {
   'POST /principles/:id/supersede': {
     name: 'knowledge.supersede-principle',
     says: 'Replace a principle with a new one',
+    did: 'replaced a principle with a new one',
     who: Who.Agent,
     body: { kind: 'json', schema: PrincipleEdit },
     dryRun: true,
@@ -96,6 +102,7 @@ export const KNOWLEDGE_ACTIONS = {
   'POST /principles/:id/retire': {
     name: 'knowledge.retire-principle',
     says: 'Retire a principle that no longer holds, saying why',
+    did: 'retired a principle',
     who: Who.Agent,
     body: { kind: 'json', schema: KnowledgeReason },
     dryRun: true,
@@ -103,6 +110,7 @@ export const KNOWLEDGE_ACTIONS = {
   'POST /principles/:id/withdraw': {
     name: 'knowledge.withdraw-principle',
     says: 'Withdraw a principle that was a mistake, saying why',
+    did: 'withdrew a principle',
     who: Who.Agent,
     body: { kind: 'json', schema: KnowledgeReason },
     dryRun: true,

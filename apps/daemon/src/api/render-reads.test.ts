@@ -7,7 +7,7 @@ import {
   RENDER_READS,
   RENDER_REFUSED_READS,
 } from '../screens';
-import { ACTIONS, agentRequestRefusal, isGlobalMiddleware, Who } from './actions';
+import { type Action, ACTIONS, agentRequestRefusal, isGlobalMiddleware, Who } from './actions';
 import { createApp } from './app';
 import type { ApiServices } from './services';
 import { noSharing } from '../../test/api-stub';
@@ -89,6 +89,13 @@ describe('every route the daemon serves has an entry in the table of actions', (
         !/^[A-Z0-9].*[^.]$/.test(says),
     );
     expect(wrong).toEqual([]);
+    // Activity tells each change an agent may make, but for one that is told already.
+    const mayChange: readonly Who[] = [Who.Agent, Who.Partly, Who.AskFirst];
+    const untold = entries.filter(([route, action]: [string, Action]) => {
+      const told = !route.startsWith('GET ') && mayChange.includes(action.who) && !action.quiet;
+      return told ? !/^[a-z].*[^.]$/.test(action.did ?? '') : action.did !== undefined;
+    });
+    expect(untold.map(([, action]) => action.name)).toEqual([]);
   });
 
   it('refuses an agent a route with no entry, and a request only the middleware matched', () => {

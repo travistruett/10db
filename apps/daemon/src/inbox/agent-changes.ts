@@ -54,7 +54,6 @@ function textsIn(body: unknown): string[] {
   return texts;
 }
 
-const lowerFirst = (text: string): string => `${text.slice(0, 1).toLowerCase()}${text.slice(1)}`;
 const oneLine = (text: string): string => text.replaceAll(/\s+/g, ' ').trim().slice(0, NAME_SHOWN);
 
 /** Has Activity say what each agent's change did, once it has gone through. A line that fails is only logged. */
@@ -85,7 +84,7 @@ export function createAgentChanges(deps: {
   }
 
   function changeNotice(
-    { action, says, client }: AgentCall,
+    { action, did, client }: AgentCall,
     named: readonly NamedThing[],
     { body, answer }: { readonly body: unknown; readonly answer: unknown },
   ): NoticeInput {
@@ -107,7 +106,7 @@ export function createAgentChanges(deps: {
       ...place,
       key: `agent:${client ?? ''}:${action}`,
       tone: 'info',
-      line: `An agent: ${lowerFirst(says)}`,
+      line: `An agent ${did}`,
       body: [
         ...told.slice(0, NAMES_MAX),
         ...(told.length > NAMES_MAX ? [`and ${String(told.length - NAMES_MAX)} more`] : []),

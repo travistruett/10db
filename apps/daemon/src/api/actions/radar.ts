@@ -24,6 +24,7 @@ export const RADAR_ACTIONS = {
   'POST /radar/runs': {
     name: 'radar.start-research',
     says: 'Have Radar research a question',
+    did: 'had Radar research a question',
     who: Who.Agent,
     body: { kind: 'json', schema: StartResearchRunBody },
   },
@@ -35,17 +36,20 @@ export const RADAR_ACTIONS = {
   'PATCH /radar/runs/:id': {
     name: 'radar.rename-report',
     says: 'Rename a Radar report',
+    did: 'renamed a Radar report',
     who: Who.Agent,
     body: { kind: 'json', schema: RunRenameBody },
   },
   'POST /radar/runs/:id/archive': {
     name: 'radar.archive-report',
     says: 'Archive a Radar report',
+    did: 'archived a Radar report',
     who: Who.Agent,
   },
   'POST /radar/runs/:id/unarchive': {
     name: 'radar.unarchive-report',
     says: 'Bring an archived Radar report back',
+    did: 'brought an archived Radar report back',
     who: Who.Agent,
   },
   'POST /radar/runs/:id/discuss': {
@@ -63,24 +67,28 @@ export const RADAR_ACTIONS = {
   'POST /radar/findings/:id/task': {
     name: 'radar.make-task',
     says: 'Make a task from something Radar found',
+    did: 'made a task from something Radar found',
     who: Who.Agent,
     body: { kind: 'json', schema: FindingTaskBody },
   },
   'POST /radar/findings/:id/not-doing': {
     name: 'radar.decline-finding',
     says: "Say that something Radar found won't be done, and why",
+    did: "said that something Radar found won't be done",
     who: Who.Agent,
     body: { kind: 'json', schema: FindingNotDoingBody },
   },
   'POST /radar/findings/:id/principle': {
     name: 'radar.make-principle',
     says: 'Record a principle from something Radar found',
+    did: 'recorded a principle from something Radar found',
     who: Who.Agent,
     body: { kind: 'json', schema: FindingPrincipleBody },
   },
   'POST /radar/findings/:id/decision': {
     name: 'radar.make-decision',
     says: 'Record a decision from something Radar found',
+    did: 'recorded a decision from something Radar found',
     who: Who.Agent,
     body: { kind: 'json', schema: FindingDecisionBody },
   },
@@ -94,6 +102,7 @@ export const RADAR_ACTIONS = {
   'POST /radar/findings/:id/reopen': {
     name: 'radar.reopen-finding',
     says: 'Open something Radar found again after it was settled',
+    did: 'opened something Radar found again after it was settled',
     who: Who.Agent,
   },
   'GET /tasks/:taskId/radar-finding': {
@@ -114,6 +123,7 @@ export const RADAR_ACTIONS = {
   'POST /radar/topics/draft': {
     name: 'radar.draft-topic',
     says: 'Draft a new topic for Radar to watch',
+    did: 'drafted a new topic for Radar to watch',
     who: Who.Agent,
     body: { kind: 'json', schema: StartTopicDraftBody },
   },
@@ -126,32 +136,38 @@ export const RADAR_ACTIONS = {
   'PATCH /radar/topics/:id': {
     name: 'radar.change-topic',
     says: 'Change what a Radar topic looks for, or how often',
+    did: 'changed what a Radar topic looks for, or how often',
     who: Who.Agent,
     body: { kind: 'json', schema: ResearchTopicPatch },
   },
   'POST /radar/topics/:id/save': {
     name: 'radar.save-topic',
     says: 'Save a drafted topic so Radar starts to watch it',
+    did: 'saved a drafted topic so Radar starts to watch it',
     who: Who.Agent,
   },
   'POST /radar/topics/:id/pause': {
     name: 'radar.pause-topic',
     says: 'Pause a topic Radar watches',
+    did: 'paused a topic Radar watches',
     who: Who.Agent,
   },
   'POST /radar/topics/:id/resume': {
     name: 'radar.resume-topic',
     says: 'Have Radar watch a paused topic again',
+    did: 'had Radar watch a paused topic again',
     who: Who.Agent,
   },
   'POST /radar/topics/:id/run': {
     name: 'radar.run-topic',
     says: 'Have Radar look at a topic now',
+    did: 'had Radar look at a topic now',
     who: Who.Agent,
   },
   'DELETE /radar/topics/:id': {
     name: 'radar.delete-topic',
     says: 'Delete a topic Radar watches, with its history',
+    did: 'deleted a topic Radar watched, with its history',
     who: Who.AskFirst,
   },
   'GET /radar/recommendations': {
@@ -185,6 +201,7 @@ export const RADAR_ACTIONS = {
   'PUT /settings/radar': {
     name: 'radar.set-settings',
     says: "Change Radar's settings",
+    did: "changed Radar's settings",
     who: Who.Partly,
     yours: "Radar's token cap, and the account it uses for every project",
     body: { kind: 'json', schema: RadarSettingsDto },

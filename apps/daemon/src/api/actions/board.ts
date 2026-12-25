@@ -17,18 +17,21 @@ export const BOARD_ACTIONS = {
   'POST /projects/:projectId/board-columns': {
     name: 'board.add-column',
     says: "Add a column to a project's board",
+    did: "added a column to a project's board",
     who: Who.Agent,
     body: { kind: 'json', schema: BoardColumnInput },
   },
   'PATCH /board-columns/:columnId': {
     name: 'board.change-column',
     says: 'Rename or move a column of the board',
+    did: 'renamed or moved a column of the board',
     who: Who.Agent,
     body: { kind: 'json', schema: BoardColumnPatch },
   },
   'POST /board-columns/:columnId/delete': {
     name: 'board.delete-column',
     says: 'Delete a column of the board and move its tasks elsewhere',
+    did: 'deleted a column of the board',
     who: Who.AskFirst,
     body: { kind: 'json', schema: BoardColumnDelete },
   },
@@ -40,24 +43,28 @@ export const BOARD_ACTIONS = {
   'POST /kinds': {
     name: 'board.create-kind',
     says: 'Add a kind of task',
+    did: 'added a kind of task',
     who: Who.Agent,
     body: { kind: 'json', schema: KindInput },
   },
   'PUT /kinds/order': {
     name: 'board.move-kind',
     says: 'Move a kind of task to another place in the list',
+    did: 'moved a kind of task to another place in the list',
     who: Who.Agent,
     body: { kind: 'json', schema: KindOrderInput },
   },
   'PATCH /kinds/:kindId': {
     name: 'board.change-kind',
     says: 'Change a kind of task, such as its name or lowest rigor',
+    did: 'changed a kind of task',
     who: Who.Agent,
     body: { kind: 'json', schema: KindPatch },
   },
   'DELETE /kinds/:kindId': {
     name: 'board.delete-kind',
     says: 'Delete a kind of task',
+    did: 'deleted a kind of task',
     who: Who.AskFirst,
   },
 } as const satisfies Actions;

@@ -188,16 +188,19 @@ export const SHARING_ACTIONS = {
   'POST /review-links/:id/end-sessions': {
     name: 'sharing.end-review-sessions',
     says: 'Sign out everyone who has a review link open',
+    did: 'signed out everyone who had a review link open',
     who: Who.AskFirst,
   },
   'DELETE /review-links/:id': {
     name: 'sharing.revoke-review-link',
     says: 'Revoke a review link',
+    did: 'revoked a review link',
     who: Who.AskFirst,
   },
   'POST /review-links/revoke-all': {
     name: 'sharing.revoke-all-review-links',
     says: 'Revoke every review link',
+    did: 'revoked every review link',
     who: Who.AskFirst,
   },
   'GET /review-links/:id/notes': {
@@ -261,6 +264,7 @@ export const SHARING_ACTIONS = {
   'PUT /stakeholders/timers': {
     name: 'sharing.set-question-timers',
     says: 'Set how long 10db waits for people to answer',
+    did: 'set how long 10db waits for people to answer',
     who: Who.Agent,
     body: { kind: 'json', schema: StakeholderTimersDto },
   },

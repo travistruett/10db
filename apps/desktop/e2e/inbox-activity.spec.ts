@@ -277,7 +277,7 @@ test('an agent’s change of a setting shows its old and new value under Agents,
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Activity' });
   const change = drawer.getByRole('button', {
-    name: /An agent changed Hazards: removed schema \(db\/\*\*\), added schema \(sql\/\*\*\)/,
+    name: /An agent changed Hazards: schema: db\/\*\* → sql\/\*\*/,
   });
   await expect(change).toBeVisible();
   const shown = drawer.getByRole('radiogroup', { name: 'Show' });

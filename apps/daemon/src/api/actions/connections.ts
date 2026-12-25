@@ -103,6 +103,7 @@ export const CONNECTIONS_ACTIONS = {
   'POST /projects/:projectId/integrations/linear/import': {
     name: 'connections.plan-linear-issues',
     says: 'Open a planning session over Linear issues',
+    did: 'opened a planning session over Linear issues',
     who: Who.Agent,
     body: { kind: 'json', schema: LinearPlanImportRequest },
   },
@@ -133,12 +134,14 @@ export const CONNECTIONS_ACTIONS = {
   'POST /projects/:projectId/linear/issues/import': {
     name: 'connections.import-linear-issues',
     says: 'Import Linear issues as tasks',
+    did: 'imported Linear issues as tasks',
     who: Who.Agent,
     body: { kind: 'json', schema: LinearImportRequest },
   },
   'POST /projects/:projectId/linear/issues/import/undo': {
     name: 'connections.undo-linear-import',
     says: 'Remove imported tasks that never started',
+    did: 'removed imported tasks that never started',
     who: Who.Agent,
     body: { kind: 'json', schema: LinearImportUndoRequest },
   },
@@ -150,12 +153,14 @@ export const CONNECTIONS_ACTIONS = {
   'POST /tasks/:taskId/linear-link': {
     name: 'connections.link-task-to-linear',
     says: 'Link a task to its Linear issue',
+    did: 'linked a task to its Linear issue',
     who: Who.Agent,
     body: { kind: 'json', schema: LinearLinkRequest },
   },
   'DELETE /tasks/:taskId/linear-link': {
     name: 'connections.unlink-task-from-linear',
     says: "Take a task's link to a Linear issue off",
+    did: "took a task's link to a Linear issue off",
     who: Who.Agent,
   },
   'GET /settings/sign-ins/linear': {

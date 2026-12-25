@@ -30,12 +30,14 @@ export const WORKBENCH_ACTIONS = {
   'POST /projects/:projectId/passes': {
     name: 'workbench.open-pass',
     says: 'Open a Workbench pass on a project',
+    did: 'opened a Workbench pass',
     who: Who.Agent,
     body: { kind: 'json', schema: PassOpenRequest },
   },
   'POST /passes/:passId/pages': {
     name: 'workbench.add-pages',
     says: 'Add pages or tasks to an open Workbench pass',
+    did: 'added to an open Workbench pass',
     who: Who.Agent,
     body: { kind: 'json', schema: PassJoinRequest },
   },
@@ -47,6 +49,7 @@ export const WORKBENCH_ACTIONS = {
   'POST /passes/:passId/tasks/:taskId/take-out': {
     name: 'workbench.take-out-page',
     says: 'Take a page out of a Workbench pass and keep its work with the task',
+    did: 'took a page out of a Workbench pass',
     who: Who.Agent,
     body: { kind: 'json', schema: TakeOutRequest },
   },
@@ -83,12 +86,14 @@ export const WORKBENCH_ACTIONS = {
   'POST /passes/:passId/close': {
     name: 'workbench.close-pass',
     says: 'Close a Workbench pass: stop its agents, check and land its work',
+    did: 'closed a Workbench pass',
     who: Who.Agent,
     body: { kind: 'json', schema: PassCloseRequest },
   },
   'POST /passes/:passId/close/continue': {
     name: 'workbench.continue-close',
     says: 'Go on closing a Workbench pass whose close stopped',
+    did: 'went on closing a Workbench pass whose close stopped',
     who: Who.Agent,
   },
   'POST /passes/:passId/tasks/:taskId/sign-off': {
@@ -111,6 +116,7 @@ export const WORKBENCH_ACTIONS = {
   'POST /passes/:passId/pull-request': {
     name: 'workbench.open-pull-request',
     says: 'Open a draft pull request for a Workbench pass',
+    did: 'opened a draft pull request for a Workbench pass',
     who: Who.Agent,
     body: { kind: 'json', schema: PassPullRequestRequest },
   },

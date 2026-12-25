@@ -26,6 +26,7 @@ export const PROJECTS_ACTIONS = {
   'POST /projects': {
     name: 'projects.create',
     says: 'Add a project for a repository on this Mac',
+    did: 'added a project for a repository',
     who: Who.Partly,
     yours:
       'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; an account billed by use in place of a plan; and work held for you landing by itself',
@@ -34,6 +35,7 @@ export const PROJECTS_ACTIONS = {
   'PATCH /projects/:projectId': {
     name: 'projects.change-settings',
     says: "Change a project's settings, such as its checks, landing or areas",
+    did: "changed a project's settings",
     who: Who.Partly,
     yours:
       'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; a move from a plan to an account billed by use; and work held for you landing by itself',
@@ -42,11 +44,13 @@ export const PROJECTS_ACTIONS = {
   'POST /projects/:projectId/archive': {
     name: 'projects.archive',
     says: 'Archive a project: hide it and stop its activity, deleting nothing',
+    did: 'archived a project',
     who: Who.AskFirst,
   },
   'POST /projects/:projectId/restore': {
     name: 'projects.restore',
     says: 'Bring an archived project back',
+    did: 'brought an archived project back',
     who: Who.Agent,
   },
   'PUT /projects/:projectId/repo-path': {
@@ -59,12 +63,14 @@ export const PROJECTS_ACTIONS = {
   'PUT /projects/:projectId/icon': {
     name: 'projects.set-icon',
     says: "Set a project's icon from a PNG, JPEG or WebP",
+    did: "set a project's icon",
     who: Who.Agent,
     body: { kind: 'file' },
   },
   'DELETE /projects/:projectId/icon': {
     name: 'projects.remove-icon',
     says: "Put a project's initials back in place of its icon",
+    did: "put a project's initials back in place of its icon",
     who: Who.Agent,
   },
   'GET /projects/:projectId/icon': {
@@ -122,11 +128,13 @@ export const PROJECTS_ACTIONS = {
   'POST /projects/:projectId/hazard-assessment/look-again': {
     name: 'projects.look-again-for-hazards',
     says: "Read a project's repository again for hazards and add what it shows",
+    did: "had a project's repository read again for hazards",
     who: Who.Agent,
   },
   'DELETE /projects/:projectId/hazard-assessment/additions/:additionId': {
     name: 'projects.undo-hazard',
     says: 'Take back a hazard 10db added by itself',
+    did: 'took back a hazard 10db added by itself',
     who: Who.Agent,
   },
   'GET /projects/:projectId/one-way-paths': {

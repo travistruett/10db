@@ -43,6 +43,7 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/remove': {
     name: 'tasks.remove',
     says: "Remove a task that hasn't run",
+    did: "removed a task that hadn't run",
     who: Who.Partly,
     yours: 'discardSavedWork: deleting kept work is an action of its own',
     body: { kind: 'json', schema: ReleaseDependentsInput },
@@ -95,6 +96,7 @@ export const TASKS_ACTIONS = {
   'POST /projects/:projectId/placement': {
     name: 'tasks.move-workplaces',
     says: "Move a project's open tasks to where the project says tasks work",
+    did: "moved a project's open tasks to where the project says tasks work",
     who: Who.Agent,
     body: { kind: 'json', schema: PlacementMoveRequest },
     dryRun: true,
@@ -141,6 +143,7 @@ export const TASKS_ACTIONS = {
   'DELETE /tasks/:taskId/attachments/:attachmentId': {
     name: 'tasks.remove-attachment',
     says: 'Take an attached file off a task',
+    did: 'took an attached file off a task',
     who: Who.AskFirst,
   },
   'GET /tasks/:taskId/attachments/:attachmentId/thumbnail': {
@@ -221,6 +224,7 @@ export const TASKS_ACTIONS = {
   'DELETE /tasks/:taskId/kept-work': {
     name: 'tasks.discard-kept-work',
     says: 'Delete the unfinished work kept for a task',
+    did: 'deleted the unfinished work kept for a task',
     who: Who.AskFirst,
   },
   'POST /tasks/:taskId/open-in-editor': {

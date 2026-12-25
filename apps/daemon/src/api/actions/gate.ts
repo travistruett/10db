@@ -63,6 +63,8 @@ export interface AgentChange {
   /** `<METHOD> <path as registered>`. */
   readonly route: string;
   readonly action: Action;
+  /** What the agent did, in the table's words. */
+  readonly did: string;
   readonly params: Readonly<Record<string, string>>;
 }
 
@@ -75,12 +77,13 @@ export function agentChangeOf(matched: readonly MatchedRoute[], path: string): A
   if (first === undefined || first.method === 'GET' || first.method === 'HEAD') return null;
   const route = `${first.method} ${first.path}`;
   const action = actionOf(route);
-  if (action === undefined || action.quiet === true) return null;
+  // Only a change that Activity tells has the words for it.
+  if (action?.did === undefined) return null;
   const given = path.split('/');
   const params: Record<string, string> = {};
   for (const [at, part] of first.path.split('/').entries())
     if (part.startsWith(':')) params[part.slice(1)] = decoded(given[at] ?? '');
-  return { route, action, params };
+  return { route, action, did: action.did, params };
 }
 
 /** Why an agent may not call a route, named `<METHOD> <path as registered>`; null when it may. */

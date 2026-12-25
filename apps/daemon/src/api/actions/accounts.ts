@@ -18,6 +18,7 @@ export const ACCOUNTS_ACTIONS = {
   'PATCH /accounts/:accountId': {
     name: 'accounts.change',
     says: 'Change an account, such as its name',
+    did: 'changed an account',
     who: Who.Partly,
     yours: 'the monthly cap, who pays, the expected identity and the harness settings',
     body: { kind: 'json', schema: AccountPatch },
@@ -25,6 +26,7 @@ export const ACCOUNTS_ACTIONS = {
   'POST /accounts/:accountId/archive': {
     name: 'accounts.archive',
     says: 'Archive an account, so nothing runs on it',
+    did: 'archived an account',
     who: Who.AskFirst,
   },
   'PUT /accounts/:accountId/secret': {

@@ -50,11 +50,13 @@ export const LIMITS_ACTIONS = {
   'DELETE /projects/:projectId/hook-approvals/:hash': {
     name: 'limits.revoke-hook',
     says: "Stop allowing one of a project's own hooks in its sessions",
+    did: "stopped allowing one of a project's own hooks in its sessions",
     who: Who.AskFirst,
   },
   'DELETE /projects/:projectId/kept-off-hooks/:hash': {
     name: 'limits.ask-again-about-hook',
     says: 'Have 10db ask again about a hook that was kept off',
+    did: 'had 10db ask again about a hook that was kept off',
     who: Who.Agent,
   },
   'GET /projects/:projectId/trust-grants': {
@@ -65,6 +67,7 @@ export const LIMITS_ACTIONS = {
   'DELETE /projects/:projectId/trust-grants/:grantId': {
     name: 'limits.remove-grant',
     says: 'Take back something that was allowed in a project from now on',
+    did: 'took back something that was allowed in a project from now on',
     who: Who.AskFirst,
   },
   'GET /projects/:projectId/live-systems': {
@@ -99,6 +102,7 @@ export const LIMITS_ACTIONS = {
   'POST /projects/:projectId/mcp-servers/review': {
     name: 'limits.review-mcp-servers',
     says: "Raise an Inbox card for each of a project's MCP servers not decided yet",
+    did: "raised an Inbox card for each of a project's undecided MCP servers",
     who: Who.Agent,
   },
   'GET /projects/:projectId/precedents': {
@@ -135,6 +139,7 @@ export const LIMITS_ACTIONS = {
   'DELETE /projects/:projectId/network-hosts/:host': {
     name: 'limits.remove-network-host',
     says: "Stop a project's tasks from reaching a network host",
+    did: "stopped a project's tasks from reaching a network host",
     who: Who.AskFirst,
   },
   'POST /projects/:projectId/network-hosts/scan': {

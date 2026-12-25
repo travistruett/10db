@@ -25,6 +25,7 @@ export const EVALS_ACTIONS = {
   'PUT /projects/:projectId/evals/manifest': {
     name: 'evals.record-manifest',
     says: 'Record which eval suites a project has and what they cover',
+    did: 'recorded which eval suites a project has and what they cover',
     who: Who.Agent,
     body: { kind: 'json', schema: EvalManifest },
   },
@@ -69,12 +70,14 @@ export const EVALS_ACTIONS = {
   'POST /projects/:projectId/evals/tasks': {
     name: 'evals.file-task',
     says: 'File a task that writes a new eval',
+    did: 'filed a task that writes a new eval',
     who: Who.Agent,
     body: { kind: 'json', schema: NewEvalRequest },
   },
   'POST /projects/:projectId/evals/:suiteKey/switch': {
     name: 'evals.switch-model',
     says: 'File a task that moves an app to another model a suite tried',
+    did: 'filed a task that moves an app to another model a suite tried',
     who: Who.Agent,
     body: { kind: 'json', schema: EvalSwitchBody },
   },
@@ -94,6 +97,7 @@ export const EVALS_ACTIONS = {
   'POST /projects/:projectId/evals/:suiteKey/live/runs': {
     name: 'evals.run',
     says: 'Run a suite against real models, which costs money',
+    did: 'ran a suite against real models',
     who: Who.Partly,
     yours: 'an account, or a cap above the default',
     body: { kind: 'json', schema: RunEvalLiveBody },
@@ -107,11 +111,13 @@ export const EVALS_ACTIONS = {
   'POST /projects/:projectId/evals/live/runs/:runId/stop': {
     name: 'evals.stop-run',
     says: 'Stop a live eval run',
+    did: 'stopped a live eval run',
     who: Who.Agent,
   },
   'POST /projects/:projectId/evals/:suiteKey/sweeps': {
     name: 'evals.sweep-models',
     says: 'Run a suite against several models to compare them, which costs money',
+    did: 'ran a suite against several models to compare them',
     who: Who.AskFirst,
     yours: 'an account, or a cap above the default',
     body: { kind: 'json', schema: StartEvalSweepBody },
@@ -129,6 +135,7 @@ export const EVALS_ACTIONS = {
   'POST /projects/:projectId/evals/sweeps/:sweepId/stop': {
     name: 'evals.stop-sweep',
     says: 'Stop a comparison of models',
+    did: 'stopped a comparison of models',
     who: Who.Agent,
   },
 } as const satisfies Actions;

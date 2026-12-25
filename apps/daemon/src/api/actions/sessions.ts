@@ -47,6 +47,7 @@ export const SESSIONS_ACTIONS = {
   'POST /chats': {
     name: 'sessions.create',
     says: 'Start a session in a project',
+    did: 'started a session',
     who: Who.Agent,
     body: { kind: 'json', schema: ChatCreateInput },
   },
@@ -60,12 +61,14 @@ export const SESSIONS_ACTIONS = {
   'POST /chats/:chatId/archive': {
     name: 'sessions.archive',
     says: 'Archive a session and remove its worktree',
+    did: 'archived a session and removed its worktree',
     who: Who.Agent,
     body: { kind: 'json', schema: ArchiveRequest },
   },
   'POST /chats/:chatId/unarchive': {
     name: 'sessions.unarchive',
     says: 'Bring an archived session back',
+    did: 'brought an archived session back',
     who: Who.Agent,
   },
   'PUT /chats/:chatId/planning': {
@@ -97,6 +100,7 @@ export const SESSIONS_ACTIONS = {
   'DELETE /chats/:chatId/files/:fileId': {
     name: 'sessions.remove-file',
     says: 'Remove a file from a session before it is sent',
+    did: 'removed a file from a session',
     who: Who.AskFirst,
   },
   'GET /chats/:chatId/changes': {
@@ -119,17 +123,20 @@ export const SESSIONS_ACTIONS = {
   'POST /chats/:chatId/commit': {
     name: 'sessions.commit',
     says: 'Commit files a session changed',
+    did: 'committed files a session changed',
     who: Who.Agent,
     body: { kind: 'json', schema: ChatCommitRequest },
   },
   'POST /chats/:chatId/pull-request': {
     name: 'sessions.open-pull-request',
     says: "Push a session's branch and open its pull request",
+    did: "opened a session's pull request",
     who: Who.Agent,
   },
   'POST /chats/:chatId/merge': {
     name: 'sessions.merge',
     says: "Merge a session's pull request, or its branch where there is no pull request",
+    did: "merged a session's work",
     who: Who.AskFirst,
   },
   'GET /projects/:projectId/chat-models': {

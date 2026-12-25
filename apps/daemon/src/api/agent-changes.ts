@@ -35,11 +35,11 @@ export async function runAgentCall(
 ): Promise<void> {
   const change = agentChangeOf(matchedRoutes(c), c.req.path);
   if (change === null) return next();
-  const { route, action, params } = change;
+  const { route, action, did, params } = change;
   const project = ProjectId.safeParse(params['projectId']);
   const done = tell({
     action: action.name,
-    says: action.says,
+    did,
     params,
     settingsOf: route === CHANGES_SETTINGS && project.success ? project.data : null,
     client: clientOf(c.req.header(AGENT_CLIENT_HEADER)),

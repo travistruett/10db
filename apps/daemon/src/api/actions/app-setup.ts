@@ -15,22 +15,26 @@ export const APP_SETUP_ACTIONS = {
   'POST /projects/:projectId/onboarding': {
     name: 'app-setup.start',
     says: "Have 10db work out how to run a project's app, in a copy of its own",
+    did: "had 10db work out how to run a project's app",
     who: Who.Agent,
     body: { kind: 'json', schema: OnboardingStartBody },
   },
   'POST /projects/:projectId/onboarding/background': {
     name: 'app-setup.continue-in-background',
     says: "Let the work on a project's app go on in the background",
+    did: "let the work on a project's app go on in the background",
     who: Who.Agent,
   },
   'POST /projects/:projectId/onboarding/retry': {
     name: 'app-setup.retry',
     says: "Try again to work out a project's app after it failed",
+    did: "had 10db try again to work out a project's app",
     who: Who.Agent,
   },
   'POST /projects/:projectId/onboarding/task': {
     name: 'app-setup.file-task',
     says: "Turn a failed attempt to work out a project's app into a task",
+    did: "turned a failed attempt to work out a project's app into a task",
     who: Who.Agent,
   },
   'POST /projects/:projectId/onboarding/commit': {
@@ -56,16 +60,19 @@ export const APP_SETUP_ACTIONS = {
   'POST /projects/:projectId/onboarding/not-now': {
     name: 'app-setup.dismiss',
     says: "Close the Inbox card about a project's worked-out app for now",
+    did: "closed the Inbox card about a project's worked-out app for now",
     who: Who.Agent,
   },
   'POST /projects/:projectId/onboarding/stop': {
     name: 'app-setup.stop',
     says: "Stop working out a project's app and remove its copy",
+    did: "stopped working out a project's app and removed its copy",
     who: Who.Agent,
   },
   'POST /projects/:projectId/onboarding/speed-up': {
     name: 'app-setup.stop-another-app',
     says: 'Stop another app so a waiting setup has room to go on',
+    did: 'stopped another app so a waiting setup could go on',
     who: Who.Agent,
     body: { kind: 'json', schema: OnboardingSpeedUpBody },
   },

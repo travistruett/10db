@@ -91,20 +91,54 @@ function itemShown(item: unknown): string {
   );
 }
 
-/** One changed field on a line: the old value and the new, or what went from a list and what came. */
+const listed = (value: unknown): string => {
+  const shown = Array.isArray(value) ? value.map(itemShown).join(', ') : itemShown(value ?? '');
+  return shown === '' ? 'none' : shown;
+};
+
+/** What changed in an item that kept its name: its files as they are, anything else by what it is. */
+function itemChange(was: z.infer<typeof Globbed>, now: z.infer<typeof Globbed>): string {
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])];
+  return keys
+    .filter((key) => !isDeepStrictEqual(was[key], now[key]))
+    .map((key) => {
+      const what = key === 'globs' ? was.name : `${was.name} ${key}`;
+      return `${what}: ${listed(was[key])} → ${listed(now[key])}`;
+    })
+    .join('; ');
+}
+
+/** One changed field on a line: the old value and the new, or what changed in a list, went from it and came. */
 export function changeShown(db: DbReader, { field, was, set }: ChangedField): string {
   const label = PROJECT_SETTING_LABELS[field];
   if (!Array.isArray(was) || !Array.isArray(set))
     return `${label}: ${shown(db, field, was)} → ${shown(db, field, set)}`;
-  const without = (list: readonly unknown[], other: readonly unknown[]): string =>
-    list
-      .filter((item) => !other.some((each) => isDeepStrictEqual(item, each)))
-      .map(itemShown)
-      .join(', ');
+  const without = (list: readonly unknown[], other: readonly unknown[]): unknown[] =>
+    list.filter((item) => !other.some((each) => isDeepStrictEqual(item, each)));
+  const named = (list: readonly unknown[], name: string) =>
+    list.map((item) => Globbed.safeParse(item).data).find((item) => item?.name === name);
   const went = without(was, set);
   const came = without(set, was);
-  const parts = [went === '' ? '' : `removed ${went}`, came === '' ? '' : `added ${came}`];
-  return `${label}: ${parts.filter((part) => part !== '').join(', ') || 'put in another order'}`;
+  const kept = went.flatMap((item) => {
+    const before = Globbed.safeParse(item).data;
+    const now = before === undefined ? undefined : named(came, before.name);
+    return before === undefined || now === undefined ? [] : [{ before, now }];
+  });
+  const others = (list: readonly unknown[]): string =>
+    list
+      .filter((item) => {
+        const { data } = Globbed.safeParse(item);
+        return data === undefined || !kept.some(({ now }) => now.name === data.name);
+      })
+      .map(itemShown)
+      .join(', ');
+  const [gone, added] = [others(went), others(came)];
+  const parts = [
+    ...kept.map(({ before, now }) => itemChange(before, now)),
+    ...(gone === '' ? [] : [`removed ${gone}`]),
+    ...(added === '' ? [] : [`added ${added}`]),
+  ];
+  return `${label}: ${parts.join('; ') || 'put in another order'}`;
 }
 
 type RestoreFields = Extract<UndoAction, { kind: 'restore_project_fields' }>;

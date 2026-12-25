@@ -131,6 +131,7 @@ export const INBOX_ACTIONS = {
   'PUT /activity/:seq/ask-next-time': {
     name: 'inbox.ask-next-time',
     says: 'Have 10db ask next time, instead of deciding by itself',
+    did: 'had 10db ask next time, instead of deciding by itself',
     who: Who.Agent,
   },
   'DELETE /activity/:seq/ask-next-time': {

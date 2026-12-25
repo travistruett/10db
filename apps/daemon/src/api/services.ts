@@ -495,9 +495,9 @@ export interface TaskLookupServices {
 
 /** A change an agent is about to make over the API. */
 export interface AgentCall {
-  /** The action's name and its line, as the table has them. */
+  /** The action's name, and what the agent did by it, as the table has them. */
   readonly action: string;
-  readonly says: string;
+  readonly did: string;
   /** What the path holds, by the name of each parameter. */
   readonly params: Readonly<Record<string, string>>;
   /** The project whose settings it changes; null for any other action. */

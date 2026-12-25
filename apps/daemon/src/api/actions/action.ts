@@ -34,6 +34,11 @@ export interface Action {
   readonly name: string;
   /** What it does: one plain line, sentence case, no full stop. */
   readonly says: string;
+  /**
+   * What an agent did by it, to follow "An agent " in Activity: past tense, no full stop. Set for a change an agent
+   * may make that isn't `quiet`, and only then.
+   */
+  readonly did?: string;
   readonly who: Who;
   /** Set for `Builder`, and only then. */
   readonly because?: Because;

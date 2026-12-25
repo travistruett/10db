@@ -15,6 +15,7 @@ export const GOALS_ACTIONS = {
   'PATCH /goals/:goalId': {
     name: 'goals.edit',
     says: "Change a goal's words and its unproven criteria",
+    did: "changed a goal's words or criteria",
     who: Who.Agent,
     body: { kind: 'json', schema: GoalPatch },
   },
@@ -26,6 +27,7 @@ export const GOALS_ACTIONS = {
   'POST /projects/:projectId/goals/adopt': {
     name: 'goals.adopt',
     says: 'Turn a goal brief into a draft goal with its tasks',
+    did: 'turned a goal brief into a draft goal with its tasks',
     who: Who.Agent,
     body: { kind: 'json', schema: GoalAdoptInput },
     dryRun: true,
@@ -33,6 +35,7 @@ export const GOALS_ACTIONS = {
   'POST /goals/:goalId/remove-draft': {
     name: 'goals.remove-draft',
     says: 'Remove a draft goal and its tasks before any has started',
+    did: 'removed a draft goal and its tasks',
     who: Who.AskFirst,
   },
   'POST /goals/:goalId/discuss': {

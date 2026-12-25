@@ -54,6 +54,7 @@ export const MODELS_ACTIONS = {
   'PUT /playbook': {
     name: 'models.set-playbook',
     says: 'Change the playbook that says which model does each step, for every project',
+    did: 'changed the playbook that says which model does each step',
     who: Who.Partly,
     yours: 'a change that ends your approval of plans for a rigor that has it',
     body: { kind: 'json', schema: PlaybookInput },
@@ -66,6 +67,7 @@ export const MODELS_ACTIONS = {
   'PUT /projects/:projectId/playbook': {
     name: 'models.set-project-playbook',
     says: 'Change the playbook a project uses',
+    did: 'changed the playbook a project uses',
     who: Who.Partly,
     yours: 'a change that ends your approval of plans for a rigor that has it',
     body: { kind: 'json', schema: PlaybookInput },
@@ -78,6 +80,7 @@ export const MODELS_ACTIONS = {
   'DELETE /playbook/move-report': {
     name: 'models.dismiss-playbook-leftovers',
     says: 'Dismiss the list of old model settings the playbook could not take over',
+    did: 'dismissed the old model settings the playbook could not take over',
     who: Who.Agent,
   },
   'GET /benchmarks/status': {
@@ -112,6 +115,7 @@ export const MODELS_ACTIONS = {
   'PATCH /judge': {
     name: 'models.change-judge',
     says: "Change which model makes 10db's small decisions",
+    did: "changed which model makes 10db's small decisions",
     who: Who.Partly,
     yours: 'which model decides whether a call crosses a limit, and how sure it must be',
     body: { kind: 'json', schema: JudgeConfigPatch },

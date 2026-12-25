@@ -5,8 +5,8 @@
 ## Decision
 
 An action an agent runs over the API (`decisions/2026-12-25-agents-reach-every-action-but-four-groups.md`) leaves one
-line in Activity once it has gone through: what the action does, what it touched by name, and the tool the agent says it
-runs in. A read, a refusal and a dry run leave none.
+line in Activity once it has gone through: what the agent did, in the words the table's entry gives as `did`, what that
+touched by name, and the tool the agent says it runs in. A read, a refusal and a dry run leave none.
 
 - **Quiet actions.** An entry of the actions table marked `quiet` leaves no line, because the action posts its own, a
   task's, run's, card's or conversation's own history already shows it, or it changes nothing that lasts.

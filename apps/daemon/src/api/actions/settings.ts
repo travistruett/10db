@@ -50,12 +50,14 @@ export const SETTINGS_ACTIONS = {
   'PUT /settings/agent-updates': {
     name: 'settings.set-agent-updates',
     says: 'Choose whether 10db takes new Claude Code and Codex releases by itself',
+    did: 'chose whether 10db updates Claude Code and Codex by itself',
     who: Who.Agent,
     body: { kind: 'json', schema: AgentUpdatesInput },
   },
   'POST /system/agents/:tool/fetch-again': {
     name: 'settings.fetch-agent-again',
     says: "Download 10db's copy of Claude Code or Codex again",
+    did: "downloaded 10db's copy of Claude Code or Codex again",
     who: Who.Agent,
   },
   'GET /settings/codex-features': {
@@ -71,18 +73,21 @@ export const SETTINGS_ACTIONS = {
   'PUT /settings/self-update': {
     name: 'settings.set-app-updates',
     says: 'Choose whether 10db updates itself',
+    did: 'chose whether 10db updates itself',
     who: Who.Agent,
     body: { kind: 'json', schema: SelfUpdateInput },
   },
   'PUT /settings/self-update/wait': {
     name: 'settings.set-app-update-wait',
     says: 'Set how long an update waits before 10db makes room for it',
+    did: 'set how long an update waits before 10db makes room for it',
     who: Who.Agent,
     body: { kind: 'json', schema: SelfUpdateWaitInput },
   },
   'POST /settings/self-update/install-now': {
     name: 'settings.install-app-update',
     says: 'Install the update that waits, now',
+    did: 'had 10db install the update that waited',
     who: Who.AskFirst,
   },
   'POST /settings/self-update/dismiss-updated': {
@@ -98,6 +103,7 @@ export const SETTINGS_ACTIONS = {
   'PUT /settings/keep-awake': {
     name: 'settings.set-keep-awake',
     says: 'Choose when 10db keeps this Mac awake',
+    did: 'chose when 10db keeps this Mac awake',
     who: Who.Agent,
     body: { kind: 'json', schema: KeepAwakeInput },
   },
@@ -109,6 +115,7 @@ export const SETTINGS_ACTIONS = {
   'PUT /settings/capacity': {
     name: 'settings.set-capacity',
     says: 'Set how many tasks may run at once, and the disk and memory kept free',
+    did: 'set how many tasks may run at once, or the disk and memory kept free',
     who: Who.Agent,
     body: { kind: 'json', schema: CapacitySettingsInput },
   },
@@ -130,12 +137,14 @@ export const SETTINGS_ACTIONS = {
   'PUT /settings/sessions': {
     name: 'settings.set-sessions',
     says: 'Set all the settings of sessions',
+    did: 'set all the settings of sessions',
     who: Who.Agent,
     body: { kind: 'json', schema: SessionsSettingsDto },
   },
   'PATCH /settings/sessions': {
     name: 'settings.change-sessions',
     says: 'Change some of the settings of sessions',
+    did: 'changed the settings of sessions',
     who: Who.Agent,
     body: { kind: 'json', schema: SessionsSettingsPatch },
   },
