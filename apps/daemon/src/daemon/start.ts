@@ -283,6 +283,7 @@ import {
   createBatchCardAnswers,
   createBranchCardAnswers,
   createCiStopAnswers,
+  resumeCiStopAnswers,
   createGuardrailHoldAnswers,
   answerWatchpointCardBeforeShipper,
   createWatchpointHoldAnswers,
@@ -4073,6 +4074,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'delivery' }),
     worktrees: { ctx: delivery, root: worktreeRoot },
   });
+  // An answer to a stopped pull request the last daemon was carrying out is finished.
+  resumeCiStopAnswers(delivery);
   // What a restore brought here without its worktree is made again, where the repository is here.
   remakeRestoredCopies({ ctx: delivery, starter, shipper });
   // A batch whose last run settled just before the daemon stopped has had no event since: it ships without a run

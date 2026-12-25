@@ -6,12 +6,12 @@ import {
   type WorkstreamId,
 } from '@10db/contracts';
 import { findOpenByFoldKey, getBatch, listBatches, listTasks, listWorkstreams } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
 import { GhError } from '../github';
-import { createCiStopAnswers, createPrWatch, type PrWatch } from './index';
+import { createCiStopAnswers, createPrWatch, resumeCiStopAnswers, type PrWatch } from './index';
 
 const INTERVAL = 120_000;
 
@@ -472,5 +472,44 @@ describe('a pull request that merges or closes while a fix runs', () => {
     await round(stubborn);
 
     expect(getBatch(h.store.db, fix.id).state).toBe('ABANDONED');
+  });
+});
+
+describe('an answer the daemon stopped during', () => {
+  /** A call to GitHub that never returns, as one in flight when the daemon exits. */
+  const unanswered = () => new Promise<never>(() => undefined);
+
+  it('finishes the rerun and lifts the stop at the next start', async () => {
+    const { batch: root } = await shipped(h);
+    fails(root.prUrl ?? '', { ...job('build', null), runId: '1' });
+    await begin(watcher());
+    vi.spyOn(h.gh, 'rerunFailed').mockImplementationOnce(unanswered);
+    createCiStopAnswers(h.ctx)(h.only(stopCards()), { choice: 'Retry' });
+    expect(getBatch(h.store.db, root.id).ciStopped).not.toBeNull();
+
+    resumeCiStopAnswers(h.ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(h.gh.reruns).toEqual(['1']);
+    expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
+    // Finished once: another start finds nothing to do.
+    resumeCiStopAnswers(h.ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.gh.reruns).toEqual(['1']);
+  });
+
+  it('closes the pull request Drop It was closing at the next start', async () => {
+    const { batch: root } = await shipped(h);
+    const w = watcher();
+    const stop = await stoppedAtLimit(root, w);
+    await roundAt(w, stop, 30);
+    vi.spyOn(h.gh, 'closePullRequest').mockImplementationOnce(unanswered);
+    createCiStopAnswers(h.ctx)(h.only(outOfMovesCards()), { choice: 'Drop It' });
+    expect(h.gh.closed).toEqual([]);
+
+    resumeCiStopAnswers(h.ctx);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(h.gh.closed).toEqual([root.prUrl]);
   });
 });

@@ -17,6 +17,7 @@ import {
   getBatch,
   listBatches,
   listFixBatches,
+  listWatchedPullRequests,
   listWorkstreams,
   patchBatch,
   setAppSetting,
@@ -67,6 +68,8 @@ const CiOutOfMoves = z.object({
   note: z.string().nullable(),
   /** Drop It closed the pull request, so its close raises no card of its own. */
   dropped: z.boolean(),
+  /** An answer's reruns are under way, and the stop lifts once they are asked for. */
+  rerunPending: z.boolean().default(false),
   /** The head whose failure led 10db to bring the base into the branch; null while it did not. */
   baseBroughtFrom: z.string().nullable().default(null),
   /** The checks still failed on the head that came of it. */
@@ -79,6 +82,7 @@ const NONE: CiOutOfMoves = {
   ignoreFixesBefore: null,
   note: null,
   dropped: false,
+  rerunPending: false,
   baseBroughtFrom: null,
   baseBrought: false,
 };
@@ -213,6 +217,8 @@ export function raiseCiOutOfMovesWhenDue(w: WriteContext, rootId: BatchId): void
 function liftCiStop(ctx: DeliveryContext, rootId: BatchId): void {
   ctx.state.write((w) => {
     clearCiStop(w, rootId);
+    if (readCiOutOfMoves(w.tx, rootId).rerunPending)
+      patchCiOutOfMoves(w, rootId, { rerunPending: false });
   });
 }
 
@@ -233,6 +239,10 @@ function rerunThenLift(ctx: DeliveryContext, root: BatchDto): void {
             ),
           ),
         ];
+  // Stored before the first call: a daemon that stops during one finishes this at its next start.
+  ctx.state.write((w) => {
+    patchCiOutOfMoves(w, root.id, { rerunPending: true });
+  });
   const call = ghCall(ctx, new AbortController().signal);
   void (async () => {
     const errors: unknown[] = [];
@@ -268,6 +278,11 @@ function dropPullRequest(ctx: DeliveryContext, root: BatchDto): void {
   ctx.state.write((w) => {
     patchCiOutOfMoves(w, root.id, { dropped: true });
   });
+  closeDropped(ctx, root, repo, prUrl);
+}
+
+/** Asks GitHub to close a dropped pull request; a refusal brings its card back. */
+function closeDropped(ctx: DeliveryContext, root: BatchDto, repo: string, prUrl: string): void {
   const call = ghCall(ctx, new AbortController().signal);
   ctx.gh.closePullRequest({ repo, url: prUrl }, call).catch((error: unknown) => {
     ctx.logger.warn({ batchId: root.id, err: detailOf(error) }, 'could not close a pull request');
@@ -291,6 +306,22 @@ function dropPullRequest(ctx: DeliveryContext, root: BatchDto): void {
       postIn(w, now.projectId, prCards.closeFailed(now, error));
     });
   });
+}
+
+/**
+ * Finishes, at start, an answer the last daemon stopped in the middle of: a dropped pull request still
+ * open is closed, and reruns still pending are asked for again before the stop lifts.
+ */
+export function resumeCiStopAnswers(ctx: DeliveryContext): void {
+  for (const root of listWatchedPullRequests(ctx.state.db)) {
+    if (root.ciFixOf !== null) continue;
+    const stored = readCiOutOfMoves(ctx.state.db, root.id);
+    if (stored.dropped) {
+      const { repo, prUrl } = root;
+      if (root.pr?.state === PullRequestState.Open && repo !== null && prUrl !== null)
+        closeDropped(ctx, root, repo, prUrl);
+    } else if (stored.rerunPending && root.ciStopped !== null) rerunThenLift(ctx, root);
+  }
 }
 
 const RerunDetail = z.object({ batchId: BatchId });
