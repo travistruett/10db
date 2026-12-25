@@ -376,7 +376,6 @@ import type {
   ProposalVerdictAccept,
   ProposalVerdictReject,
   ProvenanceDto,
-  RigorSource,
   PassOpenInEditorRequest,
   PassTurnFileDiffDto,
 } from '@10db/contracts';
@@ -552,14 +551,10 @@ export interface ApiServices extends PlanRecordServices {
   getTask(taskId: TaskId): TaskDto;
   /**
    * Throws InvalidError when the task's landing names a branch origin does not have, so the
-   * answer may come after asking origin. A rigor in `input` is pinned as `rigorSource` says: the builder's
-   * when left out, which is how the builder's own sessions (the Board, the API and the builder MCP) set it; a proposal's is the agent's.
+   * answer may come after asking origin. A rigor in `input` is pinned as the builder's: the Board, the API
+   * and the builder MCP are the builder's own.
    */
-  createTask(
-    projectId: ProjectId,
-    input: NewTaskInput,
-    rigorSource?: RigorSource,
-  ): TaskDto | Promise<TaskDto>;
+  createTask(projectId: ProjectId, input: NewTaskInput): TaskDto | Promise<TaskDto>;
   /**
    * Resolves when the sizing in flight for these tasks has ended, or after a short wait, whichever is
    * first; never rejects. A start from the Board, the API or the builder's MCP awaits it before it reads
@@ -1594,8 +1589,8 @@ export interface ApiServices extends PlanRecordServices {
   patchProject(id: ProjectId, patch: ProjectPatch): ProjectDto | Promise<ProjectDto>;
   listRoutingRules(projectId: ProjectId): RoutingRuleDto[];
   setRoutingRules(projectId: ProjectId, input: RoutingRulesInput): RoutingRuleDto[];
-  /** A rigor in `patch` is pinned as `rigorSource` says: the builder's when left out. */
-  patchTask(id: TaskId, patch: TaskPatch, rigorSource?: RigorSource): TaskDto | Promise<TaskDto>;
+  /** A rigor in `patch` is pinned as the builder's. */
+  patchTask(id: TaskId, patch: TaskPatch): TaskDto | Promise<TaskDto>;
   /** Places a task in a column between new neighbours; throws ConflictError for a stale or locked move. */
   moveTask(id: TaskId, move: TaskMove): TaskDto;
   listBoardColumns(projectId: ProjectId): BoardColumnDto[];

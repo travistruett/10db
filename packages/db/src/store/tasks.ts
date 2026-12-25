@@ -2760,8 +2760,6 @@ export function patchTask(
   id: TaskId,
   patch: TaskPatch,
   proposed?: Placement,
-  /** Who gave the rigor the patch sets, when it sets one; the builder's, which pins it, when left out. */
-  rigorSource?: RigorSource,
 ): TaskDto {
   const changes = TaskPatch.parse(patch);
   if (changes.kinds !== undefined)
@@ -2805,11 +2803,11 @@ export function patchTask(
     .update(schema.tasks)
     .set({
       ...fields,
-      // A rigor the patch sets is pinned by whoever set it, with no reason of its own; clearing it hands the task back to sizing.
+      // A rigor the patch sets is pinned as the builder's, with no reason of its own; clearing it hands the task back to sizing.
       ...(fields.rigor === undefined
         ? {}
         : {
-            rigorSource: fields.rigor === null ? null : (rigorSource ?? RigorSource.Builder),
+            rigorSource: fields.rigor === null ? null : RigorSource.Builder,
             rigorReason: null,
             // The next edit event sizes the task again: its fingerprint no longer matches.
             ...(fields.rigor === null ? { sizedFor: null } : {}),
