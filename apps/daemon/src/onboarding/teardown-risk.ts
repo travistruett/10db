@@ -138,7 +138,9 @@ export function teardownRisk(
   const written = torn.names.find((name) => /^(?:[\w.-]+$|["'][\w.-]+["'])/.test(name));
   const stack = written ?? facts.composeNames[0] ?? torn.names[0];
   if (stack === undefined) {
-    const namesOne = downs.some((d) => PROJECT_FLAG.test(`${d}\n${defined(d) ?? ''}`));
+    // A down that names none is the copy folder's own; one that names another's may be the builder's.
+    const namesOne =
+      !torn.copyNamed && downs.some((d) => PROJECT_FLAG.test(`${d}\n${defined(d) ?? ''}`));
     return namesOne
       ? "10db can't tell which stack's volumes the copy's teardown deletes, and they may be your own's; name its stack from a variable 10db sets for the copy"
       : null;

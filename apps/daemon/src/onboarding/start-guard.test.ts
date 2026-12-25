@@ -367,6 +367,7 @@ describe('what a copy’s teardown may delete of the builder’s own stack', () 
   });
   const COPY_PY = 'name = os.environ["TENDB_COMPOSE_PROJECT"]';
   const HANDED = 'def down(name):\n    run(["docker", "compose", "-p", name, "down", "-v"])';
+  const HANDED_BY_NAME = HANDED.replace('(name)', '(quiet, name)');
   const LISTED_PS = 'run(["docker", "compose", "-p", name, "ps"])';
   const BASE = 'base = ["docker", "compose"]';
   const LISTED = 'run(["docker", "compose", "-p", name, "down",  # the lot\n     "--volumes"])';
@@ -497,7 +498,7 @@ describe('what a copy’s teardown may delete of the builder’s own stack', () 
         'def copy_id() -> str:',
         '    found = os.environ.get("TENDB_COPY_ID", "")',
         '    return found',
-        'def uploads(identifier: str) -> str:',
+        'def uploads(identifier: str, kind: str = "uploads") -> str:',
         '    return f"amps-copy-uploads-{identifier}"',
         'identifier = copy_id()',
         'run(["docker", "volume", "rm", uploads(identifier)])',
@@ -558,6 +559,32 @@ describe('what a copy’s teardown may delete of the builder’s own stack', () 
       STACK,
       'python3 bin/gone.py',
       python(HANDED, 'down(os.environ["TENDB_COMPOSE_PROJECT"])'),
+      null,
+    ],
+    [
+      'a stack handed over by its name in plain text',
+      STACK,
+      'python3 bin/gone.py',
+      python(HANDED_BY_NAME, 'down(name="shop", quiet=os.environ["TENDB_PORT"])'),
+      'the stack',
+    ],
+    [
+      'a written-out stack beside another function’s argument',
+      STACK,
+      'python3 bin/gone.py',
+      python(
+        'name = "shop"',
+        'def note(name): print(name)',
+        'note(os.environ["TENDB_PORT"])',
+        LISTED,
+      ),
+      'the stack',
+    ],
+    [
+      'a down of the copy’s stack and one of its folder’s',
+      volumes(''),
+      `${UP} down -v; docker compose down -v`,
+      {},
       null,
     ],
     [

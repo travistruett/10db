@@ -14,6 +14,8 @@ export type Origin = (typeof Origin)[keyof typeof Origin];
 /** Past this many names a script is too odd to follow, and every further one counts as written out. */
 const MAX_VARIABLES = 200;
 const MAX_FUNCTIONS = 50;
+/** A Python type between a name and its `=`; a comma outside its brackets starts the next parameter. */
+const ANNOTATION = String.raw`(?::(?:[^=,[\n]|\[[^\]\n]{0,60}\]){1,60})?`;
 const VALUE_MAX_CHARS = 400;
 /** A quoted text with nothing interpolated, or a name. */
 const PARTS = /(["'])([^"'`{$\n]*)\1|[A-Za-z_]\w*/g;
@@ -77,6 +79,8 @@ function argumentAt(script: string, start: number, place: number): string {
   for (let passed = 0; ; passed += 1) {
     while (/\s/.test(script.charAt(at))) at += 1;
     const value = valueAt(script, at, true);
+    // From the first one passed by its name on, none is told by its place.
+    if (/^\w+[ \t]*=(?![=>])/.test(value)) return '';
     if (passed === place) return value.trim();
     at += value.length;
     if (script.charAt(at) !== ',') return '';
@@ -120,7 +124,7 @@ export function definitionsIn(script: string): (expression: string) => string | 
     if (found !== undefined) return found;
     if (known.size >= MAX_VARIABLES) return null;
     const set = new RegExp(
-      `(?:^|[\\s;(,.])${name}(?::[^=\\n]{1,60})?(?:([ \\t]*)(?::|\\+)?=(?![=~])[ \\t]*|\\.(?:append|extend|push|insert)\\()`,
+      `(?:^|[\\s;(,.])${name}${ANNOTATION}(?:([ \\t]*)(?::|\\+)?=(?![=~])[ \\t]*|\\.(?:append|extend|push|insert)\\()`,
       'gm',
     );
     const values = [...script.matchAll(set)].map((m) =>
@@ -158,24 +162,37 @@ export function originsIn(script: string): (expression: string) => Origin {
     // While it is being read, a name set from itself is unseen.
     known.set(name, Origin.Unseen);
     const set = new RegExp(
-      `(?:^|[\\s;(,]|\\b(?:self|this)\\.)(?:for[ \\t]+${name}[ \\t]+in([ \\t]+)|${name}(?::[^=\\n]{1,60})?([ \\t]*):?=(?![=~])[ \\t]*)`,
+      `(?:^|[\\s;(,]|\\b(?:self|this)\\.)(?:for[ \\t]+${name}[ \\t]+in([ \\t]+)|${name}${ANNOTATION}([ \\t]*):?=(?![=~])[ \\t]*)`,
       'gm',
     );
-    const values = [...script.matchAll(set)].map((m) =>
-      valueAt(script, m.index + m[0].length, (m[1] ?? m[2] ?? '') !== ''),
-    );
-    const origins = [...values, ...answersOf(script, name)].map(of);
-    const handed = handedTo(script, name)?.map((value) =>
-      /^[A-Za-z_]\w*$/.test(value) ? ofName(value) : of(value),
-    ) ?? [Origin.Written];
-    // A literal set before a copy's value is a default. One a call hands over is what that call uses.
-    if (handed.includes(Origin.Written)) origins.splice(0, origins.length, Origin.Written);
-    else origins.push(...handed);
-    const origin = origins.includes(Origin.Copy)
+    const assigned: string[] = [];
+    const handed = handedTo(script, name);
+    for (const m of script.matchAll(set)) {
+      const start = m.index + m[0].length;
+      // Inside brackets it is an argument passed by its name, or a parameter's default.
+      const keyed = /[(,]\s*$/.test(script.slice(Math.max(0, m.index - 80), m.index + 1));
+      if (keyed) handed?.push(valueAt(script, start, true).trim());
+      else assigned.push(valueAt(script, start, (m[1] ?? m[2] ?? '') !== ''));
+    }
+    // Where it is set, a literal beside a copy's value is a default.
+    const own = [...assigned, ...answersOf(script, name)].map(of);
+    const ownOrigin = own.includes(Origin.Copy)
       ? Origin.Copy
-      : origins.includes(Origin.Written)
+      : own.includes(Origin.Written)
         ? Origin.Written
         : Origin.Unseen;
+    // Handed over, each value is what one call uses: it is the copy's only when all are.
+    const given = handed
+      ?.filter((value) => value !== name)
+      .map((value) => (/^[A-Za-z_]\w*$/.test(value) ? ofName(value) : of(value))) ?? [
+      Origin.Written,
+    ];
+    const allCopy = given.length > 0 && given.every((o) => o === Origin.Copy);
+    const origin = given.includes(Origin.Written)
+      ? Origin.Written
+      : allCopy && ownOrigin === Origin.Unseen
+        ? Origin.Copy
+        : ownOrigin;
     known.set(name, origin);
     return origin;
   };
