@@ -22,7 +22,7 @@ import { sameToken } from '../same-token';
 // visible window's next ask takes it; only then does a hidden window get it.
 
 /** How long a request waits for a visible window's ask before a hidden window may take it. */
-export const VISIBLE_WINDOW_GRACE_MS = 3_000;
+const VISIBLE_WINDOW_GRACE_MS = 3_000;
 
 export interface ScreenSpec {
   readonly shapeId: ShapeId;

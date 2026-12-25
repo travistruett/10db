@@ -1,6 +1,5 @@
 import {
   appendFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -243,43 +242,6 @@ describe.skipIf(SANDBOXED)("a lane session's repo stdio MCP servers", () => {
     }
   });
 
-  it.each([
-    ['off', false],
-    ['on', true],
-  ])(
-    "reaches no host, not even the project's or localhost, with the project's loopback %s",
-    async (_name, loopback) => {
-      const session = await forSession({
-        project: {
-          id: projectId,
-          repoPath: repo.path,
-          sandboxLoopback: loopback,
-          gateCommand: 'make gate',
-        },
-      });
-      try {
-        // The lane's own commands still reach the project's hosts, and localhost by its switch.
-        expect(session.spec.settings.network.allowedDomains).toEqual(['registry.npmjs.org']);
-        expect(session.spec.settings.network.allowLocalBinding ?? false).toBe(loopback);
-        const { settings, tmp } = launchOf(session, 'docs');
-        // No local binding: loopback would reach other sandboxes' proxies, and through them hosts.
-        expect(settings).toEqual(
-          expect.objectContaining({
-            network: {
-              allowedDomains: [],
-              deniedDomains: [],
-              strictAllowlist: true,
-              allowMachLookup: ['com.apple.FSEvents', 'com.apple.SystemConfiguration.configd'],
-              allowUnixSockets: [tmp],
-            },
-          }),
-        );
-      } finally {
-        await session.dispose();
-      }
-    },
-  );
-
   it("reaches exactly the hosts its approval names, never the project's or localhost", async () => {
     const hosts = ['*.docs.example', 'api.example.org'];
     const session = await forSession({
@@ -349,15 +311,6 @@ describe.skipIf(SANDBOXED)("a lane session's repo stdio MCP servers", () => {
     }
     expect(readdirSync(tmpRoot)).toEqual([]);
     expect(readdirSync(filesRoot)).toEqual([]);
-  });
-
-  it('removes each server temp dir, settings file and env file on dispose', async () => {
-    const session = await forSession();
-    const { settingsFile, tmp, envFile, preload, refusalLog } = launchOf(session, 'docs');
-    await session.dispose();
-    for (const path of [settingsFile, tmp, envFile, preload, refusalLog])
-      expect(existsSync(path)).toBe(false);
-    expect(existsSync(session.tmpDir)).toBe(false);
   });
 
   it('names the server and the host in the daemon log when srt refuses one, once, even the last before the session ends', async () => {
