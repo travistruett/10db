@@ -134,7 +134,6 @@ import {
   createMoveBack,
   MoveCause,
   giveOpenRouterHomes,
-  removeLegacyOpenRouterKey,
   createStartGate,
   createStartFailures,
   createOutageBreaker,
@@ -1418,8 +1417,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         })
       : null;
   giveOpenRouterHomes(state, join(opts.dataDir, 'accounts'));
-  // The key an older version kept in its own item is not used any more; an OpenRouter account holds its own.
-  if (opts.judgeOff !== true) removeLegacyOpenRouterKey(judgeKeychain, logger);
   // A config saved before the second opinion on limits existed reads with OpenRouter's model for it.
   if (opts.judgeOff !== true)
     state.write((ctx) => {

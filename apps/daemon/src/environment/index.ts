@@ -14,7 +14,6 @@ export {
   execFileAsync,
   KeychainError,
   keychainWith,
-  OPENROUTER_KEY_ACCOUNT,
   /** @public */
   REVIEW_CONTROL_TOKEN_ACCOUNT,
   REVIEW_DOOR_KEY_ACCOUNT,

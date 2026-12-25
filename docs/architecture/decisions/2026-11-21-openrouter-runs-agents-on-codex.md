@@ -21,7 +21,7 @@ projects on Codex". Evidence: `~/Agents/notes/10db/research/spike-18-codex-on-op
 - A turn failing with OpenRouter's 402 ends the session as a refused payment and pauses the account, as other
   billing refusals do. Codex's "Model metadata for ... not found" `error` item is a warning, logged once per
   session.
-- The `openrouter-api-key` Keychain item and its move into an account are removed: the item is deleted at start.
+- The `openrouter-api-key` Keychain item and its move into an account are removed.
 
 ## Why
 

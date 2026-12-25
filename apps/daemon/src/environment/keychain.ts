@@ -10,7 +10,6 @@ import { KEYCHAIN_COMMENT } from './keychain-labels';
 import { KeychainService } from './keychain-service';
 
 export const AA_KEY_ACCOUNT = 'artificial-analysis-api-key';
-export const OPENROUTER_KEY_ACCOUNT = 'openrouter-api-key';
 /**
  * The Keychain account of the token that signs this Mac's calls to its review router.
  * @public
