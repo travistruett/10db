@@ -43,17 +43,7 @@ const KIND_WORD: Readonly<Record<TaskKind['source'], string>> = {
   [TaskKindSource.Builder]: 'you',
 };
 
-const KIND_TOOLTIP: Readonly<Record<TaskKind['source'], string>> = {
-  [TaskKindSource.Judge]: 'The judge said the task touches it',
-  [TaskKindSource.Rules]: 'The task’s areas imply it',
-  [TaskKindSource.Agent]: 'An agent gave the task this kind',
-  [TaskKindSource.Builder]: 'You set this kind',
-};
-
-/** A kind's badge: its label and who gave it ("Docs · judged"), with a tooltip that says how. */
-export function kindBadge(
-  label: string,
-  source: TaskKind['source'],
-): { readonly label: string; readonly tooltip: string } {
-  return { label: `${label} · ${KIND_WORD[source]}`, tooltip: KIND_TOOLTIP[source] };
+/** A kind's badge: its label and who gave it ("Docs · judged"). */
+export function kindBadge(label: string, source: TaskKind['source']): string {
+  return `${label} · ${KIND_WORD[source]}`;
 }
