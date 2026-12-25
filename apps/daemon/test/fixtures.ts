@@ -14,11 +14,11 @@ import {
   ConversationOwnerKind,
   ConversationProfile,
   mintId,
+  TaskDto,
   TRUST_DEFAULTS,
   type ConversationState,
   type ProjectDto,
   type ProjectId,
-  type TaskDto,
   type TrustPolicy,
   type TrustSurface,
   type WorkstreamDto,
@@ -517,5 +517,40 @@ export function testPolicy(surface: TrustSurface = 'lane'): TrustPolicy {
     yourMcpServers: [],
     claudeConnectors: false,
     devAccess: { docker: false, localhost: false, compose: null },
+  });
+}
+
+/** A task as the API sends one, open in the backlog; `over` names what the test reads. */
+export function taskDto(over: Readonly<Record<string, unknown>>): TaskDto {
+  const now = new Date(0).toISOString();
+  return TaskDto.parse({
+    id: mintId('Task'),
+    projectId: mintId('Project'),
+    why: '',
+    description: '',
+    acceptanceCriteria: ['it works'],
+    areas: ['api'],
+    landing: { kind: 'base' },
+    workspaceMode: 'worktree',
+    placementReason: null,
+    status: 'open',
+    boardOrder: 0,
+    boardColumnId: null,
+    dependsOn: [],
+    boardStatus: 'backlog',
+    workstreamId: null,
+    modelSetting: null,
+    rigor: null,
+    rigorSource: null,
+    effectiveRigorSource: 'default',
+    effectiveRigorReason: null,
+    kindsOff: [],
+    sizedByRules: true,
+    kinds: [],
+    effortPin: null,
+    effectiveRigor: 'standard',
+    createdAt: now,
+    updatedAt: now,
+    ...over,
   });
 }

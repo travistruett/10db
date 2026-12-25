@@ -1009,6 +1009,36 @@ describe('a task whose page looks the same', () => {
     });
   }
 
+  /** Stores a picture of `route` for the task, with the text the page showed if given. */
+  function stored(
+    task: TaskDto,
+    kind: ScreenKind,
+    route: string,
+    bytes: Uint8Array,
+    ariaText: string | null = null,
+  ): void {
+    const file = writePicture(h.dataDir, bytes);
+    h.state.write((w) =>
+      insertTaskScreen(w, {
+        taskId: task.id,
+        turnId: null,
+        kind,
+        route,
+        viewport: { width: 1440, height: 900 },
+        theme: 'default',
+        sha256: file.sha256,
+        size: bytes.length,
+        width: 1440,
+        height: 900,
+        storedPath: file.storedPath,
+        keptSha: null,
+        settled: true,
+        pageTime: '2000-01-01T00:00:00.000Z',
+        ariaText,
+      }),
+    );
+  }
+
   /**
    * A finished task with a before and an after of each route (a `new` route has no before), a story reported on
    * `storyRoute` if named, what its QA step answered of the screens, and the text each route's after shows.
@@ -1029,32 +1059,11 @@ describe('a task whose page looks the same', () => {
             const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
             return insertWorkstream(w, task.id, { first }).id;
           });
-    const stored = (kind: ScreenKind, route: string, bytes: Uint8Array): void => {
-      const file = writePicture(h.dataDir, bytes);
-      h.state.write((w) =>
-        insertTaskScreen(w, {
-          taskId: task.id,
-          turnId: null,
-          kind,
-          route,
-          viewport: { width: 1440, height: 900 },
-          theme: 'default',
-          sha256: file.sha256,
-          size: bytes.length,
-          width: 1440,
-          height: 900,
-          storedPath: file.storedPath,
-          keptSha: null,
-          settled: true,
-          pageTime: '2000-01-01T00:00:00.000Z',
-          ariaText: (kind === 'after' ? texts[route] : undefined) ?? null,
-        }),
-      );
-    };
     for (const [route, look] of Object.entries(routes)) {
-      if (look !== 'new') stored('before', route, pngImage(64, 64));
+      if (look !== 'new') stored(task, 'before', route, pngImage(64, 64));
       // The same pixels in other bytes, or another picture.
-      stored('after', route, look === 'same' ? pngImage(64, 64, 9) : noisePng(64, 64));
+      const after = look === 'same' ? pngImage(64, 64, 9) : noisePng(64, 64);
+      stored(task, 'after', route, after, texts[route]);
     }
     h.state.write((w) => {
       if (run !== null && pageAnswer !== undefined) {
@@ -1180,26 +1189,7 @@ describe('a task whose page looks the same', () => {
     const task = finished('Page', {}, '/people');
     poster?.announceTask(task.id);
     await waitFor(() => slack.posts.length > 0 || undefined);
-    const bytes = noisePng(64, 64);
-    const file = writePicture(h.dataDir, bytes);
-    h.state.write((w) =>
-      insertTaskScreen(w, {
-        taskId: task.id,
-        turnId: null,
-        kind: 'after',
-        route: '/people',
-        viewport: { width: 1440, height: 900 },
-        theme: 'default',
-        sha256: file.sha256,
-        size: bytes.length,
-        width: 1440,
-        height: 900,
-        storedPath: file.storedPath,
-        keptSha: null,
-        settled: true,
-        pageTime: '2000-01-01T00:00:00.000Z',
-      }),
-    );
+    stored(task, 'after', '/people', noisePng(64, 64));
     const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
     try {
       await waitFor(() => getPictureVerdict(h.ctx.state.db, task.id) ?? undefined);

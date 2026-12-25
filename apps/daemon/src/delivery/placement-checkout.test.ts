@@ -24,9 +24,8 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { gitIn } from '../../test/fixtures';
 import { jobKey, JobQueue, seedAndInstall } from './index';
 
-// Per-task placement, T2 (~/Agents/notes/10db/specs/2026-10-29-10db-task-placement-design.md, P6, P8,
-// P9 and §6, §7): a project holds a shared batch and copies at once, and a copy never writes the
-// main checkout.
+// Per-task placement: a project holds a shared batch and copies at once, and a copy never writes
+// the main checkout.
 
 let h: DeliveryHarness;
 beforeEach(() => {
