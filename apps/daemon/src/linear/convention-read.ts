@@ -120,7 +120,12 @@ export function createConventionReader(deps: ConventionReaderDeps): ConventionRe
       );
     } catch (error) {
       // Why no question can be asked (no account, or one that refused) is a lasting answer, said as it is.
-      if (error instanceof CompletionError) return none(error.message, commit);
+      // A call that fails can also pass, so it never replaces a convention already found.
+      if (
+        error instanceof CompletionError &&
+        conventionReadOf(deps.state.db, projectId)?.kind !== LinearConventionReadKind.Found
+      )
+        return none(error.message, commit);
       throw new ConflictError("10db couldn't read the docs just now. Try again.");
     }
     if (reply === null)
