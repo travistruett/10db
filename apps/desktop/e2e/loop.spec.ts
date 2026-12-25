@@ -1602,14 +1602,18 @@ test('pages a column of cards, and Auto-start starts the pulled task and skips i
 
 /** Shows a Knowledge list's shelf, chosen in its first column's filter. */
 async function showShelf(page: Page, column: string, shelf: 'Current' | 'Past'): Promise<void> {
-  await page.getByRole('button', { name: `Filter ${column}` }).click();
+  const filter = page.getByRole('button', { name: new RegExp(`^Filter (Past )?${column}$`) });
+  await filter.click();
+  const at = await filter.boundingBox();
   // The segment's radio is hidden under its label, which is what a click lands on.
   await page.locator('label', { hasText: new RegExp(`^${shelf}$`) }).click();
-  const pastNote = page.getByText(/^Showing past /);
-  await (shelf === 'Past' ? expect(pastNote).toBeVisible() : expect(pastNote).toBeHidden());
-  // Past adds the State column, which redraws the headers and closes the filter; Current leaves it open.
-  if ((await page.getByRole('radio', { name: shelf, exact: true }).count()) > 0)
-    await page.keyboard.press('Escape');
+  await expect(filter).toHaveAccessibleName(
+    shelf === 'Past' ? `Filter Past ${column}` : `Filter ${column}`,
+  );
+  // A shelf changes the rows alone: the filter stays open, under a button that has not moved.
+  await expect(page.getByRole('radio', { name: shelf, exact: true })).toBeChecked();
+  expect(await filter.boundingBox()).toEqual(at);
+  await page.keyboard.press('Escape');
 }
 
 test('records, edits, retires and withdraws knowledge, and a reload loses nothing', async ({
@@ -1745,9 +1749,9 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   const tree = page.getByRole('tree', { name: /^Parts of / });
   await tree.getByText('Greeting', { exact: true }).click();
   await expect(decisions.getByText('Howdy')).toBeHidden();
-  await page.getByRole('button', { name: /appl(y|ies) everywhere$/ }).click();
+  await page.getByRole('button', { name: /for the whole project$/ }).click();
   await expect(decisions.getByText('Howdy')).toBeVisible();
-  await tree.getByText('Everything', { exact: true }).click();
+  await tree.getByText('All Decisions', { exact: true }).click();
 
   // The decision written through the API names no place, so tags are suggested for it. An account that can't answer
   // says so; an answer is ticked when it is sure, and saving it tags the record in place.
@@ -1778,7 +1782,7 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(page.getByRole('button', { name: 'Suggest Tags' })).toBeHidden();
   await tree.getByText('Greeting', { exact: true }).click();
   await expect(decisions.getByRole('row', { name: /Greeting/ })).toHaveCount(1);
-  await tree.getByText('Everything', { exact: true }).click();
+  await tree.getByText('All Decisions', { exact: true }).click();
 
   // Reopening the window loses nothing: every record, its state and its history.
   await page.reload();
