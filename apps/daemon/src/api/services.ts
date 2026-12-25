@@ -191,8 +191,6 @@ import type {
   RestoreInput,
   RestoreResultDto,
   OffsiteBackupStatus,
-  AgentOsApply,
-  AgentOsStatus,
   LanePermissionsDto,
   InboxDelegationDto,
   InboxDelegationInput,
@@ -1257,12 +1255,6 @@ export interface ApiServices extends PlanRecordServices {
   offsiteBackup(): OffsiteBackupStatus;
   /** Null turns the copy off; a folder 10db did not offer is refused with OffsiteFolderRefused. */
   setOffsiteBackup(folder: string | null): OffsiteBackupStatus;
-  /** Settings › Agent Skill: the folder the builder's principles are read from, and whether they read. */
-  agentOs(): AgentOsStatus;
-  /** Null returns to the default folder. 10db never writes to it. */
-  setAgentOsFolder(folder: string | null): AgentOsStatus;
-  /** Takes agent-os's words for one principle into Knowledge; a ConflictError when they changed since. */
-  applyAgentOs(input: AgentOsApply): AgentOsStatus;
   /** Settings › Watchpoints: the builder's own list, which starts as the starters. */
   yourWatchpoints(): YourWatchpoints;
   /** Replaces the builder's whole list. */

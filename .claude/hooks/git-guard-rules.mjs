@@ -1124,8 +1124,8 @@ const GIT_REPOSITORY_VARIABLE = /\bGIT_(DIR|WORK_TREE|COMMON_DIR)\b/;
 
 /**
  * True when every pathspec names one file: no option, glob, pathspec magic, expansion syntax
- * (`$`, backtick, `~`, braces), `.`, directory or parent path, and the index holds exactly one
- * entry under it, the path itself. A tracked file deleted from disk still has its entry; a path
+ * (`$`, backtick, `~`, braces), `.`, directory or parent path, and the index holds the path itself
+ * and nothing under it. A tracked file deleted from disk still has its entry; a path
  * that names a tracked directory, or nothing tracked, does not pass. An empty list is false, since
  * git then takes the whole tree or refuses.
  * @param {string[]} paths
@@ -1152,8 +1152,9 @@ function namesSingleFiles(paths, cwd) {
 }
 
 /**
- * True when the index has exactly one entry under `path` and it is `path` itself. `ls-files`
- * prints paths relative to `cwd`, as `path` is. False when git can't say.
+ * True when the index holds `path` itself and nothing else under it. A file a merge stopped on has an
+ * entry for each side, all with its one name. `ls-files` prints paths relative to `cwd`, as `path`
+ * is. False when git can't say.
  * @param {string} path a normalized, cwd-relative path
  * @param {string} cwd
  */
@@ -1163,12 +1164,23 @@ function trackedAsOneFile(path, cwd) {
       .split('\0')
       .filter(Boolean),
   );
-  return entries !== null && entries.length === 1 && entries[0] === path;
+  return entries !== null && entries.length > 0 && entries.every((entry) => entry === path);
 }
 
 const FD_COPY = /^\d*[<>]&(\d+|-)$/;
 const TO_NULL = /^(\d*|&)>>?\/dev\/null$/;
 const TO_NULL_OPERATOR = /^(\d*|&)>>?$/;
+
+const REDIRECT = /^(\d*|&)(>>?|<{1,3}|>&|<&|<>|>\|)/;
+
+/** `args` without any redirection or the file it names: none of them is git's. @param {string[]} args */
+function withoutRedirects(args) {
+  return args.filter((x, j) => {
+    const bare = (/** @type {string | undefined} */ y) =>
+      y !== undefined && y.replace(REDIRECT, '') === '' && y !== '';
+    return !REDIRECT.test(x) && !bare(args[j - 1]);
+  });
+}
 
 /**
  * Drops the redirections that touch no file: a file-descriptor copy (`2>&1`) and output sent to
@@ -1192,10 +1204,39 @@ function withoutHarmlessRedirects(args) {
   return kept;
 }
 
+/** Whether `word` names a commit where git runs. @param {string} word @param {string} cwd */
+function namesCommit(word, cwd) {
+  return (
+    attempt(() => gitOutput(cwd, ['rev-parse', '--verify', '--quiet', `${word}^{commit}`])) !== null
+  );
+}
+
 /**
- * True for the discards an agent may run without asking in its own worktree: `checkout [-q]
- * [<commit>] -- <file>...` and `restore` of named files with only the options that pick which copy.
- * `stash` is never one: `refs/stash` is shared by every worktree of the repository.
+ * The paths `git checkout` with no `--` overwrites, as git reads its words: a first word that names a
+ * commit is where the files come from, and on its own it is a change of branch. Null when the command
+ * only changes branch, or when a lone word names nothing tracked (a branch only the remote has, or a
+ * word the shell expands).
+ * @param {string[]} args
+ * @param {string} cwd
+ * @returns {string[] | null}
+ */
+function checkoutPaths(args, cwd) {
+  const makesBranch =
+    hasShortFlag(args, 'bBdt') ||
+    ['--detach', '--orphan', '--track'].some((option) => hasLongOption(args, option));
+  if (makesBranch) return null;
+  const words = withoutRedirects(args).filter((x) => !x.startsWith('-'));
+  const [first, ...rest] = words;
+  if (first === undefined) return null;
+  if (rest.length > 0) return namesCommit(first, cwd) ? rest : words;
+  const tracked = () => attempt(() => gitOutput(cwd, ['ls-files', '-z', '--', first])) ?? '';
+  return !namesCommit(first, cwd) && tracked() !== '' ? words : null;
+}
+
+/**
+ * True for the discards an agent may run without asking in its own worktree: `checkout [-q] [--ours |
+ * --theirs] [<commit>] [--] <file>...` and `restore` of named files with only the options that pick
+ * which copy. `stash` is never one: `refs/stash` is shared by every worktree of the repository.
  * @param {string} verb
  * @param {string[]} args
  * @param {string} cwd
@@ -1204,10 +1245,11 @@ function isFileDiscard(verb, args, cwd) {
   const a = withoutHarmlessRedirects(args);
   const dashDash = a.indexOf('--');
   if (verb === 'checkout') {
-    if (dashDash < 0) return false;
-    const before = a.slice(0, dashDash).filter((x) => x !== '-q' && x !== '--quiet');
-    const commit = before.length === 0 || (before.length === 1 && !before[0].startsWith('-'));
-    return commit && namesSingleFiles(a.slice(dashDash + 1), cwd);
+    const harmless = ['-q', '--quiet', '--ours', '--theirs'];
+    const before = (dashDash < 0 ? a : a.slice(0, dashDash)).filter((x) => !harmless.includes(x));
+    if (before.some((x) => x.startsWith('-'))) return false;
+    if (dashDash < 0) return namesSingleFiles(checkoutPaths(a, cwd) ?? [], cwd);
+    return before.length <= 1 && namesSingleFiles(a.slice(dashDash + 1), cwd);
   }
   if (verb === 'restore') {
     const options = dashDash < 0 ? a : a.slice(0, dashDash);
@@ -1260,6 +1302,51 @@ function hasShortFlag(args, letters) {
   );
 }
 
+/**
+ * True when `git checkout` overwrites files, and so any uncommitted work in them: it is forced, takes
+ * its paths from a file, or names paths, after a `--` or without one.
+ * @param {string[]} args
+ * @param {string} cwd
+ */
+function overwritesFiles(args, cwd) {
+  return (
+    args.includes('--') ||
+    args.includes('.') ||
+    hasShortFlag(args, 'f') ||
+    ['--force', '--pathspec-from-file'].some((option) => hasLongOption(args, option)) ||
+    args.some((x) => x.startsWith('--pathspec-from-file=')) ||
+    checkoutPaths(args, cwd) !== null
+  );
+}
+
+/**
+ * True when `git restore` touches only the index, so the files keep what they hold: `--staged` without
+ * `--worktree`. A short `-s` takes the rest of its cluster as the commit it names.
+ * @param {string[]} args
+ */
+function onlyUnstages(args) {
+  const dashDash = args.indexOf('--');
+  const options = (dashDash < 0 ? args : args.slice(0, dashDash)).map((x) =>
+    /^-[A-Za-z]/.test(x) ? x.replace(/s.*$/, '') : x,
+  );
+  const staged = hasShortFlag(options, 'S') || hasLongOption(options, '--staged');
+  return staged && !hasShortFlag(options, 'W') && !hasLongOption(options, '--worktree');
+}
+
+/**
+ * True when `git branch` may delete a branch that isn't merged. `-d` alone refuses one, so only its
+ * long form, which the Codex rules can't tell apart, and a forced one count.
+ * @param {string[]} args
+ */
+function forcesDeletion(args) {
+  const forced = hasShortFlag(args, 'f') || hasLongOption(args, '--force');
+  return (
+    hasShortFlag(args, 'D') ||
+    hasLongOption(args, '--delete') ||
+    (hasShortFlag(args, 'd') && forced)
+  );
+}
+
 const TEST_RUNNER = /\b(vitest|pnpm (-s )?(test|gate)|make (gate|check)|cargo test|playwright)\b/;
 const BULK_ADD = ['-A', '--all', '.', '-u', '--update', ':/', ':/.', '*'];
 // Environment assignments that skip or reroute the git hooks: lefthook's own switches
@@ -1285,7 +1372,7 @@ const GH_SETTINGS_PATH = new RegExp(
 const isGithubSettingsScript = (/** @type {string} */ word) =>
   posix.basename(posix.normalize(word)) === 'github-settings.mjs';
 const SCRIPT_PROGRAMS = ['node', 'nodejs', 'bun', 'deno', 'tsx', 'pnpm', 'npx', 'pnpx', 'mise'];
-const MAIN_REFSPEC = /^\+?((HEAD|[\w./-]+):)?(refs\/heads\/)?main$/;
+const MAIN_REFSPEC = /^\+?([^:]+:)?((refs\/)?heads\/)?main$/;
 const PUSH_FORCE_OPTIONS = [
   '--force',
   '--force-with-lease',
@@ -1625,11 +1712,16 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
         }
       }
       const pushTargets = git.verb === 'push' ? a.filter((x) => !x.startsWith('-')).slice(1) : [];
-      // A bare push sends the branch checked out where git runs; when that is unknown, it asks.
+      // A bare push sends the branch checked out where git runs, as does one that names HEAD; when
+      // that is unknown, a bare push asks.
+      const pushesHead = pushTargets.some((t) => /^\+?(HEAD|@)$/.test(t));
       const pushesMain =
         git.verb === 'push' &&
         (pushTargets.some((t) => MAIN_REFSPEC.test(t)) ||
-          (pushTargets.length === 0 && (knownDir === null || currentBranch(knownDir) === 'main')));
+          (pushTargets.length === 0 && knownDir === null) ||
+          ((pushTargets.length === 0 || pushesHead) &&
+            knownDir !== null &&
+            currentBranch(knownDir) === 'main'));
       // A `+` refspec forces the update and a `:` refspec deletes the remote ref.
       const rewritesRefs =
         git.verb === 'push' &&
@@ -1641,9 +1733,12 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
         (git.verb === 'reset' &&
           ['--hard', '--keep', '--merge'].some((option) => hasLongOption(a, option))) ||
         (git.verb === 'clean' && (hasShortFlag(a, 'f') || hasLongOption(a, '--force'))) ||
-        (git.verb === 'checkout' && (a.includes('--') || a.includes('.'))) ||
-        (git.verb === 'restore' && !a.includes('--staged')) ||
-        (git.verb === 'branch' && (hasShortFlag(a, 'D') || hasLongOption(a, '--delete'))) ||
+        (git.verb === 'checkout' && overwritesFiles(a, knownDir ?? cwd)) ||
+        (git.verb === 'switch' &&
+          (hasShortFlag(a, 'f') ||
+            ['--force', '--discard-changes'].some((option) => hasLongOption(a, option)))) ||
+        (git.verb === 'restore' && !onlyUnstages(a)) ||
+        (git.verb === 'branch' && forcesDeletion(a)) ||
         git.verb === 'rebase' ||
         git.verb === 'filter-branch' ||
         (git.verb === 'filter-repo' && !a.includes('--version')) ||
@@ -1757,6 +1852,7 @@ function insteadOf(verb, rewritesRefs, inOwnWorktree) {
       : 'Discard files only in your own worktree in 10db-worktrees.noindex/, never in a checkout another session may be using.';
     return verb === 'reset' ? `${discard} To undo a commit, use git revert.` : discard;
   }
+  if (verb === 'switch') return 'Commit your changes first, then switch without the force option.';
   if (verb === 'stash') {
     return 'Commit the work to your branch, or save it as a patch with git diff > <file> in your scratchpad.';
   }

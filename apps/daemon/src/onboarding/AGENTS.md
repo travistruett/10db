@@ -28,11 +28,10 @@ What 10db works out of a project's app when it is added: one run per project, ke
 - **A failure is the machine's by kind, never by its text.** `Proved.environment` is set only when the hold says the
   sandbox refused a command Docker (`dockerRefused`, carried from the gate runner's result) or the daemon's picture
   browser is refused (`ProverDeps.browserRefused`). A command's output is the project's to say anything in.
-- **`takeover.ts`** is the engine-side defence behind the guard, and watches by place, not by name: every container
-  whose compose working directory is under the project's folder, read when the copy is cut and after the start. One
-  recreated or gone, or a stack of the project's now mounting the copy, fails the Copy row. The copy is removed
-  without its teardown (which would resolve to the builder's stack too); `tookOver` is kept in the record for
-  Repair, which tries nothing again without a changed start. Notice names an unnamed compose file below the root for
+- **`AppRuntime.takenStack`** is the engine-side defence behind the guard: after the start it names a compose stack
+  that stood before the copy, wherever it was started from, and runs from the copy now, which fails the Copy row. The
+  runtime keeps the copy's teardown off that stack however the run ends (`../app-runtime/AGENTS.md`). `tookOverAt`
+  keeps the commit in the record, and `prove_app` refuses a branch with nothing changed since it. Notice names an unnamed compose file below the root for
   its folder, lowercased, so the guard treats it as fixed.
 - **The draft's commit** (`branch.ts`) is made on `baseSha` by `10db` after a proof and kept at
   `refs/10db/onboarding/<projectId>`; a draft equal to the base's file makes none and the run ends `committed`. The

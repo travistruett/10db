@@ -12,7 +12,7 @@ import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import { onboardingRef } from './branch';
 import { createOnboarding, createProver, createRunHosts, createRepair, leftoversOf } from './index';
-import { readRecord } from './run-record';
+import { readRecord, writeRecord } from './run-record';
 
 let h: DeliveryHarness;
 
@@ -74,7 +74,6 @@ function daemon() {
       baseHas: () => Promise.resolve(() => false),
       runtime,
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
-      stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(null) }),
       clock: h.ctx.clock,
     }),
   });
@@ -151,8 +150,17 @@ describe('prove_app on a repair session', () => {
     expect(refused(await onboarding.proveLane(taskId))).toContain('does not descend');
     h.gitAt(at, 'checkout', '-q', '10db/work-out-app');
 
-    // A pass moves the onboarding ref to the commit it proved, records it, and ends the session.
+    // A commit whose start took a stack over is not proved again until something on the branch changes.
     h.gitAt(at, 'rm', '-q', 'compose.yaml');
+    h.gitAt(at, 'commit', '-q', '-m', 'drop the stack');
+    const run = readRecord(h.store.db, h.project.id);
+    if (run === null) throw new Error('no run');
+    h.state.write((w) => {
+      writeRecord(w, { ...run, tookOverAt: h.gitAt(at, 'rev-parse', 'HEAD') });
+    });
+    expect(refused(await onboarding.proveLane(taskId))).toContain('Nothing has changed since');
+
+    // A pass moves the onboarding ref to the commit it proved, records it, and ends the session.
     const head = commitInLane(at, { '10db.json': fileWith('true'), Makefile: MAKEFILE });
     expect(await onboarding.proveLane(taskId)).toContain('Proved');
     expect(stateOf()).toBe(OnboardingState.Proved);
