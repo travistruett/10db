@@ -30,9 +30,18 @@ export function CardSurface({
         {children}
       </Paper>
     );
-  // Unframed, it fills the content's height, so a card's action bar can sit at the pane's foot.
+  // Unframed, it fills the content's height, so a card's action bar can sit at the pane's foot. The gap keeps a card
+  // that fills the pane off its bar.
   return (
-    <Box style={{ flex: 1, display: 'flex', flexDirection: 'column' }} {...marker}>
+    <Box
+      style={{
+        flex: 1,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--shell-content-padding-block, 20px)',
+      }}
+      {...marker}
+    >
       {children}
     </Box>
   );

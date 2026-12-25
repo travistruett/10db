@@ -40,6 +40,7 @@ export const CHAT_TOOL_POLICY: Readonly<Record<ChatToolName, ChatToolPolicy>> = 
   [BuilderToolName.ListProposals]: R,
   [ChatToolName.SetTitle]: R,
   [ChatToolName.GetTask]: R,
+  [ChatToolName.GetInboxCard]: R,
   // It draws buttons under the answer; the builder's press is what acts.
   [ChatToolName.OfferTaskActions]: R,
   // It draws a list under the answer; the builder adds what they keep.
