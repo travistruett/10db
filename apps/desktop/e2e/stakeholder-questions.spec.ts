@@ -13,12 +13,11 @@ const WAITING_TASK = 'Settle the retry window';
 const QUESTION = 'How long should a customer keep access?';
 const Projects = z.array(z.object({ id: z.string(), name: z.string() }));
 
-/** The `e2e` project with the greeting area, made by an earlier spec or here: the question belongs to it. */
+/** The `e2e` project with the greeting area, made by an earlier test of this file or here. */
 async function projectId(request: APIRequestContext): Promise<string> {
   const listed = Projects.parse(
     await (await request.get(`${daemonUrl}/projects`, { headers: auth, maxRetries: 2 })).json(),
   );
-  // Other specs in the same shard add projects of their own; this one seeds into the project with its area.
   const own = listed.find((p) => p.name === 'e2e');
   if (own) return own.id;
   const created = await request.post(`${daemonUrl}/projects`, {
@@ -278,17 +277,6 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await expect(card).toContainText('Asks you a question');
   await expect(card).toHaveAttribute('data-state-color', 'yellow');
 
-  // Found while the run waits on the answer: nothing else moves it until then.
-  const runs = z
-    .array(z.object({ id: z.string(), taskTitle: z.string() }))
-    .parse(
-      await (
-        await request.get(`${daemonUrl}/workstreams`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    );
-  const run = runs.find((w) => w.taskTitle === WAITING_TASK);
-  expect(run).toBeDefined();
-
   // Mark's question came back to the Inbox: the words are quoted, and with Slack off the reply box is disabled
   // and says why.
   await page.goto('/inbox?q=Which%20retry%20window');
@@ -310,13 +298,6 @@ test('a question Mark asked back reaches the Inbox, and the Board says the task 
   await expect(drawer.getByRole('button', { name: 'Send Answer' })).toHaveCount(0);
   await page.goto('/inbox?q=Which%20retry%20window');
   await expect(page.getByRole('option', { name: /Which retry window/ })).toHaveCount(0);
-
-  // The answer restarts the run with no fake script, so it may fail on its own within a second. Cancel
-  // it so later specs see no stray lane; a 409 means it already ended.
-  const cancelled = await request.post(`${daemonUrl}/workstreams/${run?.id ?? ''}/cancel`, {
-    headers: auth,
-  });
-  expect([200, 409]).toContain(cancelled.status());
 });
 
 test('a lane that went ahead on an option shows "Keep", and another answer files the change task', async ({

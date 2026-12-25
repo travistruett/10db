@@ -80,8 +80,8 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
   split, by the rule above.
 - `sessions.spec.ts`'s File as Tasks step is typed words, not a menu item. A script book names a task by title
   with `$task:<title>`.
-- `sessions-plan.spec.ts` cancels the runs it started (`POST /workstreams/:id/cancel`) before it archives, and
-  archives every plan session it leaves open; its `archive()` waits for the screen to leave the session.
+- `sessions-plan.spec.ts` archives every plan session it leaves open; its `archive()` waits for the screen to
+  leave the session.
 - **A flow that needs the desktop app** (a Preview's picks) uses `tauri-window.ts`, which stands in for Tauri's IPC:
   it answers `daemon_connection` with the e2e daemon, records the commands the UI sends and emits the shell's
   events. `workbench.spec.ts`'s pick test uses it, and `inbox-phone.spec.ts`'s second window its `fakeTauriShell`.

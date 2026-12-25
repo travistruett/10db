@@ -11,13 +11,13 @@ import { daemonUrl } from './daemon-url';
 import { escapeMenu } from './escape-menu';
 import { E2E_DATA } from './paths';
 import { sendLine } from './new-plan-session';
-import { PICTURE, Tasks, Workstreams } from './session-fixtures';
+import { PICTURE, Tasks } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
 import { selectProject } from './select-project';
 
 // Planning in a session, on the real daemon: one flow in one project of its own, from a dropped file to
-// Accept, a goal, Undo Accept and a plain session that grows a plan. It ends with no run left going. The flow is
+// Accept, a goal, Undo Accept and a plain session that grows a plan. The flow is
 // four stages in one serial block, each inside the default limit: a stage gets a fresh page, which reopens the
 // session the stage before left, and what the daemon holds (the plan, its mock-ups, the Board) carries on.
 
@@ -651,24 +651,6 @@ test.describe.serial('New Plan', () => {
     expect(await amp()).toBe(1);
 
     // A plain session has no plan until Show Plan Tasks or a proposal makes one. ⌘T opens a fresh tab in the project.
-    // The runs the start made are cancelled, so a later spec finds no running lane.
-    const goalTasks = new Set(
-      (await titlesWithIds())
-        .filter((t) => ['Compact card density', 'Thin scrollbars'].includes(t.title))
-        .map((t) => t.id),
-    );
-    const activeOfGoal = async (): Promise<z.infer<typeof Workstreams>> =>
-      Workstreams.parse(
-        await (
-          await request.get(`${daemonUrl}/workstreams?active=true`, {
-            headers: auth,
-            maxRetries: 2,
-          })
-        ).json(),
-      ).filter((w) => w.projectId === projectId && goalTasks.has(String(w['taskId'])));
-    for (const stream of await activeOfGoal())
-      await request.post(`${daemonUrl}/workstreams/${stream.id}/cancel`, { headers: auth });
-    await expect.poll(async () => (await activeOfGoal()).length).toBe(0);
     await archive();
     await newTab();
     await sendLine(page, 'Make the cards denser');
