@@ -3930,6 +3930,12 @@ export function createApp(deps: ApiDeps) {
     .get('/inbox/:id/context', (c) =>
       c.json(deps.services.inboxCardContext(InboxItemId.parse(c.req.param('id')))),
     )
+    .get('/inbox/:id/discussion', (c) =>
+      c.json(deps.services.cardDiscussion(InboxItemId.parse(c.req.param('id')))),
+    )
+    .post('/inbox/:id/discuss', (c) =>
+      c.json(deps.services.discussCard(InboxItemId.parse(c.req.param('id')))),
+    )
     .post(
       '/inbox/:id/answer',
       validator('json', (value): InboxAnswer => InboxAnswer.parse(value)),
