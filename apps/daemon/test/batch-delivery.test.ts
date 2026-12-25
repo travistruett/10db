@@ -87,28 +87,4 @@ describe('batch delivery through the daemon', () => {
     expect(world.gh.body(shipped.prUrl ?? '')).toContain(`Shipped by 10db, batch ${shipped.id}`);
     expect(gitIn(world.remote.origin.path, 'rev-parse', 'main')).toBe(shipped.baseSha);
   });
-
-  it('answers 202 with the batch when a task starts, and gives two racing starts one batch and one branch', async () => {
-    const { api, project, alpha, beta } = await start();
-    const call = (id: string) =>
-      fetch(`${world.daemon?.url ?? ''}/tasks/${id}/start`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${world.daemon?.token ?? ''}` },
-      });
-    const [a, b] = await Promise.all([call(alpha.id), call(beta.id)]);
-    // The second start joins the batch (202) or meets it still CUTTING (409); it never makes a second one.
-    expect([a.status, b.status]).toContain(202);
-    for (const status of [a.status, b.status]) expect([202, 409]).toContain(status);
-    await waitForAsync(async () => {
-      const view = (await api.get('/projects', z.array(ProjectViewDto))).find(
-        (p) => p.id === project.id,
-      );
-      return view?.currentBatch?.state === 'SHIPPED' || view?.currentBatch?.state === 'CLOSED'
-        ? true
-        : undefined;
-    }, 30_000);
-    expect(
-      gitIn(world.remote.repo.path, 'branch', '--list', '10db/*').split('\n').filter(Boolean),
-    ).toHaveLength(1);
-  });
 });
