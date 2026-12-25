@@ -233,12 +233,14 @@ class ImportScanner {
     const locals: string[] = [];
     let braces = false;
     let renaming = false;
+    let starred = false;
     let words = 0;
     for (;;) {
       this.skipSpace();
       const ch = this.text[this.at];
       if (ch === '{' || ch === '}' || ch === ',' || ch === '*') {
         braces = ch === '{' ? true : ch === '}' ? false : braces;
+        starred = ch === '*';
         this.at += 1;
         continue;
       }
@@ -250,13 +252,15 @@ class ImportScanner {
         const specifier = this.readSpecifier();
         return specifier === null ? null : { specifier, locals };
       }
-      if (word === 'as') renaming = true;
+      // The name after `* as` is a binding of its own, so it replaces none.
+      if (word === 'as') renaming = !starred;
       else if (word === 'type' && (words === 1 || braces)) continue;
       else if (renaming) {
         locals.pop();
         locals.push(word);
         renaming = false;
       } else locals.push(word);
+      starred = false;
     }
   }
 
