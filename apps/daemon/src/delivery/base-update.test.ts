@@ -552,6 +552,21 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
     });
   });
 
+  // Value: protects=a copy made again for Retry holding what .worktreeinclude names; fails_when=the
+  // repair seeds by its own path and leaves those files out; why_new=core worktree repair, an escaped
+  // bug; no_claim=the shared-lane check or a package below the root, which the same call makes.
+  it('brings the .worktreeinclude files into a worktree made again for Retry', async () => {
+    h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
+    h.commit('.gitignore', '.env\n');
+    h.commit('.worktreeinclude', '.env\n');
+    h.git$('push', '-q', 'origin', 'main');
+    writeFileSync(join(h.repo, '.env'), 'A=1\n');
+    const { batch } = await opened(h, { sessionStarted: true });
+    rmSync(pathOf(batch), { recursive: true, force: true });
+    expect(await ensureWorktreeWhole(h.ctx, batch, signal)).toBe('replaced');
+    expect(existsSync(join(pathOf(batch), '.env'))).toBe(true);
+  });
+
   it('installs at the next gate of a worktree made again for Retry', async () => {
     h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
     withLockfile();

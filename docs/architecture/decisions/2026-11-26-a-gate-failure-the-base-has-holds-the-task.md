@@ -12,7 +12,7 @@
   at a time (`~/Agents/notes/10db/specs/2026-11-26-base-red-gate-waits-for-the-base-design.md`).
 - 10db never runs a gate only to learn the base's state. A base's verdict comes from gates 10db already runs: a
   gate in a shared folder on a clean tree, a copy's landing gate that passed, two unrelated tasks in worktrees
-  or copies failing the same way on one base line (recorded at the older base, which both hold), or a held
+  or copies failing the same tests on one base line (recorded at the older base, which both hold), or a held
   task's own gate on a new base.
 - Gate output that names no step is one key, `exit:<code>`.
 

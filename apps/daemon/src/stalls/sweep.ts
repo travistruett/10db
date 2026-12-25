@@ -374,8 +374,7 @@ export function createStallSweep(deps: {
         if (!hasOpenWaitCard(db, batch.projectId, batch.id)) return true;
         named.add(batchStallKey(batch.id));
         return false;
-      })
-      .filter((batch) => !kept(batch));
+      });
     // The time a batch spent behind its wait card is not quiet time: each look while the card is open
     // marks the batch as kept, so the quiet period starts over when the card closes.
     if (named.size > 0)
@@ -401,6 +400,7 @@ export function createStallSweep(deps: {
         return card === null ? [] : [[when.key, card] as const];
       }),
     );
+    // A batch kept waiting stays watched, so its members still fold into its one stall, dropped here.
     const found = findStalls({
       now,
       queued: unattached,
@@ -408,7 +408,10 @@ export function createStallSweep(deps: {
       batches,
       countFrom,
       carried: new Map([...open].map(([key, card]) => [key, card.since])),
-    });
+    }).filter(
+      ({ key, batchId }) =>
+        batchId === null || key !== batchStallKey(batchId) || !kept({ id: batchId }),
+    );
     // A stall that is waited on or restarted raises no card; one already open is kept as it is. One out
     // of moves gets the Out of Moves card in place of the Stuck card.
     const stalls: Stall[] = [];

@@ -329,6 +329,12 @@ describe('a cycle of waits through a batch', () => {
       [built],
       [client],
     ]);
+
+    // Keep Waiting holds the batch's members in its one quiet period, not one card each.
+    answer(card, { choice: 'Keep Waiting' });
+    inbox.resolve(card.id, 'Keep Waiting');
+    sweep.sweep();
+    expect(listInbox(store.db, { states: ['OPEN'] })).toEqual([]);
   });
 });
 

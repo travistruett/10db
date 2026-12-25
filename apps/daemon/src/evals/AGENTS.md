@@ -149,7 +149,7 @@
   `keepAgents`), so an agent's manifest recorded while the model was asked stays and the run says nothing changed; the builder's Assess may replace any, and a manifest with no
   source is an agent's. One run per project is joined. `subscribeEvalAssessment` schedules one (`SCHEDULE_MS` later,
   bursts joined) on `ProjectCreated` and on a `CommitRecorded` whose paths include an eval definition, a `claude plugin eval`
-  case or a skill folder named for evals; a commit to model-calling code alone doesn't (that would
+  case or a skill folder named for evals, and again once that run is done and its batch ships (the commit may sit on a branch HEAD lacks until then); a commit to model-calling code alone doesn't (that would
   cost a call per code commit), Assess now covers it. `POST /projects/:id/evals/assess` runs one and answers the page;
   `ProjectChanged` is emitted when a run starts and when it fails (a recorded manifest emits it itself).
 - Live runs (`live-runs.ts`, `eval_live_runs`): the one place 10db runs an eval, on the builder's click
