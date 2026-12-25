@@ -16,6 +16,7 @@ import { serve, upgradeWebSocket, type WebSocketServerLike } from '@hono/node-se
 import {
   AcceptanceChoice,
   AccountKind,
+  Answerer,
   Provider,
   ConversationOwnerKind,
   Delivery,
@@ -5932,7 +5933,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
           }),
         headOf: (folder) => git.head(folder),
         save: async (projectId, devLoginCommand) => {
-          await services.patchProject(projectId, { devLoginCommand });
+          await services.patchProject(projectId, { devLoginCommand }, Answerer.Builder);
         },
         tried: (projectId, attempt) => {
           noteSignInSetupTry({ state, inbox }, projectId, attempt);

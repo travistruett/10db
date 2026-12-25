@@ -162,8 +162,8 @@ describe('who answered a card', () => {
     expect(wrong).toEqual([]);
   });
 
-  it("keeps the account and the cap of a live eval, a project's settings and saved work for the builder", async () => {
-    const calls = { patchProject: 0, startEvalLive: 0 };
+  it('keeps the account and the cap of a live eval for the builder', async () => {
+    let started = 0;
     const services = stubServices({
       evalLiveBilling: () =>
         Promise.resolve({
@@ -179,12 +179,8 @@ describe('who answered a card', () => {
           keyLimitRemainingUsd: null,
         }),
       startEvalLive: () => {
-        calls.startEvalLive += 1;
+        started += 1;
         throw new Error('reached startEvalLive');
-      },
-      patchProject: () => {
-        calls.patchProject += 1;
-        throw new Error('reached patchProject');
       },
     });
     const api = app(services);
@@ -200,20 +196,16 @@ describe('who answered a card', () => {
       ['POST', liveRuns, { previewHash: 'hash', accountId: mintId('Account') }],
       ['POST', liveRuns, { previewHash: 'hash', capUsd: 1.5 }],
       ['GET', `${project}/evals/quality/live/billing?account=${mintId('Account')}`],
-      ['PATCH', project, { hazards: [], gateCommand: 'make gate' }],
     ];
     for (const headers of NOT_THE_BUILDER)
       for (const [method, path, body] of refused)
         expect((await send(method, path, headers, body)).status, `${method} ${path}`).toBe(403);
-    expect(calls).toEqual({ patchProject: 0, startEvalLive: 0 });
+    expect(started).toBe(0);
 
     const agent = { Authorization: `Bearer ${SKILL_TOKEN}` };
-    await send('PATCH', project, agent, { hazards: [] });
-    await send('PATCH', project, BUILDER, { gateCommand: 'make gate' });
-    expect(calls.patchProject).toBe(2);
     await send('POST', liveRuns, agent, { previewHash: 'hash', capUsd: 1 });
     await send('POST', liveRuns, BUILDER, { previewHash: 'hash', capUsd: 1.5 });
-    expect(calls.startEvalLive).toBe(2);
+    expect(started).toBe(2);
   });
 });
 

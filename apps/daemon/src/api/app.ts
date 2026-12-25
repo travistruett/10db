@@ -275,12 +275,16 @@ import {
   PassOpenInEditorRequest,
 } from '@10db/contracts';
 import {
+  accountPatchYours,
   agentRequestRefusal,
   Because,
   getAction,
+  judgePatchYours,
   linearReadsForAgent,
   listActions,
   onlyYours,
+  radarSettingsYours,
+  refuseYours,
 } from './actions';
 import { ProjectPatchRequest } from './project-patch-route';
 import {
@@ -494,7 +498,13 @@ export interface ApiDeps {
   onUnexpectedError(error: unknown): void;
 }
 
-const STATUS = { not_found: 404, conflict: 409, invalid: 400, upstream: 502 } as const;
+const STATUS = {
+  not_found: 404,
+  conflict: 409,
+  invalid: 400,
+  upstream: 502,
+  forbidden: 403,
+} as const;
 /** What a route made for the calling device says to a client that is not one (the window's own token). */
 const deviceOnly = {
   error: 'conflict',
@@ -506,7 +516,10 @@ const macOnly = {
   message: 'Only the 10db app on this Mac can do this',
 } as const;
 const OPEN_PATHS = new Set(['/health', '/mcp']);
-/** Whether a call is the builder's own, by its credential and what it says of itself. */
+/** Who a call acts as, by its credential and what it says of itself. */
+const askedBy = (c: Context<ApiEnv>): Answerer =>
+  answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal);
+/** Whether a call is the builder's own. */
 const byBuilder = (c: Context<ApiEnv>): boolean =>
   isBuilderCall(c.req.header(ANSWERER_HEADER), c.var.principal);
 const STREAM_PATH = '/events/stream';
@@ -792,7 +805,7 @@ export function createApp(deps: ApiDeps) {
     .post(
       '/projects',
       validator('json', (value): ProjectInput => ProjectInput.parse(value)),
-      async (c) => c.json(await deps.services.createProject(c.req.valid('json')), 201),
+      async (c) => c.json(await deps.services.createProject(c.req.valid('json'), askedBy(c)), 201),
     )
     .get(
       '/projects/:projectId/tasks',
@@ -1015,10 +1028,12 @@ export function createApp(deps: ApiDeps) {
     .put(
       '/settings/radar',
       validator('json', (value): RadarSettingsDto => RadarSettingsDto.parse(value)),
-      (c) =>
-        deps.radar
-          ? c.json(deps.radar.putSettings(c.req.valid('json')))
-          : c.json({ error: 'not_implemented' }, 501),
+      (c) => {
+        if (!deps.radar) return c.json({ error: 'not_implemented' }, 501);
+        const settings = c.req.valid('json');
+        refuseYours(askedBy(c), radarSettingsYours(settings, deps.radar.settings()));
+        return c.json(deps.radar.putSettings(settings));
+      },
     )
     .post(
       '/projects/:projectId/tasks',
@@ -1028,6 +1043,7 @@ export function createApp(deps: ApiDeps) {
           await deps.services.createTask(
             ProjectId.parse(c.req.param('projectId')),
             c.req.valid('json'),
+            askedBy(c),
           ),
           201,
         ),
@@ -2549,15 +2565,14 @@ export function createApp(deps: ApiDeps) {
     .patch(
       '/projects/:projectId',
       validator('json', (value): ProjectPatch => ProjectPatchRequest.parse(value)),
-      async (c) => {
-        const patch = c.req.valid('json');
-        // An agent adds hazards; every other field decides what 10db runs or how, so it is the builder's.
-        if (!byBuilder(c) && Object.keys(patch).some((field) => field !== 'hazards'))
-          return c.json(onlyYours(Because.Limit), 403);
-        return c.json(
-          await deps.services.patchProject(ProjectId.parse(c.req.param('projectId')), patch),
-        );
-      },
+      async (c) =>
+        c.json(
+          await deps.services.patchProject(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
+        ),
     )
     // The icon is the body, raw: what it is comes from its bytes, never its name or content type.
     .put('/projects/:projectId/icon', async (c) => {
@@ -2842,13 +2857,11 @@ export function createApp(deps: ApiDeps) {
     .patch(
       '/accounts/:accountId',
       validator('json', (value): AccountPatch => AccountPatch.parse(value)),
-      (c) =>
-        c.json(
-          deps.services.patchAccount(
-            AccountId.parse(c.req.param('accountId')),
-            c.req.valid('json'),
-          ),
-        ),
+      (c) => {
+        const patch = c.req.valid('json');
+        refuseYours(askedBy(c), accountPatchYours(patch));
+        return c.json(deps.services.patchAccount(AccountId.parse(c.req.param('accountId')), patch));
+      },
     )
     .get('/accounts/pauses', (c) => c.json(deps.services.listAccountPauses()))
     .post('/accounts/:accountId/resume', (c) =>
@@ -3151,7 +3164,7 @@ export function createApp(deps: ApiDeps) {
     .put(
       '/playbook',
       validator('json', (value): PlaybookInput => PlaybookInput.parse(value)),
-      (c) => c.json(deps.services.setPlaybook(null, c.req.valid('json'))),
+      (c) => c.json(deps.services.setPlaybook(null, c.req.valid('json'), askedBy(c))),
     )
     .get('/projects/:projectId/playbook', (c) =>
       c.json(deps.services.getPlaybook(ProjectId.parse(c.req.param('projectId')))),
@@ -3161,7 +3174,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): PlaybookInput => PlaybookInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.setPlaybook(ProjectId.parse(c.req.param('projectId')), c.req.valid('json')),
+          deps.services.setPlaybook(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
         ),
     )
     .get('/playbook/move-report', (c) => c.json(deps.services.playbookMoveReport()))
@@ -3196,6 +3213,7 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): JudgeConfigPatch => JudgeConfigPatch.parse(value)),
       async (c) => {
         const patch = c.req.valid('json');
+        refuseYours(askedBy(c), judgePatchYours(patch));
         return c.json(await deps.services.patchJudge(patch));
       },
     )
@@ -3254,7 +3272,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): TaskPatch => TaskPatch.parse(value)),
       async (c) =>
         c.json(
-          await deps.services.patchTask(TaskId.parse(c.req.param('taskId')), c.req.valid('json')),
+          await deps.services.patchTask(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
         ),
     )
     .post(
@@ -3844,6 +3866,7 @@ export function createApp(deps: ApiDeps) {
     .post('/activity/:seq/undo', async (c) => {
       await deps.services.undoActivity(
         ActivityRowRef.parse({ seq: Number(c.req.param('seq')) }).seq,
+        askedBy(c),
       );
       return c.body(null, 204);
     })

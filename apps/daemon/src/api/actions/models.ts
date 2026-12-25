@@ -111,7 +111,8 @@ export const MODELS_ACTIONS = {
     name: 'models.change-judge',
     says: "Change which model makes 10db's small decisions",
     who: Who.Partly,
-    yours: 'which model decides whether a call crosses a limit, and how sure it must be',
+    yours:
+      'the account decisions run on, which model decides whether a call crosses a limit, and how sure it must be',
     body: { kind: 'json', schema: JudgeConfigPatch },
   },
   'GET /judge/models': {

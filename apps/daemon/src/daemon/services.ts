@@ -120,7 +120,9 @@ import {
   watchpointCost,
   rigorFigures,
   acceptanceFigures,
+  defaultAccountId,
   findAccountRow,
+  getPostedNotice,
   getJudgeConfig,
   latestWorkstreamOf,
   openGoalDigest,
@@ -229,7 +231,19 @@ import { createTaskAreaPicker } from './task-area-pick';
 import type { Judge } from '../judge';
 import type { DecisionReplay } from '../decision-replay';
 import type { Logger } from '../log';
-import type { ApiServices, TaskLookupServices, TaskRemovalServices, TaskStarted } from '../api';
+import {
+  type ApiServices,
+  type KindOf,
+  leavesPlan,
+  newProjectYours,
+  newTaskYours,
+  projectPatchYours,
+  refuseYours,
+  taskPatchYours,
+  type TaskLookupServices,
+  type TaskRemovalServices,
+  type TaskStarted,
+} from '../api';
 import {
   createFailedRestarts,
   readCleanupReport,
@@ -779,9 +793,12 @@ export function createServices(deps: {
     return { ...given, areas };
   }
 
+  const kindOfAccount: KindOf = (id) => findAccountRow(db, id)?.kind;
+
   async function makeTask(
     projectId: ProjectId,
     given: NewTaskInput,
+    by: Answerer,
     rigorSource?: RigorSource,
   ): Promise<TaskDto> {
     refuseArchived(db, projectId);
@@ -789,6 +806,7 @@ export function createServices(deps: {
     // The judge is asked after the refusals that don't need areas; the kind and rigor checks run inside the write.
     const input = await withAreas(projectId, given);
     const task = deps.state.write((ctx) => {
+      refuseYours(by, newTaskYours(input, getProject(ctx.tx, projectId)));
       const known = listKinds(ctx.tx);
       const kinds = input.kinds ?? [];
       refuseRigorBelowKinds({ rigor: input.rigor ?? null, taskKinds: kinds, kinds: known });
@@ -849,13 +867,14 @@ export function createServices(deps: {
     const named = new Set(
       request.where.flatMap((path) => classifyPath(path, project.areas, []).areas),
     );
-    return makeTask(projectId, {
+    const task = {
       title: draft.title,
       why: draft.why,
       description: draft.description,
       acceptanceCriteria: [...draft.acceptanceCriteria],
       areas: named.size > 0 ? [...named] : fallbackAreas(project),
-    });
+    };
+    return makeTask(projectId, task, Answerer.Agent);
   }
 
   async function fileSwitchTask(
@@ -871,13 +890,14 @@ export function createServices(deps: {
         (glob) => classifyPath(glob.split(/[*?[{]/u)[0] ?? '', project.areas, []).areas,
       ),
     );
-    return makeTask(projectId, {
+    const task = {
       title: draft.title,
       why: draft.why,
       description: draft.description,
       acceptanceCriteria: [...draft.acceptanceCriteria],
       areas: named.size > 0 ? [...named] : fallbackAreas(project),
-    });
+    };
+    return makeTask(projectId, task, Answerer.Agent);
   }
 
   async function refuseMissingLandingBranch(
@@ -1006,8 +1026,9 @@ export function createServices(deps: {
       return deps.state.write((ctx) => moveOpenTasks(ctx, projectId, skip));
     },
     projectIcon: (projectId) => deps.projectIcons.read(projectId),
-    async createProject(input) {
+    async createProject(input, by) {
       const asked = ProjectInput.parse(input);
+      refuseYours(by, newProjectYours(asked, defaultAccountId(db), kindOfAccount));
       if (!existsSync(join(asked.repoPath, '.git'))) {
         throw new InvalidError(`${asked.repoPath} is not a git repository`);
       }
@@ -1554,7 +1575,15 @@ export function createServices(deps: {
       const since = new Date(now.getTime() - RULE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
       return { since, rules: ruleStats(db, { projectId: query.project ?? null, now }) };
     },
-    undoActivity: (seq) => activityActions.undo(seq),
+    undoActivity(seq, by) {
+      const undo = getPostedNotice(db, seq)?.data.decision?.undo;
+      if (undo?.state === 'undoable' && undo.action.kind === 'move_project') {
+        const { projectId, accountId } = undo.action;
+        const from = getProject(db, projectId).accountId;
+        refuseYours(by, leavesPlan(from, accountId, kindOfAccount) ? ['accountId'] : []);
+      }
+      return activityActions.undo(seq);
+    },
     askNextTime: (seq, asking) => {
       activityActions.askNextTime(seq, asking);
     },
@@ -2023,7 +2052,7 @@ export function createServices(deps: {
       await deps.refreshModels({ force: true });
       return catalogueStatus();
     },
-    async patchProject(id, patch) {
+    async patchProject(id, patch, by) {
       const { workbenchRevision, ...projectPatch } = patch;
       // A page loaded at 10db's own port would reach its API with the dev session.
       const port = deps.daemonPort();
@@ -2041,6 +2070,8 @@ export function createServices(deps: {
               revision: workbenchRevision,
               source: await readWorkbenchSetupSource(db, deps.git, id),
             };
+      // Read after the last wait, so the write below changes the project this was judged against.
+      refuseYours(by, projectPatchYours(projectPatch, getProject(db, id), kindOfAccount));
       // Areas the builder saved stand as saved: no label is guessed onto them after.
       const saved =
         projectPatch.accountId === undefined
@@ -2140,7 +2171,7 @@ export function createServices(deps: {
       return closed;
     },
     reopenTask: (id) => deps.state.write((ctx) => reopenTask(ctx, id)),
-    async patchTask(id, patch, rigorSource) {
+    async patchTask(id, patch, by, rigorSource) {
       await refuseMissingLandingBranch(getProject(db, getTask(db, id).projectId), patch.landing);
       // The store refuses a task whose run holds its claims; a join still pending has not written yet.
       if (patch.workspaceMode !== undefined || patch.areas !== undefined)
@@ -2149,6 +2180,7 @@ export function createServices(deps: {
       // copy only if it hasn't started and the builder hasn't placed it.
       return deps.state.write((ctx) => {
         const task = getTask(ctx.tx, id);
+        refuseYours(by, taskPatchYours(patch, task));
         const known = listKinds(ctx.tx);
         // A change from the Board or the API is the builder's; the builder's MCP says it is an agent's.
         const byBuilder = rigorSource === undefined || rigorSource === RigorSource.Builder;

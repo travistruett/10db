@@ -12,7 +12,14 @@ const ENDPOINTS: Readonly<Record<string, boolean>> = {
 
 /** The partly open actions whose own route refuses what stays the builder's. */
 const HELD_BY_THE_ROUTE: ReadonlySet<string> = new Set([
+  'POST /projects',
   'PATCH /projects/:projectId',
+  'POST /activity/:seq/undo',
+  'PUT /playbook',
+  'PUT /projects/:projectId/playbook',
+  'PATCH /judge',
+  'PATCH /accounts/:accountId',
+  'PUT /settings/radar',
   'POST /projects/:projectId/tasks',
   'PATCH /tasks/:taskId',
   'POST /tasks/:taskId/remove',

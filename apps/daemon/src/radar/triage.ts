@@ -1,10 +1,10 @@
 import {
-  Answerer,
   ConflictError,
   FindingSize,
   FindingState,
   Rigor,
   rigorAtLeast,
+  Answerer,
   ChatTitleSource,
   cutTitle,
   InvalidError,
@@ -178,14 +178,15 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
           throw new InvalidError(`${project.name} has no area "${area}" to put the task in.`);
         const rigor = rigorFor(finding.size, project.defaultRigor);
         const rigorOf = rigor === undefined ? {} : { rigor };
-        const made = await deps.services.createTask(project.id, {
+        const task = {
           title: body.title ?? defaults.title,
           // The finding's own words are research output: they reach the lane only inside the labelled block.
           description: `## From a Radar finding (research output)\n\n${untrustedFindingBlock(dto, run.input)}`,
           ...rigorOf,
           acceptanceCriteria: body.criteria ?? defaults.criteria,
           areas: [area],
-        });
+        };
+        const made = await deps.services.createTask(project.id, task, Answerer.Agent);
         return settle(id, { state: FindingState.Tasked, taskId: made.id });
       });
     },

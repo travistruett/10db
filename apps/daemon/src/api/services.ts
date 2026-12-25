@@ -530,7 +530,7 @@ export interface ApiServices extends PlanRecordServices {
     readonly mediaType: TaskPictureKind;
   };
   /** Registers the project and allows the registries its package files name. */
-  createProject(input: ProjectInput): Promise<ProjectDto>;
+  createProject(input: ProjectInput, by: Answerer): Promise<ProjectDto>;
   /** Every task of the project, whole; the project's list route sends each as the row `toTaskRow` makes. */
   listTasks(projectId: ProjectId): TaskDto[];
   /**
@@ -544,10 +544,13 @@ export interface ApiServices extends PlanRecordServices {
    * Throws InvalidError when the task's landing names a branch origin does not have, so the
    * answer may come after asking origin. A rigor in `input` is pinned as `rigorSource` says: the builder's
    * when left out, which is how the builder's own sessions (the Board, the API and the builder MCP) set it; a proposal's is the agent's.
+   * Each method that takes `by` throws ForbiddenError when it is an agent's and sets what stays the builder's
+   * (`api/actions/yours.ts`).
    */
   createTask(
     projectId: ProjectId,
     input: NewTaskInput,
+    by: Answerer,
     rigorSource?: RigorSource,
   ): TaskDto | Promise<TaskDto>;
   /**
@@ -1065,7 +1068,7 @@ export interface ApiServices extends PlanRecordServices {
   /** What each rule decided, had undone and sent up in the last 30 days, in one project or every active one. */
   ruleStats(query: RuleStatsQuery): RuleStatsListDto;
   /** Takes back the decision an Activity row reports, where it can be; a 404 or 409 says why not. */
-  undoActivity(seq: number): Promise<void>;
+  undoActivity(seq: number, by: Answerer): Promise<void>;
   /** Sets the row's rule to ask in its project (or back to deciding), so its next occurrence is a card. */
   askNextTime(seq: number, asking: boolean): void;
   /** The card's conversation's last messages; a `NotFoundError` for an unknown card. */
@@ -1581,7 +1584,7 @@ export interface ApiServices extends PlanRecordServices {
    */
   getPlaybook(projectId: ProjectId | null): PlaybookDto;
   /** Applies a form to one scope's playbook and answers what that scope now sees. */
-  setPlaybook(projectId: ProjectId | null, input: PlaybookInput): PlaybookDto;
+  setPlaybook(projectId: ProjectId | null, input: PlaybookInput, by: Answerer): PlaybookDto;
   /** The settings the move to the playbook could not carry over; empty once dismissed. */
   playbookMoveReport(): PlaybookMoveEntry[];
   dismissPlaybookMoveReport(): void;
@@ -1602,11 +1605,16 @@ export interface ApiServices extends PlanRecordServices {
    */
   refreshModels(): Promise<CatalogueStatusDto>;
   /** Throws InvalidError when the default landing names a branch origin does not have, after asking origin. */
-  patchProject(id: ProjectId, patch: ProjectPatch): ProjectDto | Promise<ProjectDto>;
+  patchProject(id: ProjectId, patch: ProjectPatch, by: Answerer): ProjectDto | Promise<ProjectDto>;
   listRoutingRules(projectId: ProjectId): RoutingRuleDto[];
   setRoutingRules(projectId: ProjectId, input: RoutingRulesInput): RoutingRuleDto[];
   /** A rigor in `patch` is pinned as `rigorSource` says: the builder's when left out. */
-  patchTask(id: TaskId, patch: TaskPatch, rigorSource?: RigorSource): TaskDto | Promise<TaskDto>;
+  patchTask(
+    id: TaskId,
+    patch: TaskPatch,
+    by: Answerer,
+    rigorSource?: RigorSource,
+  ): TaskDto | Promise<TaskDto>;
   /** Places a task in a column between new neighbours; throws ConflictError for a stale or locked move. */
   moveTask(id: TaskId, move: TaskMove): TaskDto;
   listBoardColumns(projectId: ProjectId): BoardColumnDto[];

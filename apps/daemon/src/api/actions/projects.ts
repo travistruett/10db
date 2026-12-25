@@ -28,7 +28,7 @@ export const PROJECTS_ACTIONS = {
     says: 'Add a project for a repository on this Mac',
     who: Who.Partly,
     yours:
-      'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; an account billed by use in place of a plan; and work held for you landing by itself',
+      'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; and an account billed by use in place of a plan',
     body: { kind: 'json', schema: ProjectInput },
   },
   'PATCH /projects/:projectId': {
