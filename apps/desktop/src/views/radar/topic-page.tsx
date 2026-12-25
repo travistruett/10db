@@ -83,7 +83,7 @@ export function TopicPage({
         </Alert>
       </Container>
     );
-  if (detail.data === undefined || detail.data === null)
+  if (detail.data === undefined)
     return (
       <Container size={ContentWidth.Reading} w="100%">
         <TitleRow title="Topic" />

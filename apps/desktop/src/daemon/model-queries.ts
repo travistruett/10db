@@ -74,16 +74,12 @@ function picksQuery(
 }
 
 /**
- * What routing chooses for each role on the account at one rigor's cells, in a project's playbook or the
- * global one for null; off until an account is chosen.
+ * What routing chooses for each role on the account at one rigor's cells of the global playbook; off until an
+ * account is chosen.
  */
-export function useModelPicks(
-  accountId: AccountId | null,
-  rigor: Rigor,
-  projectId: ProjectId | null,
-) {
+export function useModelPicks(accountId: AccountId | null, rigor: Rigor) {
   const { client } = useDaemon();
-  return useQuery(picksQuery(client, accountId, rigor, projectId));
+  return useQuery(picksQuery(client, accountId, rigor, null));
 }
 
 /** The picks of every rigor, for the playbook table; each shares its cache entry with `useModelPicks`. */
@@ -96,18 +92,16 @@ export function useEveryRigorPicks(accountId: AccountId | null, projectId: Proje
 }
 
 /**
- * The OpenRouter rows stored for one model, with the provider the account's speed is measured on; off until a
- * model is named.
+ * The OpenRouter rows stored for one model, with the provider the account's speed is measured on.
  */
-export function useModelMeasures(model: string | null, account: AccountId | null) {
+export function useModelMeasures(model: string, account: AccountId | null) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: [...modelKeys.all, 'measures', model, account],
-    enabled: model !== null,
     queryFn: async () =>
       readJson(
         await client.models.measures.$get({
-          query: { model: model ?? '', ...(account === null ? {} : { account }) },
+          query: { model, ...(account === null ? {} : { account }) },
         }),
         ModelMeasuresDto,
       ),

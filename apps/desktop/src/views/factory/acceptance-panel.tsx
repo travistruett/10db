@@ -101,7 +101,7 @@ function RunList({
  * What acceptance did over a period: tasks that finished with nothing to ask, runs a check sent back
  * (acceptance, review or QA), and acceptance cards that came to the builder.
  */
-export function AcceptancePanel({ projectId }: { readonly projectId: ProjectId | null }) {
+export function AcceptancePanel({ projectId }: { readonly projectId: ProjectId }) {
   const [days, setDays] = useState<RigorFiguresPeriod>(7);
   const figures = useAcceptanceFigures(projectId, days);
   const notChecking = figures.isSuccess ? notCheckingLine(figures.data.checking) : null;

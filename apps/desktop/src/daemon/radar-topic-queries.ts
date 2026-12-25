@@ -35,7 +35,7 @@ import { radarKeys } from './radar-queries';
 
 export const topicKeys = {
   list: ['radar', 'topics'],
-  one: (id: ResearchTopicId | null) => ['radar', 'topic', id] as const,
+  one: (id: ResearchTopicId) => ['radar', 'topic', id] as const,
   settings: ['radar', 'settings'],
   searchStatus: ['radar', 'search-status'],
   search: (q: string) => ['radar', 'search', q] as const,
@@ -70,20 +70,14 @@ function useRecommendationOptions() {
 }
 
 /** One topic and its runs; a topic that is gone stays gone. */
-export function useResearchTopic(id: ResearchTopicId | null) {
+export function useResearchTopic(id: ResearchTopicId) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: topicKeys.one(id),
     retry: (count, error) =>
       !(error instanceof DaemonRequestError && error.status === 404) && count < 3,
     queryFn: async () =>
-      id === null
-        ? null
-        : readJson(
-            await client.radar.topics[':id'].$get({ param: { id } }),
-            ResearchTopicDetailDto,
-          ),
-    enabled: id !== null,
+      readJson(await client.radar.topics[':id'].$get({ param: { id } }), ResearchTopicDetailDto),
   });
 }
 

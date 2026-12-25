@@ -23,7 +23,6 @@ import {
 import {
   keepPreviousData,
   queryOptions,
-  skipToken,
   useMutation,
   useQuery,
   useQueryClient,
@@ -86,11 +85,10 @@ export function useEvalSuite(projectId: ProjectId, key: string | null, run: stri
 }
 
 /** Every model the project's results graded, fetched once the By Model tab opens. */
-export function useEvalModels(projectId: ProjectId, enabled: boolean) {
+export function useEvalModels(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: evalsKeys.models(projectId),
-    enabled,
     queryFn: async () =>
       readJson(
         await client.projects[':projectId']['eval-models'].$get({ param: { projectId } }),
@@ -128,18 +126,15 @@ export function useEvalMarkers(projectId: ProjectId) {
 }
 
 /** One task's touched suites with their results before and after it; nothing before the task has a run. */
-export function useTaskEvalCoverage(taskId: TaskId | undefined) {
+export function useTaskEvalCoverage(taskId: TaskId) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: taskId === undefined ? [...evalMarkerKeys.all, 'none'] : evalMarkerKeys.task(taskId),
-    queryFn:
-      taskId === undefined
-        ? skipToken
-        : async () =>
-            readJson(
-              await client.tasks[':taskId']['eval-coverage'].$get({ param: { taskId } }),
-              TaskEvalCoverageDto,
-            ),
+    queryKey: evalMarkerKeys.task(taskId),
+    queryFn: async () =>
+      readJson(
+        await client.tasks[':taskId']['eval-coverage'].$get({ param: { taskId } }),
+        TaskEvalCoverageDto,
+      ),
   });
 }
 

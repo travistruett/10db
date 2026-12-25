@@ -71,7 +71,7 @@ function DayRow({ day }: { readonly day: HumanTouchDayDto }) {
  * work waited on an answer, and the minutes a failed run waited for a retry (apart, so each figure says
  * one thing). Days are UTC days, today first.
  */
-export function HumanTouchPanel({ projectId }: { readonly projectId: ProjectId | null }) {
+export function HumanTouchPanel({ projectId }: { readonly projectId: ProjectId }) {
   const touch = useHumanTouch(projectId);
   return (
     <Stack gap="xs">

@@ -43,44 +43,29 @@ export interface PlanRecordFilters {
  * The record: documents with every revision and their sections, and each list's count. A screen's
  * frame never asks, since its token may not read the record and the refusal would fail the screen.
  */
-export function usePlanRecord(shapeId: ShapeId | null) {
+export function usePlanRecord(shapeId: ShapeId) {
   const { client } = useDaemon();
   const frame = useRenderMode() !== null;
   return useQuery({
-    queryKey: shapeId ? planRecordKeys.record(shapeId) : ['shapes', 'record', 'none'],
+    queryKey: planRecordKeys.record(shapeId),
     queryFn: async () =>
-      shapeId
-        ? readJson(
-            await client.shapes[':shapeId'].record.$get({ param: { shapeId } }),
-            PlanRecordDto,
-          )
-        : Promise.reject(new Error('Open a Plan first.')),
-    enabled: shapeId !== null && !frame,
+      readJson(await client.shapes[':shapeId'].record.$get({ param: { shapeId } }), PlanRecordDto),
+    enabled: !frame,
   });
 }
 
 /** One revision's text, as stored. A revision never changes, so it is read once. */
-export function usePlanRevision(
-  shapeId: ShapeId,
-  documentId: ShapeAttachmentId | null,
-  number: number | null,
-) {
+export function usePlanRevision(shapeId: ShapeId, documentId: ShapeAttachmentId, number: number) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey:
-      documentId !== null && number !== null
-        ? planRecordKeys.revision(shapeId, documentId, number)
-        : ['shapes', 'record', shapeId, 'revision', 'none'],
-    queryFn: async () => {
-      if (documentId === null || number === null) throw new Error('Pick a document first.');
-      return readJson(
+    queryKey: planRecordKeys.revision(shapeId, documentId, number),
+    queryFn: async () =>
+      readJson(
         await client.shapes[':shapeId'].documents[':documentId'].revisions[':number'].$get({
           param: { shapeId, documentId, number: String(number) },
         }),
         PlanDocumentRevisionDto,
-      );
-    },
-    enabled: documentId !== null && number !== null,
+      ),
     staleTime: Infinity,
   });
 }

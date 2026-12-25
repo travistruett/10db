@@ -231,7 +231,7 @@ export function ShareReady({
   readonly onDone: () => void;
   readonly onStartOver: () => void;
 }) {
-  const address = useReviewLinkUrl(link.id, true);
+  const address = useReviewLinkUrl(link.id);
   const now = useNow();
   const ended =
     Date.parse(link.expiresAt) <= now ||

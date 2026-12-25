@@ -44,7 +44,7 @@ function TypeRow({ card }: { readonly card: CardTypeDto }) {
  * choice, dismissed by the builder and withdrawn by 10db. A type mostly dismissed or withdrawn is marked
  * Noisy and listed first; the daemon counts, so no card is read here.
  */
-export function CardTypesPanel({ projectId }: { readonly projectId: ProjectId | null }) {
+export function CardTypesPanel({ projectId }: { readonly projectId: ProjectId }) {
   const types = useCardTypes(projectId);
   return (
     <Stack gap="xs">

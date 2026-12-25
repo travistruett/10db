@@ -185,7 +185,7 @@ function CompareTable({ a, b }: { readonly a: EvalModelDto; readonly b: EvalMode
  * only results already on disk and never runs a model.
  */
 export function ByModel({ projectId }: { readonly projectId: ProjectId }) {
-  const query = useEvalModels(projectId, true);
+  const query = useEvalModels(projectId);
   const [picked, setPicked] = useState<string | null>(null);
   const [other, setOther] = useState<string | null>(null);
   if (query.data === undefined)

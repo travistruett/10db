@@ -331,7 +331,7 @@ export interface NewestVersion {
  * Follows a superseded record to the newest version of its chain, the only one that can be withdrawn.
  * Each step reads the provenance of the next version, which also says in words what the version after it is.
  */
-export function useNewestVersion(record: TracedRecord | null) {
+export function useNewestVersion(record: TracedRecord) {
   const { client } = useDaemon();
   const read = async (kind: KnowledgeItemKind, id: DecisionId | PrincipleId) =>
     readJson(
@@ -341,10 +341,8 @@ export function useNewestVersion(record: TracedRecord | null) {
       ProvenanceDto,
     );
   return useQuery({
-    queryKey: record ? ['provenance', 'newest', record.id] : ['provenance', 'newest', 'none'],
-    enabled: record !== null,
-    queryFn: async (): Promise<NewestVersion | null> => {
-      if (record === null) return null;
+    queryKey: ['provenance', 'newest', record.id],
+    queryFn: async (): Promise<NewestVersion> => {
       let at = await read(record.kind, record.id);
       let newest: NewestVersion = { ...record, state: at.state };
       for (let step = 0; step < MAX_CHAIN; step += 1) {

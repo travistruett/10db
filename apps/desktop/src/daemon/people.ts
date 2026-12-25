@@ -225,18 +225,15 @@ export function useRoutingRulesOfProjects(projectIds: readonly ProjectId[]) {
 }
 
 /** Who a task's questions go to, by scope. */
-export function useQuestionRoutes(taskId: TaskId | null) {
+export function useQuestionRoutes(taskId: TaskId) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: [...QUESTION_ROUTES_KEY, taskId],
-    enabled: taskId !== null,
     queryFn: async () =>
-      taskId === null
-        ? []
-        : readJson(
-            await client.tasks[':taskId']['question-routes'].$get({ param: { taskId } }),
-            RouteList,
-          ),
+      readJson(
+        await client.tasks[':taskId']['question-routes'].$get({ param: { taskId } }),
+        RouteList,
+      ),
   });
 }
 

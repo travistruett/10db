@@ -1,5 +1,5 @@
 import { ProjectAppDto, TaskPreviewOpenDto, type AppAnswer, type ProjectId } from '@10db/contracts';
-import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readJson } from './client';
 import { useDaemon } from './provider';
 
@@ -12,19 +12,16 @@ export const projectAppKeys = {
 const POLL_MS = 15_000;
 
 /** Where the project's scratch app (Preview the App) stands, and what starting it costs. */
-export function useProjectApp(projectId: ProjectId | null) {
+export function useProjectApp(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId === null ? [...projectAppKeys.all, 'none'] : projectAppKeys.of(projectId),
+    queryKey: projectAppKeys.of(projectId),
     refetchInterval: POLL_MS,
-    queryFn:
-      projectId === null
-        ? skipToken
-        : async () =>
-            readJson(
-              await client.projects[':projectId'].app.$get({ param: { projectId } }),
-              ProjectAppDto,
-            ),
+    queryFn: async () =>
+      readJson(
+        await client.projects[':projectId'].app.$get({ param: { projectId } }),
+        ProjectAppDto,
+      ),
   });
 }
 

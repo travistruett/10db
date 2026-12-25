@@ -30,18 +30,12 @@ export const screenKeys = {
 const BEFORE_PENDING_POLL_MS = 3_000;
 
 /** A task's pictures, oldest first. */
-export function useTaskScreens(taskId: TaskId | null) {
+export function useTaskScreens(taskId: TaskId) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: taskId ? screenKeys.of(taskId) : ['task-screens', 'none'],
+    queryKey: screenKeys.of(taskId),
     queryFn: async () =>
-      taskId
-        ? readJson(
-            await client.tasks[':taskId'].screens.$get({ param: { taskId } }),
-            TaskScreensDto,
-          )
-        : null,
-    enabled: taskId !== null,
+      readJson(await client.tasks[':taskId'].screens.$get({ param: { taskId } }), TaskScreensDto),
     refetchInterval: (query) =>
       query.state.data?.beforePending === true ? BEFORE_PENDING_POLL_MS : false,
   });

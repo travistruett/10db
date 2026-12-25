@@ -50,7 +50,7 @@ export function AgentModelsView({ account }: { readonly account: AccountDto }) {
   const models = useModels(accountId);
   // The chart's rings follow one rigor; Standard is the one most work gets.
   const [rigor, setRigor] = useState<Rigor>(Rigor.Standard);
-  const picks = useModelPicks(accountId, rigor, null);
+  const picks = useModelPicks(accountId, rigor);
   const playbook = usePlaybook(null);
   const offers = useModelOffers();
   const [filter, setFilter] = useState<ModelFilter>(NO_FILTER);

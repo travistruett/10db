@@ -93,7 +93,7 @@ export function TaskEvalCoverage({
   taskId,
   projectId,
 }: {
-  readonly taskId: TaskId | undefined;
+  readonly taskId: TaskId;
   readonly projectId: ProjectId;
 }) {
   const coverage = useTaskEvalCoverage(taskId).data;

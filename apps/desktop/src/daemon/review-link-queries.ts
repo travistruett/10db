@@ -84,15 +84,14 @@ export async function readLinkUrl(client: DaemonClient, id: ReviewLinkId): Promi
   return answer.url;
 }
 
-/** The address while `enabled`, read again at each change and dropped with the dialog (`gcTime: 0`). */
-export function useReviewLinkUrl(id: ReviewLinkId | null, enabled: boolean) {
+/** The address, read again at each change and dropped with the dialog (`gcTime: 0`). */
+export function useReviewLinkUrl(id: ReviewLinkId) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: id === null ? reviewLinkKeys.none : reviewLinkKeys.url(id),
-    enabled: id !== null && enabled,
+    queryKey: reviewLinkKeys.url(id),
     gcTime: 0,
     retry: false,
-    queryFn: async () => (id === null ? null : readLinkUrl(client, id)),
+    queryFn: async () => readLinkUrl(client, id),
   });
 }
 
@@ -195,12 +194,12 @@ export async function readReviewNotes(
   return readJson(await client['review-links'][':id'].notes.$get({ param: { id } }), NoteList);
 }
 
-/** A card's notes while `enabled`; `review_link.changed` reads them again. */
-export function useReviewNotes(id: ReviewLinkId | null, enabled = true) {
+/** A card's notes; `review_link.changed` reads them again. */
+export function useReviewNotes(id: ReviewLinkId | null) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: id === null ? reviewLinkKeys.all : reviewLinkKeys.notes(id),
-    enabled: id !== null && enabled,
+    enabled: id !== null,
     staleTime: 0,
     queryFn: async () => (id === null ? [] : readReviewNotes(client, id)),
   });

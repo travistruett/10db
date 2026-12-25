@@ -64,7 +64,7 @@ function FileDiff({
   readonly turnId: PassTurnId;
   readonly path: string;
 }) {
-  const diff = useTurnFileDiff(taskId, turnId, path, true);
+  const diff = useTurnFileDiff(taskId, turnId, path);
   if (diff.isPending)
     return (
       <Text size="xs" c="dimmed" pl={6}>

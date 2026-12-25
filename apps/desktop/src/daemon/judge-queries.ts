@@ -25,7 +25,7 @@ export const judgeKeys = {
   decisions: ['judge', 'decisions'],
   models: ['judge', 'models'],
   replays: ['judge', 'replays'],
-  replayPreview: (decision: ReplayDecision | null, limit: number) =>
+  replayPreview: (decision: ReplayDecision, limit: number) =>
     ['judge', 'replay-preview', decision, limit] as const,
 } as const;
 
@@ -117,18 +117,15 @@ export function useJudgeReplays() {
 }
 
 /** What a replay would send; only asked for while `decision` is one a replay can score. */
-export function useReplayPreview(decision: ReplayDecision | null, limit: number) {
+export function useReplayPreview(decision: ReplayDecision, limit: number) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: judgeKeys.replayPreview(decision, limit),
-    queryFn: async () => {
-      if (decision === null) throw new Error('nothing to preview');
-      return readJson(
+    queryFn: async () =>
+      readJson(
         await client.judge.replay.$get({ query: { decision, limit: String(limit) } }),
         JudgeReplayPreviewDto,
-      );
-    },
-    enabled: decision !== null,
+      ),
     // The estimate shown is the cap the run is given, so it is read again each time the section opens.
     staleTime: 0,
     placeholderData: keepPreviousData,
