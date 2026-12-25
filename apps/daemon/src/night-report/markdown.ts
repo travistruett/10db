@@ -157,20 +157,7 @@ function accountLine(a: NightReportDto['accounts'][number]): string {
   return `${a.label} (Codex plan): ${String(a.tokens)} Codex tokens, ${sessions}.`;
 }
 
-type Report = Pick<
-  NightReportDto,
-  | 'projects'
-  | 'constraint'
-  | 'notes'
-  | 'assumptions'
-  | 'decisionsNeeded'
-  | 'setupHealth'
-  | 'skipped'
-  | 'settingsChanged'
-  | 'accounts'
-  | 'reviewRounds'
-  | 'stoppedRuns'
->;
+type Report = Omit<NightReportDto, 'since' | 'until' | 'generatedAt' | 'markdown' | 'path'>;
 
 function reviewRoundLines({ tasks, rows, raised }: NightReportDto['reviewRounds']): string[] {
   const title = '## Review rounds';

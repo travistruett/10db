@@ -1,10 +1,8 @@
 import { posix } from 'node:path';
 import {
   AreaRole,
-  parseProjectFile,
   PROJECT_FILE_MAX_BYTES,
   PROJECT_FILE_NAME,
-  unusableProjectFile,
   type AppCommandSettings,
   type ProjectDto,
   type ProjectFileSnapshot,
@@ -13,6 +11,7 @@ import { z } from 'zod';
 import { packageManagerOf, plainJson } from '../folders';
 import type { Git } from '../git';
 import { Framework, inferServeCommand, readServePackages } from '../preview';
+import { projectFileSnapshot } from '../project-file';
 import { composeFact, type ComposeFact, composeNameIn, projectNamesIn } from './compose-facts';
 import {
   includedMakefiles,
@@ -102,19 +101,6 @@ function jsonOf(text: string): unknown {
     return JSON.parse(text);
   } catch {
     return null;
-  }
-}
-
-function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnapshot | null {
-  switch (found.kind) {
-    case 'missing':
-      return null;
-    case 'file':
-      return parseProjectFile(found.text);
-    case 'not_regular':
-      return unusableProjectFile('It is a link or a folder, not a file.');
-    case 'too_large':
-      return unusableProjectFile(`It is larger than ${String(PROJECT_FILE_MAX_BYTES / 1024)} KB.`);
   }
 }
 
@@ -223,7 +209,7 @@ export async function readRepoFacts(
   const fileText = fileSet.has(PROJECT_FILE_NAME)
     ? await deps.git.fileAt(repo, sha, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES)
     : ({ kind: 'missing' } as const);
-  const file = snapshotOf(fileText);
+  const file = projectFileSnapshot(fileText);
   const settings: AppCommandSettings = project.repoFile?.settings ?? {
     appStartCommand: project.appStartCommand,
     devLoginCommand: project.devLoginCommand,

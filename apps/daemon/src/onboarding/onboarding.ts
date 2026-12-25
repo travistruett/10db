@@ -541,10 +541,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         failure: { ...result.failure, repairBlocked: blocked },
         tookOverAt: result.tookOver ? current.sha : null,
       });
-      deps.ended?.(
-        projectId,
-        runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
-      );
+      tellEnded(projectId, current);
       return;
     }
     // The record first, then the picture, then the ref: a daemon that dies between them is put right by
@@ -579,10 +576,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     if (made.changed) await keepDraftRef(deps.git, project.repoPath, projectId, made.tip);
     // A draft the base's own file now equals leaves no earlier attempt's ref standing as the project's proposal.
     else await abandonDraftCommit(deps.git, project.repoPath, projectId, record.attempt);
-    deps.ended?.(
-      projectId,
-      runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
-    );
+    tellEnded(projectId, current);
   }
 
   /** The rows as a session's proof left them: each step it reached has that step's end and start. */
@@ -676,10 +670,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
         decide: said?.decide ?? null,
       },
     });
-    deps.ended?.(
-      projectId,
-      runDto(readRecord(deps.state.db, projectId) ?? record, deps.clock.now()),
-    );
+    tellEnded(projectId, record);
   }
 
   /** Waits for the session of a repairing run to end, by a tool, a spent budget, its lane ending, or a stop. */
@@ -832,10 +823,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
     writePicture(projectId, result.picture);
     if (unchanged) keepRunHosts(projectId, latest.runHosts);
     if (!unchanged) await keepDraftRef(deps.git, project.repoPath, projectId, head);
-    deps.ended?.(
-      projectId,
-      runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now()),
-    );
+    tellEnded(projectId, current);
     laneEnds.get(taskId)?.({ kind: 'proved' });
     return `Proved at ${shortSha(head)}. 10db keeps the branch and your session ends now; nothing more is needed.`;
   }
@@ -1032,6 +1020,13 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       });
   }
 
+  /** Tells the run ended, as its record reads now, or as `before` if the record is gone. */
+  function tellEnded(projectId: ProjectId, before: OnboardingRecord): OnboardingRunDto {
+    const run = runDto(readRecord(deps.state.db, projectId) ?? before, deps.clock.now());
+    deps.ended?.(projectId, run);
+    return run;
+  }
+
   /** Ends the run in flight and waits for its work, and its copy, to be gone. */
   async function abortRun(projectId: ProjectId): Promise<Live | undefined> {
     const entry = live.get(projectId);
@@ -1086,9 +1081,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
       failure: null,
       endedAt: current.endedAt ?? commit.at,
     });
-    const run = runDto(readRecord(deps.state.db, projectId) ?? current, deps.clock.now());
-    deps.ended?.(projectId, run);
-    return run;
+    return tellEnded(projectId, current);
   }
 
   /** The commit Notice reads of the base, as the 10db.json read it. */
@@ -1304,9 +1297,7 @@ export function createOnboarding(deps: OnboardingDeps): Onboarding {
           stopReason: OnboardingStopReason.ByYou,
         },
       });
-      const ended = runDto(readRecord(deps.state.db, projectId) ?? stopped, deps.clock.now());
-      deps.ended?.(projectId, ended);
-      return ended;
+      return tellEnded(projectId, stopped);
     },
     async speedUp(projectId, stops) {
       const found = readRecord(deps.state.db, projectId);

@@ -218,11 +218,7 @@ export type MorningInputs = Pick<
   'projects' | 'cards' | 'assumptions' | 'openAsks' | 'accountUse'
 >;
 
-/** Reads only what `morningSections` needs, so the Report never replays the runs' history. */
-export function readMorningInputs(
-  db: DbReader,
-  window: { since: string; until: string },
-): MorningInputs {
+function readMorningInputs(db: DbReader, window: { since: string; until: string }): MorningInputs {
   const projects = db
     .select({
       id: schema.projects.id,
