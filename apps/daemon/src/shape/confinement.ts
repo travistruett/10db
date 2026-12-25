@@ -402,6 +402,16 @@ function judgeAgent(call: ShapeCall, access: ShapeAccess): ShapeVerdict {
   };
 }
 
+/** Why an Agent call's model is refused, or null when the project's account offers it or it names none. */
+export function unofferedAgentModel(input: unknown, access: ShapeAccess): string | null {
+  const model = stringField(input, 'model');
+  const offered: readonly string[] = access.agentModels ?? SHAPE_AGENT_MODELS;
+  if (model === null || offered.includes(model)) return null;
+  return offered.length === 0
+    ? "An agent runs on the session's model on this project's account; name no model."
+    : `An agent runs on a model this project's account offers (${offered.join(', ')}), or on the session's model.`;
+}
+
 function judgeAgentType(call: ShapeCall, access: ShapeAccess): GuardVerdict {
   if (call.agentId !== undefined) return deny('A subagent cannot launch another agent.');
   // `isolation` makes a git worktree of the checkout (a write) or runs the agent in a cloud
@@ -414,14 +424,8 @@ function judgeAgentType(call: ShapeCall, access: ShapeAccess): GuardVerdict {
   )
     return deny('A Shape session launches its agents in place, with no isolation set.');
   const type = stringField(call.toolInput, 'subagent_type');
-  const model = stringField(call.toolInput, 'model');
-  const offered: readonly string[] = access.agentModels ?? SHAPE_AGENT_MODELS;
-  if (model !== null && !offered.includes(model))
-    return deny(
-      offered.length === 0
-        ? "An agent runs on the session's model on this project's account; name no model."
-        : `An agent runs on a model this project's account offers (${offered.join(', ')}), or on the session's model.`,
-    );
+  const unoffered = unofferedAgentModel(call.toolInput, access);
+  if (unoffered !== null) return deny(unoffered);
   if (type === PLAN_CODE_RESEARCHER || isBuilderAgent(type)) return ALLOW;
   if (type === PLAN_RESEARCHER) {
     // The question is the only thing that reaches the researcher, and the researcher can send

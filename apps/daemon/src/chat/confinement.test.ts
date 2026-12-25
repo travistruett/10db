@@ -589,6 +589,18 @@ describe('a chat with a plan', () => {
       });
   });
 
+  it("launches an agent only on a model the project's account offers", () => {
+    const launch = (model?: string) => ({
+      toolName: 'Agent',
+      input: { subagent_type: 'tendb-code-researcher', prompt: 'x', ...(model && { model }) },
+    });
+    // Bedrock and the others whose aliases resolve elsewhere offer none.
+    const none: ShapeAccess = { ...withPlan(), agentModels: [] };
+    expect(judgeChatCall(launch('opus'), none).decision).toBe('deny');
+    expect(judgeChatCall(launch(), none).decision).toBe('allow');
+    expect(judgeChatCall(launch('opus'), withPlan()).decision).toBe('allow');
+  });
+
   it('lets only a reviewer report a finding: a tendb-* subagent or a reviewer session, never the main session', () => {
     // The main session's own report_finding is refused on every provider.
     expect(judgeChatCall(mcp('report_finding'), withPlan()).decision).toBe('deny');
