@@ -91,6 +91,7 @@ import {
   insertEvidence,
   insertHandoff,
   insertFollowUpTask,
+  insertAssumption,
   insertInboxItem,
   insertProposal,
   insertSource,
@@ -231,7 +232,7 @@ import type { ReviewerRuns } from '../shape';
 import type { SecondOpinionRuns } from '../second-opinion';
 import type { SignInSetup } from './sign-in-setup-tool';
 import type { ToolImages } from './tool-images';
-import { recordAssumption, unassumedQuestionOf } from '../assumptions';
+import { unassumedQuestionOf } from '../assumptions';
 import { ASSUMED_NOTE, HOLD_NOTE, type AwayLane } from '../trust';
 
 /** A lane's own words for the park choice. */
@@ -1063,11 +1064,11 @@ export function createToolHandlers(
             detail: Object.keys(detail).length === 0 ? null : detail,
             // The row exists before the card is drafted for a stakeholder, whose message reads it.
             onCreated: (inner, created) => {
-              recordAssumption(inner, assumption(created.id, taken));
+              insertAssumption(inner, assumption(created.id, taken));
             },
           });
           // A card folded into the lane's open identical one already has its row: this returns it.
-          recordAssumption(ctx, assumption(raised.item.id, taken));
+          insertAssumption(ctx, assumption(raised.item.id, taken));
           const out =
             taken === null
               ? {

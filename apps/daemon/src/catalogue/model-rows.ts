@@ -16,7 +16,7 @@ import type { OpenRouterMeasure } from '@10db/db';
 import { costOnAccount, offeredProfiles } from '../routing';
 import { joinModel, RUNTIME_MAKER, runnability } from './join';
 import { effortFacts, modelSpeed, speedProviderFor } from './model-facts';
-import type { Catalogue, CatalogueModel } from './source';
+import type { Catalogue } from './source';
 
 /** What the list needs to know of an account: which it is, and whether it still counts. */
 export type ModelRowAccount = Pick<AccountDto, 'id' | 'kind' | 'settings' | 'archived'>;
@@ -139,16 +139,20 @@ export function buildModelRows(input: ModelRowsInput): ModelRowDto[] {
       return account === undefined ? null : firstHarness(account);
     };
 
-    // An account with no list is assumed to run its maker's models that are not retired.
-    const assumedEntry: CatalogueModel | null =
-      described === null || catalogue === null
+    const firstOffer = offered[0];
+    const lookupProvider =
+      described?.provider ?? (firstOffer ? providerOfAccount(firstOffer.accountId) : null);
+    const entry =
+      catalogue === null || lookupProvider === null
         ? null
-        : joinModel(model, described.provider, catalogue);
+        : joinModel(model, lookupProvider, catalogue);
+
+    // An account with no list is assumed to run its maker's models that are not retired.
     const assumedOn =
       described !== null &&
       described.maker === RUNTIME_MAKER[described.provider] &&
-      assumedEntry !== null &&
-      !assumedEntry.deprecated
+      entry !== null &&
+      !entry.deprecated
         ? withoutList.filter((a) => firstHarness(a) === described.provider)
         : [];
 
@@ -171,14 +175,6 @@ export function buildModelRows(input: ModelRowsInput): ModelRowDto[] {
         );
       });
     const status = profileStatus ?? (refused ? ModelStatus.NotRunnable : ModelStatus.Unknown);
-
-    const firstOffer = offered[0];
-    const lookupProvider =
-      described?.provider ?? (firstOffer ? providerOfAccount(firstOffer.accountId) : null);
-    const entry =
-      catalogue === null || lookupProvider === null
-        ? null
-        : joinModel(model, lookupProvider, catalogue);
 
     const available = [
       ...offered.filter((o) => !o.unusable).map((o) => o.accountId),

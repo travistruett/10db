@@ -256,8 +256,6 @@ export interface ChatService {
    * builder reads `shown`, the agent `text`), and the turn it asks for: held behind the checkout when this session works there and a Board task has it.
    */
   carryOn(chatId: ChatId, text: string, shown: string): void;
-  /** The message stored queued and the chat touched, with no turn asked for: what a Redo posts. */
-  post(conversationId: ConversationId, input: ChatMessageInput): ConversationItemRow;
   /** Seals a chat a daemon stop left half-handed to a task: its session ends. */
   seal(chatId: ChatId): Promise<void>;
   /**
@@ -710,8 +708,6 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       return edit;
     },
 
-    post: (conversationId, input) => post(conversationId, input),
-
     carryOn(chatId, text, shown) {
       const chat = getChat(state.db, chatId);
       post(chat.conversationId, { text, mentions: [], pictures: [] }, 'carry_on', shown);
@@ -795,6 +791,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     if (!engine.releaseStarts(chat.conversationId)) engine.sendNow(chat.conversationId);
   }
 
+  /** The message stored queued and the chat touched, with no turn asked for: what a Redo posts. */
   function post(
     conversationId: ConversationId,
     input: ChatMessageInput,

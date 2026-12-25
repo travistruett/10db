@@ -942,7 +942,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     project: ProjectDto,
     sha: string,
     title: string,
-    teardownCommand: string | null,
     signal: AbortSignal,
     onPhase: ((phase: AppPhase) => void) | undefined,
   ): Promise<Placed | Unplaced> {
@@ -951,7 +950,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       project,
       title,
       sha,
-      teardownCommand,
       signal,
       ...(target.kind === AppTargetKind.Share
         ? { share: { linkId: target.linkId, generation: target.generation } }
@@ -1033,7 +1031,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           journal: null,
           external: standing.appUrl,
           passId: inPass,
-          port: copyPort(standing.copyId),
+          port: copyAppPort(standing.copyId),
         }),
       };
     }
@@ -1044,16 +1042,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         return { entry: existing };
     }
     if (tip === null) return unplaced('The task has no branch of its own to run now');
-    return cut(
-      target,
-      key,
-      project,
-      tip,
-      getTask(db, target.taskId).title,
-      project.copyTeardownCommand,
-      signal,
-      onPhase,
-    );
+    return cut(target, key, project, tip, getTask(db, target.taskId).title, signal, onPhase);
   }
 
   /** The commit a ref names, or null when it names none. */
@@ -1120,7 +1109,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       project,
       sha,
       target.kind === AppTargetKind.Onboarding ? 'command test' : 'scratch app',
-      project.copyTeardownCommand,
       signal,
       onPhase,
     );
@@ -1154,16 +1142,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       entry.parked = true;
       return { entry };
     }
-    return cut(
-      target,
-      key,
-      project,
-      target.sha,
-      'shared app',
-      project.copyTeardownCommand,
-      signal,
-      onPhase,
-    );
+    return cut(target, key, project, target.sha, 'shared app', signal, onPhase);
   }
 
   function place(
@@ -2192,10 +2171,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     });
     leaving.set(journal.copyId, run);
     return run;
-  }
-
-  function copyPort(copyId: CopyId): number {
-    return copyAppPort(copyId);
   }
 
   return {

@@ -14,6 +14,7 @@ import {
 import {
   assumptionOfCard,
   createTestStore,
+  insertAssumption,
   insertBatch,
   insertWorkstream,
   listTasks,
@@ -32,7 +33,6 @@ import { silentLogger } from '../log';
 import { fileEndedOverrides, fileUnheldAnswers, settleClosedAssumptions } from './answer';
 import { startPendingChangeTasks } from './change-start';
 import { markOverridesTold, pendingOverrideNotes } from './override-notes';
-import { recordAssumption } from './record';
 
 let close: () => void;
 let state: StateStore;
@@ -70,7 +70,7 @@ function answeredCard(assumed: string | null, answer: RecordedAnswer & { answere
       signal: new AbortController().signal,
       noPark: true,
     });
-    recordAssumption(ctx, {
+    insertAssumption(ctx, {
       projectId: ws.project.id,
       taskId: ws.task.id,
       workstreamId: ws.workstream.id,

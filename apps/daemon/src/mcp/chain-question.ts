@@ -10,8 +10,7 @@ import {
   withBrief,
   type CardBrief,
 } from '@10db/contracts';
-import type { WriteContext } from '@10db/db';
-import { recordAssumption } from '../assumptions';
+import { insertAssumption, type WriteContext } from '@10db/db';
 import {
   fitSentence,
   fitTitle,
@@ -153,10 +152,10 @@ export function raiseChainQuestion(
       OPTIONS,
     ),
     onCreated: (inner, created) => {
-      recordAssumption(inner, assumption(created.id));
+      insertAssumption(inner, assumption(created.id));
     },
   });
   // A card folded into the lane task's open one already has its row: this returns it.
-  recordAssumption(ctx, assumption(raised.item.id));
+  insertAssumption(ctx, assumption(raised.item.id));
   return raised;
 }
