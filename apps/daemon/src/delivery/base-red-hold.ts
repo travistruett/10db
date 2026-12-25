@@ -6,6 +6,7 @@ import {
   type InboxItemDto,
   type InboxItemId,
   type ProjectId,
+  type TaskId,
 } from '@10db/contracts';
 import {
   clearLease,
@@ -122,6 +123,18 @@ function answeredCard(tx: DbReader, projectId: ProjectId, key: string): InboxIte
     const task = baseRedDetailOf(card.detail)?.fixTaskId;
     return task !== undefined && getTask(tx, task).status === TaskStatus.Open;
   })?.id;
+}
+
+/** Whether `taskId` is a task File Fix Task filed for `branch`: the base's failures are its own to fix. */
+export function fixesBase(
+  tx: DbReader,
+  projectId: ProjectId,
+  branch: string,
+  taskId: TaskId,
+): boolean {
+  return listAnsweredByFoldKey(tx, projectId, baseRedKey(projectId, branch)).some(
+    (card) => baseRedDetailOf(card.detail)?.fixTaskId === taskId,
+  );
 }
 
 /**

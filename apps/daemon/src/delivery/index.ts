@@ -206,6 +206,7 @@ export { folderLanding } from './landing-join';
 export {
   afterTurnHeldAgain,
   afterTurnPassed,
+  fixesBase,
   applyBaseRedAnswer,
   holdOnBase,
   syncBaseRedCards,

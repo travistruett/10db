@@ -347,6 +347,7 @@ import type { GateCrashWait, GateFilesWait, GateFixWait } from '../scheduler';
 import {
   afterTurnHeldAgain,
   afterTurnPassed,
+  fixesBase,
   allCheckouts,
   baseVerdictOf,
   batchCardFields,
@@ -9014,7 +9015,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             );
             return null;
           });
-    const hold = judged?.verdict.kind === GateFailureClass.Hold ? judged.verdict : null;
+    // The task filed to fix the base is never held on it: nothing else would.
+    const hold =
+      judged?.verdict.kind === GateFailureClass.Hold &&
+      (gatedBase === null || !fixesBase(db, project.id, gatedBase.branch, row.taskId))
+        ? judged.verdict
+        : null;
     const red =
       gatedBase === null || judged === null
         ? null

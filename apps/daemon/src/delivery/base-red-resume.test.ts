@@ -7,8 +7,10 @@ import {
   findOpenByFoldKey,
   getWorkstreamRow,
   insertBatch,
+  insertWorkstream,
   listBaseGateVerdicts,
   listTasks,
+  moveTask,
   transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -24,6 +26,7 @@ import { createDeliveryJobs } from './jobs';
 /** Fails while the base has the file BROKEN; its output names no test, so its one key is `exit:1`. */
 const GATE = 'test ! -f BROKEN';
 const turn = { do: 'turn_complete' as const };
+const MODEL = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
 
 let engine: TestEngine | null = null;
 afterEach(async () => {
@@ -224,9 +227,13 @@ describe('runs held on a red base branch', () => {
 
   // Value: protects=File Fix Task on a base-red card stands while its task is open; fails_when=the next
   // tick or restart raises the card again, so a second answer files a second copy of the task;
-  // why_new=escaped bug in the recovery of held runs; no_claim=what happens once the fix task closes.
-  it('raises no second card after File Fix Task while the fix task is open', async () => {
-    engine = await createTestEngine({ Alpha: [[turn], [turn]] }, { gateCommand: GATE });
+  // or the fix task is held on the base it is to fix, with no card to say so; why_new=escaped bugs in the
+  // recovery of held runs; no_claim=what happens once the fix task closes.
+  it('raises no second card after File Fix Task, and never holds the fix task', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[turn], [turn]], 'main passes its checks again': [[turn]] },
+      { gateCommand: GATE },
+    );
     const e = engine;
     const git = (...args: string[]): void => {
       execFileSync('git', args, { cwd: e.repoPath, env: isolatedGitEnv() });
@@ -260,5 +267,22 @@ describe('runs held on a red base branch', () => {
       inboxId: held.inboxId,
     });
     expect(tasks()).toBe(filed);
+
+    // The base's own failure is the fix task's to fix: held with the others, nothing would fix the base.
+    const fix = listTasks(e.store.db, e.project.id).find((t) =>
+      t.title.includes('passes its checks'),
+    );
+    if (fix === undefined) throw new Error('no fix task was filed');
+    await waitFor(() => activeClaims(e.store.db, alpha).length === 0);
+    const run = e.state.write((ctx) => {
+      moveTask(ctx, fix.id, { to: null, after: null, before: null });
+      return insertWorkstream(ctx, fix.id, { first: MODEL });
+    }).id;
+    e.launch(run);
+    await e.runner.idle();
+    expect(getWorkstreamRow(e.store.db, run)).toMatchObject({
+      attempt: 1,
+      nextAction: { kind: 'fix' },
+    });
   });
 });
