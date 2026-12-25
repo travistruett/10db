@@ -4877,7 +4877,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         "could not keep one of the task's approved mock-up pictures",
       );
     });
-    const contextPack = buildContextPack(db, getWorkstream(db, id), undefined, {
+    const contextPack = buildContextPack(db, getWorkstream(db, id), {
       base: baseHead,
     });
     // A fresh session that takes the builder's answer to a fix still needs the failure it was fixing.

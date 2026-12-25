@@ -219,13 +219,8 @@ export async function reopenWhenWhole(
 }
 
 /** In the cut queue, make the worktree whole, then FAILED → OPEN and ask for a tick. */
-export function reopenWorktreeBatch(
-  ctx: DeliveryContext,
-  batchId: BatchId,
-  reason: string,
-  then?: (w: WriteContext) => void,
-): void {
+export function reopenWorktreeBatch(ctx: DeliveryContext, batchId: BatchId, reason: string): void {
   ctx.jobs.run(jobKey(getBatch(ctx.state.db, batchId), JobQueue.Cut), async (signal) => {
-    await reopenWhenWhole(ctx, batchId, reason, signal, then);
+    await reopenWhenWhole(ctx, batchId, reason, signal);
   });
 }

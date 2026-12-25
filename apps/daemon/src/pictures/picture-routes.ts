@@ -127,12 +127,11 @@ export function takesPictures(
   task: Pick<TaskDto, 'areas' | 'passId' | 'workspaceMode'>,
   reported: readonly string[] = [],
   inPicturedCopy = false,
-  changed?: ChangedFiles,
 ): boolean {
   if (task.passId != null) return true;
   return (
     (task.workspaceMode === WorkspaceMode.Shared || inPicturedCopy) &&
-    pictureRoutes(project, task, reported, changed).length > 0
+    pictureRoutes(project, task, reported).length > 0
   );
 }
 

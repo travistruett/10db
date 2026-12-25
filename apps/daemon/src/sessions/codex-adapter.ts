@@ -23,7 +23,6 @@ export interface CodexAdapterOptions {
   readonly logger: Logger;
   readonly spawn?: CodexSpawn;
   readonly clock?: Clock;
-  readonly stopGraceMs?: number;
   /** Where session sockets live; defaults to `~/.10db/run`, short enough for a socket path. */
   readonly socketDir?: string;
   /** Asks whether the account a session runs on is signed in, when a start gets no account. */

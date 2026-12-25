@@ -99,7 +99,6 @@ export function readCommitted(
   git: Pick<Git, 'remoteTrackingCommit' | 'fileAt' | 'bytesAt'>,
   project: Pick<ProjectDto, 'repoPath' | 'baseBranch'>,
   checkout: string,
-  maxBytes: number = MAX_COMMITTED_BYTES,
 ): CommittedReader {
   return async (path) => {
     const inside = posix.normalize(path);
@@ -107,8 +106,8 @@ export function readCommitted(
       return { kind: 'differs' };
     try {
       const [base, here] = await Promise.all([
-        inBase(git, project, inside, maxBytes),
-        inCheckout(checkout, inside, maxBytes),
+        inBase(git, project, inside, MAX_COMMITTED_BYTES),
+        inCheckout(checkout, inside, MAX_COMMITTED_BYTES),
       ]);
       if (base.kind === 'absent' && here.kind === 'absent') return { kind: 'absent' };
       if (base.kind === 'file' && here.kind === 'file' && base.bytes.equals(here.bytes))

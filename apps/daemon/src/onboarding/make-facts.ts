@@ -107,11 +107,8 @@ export function makeRecipe(makefile: string, target: string): string {
 }
 
 /** The repository files a piece of text runs, by path, as far as `files` lists them. */
-export function scriptsRun(text: string, files: ReadonlySet<string>, from = ''): string[] {
-  const named = [...text.matchAll(SCRIPT)].flatMap((m) => {
-    const path = posix.normalize(m[1] ?? '');
-    return [path, posix.join(from, path)];
-  });
+export function scriptsRun(text: string, files: ReadonlySet<string>): string[] {
+  const named = [...text.matchAll(SCRIPT)].map((m) => posix.normalize(m[1] ?? ''));
   return [...new Set(named.filter((path) => files.has(path)))];
 }
 

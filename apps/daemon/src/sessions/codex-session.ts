@@ -320,7 +320,6 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   /** Turns that have completed, so a `turn/start` reply is not taken for a turn that already ended. */
   let turnsCompleted = 0;
   const state = createTurnState();
-  const graceMs = deps.stopGraceMs ?? STOP_GRACE_MS;
   let sends: Promise<void> = Promise.resolve();
   /** Commands sent while a turn runs: each waits for the turn to end, apart from the steers behind it. */
   let heldCommands: Promise<void> = Promise.resolve();
@@ -1079,13 +1078,13 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
-  /** Asks the active turn to stop, waiting `graceMs` for the acknowledgement. */
+  /** Asks the active turn to stop, waiting `STOP_GRACE_MS` for the acknowledgement. */
   const interruptTurn = async (thread: string, turnId: string): Promise<void> => {
     if (rpc === null) return;
     const interrupt = rpc.call('turn/interrupt', { threadId: thread, turnId }, Acknowledged);
     let timer: { cancel(): void } = { cancel: () => undefined };
     const grace = new Promise<void>((resolve) => {
-      timer = clock.setTimeout(resolve, graceMs);
+      timer = clock.setTimeout(resolve, STOP_GRACE_MS);
     });
     try {
       await Promise.race([interrupt, grace, over]);
@@ -1098,7 +1097,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   };
 
   /**
-   * Interrupts the active turn and waits, up to `graceMs`, for Codex to report it ended, so a message
+   * Interrupts the active turn and waits, up to `STOP_GRACE_MS`, for Codex to report it ended, so a message
    * sent after it starts a turn of its own. A turn Codex has not reported ended by then may still be
    * running, and nothing may be steered into it: the session ends, and what it held goes to the next.
    */
@@ -1112,7 +1111,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     });
     let timer: { cancel(): void } = { cancel: () => undefined };
     const grace = new Promise<void>((resolve) => {
-      timer = clock.setTimeout(resolve, graceMs);
+      timer = clock.setTimeout(resolve, STOP_GRACE_MS);
     });
     try {
       await Promise.race([
@@ -1128,17 +1127,17 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       closing = true;
       finish(
         SessionEndReason.Error,
-        `Codex did not end the interrupted turn within ${String(graceMs / 1_000)} s, so the session was closed; its messages go to the next one.`,
+        `Codex did not end the interrupted turn within ${String(STOP_GRACE_MS / 1_000)} s, so the session was closed; its messages go to the next one.`,
       );
     }
   };
 
-  /** The turn a `turn/start` in flight begins, waited for up to `graceMs`; null when none is named. */
+  /** The turn a `turn/start` in flight begins, waited for up to `STOP_GRACE_MS`; null when none is named. */
   const turnStarting = async (): Promise<string | null> => {
     if (startInFlight === null) return state.turnId;
     let timer: { cancel(): void } = { cancel: () => undefined };
     const grace = new Promise<void>((resolve) => {
-      timer = clock.setTimeout(resolve, graceMs);
+      timer = clock.setTimeout(resolve, STOP_GRACE_MS);
     });
     try {
       await Promise.race([startInFlight, grace, over.catch(() => undefined)]);

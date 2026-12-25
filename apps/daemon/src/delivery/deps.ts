@@ -89,16 +89,12 @@ export async function unmergedDependencies(input: {
 /**
  * Whether a dependency's code is not on origin/<base> by the rows alone, for a caller that must not ask
  * GitHub: `unmergedDependencies` with the pull request state the PR watch last read, where one it has
- * not read yet counts as not merged. `joins` is the batch the task would join, whose work it shares.
+ * not read yet counts as not merged.
  */
-export function awaitsMergedDependency(
-  db: DbReader,
-  task: TaskDto,
-  joins: BatchId | null,
-): boolean {
+export function awaitsMergedDependency(db: DbReader, task: TaskDto): boolean {
   return task.dependsOn.some((depId) => {
     const done = latestDoneWorkstream(db, depId);
-    if (!done?.batchId || done.batchId === joins) return false;
+    if (!done?.batchId) return false;
     const batch = getBatch(db, done.batchId);
     switch (batch.state) {
       case BatchState.Closed:

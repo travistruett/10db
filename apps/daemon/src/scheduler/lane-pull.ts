@@ -287,7 +287,7 @@ export function createLanePull(deps: LanePullDeps): LanePull {
    */
   function notStartable(project: ProjectDto, task: TaskDto): boolean {
     if (project.delivery !== Delivery.PullRequest) return false;
-    return awaitsMergedDependency(db, task, null) || folderHeld(project, task);
+    return awaitsMergedDependency(db, task) || folderHeld(project, task);
   }
 
   /**

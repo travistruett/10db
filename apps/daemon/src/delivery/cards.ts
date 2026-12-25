@@ -2214,7 +2214,6 @@ export const prCards = {
     failing: readonly RequiredCheckJobDto[],
     fixes: number,
     note: string | null = null,
-    baseBrought = false,
   ): Card => {
     const prUrl = root.prUrl ?? '(no pull request)';
     const link = failing[0]?.link ?? prUrl;
@@ -2236,7 +2235,7 @@ export const prCards = {
       body: [
         link,
         `Failing:\n${failing.map((c) => `- ${c.name}${c.link ? `: ${c.link}` : ' (no link)'}`).join('\n')}`,
-        CI_STOP_REASON[reason](fixes, note, baseBrought ? root.baseBranch : null),
+        CI_STOP_REASON[reason](fixes, note, null),
         `Pull request: ${prUrl}`,
         `${rerun ? 'Try Again reruns the failed jobs on GitHub. ' : ''}Or push a commit to ${root.branch ?? 'the branch'}. The task is Blocked on the Board until the required checks pass or start again, or the pull request merges or closes; 10db then closes this card.`,
       ].join('\n\n'),

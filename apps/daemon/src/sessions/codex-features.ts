@@ -97,14 +97,13 @@ function wordsOrNull(text: string | null | undefined): string | null {
 
 /**
  * Asks `codex app-server` for each feature's title and description, which `codex features list` doesn't
- * print. Best effort: an empty map when it can't start, doesn't answer within `timeoutMs` or answers in a
+ * print. Best effort: an empty map when it can't start, doesn't answer within `DESCRIPTIONS_MS` or answers in a
  * shape that isn't understood. The child is always ended.
  */
 export async function readCodexFeatureWords(
   codexPath: string,
   env: Readonly<Record<string, string>>,
   spawn: CodexSpawn = spawnAppServer,
-  timeoutMs: number = DESCRIPTIONS_MS,
 ): Promise<ReadonlyMap<string, CodexFeatureWords>> {
   const rpc = createCodexRpc(spawn(codexPath, env), { warn: () => undefined });
   const words = new Map<string, CodexFeatureWords>();
@@ -129,7 +128,7 @@ export async function readCodexFeatureWords(
   };
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, timeoutMs);
+    timer = setTimeout(resolve, DESCRIPTIONS_MS);
   });
   try {
     await Promise.race([readAll(), deadline]);
