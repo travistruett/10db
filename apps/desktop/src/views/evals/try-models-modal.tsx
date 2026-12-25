@@ -77,6 +77,9 @@ export function sweepVerdict(sweep: EvalSweepDto): string {
     case EvalSweepState.Found:
       return `${sweep.winner ?? 'A model'} is the cheapest that passes every gate.${reason}`;
     case EvalSweepState.Done:
+      // A sweep that reached its cap skipped the steps left.
+      if (sweep.reason === EvalSweepReason.Capped)
+        return `Stopped at its cap before every picked model ran.${reason}`;
       return sweep.kind === EvalSweepKind.Cheapest
         ? `No cheaper model passed every gate.${reason}`
         : `Every picked model ran.${reason}`;
@@ -93,6 +96,7 @@ export function lastSweepWords(sweep: EvalSweepDto): string {
     case EvalSweepState.Found:
       return `Last sweep: ${sweep.winner ?? 'a model'} is the cheapest that passes`;
     case EvalSweepState.Done:
+      if (sweep.reason === EvalSweepReason.Capped) return 'Last sweep: stopped at its cap';
       return sweep.kind === EvalSweepKind.Cheapest
         ? 'Last sweep: no cheaper model passed'
         : 'Last sweep: every picked model ran';
