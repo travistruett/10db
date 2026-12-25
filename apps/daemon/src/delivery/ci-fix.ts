@@ -21,7 +21,7 @@ import {
   patchBatch,
   type DbReader,
 } from '@10db/db';
-import { GhError, GhFailure, type CiJob, type GhCall } from '../github';
+import { GhError, GhFailure, type GhCall } from '../github';
 import { insertPlannedWorkstream, planForStart } from '../team';
 import { recordFixChecks } from './checks-card';
 import { ciFailureAction } from './ci-failure-action';
@@ -82,7 +82,7 @@ export async function withRunFailures(
   const byRun = new Map<string, LoggedJob[]>();
   for (const job of required) {
     if (job.runId === null || byRun.has(job.runId)) continue;
-    let failed: CiJob[];
+    let failed: RequiredCheckJobDto[];
     onWork();
     try {
       failed = await ctx.gh.runFailedJobs({ repo, runId: job.runId }, call);

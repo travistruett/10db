@@ -2,7 +2,13 @@ import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import type { FailingCheckDto, LandingProtection, PullRequestChecks } from '@10db/contracts';
+import type {
+  FailingCheckDto,
+  LandingProtection,
+  PullRequestChecks,
+  RequiredCheckJobDto,
+  RequiredChecksState,
+} from '@10db/contracts';
 import { z } from 'zod';
 import {
   INSTALL_PREFIXES_TEXT,
@@ -153,18 +159,6 @@ export interface PullRequestStatus {
 export const MergeBlocked = { Conflicts: 'conflicts', Behind: 'behind' } as const;
 export type MergeBlocked = (typeof MergeBlocked)[keyof typeof MergeBlocked];
 
-/** One required check of a pull request, with the Actions ids its link carries (null when it has none). */
-export interface CiJob {
-  readonly name: string;
-  /** An https link to the check's page, or null. */
-  readonly link: string | null;
-  /** The Actions job id, from a link `…/actions/runs/R/job/J`; null for a check that is no Actions job. */
-  readonly jobId: string | null;
-  /** The Actions run id, from the same link; null for a check that is no Actions run. */
-  readonly runId: string | null;
-  readonly description: string | null;
-}
-
 /**
  * The required checks of a pull request's base, as `gh pr checks --required` reports them: `failing`
  * if any failed, else `cancelled` if any was cancelled (bucket `cancel`: GitHub or a newer push
@@ -174,11 +168,11 @@ export interface CiJob {
  * `passed` those that passed, skipped ones left out. A check in none of them is not known to have passed.
  */
 export interface RequiredChecks {
-  readonly state: 'passing' | 'pending' | 'cancelled' | 'failing' | 'none';
-  readonly failing: CiJob[];
-  readonly pending: CiJob[];
-  readonly cancelled: CiJob[];
-  readonly passed?: readonly CiJob[];
+  readonly state: RequiredChecksState;
+  readonly failing: RequiredCheckJobDto[];
+  readonly pending: RequiredCheckJobDto[];
+  readonly cancelled: RequiredCheckJobDto[];
+  readonly passed?: readonly RequiredCheckJobDto[];
   /** When each check ran, said of a `passing` list only. */
   readonly runs?: readonly RequiredRun[];
 }
@@ -286,7 +280,7 @@ export interface Gh {
   runFailedJobs(
     input: { readonly repo: string; readonly runId: string },
     call: GhCall,
-  ): Promise<CiJob[]>;
+  ): Promise<RequiredCheckJobDto[]>;
   /** Reruns the failed jobs of an Actions run. Throws a GhError with GitHub's reason when it refuses. */
   rerunFailed(
     input: { readonly repo: string; readonly runId: string },
@@ -743,10 +737,7 @@ const MERGE_BLOCKED: Readonly<Record<string, MergeBlocked>> = {
 const PrStatusView = z.object({
   url: z.url(),
   state: z.enum(PrState),
-  headRefOid: z
-    .string()
-    .nullish()
-    .transform((oid) => (oid === undefined || oid === null || oid === '' ? null : oid)),
+  headRefOid: z.string().nullish().transform(nullIfAbsent),
   mergeable: z.enum(PrMergeable).catch(PrMergeable.Unknown),
   statusCheckRollup: z.array(z.unknown().transform(rollupEntry)).nullish(),
   mergeStateStatus: z.string().nullish(),
@@ -975,21 +966,18 @@ function requiredChecksOf(
   args: readonly string[],
   items: z.output<typeof RequiredChecksView>,
 ): RequiredChecks {
-  const failing: CiJob[] = [];
-  const pending: CiJob[] = [];
-  const cancelled: CiJob[] = [];
-  const passed: CiJob[] = [];
+  const failing: RequiredCheckJobDto[] = [];
+  const pending: RequiredCheckJobDto[] = [];
+  const cancelled: RequiredCheckJobDto[] = [];
+  const passed: RequiredCheckJobDto[] = [];
   for (const item of items) {
     const link = httpsOrNull(item.link);
-    const job: CiJob = {
+    const job: RequiredCheckJobDto = {
       name: item.name,
       link,
       ...jobIdsOfLink(link),
       // gh prints "" for a check with no description.
-      description:
-        item.description === undefined || item.description === null || item.description === ''
-          ? null
-          : item.description,
+      description: nullIfAbsent(item.description),
     };
     switch (item.bucket) {
       case 'pass':
