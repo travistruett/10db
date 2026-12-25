@@ -253,8 +253,10 @@ export function moveHeldAt(write: WriteContext, row: HeldRow, tip: string): void
  * is withdrawn.
  */
 export function afterTurnPassed(write: WriteContext, projectId: ProjectId, branch: string): void {
-  for (const row of heldOnBranch(write.tx, projectId, branch))
-    sendToGate(write, row, false, `${branch} passed another held task's gate`);
+  // Every held run's evidence is read before any is sent, so a row that can't be read fails the write.
+  const held = heldOnBranch(write.tx, projectId, branch).map((row) => asHeldRun(write.tx, row));
+  for (const run of held)
+    sendToGate(write, run.row, false, `${branch} passed another held task's gate`);
   // None waits now, and the turn that passed is leaving the card.
   withdrawIn(write, projectId, [baseRedKey(projectId, branch)]);
 }
