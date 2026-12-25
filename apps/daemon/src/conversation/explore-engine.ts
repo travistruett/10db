@@ -78,8 +78,17 @@ export const stoppedJobsNotice = (jobs: readonly { readonly description: string 
   const count = jobs.length === 1 ? 'a background job' : `${String(jobs.length)} background jobs`;
   return `The session closed, which stopped ${count}: ${jobs.map((job) => job.description).join('; ')}.`;
 };
-export const pausedNotice = (until: Date): string =>
-  `Paused for the account's usage limit until ${until.toISOString()}. What you send waits, and runs then.`;
+export const pausedNotice = (until: Date, now: Date): string => {
+  // The Mac's own time, 24-hour, with the day when it isn't today.
+  const time = until.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  const day = until.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const when = until.toDateString() === now.toDateString() ? time : `${day} at ${time}`;
+  return `Paused for the account's usage limit until ${when}. What you send waits, and runs then.`;
+};
 /** What a conversation paused at a metered account's monthly cap reads; it has no time to name. */
 export const CAPPED_NOTICE =
   'Paused: the account reached its monthly limit. What you send waits, and runs once the account can run again.';
@@ -622,7 +631,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         return;
       case E.PausedNotice: {
         const until = rt.pausedUntil;
-        notice(rt, until === null ? CAPPED_NOTICE : pausedNotice(until));
+        notice(rt, until === null ? CAPPED_NOTICE : pausedNotice(until, clock.now()));
         pauses.armPause(rt);
         return;
       }
