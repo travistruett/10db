@@ -177,6 +177,8 @@ export function clearCiStop(write: WriteContext, rootId: BatchId): void {
       stoppedAt: null,
       baseBroughtFrom: null,
       baseBrought: false,
+      // A rerun still pending was for this stop: left set, a later stop would be rerun unasked.
+      rerunPending: false,
     });
 }
 

@@ -11,6 +11,7 @@ import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery
 import { shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
 import { GhError } from '../github';
+import { readCiOutOfMoves } from './ci-stop';
 import { createCiStopAnswers, createPrWatch, resumeCiStopAnswers, type PrWatch } from './index';
 
 const INTERVAL = 120_000;
@@ -496,6 +497,27 @@ describe('an answer the daemon stopped during', () => {
     resumeCiStopAnswers(h.ctx);
     await new Promise((resolve) => setImmediate(resolve));
     expect(h.gh.reruns).toEqual(['1']);
+  });
+
+  it('forgets the rerun once the watch lifts the stop first', async () => {
+    const { batch: root } = await shipped(h);
+    fails(root.prUrl ?? '', { ...job('build', null), runId: '1' });
+    const w = watcher();
+    await begin(w);
+    vi.spyOn(h.gh, 'rerunFailed').mockImplementationOnce(unanswered);
+    createCiStopAnswers(h.ctx)(h.only(stopCards()), { choice: 'Retry' });
+
+    h.gh.setRequiredChecks(root.prUrl ?? '', {
+      state: 'passing',
+      failing: [],
+      pending: [],
+      cancelled: [],
+    });
+    await round(w);
+
+    expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
+    // Still pending, a later stop of this pull request would be rerun at a start with no answer.
+    expect(readCiOutOfMoves(h.store.db, root.id).rerunPending).toBe(false);
   });
 
   it('closes the pull request Drop It was closing at the next start', async () => {
