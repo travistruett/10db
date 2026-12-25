@@ -14,7 +14,6 @@ import { shortAgo } from '../../factory/short-ago';
 export interface RemoveDraftGoalTarget {
   readonly goalId: GoalId;
   readonly title: string;
-  readonly taskCount: number;
 }
 
 /** The confirm before Remove Draft Goal: its tasks go with it, and the goal returns to Proposed. */

@@ -18,7 +18,7 @@ import {
   markText,
   proposalTitle,
   rowChipMeta,
-  rowDot,
+  isFresh,
 } from './proposal-text';
 import type { RowReview } from './review-lines';
 import { ReviewNotes } from './review-notes';
@@ -124,7 +124,6 @@ export function ProposalRow({
         ? goalLiveLine(live.words)
         : (live.words[0]?.word ?? ''),
   );
-  const dot = rowDot(row);
   const mark = markText(row);
   // A converted task opens on the Board; a converted goal opens its own page.
   const openTask =
@@ -302,7 +301,7 @@ export function ProposalRow({
             mark:
               mark === null || row.mark === null || firstRound
                 ? null
-                : { text: mark, kind: row.mark, dot: dot?.color ?? null },
+                : { text: mark, kind: row.mark, dot: isFresh(row) ? 'blue' : null },
             kind: kindChip(row),
             spec,
             notes: findings.length + ownQuestions.length,
