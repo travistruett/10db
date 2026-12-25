@@ -22,7 +22,8 @@ import { WebPushError } from 'web-push';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { silentLogger } from '../log';
-import { startPushSender } from './push-sender';
+import { startPushSender, type PushSend } from './push-sender';
+import type { VapidKeyStore } from './vapid-keys';
 
 const closers: (() => void)[] = [];
 afterEach(() => {
@@ -71,6 +72,23 @@ function setup(kind: 'question' | 'permission' = InboxKind.Question) {
   return { clock, bus, state, card, deviceId, opened };
 }
 
+const PAIR = { publicKey: 'pub', privateKey: 'priv' };
+const KEYS: VapidKeyStore = {
+  read: () => Promise.resolve(PAIR),
+  ensure: () => Promise.resolve(PAIR),
+};
+
+function start(h: ReturnType<typeof setup>, send: PushSend, keys = KEYS): () => void {
+  return startPushSender({
+    bus: h.bus,
+    state: h.state,
+    clock: h.clock,
+    keys,
+    log: silentLogger,
+    send,
+  });
+}
+
 function sendCardToStakeholder(h: ReturnType<typeof setup>) {
   return h.state.write((ctx) => {
     const person = insertPerson(ctx, {
@@ -101,19 +119,9 @@ describe('the durable phone push queue', () => {
   it('keeps the first deadline for a repeated card and drops it when resolved before due', async () => {
     const h = setup();
     const sent: PushPayload[] = [];
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send: (_subscription, body) => {
-        sent.push(JSON.parse(body) as PushPayload);
-        return Promise.resolve();
-      },
+    const stop = start(h, (_subscription, body) => {
+      sent.push(JSON.parse(body) as PushPayload);
+      return Promise.resolve();
     });
     closers.push(stop);
 
@@ -136,19 +144,9 @@ describe('the durable phone push queue', () => {
   it('does not turn a stale return event into an ordinary push', async () => {
     const h = setup();
     const sent: PushPayload[] = [];
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send: (_subscription, body) => {
-        sent.push(JSON.parse(body) as PushPayload);
-        return Promise.resolve();
-      },
+    const stop = start(h, (_subscription, body) => {
+      sent.push(JSON.parse(body) as PushPayload);
+      return Promise.resolve();
     });
     closers.push(stop);
     h.bus.publish([
@@ -171,23 +169,20 @@ describe('the durable phone push queue', () => {
     const h = setup();
     const keyReads: ((value: { publicKey: string; privateKey: string }) => void)[] = [];
     const sent: PushPayload[] = [];
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
+    const stop = start(
+      h,
+      (_subscription, body) => {
+        sent.push(JSON.parse(body) as PushPayload);
+        return Promise.resolve();
+      },
+      {
         read: () =>
           new Promise((resolve) => {
             keyReads.push(resolve);
           }),
         ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
       },
-      log: silentLogger,
-      send: (_subscription, body) => {
-        sent.push(JSON.parse(body) as PushPayload);
-        return Promise.resolve();
-      },
-    });
+    );
     closers.push(stop);
     h.bus.publish([h.opened]);
     const sendId = sendCardToStakeholder(h);
@@ -223,17 +218,7 @@ describe('the durable phone push queue', () => {
 
   it('does not change a restored ordinary notice into a returned payload', async () => {
     const h = setup();
-    const first = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send: () => Promise.resolve(),
-    });
+    const first = start(h, () => Promise.resolve());
     h.bus.publish([h.opened]);
     first();
     const sendId = sendCardToStakeholder(h);
@@ -241,19 +226,9 @@ describe('the durable phone push queue', () => {
       markReturned(ctx, sendId, 'timer');
     });
     const sent: PushPayload[] = [];
-    const second = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send: (_subscription, body) => {
-        sent.push(JSON.parse(body) as PushPayload);
-        return Promise.resolve();
-      },
+    const second = start(h, (_subscription, body) => {
+      sent.push(JSON.parse(body) as PushPayload);
+      return Promise.resolve();
     });
     closers.push(second);
     h.clock.advance(4 * 60_000);
@@ -281,35 +256,15 @@ describe('the durable phone push queue', () => {
         auth: 'a2',
       });
     });
-    const first = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send: () => Promise.resolve(),
-    });
+    const first = start(h, () => Promise.resolve());
     h.bus.publish([h.opened]);
     h.clock.advance(3 * 60_000);
     first();
 
     const sent: string[] = [];
-    const second = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send: (subscription) => {
-        sent.push(subscription.endpoint);
-        return Promise.resolve();
-      },
+    const second = start(h, (subscription) => {
+      sent.push(subscription.endpoint);
+      return Promise.resolve();
     });
     closers.push(second);
     h.state.write((ctx) => {
@@ -358,17 +313,14 @@ describe('the durable phone push queue', () => {
       releaseKeys = resolve;
     });
     const sent: string[] = [];
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: { read: () => keyRead, ensure: () => keyRead },
-      log: silentLogger,
-      send: (subscription) => {
+    const stop = start(
+      h,
+      (subscription) => {
         sent.push(subscription.endpoint);
         return Promise.resolve();
       },
-    });
+      { read: () => keyRead, ensure: () => keyRead },
+    );
     h.bus.publish([h.opened]);
     change(h);
     releaseKeys?.({ publicKey: 'pub', privateKey: 'priv' });
@@ -390,17 +342,14 @@ describe('the durable phone push queue', () => {
       releaseKeys = resolve;
     });
     const sent: string[] = [];
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: { read: () => keyRead, ensure: () => keyRead },
-      log: silentLogger,
-      send: (subscription) => {
+    const stop = start(
+      h,
+      (subscription) => {
         sent.push(subscription.endpoint);
         return Promise.resolve();
       },
-    });
+      { read: () => keyRead, ensure: () => keyRead },
+    );
     h.bus.publish([h.opened]);
     stop();
     releaseKeys?.({ publicKey: 'pub', privateKey: 'priv' });
@@ -418,17 +367,7 @@ describe('the durable phone push queue', () => {
       rejectSend = reject;
     });
     const send = vi.fn(() => sending);
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send,
-    });
+    const stop = start(h, send);
     h.bus.publish([h.opened]);
     await vi.waitFor(
       () => {
@@ -446,16 +385,9 @@ describe('the durable phone push queue', () => {
 
   it('discards the current record when key access fails', async () => {
     const h = setup(InboxKind.Permission);
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.reject(new Error('offline')),
-        ensure: () => Promise.reject(new Error('offline')),
-      },
-      log: silentLogger,
-      send: () => Promise.resolve(),
+    const stop = start(h, () => Promise.resolve(), {
+      read: () => Promise.reject(new Error('offline')),
+      ensure: () => Promise.reject(new Error('offline')),
     });
     closers.push(stop);
     h.bus.publish([h.opened]);
@@ -481,17 +413,7 @@ describe('the durable phone push queue', () => {
         subscriptions: [{ deviceId: subscription.deviceId, subscriptionId: subscription.id }],
       });
     });
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send: () => Promise.resolve(),
-    });
+    const stop = start(h, () => Promise.resolve());
     closers.push(stop);
 
     await vi.waitFor(
@@ -509,17 +431,7 @@ describe('the durable phone push queue', () => {
       rejectSend = reject;
     });
     const send = vi.fn(() => sending);
-    const stop = startPushSender({
-      bus: h.bus,
-      state: h.state,
-      clock: h.clock,
-      keys: {
-        read: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-        ensure: () => Promise.resolve({ publicKey: 'pub', privateKey: 'priv' }),
-      },
-      log: silentLogger,
-      send,
-    });
+    const stop = start(h, send);
     closers.push(stop);
     h.bus.publish([h.opened]);
     await vi.waitFor(
@@ -542,11 +454,9 @@ describe('the durable phone push queue', () => {
       });
     });
     rejectSend?.(Object.assign(new WebPushError('gone'), { statusCode: 410 }));
-    await vi.waitFor(
-      () => {
-        expect(listPushSubscriptions(h.state.db)[0]?.deviceId).toBe(replacement);
-      },
-      { timeout: 20_000 },
-    );
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(listPushSubscriptions(h.state.db)[0]?.deviceId).toBe(replacement);
   });
 });
