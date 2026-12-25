@@ -11,6 +11,7 @@ import {
   CONFIRM_HEADER,
   ConfirmFirstDto,
   EvalManifestResult,
+  EventType,
   GuestAdapter,
   HookHash,
   KindDto,
@@ -451,9 +452,11 @@ describe('an action that asks first', () => {
       const [method = ''] = route.split(' ');
       expect((await asked(method, path, body)).goes, route).toEqual(goes);
     }
-    // 10db sizes a new task by itself meanwhile, and marks that change `auto`.
-    const written = listEventsAfter(db, before, 100_000);
-    expect(written.filter(({ data }) => data['auto'] === undefined)).toEqual([]);
+    // 10db sizes a new task by itself meanwhile, marked `auto`, and counts what the new project's watchpoints cover.
+    const written = listEventsAfter(db, before, 100_000).filter(
+      ({ type, data }) => data['auto'] === undefined && type !== EventType.WatchpointCoverageLanded,
+    );
+    expect(written).toEqual([]);
     expect(git('rev-parse', keptRef(holder.id))).toBe(kept);
 
     // An agent picks no cap above the one 10db would.

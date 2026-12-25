@@ -32,11 +32,17 @@ header is an agent whatever token it holds. A route with no entry is refused to 
 until it has one. `GET /actions` lists the table and `GET /actions/:name` gives one entry with the schema of its body and
 query, which are the ones the route parses with. Nothing is stored about a refused call.
 
+An open action does none of the builder's by another road. For an agent, closing a Workbench pass signs no page off;
+in a project that holds its work for the builder, nothing merges into the base (a session's merge, a close or a batch
+that lands with no pull request); a change to a project's hazards adds and never takes off; the judge is not switched
+off, since it decides the limits too; and a task links only to paths in its project's repository.
+
 What an agent writes where the builder writes (a session, a task's thread, a page's first message) is stored under a mark
 (`fromAgent` in `packages/contracts`), and everything that reads the builder's word asks for it: a sign-off, a plan's
-citations, a standing rule. A turn holds the builder's messages or agents', never both, and a session with Full access
-takes only the builder's (`conversation/agent-starters.ts`). An answer an agent gets leaves out sign-in links and what
-`trims` names.
+citations, a standing rule. A turn holds the builder's messages or agents', never both. No call of an agent's starts or
+goes on with a turn that has Full access, whether it writes there itself, answers what the session asked, or presses what
+has 10db write there (`refuseAgent` and `conversation/agent-starters.ts`). An answer an agent gets leaves out sign-in
+links and what `trims` names.
 
 Every account kind behaves the same: the table is about the caller, not the model behind it.
 

@@ -7,6 +7,7 @@ import {
   mintId,
   NONE_ANSWERED_BY_AGENTS,
 } from '@10db/contracts';
+import { inspect } from 'node:util';
 import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
 import { devUiMayRead } from '../screens';
@@ -241,6 +242,31 @@ describe('who answered a card', () => {
     await send('POST', liveRuns, agent, { previewHash: 'hash', capUsd: 1 });
     await send('POST', liveRuns, BUILDER, { previewHash: 'hash', capUsd: 1.5 });
     expect(started).toBe(2);
+  });
+});
+
+describe("an answer whose secrets couldn't be taken out for an agent", () => {
+  it('is never sent, and says that the action may have run', async () => {
+    const logged: unknown[] = [];
+    const services = stubServices({
+      openTaskPreview: () =>
+        Promise.resolve({
+          ok: true,
+          url: 'no address?token=m4rkedsecret',
+          signedIn: true,
+          copyId: CopyId.parse('0a1b2c3d4e5f'),
+          signedOutBecause: null,
+          route: '/',
+        }),
+    });
+    const res = await app(services, (error) => logged.push(error)).request(
+      `/tasks/${mintId('Task')}/preview`,
+      { method: 'POST', headers: { Authorization: `Bearer ${SKILL_TOKEN}` } },
+    );
+    const said = await res.text();
+    expect([res.status, said]).toEqual([500, expect.stringContaining('may have run')]);
+    expect(logged).toHaveLength(1);
+    expect(said + inspect(logged, { depth: null })).not.toContain('m4rkedsecret');
   });
 });
 

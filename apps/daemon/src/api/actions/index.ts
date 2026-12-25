@@ -9,7 +9,7 @@ export {
 } from './gate';
 export { getAction, listActions } from './listing';
 export { ACTIONS, type AskFirstRoute, isAskFirst } from './table';
-export { trimmedForAgent } from './trims';
+export { trimmedForAgent, UntrimmedAnswerError } from './trims';
 export {
   accountPatchYours,
   judgePatchYours,
@@ -19,8 +19,8 @@ export {
   projectPatchYours,
   radarSettingsYours,
   refuseApproval,
+  refuseHeldMerge,
   refuseYours,
-  rigorsWithPlanApproval,
   taskPatchYours,
   undoYours,
 } from './yours';

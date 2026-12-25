@@ -44,7 +44,7 @@ export const PROJECTS_ACTIONS = {
     who: Who.Partly,
     quiet: true,
     yours:
-      'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; a move from a plan to an account billed by use; and work held for you landing by itself',
+      'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; taking anything off a hazard; a move from a plan to an account billed by use; and work held for you landing by itself',
     trims: HARNESS_ENV,
     body: { kind: 'json', schema: ProjectPatchRequest },
   },
@@ -143,8 +143,8 @@ export const PROJECTS_ACTIONS = {
   'DELETE /projects/:projectId/hazard-assessment/additions/:additionId': {
     name: 'projects.undo-hazard',
     says: 'Take back a hazard 10db added by itself',
-    did: 'took back a hazard 10db added by itself',
-    who: Who.Agent,
+    who: Who.Builder,
+    because: Because.Limit,
   },
   'GET /projects/:projectId/one-way-paths': {
     name: 'projects.get-one-way-paths',

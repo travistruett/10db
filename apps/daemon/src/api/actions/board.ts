@@ -44,7 +44,8 @@ export const BOARD_ACTIONS = {
     name: 'board.create-kind',
     says: 'Add a kind of task',
     did: 'added a kind of task',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: 'one that ends your approval of plans for work that has it',
     body: { kind: 'json', schema: KindInput },
   },
   'PUT /kinds/order': {
@@ -58,7 +59,8 @@ export const BOARD_ACTIONS = {
     name: 'board.change-kind',
     says: 'Change a kind of task, such as its name or lowest rigor',
     did: 'changed a kind of task',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: 'a change that ends your approval of plans for work that has it',
     body: { kind: 'json', schema: KindPatch },
   },
   'DELETE /kinds/:kindId': {
@@ -66,5 +68,6 @@ export const BOARD_ACTIONS = {
     says: 'Delete a kind of task',
     did: 'deleted a kind of task',
     who: Who.AskFirst,
+    yours: 'one whose work has your approval of its plans, by its rigor or its Plan step',
   },
 } as const satisfies Actions;

@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import {
   AccountKind,
@@ -8,8 +10,13 @@ import {
   Answerer,
   AppCommandIntent,
   ChatDto,
+  CONFIRM_HEADER,
+  ConfirmFirstDto,
   DevicePlatform,
+  Effort,
+  ExportResultDto,
   GuestAdapter,
+  type HookReview,
   InboxItemId,
   mintId,
   PassOpenedDto,
@@ -17,12 +24,15 @@ import {
   ReviewInstallId,
   ReviewLabel,
   TaskDto,
+  TaskPreviewOpenDto,
 } from '@10db/contracts';
 import {
   getProject,
   insertAccount,
+  insertBatch,
   insertDevice,
   insertReviewLink,
+  insertWorkstream,
   setAppSetting,
   upsertPushSubscription,
 } from '@10db/db';
@@ -31,7 +41,9 @@ import { z } from 'zod';
 import { ACTIONS, Who } from '../src/api/actions';
 import type { RunningDaemon } from '../src/daemon';
 import type { Keychain } from '../src/environment';
+import { createInboxService, requestHookApproval } from '../src/inbox';
 import { silentLogger } from '../src/log';
+import { approveHooks, keepHooksOff } from '../src/permissions';
 import { createCommandRecorder } from '../src/pictures';
 import { FakeAdapter } from '../src/sessions';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
@@ -55,6 +67,8 @@ let agentToken: string;
 let params: Readonly<Record<string, string>>;
 /** The query of each read that takes one. */
 let queries: Readonly<Record<string, string>>;
+/** The card that asks about a hook of the repo's. */
+let hookCard: InboxItemId;
 
 /** Every item holds a mark of its own, so an answer that reads one names it. */
 const keychain: Keychain = {
@@ -78,6 +92,22 @@ const mcpServer = (place: string) => ({
   args: ['tool', '--key', secret(`${place}_args`)],
   env: { TOOL_KEY: secret(`${place}_env`) },
 });
+
+/** A hook of the repo's that calls an address, a key in each place it takes one. */
+const httpHook = (place: string): HookReview => ({
+  hash: createHash('sha256').update(place).digest('hex'),
+  event: 'PostToolUse',
+  matcher: 'Bash',
+  type: 'http',
+  shown: JSON.stringify({
+    headers: { Authorization: `Bearer ${secret(`${place}_header`)}` },
+    type: 'http',
+    url: `https://me:${secret(`${place}_user`)}@hooks.example/done?key=${secret(`${place}_query`)}#${secret(`${place}_fragment`)}`,
+  }),
+  owned: false,
+});
+const APPROVED_HOOK = httpHook('approved_hook');
+const KEPT_OFF_HOOK = httpHook('kept_off_hook');
 
 const call = (headers: Record<string, string>, method: string, path: string, body?: unknown) =>
   fetch(`${daemon.url}${path}`, {
@@ -161,6 +191,12 @@ beforeAll(async () => {
     .array(z.object({ id: InboxItemId }))
     .parse(await asBuilder('GET', '/inbox?state=OPEN'));
   if (card === undefined) throw new Error('no card for the repo server');
+  daemon.state.write((ctx) => {
+    approveHooks(ctx, project.id, [APPROVED_HOOK]);
+    keepHooksOff(ctx, project.id, [KEPT_OFF_HOOK]);
+  });
+  const inbox = createInboxService({ state: daemon.state, onParkedAnswer: () => undefined });
+  hookCard = requestHookApproval(inbox, project.id, [httpHook('waiting_hook')], []).id;
   const { pass } = PassOpenedDto.parse(
     await asBuilder('POST', `/projects/${project.id}/passes`, {
       name: 'Polish',
@@ -272,6 +308,7 @@ const SEEDED = [
   'GET /projects',
   'GET /accounts',
   'GET /settings/trust',
+  'GET /projects/:projectId/trust',
   'GET /projects/:projectId/repo-mcp-servers',
   'GET /projects/:projectId/commands',
   'GET /inbox',
@@ -309,5 +346,100 @@ describe('what an agent is shown', () => {
     }
     expect(SEEDED.filter((route) => !answered.has(route))).toEqual([]);
     expect(shown).toEqual([]);
+  });
+
+  // The file is the same whoever asks for it, and it may be put anywhere.
+  it('never holds one in an export, which an agent writes only outside every checkout', async () => {
+    const agent = { Authorization: `Bearer ${agentToken}` };
+    const out = tempDir('export');
+    try {
+      for (const [dir, why] of [
+        [repo.path, 'a registered checkout'],
+        [join(repo.path, 'src'), 'a registered checkout'],
+        [data.path, "10db's data dir"],
+      ] as const) {
+        const kept = await call(agent, 'POST', '/settings/export', { dir });
+        expect([kept.status, await kept.text()]).toEqual([400, expect.stringContaining(why)]);
+      }
+      const { file } = ExportResultDto.parse(
+        await (await call(agent, 'POST', '/settings/export', { dir: out.path })).json(),
+      );
+      const held = new Set(
+        [...readFileSync(file).toString('latin1').matchAll(MARK)].map((m) => m[0]),
+      );
+      // Names, not secrets: the key they go with is in the Keychain, which no file carries.
+      const names = ['m4rkedsecret-linear_workspace', 'm4rkedsecret-linear_person'];
+      expect([...held].filter((mark) => !names.includes(mark))).toEqual([]);
+    } finally {
+      out.cleanup();
+    }
+  });
+
+  // Last, since it takes away what the others read.
+  it('never holds one in what an action answers', async () => {
+    const project = `/projects/${params['projectId'] ?? ''}`;
+    const agent = { Authorization: `Bearer ${agentToken}` };
+    const answers: string[] = [];
+    const answered = async (method: string, path: string, body?: unknown, code?: string) => {
+      const res = await call(
+        code === undefined ? agent : { ...agent, [CONFIRM_HEADER]: code },
+        method,
+        path,
+        body,
+      );
+      const text = await res.text();
+      answers.push(`${method} ${path}: ${String(res.status)} ${text}`);
+      return { status: res.status, text };
+    };
+    expect((await answered('GET', `/inbox/${hookCard}/compose`)).status).toBe(200);
+    expect(
+      (await answered('DELETE', `${project}/kept-off-hooks/${KEPT_OFF_HOOK.hash}`)).status,
+    ).toBe(200);
+    const revoke = ['DELETE', `${project}/hook-approvals/${APPROVED_HOOK.hash}`] as const;
+    const asked = await answered(...revoke);
+    expect(asked.status, asked.text).toBe(409);
+    // What goes still says which hook it is.
+    expect(asked.text).toContain('https://hooks.example/done');
+    const { code } = ConfirmFirstDto.parse(JSON.parse(asked.text));
+    expect((await answered(...revoke, undefined, code)).status).toBe(200);
+
+    // The start command names a server that already runs, so nothing is left behind it.
+    const app = createServer((_, response) => response.end('ok'));
+    await new Promise<void>((resolve) => app.listen(0, '127.0.0.1', resolve));
+    const { port } = z.object({ port: z.number() }).parse(app.address());
+    await asBuilder('PATCH', project, {
+      appUrl: `http://localhost:${String(port)}`,
+      copiesRunApp: true,
+      sandboxLoopback: true,
+      appStartCommand: `echo http://127.0.0.1:${String(port)}`,
+      devLoginCommand: `echo "$TENDB_APP_URL/login?token=${secret('app_login')}"`,
+    });
+    // A task with a run of its own: one on a pass has the pass's app.
+    const beta = TaskDto.parse(
+      await asBuilder('POST', `${project}/tasks`, {
+        title: 'Beta',
+        acceptanceCriteria: ['it exists'],
+        areas: ['page'],
+      }),
+    );
+    daemon.state.write((ctx) => {
+      const { projectId } = beta;
+      const batch = insertBatch(ctx, { projectId, title: 'Beta', baseBranch: 'main' });
+      const first = { model: 'sonnet', effort: Effort.Medium };
+      insertWorkstream(ctx, beta.id, { batchId: batch.id, first });
+    });
+    for (const path of [`${project}/app`, `/tasks/${beta.id}/preview`]) {
+      // The builder is given the sign-in link, so an agent's plain address is the trim's work.
+      const mine = JSON.stringify(await asBuilder('POST', path, { how: 'browser' }));
+      expect(mine).toContain('/login?token=m4rkedsecret-app_login');
+      const opened = await answered('POST', path, { how: 'browser' });
+      expect(TaskPreviewOpenDto.parse(JSON.parse(opened.text))).toMatchObject({
+        ok: true,
+        signedIn: false,
+        url: `http://127.0.0.1:${String(port)}/`,
+      });
+    }
+    app.close();
+    expect(answers.filter((answer) => answer.includes('m4rkedsecret'))).toEqual([]);
   });
 });

@@ -194,12 +194,8 @@ export function createBuilderTools(
       const { taskId, kinds: named, ...changes } = BuilderToolInputs.edit_task.parse(args);
       const patch: Record<string, unknown> = { ...changes };
       if (named !== undefined) {
-        // A kind the task already had keeps who set it, so an agent's edit never takes a pin from the builder.
-        const held = services.getTask(taskId).kinds;
-        patch['kinds'] = named.map(
-          ({ key }) =>
-            held.find((kind) => kind.key === key) ?? { key, source: TaskKindSource.Builder },
-        );
+        // As above; a kind the task already had keeps who set it.
+        patch['kinds'] = named.map(({ key }) => ({ key, source: TaskKindSource.Builder }));
       }
       if (changes.title !== undefined) patch['title'] = changes.title.trim();
       if (changes.why !== undefined) patch['why'] = changes.why.trim();

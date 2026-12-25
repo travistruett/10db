@@ -1,4 +1,10 @@
 import {
+  addressWithoutKeys,
+  HIDDEN_VALUE,
+  HOOK_APPROVAL_DETAIL,
+  HookApprovalDetail,
+  type HookReview,
+  hookWithoutKeys,
   LinearReadsDto,
   MCP_APPROVAL_DETAIL,
   parseClaudeHarnessSettings,
@@ -10,11 +16,9 @@ import type { ACTIONS } from './table';
 
 // What an agent's answer leaves out, by the route that gives it. The entry's `trims` says it in words. A trim
 // names only what it hides and passes the rest on, and one that meets a shape it doesn't know throws, so an
-// answer is never sent untrimmed.
+// answer is never sent untrimmed (`UntrimmedAnswerError`).
 
 type Trim = (answer: unknown) => unknown;
-
-const HIDDEN = '(hidden)';
 
 /** A trim of an object, or of each object in a list. */
 const each =
@@ -27,7 +31,7 @@ function withoutEnvValues(text: string): string {
   const settings = parseClaudeHarnessSettings(text);
   const env = z.record(z.string(), z.unknown()).safeParse(settings['env']);
   if (!env.success) return text;
-  const names = Object.fromEntries(Object.keys(env.data).map((name) => [name, HIDDEN]));
+  const names = Object.fromEntries(Object.keys(env.data).map((name) => [name, HIDDEN_VALUE]));
   return JSON.stringify({ ...settings, env: names }, null, 2);
 }
 
@@ -41,20 +45,13 @@ const project = each(
 
 const Values = z.array(z.looseObject({ name: z.string() }));
 const namesOnly = (entries: z.infer<typeof Values>) =>
-  entries.map((entry) => ({ ...entry, value: HIDDEN }));
-
-/** An address without what can carry a key: its user, its query and its fragment. */
-function withoutKeys(address: string): string {
-  if (!URL.canParse(address)) return HIDDEN;
-  const { origin, protocol, host, pathname } = new URL(address);
-  return `${origin === 'null' ? `${protocol}//${host}` : origin}${pathname}`;
-}
+  entries.map((entry) => ({ ...entry, value: HIDDEN_VALUE }));
 
 const Server = z.looseObject({ args: z.array(z.string()), url: z.string().nullable() });
 const server = ({ args, url, ...rest }: z.infer<typeof Server>) => ({
   ...rest,
-  args: args.map(() => HIDDEN),
-  url: url === null ? null : withoutKeys(url),
+  args: args.map(() => HIDDEN_VALUE),
+  url: url === null ? null : addressWithoutKeys(url),
 });
 
 /** One of the builder's own MCP servers. */
@@ -80,18 +77,60 @@ const withoutConfigLines = (text: string): string =>
     .filter((line) => !CONFIG_LINE.test(line))
     .join('\n');
 
-/** The card that asks about a repo's MCP server shows its whole config; every other card is as it is. */
+const hookReview = (review: HookReview): HookReview => ({
+  ...review,
+  shown: hookWithoutKeys(review.shown),
+});
+
+/** A line of a hook card that spells out one hook: its event, its matcher and the whole hook. */
+const HOOK_LINE = /^(\W*\w+(?: \(.*\))?: )(\{.*\})$/;
+const withoutHookKeys = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) =>
+      line.replace(HOOK_LINE, (_, where: string, hook: string) => where + hookWithoutKeys(hook)),
+    )
+    .join('\n');
+
+/** The card about a repo's MCP server shows its whole config, and the one about its hooks each hook whole. */
 const card = each(
   z.looseObject({ body: z.string(), detail: z.record(z.string(), z.unknown()).nullable() }),
   (item) => {
     const config = item.detail?.[MCP_APPROVAL_DETAIL];
-    if (config === undefined) return item;
+    if (config !== undefined)
+      return {
+        ...item,
+        body: withoutConfigLines(item.body),
+        detail: { ...item.detail, [MCP_APPROVAL_DETAIL]: repoServer(RepoServer.parse(config)) },
+      };
+    const hooks = item.detail?.[HOOK_APPROVAL_DETAIL];
+    if (hooks === undefined) return item;
+    const { pending, leftOut } = HookApprovalDetail.parse(hooks);
     return {
       ...item,
-      body: withoutConfigLines(item.body),
-      detail: { ...item.detail, [MCP_APPROVAL_DETAIL]: repoServer(RepoServer.parse(config)) },
+      body: withoutHookKeys(item.body),
+      detail: {
+        ...item.detail,
+        [HOOK_APPROVAL_DETAIL]: {
+          pending: pending.map(hookReview),
+          leftOut: leftOut.map(hookReview),
+        },
+      },
     };
   },
+);
+
+/** What comes along into a project's sessions, with the hooks the builder approved or keeps off. */
+const Hooks = z.array(z.looseObject({ summary: z.string() }));
+const hookSummaries = (hooks: z.infer<typeof Hooks>) =>
+  hooks.map((hook) => ({ ...hook, summary: hookWithoutKeys(hook.summary) }));
+const projectTrust = each(
+  z.looseObject({ approvedHooks: Hooks, keptOffHooks: Hooks }),
+  ({ approvedHooks, keptOffHooks, ...rest }) => ({
+    ...rest,
+    approvedHooks: hookSummaries(approvedHooks),
+    keptOffHooks: hookSummaries(keptOffHooks),
+  }),
 );
 
 /** The label is the part of a link's address that a row keeps. */
@@ -126,6 +165,9 @@ const TRIMS: Partial<Record<keyof typeof ACTIONS, Trim>> = {
     z.looseObject({ mcpServers: z.array(YourServer) }),
     ({ mcpServers, ...rest }) => ({ ...rest, mcpServers: mcpServers.map(yourServer) }),
   ),
+  'GET /projects/:projectId/trust': projectTrust,
+  'DELETE /projects/:projectId/hook-approvals/:hash': projectTrust,
+  'DELETE /projects/:projectId/kept-off-hooks/:hash': projectTrust,
   'GET /projects/:projectId/repo-mcp-servers': each(
     z.looseObject({ servers: z.array(RepoServer.extend({ body: z.string() })) }),
     ({ servers, ...rest }) => ({
@@ -144,7 +186,7 @@ const TRIMS: Partial<Record<keyof typeof ACTIONS, Trim>> = {
   })),
   'GET /inbox/:id/compose': each(z.looseObject({ text: z.string() }), ({ text, ...rest }) => ({
     ...rest,
-    text: withoutConfigLines(text),
+    text: withoutHookKeys(withoutConfigLines(text)),
   })),
   'POST /inbox/:id/answer': card,
   'POST /inbox/:id/take-back': card,
@@ -159,17 +201,46 @@ const TRIMS: Partial<Record<keyof typeof ACTIONS, Trim>> = {
   'POST /review-links/revoke-all': reviewLink,
 };
 
+/**
+ * An answer 10db couldn't take the secrets out of, so nobody is sent it. The route has already run. `found` says what
+ * the trim met without quoting the answer: a parser's own error can hold the text it failed on.
+ */
+export class UntrimmedAnswerError extends Error {
+  override readonly name = 'UntrimmedAnswerError';
+  readonly route: string;
+  readonly found: string;
+  constructor(route: string, thrown: unknown) {
+    super(
+      route.startsWith('GET ')
+        ? "10db couldn't check this answer for secrets, so it isn't shown."
+        : "This may have run: 10db couldn't check its answer for secrets, so the answer isn't shown. Read how it stands before trying again.",
+    );
+    this.route = route;
+    this.found =
+      thrown instanceof z.ZodError
+        ? thrown.issues.map((issue) => `${issue.path.join('.')}: ${issue.code}`).join(', ')
+        : thrown instanceof Error
+          ? thrown.name
+          : 'no error';
+  }
+}
+
 /** An answer as an agent may see it. The first route matched past the global middleware is the one that gave it. */
 export async function trimmedForAgent(
   matched: readonly MatchedRoute[],
   answer: Response,
 ): Promise<Response> {
   const route = matched.find((r) => !isGlobalMiddleware(r));
+  if (route === undefined || !answer.ok) return answer;
+  const key = routeKey(route);
   const trims: Readonly<Record<string, Trim | undefined>> = TRIMS;
-  const trim = route === undefined ? undefined : trims[routeKey(route)];
-  if (trim === undefined || !answer.ok) return answer;
-  return Response.json(trim(await answer.json()), {
-    status: answer.status,
-    headers: answer.headers,
-  });
+  const trim = trims[key];
+  if (trim === undefined) return answer;
+  let trimmed: unknown;
+  try {
+    trimmed = trim(await answer.json());
+  } catch (error) {
+    throw new UntrimmedAnswerError(key, error);
+  }
+  return Response.json(trimmed, { status: answer.status, headers: answer.headers });
 }

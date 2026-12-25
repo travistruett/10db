@@ -29,6 +29,7 @@ import {
 import type { StateStore } from '../events';
 import { postNotice } from './notice';
 import { postRuleAsksNotice, type UndoneLine } from './rule-asks-card';
+import { LASTING } from './agent-changes';
 
 /** What the builder does to an Activity row that reports a decision 10db made for them. */
 export interface ActivityActions {
@@ -151,6 +152,9 @@ export function createActivityActions(deps: {
           tone: 'info',
           line: `${byAgent ? 'Undone by an agent' : 'Undone'}: ${data.line}`,
           body: `${byAgent ? 'An agent' : 'You'} undid this ${what} from Activity.\n\n${data.body}`.trimEnd(),
+          ...(byAgent
+            ? { decision: { by: NoticeDecider.Agent, client: null, undo: LASTING } }
+            : {}),
         });
         // A rule asks per project: an app's row has none, so it counts toward nothing.
         const rule = decidingRule(decision);

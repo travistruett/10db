@@ -1655,6 +1655,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     onParkAnswer: parkAnswers,
     log: logger,
+    refuseAgentTurn: (conversationId) => {
+      exploreEngine.refuseAgent(conversationId, Answerer.Agent);
+    },
     onFeedbackAnswerInWrite: applyFeedbackAnswer,
     onFlagAnswerInWrite: (ctx, item, answer) => {
       const held = applyHeldAnswer(runner, ctx, item, answer, logger);
@@ -3229,8 +3232,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       folderHold,
       clock,
     }),
-    carryOn: (chatId, text, shown) => {
-      chat.carryOn(chatId, text, shown);
+    carryOn: (chatId, text, shown, by) => {
+      chat.carryOn(chatId, text, shown, by);
     },
     log: logger.child({ component: 'chat-work' }),
     now: () => clock.now(),
@@ -4867,6 +4870,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     dataDir: opts.dataDir,
     backupsDir,
     worktreeRoot,
+    sandboxRoots: allSandboxRoots,
     migrationsDir,
     ...(opts.sqliteBinding ? { nativeBinding: opts.sqliteBinding } : {}),
     clock,
@@ -5059,8 +5063,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       taskAttachmentThumbnail: (taskId, id) => attachmentThumbnail(db, taskId, id),
       openTaskAttachment: (taskId, id) => openTaskAttachment(db, taskId, id),
       listTaskLinks: (taskId) => taskLinks(db, taskId),
-      addTaskLink: (taskId, path) =>
-        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path),
+      addTaskLink: (taskId, path, by) =>
+        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path, by),
       removeTaskLink: (taskId, id) => {
         removeTaskLink({ state }, taskId, id);
       },

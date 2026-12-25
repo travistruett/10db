@@ -38,6 +38,7 @@ import {
   APP_URL_IS_DAEMON,
   type McpServerStatusDto,
   ProjectInput,
+  PassClosePageChoice,
   PassState,
   SharedChoiceKind,
   ProjectLanding,
@@ -160,6 +161,7 @@ import {
   listProjectViews,
   answeredAssumptionsSince,
   listRoutingRules,
+  listPassTasks,
   listTasks,
   countTaskAttachments,
   listTaskWindowPlaces,
@@ -243,6 +245,7 @@ import {
   newTaskYours,
   projectPatchYours,
   refuseApproval,
+  refuseHeldMerge,
   refuseYours,
   taskPatchYours,
   undoYours,
@@ -322,6 +325,7 @@ import type { SlackConnections } from '../stakeholders';
 import {
   createTurnFiles,
   goalPassPages,
+  landsAtClose,
   openTurn,
   openFailure,
   passStartPreview,
@@ -430,7 +434,7 @@ function liveAccount(db: DbReader, id: AccountId): AccountDto {
 }
 
 /**
- * The keys the builder has taken off the task once it has `kinds`: those it held and no longer does join
+ * The keys taken off the task by hand once it has `kinds`: those it held and no longer does join
  * `kindsOff`, and one it has put back leaves it.
  */
 function kindsOffAfter(task: TaskDto, kinds: readonly TaskKind[]): string[] {
@@ -806,7 +810,6 @@ export function createServices(deps: {
     projectId: ProjectId,
     given: NewTaskInput,
     by: Answerer,
-    rigorSource?: RigorSource,
   ): Promise<TaskDto> {
     refuseArchived(db, projectId);
     await refuseMissingLandingBranch(getProject(db, projectId), given.landing);
@@ -815,7 +818,10 @@ export function createServices(deps: {
     const task = deps.state.write((ctx) => {
       refuseYours(by, newTaskYours(input, getProject(ctx.tx, projectId)));
       const known = listKinds(ctx.tx);
-      const kinds = input.kinds ?? [];
+      const byBuilder = by === Answerer.Builder;
+      const kinds = byBuilder
+        ? (input.kinds ?? [])
+        : (input.kinds ?? []).map(({ key }) => ({ key, source: TaskKindSource.Agent }));
       refuseRigorBelowKinds({ rigor: input.rigor ?? null, taskKinds: kinds, kinds: known });
       return insertTask(
         ctx,
@@ -826,11 +832,20 @@ export function createServices(deps: {
           kinds: kindsOfTask(kinds, known),
           workspaceMode: input.workspaceMode,
         }),
-        rigorSource,
+        byBuilder ? RigorSource.Builder : RigorSource.Agent,
       );
     });
     deps.scheduler.requestTick();
     return task;
+  }
+
+  /** A close that lands the pass itself, with no pull request to leave for the builder, is a merge. */
+  async function refuseHeldClose(passId: PassId, by: Answerer): Promise<void> {
+    const pass = getPass(db, passId);
+    if (!(await landsAtClose(deps, pass))) return;
+    // A pass's batch never merges by itself, so whether work is held is asked of its tasks.
+    const held = listPassTasks(db, passId).some((task) => task.landing.kind === 'hold');
+    refuseHeldMerge(by, getProject(db, pass.projectId), held);
   }
 
   /**
@@ -1456,8 +1471,16 @@ export function createServices(deps: {
       return areaOverlaps(await readTrackedFiles(project.repoPath), project);
     },
     passClosePreview: (passId) => deps.closes.preview(passId),
-    closePass: (passId, input) => deps.closes.close(passId, input),
-    continueClose: (passId) => deps.closes.continueClose(passId),
+    async closePass(passId, input, by) {
+      if (input.pages.some((page) => page.choice === PassClosePageChoice.SignOff))
+        refuseApproval(by);
+      await refuseHeldClose(passId, by);
+      return deps.closes.close(passId, input);
+    },
+    async continueClose(passId, by) {
+      await refuseHeldClose(passId, by);
+      return deps.closes.continueClose(passId);
+    },
     signOffPage: (passId, taskId) => deps.signOff(passId, taskId),
     cancelSignOff: (passId, taskId) => {
       deps.cancelSignOff(passId, taskId);
@@ -1492,8 +1515,8 @@ export function createServices(deps: {
       if (offered !== null && deps.state.write((ctx) => takeOffer(ctx, offered)) === null)
         throw new ConflictError('That notice was sent to the agent already');
       try {
-        // The notice's own words, whoever pressed for them.
-        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] }, Answerer.Builder);
+        // Sent by whoever pressed: an agent's press asks for nothing in the builder's name.
+        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] }, by);
       } catch (error) {
         if (offered !== null)
           deps.state.write((ctx) => {
@@ -1557,7 +1580,12 @@ export function createServices(deps: {
     },
     // The view mark advances in the same transaction that reads the window it closes.
     openGoalDigest: (goalId) => deps.state.write((ctx) => openGoalDigest(ctx, goalId)),
-    shipBatch: (id) => deps.shipper.ship(id),
+    shipBatch(id, by) {
+      const batch = getBatch(db, id);
+      const project = getProject(db, batch.projectId);
+      if (project.delivery === Delivery.Local) refuseHeldMerge(by, project, !batch.autoMerge);
+      return deps.shipper.ship(id);
+    },
     abandonBatch(id, answerer) {
       const waiting = findOpenByFoldKey(db, getBatch(db, id).projectId, shipFailureFoldKey(id));
       const batch = deps.shipper.abandon(id);
@@ -1735,7 +1763,7 @@ export function createServices(deps: {
     bandTrial: () => deps.bandTrial.view(db),
     keepAwake: () => deps.keepAwake.status(),
     setKeepAwake: (mode) => deps.keepAwake.setMode(mode),
-    exportData: (dir) => deps.dataTransfer.exportData(dir),
+    exportData: (dir, by) => deps.dataTransfer.exportData(dir, by),
     restoreData: (input) => deps.dataTransfer.restoreData(input),
     missingRepos: () => deps.dataTransfer.missingRepos(),
     setRepoPath: (projectId, repoPath) => deps.dataTransfer.setRepoPath(projectId, repoPath),
@@ -2210,7 +2238,7 @@ export function createServices(deps: {
       return closed;
     },
     reopenTask: (id) => deps.state.write((ctx) => reopenTask(ctx, id)),
-    async patchTask(id, patch, by, rigorSource) {
+    async patchTask(id, patch, by) {
       await refuseMissingLandingBranch(getProject(db, getTask(db, id).projectId), patch.landing);
       // The store refuses a task whose run holds its claims; a join still pending has not written yet.
       if (patch.workspaceMode !== undefined || patch.areas !== undefined)
@@ -2221,21 +2249,14 @@ export function createServices(deps: {
         const task = getTask(ctx.tx, id);
         refuseYours(by, taskPatchYours(patch, task));
         const known = listKinds(ctx.tx);
-        // A change from the Board or the API is the builder's; a chat says it is an agent's.
-        const byBuilder = rigorSource === undefined || rigorSource === RigorSource.Builder;
-        // A kind the builder adds is theirs, whatever source the form carried; one the task holds keeps its own.
-        const patched =
-          patch.kinds === undefined
-            ? undefined
-            : byBuilder
-              ? patch.kinds.map(
-                  (k) =>
-                    task.kinds.find((held) => held.key === k.key) ?? {
-                      key: k.key,
-                      source: TaskKindSource.Builder,
-                    },
-                )
-              : patch.kinds;
+        const byBuilder = by === Answerer.Builder;
+        // An added kind is whoever's asked, whatever source the call carried; one the task holds keeps its own.
+        const added = byBuilder ? TaskKindSource.Builder : TaskKindSource.Agent;
+        const patched = patch.kinds?.map(
+          ({ key }) => task.kinds.find((held) => held.key === key) ?? { key, source: added },
+        );
+        // Nor does an agent that sends the builder's own rigor back take their pin.
+        const pinned = task.rigorSource === RigorSource.Builder && patch.rigor === task.rigor;
         const kinds = patched ?? task.kinds;
         // A rigor or kinds the patch leaves out are the task's own, so the pair is checked as it will stand.
         if (patch.rigor !== undefined || patch.kinds !== undefined)
@@ -2258,7 +2279,7 @@ export function createServices(deps: {
         if (placementRuleMoves(task, proposed)) deps.starter.refuseIfJoining(id);
         if (byBuilder) recordOverrides(ctx, task, patch.rigor, patched);
         const kindsOff =
-          byBuilder && patched !== undefined && patch.kindsOff === undefined
+          patched !== undefined && patch.kindsOff === undefined
             ? kindsOffAfter(task, patched)
             : patch.kindsOff;
         const patchedTask = patchTask(
@@ -2270,7 +2291,7 @@ export function createServices(deps: {
             ...(kindsOff === undefined ? {} : { kindsOff }),
           },
           proposed,
-          rigorSource,
+          byBuilder || pinned ? RigorSource.Builder : RigorSource.Agent,
         );
         // A copy lands only after a review, and the playbook (resolved here, not in the store) says
         // whether the task's process runs one; the write rolls back when it doesn't.
