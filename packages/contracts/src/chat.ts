@@ -3,6 +3,7 @@ import { ConversationDto } from './conversation-dto';
 import {
   ChatId,
   ConversationId,
+  InboxItemId,
   PassId,
   ProjectId,
   ResearchFindingId,
@@ -36,11 +37,12 @@ export const CHAT_DEFAULT_TITLE = 'New session';
 /** Most characters of a builder's name for a chat. */
 export const CHAT_RENAME_MAX = 120;
 
-/** What made a chat the builder did not start in Sessions: a Radar report's or a finding's discussion, or a task's. */
+/** What made a chat the builder did not start in Sessions: a Radar report's or a finding's discussion, a task's or an Inbox card's. */
 export const ChatOriginKind = {
   RadarReport: 'radar_report',
   RadarFinding: 'radar_finding',
   Task: 'task',
+  InboxCard: 'inbox_card',
 } as const;
 export type ChatOriginKind = ValueOf<typeof ChatOriginKind>;
 
@@ -63,7 +65,19 @@ export const TaskChatOrigin = z.object({
 });
 export type TaskChatOrigin = z.infer<typeof TaskChatOrigin>;
 
-export const ChatOrigin = z.discriminatedUnion('kind', [RadarChatOrigin, TaskChatOrigin]);
+/** A chat started under a card in the Inbox, to ask about that card. */
+export const InboxCardChatOrigin = z.object({
+  kind: z.literal(ChatOriginKind.InboxCard),
+  cardId: InboxItemId,
+  title: z.string(),
+});
+export type InboxCardChatOrigin = z.infer<typeof InboxCardChatOrigin>;
+
+export const ChatOrigin = z.discriminatedUnion('kind', [
+  RadarChatOrigin,
+  TaskChatOrigin,
+  InboxCardChatOrigin,
+]);
 export type ChatOrigin = z.infer<typeof ChatOrigin>;
 
 /** What a nested session starts with: a copy of its parent's conversation so far, or nothing of it. */
@@ -119,16 +133,19 @@ export const ChatDto = z.object({
   fullAccess: z.boolean(),
   /** Whether `fullAccess` was switched during a turn and starts with the next message; the running turn keeps its access. */
   fullAccessPending: z.boolean(),
-  /** What the chat was started to discuss, from Radar or a task's drawer; null for one started in Sessions. */
+  /** What the chat was started to discuss, from Radar, a task's drawer or an Inbox card; null for one started in Sessions. */
   from: ChatOrigin.nullable(),
   /** The session it is nested in; null for one that stands on its own. */
   parent: ChatParent.nullable(),
 });
 export type ChatDto = z.infer<typeof ChatDto>;
 
-/** `GET /tasks/:taskId/discussion`: the chat the builder asks about the task in; null before the first question. */
-export const TaskDiscussionDto = z.object({ chat: ChatDto.nullable() });
-export type TaskDiscussionDto = z.infer<typeof TaskDiscussionDto>;
+/**
+ * `GET /tasks/:taskId/discussion` and `GET /inbox/:id/discussion`: the chat the builder asks about the task or the
+ * card in; null before the first question.
+ */
+export const DiscussionDto = z.object({ chat: ChatDto.nullable() });
+export type DiscussionDto = z.infer<typeof DiscussionDto>;
 
 /** What the Full access confirmation tells the builder about where this chat's setup comes from. */
 export const FullAccessPreviewDto = z.object({ notes: z.array(z.string()) });
