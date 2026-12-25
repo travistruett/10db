@@ -47,10 +47,6 @@ export interface RadarTriageDeps {
   readonly state: StateStore;
   readonly services: Pick<ApiServices, 'createTask' | 'recordDecision' | 'createPrinciple'>;
   readonly chat: Pick<ChatService, 'create' | 'get' | 'open'>;
-  /** Told after a triage or a reopen, so a report with nothing open can close its card. */
-  readonly changed: (run: ResearchRunDto) => void;
-  /** Told after a report is archived, so its open card closes whatever is still open in it. */
-  readonly archived: (run: ResearchRunDto) => void;
 }
 
 export type RadarTriage = Pick<
@@ -117,7 +113,6 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
   const settle = (id: ResearchFindingId, triage: FindingTriage): ResearchFindingDto => {
     const row = state.write((ctx) => triageResearchFinding(ctx, id, triage));
-    deps.changed(runOf(row.runId));
     return toResearchFindingDto(row);
   };
 
@@ -272,9 +267,7 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
     archiveRun(id, archived) {
       state.write((ctx) => setResearchRunArchived(ctx, id, archived));
-      const run = runOf(id);
-      if (archived) deps.archived(run);
-      return run;
+      return runOf(id);
     },
 
     renameRun(id, name) {
@@ -284,7 +277,6 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
     reopen(id) {
       const row = state.write((ctx) => reopenResearchFinding(ctx, id));
-      deps.changed(runOf(row.runId));
       return toResearchFindingDto(row);
     },
 

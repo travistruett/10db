@@ -5667,7 +5667,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const radar = createRadar({
     state,
     runs: radarRuns,
-    inbox,
     services,
     chat,
     topics: radarTopics,
