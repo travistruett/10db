@@ -92,7 +92,6 @@ export * from './knowledge-api';
 export * from './knowledge-applies';
 export * from './knowledge-search';
 export * from './knowledge-tags';
-export { CONTRACT_SCHEMAS, renderJsonSchemas } from './json-schema';
 export * from './landing';
 export * from './local-copy';
 export * from './sandbox-env-names';

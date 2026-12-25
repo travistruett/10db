@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 /** The file in the generated folder that records the release it came from and a hash of the rest. */
 export const STAMP_FILE = 'STAMP';
 
-/** Where `generate:codex` writes Codex's generated protocol types, schemas and fixtures. */
+/** Where `generate:codex` writes Codex's generated protocol types, fixtures and the one schema a test reads. */
 export const GENERATED_DIR = join(import.meta.dirname, '../src/sessions/codex-generated');
 
 const REGENERATE = 'pnpm --filter @10db/daemon generate:codex';

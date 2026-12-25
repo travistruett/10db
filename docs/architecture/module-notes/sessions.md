@@ -13,8 +13,8 @@ After `turn/start` the session reads notifications through `codex-mapping.ts` (`
 ## The Codex-generated folder
 
 - `sessions/codex-generated/` holds the Codex app-server protocol as the pinned release generates it:
-  `ts/`, the import closure of `ClientRequest`, `ServerRequest`, `ServerNotification` and the responses
-  10db reads; `schema/` and `fixtures/`, the generated JSON schema and the sampled payloads
+  `ts/`, the types 10db imports with every file they import; `schema/`, the one JSON schema the item types are
+  read from; and `fixtures/`, the sampled payloads, each checked against its own JSON schema as it is written
   (`scripts/codex-samples.ts`, written gzipped as `<Type>.json.gz`: the plain JSON was about 5 MB, past what a
   commit allows) of each type `codex-protocol.ts` reads; `generate:codex` refuses, naming the file and before it
   writes, a fixture over 250 KB or any file over 1 MB (`scripts/codex-fixture-limits.ts`); and a `STAMP` with the release and
@@ -22,9 +22,8 @@ After `turn/start` the session reads notifications through `codex-mapping.ts` (`
   a Mac, through `ensureAgent`) writes it, replacing the whole folder; the `drift` script
   (`scripts/codex-stamp-check.ts`) checks only the `STAMP`, so CI never runs the darwin binary.
   `codex-protocol.ts` stays the runtime validator, and `codex-protocol.test.ts` holds it to the folder:
-  each generated type is assignable to its schema's input, and each fixture passes the generated schema
-  and the runtime one. A Codex pin bump fails `drift` until `generate:codex` is run and the folder
-  committed.
+  each generated type is assignable to its schema's input, and each fixture passes the runtime schema.
+  A Codex pin bump fails `drift` until `generate:codex` is run and the folder committed.
 
 ## Usage events
 

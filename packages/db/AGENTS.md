@@ -9,6 +9,9 @@ Drizzle schema, migrations and repositories (`src/store/`) over SQLite in WAL mo
   `migrateDatabase` refuses a database migrated by a newer build (`NewerSchemaError`), and one whose
   applied migrations differ from the shipped ones (`StaleSchemaBaselineError`); the daemon exits with
   code 3 and never wipes it. A migration that drops a NOT NULL is a table rebuild (drizzle-kit writes it); `migrateDatabase` switches `foreign_keys` off around the migrations, because the pragma is a no-op inside their transaction and the rebuild's `DROP TABLE` would otherwise fail on rows that reference the table. It then runs `foreign_key_check` and throws `MigrationIntegrityError` on any dangling reference, since enforcement was off. Migration 0007 rebuilds `projects` (`gate_command` nullable) and `evidence` (`command` and `exit_code` nullable, for builder evidence).
+- **Only recent snapshots are kept.** `drizzle-kit generate` compares the schema with the newest
+  `drizzle/meta/*_snapshot.json`, and a branch being caught up reads those of its own migrations and the one before
+  them. Older ones have no reader and may be deleted, keeping the newest dozen; the `.sql` files and the journal never are.
 - **A column a rebuild needs comes in an earlier migration.** drizzle-kit's rebuild copies every
   new column from the old table with `INSERT … SELECT`, so it fails on a column added in the same
   step: add the column by `ALTER TABLE` in one generated migration, then rebuild in the next (as

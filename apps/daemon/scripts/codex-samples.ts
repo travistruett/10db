@@ -39,7 +39,7 @@ const SHAPING = new Set([
 /**
  * Keys that never stop a sample from being valid: annotations, the definitions a `$ref` reads, and
  * constraints the samples meet (`additionalProperties`, since a sample holds only required
- * properties; `format`, `minimum` and `minLength`, which the generated schema test checks).
+ * properties; `format`, `minimum` and `minLength`, which `codex-generate.ts` checks as it writes them).
  */
 const IGNORED = new Set([
   '$schema',

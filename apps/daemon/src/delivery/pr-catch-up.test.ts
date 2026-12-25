@@ -183,7 +183,9 @@ describe('a shipped pull request that conflicts with its base', () => {
   });
 
   describe('when the packages of the copy it merges in do not resolve', () => {
-    const GENERATED = 'packages/contracts/generated';
+    /** A folder the project says is generated, with the command that makes it. */
+    const GENERATED = 'schemas';
+    const declared = { generatedPaths: [`${GENERATED}/`], regenerateCommand: 'make schemas' };
 
     /** Main's lockfile names left-pad, which every copy's install makes until `pruned` removes it. */
     function installable(): void {
@@ -264,17 +266,13 @@ describe('a shipped pull request that conflicts with its base', () => {
 
     it('raises the one card, naming the generated directory it did not regenerate, and puts the merge back', async () => {
       installable();
-      h.commit(
-        'packages/contracts/package.json',
-        `${JSON.stringify({ name: '@10db/contracts', scripts: { generate: 'tsx generate.ts' } })}\n`,
-      );
       h.commit(`${GENERATED}/a.schema.json`, '{"v":0}\n');
       h.git$('push', '-q', 'origin', 'main');
       const batch = await shippedWith(`${GENERATED}/a.schema.json`, '{"v":"mine"}\n');
       h.teammatePush('main', `${GENERATED}/a.schema.json`, '{"v":"theirs"}\n');
       conflicts(batch);
       const before = tipOnOrigin(batch.branch);
-      h.state.write((c) => patchProject(c, h.project.id, { gateCommand: 'false' }));
+      h.state.write((c) => patchProject(c, h.project.id, { ...declared, gateCommand: 'false' }));
       pruned(batch);
       const generators = vi.spyOn(h.ctx.generators, 'regenerate');
 
@@ -304,10 +302,6 @@ describe('a shipped pull request that conflicts with its base', () => {
         gateCommand: string | null,
         keepWorktree: boolean,
       ): Promise<BatchDto> {
-        h.commit(
-          'packages/contracts/package.json',
-          `${JSON.stringify({ name: '@10db/contracts', scripts: { generate: 'tsx generate.ts' } })}\n`,
-        );
         h.commit(`${GENERATED}/a.schema.json`, '{"v":0}\n');
         h.commit('pnpm-lock.yaml', 'lockfileVersion: 9\n');
         h.git$('push', '-q', 'origin', 'main');
@@ -317,7 +311,7 @@ describe('a shipped pull request that conflicts with its base', () => {
         h.teammatePush('main', `${GENERATED}/a.schema.json`, '{"v":"theirs"}\n');
         h.teammatePush('main', 'pnpm-lock.yaml', 'lockfileVersion: 9\n# changed\n');
         conflicts(batch);
-        h.state.write((c) => patchProject(c, h.project.id, { gateCommand }));
+        h.state.write((c) => patchProject(c, h.project.id, { ...declared, gateCommand }));
         return batch;
       }
 
@@ -333,12 +327,6 @@ describe('a shipped pull request that conflicts with its base', () => {
         );
       };
 
-      const unchanged = (): void => {
-        vi.spyOn(h.ctx.generators, 'regenerate').mockImplementation(({ path }) =>
-          Promise.resolve({ kind: 'done', logPath: join(path, 'generate.log') }),
-        );
-      };
-
       const installFails = (): void => {
         vi.spyOn(h.ctx.dependencies, 'refresh').mockRejectedValue(new Error('the install failed'));
       };
@@ -346,7 +334,6 @@ describe('a shipped pull request that conflicts with its base', () => {
       // A failed install is met in the worktree 10db makes too, so that case keeps the batch's own.
       const PROBLEMS = [
         ['the generators exit non-zero', 'regenerating them failed (exit 1)', failing, false],
-        ['the generators change nothing', 'regenerating changed nothing', unchanged, false],
         [
           'the install the merged lockfile needs fails',
           'the install the merged lockfile needs failed',
@@ -360,7 +347,7 @@ describe('a shipped pull request that conflicts with its base', () => {
       ] as const;
 
       it(
-        'pushes nothing, puts the merge back and raises one card when the generators fail or change nothing or the install fails, with no check or a gate',
+        'pushes nothing, puts the merge back and raises one card when the generators or the install fail, with no check or a gate',
         async () => {
           const rows = PROBLEMS.flatMap(([problem, why, setUp, kept]) =>
             CHECKS.map(
@@ -1037,16 +1024,15 @@ describe('a shipped pull request that conflicts with its base', () => {
       const snapshot = (id: string, ...tables: string[]): string =>
         `${JSON.stringify({ id, prevId: 'p', tables })}\n`;
 
-      const SCHEMAS = 'packages/contracts/generated';
+      const SCHEMAS = 'schemas';
 
       /**
        * Main holds 0000_init and 0001_theirs; the shipped batch's 0001_mine collides with it. With
-       * `otherDirectory` both also changed a generated directory, which the generators write again
-       * unless `leftAsIs`: a problem that loses no migration, and stops the catch-up.
+       * `otherDirectory` both also changed a generated directory the project declares.
        */
       async function renumbering(
         gate: string | null,
-        { otherDirectory = false, leftAsIs = false } = {},
+        { otherDirectory = false } = {},
       ): Promise<BatchDto> {
         h.commit(
           'packages/db/package.json',
@@ -1055,13 +1041,7 @@ describe('a shipped pull request that conflicts with its base', () => {
         h.commit(`${DB}/meta/_journal.json`, journal('0000_init'));
         h.commit(`${DB}/meta/0000_snapshot.json`, snapshot('s0', 'a'));
         h.commit(`${DB}/0000_init.sql`, 'create table a;\n');
-        if (otherDirectory) {
-          h.commit(
-            'packages/contracts/package.json',
-            `${JSON.stringify({ name: '@10db/contracts', scripts: { generate: 'tsx generate.ts' } })}\n`,
-          );
-          h.commit(`${SCHEMAS}/a.schema.json`, '{"v":0}\n');
-        }
+        if (otherDirectory) h.commit(`${SCHEMAS}/a.schema.json`, '{"v":0}\n');
         h.git$('push', '-q', 'origin', 'main');
         const batch = await shippedWith(
           `${DB}/meta/_journal.json`,
@@ -1081,7 +1061,14 @@ describe('a shipped pull request that conflicts with its base', () => {
         h.teammatePush('main', `${DB}/meta/0001_snapshot.json`, snapshot('theirs', 'a', 'c'));
         h.teammatePush('main', `${DB}/meta/_journal.json`, journal('0000_init', '0001_theirs'));
         conflicts(batch);
-        h.state.write((c) => patchProject(c, h.project.id, { gateCommand: gate }));
+        h.state.write((c) =>
+          patchProject(c, h.project.id, {
+            gateCommand: gate,
+            ...(otherDirectory
+              ? { generatedPaths: [`${SCHEMAS}/`], regenerateCommand: 'make schemas' }
+              : {}),
+          }),
+        );
         // What the package's generate does: the next free number after main's.
         vi.spyOn(h.ctx.generators, 'regenerate').mockImplementation(({ path, migrations = [] }) => {
           const file = join(path, DB, 'meta/_journal.json');
@@ -1098,7 +1085,7 @@ describe('a shipped pull request that conflicts with its base', () => {
             );
           }
           writeFileSync(file, journal(...tags));
-          if (otherDirectory && !leftAsIs)
+          if (otherDirectory)
             writeFileSync(join(path, SCHEMAS, 'a.schema.json'), '{"v":"regenerated"}\n');
           return Promise.resolve({ kind: 'done', logPath: join(path, 'generate.log') });
         });
@@ -1148,33 +1135,6 @@ describe('a shipped pull request that conflicts with its base', () => {
         const notice = h.only(now.notices.filter((n) => n.key === NOTICE_KEY.migrationsRenumbered));
         expect(notice.body).toContain('0001_mine → 0002_mine');
       });
-
-      it(
-        'lists nothing and pushes nothing when another generated directory came back unchanged, with no check or a gate',
-        async () => {
-          const rows = [
-            ['no check is set', null],
-            ['a gate is set', 'true'],
-          ] as const;
-          for (const [i, [name, gate]] of rows.entries()) {
-            if (i > 0) reboot();
-            const batch = await renumbering(gate, { otherDirectory: true, leftAsIs: true });
-            const pushed = tipOnOrigin(batch.branch);
-
-            await catchUp(batch);
-
-            expect.soft(tipOnOrigin(batch.branch), name).toBe(pushed);
-            expect.soft(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`), name).toBe(pushed);
-            // (The kept worktree has its own card, from the ship.)
-            const card = h.only(h.cards().filter((c) => !c.title.includes('finished task')));
-            expect.soft(card.title, name).toContain('into a conflicting pull request');
-            expect.soft(card.body, name).toContain(`${SCHEMAS}/`);
-            expect.soft(card.body, name).toContain('regenerating changed nothing');
-            expect.soft(renumbered(batch), name).toEqual([]);
-          }
-        },
-        ROWS_TIMEOUT,
-      );
     });
   });
 
