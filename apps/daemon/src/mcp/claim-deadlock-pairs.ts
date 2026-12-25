@@ -1,13 +1,5 @@
 import { ClaimKind, WorkstreamId } from '@10db/contracts';
-import {
-  readAppSetting,
-  activeClaims,
-  deleteAppSetting,
-  setAppSetting,
-  type DbReader,
-  type WriteContext,
-  runHasEnded,
-} from '@10db/db';
+import { activeClaims, type DbReader, type WriteContext, runHasEnded, listSetting } from '@10db/db';
 import { z } from 'zod';
 
 /** The app setting that holds every pair of tasks a claim deadlock was broken between. */
@@ -46,42 +38,8 @@ export type TakenClaims = z.infer<typeof TakenClaims>;
 export const deadlockNoticeKey = (a: WorkstreamId, b: WorkstreamId): string =>
   `claim-deadlock:${a}:${b}`;
 
-/** Unset or unreadable reads as no pairs. */
-function readPairs(db: DbReader): DeadlockPair[] {
-  return readAppSetting(db, CLAIM_DEADLOCKS_KEY, z.array(DeadlockPair), []);
-}
-
-function readTaken(db: DbReader): TakenClaims[] {
-  return readAppSetting(db, CLAIMS_TAKEN_KEY, z.array(TakenClaims), []);
-}
-
-function writePairs(w: WriteContext, pairs: readonly DeadlockPair[]): void {
-  if (pairs.length === 0) {
-    deleteAppSetting(w, CLAIM_DEADLOCKS_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    CLAIM_DEADLOCKS_KEY,
-    pairs.map((pair) => ({
-      ...pair,
-      contested: pair.contested.map((claim) => ({ ...claim })),
-      queued: pair.queued === null ? null : { ...pair.queued },
-    })),
-  );
-}
-
-function writeTaken(w: WriteContext, taken: readonly TakenClaims[]): void {
-  if (taken.length === 0) {
-    deleteAppSetting(w, CLAIMS_TAKEN_KEY);
-    return;
-  }
-  setAppSetting(
-    w,
-    CLAIMS_TAKEN_KEY,
-    taken.map((record) => ({ ...record, claims: record.claims.map((claim) => ({ ...claim })) })),
-  );
-}
+const { read: readPairs, write: writePairs } = listSetting(CLAIM_DEADLOCKS_KEY, DeadlockPair);
+const { read: readTaken, write: writeTaken } = listSetting(CLAIMS_TAKEN_KEY, TakenClaims);
 
 function ordered(x: WorkstreamId, y: WorkstreamId): { a: WorkstreamId; b: WorkstreamId } {
   return x < y ? { a: x, b: y } : { a: y, b: x };
