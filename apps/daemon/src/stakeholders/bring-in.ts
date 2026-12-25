@@ -2,14 +2,13 @@ import { moveSend, sendSummary, type OpenSendRow } from '@10db/db';
 import { ConflictError } from '@10db/contracts';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
-import { SlackError, type SlackClient, type SlackMessage } from '../slack';
+import { SlackError, SLACK_TRANSPORT_FAILURE, type SlackClient, type SlackMessage } from '../slack';
 import { findLine, postLine } from './bot-lines';
 import { mentionsToAdd, newMessages } from './conversation';
 import { broughtInLine, couldntAddLine, fullLine, movedLine } from './lines';
 
 /** Slack's limit for a group DM, besides the bot. */
 const GROUP_MAX = 8;
-const TRANSPORT = /^(?:unreachable|timeout|ratelimited|bad_reply|http_5\d\d)$/;
 
 export interface BringInDeps {
   readonly client: SlackClient;
@@ -76,7 +75,11 @@ export async function bringIn(
   try {
     channel = await client.openGroup([...participants, ...newIds]);
   } catch (error) {
-    if (!(error instanceof SlackError) || TRANSPORT.test(error.code) || error.code === 'no_token')
+    if (
+      !(error instanceof SlackError) ||
+      SLACK_TRANSPORT_FAILURE.test(error.code) ||
+      error.code === 'no_token'
+    )
       throw error;
     for (const id of newIds) {
       if (!findLine(input.thread, open.id, 'couldnt_add', { bot, key: id }))
