@@ -1,34 +1,22 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { migrateDatabase, openDatabase, type TendbDatabase } from './index';
-import { migrationsBefore } from './migrations-test-support';
+import { expect, it } from 'vitest';
+import { migrateDatabase } from './index';
+import { migrationDatabase, migrationsBefore } from './migrations-test-support';
 
 const AT = '2026-11-12T12:00:00.000Z';
 const MIGRATION = '0065_question_category_access';
 
-let dir: string;
-let db: TendbDatabase;
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), '10db categories '));
-  db = openDatabase(join(dir, '10db.sqlite'));
-});
-afterEach(() => {
-  db.$client.close();
-  rmSync(dir, { recursive: true, force: true });
-});
+const database = migrationDatabase('categories');
 
-const run = (text: string, ...values: unknown[]) => db.$client.prepare(text).run(...values);
+const run = database.sql;
 const categories = (table: string): string[] =>
-  db.$client
+  database.db.$client
     .prepare(`SELECT category FROM ${table} ORDER BY id`)
     .all()
     .map((row) => String((row as { category: unknown }).category));
 
 it('carries a stored environment card and route over to access, and leaves the rest', () => {
-  migrateDatabase(db, migrationsBefore(dir, MIGRATION));
-  db.$client.pragma('foreign_keys = OFF');
+  migrateDatabase(database.db, migrationsBefore(database.dir, MIGRATION));
+  database.db.$client.pragma('foreign_keys = OFF');
   run(
     `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
      VALUES ('acc_x', 'anthropic_api_key', 'gw', 'me', '{}', 2, ?, ?)`,
@@ -75,7 +63,7 @@ it('carries a stored environment card and route over to access, and leaves the r
       AT,
     );
 
-  migrateDatabase(db);
+  migrateDatabase(database.db);
 
   expect(categories('inbox_items')).toEqual(['access', 'product', 'other']);
   expect(categories('routing_rules')).toEqual(['access', 'design']);

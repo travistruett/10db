@@ -1,7 +1,9 @@
-import { cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterEach, beforeEach } from 'vitest';
 import { z } from 'zod';
-import { DB_MIGRATIONS_DIR } from './index';
+import { DB_MIGRATIONS_DIR, openDatabase, type TendbDatabase } from './index';
 
 const Journal = z.looseObject({ entries: z.array(z.looseObject({ tag: z.string() })) });
 
@@ -26,4 +28,31 @@ export function migrationsBefore(dir: string, tag: string): string {
       rmSync(join(before, file));
   }
   return before;
+}
+
+/** A database file in a temp directory for each test, and what a migration test seeds and reads it with. */
+export function migrationDatabase(name: string) {
+  let dir: string;
+  let db: TendbDatabase;
+  beforeEach(() => {
+    // A space in the path mirrors ~/Library/Application Support/10db.
+    dir = mkdtempSync(join(tmpdir(), `10db ${name} `));
+    db = openDatabase(join(dir, '10db.sqlite'));
+  });
+  afterEach(() => {
+    db.$client.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return {
+    get dir() {
+      return dir;
+    },
+    get db() {
+      return db;
+    },
+    sql: (text: string, ...values: unknown[]) => db.$client.prepare(text).run(...values),
+    /** The rows a query answers, read through the schema that says what the test expects of them. */
+    rows: <S extends z.ZodType>(schema: S, text: string, ...values: unknown[]): z.infer<S>[] =>
+      z.array(schema).parse(db.$client.prepare(text).all(...values)),
+  };
 }

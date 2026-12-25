@@ -1,41 +1,22 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { AccountSettings, WorkstreamStep } from '@10db/contracts';
 import { z } from 'zod';
-import { migrateDatabase, openDatabase, type TendbDatabase } from './index';
-import { migrationsBefore } from './migrations-test-support';
+import { migrateDatabase } from './index';
+import { migrationDatabase, migrationsBefore } from './migrations-test-support';
 
 const AT = '2026-11-13T12:00:00.000Z';
 const MIGRATION = '0067_four_model_rungs';
 const NEXT_MIGRATION = '0068_first_expediter';
 
-let dir: string;
-let db: TendbDatabase;
-
-beforeEach(() => {
-  // A space in the path mirrors ~/Library/Application Support/10db.
-  dir = mkdtempSync(join(tmpdir(), '10db model tiers '));
-  db = openDatabase(join(dir, '10db.sqlite'));
-});
-
-afterEach(() => {
-  db.$client.close();
-  rmSync(dir, { recursive: true, force: true });
-});
-
-const sql = (text: string, ...values: unknown[]) => db.$client.prepare(text).run(...values);
-/** The rows a query answers, read through the schema that says what the test expects of them. */
-const rows = <S extends z.ZodType>(schema: S, text: string, ...values: unknown[]): z.infer<S>[] =>
-  z.array(schema).parse(db.$client.prepare(text).all(...values));
+const database = migrationDatabase('model tiers');
+const { sql, rows } = database;
 /** A stored JSON column, parsed. */
 const json = z.string().transform((text): unknown => JSON.parse(text));
 
 const tier = (name: string) => JSON.stringify({ kind: 'tier', tier: name });
 
 function seed(): void {
-  db.$client.pragma('foreign_keys = OFF');
+  database.db.$client.pragma('foreign_keys = OFF');
   // The routing tables seeded below are the ones the playbook replaced; saying the move to the playbook ran keeps the
   // refusal that guards their drop out of a test of this migration.
   sql(`INSERT INTO app_settings (key, value, updated_at) VALUES ('playbook.moved', 'true', ?)`, AT);
@@ -174,9 +155,9 @@ function seed(): void {
 
 describe('the migration that turns three model tiers into four rungs', () => {
   beforeEach(() => {
-    migrateDatabase(db, migrationsBefore(dir, MIGRATION));
+    migrateDatabase(database.db, migrationsBefore(database.dir, MIGRATION));
     seed();
-    migrateDatabase(db, migrationsBefore(dir, NEXT_MIGRATION));
+    migrateDatabase(database.db, migrationsBefore(database.dir, NEXT_MIGRATION));
   });
 
   it('maps a task’s, a role’s, a pattern’s and a profile’s tier, and leaves every other kind, none and an unranked profile as it was', () => {
