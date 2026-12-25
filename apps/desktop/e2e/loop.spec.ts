@@ -1668,10 +1668,13 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await record.getByLabel('Question').fill('Which greeting style?');
   await record.getByLabel('Choice').fill('Howdy');
   await record.getByLabel('Rationale').fill('Friendly');
+  await record.getByRole('textbox', { name: 'Where It Applies' }).click();
+  await page.getByRole('option', { name: 'Greeting' }).click();
+  await page.keyboard.press('Escape');
   await record.getByRole('button', { name: 'Record' }).click();
   await expect(record).toBeHidden();
   const decisions = page.getByRole('table', { name: 'Decisions' });
-  await expect(decisions.getByText('Howdy')).toBeVisible();
+  await expect(decisions.getByRole('row', { name: /Howdy.*Greeting/ })).toBeVisible();
 
   await chooseAction(
     page,
