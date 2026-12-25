@@ -22,16 +22,6 @@ export function sessionsSettings(db: DbReader): SessionsSettingsDto {
   return parsed.success ? parsed.data : DEFAULTS;
 }
 
-export function setSessionsSettings(
-  state: StateStore,
-  input: SessionsSettingsDto,
-): SessionsSettingsDto {
-  state.write((ctx) => {
-    setAppSetting(ctx, KEY, { ...input });
-  });
-  return sessionsSettings(state.db);
-}
-
 /** Sets the fields given and keeps the rest, read and written in one transaction. */
 export function patchSessionsSettings(
   state: StateStore,

@@ -235,7 +235,6 @@ import {
   ChatWorkChoice,
   ChatPatchInput,
   ConversationFilesQuery,
-  SessionsSettingsDto,
   SessionsSettingsPatch,
   CapacitySettingsInput,
   NightReportQuery,
@@ -528,7 +527,7 @@ const StateList = z
  */
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
-const SHAPE_FILE_PATH = /^\/(shapes|chats)\/[^/]+\/files$/;
+const SHAPE_FILE_PATH = /^\/chats\/[^/]+\/files$/;
 const ShapeFileQuery = z.object({ name: z.string().min(1).max(255) });
 type ShapeFileQuery = z.infer<typeof ShapeFileQuery>;
 const bodyLimiter = bodyLimit({ maxSize: MAX_BODY_BYTES });
@@ -1900,21 +1899,7 @@ export function createApp(deps: ApiDeps) {
         ShapeProposalId.parse(c.req.param('proposalId')),
       );
       return c.body(null, 204);
-    })
-    // The file itself is the body, so a 20 MB drop is not base64 inside JSON: its name is the query and
-    // what it is comes from its bytes.
-    .post(
-      '/shapes/:shapeId/files',
-      validator('query', (value): ShapeFileQuery => ShapeFileQuery.parse(value)),
-      async (c) => {
-        const { name } = c.req.valid('query');
-        const bytes = new Uint8Array(await c.req.arrayBuffer());
-        return c.json(
-          await deps.services.addShapeFile(ShapeId.parse(c.req.param('shapeId')), { name, bytes }),
-          201,
-        );
-      },
-    );
+    });
   // The chain is cut into statements of under about 150 routes each: a longer one is deeper than
   // the linter's parser and TypeScript's assignment walk can follow on a single file's lint.
   const front = routes
@@ -2407,9 +2392,6 @@ export function createApp(deps: ApiDeps) {
             c.req.valid('json'),
           ),
         ),
-    )
-    .get('/passes/:passId', (c) =>
-      c.json(deps.services.passView(PassId.parse(c.req.param('passId')))),
     )
     .get('/passes/:passId/tasks/:taskId/take-out', async (c) =>
       c.json(
@@ -4121,11 +4103,6 @@ export function createApp(deps: ApiDeps) {
       (c) => c.json(deps.services.fixUpdate(c.req.valid('json')), 201),
     )
     .get('/settings/sessions', (c) => c.json(deps.services.sessionsSettings()))
-    .put(
-      '/settings/sessions',
-      validator('json', (value): SessionsSettingsDto => SessionsSettingsDto.parse(value)),
-      (c) => c.json(deps.services.setSessionsSettings(c.req.valid('json'))),
-    )
     .patch(
       '/settings/sessions',
       validator('json', (value): SessionsSettingsPatch => SessionsSettingsPatch.parse(value)),

@@ -594,8 +594,6 @@ export interface ApiServices extends PlanRecordServices {
    * refuses. A pass runs on the project's own account, Claude or Codex.
    */
   openPass(projectId: ProjectId, input: PassOpenRequest): Promise<PassOpenedDto>;
-  /** The pass as the Workbench reads it: its pages and every turn's timing. */
-  passView(passId: PassId): PassViewDto;
   /**
    * Takes a page out of its pass (spec §5.4): its agent stopped, its work kept with the task, its files
    * put back as they were without it, and the task back on the Board, its shared changes chosen Drop
@@ -799,7 +797,10 @@ export interface ApiServices extends PlanRecordServices {
   dropShapeProposal(shapeId: ShapeId, id: ShapeProposalId): void;
   /** The builder's Planning switch for a chat: off stops the agent's drafting tools. */
   setPlanning(chatId: ChatId, on: boolean): void;
-  /** Keeps a file dropped into a chat, with no plan made; refused as `addShapeFile` is. */
+  /**
+   * Keeps a file dropped into a chat, with no plan made; throws InvalidError naming the file and the
+   * reason when it is refused.
+   */
   addChatFile(
     chatId: ChatId,
     file: { readonly name: string; readonly bytes: Uint8Array },
@@ -808,11 +809,6 @@ export interface ApiServices extends PlanRecordServices {
   chatFiles(chatId: ChatId): ShapeFileDto[];
   /** Removes a chat's dropped file; throws ConflictError when a message carries it. */
   removeChatFile(chatId: ChatId, fileId: ConversationFileId): void;
-  /** Keeps a dropped file; throws InvalidError naming the file and the reason when it is refused. */
-  addShapeFile(
-    shapeId: ShapeId,
-    file: { readonly name: string; readonly bytes: Uint8Array },
-  ): Promise<ShapeFileDto>;
   /**
    * Keeps the builder's message and its pasted pictures. Throws NotFoundError for an unknown task and
    * InvalidError, naming what is refused, for an empty message or a file that is no PNG, JPEG or
@@ -1175,7 +1171,6 @@ export interface ApiServices extends PlanRecordServices {
   /** What the Full access confirmation says of where the chat's setup comes from. */
   fullAccessPreview(id: ChatId): FullAccessPreviewDto;
   sessionsSettings(): SessionsSettingsDto;
-  setSessionsSettings(input: SessionsSettingsDto): SessionsSettingsDto;
   /** Sets the fields given and keeps the rest. */
   patchSessionsSettings(input: SessionsSettingsPatch): SessionsSettingsDto;
   /** Sessions spec §7.5: the chat in the builder's terminal. Refusals are ConflictError, in words. */

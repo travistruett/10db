@@ -254,7 +254,6 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /models/status',
   'GET /pass-turns/:turnId/activity',
   'GET /passes',
-  'GET /passes/:passId',
   'GET /passes/:passId/close',
   'GET /passes/:passId/copy-log',
   'GET /passes/:passId/pull-request',
@@ -455,7 +454,6 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /shapes/:shapeId/decisions/:decisionId/withdraw',
   'POST /shapes/:shapeId/design-review',
   'POST /shapes/:shapeId/export',
-  'POST /shapes/:shapeId/files',
   'POST /chats/:chatId/files',
   'DELETE /chats/:chatId/files/:fileId',
   'PUT /chats/:chatId/planning',
@@ -495,7 +493,6 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /settings/restore',
   'PUT /projects/:projectId/repo-path',
   'PUT /settings/radar',
-  'PUT /settings/sessions',
   'PUT /stakeholders/timers',
 
   // The copy apps' memory, and the window reporting which copies its Preview windows show.

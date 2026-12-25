@@ -1193,7 +1193,6 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
-    passView: (passId) => passView(db, passId, waitOf, setupActionOf),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);

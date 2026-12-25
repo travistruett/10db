@@ -31,7 +31,7 @@ export {
 export { chatRoot } from './work-root';
 export { createChatWorkStateReader, type ChatWorkStateReader } from './work-state';
 export { createTitleRowGit, type TitleRowGit } from './title-row-git';
-export { patchSessionsSettings, sessionsSettings, setSessionsSettings } from './settings';
+export { patchSessionsSettings, sessionsSettings } from './settings';
 export { createChatTools } from './tools';
 export { finishSeals } from './finish-seals';
 export { taskSession } from './task-session';
