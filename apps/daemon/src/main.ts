@@ -1,4 +1,4 @@
-import { AgentCopyState } from '@10db/contracts';
+import { AgentCopyState, AgentSkillTool } from '@10db/contracts';
 import { join } from 'node:path';
 import type { SystemCheckDto } from '@10db/contracts';
 import { SchemaMismatchError } from '@10db/db';
@@ -45,7 +45,7 @@ import {
   resolveServedAppDir,
   resolveSqliteBinding,
 } from './paths';
-import { agentSkillPlacement } from './agent-skill';
+import { agentSkillPlacement, appBridge } from './agent-skill';
 import { defaultDataDir, readWindowToken, WindowTokenError } from './runtime-files';
 import { readBuildInfo } from './self-update';
 import {
@@ -164,6 +164,17 @@ function sourceOf(tool: AgentTool): AdapterSource {
   };
 }
 
+/** What an agent's adapter runs on once its copy has been fetched and checked, or refused. */
+async function settledSourceOf(tool: AgentSkillTool): Promise<AdapterSource> {
+  await agents?.settled();
+  switch (tool) {
+    case AgentSkillTool.ClaudeCode:
+      return sourceOf(AgentTool.Claude);
+    case AgentSkillTool.Codex:
+      return sourceOf(AgentTool.Codex);
+  }
+}
+
 function chooseAdapter(): AgentAdapter | ((logger: Logger) => AgentAdapter) {
   if (env.TENDB_FAKE_SCRIPTS) {
     const fake = new FakeAdapter(loadFakeScriptBook(env.TENDB_FAKE_SCRIPTS));
@@ -261,6 +272,9 @@ try {
   const keychain = systemKeychainFor(
     keychainServiceFor({ bundled: build !== null, dataDir, defaultDataDir: defaultDataDir() }),
   );
+  // Only the installed app has a bridge to name in the builder's Claude Code and Codex settings.
+  const bridge =
+    build === null || agents === null ? null : appBridge(process.execPath, import.meta.dirname);
   const daemon = await startDaemon({
     ...(build ? { build } : {}),
     ...daemonOptionsFromEnv(env, build !== null),
@@ -281,6 +295,7 @@ try {
     appDir: resolveServedAppDir(),
     harnessDir: resolveHarnessDir(),
     agentSkill: agentSkillPlacement(resolveAgentSkillDir(), dataDir, defaultDataDir()),
+    ...(bridge === null ? {} : { agentServers: { bridge, cliOf: settledSourceOf } }),
     // Read when no catalogue is stored: the file the environment names, else the release's own.
     catalogueSnapshot:
       env.TENDB_CATALOGUE_SNAPSHOT ?? join(import.meta.dirname, CATALOGUE_SNAPSHOT_FILE),

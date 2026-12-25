@@ -385,6 +385,7 @@ import { watchProjectFiles } from '../project-file';
 import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
+  AUTOUPDATE_OFF,
   AccountLaunchError,
   type AgentTool,
   ModelNotLaunchableError,
@@ -407,6 +408,7 @@ import {
   projectAgentOf,
   type AccountAgent,
   toolReadyOn,
+  stripBillingSwitches,
 } from '../environment';
 import { outboundFetch } from '../outbound';
 import { createEventBus, createLiveFrames, createStateStore, type StateStore } from '../events';
@@ -476,7 +478,9 @@ import { backfillAttachmentRevisions } from '../plan-record';
 import { guessPendingPageLabels, seedPendingPageLabels } from './page-label-guess';
 import {
   createAgentSkill,
+  createMcpRegistration,
   openSkillMailbox,
+  type AgentServersOptions,
   type AgentSkillPlacement,
   type SkillMailbox,
 } from '../agent-skill';
@@ -891,6 +895,8 @@ export interface DaemonOptions {
    * shipped copy is. Absent: from source, nothing is installed.
    */
   readonly agentSkill?: AgentSkillPlacement;
+  /** What adds 10db's MCP server to the builder's agent tools; only the installed app has it. */
+  readonly agentServers?: AgentServersOptions;
   /** better_sqlite3.node for bundled runs; source runs leave it unset. */
   readonly sqliteBinding?: string;
   /**
@@ -1285,6 +1291,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       shippedDir: null,
     },
     home: builderHome,
+    servers:
+      opts.agentServers === undefined
+        ? null
+        : createMcpRegistration({
+            ...opts.agentServers,
+            home: builderHome,
+            env: { ...stripBillingSwitches(opts.loginEnv ?? {}), ...AUTOUPDATE_OFF },
+            logger: logger.child({ component: 'agent-servers' }),
+          }),
     logger,
   });
   // A failed install is kept for Settings and never stops the daemon.
@@ -6072,12 +6087,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   reviewRoad?.mailbox.start();
   // A note left Pending by an earlier daemon is cropped again.
   reviewRoad?.crops.wake();
+  agentSkill.onceServing();
   logger.info({ port, dataDir: opts.dataDir }, 'daemon started');
 
   async function shutdown(): Promise<void> {
     sessionEventsPruneAbort.abort();
     openReadsAbort.abort();
     unsubscribeOpenReads();
+    agentSkill.stop();
     judgeLog.stop();
     bandTrial.stop();
     try {

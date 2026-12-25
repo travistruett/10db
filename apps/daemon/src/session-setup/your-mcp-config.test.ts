@@ -76,7 +76,34 @@ describe('readYourMcpConfig', () => {
   });
 });
 
-describe('claude.ai connectors a session leaves out', () => {
+describe('what a session leaves out', () => {
+  it("never loads the server 10db adds to the builder's Claude Code and Codex, and says so quietly", () => {
+    const test = createTestStore();
+    const project = seedProject(test.store, { repoPath: checkout });
+    const command = '/Applications/10db.app/Contents/MacOS/tendb-node';
+    const script = '/Applications/10db.app/Contents/Resources/daemon/builder-mcp.mjs';
+    claudeJson({ mcpServers: { '10db-builder': { type: 'stdio', command, args: [script] } } });
+    writeFileSync(
+      join(home, '.codex', 'config.toml'),
+      `[mcp_servers.10db-builder]\ncommand = "${command}"\nargs = ["${script}"]\n`,
+    );
+    // One plan serves a Claude and a Codex session alike.
+    const plan = yourMcpForSession({
+      db: test.store.db,
+      home,
+      projectId: project.id,
+      projectServerNames: [],
+      loginEnv: {},
+      laneWritable: [checkout],
+      localBinding: false,
+      plugins: [],
+      onInvalid: () => undefined,
+    });
+    expect([plan.stdio, plan.remote]).toEqual([{}, {}]);
+    expect(plan.leftOut.map((item) => item.expected)).toEqual([true, true]);
+    test.close();
+  });
+
   it("holds those Claude Code has off for the project, unless 10db's switch turns one on", () => {
     const test = createTestStore();
     const project = seedProject(test.store, { repoPath: checkout });
