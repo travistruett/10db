@@ -797,14 +797,18 @@ export const APP_URL_VARIABLE = 'TENDB_APP_URL';
 export const APP_URL_IS_DAEMON =
   "That is 10db's own address: an app address names your dev server's port";
 
+/** The port an app address reaches: the one it names, else its scheme's. */
+export function appPortOf(url: string): number {
+  const { port, protocol } = new URL(url);
+  return port === '' ? (protocol === 'https:' ? 443 : 80) : Number(port);
+}
+
 /**
  * Whether the app address is on the port the daemon listens on. Every app address is a loopback
  * origin, so its port alone says it would reach the daemon's API.
  */
 export function isDaemonAddress(appUrl: AppUrl, daemonPort: number): boolean {
-  const url = new URL(appUrl);
-  const port = url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-  return port === daemonPort;
+  return appPortOf(appUrl) === daemonPort;
 }
 
 /**

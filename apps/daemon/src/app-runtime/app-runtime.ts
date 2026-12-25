@@ -30,6 +30,7 @@ import {
   type AppBudgetAsk,
   AppStartChoice,
   type RunningApp,
+  appPortOf,
 } from '@10db/contracts';
 import { copyAppPort, copyContainers, realOrSelf } from '../sandbox';
 import type { Listener } from '../folders';
@@ -370,11 +371,6 @@ const unplaced = (problem: string, output = '', copyProblem = false): Unplaced =
   copyProblem,
 });
 
-const portOf = (appUrl: AppUrl): number => {
-  const { port, protocol } = new URL(appUrl);
-  return port === '' ? (protocol === 'https:' ? 443 : 80) : Number(port);
-};
-
 const words = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const NO_APP = "The project's copies serve no app";
@@ -609,7 +605,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         rows,
         since,
         listeners: await deps.listeners(),
-        port: appUrl === null ? entry.port : portOf(appUrl),
+        port: appUrl === null ? entry.port : appPortOf(appUrl),
         folder: realOrSelf(entry.copy.folder),
       }),
     );
@@ -1606,16 +1602,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         readonly held: Verified | null;
         readonly appUrl: AppUrl;
       }
-    | {
-        readonly ok: false;
-        readonly verdict: AppVerdict | null;
-        readonly problem: string;
-        readonly output: string;
-        readonly copyProblem: boolean;
-        readonly ask: AppBudgetAsk | null;
-        readonly dockerRefused?: true;
-        readonly noRoom?: true;
-      };
+    | Extract<AppHeld, { ok: false }>;
 
   const fail = (
     problem: string,
@@ -1897,28 +1884,11 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     signal: AbortSignal,
   ): Promise<AppHeld> {
     const acquired = await acquire(target, options, signal, true);
-    if (!acquired.ok)
-      return {
-        ok: false,
-        verdict: acquired.verdict,
-        problem: acquired.problem,
-        ask: acquired.ask,
-        copyProblem: acquired.copyProblem,
-        output: acquired.output,
-        ...(acquired.dockerRefused ? { dockerRefused: acquired.dockerRefused } : {}),
-        ...(acquired.noRoom ? { noRoom: acquired.noRoom } : {}),
-      };
+    if (!acquired.ok) return acquired;
     const verdict = acquired.held?.verdict;
     if (verdict === undefined) {
       releaseLease(acquired.entry);
-      return {
-        ok: false,
-        verdict: null,
-        problem: STOPPED_RUNTIME,
-        ask: null,
-        copyProblem: false,
-        output: '',
-      };
+      return fail(STOPPED_RUNTIME);
     }
     return { ok: true, lease: leaseOf(acquired, verdict) };
   }
@@ -2219,7 +2189,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       if (entry.state === EntryState.Starting) return null;
       const url = entry.lastUrl;
       if (url === null || !(await stillAnswers(url))) return null;
-      const port = portOf(url);
+      const port = appPortOf(url);
       if (await inContainer(port)) return null;
       const by = (await deps.listeners().catch(() => [])).find((one) => one.port === port);
       return { url, by: by === undefined ? null : `${by.command} (pid ${String(by.pid)})` };
