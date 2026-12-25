@@ -19,6 +19,7 @@ import {
   afterFailedSend,
   afterSend,
   applyDraftChange,
+  type Draft,
   EMPTY_DRAFT,
   hasContent,
   type DraftChange,
@@ -107,7 +108,8 @@ export function FreshTab({
   useEffect(() => {
     if (tab.plan && planChoice.get(tab.id) === null) planChoice.set(tab.id, true);
   }, [tab.id, tab.plan]);
-  const retry = useRef<{ send: SendRequest | null; plan: boolean } | null>(null);
+  // `typed` is the sent draft as the input held it, before its mentions were read.
+  const retry = useRef<{ send: SendRequest | null; typed?: Draft; plan: boolean } | null>(null);
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
   // The chat being made, shared by an `@` and a send that come together, so there is only ever one.
   const making = useRef<{
@@ -130,10 +132,12 @@ export function FreshTab({
     send: SendRequest | null,
     files: readonly File[] = [],
     plan = false,
+    typed: Draft | undefined = send?.draft,
   ): Promise<ChatDto> => {
     hold(files);
     // What a failed create asks for again: Try Again repeats the send and the explicit plan.
-    if (send !== null || plan) retry.current = { send, plan };
+    if (send !== null || plan)
+      retry.current = { send, plan, ...(typed === undefined ? {} : { typed }) };
     if (making.current !== null) {
       making.current.want.send ??= send;
       making.current.want.plan ||= plan;
@@ -213,11 +217,11 @@ export function FreshTab({
     setCreateError(null);
     const again = retry.current;
     // A send that was asked for goes again as it was; a plain make leaves the draft for the builder to send.
-    const sent = again?.send?.draft;
+    const sent = again?.typed;
     // The failed send put its words back in the input, so they leave it again, as they do on Send.
     const key = draftKey.fresh(tab.id);
     if (sent !== undefined) sessionDrafts.set(key, afterSend(sessionDrafts.get(key), sent));
-    ensureChat(again?.send ?? null, [], again?.plan ?? false).catch((error: unknown) => {
+    ensureChat(again?.send ?? null, [], again?.plan ?? false, sent).catch((error: unknown) => {
       if (sent !== undefined) sessionDrafts.set(key, afterFailedSend(sessionDrafts.get(key), sent));
       failed(error);
     });
@@ -315,7 +319,7 @@ export function FreshTab({
               )
             }
             onSend={async (sent) => {
-              await ensureChat({ draft: sent });
+              await ensureChat({ draft: sent }, [], false, draft);
             }}
             onStop={() => undefined}
             onRedo={() => undefined}
