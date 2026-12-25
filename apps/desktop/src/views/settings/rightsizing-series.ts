@@ -7,7 +7,7 @@ import type {
   StepRole,
 } from '@10db/contracts';
 import { paretoFrontier, type ParetoPoint } from './pareto';
-import { ROLES } from './role-labels';
+import { roleLabel } from './role-labels';
 
 /** Which points the chart draws: every effort of every model, or only the frontier. */
 export const DotsMode = { Every: 'every', Frontier: 'frontier' } as const;
@@ -46,7 +46,6 @@ export interface NeedLine {
 
 /** A ring on the point a pick stands on. */
 export interface PickRing {
-  readonly role: StepRole;
   readonly cost: number;
   readonly intelligence: number;
 }
@@ -60,8 +59,6 @@ export interface RightsizingSeries {
   readonly frontier: readonly ChartPoint[];
   readonly lines: readonly NeedLine[];
   readonly rings: readonly PickRing[];
-  /** Roles whose pick has no drawn point: unmeasured, a cost of 0, or no profile. */
-  readonly notOnChart: readonly StepRole[];
   /** The log axis's ticks: a 1-2-5 ladder from the rung under the cheapest drawn point to the one over the dearest. */
   readonly ticks: readonly number[];
   /** The Intelligence axis fitted to the drawn points and need lines; null where nothing is drawn. */
@@ -97,8 +94,6 @@ export function costTickLabel(value: number): string {
 const OTHER_SERIES = { name: 'Other efforts', color: 'gray.6' } as const;
 const FRONTIER_SERIES = { name: 'Frontier', color: 'blue.6' } as const;
 
-const roleLabel = (role: StepRole): string => ROLES.find((r) => r.role === role)?.label ?? role;
-
 function measuredPoints(rows: readonly ModelRowDto[]): { points: ChartPoint[]; omitted: number } {
   const points: ChartPoint[] = [];
   let omitted = 0;
@@ -124,11 +119,11 @@ function measuredPoints(rows: readonly ModelRowDto[]): { points: ChartPoint[]; o
   return { points, omitted };
 }
 
-function needLines(picks: readonly RolePickDto[], role: StepRole | null): NeedLine[] {
+function needLines(picks: readonly RolePickDto[]): NeedLine[] {
   const byNeed = new Map<number, StepRole[]>();
   for (const pick of picks) {
     // A role that asks no score, as a default pick of a tier, has no line to draw.
-    if ((role !== null && pick.role !== role) || pick.need <= 0) continue;
+    if (pick.need <= 0) continue;
     byNeed.set(pick.need, [...(byNeed.get(pick.need) ?? []), pick.role]);
   }
   const needs = [...byNeed.keys()].sort((a, b) => a - b);
@@ -159,15 +154,13 @@ export function intelligenceAxis(values: readonly number[]): RightsizingSeries['
 }
 
 /**
- * What the Models chart draws, from the rows, the router's picks for the page's account, the selected role and the
- * dots mode. A ring is found by profile among the drawn points only, so it never circles a point the chart does
- * not show; on the frontier only, the picks' own points stay drawn. A selected role leaves only its need line and
- * its ring.
+ * What the Models chart draws, from the rows, the router's picks for the page's account and the dots mode. A ring
+ * is found by profile among the drawn points only, so it never circles a point the chart does not show; on the
+ * frontier only, the picks' own points stay drawn.
  */
 export function rightsizingSeries(input: {
   readonly rows: readonly ModelRowDto[];
   readonly picks: readonly RolePickDto[];
-  readonly role: StepRole | null;
   readonly dots: DotsMode;
 }): RightsizingSeries {
   const { points, omitted } = measuredPoints(input.rows);
@@ -188,27 +181,21 @@ export function rightsizingSeries(input: {
   ];
 
   const rings: PickRing[] = [];
-  const notOnChart: StepRole[] = [];
   for (const pick of input.picks) {
     const point = drawn.find((p) => p.profileId === pick.profileId);
-    if (point === undefined) {
-      notOnChart.push(pick.role);
-      continue;
-    }
-    if (input.role === null || pick.role === input.role)
-      rings.push({ role: pick.role, cost: point.cost, intelligence: point.intelligence });
+    if (point === undefined) continue;
+    rings.push({ cost: point.cost, intelligence: point.intelligence });
   }
 
   return {
     points,
     series,
     frontier,
-    lines: needLines(input.picks, input.role),
+    lines: needLines(input.picks),
     rings,
-    notOnChart,
     yAxis: intelligenceAxis([
       ...drawn.map((p) => p.intelligence),
-      ...needLines(input.picks, input.role).map((l) => l.need),
+      ...needLines(input.picks).map((l) => l.need),
     ]),
     ticks: costTicks(Math.min(...drawn.map((p) => p.cost)), Math.max(...drawn.map((p) => p.cost))),
     omitted,

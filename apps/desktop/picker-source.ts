@@ -49,21 +49,28 @@ export function pickerSource(): Plugin {
   };
 }
 
+/** One picker entry as the build's asset `fileName`. */
+function pickerAsset(name: string, entry: URL, fileName: string): Plugin {
+  return {
+    name,
+    async generateBundle() {
+      const { code, inputs } = await bundlePicker(entry);
+      for (const input of inputs) this.addWatchFile(input);
+      this.emitFile({ type: 'asset', fileName, source: code });
+    },
+  };
+}
+
 /**
  * The picker for a plain browser tab (`tab-main.ts`) as the build's asset `tab-picker.js`, with no hash in
  * its name: the page that serves it reads it from the served app's folder and puts a config prefix first.
  */
 export function tabPickerAsset(): Plugin {
-  return {
-    name: 'tendb-tab-picker-asset',
-    async generateBundle() {
-      const { code, inputs } = await bundlePicker(
-        new URL('./src/picker/tab-main.ts', import.meta.url),
-      );
-      for (const input of inputs) this.addWatchFile(input);
-      this.emitFile({ type: 'asset', fileName: 'tab-picker.js', source: code });
-    },
-  };
+  return pickerAsset(
+    'tendb-tab-picker-asset',
+    new URL('./src/picker/tab-main.ts', import.meta.url),
+    'tab-picker.js',
+  );
 }
 
 /**
@@ -71,14 +78,9 @@ export function tabPickerAsset(): Plugin {
  * name: the daemon's review door reads it from the served app's folder and serves it as `picker.js`.
  */
 export function reviewPickerAsset(): Plugin {
-  return {
-    name: 'tendb-review-picker-asset',
-    async generateBundle() {
-      const { code, inputs } = await bundlePicker(
-        new URL('./src/picker/browser-main.ts', import.meta.url),
-      );
-      for (const input of inputs) this.addWatchFile(input);
-      this.emitFile({ type: 'asset', fileName: 'review-picker.js', source: code });
-    },
-  };
+  return pickerAsset(
+    'tendb-review-picker-asset',
+    new URL('./src/picker/browser-main.ts', import.meta.url),
+    'review-picker.js',
+  );
 }

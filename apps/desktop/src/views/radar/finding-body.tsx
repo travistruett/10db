@@ -34,7 +34,7 @@ function Side({
 /** A section of the finding: a small label over its text. */
 function Part({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
-    <section className={classes['part']} aria-label={label}>
+    <section aria-label={label}>
       <h3 className={classes['label']}>{label}</h3>
       {children}
     </section>

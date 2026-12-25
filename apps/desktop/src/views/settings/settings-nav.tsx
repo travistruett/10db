@@ -106,7 +106,7 @@ function subheadRuns(scope: SettingsScope): readonly {
 }[] {
   const runs: { subhead: string | null; sections: SettingsSection[] }[] = [];
   for (const s of SETTINGS_SECTIONS) {
-    if (s.scope !== scope || !s.built) continue;
+    if (s.scope !== scope) continue;
     // Only the app's shell keeps hosts; a browser build has none to show.
     if (s.key === SettingsSectionKey.Host && !hostsAvailable()) continue;
     const last = runs.at(-1);
@@ -165,7 +165,7 @@ function Subhead({
 
 /**
  * Settings' panel: a switch between the selected project's sections and the ones that apply everywhere. It lists one
- * scope at a time, under subheads. Planned sections stay out. A search above it lists matching sections and settings
+ * scope at a time, under subheads. A search above it lists matching sections and settings
  * from both scopes in place of the list.
  */
 export function SettingsNav() {

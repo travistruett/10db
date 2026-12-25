@@ -35,17 +35,15 @@ export function isRunning(state: OnboardingState | null | undefined): boolean {
 }
 
 /** The project's run; null when it has none. */
-export function useOnboarding(projectId: ProjectId | null) {
+export function useOnboarding(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId === null ? ['onboarding', 'run', 'none'] : onboardingKeys.run(projectId),
+    queryKey: onboardingKeys.run(projectId),
     queryFn: async (): Promise<OnboardingRunDto | null> => {
-      if (projectId === null) return null;
       const res = await client.projects[':projectId'].onboarding.$get({ param: { projectId } });
       if (res.status === 404) return null;
       return readJson(res, OnboardingRunDto);
     },
-    enabled: projectId !== null,
     // A running row's time is the daemon's reading of the clock, so it is asked again while one runs.
     refetchInterval: (query) => (isRunning(query.state.data?.state) ? 2_000 : false),
   });
@@ -61,7 +59,7 @@ export function useAppStatuses() {
 }
 
 /** The masked last lines of what runs now, read while a row's log is open. */
-export function useOnboardingLog(projectId: ProjectId, open: boolean) {
+export function useOnboardingLog(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: ['onboarding', 'log', projectId] as const,
@@ -70,13 +68,12 @@ export function useOnboardingLog(projectId: ProjectId, open: boolean) {
         await client.projects[':projectId'].onboarding.log.$get({ param: { projectId } }),
         OnboardingLogDto,
       ),
-    enabled: open,
     refetchInterval: 2_000,
   });
 }
 
 /** The draft as the file it would make, and what it changes. */
-export function useOnboardingFile(projectId: ProjectId, open: boolean) {
+export function useOnboardingFile(projectId: ProjectId) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: ['onboarding', 'file', projectId] as const,
@@ -85,7 +82,6 @@ export function useOnboardingFile(projectId: ProjectId, open: boolean) {
         await client.projects[':projectId'].onboarding.file.$get({ param: { projectId } }),
         OnboardingFileDto,
       ),
-    enabled: open,
   });
 }
 

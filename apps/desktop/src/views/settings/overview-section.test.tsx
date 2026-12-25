@@ -126,12 +126,12 @@ async function rowLink(name: RegExp): Promise<HTMLElement> {
 describe('Settings › Overview', () => {
   it("says what each account is used by, an OpenRouter account's decisions included", async () => {
     const router = accountDto({ kind: 'openrouter', label: 'OpenRouter', secretSet: true });
-    serveJudge({
-      status: judgeStatusDto({
+    serveJudge(
+      judgeStatusDto({
         config: { ...judgeStatusDto().config, accountId: router.id },
         account: { id: router.id, label: 'OpenRouter', secretSet: true, secretState: 'set' },
       }),
-    });
+    );
     serve([CLAUDE_PLAN, router]);
     const plan = await rowLink(/^Claude plan/);
     expect(within(plan).getByText('Used by nothing')).toBeTruthy();

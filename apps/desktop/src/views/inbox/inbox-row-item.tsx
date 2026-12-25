@@ -277,20 +277,17 @@ export function InboxRowItem({
  */
 export function InboxRowDismiss({
   row,
-  state,
   pending,
   onDismiss,
 }: {
   readonly row: OpenRow;
-  readonly state: InboxListState;
   readonly pending: boolean;
   readonly onDismiss: (row: InboxRow) => void;
 }) {
   if (row.kind !== OpenRowKind.Inbox) return null;
   const items = row.row.items;
   const [first] = items;
-  if (state !== InboxListState.Open || row.row.passId !== null || !isDismissable(first))
-    return null;
+  if (row.row.passId !== null || !isDismissable(first)) return null;
   const verb = items.length > 1 ? 'Dismiss All' : 'Dismiss';
   return (
     <Button

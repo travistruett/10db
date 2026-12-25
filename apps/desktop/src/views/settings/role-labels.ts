@@ -16,3 +16,6 @@ export const ROLES: readonly {
   { role: StepRole.Review, label: 'Review', about: 'Reads the finished work.' },
   { role: StepRole.Qa, label: 'QA', about: 'Checks the work against what the task promised.' },
 ];
+
+export const roleLabel = (role: string): string =>
+  ROLES.find((r) => r.role === role)?.label ?? role;

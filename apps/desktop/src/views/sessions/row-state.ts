@@ -43,16 +43,16 @@ export interface RowState {
  */
 export function rowState(input: RowStateInput, detail: TabDetail = {}): RowState {
   const { tab, place, pullRequest, planWaiting = 0 } = input;
-  const words = tabWords(tab, detail);
+  const said = tabWords(tab, detail);
   const base = { bold: false, dim: tab === TabState.InTerminal };
   if (place === WorkPlace.Choosing && tab !== TabState.Error)
     return { ...base, mark: RowMark.NeedsYou, spoken: 'needs you: choose where it works' };
-  if (tab === TabState.NeedsYou) return { ...base, mark: RowMark.NeedsYou, spoken: words.spoken };
-  if (tab === TabState.Error) return { ...base, mark: RowMark.Error, spoken: words.spoken };
-  if (tab === TabState.Paused) return { ...base, mark: RowMark.Paused, spoken: words.spoken };
+  if (tab === TabState.NeedsYou) return { ...base, mark: RowMark.NeedsYou, spoken: said };
+  if (tab === TabState.Error) return { ...base, mark: RowMark.Error, spoken: said };
+  if (tab === TabState.Paused) return { ...base, mark: RowMark.Paused, spoken: said };
   if (place === WorkPlace.Moving)
     return { ...base, mark: RowMark.Working, spoken: 'moving to a new branch' };
-  if (tab === TabState.Working) return { ...base, mark: RowMark.Working, spoken: words.spoken };
+  if (tab === TabState.Working) return { ...base, mark: RowMark.Working, spoken: said };
   if (pullRequest === 'open')
     return { ...base, mark: RowMark.PullRequest, spoken: 'pull request open' };
   if (pullRequest === 'merged') return { ...base, mark: RowMark.Merged, spoken: 'merged' };
@@ -62,11 +62,11 @@ export function rowState(input: RowStateInput, detail: TabDetail = {}): RowState
       ...base,
       mark: RowMark.PlanWaiting,
       bold: tab === TabState.NewReply,
-      spoken: tab === TabState.NewReply ? `${words.spoken}, ${waiting}` : waiting,
+      spoken: tab === TabState.NewReply ? `${said}, ${waiting}` : waiting,
     };
   }
-  if (tab === TabState.NewReply) return { ...base, mark: null, bold: true, spoken: words.spoken };
-  return { ...base, mark: null, spoken: words.spoken };
+  if (tab === TabState.NewReply) return { ...base, mark: null, bold: true, spoken: said };
+  return { ...base, mark: null, spoken: said };
 }
 
 /** The marks, the most urgent first: the order `rowState` looks for them in. */

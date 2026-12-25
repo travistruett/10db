@@ -1,16 +1,14 @@
-import { RIGORS, type ProjectDto, type Rigor } from '@10db/contracts';
+import { RIGORS, type ProjectDto } from '@10db/contracts';
 import { Select, Stack, Text } from '@mantine/core';
 import { usePatchProject } from '../../daemon/queries';
 import { usePageGuide } from '../../shell/page-guide';
 import { PlaybookGuide, PLAYBOOK_GUIDE } from './playbook-guide';
 import { PlaybookTable } from './playbook-table';
-import { rigorLabel } from './rigor-labels';
+import { isRigor, rigorLabel } from './rigor-labels';
 import { SectionHeading } from './section-heading';
 import { SettingRow, SettingsCard } from './setting-row';
 import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
-
-const isRigor = (value: string): value is Rigor => RIGORS.some((r) => r === value);
 
 /**
  * A project's playbook: the rigor its tasks get unless one says otherwise, and the same table as the global

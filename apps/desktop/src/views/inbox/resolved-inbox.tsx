@@ -64,7 +64,6 @@ export function ResolvedInbox({
       onScrollTop={(scrollTop) => {
         rememberScroll(InboxTab.Resolved, scrollTop);
       }}
-      focusOnArrival
       onPick={(row) => {
         selection.select(row.key);
         // Where the panel is a sheet the pick has been made: show the card it chose.

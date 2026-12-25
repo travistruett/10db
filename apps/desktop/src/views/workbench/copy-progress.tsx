@@ -207,7 +207,7 @@ export function CopyProgress(props: CopyProgressProps) {
   return (
     <Paper withBorder radius="md" p="md" role="region" aria-label="The pass's copy">
       <Stack gap="sm">
-        <StepsBar steps={steps} label="Starting the pass" />
+        <StepsBar steps={steps} />
         <Text size="sm" role="status" style={{ overflowWrap: 'anywhere' }}>
           {inSetup !== null
             ? SETUP_ACTION_STEP.words(inSetup)

@@ -29,18 +29,13 @@ function identityOffer(account: AccountDto, result: AccountIdentityDto): Offer |
   const { refusal } = result;
   if (signsInWithLogin(account.kind)) {
     if (refusal?.seenIdentity == null) return null;
-    if (refusal.problem === AccountProblem.Unconfirmed)
-      return {
-        label: 'Confirm',
-        value: refusal.seenIdentity,
-        effect: `Sessions on this account will run as ${refusal.seenIdentity}.`,
-      };
-    if (refusal.problem === AccountProblem.IdentityMismatch)
+    const { problem } = refusal;
+    if (problem === AccountProblem.Unconfirmed || problem === AccountProblem.IdentityMismatch)
       return {
         label: 'Confirm',
         value: refusal.seenIdentity,
         effect:
-          account.expectedIdentity === null
+          problem === AccountProblem.Unconfirmed || account.expectedIdentity === null
             ? `Sessions on this account will run as ${refusal.seenIdentity}.`
             : `Sessions on this account will run as ${refusal.seenIdentity} from now on.`,
       };

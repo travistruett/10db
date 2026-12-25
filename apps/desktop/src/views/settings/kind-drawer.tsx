@@ -9,7 +9,6 @@ import {
   StepRole,
   type CellSetting,
   type KindDto,
-  type Rigor,
 } from '@10db/contracts';
 import {
   Accordion,
@@ -35,7 +34,7 @@ import { useTrust } from '../../daemon/trust-queries';
 import { settingSummary } from './model-setting-options';
 import { CellFields } from './playbook-cell-fields';
 import { isEmptyCell } from './playbook-edits';
-import { rigorLabel } from './rigor-labels';
+import { isRigor, rigorLabel } from './rigor-labels';
 import { ROLES } from './role-labels';
 
 const NO_MINIMUM = 'none';
@@ -50,19 +49,7 @@ const NO_OVERRIDE_LABELS = {
 
 type Overrides = Partial<Record<StepRole, CellSetting>>;
 
-interface Draft {
-  readonly key: string;
-  readonly label: string;
-  readonly description: string;
-  readonly minimumRigor: Rigor | null;
-  readonly alwaysReviewed: boolean;
-  readonly ownCopy: boolean;
-  readonly toInbox: boolean;
-  readonly impliedBy: readonly string[];
-  readonly skills: readonly KindSkill[];
-  readonly addsSteps: readonly StepRole[];
-  readonly overrides: Overrides;
-}
+type Draft = Omit<KindDto, 'id' | 'position'>;
 
 const EMPTY_DRAFT: Draft = {
   key: '',
@@ -114,8 +101,6 @@ function skillOptions(folders: readonly string[] | undefined, chosen: readonly K
 
 const isSkill = (value: string): value is KindSkill => KindSkill.safeParse(value).success;
 
-const isRigor = (value: string): value is Rigor => RIGORS.some((r) => r === value);
-
 /** The overrides a kind stores: a role with no field set has none. */
 function storedOverrides(overrides: Overrides): Overrides {
   const kept: Overrides = {};
@@ -150,12 +135,10 @@ const SWITCHES: readonly {
  */
 export function KindDrawer({
   kind,
-  opened,
   onClose,
 }: {
   /** The kind to edit, or null to add one. */
   readonly kind: KindDto | null;
-  readonly opened: boolean;
   readonly onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(kind));
@@ -201,7 +184,7 @@ export function KindDrawer({
   };
   return (
     <SurfaceDrawer
-      opened={opened}
+      opened
       onClose={onClose}
       label={kind === null ? 'Add Kind' : `Kind ${kind.label}`}
       title={kind === null ? 'Add Kind' : kind.label}

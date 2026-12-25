@@ -25,7 +25,7 @@ export function TaskEditForm({
   latest,
   batch,
   accountId,
-  projectAreas = [],
+  projectAreas,
   pullRequestBase,
   placementEditable,
 }: {
@@ -39,8 +39,8 @@ export function TaskEditForm({
   /** The state of the task's latest run, which closes where the task runs once it is under way. */
   readonly latest: WorkstreamState | undefined;
   readonly batch: BatchDto | undefined;
-  readonly accountId: AccountId | undefined;
-  readonly projectAreas: readonly AreaDef[] | undefined;
+  readonly accountId: AccountId;
+  readonly projectAreas: readonly AreaDef[];
   readonly pullRequestBase: string | undefined;
   readonly placementEditable: boolean;
 }) {
@@ -134,19 +134,17 @@ export function TaskEditForm({
           onChange({ rigor });
         }}
       />
-      {accountId === undefined ? null : (
-        <ModelSettingSelect
-          label="Model"
-          description="Overrides the playbook for this task."
-          accountIds={[accountId]}
-          value={draft.modelSetting}
-          noneLabel="No override"
-          unofferedWarning="This project's account does not offer this model, so the task will not start on it. Choose another model, or No override."
-          onChange={(modelSetting) => {
-            onChange({ modelSetting });
-          }}
-        />
-      )}
+      <ModelSettingSelect
+        label="Model"
+        description="Overrides the playbook for this task."
+        accountIds={[accountId]}
+        value={draft.modelSetting}
+        noneLabel="No override"
+        unofferedWarning="This project's account does not offer this model, so the task will not start on it. Choose another model, or No override."
+        onChange={(modelSetting) => {
+          onChange({ modelSetting });
+        }}
+      />
       <EffortPinSelect
         label="Effort"
         description="For every step. Automatic follows the playbook."

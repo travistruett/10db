@@ -47,18 +47,13 @@ export function RecordListStates({
   return <>{children}</>;
 }
 
-/** A table's empty body: why the list failed, nothing matches a filter, or the Plan has none. */
-export function emptyLine(
-  query: UseQueryResult<PlanRecordPage>,
-  narrowed: boolean,
-  what: string,
-  none: string,
-): ReactNode {
+/** A table's empty body: why the list failed, or nothing matches a filter. */
+export function emptyLine(query: UseQueryResult<PlanRecordPage>, what: string): ReactNode {
   if (query.isError)
     return (
       <Text size="sm" c="red" role="alert">
         {`Couldn't load the ${what}: ${query.error.message}`}
       </Text>
     );
-  return narrowed ? `No ${what} match.` : none;
+  return `No ${what} match.`;
 }

@@ -1,20 +1,14 @@
 import type { ProjectDto } from '@10db/contracts';
 import { Textarea } from '@mantine/core';
 import { useOneWayPaths, useSetOneWayPaths } from '../../daemon/shape-measures-queries';
+import { lines } from './list-drafts';
+import { MONO_INPUT } from './project-fields-state';
 import { SettingRow } from './setting-row';
 import { useDraft } from './settings-drafts';
-
-const MONO_INPUT = { input: { fontFamily: 'var(--mantine-font-family-monospace)' } };
 
 export const ONE_WAY_PATHS_LABEL = 'One-Way Paths';
 
 const toLines = (paths: readonly string[]): string => paths.join('\n');
-
-const fromLines = (text: string): string[] =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
 
 /**
  * Shape spec §7: the file globs a Shape effort must write a spec before converting when a task
@@ -26,8 +20,8 @@ export function OneWayPathsSetting({ project }: { readonly project: ProjectDto }
   // Compared as Save sends them, so a blank line or a trailing space is not an edit.
   const paths = useDraft({
     saved: setting.data === undefined ? undefined : toLines(setting.data.paths),
-    save: (text) => set.mutateAsync(fromLines(text)),
-    same: (a, b) => toLines(fromLines(a)) === toLines(fromLines(b)),
+    save: (text) => set.mutateAsync(lines(text)),
+    same: (a, b) => toLines(lines(a)) === toLines(lines(b)),
   });
   return (
     <SettingRow
