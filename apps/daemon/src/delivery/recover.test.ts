@@ -36,7 +36,7 @@ import {
 } from './index';
 
 let h: DeliveryHarness;
-const recover = () => recoverOn(h, { worktrees: false });
+const recover = () => recoverOn(h);
 
 /** An open batch of one task with one commit on its branch. */
 async function openBatch(): Promise<BatchDto> {

@@ -613,14 +613,11 @@ export function createDeliveryHarness(
 
 /**
  * Start-up's batch recovery over the harness, as the daemon runs it after a restart. `git` and `inbox`
- * stand in for a restarted daemon's own; `worktrees: false` runs it without worktree cleanup.
+ * stand in for a restarted daemon's own.
  */
 export const recoverOn = (
   h: DeliveryHarness,
-  {
-    worktrees = true,
-    ...own
-  }: { readonly worktrees?: boolean; readonly git?: Git; readonly inbox?: InboxService } = {},
+  own: { readonly git?: Git; readonly inbox?: InboxService } = {},
 ) =>
   recoverBatches({
     folderHold: h.ctx.folderHold,
@@ -633,5 +630,5 @@ export const recoverOn = (
     starter: h.starter,
     logger: silentLogger,
     ...own,
-    ...(worktrees ? { worktrees: { ctx: { ...h.ctx, ...own }, root: h.worktreeRoot } } : {}),
+    worktrees: { ctx: { ...h.ctx, ...own }, root: h.worktreeRoot },
   });
