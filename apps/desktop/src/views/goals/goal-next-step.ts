@@ -21,6 +21,14 @@ export interface NextStep {
 const plural = (n: number, one: string, many = `${one}s`): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
+/** How many of a goal's tasks can start, and what the rest wait on. `ready` is at least 1. */
+function readiness(ready: number, total: number): string {
+  if (total === 1) return 'Its one task is ready.';
+  if (ready === total) return `All ${String(total)} tasks are ready.`;
+  const rest = total - ready;
+  return `${String(ready)} of ${String(total)} tasks ${ready === 1 ? 'is' : 'are'} ready; the other ${String(rest)} ${rest === 1 ? 'waits' : 'wait'} on ${ready === 1 ? 'it' : 'them'}.`;
+}
+
 /**
  * The goal's next step in words, from its status and how many of its tasks are ready to start: a draft
  * says how to begin, a waiting goal names who it waits on, and a moving one says what runs.
@@ -93,15 +101,15 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
     case GoalStatus.NotStarted:
       return ready === 0
         ? {
-            line: `Nothing has run yet, and none of its ${plural(total, 'task')} is ready.`,
+            line:
+              total === 1
+                ? 'Nothing has run yet, and its one task is not ready.'
+                : `Nothing has run yet, and none of its ${plural(total, 'task')} is ready.`,
             short: 'Nothing ready',
             action: null,
           }
         : {
-            line:
-              ready === total
-                ? `Nothing has run yet. All ${plural(total, 'task')} are ready.`
-                : `Nothing has run yet. ${String(ready)} of ${plural(total, 'task')} are ready; the other ${String(total - ready)} wait on them.`,
+            line: `Nothing has run yet. ${readiness(ready, total)}`,
             short: `${String(ready)} of ${String(total)} ready to start`,
             action: 'start',
           };
