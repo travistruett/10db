@@ -1,18 +1,17 @@
 import {
   FigmaVia,
   McpSignInState,
-  harnessesOf,
   type Provider,
   type AccountId,
   type SupportedAccountKind,
   type FigmaSignInRowDto,
   type FigmaSignInsDto,
 } from '@10db/contracts';
-import { listAccounts } from '@10db/db';
-import { harnessReadsServer, type McpSignIns } from '../accounts';
+import type { McpSignIns } from '../accounts';
 import { drivenBy10db, usesClaudeAiConnectors } from '../environment';
 import type { StateStore } from '../events';
 import type { YourMcpPlan } from '../session-setup';
+import { signInReads } from './sign-in-reads';
 
 const FIGMA_HOST = 'mcp.figma.com';
 
@@ -55,28 +54,10 @@ export function createFigmaSignIns(deps: {
 }): { list(): Promise<FigmaSignInsDto> } {
   return {
     async list() {
-      const figma = Object.entries(deps.plan().remote).filter(([, remote]) =>
-        isFigmaServer(remote.url),
-      );
-      /** The Figma servers an account's agent reads: Claude Code's file and plugins, or Codex's file. */
-      const serversOf = (harness: Provider): string[] =>
-        figma.filter(([, remote]) => harnessReadsServer(harness, remote.key)).map(([name]) => name);
+      const { accounts, readBy, serversOf, drivenRows } = await signInReads(deps, isFigmaServer);
       // Only a plugin's server carries a Claude name of its own (`plugin:<plugin>:<server>`).
       const noteOf = (harness: Provider): string =>
-        figma
-          .filter(([, remote]) => harnessReadsServer(harness, remote.key))
-          .every(([, remote]) => remote.claudeName !== null)
-          ? VIA_PLUGIN
-          : VIA_SERVER;
-      const accounts = listAccounts(deps.state.db).flatMap((account) => {
-        const harness = harnessesOf(account.kind)[0];
-        return harness === undefined ? [] : [{ ...account, harness }];
-      });
-      const drivenRows = accounts.some(
-        (a) => drivenBy10db(a.harness) && serversOf(a.harness).length > 0,
-      )
-        ? (await deps.mcpSignIns.list()).rows
-        : [];
+        readBy(harness).every(([, remote]) => remote.claudeName !== null) ? VIA_PLUGIN : VIA_SERVER;
       const rows = accounts.map((account): FigmaSignInRowDto => {
         const servers = serversOf(account.harness);
         const serverNote = noteOf(account.harness);
