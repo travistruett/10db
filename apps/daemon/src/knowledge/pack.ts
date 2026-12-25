@@ -69,6 +69,11 @@ export interface KnowledgePack {
   readonly budgetTokens: number;
   readonly usedTokens: number;
   readonly dropped: PackShelves;
+  /** Everything that did not fit, whether or not the session is told of it by name. */
+  readonly noRoom: {
+    readonly principles: readonly PackPrinciple[];
+    readonly decisions: readonly PackDecision[];
+  };
   /** What did not fit and is named to the session: every policy, and the decisions closest to the task. */
   readonly leftOut: {
     readonly policies: readonly PackPrinciple[];
@@ -176,6 +181,7 @@ export function packKnowledge(input: PackInput): KnowledgePack {
   const rest = fill(first.dropped, decisionTokens, room);
 
   const policiesOut = [...surePolicies.dropped, ...unsurePolicies.dropped];
+  const heuristicsOut = [...sureHeuristics.dropped, ...unsureHeuristics.dropped];
   return {
     policies: [...surePolicies.kept, ...unsurePolicies.kept],
     heuristics: [...sureHeuristics.kept, ...unsureHeuristics.kept],
@@ -184,9 +190,10 @@ export function packKnowledge(input: PackInput): KnowledgePack {
     usedTokens: input.budgetTokens - room.left,
     dropped: {
       policies: policiesOut.length,
-      heuristics: sureHeuristics.dropped.length + unsureHeuristics.dropped.length,
+      heuristics: heuristicsOut.length,
       decisions: rest.dropped.length,
     },
+    noRoom: { principles: [...policiesOut, ...heuristicsOut], decisions: rest.dropped },
     leftOut: {
       policies: policiesOut,
       decisions: rest.dropped.slice(0, PACK_LEFT_OUT_DECISIONS),

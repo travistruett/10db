@@ -320,6 +320,9 @@ export const McpToolInputs = {
       .enum(KnowledgeKindFilter)
       .default(KnowledgeKindFilter.Any)
       .describe('Search only decisions, only principles, or both.'),
+    about: PartPath.optional().describe(
+      'A folder or file of the repository, such as apps/desktop: only the records about it, a folder that holds it or something in it.',
+    ),
   }),
   ask_human: z.object({
     opId: OpId,

@@ -249,6 +249,10 @@ import type {
   ProjectId,
   ProjectInput,
   ProjectPartsDto,
+  RepoPathsDto,
+  RepoPathsQuery,
+  AppliesDto,
+  AppliesQuery,
   TagRecords,
   TagRecordsDto,
   TagSuggestionAsk,
@@ -1647,6 +1651,18 @@ export interface ApiServices extends PlanRecordServices {
   listKnowledge(projectId: ProjectId, query: KnowledgeListQuery): KnowledgeListDto;
   /** The parts of the project's repository, and the current records each could hold. */
   projectParts(projectId: ProjectId, signal?: AbortSignal): Promise<ProjectPartsDto>;
+  /** The folders and files below a part that the tree leaves out, or the ones whose path holds some words. */
+  repoPaths(
+    projectId: ProjectId,
+    query: RepoPathsQuery,
+    signal?: AbortSignal,
+  ): Promise<RepoPathsDto>;
+  /** The current records an agent gets for a folder or file, or for a task at one of its steps, each with why. */
+  knowledgeApplying(
+    projectId: ProjectId,
+    query: AppliesQuery,
+    signal?: AbortSignal,
+  ): Promise<AppliesDto>;
   /** What records could be tagged with, asked of the project's own account; writes nothing. */
   suggestTags(
     projectId: ProjectId,
