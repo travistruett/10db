@@ -14,7 +14,6 @@ import type { Git, WorktreeOwner } from '../git';
 import { raiseGateHostCards, type InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { takeFoundHostsReading } from '../registries';
-import { readRepoConfigFileIn } from '../sessions';
 import { BlockedRun, type GateRunner } from '../verify';
 import {
   checkInstall,
@@ -24,6 +23,7 @@ import {
   INSTALL_SUMMARY,
   PNPM_LOCKFILE,
   removeBrokenInstall,
+  readModulesRecord,
   ROOT_PACKAGE,
 } from './install-health';
 import { lockfileBackupPath, repairLockfile, withoutPnpmfileChecksum } from './lockfile-checksum';
@@ -44,20 +44,13 @@ export { INSTALL_SUMMARY, PNPM_LOCKFILE };
  */
 export type InstallMode = 'frozen' | 'update';
 
-/** The most of `.modules.yaml` read for its pnpm line: it lists every hoisted dependency. */
-const MODULES_BYTES = 8 * 1024 * 1024;
-
 /**
  * The pnpm the `.modules.yaml` of the pnpm package at `packageDir` in the copy at `root` says made
  * it, for a sentence. Opened under the copy's root, so a package folder swapped for a link is refused.
  */
 function recordedPnpm(root: string, packageDir: string): string {
   try {
-    const text = readRepoConfigFileIn(
-      root,
-      join(packageDir, 'node_modules', '.modules.yaml'),
-      MODULES_BYTES,
-    );
+    const text = readModulesRecord(root, packageDir);
     return /^packageManager:\s*(\S+)/m.exec(text ?? '')?.[1] ?? 'another pnpm';
   } catch {
     return 'another pnpm';
@@ -307,13 +300,9 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
           packageDir === ROOT_PACKAGE ? '' : `-${packageDir.replaceAll('/', '_')}`
         }.log`,
       );
-      const checkouts = [...new Set([...deps.checkouts(), worktree])];
-      const pin = (await deps.pnpmPin?.(project, packageDir)) ?? null;
-      const pnpm = await deps.resolvePnpm(env, checkouts, pin);
-      if (pnpm === null) {
-        const tail = `No trustworthy pnpm was found${
-          pin === null ? '' : ` for the pnpm@${pin} this project pins`
-        } on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.`;
+      let startedOver = false;
+      /** Why no install ran, as the whole of its log and the failure. */
+      const notRun = (tail: string, extra: { unmetNodePin?: NodePin } = {}): DependencyRefresh => {
         mkdirSync(dirname(logPath), { recursive: true });
         writeFileSync(logPath, `${tail}\n`);
         return {
@@ -321,13 +310,22 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
           exitCode: 127,
           timedOut: false,
           installs: 0,
-          startedOver: false,
+          startedOver,
           tail,
           logPath,
           blockedHosts: [],
+          ...extra,
         };
+      };
+      const checkouts = [...new Set([...deps.checkouts(), worktree])];
+      const pin = (await deps.pnpmPin?.(project, packageDir)) ?? null;
+      const pnpm = await deps.resolvePnpm(env, checkouts, pin);
+      if (pnpm === null) {
+        const tail = `No trustworthy pnpm was found${
+          pin === null ? '' : ` for the pnpm@${pin} this project pins`
+        } on the login shell's PATH: it must be a program outside the project's checkouts, not a script and not a version manager's shim.`;
+        return notRun(tail);
       }
-      let startedOver = false;
       // Why node_modules was removed, written to the log of the install that follows (the daemon's
       // log too), so a builder who finds a copy installed from scratch can read the reason.
       let reasons: string[] = [];
@@ -415,20 +413,7 @@ export function createWorktreeDependencies(deps: WorktreeDependenciesDeps): Work
       const nodePin = (await deps.nodePin?.(project, packageDir)) ?? null;
       const node = (await deps.resolveNode?.(env, checkouts, nodePin)) ?? { kind: 'default' };
       if (node.kind === 'missing' && nodePin !== null) {
-        const tail = unmetNodeSentence(nodePin);
-        mkdirSync(dirname(logPath), { recursive: true });
-        writeFileSync(logPath, `${tail}\n`);
-        return {
-          kind: 'failed',
-          exitCode: 127,
-          timedOut: false,
-          installs: 0,
-          startedOver,
-          tail,
-          logPath,
-          blockedHosts: [],
-          unmetNodePin: nodePin,
-        };
+        return notRun(unmetNodeSentence(nodePin), { unmetNodePin: nodePin });
       }
       const nodeBinDir = node.kind === 'installed' ? node.binDir : null;
       onWay?.(PassCopyDependencies.Installing);

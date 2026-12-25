@@ -3,6 +3,7 @@ import { join, relative, resolve } from 'node:path';
 import { isPlainObject } from '@10db/contracts';
 import { parse } from 'yaml';
 import { readRepoConfigFileIn } from '../sessions';
+import { readModulesRecord, ROOT_PACKAGE } from './install-health';
 
 /** The largest config file read; a bigger one counts as absent. */
 const MAX_CONFIG_BYTES = 256 * 1024;
@@ -113,20 +114,13 @@ export function buildPolicy(root: string, legacy = false): BuildPolicy {
   return { all, allowed: valid(allowed), denied: valid(denied) };
 }
 
-/** The most `.modules.yaml` is read from: it lists every hoisted dependency, so it can be large. */
-const MAX_MODULES_BYTES = 8 * 1024 * 1024;
-
 /**
  * The major version of the pnpm that made `<root>/node_modules`, which pnpm records in
  * `.modules.yaml` as `packageManager: pnpm@9.15.0`; undefined when the file or the line is missing.
  */
 export function installedPnpmMajor(root: string): number | undefined {
   try {
-    const text = readRepoConfigFileIn(
-      root,
-      join('node_modules', '.modules.yaml'),
-      MAX_MODULES_BYTES,
-    );
+    const text = readModulesRecord(root, ROOT_PACKAGE);
     if (text === null) return undefined;
     const found = /^packageManager:\s*['"]?pnpm@(\d+)\./m.exec(text);
     return found?.[1] === undefined ? undefined : Number(found[1]);

@@ -25,7 +25,7 @@ export const ROOT_PACKAGE = '.';
  * there is none. Opened by `openInRoot` under the copy's root, never under the package's own folder,
  * which a lane can swap for a link: a link anywhere below the root is refused, and any refusal throws.
  */
-function readModulesRecord(root: string, packageDir: string): string | null {
+export function readModulesRecord(root: string, packageDir: string): string | null {
   return readRepoConfigFileIn(root, join(packageDir, MODULES_RECORD), MAX_MODULES_RECORD_BYTES);
 }
 
