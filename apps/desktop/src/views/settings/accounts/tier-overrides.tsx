@@ -1,16 +1,9 @@
-import { ModelTier, type AccountId, type ModelRowDto } from '@10db/contracts';
+import { type AccountId, type ModelRowDto, MODEL_TIERS, type ModelTier } from '@10db/contracts';
 import { Select, Stack, Text } from '@mantine/core';
 import { useModelOffers, useModels } from '../../../daemon/model-queries';
 import { TIER_LABEL } from '../model-labels';
 import { modelLabel, offeredModelGroups, unlistedLabel } from '../model-setting-options';
 import type { AccountFormValues } from './account-form-values';
-
-const TIERS: readonly ModelTier[] = [
-  ModelTier.Efficient,
-  ModelTier.Balanced,
-  ModelTier.Capable,
-  ModelTier.Frontier,
-];
 
 /** The select value of a tier left to 10db. A model's value carries a prefix, so no model ID can equal it. */
 const AUTOMATIC = 'automatic';
@@ -99,7 +92,7 @@ export function TierOverrides({
           instead. A Frontier model left on Automatic follows the Capable one you pick.
         </Text>
       </div>
-      {TIERS.map((tier) => (
+      {MODEL_TIERS.map((tier) => (
         <TierSelect
           key={tier}
           label={`${TIER_LABEL[tier]} model`}

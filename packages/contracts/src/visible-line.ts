@@ -33,6 +33,14 @@ export function visibleBlock(text: string): string {
   );
 }
 
+/**
+ * Repo-controlled text with every control, format and separator character, a line feed too, shown as
+ * `\u{hex}`, as the trust cards and their confirmations show it.
+ */
+export function visibleText(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, escaped);
+}
+
 /** A command as the last, labelled paragraph of a card, after 10db's own words. */
 export function commandParagraph(command: string): string {
   return `Command: ${visibleLine(command)}`;

@@ -3,6 +3,7 @@ import {
   type InboxItemDto,
   type ProjectId,
   type WorkstreamSummaryDto,
+  andList,
 } from '@10db/contracts';
 import {
   Anchor,
@@ -20,7 +21,6 @@ import { IconChevronRight } from '@tabler/icons-react';
 import { ProjectTile } from '../../shell/project-tile';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { InboxRowItem, type OpenRow } from '../inbox/inbox-row-item';
-import { joinNames } from '../inbox/route-line';
 import classes from './factory-overview.module.css';
 import { lastMoment } from './live-groups';
 import { shortAgo } from './short-ago';
@@ -132,7 +132,7 @@ export function WaitingOnOthersPanel({
                         <Avatar size={12} radius="xl" color="gray" name={names[0] ?? '?'} />
                       }
                     >
-                      {joinNames(names)}
+                      {andList(names)}
                     </Badge>
                   </Table.Td>
                   <Table.Td style={{ maxWidth: 0 }}>

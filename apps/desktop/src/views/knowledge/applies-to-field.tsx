@@ -8,6 +8,7 @@ import {
   type KnowledgeTags,
   type KnowledgeTarget,
   type ProjectViewDto,
+  orList,
 } from '@10db/contracts';
 import {
   Button,
@@ -23,7 +24,7 @@ import {
 import { useMemo, useState } from 'react';
 import { useKinds } from '../../daemon/kind-queries';
 import { useProjectParts } from '../../daemon/knowledge-queries';
-import { kindLabel, orList, STAGE_LABELS, stagesText } from './applies-to';
+import { kindLabel, STAGE_LABELS, stagesText } from './applies-to';
 import { SCOPE_ALL_PROJECTS } from './knowledge-labels';
 import { changesIn, isHeading, partFinder, partNames, partNodes } from './knowledge-places';
 import { SuggestedTags } from './suggested-tags';

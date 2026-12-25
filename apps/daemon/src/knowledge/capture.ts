@@ -13,11 +13,10 @@ import {
   type DecisionRecording,
   type InboxAnswer,
   type InboxItemDto,
-  type KnowledgeTarget,
   type PrincipleId,
   type ProjectDto,
-  type ProjectId,
   type ProposalId,
+  targetAt,
 } from '@10db/contracts';
 import {
   askedQuestionOf,
@@ -31,20 +30,6 @@ import { quotedWords } from './quoted-words';
 import { standingRules } from './standing-rules';
 
 const PROJECT_RECORDING: DecisionRecording = { scope: KnowledgeScope.Project, area: null };
-
-function recordingTarget(r: DecisionRecording, projectId: ProjectId): KnowledgeTarget {
-  switch (r.scope) {
-    case KnowledgeScope.You:
-      return { scope: KnowledgeScope.You };
-    case KnowledgeScope.Project:
-      return { scope: KnowledgeScope.Project, projectId };
-    case KnowledgeScope.Area:
-      // DecisionRecording refuses an area scope without an area; the fallback only satisfies the type.
-      return r.area === null
-        ? { scope: KnowledgeScope.Project, projectId }
-        : { scope: KnowledgeScope.Area, projectId, area: r.area };
-  }
-}
 
 /**
  * Whether and where an answered question becomes a decision (spec §9 "Inbox answers become decisions"):
@@ -89,7 +74,7 @@ export function recordAnswerDecision(
       ? `\nAlso in the conversation: ${by.with.map((name) => quotedWords(name, 80)).join(' ')}`
       : '';
   return insertDecision(ctx, {
-    ...targetColumns(recordingTarget(recording, item.projectId)),
+    ...targetColumns(targetAt(recording, item.projectId)),
     question: askedQuestionOf(item),
     choice: answer.choice,
     rationale: by

@@ -6,6 +6,7 @@ import {
   type JudgeReplayPreviewDto,
   type JudgeReplayResultDto,
   type ReplayDecision,
+  counted,
 } from '@10db/contracts';
 import {
   Button,
@@ -46,8 +47,6 @@ const SENDS: Readonly<Record<ReplayDecision, string>> = {
   [JudgeDecision.ThreadAnswer]:
     'these questions and up to 50 Slack messages about each, with the names of the people who wrote them,',
 };
-
-const counted = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
 
 /** Each maker a replay can ask, with how many models it has and the most they could cost together. */
 function makersOf(models: JudgeReplayPreviewDto['models']) {

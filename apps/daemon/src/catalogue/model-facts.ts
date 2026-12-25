@@ -3,6 +3,7 @@ import {
   ModelSource,
   type ModelEffortDto,
   type ModelProfileDto,
+  median,
 } from '@10db/contracts';
 import { OpenRouterMeasureKind, type OpenRouterMeasure } from '@10db/db';
 
@@ -26,15 +27,6 @@ export function speedProviderFor(kind: AccountKind): string | null {
     case AccountKind.OpenRouter:
       return null;
   }
-}
-
-function median(values: readonly number[]): number | null {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  const high = sorted[mid];
-  if (high === undefined) return null;
-  const low = sorted[mid - 1];
-  return sorted.length % 2 === 1 || low === undefined ? high : (low + high) / 2;
 }
 
 /** The median p50 latency across a model's providers' fresh speed rows that have one; null when none does. */

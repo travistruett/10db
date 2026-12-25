@@ -17,6 +17,7 @@ import {
   UNSANDBOXED_DETAIL,
   type DecisionRecording,
   type InboxItemDto,
+  andList,
 } from '@10db/contracts';
 import { Badge, Button, Code, Group, Kbd, Radio, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
@@ -81,7 +82,7 @@ import {
   SendInsteadLink,
   SentNotice,
 } from './stakeholder-extras';
-import { copyRecipients, joinNames, StakeholderMode, stakeholderMode } from './route-line';
+import { copyRecipients, StakeholderMode, stakeholderMode } from './route-line';
 import { SettingsLink } from '../settings/settings-link';
 
 export interface InboxCardProps {
@@ -613,7 +614,7 @@ export function InboxCard({
         ) : null}
         {answeringMyself && item.send !== null ? (
           <SendInsteadLink
-            names={joinNames(item.send.people.filter((p) => p.recipient).map((p) => p.name))}
+            names={andList(item.send.people.filter((p) => p.recipient).map((p) => p.name))}
             onClick={() => {
               onAnswerMyself(false);
             }}

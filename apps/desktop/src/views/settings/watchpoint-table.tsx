@@ -1,4 +1,4 @@
-import type { WatchpointCostDto, WatchpointCoverage } from '@10db/contracts';
+import { counted, type WatchpointCostDto, type WatchpointCoverage } from '@10db/contracts';
 import { Box, Group, Switch, Text, Tooltip } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -66,10 +66,8 @@ export function useSortByLoudness(): readonly [boolean, (next: boolean) => void]
   return [sorted, set];
 }
 
-const count = (n: number, noun: string): string => `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
-
 function bandTotal(rows: readonly WatchpointTableRow[]): string {
-  return `${count(
+  return `${counted(
     rows.reduce((sum, row) => sum + (row.cost?.cards ?? 0), 0),
     'card',
   )} in 14 days`;
@@ -109,8 +107,8 @@ function Noise({ row, busiest }: { readonly row: WatchpointTableRow; readonly bu
     <Tooltip
       label={
         sentBack > 0
-          ? `${count(cards, 'card')}, ${String(sentBack)} sent back`
-          : count(cards, 'card')
+          ? `${counted(cards, 'card')}, ${String(sentBack)} sent back`
+          : counted(cards, 'card')
       }
       withinPortal
     >
@@ -251,7 +249,7 @@ export function WatchpointTable({
     <>
       <Box className={classes['tools']}>
         <Text size="sm" c="dimmed">
-          {`${count(rows.length, 'watchpoint')}, ${sorted ? 'loudest first' : 'in your order'}`}
+          {`${counted(rows.length, 'watchpoint')}, ${sorted ? 'loudest first' : 'in your order'}`}
         </Text>
         <Switch
           label="Sort by Loudness"

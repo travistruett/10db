@@ -1,9 +1,9 @@
+import { STEP_LABEL } from '@10db/contracts';
 import type { StepFinding, WorkstreamStep } from '@10db/contracts';
 import { Button, Group, Stack, Text, Textarea, Tooltip } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useNow } from '../../shell/relative';
 import { ShowAllFold } from '../../shell/show-all-fold';
-import { STEP_LABEL } from './step-names';
 import classes from './task-drawer.module.css';
 import type { TaskHeadline } from './task-headline';
 import type { TaskAction, TaskActions } from './use-task-actions';

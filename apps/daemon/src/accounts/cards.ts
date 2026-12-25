@@ -246,6 +246,8 @@ export function limitName(limitType: string | null, models: readonly NamedModel[
   const named = models.filter((m) => keyOf(m.id) === tail);
   const [only] = named;
   if (only !== undefined && named.length === 1) return `weekly ${only.name} limit`;
+  // Only an underscore ends a word of a limit's key, so `titleCase`, which also splits at hyphens and spaces,
+  // is not used.
   const words = tail
     .split('_')
     .filter((word) => word !== '')

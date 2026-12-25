@@ -1,4 +1,4 @@
-import type { ShapePreviewClash, ShapePreviewItem } from '@10db/contracts';
+import { andList, type ShapePreviewClash, type ShapePreviewItem } from '@10db/contracts';
 
 // Shape spec §10.2. A pure simulation of the project's lanes: running work holds its lanes first,
 // queued work next, then the draft's tasks, longest chain first. A task starts once its
@@ -78,11 +78,6 @@ function waitsOn(
   return false;
 }
 
-function joinTitles(titles: readonly string[]): string {
-  const last = titles[titles.length - 1] ?? '';
-  return titles.length === 1 ? last : `${titles.slice(0, -1).join(', ')} and ${last}`;
-}
-
 /** One line per area that tasks claim and nothing orders: they will run one after the other. */
 function clashesOf(items: readonly ScheduleItem[]): ShapePreviewClash[] {
   const byKey = new Map(items.map((i) => [i.key, i]));
@@ -109,9 +104,9 @@ function clashesOf(items: readonly ScheduleItem[]): ShapePreviewClash[] {
     const titles = group.map((i) => i.title);
     let text: string;
     if (held.length > 0 && draft.length > 0) {
-      text = `${joinTitles(draft.map((i) => i.title))} ${draft.length === 1 ? 'claims' : 'claim'} ${area}, which ${joinTitles(held.map((i) => i.title))} ${held.length === 1 ? 'holds' : 'hold'}: ${draft.length === 1 ? "it'll" : "they'll"} wait for it`;
+      text = `${andList(draft.map((i) => i.title))} ${draft.length === 1 ? 'claims' : 'claim'} ${area}, which ${andList(held.map((i) => i.title))} ${held.length === 1 ? 'holds' : 'hold'}: ${draft.length === 1 ? "it'll" : "they'll"} wait for it`;
     } else {
-      text = `${joinTitles(titles)} ${titles.length === 2 ? 'both' : 'all'} claim ${area}: they'll run one after the other`;
+      text = `${andList(titles)} ${titles.length === 2 ? 'both' : 'all'} claim ${area}: they'll run one after the other`;
     }
     out.push({ area, titles, text });
   }

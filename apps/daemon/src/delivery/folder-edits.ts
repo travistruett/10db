@@ -6,6 +6,7 @@ import {
   type ProjectDto,
   type TaskId,
   type WorkstreamId,
+  firstFew,
 } from '@10db/contracts';
 import { getTask, listToolActivity, listWorkstreams, type DbReader } from '@10db/db';
 import { findCompanions, MAX_COMPANIONS, type Companion } from './folder-companions';
@@ -89,9 +90,10 @@ export function attributeFolderEdits(
 
 /** The first few companions' paths, with how many more there are. */
 function listCompanions(companions: readonly Companion[]): string {
-  const shown = companions.slice(0, 3).map((c) => c.path);
-  const more = companions.length - shown.length;
-  return more > 0 ? `${shown.join(', ')} and ${String(more)} more` : shown.join(', ');
+  return firstFew(
+    companions.map((c) => c.path),
+    3,
+  );
 }
 
 /** `- path (goes with other)` for each. */

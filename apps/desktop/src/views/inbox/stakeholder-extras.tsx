@@ -1,4 +1,10 @@
-import { SendState, type AskedQuestion, type InboxItemDto, type PersonDto } from '@10db/contracts';
+import {
+  SendState,
+  type AskedQuestion,
+  type InboxItemDto,
+  type PersonDto,
+  andList,
+} from '@10db/contracts';
 import {
   Alert,
   Anchor,
@@ -22,7 +28,7 @@ import {
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { AskSomeone } from './ask-someone';
 import { plainMessage } from './plain-message';
-import { askedToCopy, copyReason, joinNames, routeLine, StakeholderMode } from './route-line';
+import { askedToCopy, copyReason, routeLine, StakeholderMode } from './route-line';
 import { TakeBackModal } from './take-back-modal';
 
 /** The route line of a card that is not showing a draft: why this person, and Change. */
@@ -71,7 +77,7 @@ export function ComposedMessage({
   );
   const message = compose.isSuccess ? plainMessage(compose.data.text) : undefined;
   const slack = useProjectIntegrations(item.projectId).data?.slack;
-  const why = joinNames(recipients.map((p) => `${p.name} ${copyReason(p, slack)}`));
+  const why = andList(recipients.map((p) => `${p.name} ${copyReason(p, slack)}`));
   return (
     <Stack gap="xs">
       <Group justify="space-between" wrap="nowrap" gap="md">
@@ -351,8 +357,8 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
       );
     const title =
       send.returnedReason === 'disagreed'
-        ? `${joinNames(names)} disagree`
-        : `${joinNames(names)} ${names.length > 1 ? "haven't" : "hasn't"} answered in ${String(timers.data?.returnAfterHours ?? 8)} hours`;
+        ? `${andList(names)} disagree`
+        : `${andList(names)} ${names.length > 1 ? "haven't" : "hasn't"} answered in ${String(timers.data?.returnAfterHours ?? 8)} hours`;
     return (
       <Alert color="yellow" variant="light" title={title}>
         <Stack gap="sm">

@@ -1,4 +1,4 @@
-import { HazardEntryKind, type HazardAdditionDto, type ProjectDto } from '@10db/contracts';
+import { HazardEntryKind, type HazardAdditionDto, type ProjectDto, counted } from '@10db/contracts';
 import {
   ActionIcon,
   Alert,
@@ -33,9 +33,6 @@ export function foundIn(addition: HazardAdditionDto): string {
   return line === undefined ? `Found in ${file}` : `Found in ${file}, line ${String(line)}`;
 }
 
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /**
  * What Look Again found, and how many removals wait on the Inbox: lines under the Hazards heading. Removals are
  * never applied here; they wait on one Inbox card.
@@ -66,7 +63,7 @@ export function HazardLookStatus({
         <Text size="sm">
           {look.data.added === 0
             ? 'Looked again: nothing new to add.'
-            : `Looked again. Added ${plural(look.data.added, 'thing', 'things')}.`}
+            : `Looked again. Added ${counted(look.data.added, 'thing', 'things')}.`}
         </Text>
       ) : null}
       {look.data?.ok === false ? (
@@ -175,7 +172,7 @@ export function FoundByTendb({ project }: { readonly project: ProjectDto }) {
             Found by 10db
           </Text>
           <Text size="sm" c="dimmed">
-            {plural(additions.length, 'addition', 'additions')}
+            {counted(additions.length, 'addition', 'additions')}
           </Text>
         </Group>
       </UnstyledButton>

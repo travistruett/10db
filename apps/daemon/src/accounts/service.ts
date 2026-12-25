@@ -21,7 +21,6 @@ import {
   type AccountIdentityDto,
   type AccountPatch,
   type AccountPauseDto,
-  type AccountSignInDto,
   type AccountUsageDto,
 } from '@10db/contracts';
 import {
@@ -40,7 +39,6 @@ import {
   accountItemLabel,
   KeychainError,
   secretFingerprint,
-  signInCommandFor,
   type Keychain,
   type Launcher,
 } from '../environment';
@@ -157,11 +155,6 @@ export function createAccountService(deps: {
     deps.runtime.saved(id);
     deps.onSaved();
   };
-  const signInOf = (account: AccountDto): AccountSignInDto | null =>
-    signsInWithLogin(account.kind)
-      ? { accountId: account.id, configDir: account.configDir, command: signInCommandFor(account) }
-      : null;
-
   /** The one sign-in in progress, or being started, across all accounts. */
   let connecting: ConnectSlot | null = null;
   let stopping = false;
@@ -231,7 +224,7 @@ export function createAccountService(deps: {
         return created;
       });
       deps.onCreated?.();
-      return { account, signIn: signInOf(account) };
+      return { account };
     },
     patch(id, patch) {
       const account = deps.state.write((ctx) => patchAccount(ctx, id, patch));

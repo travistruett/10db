@@ -1,3 +1,4 @@
+import { counted } from '@10db/contracts';
 import { Text, Tooltip } from '@mantine/core';
 import { IconPin } from '@tabler/icons-react';
 import classes from './plan-rows.module.css';
@@ -18,8 +19,6 @@ export interface RowChipFacts {
   readonly notes?: number;
   readonly pinned?: boolean;
 }
-
-const plural = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
 
 /** The small dim facts at a row's right, no color: the round's mark, kind, spec and pin in words, and notes as an icon and a count. */
 export function RowChips({ facts }: { readonly facts: RowChipFacts }) {
@@ -59,8 +58,8 @@ export function RowChips({ facts }: { readonly facts: RowChipFacts }) {
       ) : null}
       {notes === 0 ? null : (
         <Tooltip label="Open review notes: open the row to read them">
-          <Text span fz={12} role="img" aria-label={plural(notes, 'note')}>
-            {plural(notes, 'note')}
+          <Text span fz={12} role="img" aria-label={counted(notes, 'note')}>
+            {counted(notes, 'note')}
           </Text>
         </Tooltip>
       )}

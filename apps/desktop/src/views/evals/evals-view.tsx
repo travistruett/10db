@@ -5,6 +5,7 @@ import {
   type EvalDriftDto,
   type EvalsDto,
   type ProjectViewDto,
+  counted,
 } from '@10db/contracts';
 import { Button, Code, Container, Group, Menu, Paper, Stack, Text, Tooltip } from '@mantine/core';
 import { IconFlask, IconPlus, IconRefresh, IconSparkles } from '@tabler/icons-react';
@@ -128,10 +129,6 @@ function AssessmentNotice({
     );
   return null;
 }
-
-/** A count and its noun, singular for one. */
-const counted = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 /** What changed since the last assessment that it misses, and the button that brings it up to date. */
 function SinceAssessment({

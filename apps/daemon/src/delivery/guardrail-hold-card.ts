@@ -6,6 +6,7 @@ import {
   type BatchId,
   type InboxAnswer,
   type InboxItemDto,
+  firstLines,
 } from '@10db/contracts';
 import {
   deleteAppSetting,
@@ -49,8 +50,10 @@ function labelsOf(reading: GuardrailReading): string[] {
 export function guardrailHoldCard(root: BatchDto, prUrl: string, reading: GuardrailReading): Card {
   const readable = reading.hits !== null && reading.diffHash !== null;
   const hits = reading.hits ?? [];
-  const listed = hits.slice(0, LISTED_PATHS).map((hit) => `- ${hit.path}`);
-  if (hits.length > LISTED_PATHS) listed.push(`- and ${String(hits.length - LISTED_PATHS)} more`);
+  const listed = firstLines(
+    hits.map((hit) => hit.path),
+    LISTED_PATHS,
+  );
   const body = readable
     ? [
         `Pull request: ${prUrl}`,

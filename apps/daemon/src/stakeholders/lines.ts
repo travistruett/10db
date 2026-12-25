@@ -1,3 +1,4 @@
+import { andList, orList } from '@10db/contracts';
 import { escapeMrkdwn } from './escape';
 
 /** A Slack user id, the only thing a mention is ever built from. */
@@ -12,17 +13,7 @@ function mentions(userIds: readonly string[]): string {
 
 /** "Mark", "Mark and Ana", "Mark, Ana and Lee", each name escaped. */
 export function joinNames(names: readonly string[]): string {
-  const safe = names.map(escapeMrkdwn);
-  const last = safe.at(-1);
-  if (last === undefined) return '';
-  return safe.length === 1 ? last : `${safe.slice(0, -1).join(', ')} and ${last}`;
-}
-
-/** "A or B", "A, B or C". */
-function orList(letters: readonly string[]): string {
-  const last = letters.at(-1);
-  if (last === undefined) return '';
-  return letters.length === 1 ? last : `${letters.slice(0, -1).join(', ')} or ${last}`;
+  return andList(names.map(escapeMrkdwn));
 }
 
 /**

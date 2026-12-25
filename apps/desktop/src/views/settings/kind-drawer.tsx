@@ -9,6 +9,7 @@ import {
   StepRole,
   type CellSetting,
   type KindDto,
+  titleCase,
 } from '@10db/contracts';
 import {
   Accordion,
@@ -68,13 +69,7 @@ const EMPTY_DRAFT: Draft = {
 const draftOf = (kind: KindDto | null): Draft => (kind === null ? EMPTY_DRAFT : { ...kind });
 
 /** A craft skill as the list shows it: "test-first" reads "Test First". */
-const skillLabel = (name: SkillName): string =>
-  name
-    .split('-')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-
-const CRAFT_OPTIONS = SKILL_NAMES.map((name) => ({ value: name, label: skillLabel(name) }));
+const CRAFT_OPTIONS = SKILL_NAMES.map((name) => ({ value: name, label: titleCase(name) }));
 
 /**
  * The craft skills, then the builder's own by folder name. One the kind names that is not among `folders` stays

@@ -12,6 +12,7 @@ import {
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
+  counted,
 } from '@10db/contracts';
 import { getWorkstreamRow, listWorkstreamPlaces, type DbReader, type Json } from '@10db/db';
 import type { Logger } from '../log';
@@ -33,10 +34,6 @@ export { OutOfMovesDetail, OutOfMovesKind };
 /** The kinds a card is still raised for. */
 type RaisedKind = Exclude<OutOfMovesKind, 'unproven'>;
 
-function count(n: number, one: string, many: string): string {
-  return `${String(n)} ${n === 1 ? one : many}`;
-}
-
 function options(input: {
   readonly kind: RaisedKind;
   readonly more: number;
@@ -47,7 +44,7 @@ function options(input: {
       return [
         {
           label: OutOfMovesChoice.More,
-          description: `Starts up to ${count(input.more, 'more fix task', 'more fix tasks')}, then runs the checks again.`,
+          description: `Starts up to ${counted(input.more, 'more fix task', 'more fix tasks')}, then runs the checks again.`,
         },
         { label: OutOfMovesChoice.Change, description: 'Starts one fix task that gets your note.' },
         { label: OutOfMovesChoice.Drop, description: 'Closes this work without merging it.' },
@@ -56,7 +53,7 @@ function options(input: {
       return [
         {
           label: OutOfMovesChoice.More,
-          description: `Runs the checks again, with up to ${count(input.more, 'more fix', 'more fixes')}.`,
+          description: `Runs the checks again, with up to ${counted(input.more, 'more fix', 'more fixes')}.`,
         },
         {
           label: OutOfMovesChoice.Change,
@@ -95,7 +92,7 @@ function options(input: {
       return [
         {
           label: OutOfMovesChoice.More,
-          description: `Runs the task again, with up to ${count(input.more, 'more attempt', 'more attempts')}.`,
+          description: `Runs the task again, with up to ${counted(input.more, 'more attempt', 'more attempts')}.`,
         },
         {
           label: OutOfMovesChoice.Change,

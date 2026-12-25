@@ -20,6 +20,7 @@ import {
   type TaskId,
   type ShapeAcceptDto,
   type ShapeUndoAcceptResult,
+  counted,
 } from '@10db/contracts';
 import {
   cancelNeverStartedTask,
@@ -408,8 +409,6 @@ export function undoAccept(
     else for (const id of landing.members) if (made.has(id)) leaveLandingGroup(ctx, id);
   }
 
-  const taken = (n: number, one: string, many: string): string =>
-    `${String(n)} ${n === 1 ? one : many}`;
   const result: ShapeUndoAcceptResult = {
     goals: reach.goals.length,
     tasks: reach.liveTaskIds.length,
@@ -424,12 +423,12 @@ export function undoAccept(
   patchShape(ctx, shapeId, { state: ShapeState.Proposed });
   markShapeAcceptUndone(ctx, acceptId);
   const parts = [
-    ...(result.goals > 0 ? [taken(result.goals, 'goal', 'goals')] : []),
-    ...(result.tasks > 0 ? [taken(result.tasks, 'task', 'tasks')] : []),
+    ...(result.goals > 0 ? [counted(result.goals, 'goal', 'goals')] : []),
+    ...(result.tasks > 0 ? [counted(result.tasks, 'task', 'tasks')] : []),
   ];
   const withdrew = [
-    ...(result.decisions > 0 ? [taken(result.decisions, 'decision', 'decisions')] : []),
-    ...(result.principles > 0 ? [taken(result.principles, 'principle', 'principles')] : []),
+    ...(result.decisions > 0 ? [counted(result.decisions, 'decision', 'decisions')] : []),
+    ...(result.principles > 0 ? [counted(result.principles, 'principle', 'principles')] : []),
   ];
   const body = [
     `Undid Accept${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,

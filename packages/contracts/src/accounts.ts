@@ -348,14 +348,6 @@ export const AccountPauseDto = z.object({
 });
 export type AccountPauseDto = z.infer<typeof AccountPauseDto>;
 
-/** How to sign a subscription account in with the unmodified `claude` (spec §5). */
-export const AccountSignInDto = z.object({
-  accountId: AccountId,
-  configDir: z.string().nullable(),
-  command: z.string(),
-});
-export type AccountSignInDto = z.infer<typeof AccountSignInDto>;
-
 /**
  * `POST /accounts/:accountId/connect`: a browser sign-in has started. An agent that names its sign-in
  * page (Codex) gives OpenAI's own, checked by `isSignInUrl`; one that opens the browser itself (Claude
@@ -393,10 +385,9 @@ export const AccountLoginEndedData = z.object({
 });
 export type AccountLoginEndedData = z.infer<typeof AccountLoginEndedData>;
 
-/** `POST /accounts`: the account, and its sign-in steps when it is a subscription. */
+/** `POST /accounts`: the account. */
 export const AccountCreatedDto = z.object({
   account: AccountDto,
-  signIn: AccountSignInDto.nullable(),
 });
 export type AccountCreatedDto = z.infer<typeof AccountCreatedDto>;
 

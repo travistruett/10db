@@ -9,6 +9,7 @@ import {
   WorkstreamState,
   type BatchDto,
   type WorkstreamSummaryDto,
+  andList,
 } from '@10db/contracts';
 import { Alert, Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
@@ -19,13 +20,6 @@ import { AddFixTask } from './batch/add-fix-task';
 import { CopyName } from './copy-name';
 
 const B = BatchState;
-
-/** `A`, `A and B`, `A, B and C`. */
-function joinNames(names: readonly string[]): string {
-  return names.length < 2
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
-}
 
 export interface BatchPanelProps {
   readonly batch: BatchDto;
@@ -171,7 +165,7 @@ export function BatchPanel({
       ) : null}
       {canShipAnyway && shipsFailed.length > 0 ? (
         <Text size="xs" c="dimmed">
-          {`Ship anyway puts the commits of ${joinNames(shipsFailed)}, which failed, in the pull request.`}
+          {`Ship anyway puts the commits of ${andList(shipsFailed)}, which failed, in the pull request.`}
         </Text>
       ) : null}
       {canAbandon ? (

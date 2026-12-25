@@ -16,7 +16,7 @@ import { getAccountRow } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
-import { secretFingerprint } from '../src/environment';
+import { secretFingerprint, signInCommandFor } from '../src/environment';
 import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { taskListOf } from './task-list';
@@ -90,12 +90,11 @@ describe('accounts over HTTP', () => {
     const repo = createTempRepo();
     try {
       const { api, keychain, state } = await start();
-      const { account, signIn } = await api.post('/accounts', AccountCreatedDto, {
+      const { account } = await api.post('/accounts', AccountCreatedDto, {
         kind: 'anthropic_api_key',
         label: 'API key',
         monthlyCapUsd: 100,
       });
-      expect(signIn).toBeNull();
       expect(account.secretSet).toBe(false);
       // Work waiting on the account raises a card, so the inbox has something that could leak.
       await startedTaskOn(api, repo.path, account.id);
@@ -168,7 +167,7 @@ describe('accounts over HTTP', () => {
 
   it('creates a subscription with a private config directory and a sign-in command quoting its path', async () => {
     const { api } = await start();
-    const { account, signIn } = await api.post('/accounts', AccountCreatedDto, {
+    const { account } = await api.post('/accounts', AccountCreatedDto, {
       kind: 'claude_subscription',
       label: 'Company A',
     });
@@ -180,6 +179,6 @@ describe('accounts over HTTP', () => {
       join(data.path, 'accounts'),
     ])
       expect(statSync(dir).mode & 0o777, dir).toBe(0o700);
-    expect(signIn?.command).toBe(`CLAUDE_CONFIG_DIR='${configDir}' claude /login`);
+    expect(signInCommandFor(account)).toBe(`CLAUDE_CONFIG_DIR='${configDir}' claude /login`);
   });
 });

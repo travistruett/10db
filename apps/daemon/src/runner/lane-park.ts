@@ -1,5 +1,5 @@
 import type { WorkstreamId } from '@10db/contracts';
-import { ClaimKind, WorkstreamState } from '@10db/contracts';
+import { ClaimKind, WorkstreamState, firstFew } from '@10db/contracts';
 import {
   getProject,
   getTaskKeptWork,
@@ -478,10 +478,8 @@ const UNOWNED_LISTED = 20;
 /** Tells the builder which changed files in Your folder no task holds; 10db leaves them as they are. */
 function postUnownedNotice(w: WriteContext, row: WorkstreamRow, unowned: readonly string[]): void {
   const key = `lane-park-unowned:${row.projectId}`;
-  const shown = unowned.slice(0, UNOWNED_LISTED).join(', ');
-  const more =
-    unowned.length > UNOWNED_LISTED ? ` and ${String(unowned.length - UNOWNED_LISTED)} more` : '';
-  const body = `These changed files in Your folder belong to no running task, so 10db left them as they are: ${shown}${more}.`;
+  const listed = firstFew(unowned, UNOWNED_LISTED);
+  const body = `These changed files in Your folder belong to no running task, so 10db left them as they are: ${listed}.`;
   // The same files, told again by the next park, are not news.
   if (latestProjectNoticeBody(w.tx, row.projectId, key) === body) return;
   postNotice(w, {

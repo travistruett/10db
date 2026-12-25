@@ -1,4 +1,4 @@
-import { McpTransport, type RepoMcpServerDto } from '@10db/contracts';
+import { McpTransport, type RepoMcpServerDto, visibleText } from '@10db/contracts';
 import {
   Alert,
   Badge,
@@ -16,7 +16,6 @@ import {
 } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { Fragment, useState, type ReactNode } from 'react';
-import { visibleText } from './visible-text';
 import { ModalActions } from '../../../shell/modal-actions';
 
 /** Commands that fetch a package when they start. */

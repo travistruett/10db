@@ -51,17 +51,15 @@ describe('a Plan record through the daemon', () => {
     const projectId = await seed();
     const shapeId = await importJson(projectId, bundleJson(projectId));
     const record = await api().get(`/shapes/${shapeId}/record`, PlanRecordDto);
-    expect(record).toMatchObject({ shapeId, title: 'Remote host' });
+    expect(record).toMatchObject({ title: 'Remote host' });
     expect(record.importedAt).not.toBeNull();
     expect(record.origin).toMatchObject({ kind: 'claude_code', session: 'ses-abc' });
-    expect(record.documents.map((d) => [d.key, d.kind, d.effortKey])).toEqual([
-      ['p1', 'plan', null],
-      ['s1', 'spec', 'g1'],
+    expect(record.documents.map((d) => [d.key, d.kind])).toEqual([
+      ['p1', 'plan'],
+      ['s1', 'spec'],
     ]);
     const p1 = record.documents[0];
-    expect(p1?.revisions.map((r) => [r.number, r.bundleNumber, r.note, r.author])).toEqual([
-      [1, 1, 'first', 'opus'],
-    ]);
+    expect(p1?.revisions.map((r) => [r.number, r.note])).toEqual([[1, 'first']]);
     expect(p1?.revisions[0]?.sections.map((s) => [s.slug, s.level])).toEqual([
       ['remote-host-plan', 1],
       ['task-1', 2],
@@ -88,7 +86,7 @@ describe('a Plan record through the daemon', () => {
       `/shapes/${shapeId}/documents/${documentId}/revisions/1`,
       PlanDocumentRevisionDto,
     );
-    expect(revision).toEqual({ documentId, key: 'p1', number: 1, title: 'P1', body: P1_BODY });
+    expect(revision).toEqual({ body: P1_BODY });
     await expect(
       api().get(`/shapes/${shapeId}/documents/${documentId}/revisions/2`, z.unknown()),
     ).rejects.toThrow('-> 404');

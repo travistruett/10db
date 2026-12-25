@@ -83,6 +83,28 @@ export interface TargetColumns {
   readonly area: string | null;
 }
 
+/**
+ * The target at a scope and area, in a project. An area scope that names no area is the whole project: the
+ * schemas that take a scope refuse that pair, so only the types allow it.
+ */
+export function targetAt(
+  place: { readonly scope: KnowledgeScope; readonly area?: string | null | undefined },
+  projectId: ProjectId,
+): KnowledgeTarget {
+  switch (place.scope) {
+    case KnowledgeScope.You:
+      return { scope: KnowledgeScope.You };
+    case KnowledgeScope.Project:
+      return { scope: KnowledgeScope.Project, projectId };
+    case KnowledgeScope.Area: {
+      const area = place.area ?? null;
+      return area === null
+        ? { scope: KnowledgeScope.Project, projectId }
+        : { scope: KnowledgeScope.Area, projectId, area };
+    }
+  }
+}
+
 /** The stored columns for a target. A `you` record has no project, so it applies in every project. */
 export function targetColumns(target: KnowledgeTarget): TargetColumns {
   switch (target.scope) {

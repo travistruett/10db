@@ -7,6 +7,7 @@ import {
   type InboxItemDto,
   type InboxOption,
   type ProjectId,
+  counted,
 } from '@10db/contracts';
 import {
   findOpenByFoldKey,
@@ -90,9 +91,6 @@ const OPTIONS: readonly InboxOption[] = [
   },
 ];
 
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 interface Rendered {
   readonly title: string;
   readonly body: string;
@@ -103,7 +101,7 @@ interface Rendered {
 function render(name: string, detail: Readonly<Record<string, Json>>): Rendered {
   const runs = causeSymptomsOf(detail)?.keys.length ?? 0;
   const label = z.string().safeParse(detail[CAUSE_CRASH_LABEL]).data ?? 'the check machinery';
-  const title = `${name}'s gate keeps crashing: ${label} (${plural(runs, 'run', 'runs')})`;
+  const title = `${name}'s gate keeps crashing: ${label} (${counted(runs, 'run', 'runs')})`;
   const body = withHoldingUp(
     `Tasks’ checks failed the same way within the hour: ${label}. That is the machinery, not their code, so they are not sent back and lose no attempt. Held gates run again every 15 minutes, and this card closes after two checks of the project pass.`,
     detail,

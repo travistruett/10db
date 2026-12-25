@@ -7,6 +7,7 @@ import {
   type InboxItemDto,
   type PersonDto,
   type ProjectSlackDto,
+  andList,
 } from '@10db/contracts';
 
 /** What the card shows for a question that may go to someone else. */
@@ -102,13 +103,6 @@ export function copyReason(person: PersonDto, slack: ProjectSlackDto | undefined
   return name === null ? "isn't in this project's Slack" : `isn't in ${name}'s Slack`;
 }
 
-/** "Mark", "Mark and Ana", "Mark, Ana and Lee". */
-export function joinNames(names: readonly string[]): string {
-  const last = names.at(-1);
-  if (last === undefined) return '';
-  return names.length === 1 ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
-}
-
 const CATEGORY_WORDS: Readonly<Record<QuestionCategory, string>> = {
   [QuestionCategory.Product]: 'Product',
   [QuestionCategory.Design]: 'Design',
@@ -133,7 +127,7 @@ export function routeLine(
   if (item.routedBy === RoutedBy.TriagePending)
     return { text: 'Finding who answers…', pending: true };
   const names = (named ?? recipientsOf(item, people)).map((p) => p.name);
-  const who = joinNames(names.length > 0 ? names : item.assignees);
+  const who = andList(names.length > 0 ? names : item.assignees);
   // Named recipients come from the send, not the card, so who chose them is not the card's to say.
   const by =
     named !== undefined

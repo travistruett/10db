@@ -1,10 +1,8 @@
 import { z } from 'zod';
 import {
-  DecisionId,
   ProjectId,
   ShapeAttachmentId,
   ShapeFindingId,
-  ShapeId,
   ShapeProposalId,
   TaskId,
   WorkstreamId,
@@ -22,7 +20,6 @@ import {
 } from './plan-record';
 import {
   ShapeFindingKind,
-  ShapeFindingReviewer,
   ShapeFindingSeverity,
   ShapeFindingState,
   ShapeProposalState,
@@ -39,11 +36,7 @@ type ValueOf<T> = T[keyof T];
 
 export const PlanRecordRevision = z.object({
   number: z.int().min(1),
-  /** The bundle's own number for it; null for a revision 10db wrote. */
-  bundleNumber: z.int().min(1).nullable(),
-  sha256: z.string(),
   note: z.string().nullable(),
-  author: z.string().nullable(),
   authoredAt: Timestamp.nullable(),
   createdAt: Timestamp,
   sections: z.array(SectionIndexEntry),
@@ -56,8 +49,6 @@ export const PlanRecordDocument = z.object({
   key: z.string(),
   kind: z.enum([...Object.values(PlanDocumentKind), 'eval']),
   title: z.string(),
-  /** The goal key a spec or an eval is the spec of; null for the rest. */
-  effortKey: z.string().nullable(),
   /** Oldest first. */
   revisions: z.array(PlanRecordRevision),
 });
@@ -65,7 +56,6 @@ export type PlanRecordDocument = z.infer<typeof PlanRecordDocument>;
 
 /** `GET /shapes/:shapeId/record`: the documents whole, and how many rows each list holds. */
 export const PlanRecordDto = z.object({
-  shapeId: ShapeId,
   projectId: ProjectId,
   title: z.string(),
   importedAt: Timestamp.nullable(),
@@ -83,10 +73,6 @@ export type PlanRecordDto = z.infer<typeof PlanRecordDto>;
 
 /** `GET /shapes/:shapeId/documents/:documentId/revisions/:number`: one revision's text, byte for byte. */
 export const PlanDocumentRevisionDto = z.object({
-  documentId: ShapeAttachmentId,
-  key: z.string(),
-  number: z.int().min(1),
-  title: z.string(),
   body: z.string(),
 });
 export type PlanDocumentRevisionDto = z.infer<typeof PlanDocumentRevisionDto>;
@@ -117,12 +103,11 @@ const RecordState = z.enum([
 
 /**
  * The query string of `GET /shapes/:shapeId/record/:list`. `state` narrows every list but tasks;
- * `kind` narrows evidence by entry kind and reviews by finding kind; `document` narrows reviews.
+ * `kind` narrows evidence by entry kind and reviews by finding kind.
  */
 export const PlanRecordQuery = z.strictObject({
   state: RecordState.optional(),
   kind: z.enum([...Object.values(PlanEntryKind), ...Object.values(ShapeFindingKind)]).optional(),
-  document: z.string().min(1).max(200).optional(),
   q: z.string().trim().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce
@@ -149,8 +134,6 @@ export const PlanDecisionRow = z.object({
   /** The day the builder decided it; null for one still open. */
   decidedAt: z.iso.date().nullable(),
   state: z.enum(ShapeProposalState),
-  /** The Knowledge decision Convert wrote for it; null when none was. */
-  decisionId: DecisionId.nullable(),
 });
 export type PlanDecisionRow = z.infer<typeof PlanDecisionRow>;
 
@@ -167,11 +150,9 @@ export const PlanEvidenceRow = z.object({
   key: z.string(),
   kind: z.enum(PlanEntryKind),
   title: z.string(),
-  version: z.int().min(1),
   /** The entry's body as its kind's schema reads it (`PlanEntryBody`). */
   body: z.record(z.string(), z.unknown()),
   anchors: z.array(PlanAnchor),
-  sources: z.array(z.string()),
   verified: z.boolean(),
   checkedAt: z.string().nullable(),
   state: z.enum(PlanEntryState),
@@ -190,7 +171,6 @@ export const PlanReviewRow = z.object({
   round: z.int().min(0),
   /** The reviewer's own name when the record has it, else the session reviewer. */
   reviewer: z.string(),
-  reviewerKind: z.enum(ShapeFindingReviewer),
   kind: z.enum(ShapeFindingKind),
   severity: z.enum(ShapeFindingSeverity).nullable(),
   severityText: z.string().nullable(),
@@ -275,9 +255,6 @@ export type PlanRecordPage = z.infer<typeof PlanRecordPage>;
 export const TaskPlanContextDto = z.object({
   context: z
     .object({
-      shapeId: ShapeId,
-      /** The Plan's title. */
-      title: z.string(),
       /** `doc#slug`. */
       ref: z.string(),
       revision: z.int().min(1),

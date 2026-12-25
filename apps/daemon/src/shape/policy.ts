@@ -1,4 +1,4 @@
-import { ShapeReviewer, ShapeToolName } from '@10db/contracts';
+import { ShapeReviewer, ShapeToolName, orList } from '@10db/contracts';
 import type { ShapeAgentDefinition } from '../sessions';
 import { PLAN_CODE_RESEARCHER, type PLAN_REVIEWERS } from './confinement';
 
@@ -107,8 +107,7 @@ function agentModelAdvice(agentModels: readonly string[]): string {
   if (agentModels.length === 0)
     return "Agents run on the session's model; do not name a model on the Agent call.";
   const quoted = agentModels.map((model) => `"${model}"`);
-  const last = quoted.pop();
-  const list = quoted.length === 0 ? (last ?? '') : `${quoted.join(', ')} or ${last ?? ''}`;
+  const list = orList(quoted);
   return `When the builder asks for a model, name it on the Agent call (model ${list}); otherwise leave model out and the agent runs on yours.`;
 }
 

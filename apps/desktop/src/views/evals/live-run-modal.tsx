@@ -12,6 +12,7 @@ import {
   type EvalLivePreviewDto,
   type EvalLiveRunDto,
   type ProjectId,
+  andList,
 } from '@10db/contracts';
 import { Button, Code, Group, Modal, NumberInput, Select, Stack, Text } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -392,12 +393,6 @@ function keyLimitText(billing: EvalLiveBillingDto): string | null {
   return `This key's own OpenRouter limit: ${costText(billing.keyLimitUsd)}${left}`;
 }
 
-/** A list of words as a sentence says it: `a`, `a and b`, `a, b and c`. */
-function listWords(words: readonly string[]): string {
-  if (words.length <= 1) return words.join('');
-  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1] ?? ''}`;
-}
-
 /** The suite spends a provider's key that 10db hands it, and none of the builder's accounts can pay for it. */
 function noPayer(billing: EvalLiveBillingDto): boolean {
   return billing.provider !== null && billing.keyFile === null && billing.accounts.length === 0;
@@ -422,7 +417,7 @@ function ChargeTo({ billing }: { readonly billing: EvalLiveBillingDto }) {
   } else if (billing.provider === null) {
     body = <Text size="sm">The keys in this suite&apos;s own setup</Text>;
   } else {
-    const kinds = listWords(billing.payKinds.map((k) => PAYER_WORDS[k]));
+    const kinds = andList(billing.payKinds.map((k) => PAYER_WORDS[k]));
     body = (
       <Stack gap={6} align="flex-start">
         <Text size="sm" c="yellow">

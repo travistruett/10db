@@ -6,6 +6,7 @@ import {
   type KindDto,
   type TaskId,
   type JudgeCallId,
+  rigorTitle,
 } from '@10db/contracts';
 import {
   fenced,
@@ -133,8 +134,6 @@ export function kindsRequest(kinds: readonly AskedKind[], asked: Asked): AssessR
   };
 }
 
-const title = (rigor: Rigor): string => rigor.charAt(0).toUpperCase() + rigor.slice(1);
-
 /** What the judge chose, the call that said so and the reason shown on the card. */
 export interface JudgedRigor {
   readonly value: Rigor;
@@ -149,7 +148,7 @@ export function readRigor(answer: JudgeAnswer, floor: number): JudgedRigor | nul
   if (value === undefined) return null;
   return {
     value,
-    reason: `judged ${title(value)} (${answer.confidence.toFixed(2)})`,
+    reason: `judged ${rigorTitle(value)} (${answer.confidence.toFixed(2)})`,
     callId: answer.callId,
   };
 }
