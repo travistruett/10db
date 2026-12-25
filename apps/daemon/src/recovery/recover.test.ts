@@ -256,6 +256,40 @@ describe.skipIf(SANDBOXED)('systemProcesses', () => {
     }
   });
 
+  it('ends a leftover whose start was stored in the Mac’s own zone, killing one that ignores SIGTERM', async () => {
+    // A zone CI's machine is not in; `ps` given no zone and `Date` are the Mac's own.
+    const zone = 'Pacific/Kiritimati';
+    vi.stubEnv('TZ', zone);
+    const child = spawn('sh', ['-c', 'trap "" TERM; echo ready; exec sleep 60'], {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const exited = new Promise<NodeJS.Signals | null>((r) => {
+      child.once('exit', (_, s) => {
+        r(s);
+      });
+    });
+    const pid = child.pid;
+    if (pid === undefined) throw new Error('spawn failed');
+    try {
+      await new Promise((ready) => child.stdout.once('data', ready));
+      const stored = execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], {
+        env: { LC_ALL: 'C', TZ: zone },
+        encoding: 'utf8',
+      }).trim();
+      expect(stored).not.toBe(await systemProcesses.identify(pid));
+      const other = stored.replace(/\d{4}$/, '1999');
+      expect(await systemProcesses.terminate({ pid, startedAt: other })).toBe('not_running');
+      expect(child.exitCode ?? child.signalCode).toBeNull();
+
+      expect(await systemProcesses.terminate({ pid, startedAt: stored })).toBe('terminated');
+
+      expect(await exited).toBe('SIGKILL');
+    } finally {
+      child.kill('SIGKILL');
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('kills a gate group member that outlives its leader and ignores SIGTERM', async () => {
     const leader = spawn(
       'sh',

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { sameStart } from '../sandbox';
 
 const run = promisify(execFile);
 
@@ -61,13 +62,14 @@ function groupAlive(pgid: number): boolean {
 export const systemProcesses: ProcessTerminator = {
   identify,
   async terminate({ pid, startedAt, group = false }) {
-    if ((await identify(pid)) !== startedAt) return 'not_running';
+    const found = await identify(pid);
+    if (found === null || !sameStart(startedAt, found)) return 'not_running';
     const target = group ? -pid : pid;
     if (!signal(target, 'SIGTERM')) return 'not_running';
     for (let waited = 0; waited < GRACE_MS; waited += POLL_MS) {
       // A group is done when its last member is: a member may outlive the leader that was identified.
       // Its id is not reused while one lives, so the SIGKILL below still reaches only that group.
-      if (group ? !groupAlive(pid) : (await identify(pid)) !== startedAt) return 'terminated';
+      if (group ? !groupAlive(pid) : (await identify(pid)) !== found) return 'terminated';
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
     signal(target, 'SIGKILL');

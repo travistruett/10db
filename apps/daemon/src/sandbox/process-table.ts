@@ -18,6 +18,26 @@ export interface ProcessRow {
 /** Reads every process of this machine. */
 export type ProcessTable = () => Promise<readonly ProcessRow[]>;
 
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+/** A start time read in UTC, written as `ps` writes it in the Mac's own zone. */
+function inOwnZone(utc: string): string {
+  const at = new Date(`${utc} UTC`);
+  const two = (part: number): string => String(part).padStart(2, '0');
+  const day = String(at.getDate()).padStart(2, ' ');
+  const time = [at.getHours(), at.getMinutes(), at.getSeconds()].map(two).join(':');
+  return `${String(DAYS[at.getDay()])} ${String(MONTHS[at.getMonth()])} ${day} ${time} ${String(at.getFullYear())}`;
+}
+
+/**
+ * Whether `stored`, a start time kept beside a pid, names the start `read` in UTC does. A record on
+ * disk may hold it in the Mac's own zone instead, as `ps` prints it when given none.
+ */
+export function sameStart(stored: string, read: string): boolean {
+  return stored === read || stored === inOwnZone(read);
+}
+
 const run = promisify(execFile);
 
 /**
