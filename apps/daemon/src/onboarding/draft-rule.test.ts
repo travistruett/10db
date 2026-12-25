@@ -7,14 +7,17 @@ const guard = (copyAware: boolean, mentionsCompose: boolean) => ({
   unread: false,
   mentionsCompose,
   names: [],
-  removesVolumes: false,
+  copyNamed: copyAware,
+  copyProject: false,
+  read: '',
 });
 
 const NOTHING: RepoFacts = {
   packageManager: null,
   web: [],
   compose: [],
-  deletableVolumes: [],
+  unreadCompose: [],
+  composeFileSet: false,
   makeTargets: [],
   makeVariants: [],
   startGuard: () => guard(false, false),
@@ -48,6 +51,8 @@ const stack = (name: string | null) => ({
     { name: 'mailpit', ports: [] },
   ],
   sharedVolumes: [],
+  deletableVolumes: [],
+  copyVolumes: [],
 });
 
 describe('draftProjectFile', () => {

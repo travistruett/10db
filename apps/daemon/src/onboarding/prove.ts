@@ -43,7 +43,7 @@ export interface ProveInput {
   readonly profile: CopyProfile | null;
   readonly variant: StartVariant | null;
   readonly fixedComposeName: string | null;
-  readonly lostVolumes: string | null;
+  readonly teardownRisk: string | null;
   readonly onRow: (row: RowUpdate) => void;
   readonly onWait: (wait: OnboardingRunDto['wait']) => void;
   /** The live log of the setup action or the start, while one runs. */
@@ -156,8 +156,6 @@ const STOPPED_AFTER_ANSWER = 'The app stopped after it answered';
 
 const fixedNameSentence = (name: string): string =>
   `The compose file names its stack ${name}, so a copy would take over your own; the start command or 10db.json's copy profile must name the copy's`;
-const lostVolumesSentence = (what: string): string =>
-  `The copy's teardown may delete ${what}, which your own stack uses too; name the copy's stack and volumes for the copy, or keep volumes in its teardown`;
 const tookOverSentence = (name: string): string =>
   `The copy's start took over your ${name} stack, so its teardown was not run; start it again from your folder`;
 
@@ -345,9 +343,7 @@ export function createProver(deps: ProverDeps): Prover {
     const refusal =
       input.fixedComposeName !== null
         ? fixedNameSentence(input.fixedComposeName)
-        : input.lostVolumes !== null
-          ? lostVolumesSentence(input.lostVolumes)
-          : null;
+        : input.teardownRisk;
     if (refusal !== null) {
       say(OnboardingStep.Copy, OnboardingRowState.Failed);
       for (const step of STEPS.slice(STEPS.indexOf(OnboardingStep.Setup)))

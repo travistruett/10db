@@ -1,0 +1,103 @@
+// Where a script's variables get their text, read without running it: enough to tell a name built for a copy from
+// one written out. It knows shell, Python, Ruby and JavaScript assignments, and says so when it can't tell.
+
+export const Origin = {
+  /** A TENDB_ variable, however many assignments away. */
+  Copy: 'copy',
+  /** Written out in the script. */
+  Written: 'written',
+  /** Neither was seen: a parameter, an argument, another program's answer. */
+  Unseen: 'unseen',
+} as const;
+export type Origin = (typeof Origin)[keyof typeof Origin];
+
+/** Past this many names a script is too odd to follow, and every further one counts as written out. */
+const MAX_VARIABLES = 200;
+const VALUE_MAX_CHARS = 400;
+/** A quoted text with nothing interpolated, or a name. */
+const PARTS = /(["'])([^"'`{$\n]*)\1|[A-Za-z_]\w*/g;
+const FALLBACK = /\$\{\w+:?-[^$}]+\}/;
+
+/** The text that starts at `start`: to the end of its statement, argument or, for a shell's `A=b`, its word. */
+function valueAt(text: string, start: number, spaced: boolean): string {
+  let depth = 0;
+  let quote = '';
+  let at = start;
+  for (; at < text.length && at - start < VALUE_MAX_CHARS; at += 1) {
+    const ch = text.charAt(at);
+    if (quote !== '') {
+      if (ch === quote) quote = '';
+      continue;
+    }
+    const blank = /\s/.test(ch);
+    if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+    else if ('([{'.includes(ch)) depth += 1;
+    else if (')]}'.includes(ch)) {
+      if (depth === 0) break;
+      depth -= 1;
+    } else if (blank && /^(?:#|\/\/)/.test(text.slice(at + 1, at + 3))) break;
+    else if (depth === 0 && (ch === '\n' || ch === ';' || ch === ',' || (blank && !spaced))) break;
+  }
+  return text.slice(start, at);
+}
+
+/** What the functions called `name` answer: each `return`, and what a shell's function prints. */
+function answersOf(script: string, name: string): string[] {
+  const defined = new RegExp(
+    `^([ \\t]*)(?:(?:export |async )*(?:def|function)[ \\t]+${name}\\b|${name}[ \\t]*\\(\\)[ \\t]*\\{)`,
+    'gm',
+  );
+  return [...script.matchAll(defined)].flatMap((m) => {
+    const from = m.index + m[0].length;
+    // To the next line no deeper than the definition's own; a signature's closing bracket is not one.
+    const deeper = `\\n(?!${m[1] ?? ''}[ \\t]|[ \\t]*(?:\\n|\\)))`;
+    const rest = script.slice(from);
+    const end = rest.search(new RegExp(deeper));
+    const body = end === -1 ? rest : rest.slice(0, end);
+    return [...body.matchAll(/(?:^|[\s;{])(?:return|echo|printf)[ \t]+/g)].map((r) =>
+      valueAt(body, r.index + r[0].length, true),
+    );
+  });
+}
+
+/** Reads `script` and answers where an expression in it gets its text; a name is looked up once. */
+export function originsIn(script: string): (expression: string) => Origin {
+  const known = new Map<string, Origin>();
+  const ofName = (name: string): Origin => {
+    if (name.startsWith('TENDB_')) return Origin.Copy;
+    const found = known.get(name);
+    if (found !== undefined) return found;
+    if (known.size >= MAX_VARIABLES) return Origin.Written;
+    // While it is being read, a name set from itself is unseen.
+    known.set(name, Origin.Unseen);
+    const set = new RegExp(
+      `(?:^|[\\s;(,])(?:for[ \\t]+${name}[ \\t]+in([ \\t]+)|${name}(?::[^=\\n]{1,60})?([ \\t]*):?=(?![=~])[ \\t]*)`,
+      'gm',
+    );
+    const values = [...script.matchAll(set)].map((m) =>
+      valueAt(script, m.index + m[0].length, (m[1] ?? m[2] ?? '') !== ''),
+    );
+    const origins = [...values, ...answersOf(script, name)].map(of);
+    const origin = origins.includes(Origin.Copy)
+      ? Origin.Copy
+      : origins.includes(Origin.Written)
+        ? Origin.Written
+        : Origin.Unseen;
+    known.set(name, origin);
+    return origin;
+  };
+  const of = (expression: string): Origin => {
+    const parts = [...expression.matchAll(PARTS)];
+    const isCopy = parts.some((m) =>
+      m[2] === undefined ? ofName(m[0]) === Origin.Copy : m[2].includes('TENDB_'),
+    );
+    if (isCopy) return Origin.Copy;
+    // A quoted text, a shell's bare word, a fallback, or a name that is itself written out.
+    const written =
+      /^\s*(?:(["'])[^"'`{$]*\1\s*$|[\w.-]+$)/.test(expression) ||
+      FALLBACK.test(expression) ||
+      parts.some((m) => m[2] === undefined && known.get(m[0]) === Origin.Written);
+    return written ? Origin.Written : Origin.Unseen;
+  };
+  return of;
+}

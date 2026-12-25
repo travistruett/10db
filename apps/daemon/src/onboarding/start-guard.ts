@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { isDirectiveLine, parseRules } from '../trust';
 import { makeRecipe, makeTargetOf, withoutMakeComments } from './make-facts';
+import { Origin, originsIn } from './script-variables';
 
 // Whether a start command gives a copy its own compose project. A compose stack a copy starts under the
 // builder's own project name takes the builder's running stack over, so this fails closed: a start is copy-aware
@@ -31,8 +32,12 @@ export interface StartGuard {
    * stack whatever else the recipe branches on.
    */
   readonly names: readonly string[];
-  /** What was read deletes compose volumes, or something it runs was not read. */
-  readonly removesVolumes: boolean;
+  /** A compose command read names its project from a copy's variable, and none from one Notice can't follow. */
+  readonly copyNamed: boolean;
+  /** `COMPOSE_PROJECT_NAME` is set from a copy's variable, so a command with no project flag is the copy's too. */
+  readonly copyProject: boolean;
+  /** All that was read: the command as expanded, then each script. */
+  readonly read: string;
 }
 
 /** The most a recipe line may grow when its variables are expanded. */
@@ -45,13 +50,10 @@ const INTERPRETER_ARGUMENT =
   /(?:\b(?:bash|sh|zsh|source|exec|python3?|node|ruby)\s+|(?<![\w.])\.\/)([\w./-]+)/g;
 /** A project flag, glued (`-pshop`) or not, after any delimiter; `--pull` and `mkdir`'s own `-p` look the same, so any pins. */
 const PROJECT_FLAGS = /(?<![\w-])(?:-p|--project-name)["']?(?:\s*[=,]\s*|\s+|(?=[^\s=,"'-]))(\S+)/g;
-/** `down` with a volumes flag (`-v`, `-tv`, `--volumes`), and Docker's own removals of volumes. */
-const VOLUME_REMOVAL =
-  /\bdown\b[^\n;&|]*?(?<![\w-])(?:--volumes\b(?!=false)|-[a-z]*v[a-z]*\b)|\bvolume["',\s]+(?:rm|remove|prune)\b|\bprune\b[^\n;&|]*--volumes\b/;
-/** A call written over several lines, by a trailing backslash or as a list, read as one. */
-const oneLine = (text: string): string => text.replace(/(?:\\|,)[ \t]*\n\s*/g, ' ');
-/** A project flag in an argument list whose value is a bare word (`"--project-name", project`): a variable's. */
-const LISTED_VARIABLE = /^(?:-p|--project-name)["']\s*,\s*[A-Za-z_]/;
+/** The variables a value takes its text from: `$NAME`, `${NAME`, and `{name}` in a template. */
+const VALUE_VARIABLES = /\$\{?([A-Za-z_]\w*)|\{([A-Za-z_]\w*)/g;
+/** A project flag in an argument list whose value is an expression (`"--project-name", project`), not a text. */
+const LISTED_EXPRESSION = /^(?:-p|--project-name)["']\s*,\s*(?![fFrRbB]{0,2}["'`])/;
 const PROJECT_ASSIGNMENTS = /\bCOMPOSE_PROJECT_NAME[ \t]*[:?]?=[ \t]*(\S+)/g;
 /** A runner Notice does not read the tasks of: whatever it runs is unseen. An install is not one. */
 const OTHER_RUNNER =
@@ -230,22 +232,36 @@ export function startGuard(input: StartGuardInput): StartGuard {
     TENDB.test(line) || derived.some((name) => word(name).test(line));
 
   const names: string[] = [];
-  const copyNamed = { value: false };
+  const named = { copy: false, unseen: false, project: false };
   let branches = false;
   // `fromCopyScript`: a script that reads a TENDB_ variable builds its project name from it when the value is
-  // interpolated (`f"amps-e2e-{id}"`) or a variable in an argument list; a literal value there still pins.
+  // interpolated (`f"amps-e2e-{id}"`), unless what it interpolates is only ever written out, or when an argument
+  // list takes it from a variable that is set from one. A literal value there still pins.
   const pinsIn = (text: string, fromCopyScript = false): void => {
-    const templated = (value: string): boolean => fromCopyScript && /[{$]/.test(value);
+    const originOf = originsIn(text);
+    const judged = (value: string, listed = false): Origin => {
+      if (copyValue(value)) return Origin.Copy;
+      if (!fromCopyScript) return Origin.Written;
+      if (listed) return originOf(value) === Origin.Copy ? Origin.Copy : Origin.Written;
+      if (!/[{$]/.test(value)) return Origin.Written;
+      const origins = [...value.matchAll(VALUE_VARIABLES)].map((m) => originOf(m[1] ?? m[2] ?? ''));
+      if (origins.includes(Origin.Copy)) return Origin.Copy;
+      return origins.includes(Origin.Written) ? Origin.Written : Origin.Unseen;
+    };
+    const note = (origin: Origin, pin: string): void => {
+      if (origin === Origin.Written) names.push(pin);
+      else if (origin === Origin.Copy) named.copy = true;
+      else named.unseen = true;
+    };
     for (const m of text.matchAll(PROJECT_FLAGS)) {
       const value = m[1] ?? '';
-      const listed = fromCopyScript && LISTED_VARIABLE.test(m[0]);
-      if (copyValue(value) || templated(value) || listed) copyNamed.value = true;
-      else names.push(value);
+      note(judged(value, LISTED_EXPRESSION.test(m[0])), value);
     }
     for (const m of text.matchAll(PROJECT_ASSIGNMENTS)) {
       const value = m[1] ?? '';
-      if (copyValue(value) || templated(value)) copyNamed.value = true;
-      else names.push(value.replace(/^['"]|['"]$/g, ''));
+      const origin = judged(value);
+      if (origin === Origin.Copy) named.project = true;
+      note(origin, value.replace(/^['"]|['"]$/g, ''));
     }
   };
   const runsUnseen = (text: string): boolean =>
@@ -282,10 +298,12 @@ export function startGuard(input: StartGuardInput): StartGuard {
   }
   const pinned = names.length > 0;
   return {
-    copyAware: (branches || copyNamed.value) && !unread && !pinned,
+    copyAware: (branches || named.copy || named.unseen) && !unread && !pinned,
     unread,
     mentionsCompose: readText.some((text) => /\bcompose\b/.test(text)),
     names: [...new Set(names)],
-    removesVolumes: unread || readText.some((text) => VOLUME_REMOVAL.test(oneLine(text))),
+    copyNamed: named.copy && !named.unseen,
+    copyProject: named.project,
+    read: readText.join('\n'),
   };
 }

@@ -13,12 +13,13 @@ import { z } from 'zod';
 import { packageManagerOf } from '../folders';
 import type { Git } from '../git';
 import { Framework, inferServeCommand, readServePackages } from '../preview';
-import { composeFact, composeNameIn, projectNamesIn } from './compose-facts';
+import { composeFact, type ComposeFact, composeNameIn, projectNamesIn } from './compose-facts';
 import {
   includedMakefiles,
   makeTargets,
   makeVariants,
   scriptsRun,
+  sourcedScripts,
   withoutMakeComments,
 } from './make-facts';
 import { startGuard, type StartGuard } from './start-guard';
@@ -39,12 +40,13 @@ export interface RepoFacts {
     readonly services: readonly { readonly name: string; readonly ports: readonly number[] }[];
     /** Volumes that outlive a copy: `external: true` or a fixed `name:`. */
     readonly sharedVolumes: readonly string[];
+    readonly deletableVolumes: ComposeFact['deletableVolumes'];
+    readonly copyVolumes: ComposeFact['copyVolumes'];
   }[];
-  /**
-   * Volumes a copy shares with the builder's own stack and that removing the copy's stack with its volumes deletes: a
-   * fixed `name:`, not external, that no compose file names again for the copy.
-   */
-  readonly deletableVolumes: readonly { readonly name: string; readonly file: string }[];
+  /** Compose files whose volumes Notice does not know: it could not read them, or they include others. */
+  readonly unreadCompose: readonly string[];
+  /** An env file or the Makefile sets `COMPOSE_FILE`, so a command that names no compose file may load any. */
+  readonly composeFileSet: boolean;
   readonly makeTargets: readonly string[];
   /** A Makefile variable that adds services to a target: `make up EXTRAS=1`. */
   readonly makeVariants: readonly {
@@ -82,6 +84,7 @@ const MAX_COMPOSE_DEPTH = 4;
 const COMPOSE_FILE = /(?:^|\/)(?:docker-)?compose[\w.-]*\.ya?ml$/;
 const ENV_FILES = ['.env', '.env.example'] as const;
 const MAX_SCRIPT_FILES = 12;
+const MAX_SOURCED_FILES = 4;
 /** The names GNU make looks for when no `-f` is given, in the order it tries them. */
 const MAKEFILES = ['GNUmakefile', 'makefile', 'Makefile'] as const;
 const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb', 'package-lock.json'];
@@ -124,6 +127,8 @@ function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnaps
   }
 }
 
+const COMPOSE_FILE_SET = /^[ \t]*(?:export[ \t]+)?COMPOSE_FILE[ \t]*[:?]{0,2}=/m;
+
 /** The facts of `project`'s repository at `sha`; throws only for an abort or a git failure. */
 export async function readRepoFacts(
   deps: RepoFactsDeps,
@@ -160,9 +165,9 @@ export async function readRepoFacts(
   const makefileRaw = [root ?? '', ...included].join('\n');
   const makefile = withoutMakeComments(makefileRaw);
 
-  const composes: { file: string; fact: NonNullable<ReturnType<typeof composeFact>> }[] = [];
+  const composes: { file: string; fact: ComposeFact }[] = [];
   const composeNames: string[] = [];
-  const composeFound = files
+  const composeAll = files
     .filter(
       (p) =>
         COMPOSE_FILE.test(p) &&
@@ -172,8 +177,8 @@ export async function readRepoFacts(
           .slice(0, -1)
           .some((part) => part.startsWith('.')),
     )
-    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))
-    .slice(0, MAX_COMPOSE_FILES);
+    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+  const composeFound = composeAll.slice(0, MAX_COMPOSE_FILES);
   for (const file of composeFound) {
     signal.throwIfAborted();
     const found = await deps.git.fileAt(repo, sha, file, TEXT_BYTES);
@@ -199,10 +204,13 @@ export async function readRepoFacts(
       );
   }
   const envFiles: string[] = [];
+  let composeFileSet = COMPOSE_FILE_SET.test(makefile);
   for (const file of ENV_FILES.filter((f) => fileSet.has(f))) {
     envFiles.push(file);
+    const body = (await text(file)) ?? '';
+    if (COMPOSE_FILE_SET.test(body)) composeFileSet = true;
     // A value that is a variable names no stack Notice can read; the guard judges that where it is set.
-    const names = projectNamesIn((await text(file)) ?? '').filter((n) => !n.includes('$'));
+    const names = projectNamesIn(body).filter((n) => !n.includes('$'));
     composeNames.push(...names);
   }
 
@@ -219,16 +227,43 @@ export async function readRepoFacts(
         ];
   });
 
-  // The script files a start may run: those the Makefile or a package script names, read once.
-  const mentioned = scriptsRun(`${makefile}\n${Object.values(scripts).join('\n')}`, fileSet).slice(
-    0,
-    MAX_SCRIPT_FILES,
-  );
+  const fileText = fileSet.has(PROJECT_FILE_NAME)
+    ? await deps.git.fileAt(repo, sha, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES)
+    : ({ kind: 'missing' } as const);
+  const file = snapshotOf(fileText);
+  const settings: AppCommandSettings = project.repoFile?.settings ?? {
+    appStartCommand: project.appStartCommand,
+    devLoginCommand: project.devLoginCommand,
+    copyTeardownCommand: project.copyTeardownCommand,
+    copiesRunApp: project.copiesRunApp,
+  };
+
+  // The script files a start or a teardown may run: those the commands themselves name, then those the Makefile or
+  // a package script names, each read once with what it sources in the sourcing line's place.
+  const commands = [
+    settings.appStartCommand,
+    settings.copyTeardownCommand,
+    file?.actions.app?.command,
+    file?.actions.teardown?.command,
+    file?.copy?.teardown.command,
+  ].filter((command) => typeof command === 'string');
+  const mentioned = scriptsRun(
+    [...commands, makefile, ...Object.values(scripts)].join('\n'),
+    fileSet,
+  ).slice(0, MAX_SCRIPT_FILES);
   const scriptTexts = new Map<string, string>();
+  const sourcedPaths = new Set<string>();
   for (const path of mentioned) {
-    const body = await text(path, SCRIPT_BYTES);
+    let body = await text(path, SCRIPT_BYTES);
     // A script too large to read stays out, so the guard counts it unread.
-    if (body !== null) scriptTexts.set(path, body);
+    if (body === null) continue;
+    for (const sourced of sourcedScripts(path, body, fileSet).slice(0, MAX_SOURCED_FILES)) {
+      const inner = await text(sourced.path, SCRIPT_BYTES);
+      if (inner === null) continue;
+      sourcedPaths.add(sourced.path);
+      body = body.replace(sourced.line, () => inner);
+    }
+    scriptTexts.set(path, body);
   }
 
   const guard = (command: string): StartGuard =>
@@ -255,12 +290,8 @@ export async function readRepoFacts(
   const devcontainer = Devcontainer.safeParse(
     devcontainerText === null ? null : jsonOf(withoutJsonComments(devcontainerText)),
   );
-  const fileText = fileSet.has(PROJECT_FILE_NAME)
-    ? await deps.git.fileAt(repo, sha, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES)
-    : ({ kind: 'missing' } as const);
   signal.throwIfAborted();
 
-  const copyVolumes = new Set(composes.flatMap((c) => c.fact.copyVolumes));
   const pageAreas = project.areas.filter((a) => a.role === AreaRole.Page);
   return {
     packageManager,
@@ -270,12 +301,13 @@ export async function readRepoFacts(
       name: c.fact.name,
       services: c.fact.services.map((s) => ({ name: s.name, ports: s.ports })),
       sharedVolumes: c.fact.sharedVolumes,
+      deletableVolumes: c.fact.deletableVolumes,
+      copyVolumes: c.fact.copyVolumes,
     })),
-    deletableVolumes: composes.flatMap((c) =>
-      c.fact.deletableVolumes
-        .filter((v) => !copyVolumes.has(v.key))
-        .map((v) => ({ name: v.name, file: c.file })),
+    unreadCompose: composeAll.filter(
+      (path) => !composes.some((c) => c.file === path && !c.fact.includes),
     ),
+    composeFileSet,
     makeTargets: makeTargets(makefile),
     makeVariants: makeVariantFacts,
     startGuard: guard,
@@ -288,6 +320,7 @@ export async function readRepoFacts(
       ...composeFound,
       ...envFiles,
       ...scriptTexts.keys(),
+      ...sourcedPaths,
     ],
     scripts,
     procfile: (procfileText ?? '').split('\n').flatMap((line) => {
@@ -301,13 +334,8 @@ export async function readRepoFacts(
           ),
         }
       : null,
-    file: snapshotOf(fileText),
-    settings: project.repoFile?.settings ?? {
-      appStartCommand: project.appStartCommand,
-      devLoginCommand: project.devLoginCommand,
-      copyTeardownCommand: project.copyTeardownCommand,
-      copiesRunApp: project.copiesRunApp,
-    },
+    file,
+    settings,
     pages: { count: pageAreas.length, labels: pageAreas.map((a) => a.label ?? a.name) },
   };
 }

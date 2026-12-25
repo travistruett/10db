@@ -324,6 +324,19 @@ describe('the fixed compose name guard', () => {
       fixedName({ ...files, Makefile: AMPSIO_MAKEFILE, 'amps/tendb_copy.py': script(name) });
     expect(await named('project')).toBeNull();
     expect(await named('"shop"')).toBe('shop');
+    // Orgtools' own: the start command names a script, which sources the one that names the stack.
+    const orgtools = (name: string) =>
+      fixedName(
+        {
+          ...files,
+          'scripts/app-up.sh':
+            '#!/bin/bash\nset -euo pipefail\nsource "$(dirname "${BASH_SOURCE[0]}")/lib/tendb-copy.sh"\ntendb_compose up -d --build >&2\n',
+          'scripts/lib/tendb-copy.sh': `tendb_compose() {\n  docker compose \\\n    -p ${name} \\\n    -f docker-compose.yml "$@"\n}\n`,
+        },
+        'bash scripts/app-up.sh',
+      );
+    expect(await orgtools('"$TENDB_COPY_PROJECT"')).toBeNull();
+    expect(await orgtools('shop')).toBe('shop');
   });
 });
 
@@ -331,51 +344,168 @@ describe('what a copy’s teardown may delete of the builder’s own stack', () 
   const volumes = (volume: string): string =>
     `services:\n  db:\n    image: postgres\n    volumes: ["pgdata:/data"]\nvolumes:\n  pgdata:${volume}\n`;
   const NAMED = volumes('\n    name: shop-pgdata');
-  const DOWN = 'docker compose -p "$TENDB_COPY_NAME" down';
-  const SCRIPT = 'run(["docker", "compose", "--project-name", name, "down",\n     "--volumes"])\n';
+  const RENAMED = 'volumes:\n  pgdata:\n    name: ${TENDB_COPY_NAME:?}-pgdata\n';
+  const STACK = `name: shop\n${volumes('')}`;
+  const UP = 'docker compose -p "$TENDB_COPY_NAME"';
+  const python = (...lines: string[]): Record<string, string> => ({
+    'bin/gone.py': ['import os', 'port = os.environ["TENDB_PORT"]', ...lines, ''].join('\n'),
+  });
+  const COPY_PY = 'name = os.environ["TENDB_COMPOSE_PROJECT"]';
+  const LISTED = 'run(["docker", "compose", "-p", name, "down",  # the lot\n     "--volumes"])';
 
   it.each<[string, string, string, Record<string, string>, string | null]>([
-    ['a teardown with -v', NAMED, `${DOWN} -v`, {}, 'shop-pgdata'],
-    ['joined flags', NAMED, `${DOWN} -tv`, {}, 'shop-pgdata'],
-    ['a target', NAMED, 'make gone', { Makefile: `gone:\n\t${DOWN} --volumes\n` }, 'shop-pgdata'],
-    ['a script', NAMED, 'python3 bin/gone.py', { 'bin/gone.py': SCRIPT }, 'shop-pgdata'],
+    ['a teardown with -v', NAMED, `${UP} down -v`, {}, 'shop-pgdata'],
+    ['joined flags', NAMED, `${UP} down -tv`, {}, 'shop-pgdata'],
+    ['flags in a variable', NAMED, `${UP} down $FLAGS`, {}, 'shop-pgdata'],
+    [
+      'a target',
+      NAMED,
+      'make gone',
+      { Makefile: `gone:\n\t${UP} down --volumes\n` },
+      'shop-pgdata',
+    ],
+    ['a script', NAMED, 'python3 bin/gone.py', python(COPY_PY, LISTED), 'shop-pgdata'],
     ['a script Notice cannot see', NAMED, 'bash bin/gone.sh', {}, 'shop-pgdata'],
-    ['docker volume rm', NAMED, 'docker volume rm shop-pgdata', {}, 'shop-pgdata'],
-    ['a teardown that keeps volumes', NAMED, `${DOWN} --remove-orphans`, {}, null],
-    ['an external volume', volumes('\n    external: true'), `${DOWN} -v`, {}, null],
-    ['a volume compose names', volumes(''), `${DOWN} -v`, {}, null],
+    ['a teardown that keeps volumes', NAMED, `${UP} down --remove-orphans`, {}, null],
+    ['an external volume', volumes('\n    external: true'), `${UP} down -v`, {}, null],
+    ['a volume compose names', volumes(''), `${UP} down -v`, {}, null],
     [
       'a volume named for the copy',
       volumes('\n    name: ${COMPOSE_PROJECT_NAME}-pgdata'),
-      `${DOWN} -v`,
+      `${UP} down -v`,
       {},
       null,
     ],
     [
-      'a volume the copy’s own compose file renames',
+      'a rename in a file the teardown loads after it',
       NAMED,
-      'bash bin/gone.sh',
-      { 'docker-compose.copy.yml': 'volumes:\n  pgdata:\n    name: ${TENDB_COPY_NAME:?}-pgdata\n' },
+      `${UP} -f docker-compose.yml -f docker-compose.copy.yml down -v`,
+      { 'docker-compose.copy.yml': RENAMED },
       null,
     ],
     [
-      'a teardown that names no stack of the copy’s',
-      `name: shop\n${volumes('')}`,
-      'docker compose down -v',
-      {},
-      "shop's volumes",
+      'a rename in a file the teardown does not load',
+      NAMED,
+      `${UP} down -v`,
+      { 'docker-compose.test.yml': RENAMED, 'other/docker-compose.yml': RENAMED },
+      'shop-pgdata',
     ],
     [
-      'a teardown that pins a stack',
+      'a shared volume in a file the teardown does not load',
       volumes(''),
-      'docker compose -p shop down -v',
-      {},
-      "shop's volumes",
+      `${UP} down -v`,
+      { 'deploy/docker-compose.prod.yml': NAMED },
+      null,
     ],
-    ['a teardown of the folder’s own stack', volumes(''), 'docker compose down -v', {}, null],
+    [
+      'COMPOSE_FILE set in an env file',
+      volumes(''),
+      `${UP} down -v`,
+      { 'docker-compose.dev.yml': NAMED, '.env.example': 'COMPOSE_FILE=docker-compose.dev.yml\n' },
+      'shop-pgdata',
+    ],
+    [
+      'a file that includes others',
+      `include: [db.yml]\n${STACK}`,
+      `${UP} down -v`,
+      {},
+      'the volumes',
+    ],
+    ['a stack not named for the copy', STACK, 'docker compose down -v', {}, 'the stack shop'],
+    ['a pinned stack', volumes(''), 'docker compose -p shop down -v', {}, 'the stack shop'],
+    ['the folder’s own stack', volumes(''), 'docker compose down -v', {}, null],
+    [
+      'a second down that names no stack',
+      STACK,
+      `${UP} down -v; docker compose down -v`,
+      {},
+      'the stack shop',
+    ],
+    [
+      'a test of a copy variable beside a down that names no stack',
+      STACK,
+      '[ -n "$TENDB_COPY_ID" ] && echo copy; docker compose down -v',
+      {},
+      'the stack shop',
+    ],
+    [
+      'a named stack and a script Notice cannot see',
+      STACK,
+      'bash bin/gone.sh',
+      {},
+      'the stack shop',
+    ],
+    [
+      'a script whose stack is written out',
+      volumes(''),
+      'python3 bin/gone.py',
+      python('name = "shop"', LISTED),
+      'the stack name,',
+    ],
+    [
+      'a script whose stack is the copy’s',
+      STACK,
+      'python3 bin/gone.py',
+      python(COPY_PY, LISTED),
+      null,
+    ],
+    [
+      'docker volume rm',
+      volumes(''),
+      `${UP} down; docker volume rm shop_pgdata`,
+      {},
+      'shop_pgdata',
+    ],
+    [
+      'docker volume rm of the copy’s',
+      STACK,
+      'docker volume rm "${TENDB_COPY_NAME}_pgdata"',
+      {},
+      null,
+    ],
+    [
+      'volumes picked by the copy’s stack',
+      STACK,
+      'docker volume ls -q --filter "name=$TENDB_COPY_NAME" | xargs docker volume rm',
+      {},
+      null,
+    ],
+    // Ampsio's own: the name comes from a function handed what another reads from the environment.
+    [
+      'a volume a function names for the copy',
+      volumes(''),
+      'python3 bin/gone.py',
+      python(
+        'def copy_id() -> str:',
+        '    found = os.environ.get("TENDB_COPY_ID", "")',
+        '    return found',
+        'def uploads(identifier: str) -> str:',
+        '    return f"amps-copy-uploads-{identifier}"',
+        'identifier = copy_id()',
+        'run(["docker", "volume", "rm", uploads(identifier)])',
+      ),
+      null,
+    ],
+    [
+      'a volume a function names for everyone',
+      volumes(''),
+      'python3 bin/gone.py',
+      python(
+        'def uploads() -> str:',
+        '    return "shop_uploads"',
+        'def other() -> str:',
+        '    return os.environ["TENDB_COPY_ID"]',
+        'run(["docker", "volume", "rm", uploads()])',
+      ),
+      'uploads()',
+    ],
+    ['docker volume prune', volumes(''), 'docker volume prune -af', {}, 'prunes volumes'],
   ])('reads %s', async (_name, compose, teardown, files, lost) => {
-    const start = 'docker compose -p "$TENDB_COPY_NAME" up -d';
-    const draft = await drafted({ 'docker-compose.yml': compose, ...files }, start, teardown);
-    expect(draft.lostVolumes).toBe(lost);
+    const { teardownRisk } = await drafted(
+      { 'docker-compose.yml': compose, ...files },
+      `${UP} up -d`,
+      teardown,
+    );
+    expect(teardownRisk).toEqual(lost === null ? null : expect.stringContaining(lost));
   });
 });

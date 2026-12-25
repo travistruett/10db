@@ -8,6 +8,7 @@ import { CONVENTIONAL_NAMES } from '../folders';
 import { maskedProse } from '../pictures';
 import { Framework } from '../preview';
 import type { RepoFacts } from './repo-facts';
+import { teardownRisk } from './teardown-risk';
 
 // The 10db.json Notice drafts from what it read, and the lines it says about it. Pure: no model, no reads.
 
@@ -18,8 +19,8 @@ export interface Draft {
   readonly facts: readonly OnboardingFact[];
   readonly variant: StartVariant | null;
   readonly fixedComposeName: string | null;
-  /** What of the builder's own stack the copy's teardown may delete: a volume's name, or a stack's volumes. */
-  readonly lostVolumes: string | null;
+  /** Why the copy's teardown may delete data of the builder's own stack; null when it can't. */
+  readonly teardownRisk: string | null;
   /** Paths whose change on base re-proves a committed setup. */
   readonly reads: readonly string[];
   /** True when the base's own 10db.json is the draft, unchanged. */
@@ -157,20 +158,8 @@ export function draftProjectFile(facts: RepoFacts): Draft {
                 ? (names[0] ?? null)
                 : null;
 
-  // A copy's teardown may delete data of the builder's own stack two ways. A volume with a fixed name is one volume
-  // for both, which removing the copy's stack with its volumes deletes; and a teardown that names no stack of the
-  // copy's removes the builder's. The second is said only of a teardown read whole.
   const teardown = profile === null ? actions.teardown?.command : profile.teardown.command;
-  const torn = teardown === undefined ? null : facts.startGuard(teardown);
-  const tornStack =
-    torn !== null && torn.mentionsCompose && !torn.unread && !torn.copyAware
-      ? (torn.names[0] ?? names[0])
-      : undefined;
-  const lostVolumes =
-    torn === null || !torn.removesVolumes
-      ? null
-      : (facts.deletableVolumes[0]?.name ??
-        (tornStack === undefined ? null : `${tornStack}'s volumes`));
+  const risk = teardown === undefined ? null : teardownRisk(facts.startGuard(teardown), facts);
 
   const makeTarget = start === null ? null : /^make\s+(\S+)/.exec(start)?.[1];
   const found = facts.makeVariants.find((v) => v.target === makeTarget);
@@ -195,11 +184,10 @@ export function draftProjectFile(facts: RepoFacts): Draft {
       stackOnly,
       variant,
       fixedComposeName,
-      lostVolumes,
     }),
     variant,
     fixedComposeName,
-    lostVolumes,
+    teardownRisk: risk,
     reads: readsOf(facts),
     fromFile,
     noApp,
@@ -226,7 +214,6 @@ function factLines(
     readonly stackOnly: boolean;
     readonly variant: StartVariant | null;
     readonly fixedComposeName: string | null;
-    readonly lostVolumes: string | null;
   },
 ): OnboardingFact[] {
   const lines: OnboardingFact[] = [];
@@ -296,13 +283,6 @@ function factLines(
       fact(
         `Copies share volumes ${list(shared.slice(0, 6).map(code))}: compose keeps them outside any copy`,
         facts.compose.filter((c) => c.sharedVolumes.length > 0).map((c) => c.file),
-      ),
-    );
-  if (draft.lostVolumes !== null)
-    lines.push(
-      fact(
-        `The copy's teardown may delete ${draft.lostVolumes}, which your own stack uses too`,
-        facts.compose.map((c) => c.file),
       ),
     );
   if (draft.fixedComposeName !== null && !draft.stackOnly)

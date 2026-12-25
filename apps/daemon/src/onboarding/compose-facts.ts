@@ -17,6 +17,8 @@ export interface ComposeFact {
   readonly deletableVolumes: readonly { readonly key: string; readonly name: string }[];
   /** The keys of the volumes this file names for the copy, as a copy's override of the project's file does. */
   readonly copyVolumes: readonly string[];
+  /** It takes in other compose files, whose volumes this fact does not hold. */
+  readonly includes: boolean;
 }
 
 // Every field is read as tolerantly as compose does: an empty `volumes:` or an odd `profiles` entry loses that
@@ -33,6 +35,7 @@ const ComposeFile = z.looseObject({
   name: z.string().catch('').optional(),
   services: z.record(z.string(), Service).catch({}).optional(),
   volumes: z.record(z.string(), z.unknown()).catch({}).optional(),
+  include: z.unknown().optional(),
 });
 
 const Volume = z.looseObject({ external: z.unknown().optional(), name: z.string().optional() });
@@ -59,7 +62,7 @@ function publishedPort(entry: unknown): number | null {
 }
 
 /** A volume name built from one of 10db's variables, or from the stack's own name, is the copy's own, not shared. */
-const COPY_OWN = /\$\{?(?:TENDB_|COMPOSE_PROJECT_NAME\b)/;
+const COPY_OWN = /(?<!\$)\$\{?(?:TENDB_|COMPOSE_PROJECT_NAME\b)/;
 
 function parsed(text: string): z.infer<typeof ComposeFile> | null {
   try {
@@ -94,6 +97,7 @@ export function composeFact(text: string): ComposeFact | null {
     sharedVolumes: shared.map((v) => v.name),
     deletableVolumes: shared.filter((v) => !v.external).map(({ key, name }) => ({ key, name })),
     copyVolumes: named.filter((v) => v.copyOwn).map((v) => v.key),
+    includes: file.include != null,
   };
 }
 
