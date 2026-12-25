@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { ANSWERER_HEADER, Answerer, ToolName } from '@10db/contracts';
@@ -544,6 +544,8 @@ const TaskRows = z.array(z.looseObject({ title: z.string(), workstreamId: z.stri
  * Answers the commit the branch was cut from.
  */
 function createOutOfMovesRepository(): string {
+  // A retry runs this again, on the repository the first attempt left.
+  rmSync(OOM_REPO, { recursive: true, force: true });
   mkdirSync(OOM_REPO, { recursive: true });
   const globalConfig = join(E2E_DIR, 'out-of-moves-gitconfig');
   writeFileSync(globalConfig, '');
