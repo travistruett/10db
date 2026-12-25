@@ -65,8 +65,7 @@ favors legibility and calm over decoration.
     its Needs you panel and its project cards, and every page-level table or chart (Knowledge's lists, the
     Plan record's tables, each Settings table, Factory's Metrics tables). It takes the card tone
     (`--tendb-color-card`: `bg_1` in dark, `bg_0` in light) and the `lift` shadow (`--tendb-elevation-raised`),
-    and no border besides; a Board card wears an edge only while it asks or is open, and a filter tile (Evals' four counts) that is
-    selected takes a border in its own color.
+    and no border besides; a Board card wears an edge only while it asks or is open.
   - **2, overlay:** what floats above the page. Menus, popovers, hover cards, tooltips and a card in flight take the `float`
     shadow (`Popover`'s default in `theme.ts`, which they all render through); a drawer and the sidebar sheet
     cast the sheet's own shadow (see Surfaces), and a modal Mantine's.
