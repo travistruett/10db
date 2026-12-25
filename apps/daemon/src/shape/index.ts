@@ -16,13 +16,7 @@ export {
 } from './confinement';
 export type { ShapeLaunch } from './session-launch';
 export { gitTrackedFiles, readTrackedFiles } from './ceremony';
-export {
-  SHAPE_AGENTS,
-  PLANNING_STUB,
-  owedPlanningRules,
-  shapeSystemPrompt,
-  shapeAgents,
-} from './policy';
+export { PLANNING_STUB, owedPlanningRules, shapeSystemPrompt, shapeAgents } from './policy';
 export { recordOpinionFinding } from './review';
 export { PIN_IMPORTED, reconcileDraft } from './rounds';
 export { reviewerHooks } from './reviewer-owner';
