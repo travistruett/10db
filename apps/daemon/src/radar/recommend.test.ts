@@ -33,7 +33,7 @@ it('recommends the known frameworks a checkout depends on, runtime first, five a
     'broken/package.json': '{ not json',
     // Poetry's list-of-constraints form sits beside a project table; neither costs the other.
     'backend/pyproject.toml':
-      '[project]\ndependencies = ["Django==6.1.1", "requests>=2"]\n[tool.poetry.dependencies]\nnumpy = [{ version = "1.0", python = "<3.9" }]\nweird = 3\n',
+      '[project]\ndependencies = ["Pydantic==6.1.1", "requests>=2"]\n[tool.poetry.dependencies]\nnumpy = [{ version = "1.0", python = "<3.9" }]\nweird = 3\n',
     'backend/broken/pyproject.toml': '[project\n',
     'backend/requirements.txt': '# pinned\ncelery==5.4.0\n-r other.txt\nfastapi>=0.100\n',
     'backend/requirements-dev.txt': 'pytest==8.0.0\nplaywright==1.0\n',
@@ -52,7 +52,7 @@ it('recommends the known frameworks a checkout depends on, runtime first, five a
     ['Next.js', 'next', 'ampsio uses next ^15.1.0 (package.json)'],
     ['Mantine', '@mantine/core', 'ampsio pins @mantine/core 9.8.0 (apps/web/package.json)'],
     ['zod', 'zod', 'ampsio uses zod (apps/web/package.json)'],
-    ['Django', 'django/django', 'ampsio pins django 6.1.1 (backend/pyproject.toml)'],
+    ['Pydantic', 'pydantic/pydantic', 'ampsio pins pydantic 6.1.1 (backend/pyproject.toml)'],
     ['Claude Code', 'anthropics/claude-code', 'ampsio runs on Claude Code'],
   ]);
 
@@ -63,7 +63,13 @@ it('recommends the known frameworks a checkout depends on, runtime first, five a
     agent: Provider.Claude,
     watched: [{ source: ReleaseSource.Github, name: 'anthropics/claude-code' }],
   });
-  expect(again.map((r) => r.displayName)).toEqual(['Next.js', 'React', 'Mantine', 'zod', 'Django']);
+  expect(again.map((r) => r.displayName)).toEqual([
+    'Next.js',
+    'React',
+    'Mantine',
+    'zod',
+    'Pydantic',
+  ]);
 
   // Python's playwright is not the npm package, and a deep manifest's path is elided to fit the contract.
   const rest = recommend({
@@ -75,7 +81,7 @@ it('recommends the known frameworks a checkout depends on, runtime first, five a
       { source: ReleaseSource.Npm, name: 'react' },
       { source: ReleaseSource.Npm, name: '@mantine/core' },
       { source: ReleaseSource.Npm, name: 'zod' },
-      { source: ReleaseSource.Github, name: 'django/django' },
+      { source: ReleaseSource.Github, name: 'pydantic/pydantic' },
     ],
   });
   expect(rest.map((r) => r.displayName)).not.toContain('Playwright');
