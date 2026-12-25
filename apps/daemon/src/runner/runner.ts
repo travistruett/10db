@@ -6181,7 +6181,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         claims: claims(),
         readOnly,
         ...(qaAppCommand === null ? {} : { appCommand: qaAppCommand }),
-        delivery: project.delivery,
         protectedPaths: opts.protectedPaths,
         // Every page of the pass is a page here: another task's is never written.
         ...(pass
