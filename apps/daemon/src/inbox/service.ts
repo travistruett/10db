@@ -620,7 +620,12 @@ interface Waiter {
  * raised, each tied to the config hash the builder had approved. Nothing is stored when the card carries no
  * grant, so a card that never offered the choice cannot create one.
  */
-function applyMcpServerChoice(ctx: WriteContext, item: InboxItemDto, answer: InboxAnswer): void {
+function applyMcpServerChoice(
+  ctx: WriteContext,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+  answerer: Answerer,
+): void {
   const grant = McpToolGrant.safeParse(item.detail?.[MCP_TOOL_GRANT_DETAIL]);
   if (!grant.success) return;
   const rules = mcpGrantRules(grant.data);
@@ -641,7 +646,7 @@ function applyMcpServerChoice(ctx: WriteContext, item: InboxItemDto, answer: Inb
     rationale:
       answer.note ??
       `Allowed from the inbox for the ${String(rules.length)} tools the server listed (${rules.map((r) => r.toolName).join(', ')}), while its approved config was ${grant.data.configHash}`,
-    decidedBy: 'me',
+    decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
     scope: 'project',
     area: null,
     sourceId,
@@ -718,7 +723,7 @@ function applyPermissionChoice(
   const summary = item.detail?.['summary'];
   if (typeof toolName !== 'string' || typeof summary !== 'string') return;
   if (answer.choice === PermissionChoice.AllowMcpServer) {
-    applyMcpServerChoice(ctx, item, answer);
+    applyMcpServerChoice(ctx, item, answer, answerer);
     return;
   }
   if (answer.choice === PermissionChoice.AlwaysInProject) {

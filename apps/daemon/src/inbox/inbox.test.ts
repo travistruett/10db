@@ -29,6 +29,7 @@ import {
   addStockHazardCommands,
   createTestStore,
   findOpenByFoldKey,
+  getDecision,
   getInboxItem,
   getProject,
   insertPermissionRule,
@@ -316,6 +317,16 @@ describe('permission broker', () => {
         configHash: HASH,
         tools: [COST, CREDITS, 'mcp__aws-billing__compute-optimizer'],
       });
+    });
+
+    it('records an agent’s answer for the whole server as the agent’s', () => {
+      const ws = seedWorkstream(base);
+      void mcpBroker(ws)(call(COST)).catch(() => undefined);
+      const card = openCards()[0];
+      if (card === undefined) throw new Error('expected a card');
+      inbox.answer(card.id, { choice: SERVER_OPTION }, Answerer.Agent);
+      const [found] = searchDecisions(state.db, ws.project.id, 'aws-billing', 5);
+      expect(found && getDecision(state.db, found.id).decidedBy).toBe(Answerer.Agent);
     });
 
     it.each<
