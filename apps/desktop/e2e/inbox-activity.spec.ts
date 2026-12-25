@@ -259,22 +259,22 @@ test('an agent’s change of a setting shows its old and new value under Agents,
     expect(response.ok()).toBe(true);
   };
   await setHazard(auth, ['db/**']);
-  // Without the window's own header the caller is an agent, whatever token it holds.
+  // Without the window's own header the caller is an agent, whatever token it holds. It may only add to a hazard.
   await setHazard(
     {
       Authorization: `Bearer ${E2E_TOKEN}`,
       [AGENT_CLIENT_HEADER]: AgentClient.ClaudeCode,
     },
-    ['sql/**'],
+    ['db/**', 'sql/**'],
   );
-  expect(await schemaFiles()).toEqual(['sql/**']);
+  expect(await schemaFiles()).toEqual(['db/**', 'sql/**']);
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/factory?project=${projectId}`);
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Activity' });
   const change = drawer.getByRole('button', {
-    name: /An agent changed Hazards: schema: db\/\*\* → sql\/\*\*/,
+    name: /An agent changed Hazards: schema: db\/\*\* → db\/\*\*, sql\/\*\*/,
   });
   await expect(change).toBeVisible();
   const shown = drawer.getByRole('radiogroup', { name: 'Show' });
