@@ -1,4 +1,10 @@
-import { BatchState, type BatchDto, type BatchId, type ProjectDto } from '@10db/contracts';
+import {
+  BatchState,
+  type BatchDto,
+  type BatchId,
+  type ProjectDto,
+  FINISHED_BATCH_STATES,
+} from '@10db/contracts';
 import {
   clearWorktreePath,
   deleteAppSetting,
@@ -30,11 +36,7 @@ import { withWorktreeLock } from './worktree-lock';
  * States in which no workstream of the batch can run again, so its worktree may go: once the path is
  * cleared, `checkoutOf` answers the main checkout.
  */
-export const FINISHED: readonly BatchState[] = [
-  BatchState.Shipped,
-  BatchState.Closed,
-  BatchState.Abandoned,
-];
+export const FINISHED = FINISHED_BATCH_STATES;
 
 export type Retirement =
   /** Removed (or found gone), the pin dropped and the path cleared. */

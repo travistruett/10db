@@ -12,6 +12,7 @@ import {
   type QueueWaitClaim,
   type TaskId,
   type WorkstreamId,
+  FINISHED_BATCH_STATES,
 } from '@10db/contracts';
 import type { DependencyWait, PrerequisiteEnd } from '@10db/db';
 import type { Clock } from '../clock';
@@ -221,16 +222,6 @@ function fit(line: string): string {
   return line.length <= QUEUE_WAIT_LINE_MAX ? line : `${line.slice(0, QUEUE_WAIT_LINE_MAX - 1)}…`;
 }
 
-/**
- * The batch states a run's batch never opens from, so a run waiting in it waits for ever. A failed
- * batch is not one: the builder's Retry on its card reopens it.
- */
-const ENDED_BATCH: ReadonlySet<string> = new Set([
-  BatchState.Abandoned,
-  BatchState.Shipped,
-  BatchState.Closed,
-]);
-
 /** The most copy holders a wait line names before it counts the rest. */
 const COPY_HOLDERS_SHOWN = 3;
 
@@ -349,7 +340,8 @@ export const queueWait = {
    * no cut has begun for; none when it waits only for admission or the copies ahead of it in line.
    */
   copy: (batch: BatchDto | null, holders?: readonly CopyHolder[]): FoundWait => {
-    const ended = batch !== null && ENDED_BATCH.has(batch.state);
+    // A finished batch never opens, so the run waits for ever; a failed one reopens on the builder's Retry.
+    const ended = batch !== null && FINISHED_BATCH_STATES.includes(batch.state);
     const failed = batch !== null && batch.state === BatchState.Failed;
     const turn = holders === undefined ? null : copyTurnWords(holders);
     return {
