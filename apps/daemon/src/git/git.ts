@@ -1578,7 +1578,6 @@ interface Operation {
   readonly origin: Map<string, { readonly config: string; readonly url: string | null }>;
 }
 
-/** A checkout as git finds it on its own, for reading what it is now, before or beside its pin. */
 /**
  * Marks the worktree root so macOS Spotlight skips everything under it: a worktree is temporary,
  * nobody searches it, and its node_modules and build output cost `mds_stores` a core. The marker
@@ -1595,6 +1594,7 @@ function keepSpotlightOut(root: string): void {
   }
 }
 
+/** A checkout as git finds it on its own, for reading what it is now, before or beside its pin. */
 const observed = (real: string): Site => ({ real, env: {} });
 
 /** `entries` as `GIT_CONFIG_COUNT` and its pairs, which keep a key holding `=` whole, unlike `-c`. */
@@ -2497,11 +2497,7 @@ export function createGit(opts: GitOptions = {}): Git {
       .filter(Boolean);
   }
 
-  /**
-   * Where `branch` is in use in another worktree of the repository, or null: checked out there, which
-   * `worktree list` shows, or being rebased or bisected there, which leaves that worktree detached
-   * and shows only in its git dir. `symbolic-ref` skips the check `git switch` makes, so this is it.
-   */
+  /** `branchInUse` in any worktree but this; `symbolic-ref` skips the check `git switch` makes, so this is it. */
   async function branchInUseElsewhere(c: Pinned, branch: string): Promise<string | null> {
     return branchInUse(c, branch, (path) => samePath(comparablePath(path), c.real));
   }
@@ -3247,20 +3243,10 @@ export function createGit(opts: GitOptions = {}): Git {
     const named = [...new Set(paths.map(checkPathName))].sort();
     if (named.length === 0) return [];
     const c = await pinned(repo);
-    const listed = await withPrivateIndex(c, null, async (env) => {
+    const entries = await withPrivateIndex(c, null, async (env) => {
       await indexAsOnDisk(c, env, named);
-      return git(c, ['ls-files', '-s', '-z'], { env });
+      return indexedEntries(c, env);
     });
-    const entries = new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [mode = '', oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), { mode, oid }] as const;
-        }),
-    );
     return named.map((path) => ({
       path,
       blob: entries.get(path)?.oid ?? null,
@@ -3275,18 +3261,8 @@ export function createGit(opts: GitOptions = {}): Git {
     paths: readonly string[],
   ): Promise<PathBlob[]> {
     if (paths.length === 0) return [];
-    const listed = await gitOnPaths(c, ['ls-files', '-s', '-z'], paths, { env });
-    const blobs = new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [, oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), oid] as const;
-        }),
-    );
-    return paths.map((path) => ({ path, blob: blobs.get(path) ?? null }));
+    const entries = await indexedEntries(c, env, paths);
+    return paths.map((path) => ({ path, blob: entries.get(path)?.oid ?? null }));
   }
 
   /** The tree of commit `base` with each of `paths` as the folder has it, and what each then holds. */
@@ -3448,20 +3424,11 @@ export function createGit(opts: GitOptions = {}): Git {
 
   /** The blob each of `paths` holds on disk; null for one that is not a file or a link. */
   async function blobsOnDisk(c: Pinned, paths: readonly string[]): Promise<Map<string, string>> {
-    const listed = await withPrivateIndex(c, null, async (env) => {
+    const entries = await withPrivateIndex(c, null, async (env) => {
       await indexAsOnDisk(c, env, paths);
-      return git(c, ['ls-files', '-s', '-z'], { env });
+      return indexedEntries(c, env);
     });
-    return new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [, oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), oid] as const;
-        }),
-    );
+    return new Map([...entries].map(([path, { oid }]) => [path, oid] as const));
   }
 
   /** The mode and blob each of `paths` has in commit `rev`, by path; none for one it lacks. */
@@ -3522,12 +3489,15 @@ export function createGit(opts: GitOptions = {}): Git {
     ).trim();
   }
 
-  /** Each path's mode and blob as `ls-files -s -z` lists the index `env` names. */
+  /** Each path's mode and blob as `ls-files -s -z` lists the index `env` names, or those of `paths` alone. */
   async function indexedEntries(
     c: Pinned,
     env: { GIT_INDEX_FILE: string; GIT_LITERAL_PATHSPECS: string },
+    paths?: readonly string[],
   ): Promise<Map<string, { readonly mode: string; readonly oid: string }>> {
-    const listed = await git(c, ['ls-files', '-s', '-z'], { env });
+    const list = ['ls-files', '-s', '-z'];
+    const listed =
+      paths === undefined ? await git(c, list, { env }) : await gitOnPaths(c, list, paths, { env });
     return new Map(
       listed
         .split('\0')
@@ -5984,17 +5954,8 @@ export function createGit(opts: GitOptions = {}): Git {
       return isAncestor(await pinned(repo), ancestor, tip);
     },
     async blobAt(repo, rev, path) {
-      const c = await pinned(repo);
-      const out = await git(c, ['ls-tree', '-z', '--long', '--full-tree', rev, '--', path], {
-        env: { GIT_LITERAL_PATHSPECS: '1' },
-      });
-      const entry = out
-        .split('\0')
-        .map((line) => LS_TREE_ENTRY.exec(line))
-        .find((match) => match?.[5] === path);
-      if (!entry) return null;
-      const [, mode = '', type, oid = ''] = entry;
-      return type === 'blob' && REGULAR_FILE_MODES.includes(mode) ? oid : null;
+      const found = await blobAt(repo, rev, path);
+      return found.kind === 'blob' ? found.oid : null;
     },
     ...createChatGit({
       pinned,
