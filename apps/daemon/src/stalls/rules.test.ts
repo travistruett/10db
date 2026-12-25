@@ -72,25 +72,6 @@ describe('findStalls', () => {
     }
   });
 
-  it('offers a retry of a failed dependency, and names the run and its wait', () => {
-    const failed = mintId('Workstream');
-    const q = queuedRun({
-      kind: QueueWaitKind.Dependency,
-      line: 'for Set up auth, which failed',
-      endless: true,
-      on: { taskId: mintId('Task'), workstreamId: failed },
-    });
-    const [stall] = findStalls(input({ queued: [q] }));
-    expect(stall).toMatchObject({
-      key: `stuck:run:${q.run.id}`,
-      workstreamId: q.run.id,
-      title: 'Fix login',
-      dependencyRunId: failed,
-      actions: [StallAction.CancelRun, StallAction.RetryDependency],
-    });
-    expect(stall?.reason).toContain('for Set up auth, which failed');
-  });
-
   it('finds an active run idle past its threshold, and not before', () => {
     const run = (minutes: number) => ({
       id: mintId('Workstream'),

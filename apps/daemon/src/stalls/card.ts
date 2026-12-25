@@ -43,7 +43,6 @@ export const StallCardDetail = z.object({
   since: z.iso.datetime(),
   workstreamId: WorkstreamId.nullable(),
   batchId: BatchId.nullable(),
-  dependencyRunId: WorkstreamId.nullable(),
   waitingRunIds: z.array(WorkstreamId),
   // Defaulted, so a card whose detail has no cycle still parses.
   cycle: z
@@ -61,7 +60,6 @@ export type StallCardDetail = z.infer<typeof StallCardDetail>;
 
 const ACTION_WORDS: Readonly<Record<StallAction, string>> = {
   [StallAction.CancelRun]: 'Stops it, the same as Cancel on the Board.',
-  [StallAction.RetryDependency]: 'Runs the failed task it waits for again.',
   [StallAction.CancelWaiting]:
     "Cancels the tasks that can't start, so the rest can ship without them.",
   [StallAction.DropDependency]: 'Takes out the dependency that closes the circle of waits.',
@@ -88,7 +86,6 @@ function detailOf(stall: Stall): StallCardDetail {
     since: stall.since,
     workstreamId: stall.workstreamId,
     batchId: stall.batchId,
-    dependencyRunId: stall.dependencyRunId,
     waitingRunIds: [...stall.waitingRunIds],
     cycle: stall.cycle ?? null,
   };
@@ -324,9 +321,10 @@ export function stallOutOfMovesCard(
 
 /**
  * Acts on the builder's answer to a Stuck card. Cancel Run, Cancel Waiting Tasks and Cancel Blocking
- * Run cancel as the Board does (a failure is logged); Retry Dependency retries the failed run the card
- * names; Drop Dependency deletes the one edge of the card's cycle; Abandon Batch abandons its batch,
- * and a refusal throws so the card stays open. Any other card is left alone.
+ * Run cancel as the Board does (a failure is logged); Drop Dependency deletes the one edge of the card's
+ * cycle; Abandon Batch abandons its batch, and a refusal throws so the card stays open. A card that lists
+ * waiting tasks takes Retry Dependency, Drop Dependency or Cancel Waiting Tasks for its prerequisite. Any
+ * other card is left alone.
  */
 export function createStallCardAnswers(deps: {
   readonly state: StateStore;
@@ -383,9 +381,6 @@ export function createStallCardAnswers(deps: {
         return;
       case StallAction.CancelWaiting:
         for (const id of card.waitingRunIds) cancel(id);
-        return;
-      case StallAction.RetryDependency:
-        if (card.dependencyRunId !== null) deps.retry(card.dependencyRunId);
         return;
       case StallAction.DropDependency:
         if (card.cycle !== null) deps.dropDependency(card.cycle.taskId, card.cycle.dependsOnId);

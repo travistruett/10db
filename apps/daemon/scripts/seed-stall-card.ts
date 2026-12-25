@@ -31,7 +31,6 @@ store.write((ctx) => {
       since,
       fingerprint: seed.title,
       actions: [],
-      dependencyRunId: null,
       waitingRunIds: [],
     },
     {

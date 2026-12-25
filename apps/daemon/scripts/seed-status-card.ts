@@ -36,7 +36,6 @@ store.write((ctx) => {
       since: new Date(Date.now() - 5 * 60_000).toISOString(),
       fingerprint: seed.title,
       actions: [StallAction.KeepWaiting],
-      dependencyRunId: null,
       waitingRunIds: [],
     },
     false,
