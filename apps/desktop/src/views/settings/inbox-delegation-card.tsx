@@ -1,4 +1,5 @@
 import {
+  ANSWERED_BY_AGENTS_DAYS,
   DELEGATION_HOURS,
   DelegableCard,
   type DelegationHours,
@@ -28,7 +29,35 @@ const KINDS: readonly { kind: DelegableCard; label: string; cantUndo: string }[]
     cantUndo:
       'Allow for Project opens the folder to every later session. Judged reads and the checkout’s secret stay yours.',
   },
+  {
+    kind: DelegableCard.Plan,
+    label: 'Plans',
+    cantUndo: 'Approve starts the build on a plan you asked to see first.',
+  },
+  {
+    kind: DelegableCard.Checks,
+    label: 'Checks and Looks',
+    cantUndo:
+      'Approve and Looks Right pass work you asked to look at, and it can ship. A held merge stays yours.',
+  },
+  {
+    kind: DelegableCard.AllowOnce,
+    label: 'Allow a Command Once',
+    cantUndo:
+      'The command or edit runs, and what it changes isn’t put back. A call at a limit, or outside the sandbox, stays yours.',
+  },
 ];
+
+/** How many cards of a kind agents answered lately; nothing when none. */
+function AnsweredByAgents({ count }: { readonly count: number }) {
+  if (count === 0) return null;
+  return (
+    <>
+      <br />
+      Agents answered {count} of these in the last {ANSWERED_BY_AGENTS_DAYS} days.
+    </>
+  );
+}
 
 interface Draft {
   readonly kinds: readonly DelegableCard[];
@@ -90,7 +119,10 @@ export function InboxDelegationCard() {
               While this is on, an agent you are working with can answer the kinds you pick. Each
               answer is recorded as the agent's, on your behalf.
             </HelpText>
-            <HelpText>Feedback, held merges and other permission cards stay yours.</HelpText>
+            <HelpText>
+              Every other answer that approves something, opens this Mac or loosens a limit stays
+              yours.
+            </HelpText>
           </Stack>
         }
       >
@@ -114,7 +146,12 @@ export function InboxDelegationCard() {
           <Checkbox
             key={kind}
             label={label}
-            description={cantUndo}
+            description={
+              <>
+                {cantUndo}
+                <AnsweredByAgents count={status.data?.answeredByAgents[kind] ?? 0} />
+              </>
+            }
             checked={draft.kinds.includes(kind)}
             // While on, at least one kind stays: turning the last one off is the switch's job.
             disabled={on && draft.kinds.length === 1 && draft.kinds.includes(kind)}

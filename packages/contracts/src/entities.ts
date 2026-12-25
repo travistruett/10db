@@ -1718,6 +1718,8 @@ export const ANSWERER_HEADER = 'x-10db-answerer';
  * drops them, so a client cannot answer as someone else.
  */
 export const RecordedAnswer = InboxAnswer.extend({
+  /** Longer than a sent note may be: an agent's is stored under its mark, each line quoted (`fromAgent`). */
+  note: z.string().max(20000).optional(),
   /**
    * Who answered. Absent only on an answer stored before this was recorded; every answer written now
    * names one.
@@ -1746,6 +1748,19 @@ export type RecordedAnswer = z.infer<typeof RecordedAnswer>;
 export function isBuildersAnswer(answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>): boolean {
   if (answer.answerer === undefined || answer.answerer === Answerer.Builder) return true;
   return answer.answerer === Answerer.Agent && answer.onBehalfOf === Answerer.Builder;
+}
+
+/**
+ * Who gave an agent's answer, as a session is told; null for anyone else's. An agent is never called the builder,
+ * not even when the builder let it answer for them.
+ */
+export function agentAnswererOf(
+  answer: Pick<RecordedAnswer, 'answerer' | 'onBehalfOf'>,
+): string | null {
+  if (answer.answerer !== Answerer.Agent) return null;
+  return isBuildersAnswer(answer)
+    ? "An agent (on the builder's behalf)"
+    : 'An agent (not the builder)';
 }
 
 /** `POST /workstreams/:id/retry`: the builder's note, for the session a retry sends the work to. */

@@ -86,3 +86,13 @@ describe('the builder bridge with no daemon', () => {
     expect(seen).toEqual([]);
   });
 });
+
+describe('the builder bridge with a daemon', () => {
+  it("sends an endpoint call with the agent's token, never the window's", async () => {
+    const answer = { jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: '[]' }] } };
+    await daemonAnswering({ status: 200, body: JSON.stringify(answer) }, process.pid);
+    await connect();
+    expect(await callCreate()).toBeNull();
+    expect(seen.map((call) => call.authorization)).toEqual(['Bearer the-agent-skill-token']);
+  });
+});

@@ -1,4 +1,6 @@
 import {
+  agentWordsOf,
+  Answerer,
   InboxState,
   OUTPUT_TAIL_CHARS,
   PermissionChoice,
@@ -52,7 +54,7 @@ function askedOf(card: InboxItemDto): string {
   return typeof summary === 'string' && summary !== '' ? summary : card.title.replace(/\?$/, '');
 }
 
-/** What the builder answered on a card: words, the call it was about, and what follows it. */
+/** What the builder, or an agent, answered on a card: words, the call it was about, and what follows it. */
 function answeredLine(card: InboxItemDto): {
   text: string;
   call?: string;
@@ -63,24 +65,25 @@ function answeredLine(card: InboxItemDto): {
   if (choice === undefined) return null;
   const note = card.answer?.note;
   const call = askedOf(card);
+  const who = card.answer?.answerer === Answerer.Agent ? 'An agent' : 'You';
   switch (choice) {
     case PermissionChoice.AllowOnce:
-      return { text: 'You allowed', call, tone: 'allowed' };
+      return { text: `${who} allowed`, call, tone: 'allowed' };
     case PermissionChoice.AllowWorkstream:
-      return { text: 'You allowed', call, tail: ' for the session', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: ' for the session', tone: 'allowed' };
     case PermissionChoice.AllowProject:
-      return { text: 'You allowed', call, tail: ' in the project', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: ' in the project', tone: 'allowed' };
     case PermissionChoice.AllowChat:
-      return { text: 'You allowed', call, tail: ' in this turn', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: ' in this turn', tone: 'allowed' };
     case PermissionChoice.Deny:
       return {
-        text: 'You said no to',
+        text: `${who} said no to`,
         call,
-        ...(note === undefined ? {} : { tail: `: ${note}` }),
+        ...(note === undefined ? {} : { tail: `: ${agentWordsOf(note)}` }),
         tone: 'refused',
       };
     default:
-      return { text: `You answered: ${choice}`, tone: 'info' };
+      return { text: `${who} answered: ${choice}`, tone: 'info' };
   }
 }
 

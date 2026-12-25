@@ -1,4 +1,5 @@
 import {
+  agentWordsOf,
   Answerer,
   CARD_RESOLUTION,
   InboxAnswerRefused,
@@ -479,7 +480,7 @@ export function applyWatchpointAnswer(
         ? `Did the changes in ${task} look right?`
         : `Did the changes to ${labels.join(', ')} in ${task} look right?`,
     choice: 'Looks right',
-    rationale: note === '' ? 'Looked at in the Inbox' : note,
+    rationale: note === '' ? 'Looked at in the Inbox' : agentWordsOf(note),
     // An agent's answer is recorded as its own decision, never as the builder's.
     decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
     sourceId: insertSource(ctx, SourceKind.InboxAnswer, { inboxId: item.id }),

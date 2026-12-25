@@ -1,4 +1,7 @@
 import {
+  agentAnswererOf,
+  agentWordsOf,
+  type RecordedAnswer,
   InboxState,
   isParkChoice,
   PassState,
@@ -11,7 +14,6 @@ import {
   TakeOutStep,
   Urgency,
   withBrief,
-  type InboxAnswer,
   type InboxItemId,
   type PassHoldDto,
   type PassSharedChangeDto,
@@ -109,11 +111,13 @@ function ago(at: string, now: string): string {
   return `${String(hours)} hour${hours === 1 ? '' : 's'} ago`;
 }
 
-/** What the agent is told when the builder keeps the change to its page. */
-const keepInstruction = (area: string, note?: string): string =>
-  `The builder answered ${SHARED_ASK_KEEP_CHOICE}: you did not get shared area ${area}. Keep this change inside your page and edit nothing in ${area}; carry on with your page's files.${
-    note !== undefined && note.trim() !== '' ? ` The builder added: "${note.trim()}"` : ''
-  }`;
+/** What the agent is told when the answer keeps the change to its page. */
+const keepInstruction = (area: string, given: RecordedAnswer): string => {
+  const agent = agentAnswererOf(given);
+  const note = isParkChoice(given.choice) ? '' : (given.note ?? '').trim();
+  const added = agent === null ? ` The builder added: "${note}"` : ` It added:\n${note}`;
+  return `${agent ?? 'The builder'} answered ${SHARED_ASK_KEEP_CHOICE}: you did not get shared area ${area}. Keep this change inside your page and edit nothing in ${area}; carry on with your page's files.${note === '' ? '' : added}`;
+};
 
 /** The question's title: the area is cut short enough that the question always fits whole. */
 function sharedAskTitle(area: string): string {
@@ -234,7 +238,7 @@ function answerOf(
     readonly logger?: Logger;
   },
   input: { readonly taskId: TaskId; readonly area: string },
-  given: InboxAnswer,
+  given: RecordedAnswer,
 ): SharedAnswer {
   if (given.choice === SHARED_ASK_ALLOW_CHOICE) return { allowed: true };
   if (isParkChoice(given.choice)) {
@@ -245,10 +249,11 @@ function answerOf(
         `The question about shared ${input.area} was answered with Park the task, which in a pass keeps the change to this page: the page stays in the pass.`,
       );
     });
-    return { allowed: false, instruction: keepInstruction(input.area) };
+    return { allowed: false, instruction: keepInstruction(input.area, given) };
   }
   if (given.choice === SHARED_ASK_REPLY_CHOICE) {
     const words = (given.note ?? '').trim();
+    const agent = agentAnswererOf(given);
     // While the turn is open the call's answer hands the words to the agent, so the message is
     // delivered with it. Once the turn has ended nobody reads that answer: the words go to the page
     // as the thread would send them, starting its next turn, while its pass still takes messages.
@@ -268,7 +273,7 @@ function answerOf(
         insertSystemNotice(
           ctx,
           input.taskId,
-          `Your reply about shared ${input.area} came after the page's turn ended, when its pass no longer took messages for it, so it was not sent: "${words}"`,
+          `${agent === null ? 'Your' : "An agent's"} reply about shared ${input.area} came after the page's turn ended, when its pass no longer took messages for it, so it was not sent: "${agentWordsOf(words)}"`,
         );
         return null;
       }
@@ -285,10 +290,13 @@ function answerOf(
       });
     return {
       allowed: false,
-      instruction: `The builder replied instead of giving you shared area ${input.area}: "${words}". You did not get ${input.area}; edit nothing there, and do what the reply says.`,
+      instruction:
+        agent === null
+          ? `The builder replied instead of giving you shared area ${input.area}: "${words}". You did not get ${input.area}; edit nothing there, and do what the reply says.`
+          : `${agent} replied instead of giving you shared area ${input.area}. You did not get ${input.area}; edit nothing there. The reply:\n${words}`,
     };
   }
-  return { allowed: false, instruction: keepInstruction(input.area, given.note) };
+  return { allowed: false, instruction: keepInstruction(input.area, given) };
 }
 
 /**

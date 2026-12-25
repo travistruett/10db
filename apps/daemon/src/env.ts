@@ -48,6 +48,9 @@ const DaemonEnv = z.object({
   // Set by the desktop shell: the daemon runs its normal shutdown when stdin reaches EOF, which is how
   // it learns the shell died without a clean Quit.
   TENDB_PARENT_STDIN: z.enum(['0', '1']).optional(),
+  // Set by the desktop shell: the first line on stdin is the window's token, which the daemon then writes to no
+  // file. Without it the daemon makes a token and writes it to `ui-token`.
+  TENDB_WINDOW_TOKEN_STDIN: z.enum(['0', '1']).optional(),
   // `off` keeps the daemon from watching its own main thread, which otherwise kills the process after
   // 15 s without a beat so the supervisor starts it again. Set it to stop at a debugger breakpoint.
   TENDB_WATCHDOG: z.enum(['on', 'off']).optional(),
