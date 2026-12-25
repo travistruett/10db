@@ -14,10 +14,10 @@ import {
 import { readCodexMcpAuth, type McpAuthState } from './codex-mcp-auth';
 import { InitializeResponse } from './codex-protocol';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
-import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
+import { createCodexRpc, spawnAppServer, type CodexSpawn, stopRpc } from './codex-app-server';
 import { codexProcessEnv } from './codex-key-delivery';
 import { codexYourServers } from './codex-your-servers';
-import { stopLoginProcess, whenAborted } from './login-stop';
+import { whenAborted } from './login-stop';
 import {
   LOGIN_MS,
   McpSignInError,
@@ -129,15 +129,7 @@ export async function openCodexHome(
     deps.logger,
   );
   const close = async (): Promise<void> => {
-    await stopLoginProcess(
-      {
-        kill: (signal) => {
-          rpc.close(signal);
-        },
-        exited: rpc.exited,
-      },
-      clock,
-    );
+    await stopRpc(rpc, clock);
   };
   let timer: { cancel(): void } = { cancel: () => undefined };
   const deadline = new Promise<never>((_, reject) => {

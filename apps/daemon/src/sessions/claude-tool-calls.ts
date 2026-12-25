@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { BEFORE_TEXT_MAX_BYTES, type BeforeText } from './before-text';
 import { partialStrings } from './claude-partial-input';
 import { EDIT_LINES_CAP, hunksOfTexts, unifiedPatch, type EditHunks } from './hunks';
-import { titled, type UntitledToolCall } from './tool-target';
+import { preview, titled, type Common, type UntitledToolCall } from './tool-target';
 import { PlanStepStatus, type PlanStep, type SessionEvent } from './types';
 import { remember } from './bounded-map';
 
@@ -112,16 +112,6 @@ const FilePathInput = z.looseObject({ file_path: Path });
 /** The before-texts kept for calls whose use hasn't been mapped yet. */
 const BEFORE_TEXTS_KEPT = 256;
 
-function preview(input: unknown): string {
-  let json: string | undefined;
-  try {
-    json = JSON.stringify(input);
-  } catch {
-    json = undefined;
-  }
-  return (json ?? '').slice(0, PREVIEW_CHARS);
-}
-
 /** The line `needle` starts on in `text`, or 1 when the text is unread or holds no such string. */
 function lineOf(text: string | null, needle: string): number {
   if (text === null || needle === '') return 1;
@@ -206,21 +196,6 @@ function joined(parts: readonly Diffed[]): Diffed {
     pieces: parts.flatMap((p) => p.pieces),
   };
 }
-
-type Common = Pick<
-  ToolCallView,
-  | 'id'
-  | 'harnessTool'
-  | 'status'
-  | 'startedAt'
-  | 'durationMs'
-  | 'parentId'
-  | 'refusal'
-  | 'deniedBy'
-  | 'limit'
-  | 'soft'
-  | 'failure'
->;
 
 /** Takes an edit's whole patch when its hunks were cut. */
 type KeepPatch = (patch: string) => void;

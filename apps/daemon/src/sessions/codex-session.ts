@@ -1157,7 +1157,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
-  /** Hands a message to the open turn only, in order with every other message sent. */
+  /** Queues a message for Codex, in order with every other message sent. */
   const enqueue = (message: Outgoing): void => {
     waiting.add(message);
     // One at a time, so messages reach Codex in the order they were sent. A command sent

@@ -4,9 +4,9 @@ import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
 import { CODEX_INITIALIZE } from './codex-account-read';
 import { InitializeResponse } from './codex-protocol';
-import { stopLoginProcess, whenAborted } from './login-stop';
+import { whenAborted } from './login-stop';
 import { StdioRpcError, type StdioRpc } from './stdio-rpc';
-import { createCodexRpc, spawnAppServer, type CodexSpawn } from './codex-app-server';
+import { createCodexRpc, spawnAppServer, type CodexSpawn, stopRpc } from './codex-app-server';
 import {
   AccountLoginError,
   LOGIN_MS,
@@ -14,6 +14,7 @@ import {
   type AccountLoginOutcome,
   type AccountProbeSpec,
 } from './types';
+import { settleWithin } from './settle-within';
 
 export interface CodexLoginOptions {
   readonly codexPath: string;
@@ -83,15 +84,7 @@ export async function startCodexLogin(
       resolveOutcome(result);
       return;
     }
-    void stopLoginProcess(
-      {
-        kill: (signal) => {
-          rpc.close(signal);
-        },
-        exited: rpc.exited,
-      },
-      clock,
-    ).then(() => {
+    void stopRpc(rpc, clock).then(() => {
       resolveOutcome(result);
     });
   };
@@ -183,18 +176,11 @@ export async function startCodexLogin(
     async cancel() {
       if (settled) return;
       cancelling = true;
-      let timer: { cancel(): void } = { cancel: () => undefined };
-      const waited = new Promise<void>((resolve) => {
-        timer = clock.setTimeout(resolve, CANCEL_MS);
-      });
-      const asked = rpc
-        .call('account/login/cancel', { loginId: started.loginId }, CancelLoginResponse)
-        .then(
-          () => undefined,
-          () => undefined,
-        );
-      await Promise.race([asked, waited]);
-      timer.cancel();
+      await settleWithin(
+        clock,
+        rpc.call('account/login/cancel', { loginId: started.loginId }, CancelLoginResponse),
+        CANCEL_MS,
+      );
       settle({ ok: false, message: 'The sign-in was cancelled.' });
       await outcome;
     },
