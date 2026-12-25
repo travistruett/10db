@@ -124,20 +124,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 
 const KEYS = new Set<string>(Object.values(SettingsSectionKey));
 
-/** Sections that no longer exist, by the address they had, and the section their content moved to. */
-const RETIRED_SECTIONS: Readonly<Record<string, SettingsSectionKey>> = {
-  'personas-and-flows': SettingsSectionKey.Playbook,
-  'sign-ins': SettingsSectionKey.Integrations,
-  'project-integrations': SettingsSectionKey.Integrations,
-  billing: SettingsSectionKey.Harness,
-  'harness-settings': SettingsSectionKey.Harness,
-};
-
-/** Where an address that is not a section now lands: the section that took over its content, else General. */
-export function sectionForAddress(value: string): SettingsSectionKey {
-  return RETIRED_SECTIONS[value] ?? SettingsSectionKey.General;
-}
-
 export function isSettingsSectionKey(value: string): value is SettingsSectionKey {
   return KEYS.has(value);
 }

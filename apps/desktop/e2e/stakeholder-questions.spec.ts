@@ -95,8 +95,7 @@ test('routes a question to someone outside Slack from its card, and the table sh
   await selectProject(page, project);
 
   // Settings › Integrations: this daemon runs with Slack and the benchmarks off, and each card says so.
-  // The old Sign-ins and project Integrations addresses land on it.
-  await page.goto('/settings/sign-ins');
+  await page.goto('/settings/integrations');
   await expect(page).toHaveURL(/\/settings\/integrations/);
   await expect(page.getByText('Off: 10db was started with TENDB_SLACK=off')).toBeVisible();
   await expect(page.getByText('Off: 10db was started with TENDB_BENCHMARKS=off')).toBeVisible();
@@ -180,7 +179,7 @@ test('routes a question to someone outside Slack from its card, and the table sh
     }),
   ).toHaveValue('Acme');
   // The project stays on Acme: the question below is routed with it bound.
-  await page.goto('/settings/project-integrations');
+  await page.goto('/settings/integrations');
   await expect(page).toHaveURL(/\/settings\/integrations/);
   await expect(page.getByRole('heading', { name: 'Integrations', level: 1 })).toBeVisible();
 

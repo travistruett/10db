@@ -21,10 +21,11 @@ afterEach(() => {
 describe('Root', () => {
   it('refuses to its parent, naming the bad address and leaking no token, when a frame address does not parse', async () => {
     const fetched = vi.spyOn(globalThis, 'fetch');
-    render(
+    const makeApp = vi.fn(() => <div>the app</div>);
+    const { container } = render(
       <Root
         search="?render=secret-token&daemon=http%3A%2F%2Flocalhost%3A4317&project=nope&screen=board"
-        app={() => <div>the app</div>}
+        app={makeApp}
       />,
     );
     await waitFor(() => {
@@ -36,6 +37,8 @@ describe('Root', () => {
     expect(reason).toContain('daemon=http://localhost:4317');
     expect(reason).toContain('project=nope');
     expect(reason).not.toContain('secret-token');
+    expect(container.innerHTML).toBe('');
+    expect(makeApp).not.toHaveBeenCalled();
     expect(fetched).not.toHaveBeenCalled();
     fetched.mockRestore();
   });
@@ -95,7 +98,8 @@ describe('Root', () => {
   });
 
   it('says nothing to its parent for a page that is not a frame', async () => {
-    render(<Root search="" app={() => <div>the app</div>} />);
+    const { getByText } = render(<Root search="" app={() => <div>the app</div>} />);
+    expect(getByText('the app')).toBeTruthy();
     // postMessage is delivered later, so wait for a message sent after the render: messages arrive in
     // order, so anything Root posted would have arrived before it.
     let arrived = false;
@@ -111,30 +115,10 @@ describe('Root', () => {
     expect(heard).toEqual([]);
   });
 
-  it('draws nothing, and asks the daemon for nothing, when a frame address does not parse', () => {
-    const fetched = vi.spyOn(globalThis, 'fetch');
-    const makeApp = vi.fn(() => <div>the app</div>);
-    const { container } = render(
-      <Root
-        search="?render=token&daemon=http%3A%2F%2Flocalhost%3A4317&project=nope&screen=board"
-        app={makeApp}
-      />,
-    );
-    expect(container.innerHTML).toBe('');
-    expect(makeApp).not.toHaveBeenCalled();
-    expect(fetched).not.toHaveBeenCalled();
-    fetched.mockRestore();
-  });
-
   it('draws nothing for an empty render parameter', () => {
     const makeApp = vi.fn(() => <div>the app</div>);
     const { container } = render(<Root search="?render=" app={makeApp} />);
     expect(container.innerHTML).toBe('');
     expect(makeApp).not.toHaveBeenCalled();
-  });
-
-  it('draws the app for a page that is not a frame', () => {
-    const { getByText } = render(<Root search="" app={() => <div>the app</div>} />);
-    expect(getByText('the app')).toBeTruthy();
   });
 });
