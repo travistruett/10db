@@ -9,7 +9,6 @@ import {
   StepRole,
   type CellSetting,
   type KindDto,
-  type Rigor,
 } from '@10db/contracts';
 import {
   Accordion,
@@ -50,19 +49,7 @@ const NO_OVERRIDE_LABELS = {
 
 type Overrides = Partial<Record<StepRole, CellSetting>>;
 
-interface Draft {
-  readonly key: string;
-  readonly label: string;
-  readonly description: string;
-  readonly minimumRigor: Rigor | null;
-  readonly alwaysReviewed: boolean;
-  readonly ownCopy: boolean;
-  readonly toInbox: boolean;
-  readonly impliedBy: readonly string[];
-  readonly skills: readonly KindSkill[];
-  readonly addsSteps: readonly StepRole[];
-  readonly overrides: Overrides;
-}
+type Draft = Omit<KindDto, 'id' | 'position'>;
 
 const EMPTY_DRAFT: Draft = {
   key: '',
