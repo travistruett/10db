@@ -13,6 +13,7 @@ import {
   DecisionRule,
   fromAgent,
   JudgeDecision,
+  KindDto,
   mintId,
   parseItemBody,
   PassOpenedDto,
@@ -354,6 +355,52 @@ describe('what an open action keeps for the builder', () => {
     expect((await send(AGENT, 'PUT', own, light({ reviewRounds: 2 }))).status).toBe(200);
     expect((await send(BUILDER, 'PUT', own, light({ approvesPlan: false }))).status).toBe(200);
     expect(await approval(own, 'light')).toBe(false);
+  });
+
+  it('keeps plan approval where a kind brings it, however a change would end it', async () => {
+    const own = `/projects/${project.id}/playbook`;
+    const light = (row: object) => ({ rows: [{ rigor: 'light', ...row }] });
+    const kind = async (body: object) => {
+      const made = await send(BUILDER, 'POST', '/kinds', body);
+      expect(made.status, made.text).toBe(201);
+      return `/kinds/${KindDto.parse(made.json).id}`;
+    };
+    // One kind raises a task to a rigor that asks for approval, from an area too; the other adds the plan a rigor lacks.
+    const raises = await kind({
+      key: 'billing',
+      label: 'Billing',
+      minimumRigor: 'critical',
+      impliedBy: ['src'],
+    });
+    const plans = await kind({ key: 'sketch', label: 'Sketch', addsSteps: [StepRole.Plan] });
+    const asks = { steps: [StepRole.Implement], approvesPlan: true };
+    expect((await send(BUILDER, 'PUT', own, light(asks))).status).toBe(200);
+
+    const ending: [method: string, path: string, body?: object][] = [
+      ['PATCH', raises, { minimumRigor: null }],
+      ['PATCH', raises, { minimumRigor: 'careful' }],
+      ['PATCH', raises, { impliedBy: [] }],
+      ['DELETE', raises],
+      ['PATCH', plans, { addsSteps: [] }],
+      ['PATCH', plans, { minimumRigor: 'careful' }],
+      ['DELETE', plans],
+      ['POST', '/kinds', { key: 'heavy', label: 'Heavy', minimumRigor: 'careful' }],
+      ['PUT', own, light({ approvesPlan: false })],
+    ];
+    const before = (await send(BUILDER, 'GET', '/kinds')).text;
+    for (const [method, path, body] of ending) {
+      const refused = await send(AGENT, method, path, body);
+      expect(refused.status, `${method} ${JSON.stringify(body)}: ${refused.text}`).toBe(403);
+      expect(refused.text).toContain('Only you can do this');
+      expect(refused.text).toContain('plans');
+    }
+    expect((await send(BUILDER, 'GET', '/kinds')).text).toBe(before);
+    for (const path of [raises, plans])
+      expect((await send(AGENT, 'PATCH', path, { label: 'Renamed' })).status).toBe(200);
+    for (const [method, path, body] of ending)
+      expect((await send(BUILDER, method, path, body)).status, `${method} ${path}`).toBeLessThan(
+        300,
+      );
   });
 
   it('never lets an agent make held work land by itself, over the API or the builder tools', async () => {

@@ -1586,9 +1586,9 @@ export interface ApiServices extends PlanRecordServices {
   dismissPlaybookMoveReport(): void;
   listKinds(): KindDto[];
   /** Throws ConflictError for a key another kind has. */
-  createKind(input: KindInput): KindDto;
-  patchKind(id: KindId, patch: KindPatch): KindDto;
-  deleteKind(id: KindId): void;
+  createKind(input: KindInput, by: Answerer): KindDto;
+  patchKind(id: KindId, patch: KindPatch, by: Answerer): KindDto;
+  deleteKind(id: KindId, by: Answerer): void;
   /** Puts a kind at a place in the list and answers the list. */
   moveKind(input: KindOrderInput): KindDto[];
   /** What each account offers, with its launch ID and its own price. */

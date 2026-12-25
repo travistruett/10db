@@ -3175,7 +3175,7 @@ export function createApp(deps: ApiDeps) {
     .post(
       '/kinds',
       validator('json', (value): KindInput => KindInput.parse(value)),
-      (c) => c.json(deps.services.createKind(c.req.valid('json')), 201),
+      (c) => c.json(deps.services.createKind(c.req.valid('json'), askedBy(c)), 201),
     )
     .put(
       '/kinds/order',
@@ -3186,10 +3186,16 @@ export function createApp(deps: ApiDeps) {
       '/kinds/:kindId',
       validator('json', (value): KindPatch => KindPatch.parse(value)),
       (c) =>
-        c.json(deps.services.patchKind(KindId.parse(c.req.param('kindId')), c.req.valid('json'))),
+        c.json(
+          deps.services.patchKind(
+            KindId.parse(c.req.param('kindId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
+        ),
     )
     .delete('/kinds/:kindId', (c) => {
-      deps.services.deleteKind(KindId.parse(c.req.param('kindId')));
+      deps.services.deleteKind(KindId.parse(c.req.param('kindId')), askedBy(c));
       return c.body(null, 204);
     })
     .get('/judge', async (c) => c.json(await deps.services.judgeStatus()))

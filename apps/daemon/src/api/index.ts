@@ -7,7 +7,6 @@ export {
   projectPatchYours,
   refuseApproval,
   refuseYours,
-  rigorsWithPlanApproval,
   taskPatchYours,
   undoYours,
 } from './actions';

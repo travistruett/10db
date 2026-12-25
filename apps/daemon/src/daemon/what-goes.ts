@@ -59,6 +59,7 @@ import { readEvalManifest } from '../evals';
 import { GitError, type Git } from '../git';
 import { keptRef, pagesAbandoned, readKeptRef } from '../pass';
 import { listNetworkHosts } from '../permissions';
+import { approvalSettings, refuseEndedApprovals } from './kept-approvals';
 
 export interface WhatGoesDeps {
   readonly db: DbReader;
@@ -126,6 +127,12 @@ export function createWhatGoes(deps: WhatGoesDeps): WhatGoes {
     },
     'DELETE /kinds/:kindId': ({ params }) => {
       const kind = getKind(db, KindId.parse(params['kindId']));
+      const now = approvalSettings(db, null);
+      refuseEndedApprovals(
+        Answerer.Agent,
+        now,
+        now.map((s) => ({ ...s, kinds: s.kinds.filter((k) => k.id !== kind.id) })),
+      );
       const tasks = countTasksOfKind(db, kind.key);
       return [
         `The kind "${kind.label}"`,

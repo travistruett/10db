@@ -93,7 +93,7 @@ const scopesOf = (playbook: PlaybookScopes): PlaybookOverrides[] =>
   playbook.project === null ? [playbook.global] : [playbook.project, playbook.global];
 
 /** The steps a rigor's row runs: the project's row, else the global one, else the default. */
-function rowSteps(rigor: Rigor, playbook: PlaybookScopes): readonly StepRole[] {
+export function rowSteps(rigor: Rigor, playbook: PlaybookScopes): readonly StepRole[] {
   for (const scope of scopesOf(playbook)) {
     const steps = scope.rows.find((r) => r.rigor === rigor)?.steps;
     if (steps) return steps;

@@ -14,7 +14,6 @@ export {
   radarSettingsYours,
   refuseApproval,
   refuseYours,
-  rigorsWithPlanApproval,
   taskPatchYours,
   undoYours,
 } from './yours';

@@ -5,18 +5,15 @@ import {
   ProjectInput,
   ProjectLanding,
   signsInWithLogin,
-  StepRole,
   type AccountId,
   type AccountPatch,
   type JudgeConfigPatch,
   type NewTaskInput,
-  type PlaybookDto,
   type ProjectConfig,
   type ProjectDto,
   type ProjectId,
   type ProjectPatch,
   type RadarSettingsDto,
-  type Rigor,
   type SupportedAccountKind,
   type TaskDto,
   type TaskPatch,
@@ -167,12 +164,6 @@ const RADAR_FIELDS = [
 
 export const radarSettingsYours = (asked: RadarSettingsDto, stored: RadarSettingsDto): string[] =>
   RADAR_FIELDS.filter((field) => asked[field] !== stored[field]);
-
-/** The rigors whose plan waits for the builder's approval, as a scope's playbook stands. */
-export const rigorsWithPlanApproval = (playbook: Pick<PlaybookDto, 'rows'>): Rigor[] =>
-  playbook.rows
-    .filter((row) => row.approvesPlan.value && row.steps.value.includes(StepRole.Plan))
-    .map((row) => row.rigor);
 
 /**
  * The parts of an undo that are the builder's. Each kind is named, so one added later doesn't compile until it
