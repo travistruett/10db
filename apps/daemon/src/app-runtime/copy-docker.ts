@@ -72,7 +72,8 @@ export async function copyDocker(
   const inCopy = copyContainers(all, [path, realOrSelf(path)], []);
   const taken = projectsOf(inCopy).find((project) => standing.projects.includes(project));
   if (taken !== undefined) return { kind: 'taken', project: taken };
-  if (standing.containers.length === 0 || inCopy.length > 0) return { kind: 'own' };
+  const nothingStood = standing.containers.length === 0 && standing.projects.length === 0;
+  if (nothingStood || inCopy.length > 0) return { kind: 'own' };
   // A plain `docker run` names no folder: one that was not there before is the copy's.
   return all.some(
     (container) => named(container) === null && !standing.containers.includes(container.id),

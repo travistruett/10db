@@ -763,12 +763,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
    * its teardown leaves that alone. The first note is written before anything runs, so a daemon that dies never
    * leaves a copy that ran something with nothing noted.
    */
-  async function noteStanding(entry: Entry): Promise<void> {
+  async function noteStanding(entry: Entry, signal: AbortSignal): Promise<void> {
     const { journal } = entry;
     if (journal === null || journal.standing === null) return;
     const standing = entry.everStarted
       ? await stillStanding(delivery.copyContainers, journal.standing, journal.path)
       : await standingContainers(delivery.copyContainers);
+    // A start that was stopped meanwhile may have had its copy removed, journal and all: nothing is written back.
+    if (signal.aborted) return;
     const noted: CopyJournal = { ...journal, standing };
     delivery.state.write((w) => {
       setAppSetting(w, copyJournalKey(journal.copyId), noted);
@@ -803,7 +805,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.journal?.sha ?? 'HEAD',
         entry.copy.folder,
       );
-      if (!entry.everStarted) await noteStanding(entry);
+      if (!entry.everStarted) await noteStanding(entry, signal);
       const setup = project.repoFile?.actions.setup;
       // A made copy is set up once per cut, before its app first starts in it.
       if (entry.journal !== null && setup !== undefined && !entry.setupDone) {
@@ -833,7 +835,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           };
         }
         entry.setupDone = true;
-        await noteStanding(entry);
+        await noteStanding(entry, signal);
       }
       entry.onPhase?.(AppPhase.Start);
       const ledger = deps.openLedger();

@@ -98,5 +98,8 @@ describe('what a proof’s teardown may do with Docker', () => {
       COPY,
     );
     expect(late).toEqual({ containers: [], projects: ['infra'] });
+    expect(await copyDocker(engine([infra]), { path: COPY, standing: late })).toEqual({
+      kind: 'withheld',
+    });
   });
 });
