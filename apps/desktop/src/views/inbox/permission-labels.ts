@@ -20,6 +20,7 @@ import {
   ProposalKind,
   type InboxItemDto,
   type InboxOption,
+  titleCase,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { outOfMovesWords } from './out-of-moves-words';
@@ -292,8 +293,5 @@ const IDENTIFIER_LABEL = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
  */
 export function plainLabel(label: string): string {
   if (!IDENTIFIER_LABEL.test(label)) return label;
-  return label
-    .split('_')
-    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
-    .join(' ');
+  return titleCase(label);
 }
