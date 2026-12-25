@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-14
 - **Amends:** decisions/2026-10-29-builder-mcp-endpoint.md, decisions/2026-11-14-10db-installs-its-agent-skill-on-launch.md
+- **Amended by:** `decisions/2026-12-25-the-windows-token-is-never-on-the-disk.md`, for the token its bridge sends
 
 ## Decision
 

@@ -6,7 +6,8 @@ your decisions and principles. These are **your** tools: a managed session never
 ## Add it to a client
 
 One command, once. It names the app's own node and the bridge that ships inside the app, so there is no token to
-copy and nothing to update when 10db restarts or moves to another port.
+copy and nothing to update when 10db restarts or moves to another port. A client's calls carry the agents' token, so
+10db takes them as an agent's, never as yours, and each tool reaches only what that token may.
 
 Claude Code:
 
@@ -120,8 +121,8 @@ Each takes `command`, `args` (one string per argument or flag) and `cwd`, an abs
 arguments are read from and that `context` matches. `tendb_read` is marked read-only and refuses a command that can
 change something. The command `help` lists them all.
 
-They are the CLI's own code, run with the skill's token: the same checks and refusals, and an agent's authority,
-never yours. So `answer` reaches only the cards an agent may answer. They run in the bridge, outside your client's
+They are the CLI's own code, run with the same agents' token as the tools above: the CLI's checks and refusals, and
+an agent's authority, never yours. So `answer` reaches only the cards an agent may answer. They run in the bridge, outside your client's
 shell sandbox, so a file a command names (`--attach`, a brief, the folder for `export`) is read or written with your
 access: your client's approval of the call is what stands before it.
 
@@ -188,6 +189,6 @@ links it itself, so leave `~/.claude/skills/10db-task` as it is.
 | Error                                            | Meaning                                                           |
 | ------------------------------------------------ | ----------------------------------------------------------------- |
 | 10db is not running                              | The app is closed, or its daemon stopped. Open it.                |
-| 10db refused the builder token                   | The daemon restarted between two reads. Call again.               |
+| 10db refused the token                           | The daemon is restarting. Call again in a moment.                 |
 | 10db did not answer within 60 seconds            | The daemon is busy or stuck. Check the app.                       |
 | 10db answered HTTP 4xx/5xx, or could not be read | The bridge and the app are different versions. Reinstall the app. |

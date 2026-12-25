@@ -3,6 +3,7 @@
 - **Date:** 2026-12-01
 - **Amends:** `decisions/2026-12-01-the-builder-can-delegate-card-kinds-to-a-coordinating-agent.md`
 - **Amended by:** `decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md`, for the table of refused routes
+- **Amended by:** `decisions/2026-12-25-the-windows-token-is-never-on-the-disk.md`, for where the window's token is kept and who else sends the skill's
 
 ## Decision
 

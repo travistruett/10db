@@ -26,8 +26,7 @@ API.
 - The bundle runs on the builder's own `node` (22+), so its esbuild target is `node22`, not the daemon's.
 - `goals` reads goals from the list route (`GET /projects/:id/goals`), never `/goals/:id/digest`: opening the
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
-- The CLI reads the skill's own `agent-skill-token` (`AGENT_SKILL_TOKEN_FILE`), never the window's `ui-token`, and
-  never prints it.
+- The CLI reads the agents' `agent-skill-token` (`AGENT_SKILL_TOKEN_FILE`), never `ui-token`, and never prints it.
 - A command that calls a route the skill has not called before adds it to `AGENT_SKILL_ALLOWED` in
   `apps/daemon/src/api/agent-skill-access.ts`, naming the command, in the same pull request: the daemon refuses the
   skill's token every route not named there
