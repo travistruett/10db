@@ -4,7 +4,7 @@ import { SurfaceDrawer } from '../../../../shell/surface-drawer';
 import type { DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
 import { KnowledgeTable } from '../../../knowledge/knowledge-table';
-import { ANY, ChoiceFilter, SearchFilter } from './record-filters';
+import { choiceFilter, searchFilter } from './record-filters';
 import { NOT_NARROWED, useRecordPage } from './record-paging';
 import { emptyLine, RecordListStates } from './record-states';
 import { CodeSpans } from './code-spans';
@@ -26,8 +26,6 @@ const STATE_OPTIONS = Object.values(ShapeProposalState).map((value) => ({
 
 /** Lasting decisions outlive the effort and reach Knowledge at Convert; the rest hold for this effort. */
 export const lastingText = (lasting: boolean): string => (lasting ? 'Lasting' : 'This effort');
-
-const NO_SORT = { columnAccessor: 'question', direction: 'asc' } as const;
 
 function DecisionDrawer({
   decision,
@@ -94,15 +92,7 @@ export function DecisionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
       accessor: 'question',
       ...DECISION_COLUMNS.question,
       resizable: true,
-      filtering: narrowing.q.trim() !== '',
-      filter: (
-        <SearchFilter
-          value={narrowing.q}
-          onChange={(q) => {
-            setNarrowing({ ...narrowing, q });
-          }}
-        />
-      ),
+      ...searchFilter(narrowing, setNarrowing),
       render: (d) => (
         <Text size="sm">
           <CodeSpans text={d.question} />
@@ -137,17 +127,7 @@ export function DecisionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
       accessor: 'state',
       ...DECISION_COLUMNS.state,
       toggleable: true,
-      filtering: narrowing.state !== ANY,
-      filter: (
-        <ChoiceFilter
-          label="State"
-          value={narrowing.state}
-          options={STATE_OPTIONS}
-          onChange={(state) => {
-            setNarrowing({ ...narrowing, state });
-          }}
-        />
-      ),
+      ...choiceFilter('state', 'State', STATE_OPTIONS, narrowing, setNarrowing),
       render: (d) => (
         <Text size="sm" c="dimmed">
           {PROPOSAL_STATE_LABELS[d.state]}
@@ -172,10 +152,8 @@ export function DecisionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
         columns={columns}
         idOf={(d) => d.id}
         onOpen={setOpen}
-        sort={NO_SORT}
-        onSort={() => undefined}
         paging={paging}
-        empty={emptyLine(query, narrowed, 'decisions', 'This Plan records no decisions.')}
+        empty={emptyLine(query, 'decisions')}
       />
       <DecisionDrawer
         decision={open}

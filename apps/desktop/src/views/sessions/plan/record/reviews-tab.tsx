@@ -10,7 +10,7 @@ import { useDismissFinding } from '../../../../daemon/shape-queries';
 import type { DataTableColumn } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
 import { KnowledgeTable } from '../../../knowledge/knowledge-table';
-import { ANY, ChoiceFilter, SearchFilter } from './record-filters';
+import { choiceFilter, searchFilter } from './record-filters';
 import { NOT_NARROWED, useRecordPage } from './record-paging';
 import { emptyLine, RecordListStates } from './record-states';
 import { CodeSpans } from './code-spans';
@@ -87,8 +87,6 @@ export function linesOf(
   return lines;
 }
 
-const NO_SORT = { columnAccessor: 'reviewer', direction: 'asc' } as const;
-
 /** Reviews list's column titles and widths, which its placeholder draws too. */
 export const REVIEW_COLUMNS = {
   reviewer: { title: 'Reviewer', width: 110 },
@@ -152,15 +150,7 @@ export function ReviewsTab({
       accessor: 'text',
       ...REVIEW_COLUMNS.text,
       resizable: true,
-      filtering: narrowing.q.trim() !== '',
-      filter: (
-        <SearchFilter
-          value={narrowing.q}
-          onChange={(q) => {
-            setNarrowing({ ...narrowing, q });
-          }}
-        />
-      ),
+      ...searchFilter(narrowing, setNarrowing),
       render: finding((row) => (
         <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
           <CodeSpans text={row.text} />
@@ -195,17 +185,7 @@ export function ReviewsTab({
       accessor: 'state',
       ...REVIEW_COLUMNS.state,
       toggleable: true,
-      filtering: narrowing.state !== ANY,
-      filter: (
-        <ChoiceFilter
-          label="State"
-          value={narrowing.state}
-          options={STATE_OPTIONS}
-          onChange={(state) => {
-            setNarrowing({ ...narrowing, state });
-          }}
-        />
-      ),
+      ...choiceFilter('state', 'State', STATE_OPTIONS, narrowing, setNarrowing),
       render: finding((row) => (
         <Text size="sm" c="dimmed">
           {STATE_LABELS[row.state]}
@@ -259,15 +239,8 @@ export function ReviewsTab({
         records={linesOf(page?.rows ?? [], page?.groups ?? [])}
         columns={columns}
         idOf={(line) => line.id}
-        sort={NO_SORT}
-        onSort={() => undefined}
         paging={paging}
-        empty={emptyLine(
-          query,
-          narrowed,
-          'findings',
-          'No review notes yet. Ask for a review from ⋯ on the Plan.',
-        )}
+        empty={emptyLine(query, 'findings')}
       />
     </RecordListStates>
   );
