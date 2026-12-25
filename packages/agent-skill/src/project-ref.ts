@@ -24,6 +24,19 @@ export function projectsNamed<P extends { id: string; name: string }>(
   return ProjectId.safeParse(ref).success ? [] : projects.filter((p) => p.name === ref);
 }
 
+/** The one project `ref` names, refused in fixed words that show neither the ref nor another project. */
+export function requireNamedProject<P extends { id: string; name: string }>(
+  projects: readonly P[],
+  ref: string,
+): P {
+  const [only, ...others] = projectsNamed(projects, ref);
+  if (!only) throw new TendbError('No project has that ID or name. Run context to list them.');
+  if (others.length > 0) {
+    throw new TendbError('More than one project has that name. Give the ID, as context lists it.');
+  }
+  return only;
+}
+
 /** The project with exactly this ID, for what spends or already holds an ID: no name is read. */
 export async function projectWithId(deps: CommandDeps, id: string): Promise<ProjectView> {
   const projects = await projectsOf(deps);

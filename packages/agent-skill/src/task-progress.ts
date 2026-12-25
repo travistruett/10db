@@ -1,7 +1,7 @@
 import { TaskDto } from '@10db/contracts';
 import type { z } from 'zod';
 import type { CommandDeps } from './commands';
-import { AppUnreachableError, TendbError } from './errors';
+import { fixedRefusal, TendbError } from './errors';
 import { parkedOf } from './parked';
 
 const UNREADABLE = 'The 10db app answered this task in a form this skill does not read.';
@@ -18,26 +18,6 @@ const ProgressView = TaskDto.pick({
   // An answer may name no column, which reads as unknown rather than as none.
 }).extend({ boardColumnId: TaskDto.shape.boardColumnId.optional() });
 
-/** Fixed words for each way the read can fail: a server's body or message is never shown. */
-function refusalOf(e: TendbError, id: string): TendbError {
-  if (e instanceof AppUnreachableError) return e;
-  switch (e.status) {
-    case 401:
-      return new TendbError('10db refused the token (401). Restart the app or rerun.', 401);
-    case 404:
-      return new TendbError(`No task ${id}. Run context to list the open ones.`, 404);
-    case 409:
-      return new TendbError(
-        "This 10db-task skill isn't the one this 10db app ships. Restart 10db to update it.",
-        409,
-      );
-    case null:
-      return new TendbError(UNREADABLE);
-    default:
-      return new TendbError('The 10db app could not answer the task read.', e.status);
-  }
-}
-
 /** The fields of one task that `view` names, from an answer for that task; every refusal is fixed words. */
 export async function readOwnTask<View extends { id: string }>(
   id: string,
@@ -48,7 +28,13 @@ export async function readOwnTask<View extends { id: string }>(
   try {
     raw = await deps.api('GET', `/tasks/${id}`);
   } catch (e) {
-    if (e instanceof TendbError) throw refusalOf(e, id);
+    if (e instanceof TendbError) {
+      throw fixedRefusal(e, {
+        unreadable: UNREADABLE,
+        failed: 'The 10db app could not answer the task read.',
+        byStatus: { 404: `No task ${id}. Run context to list the open ones.` },
+      });
+    }
     throw e;
   }
   const task = view.safeParse(raw);
