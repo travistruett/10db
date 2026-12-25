@@ -468,9 +468,10 @@ function regenerateSteps(batch: BatchDto, worktree: string, taken: readonly Take
 /** A few paths for a card's one line. */
 const LINE_PATHS = 3;
 
-function shortPaths(paths: readonly string[]): string {
-  const more = paths.length - LINE_PATHS;
-  return `${paths.slice(0, LINE_PATHS).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
+/** The first `limit` of `paths`, and how many more there are. */
+export function shortPaths(paths: readonly string[], limit: number = LINE_PATHS): string {
+  const more = paths.length - limit;
+  return `${paths.slice(0, limit).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
 }
 
 /** What delivery shows on a worktree batch's tasks when its branch can't take its base before a gate. */

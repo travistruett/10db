@@ -346,6 +346,7 @@ import { cacheReadPriceOf, clearModelMark, markModelUnusable } from '../catalogu
 import { pause, type Clock, type Timer } from '../clock';
 import type { QueueWaits } from '../scheduler';
 import {
+  shortPaths,
   afterTurnHeldAgain,
   afterTurnPassed,
   fixesBase,
@@ -719,6 +720,7 @@ import { readBackThread, type ReadBack } from './read-back';
 import { pictureCoverage, taskInPicturedCopy, type LaneCopySite } from '../pictures';
 import { checkTaskAnchors, pinApprovedMockupImages, withPlacedPaths } from '../plan-record';
 import {
+  refusedByPass,
   buildThreadDigest,
   createItemRecorder,
   createLiveRegistry,
@@ -1419,12 +1421,6 @@ interface Failure {
   readonly next?: Extract<NextAction, { readonly kind: 'uncommitted' | 'merge' }>;
 }
 
-/** The first of `paths`, and how many more there are. */
-function someOf(paths: readonly string[]): string {
-  const more = paths.length - NOTICE_PATHS_LISTED;
-  return `${paths.slice(0, NOTICE_PATHS_LISTED).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
-}
-
 /** Opens the record of a gate failure 10db sends back once more by itself, past the step's limit. */
 const OWN_TRY_NOTE =
   '10db: this failure needs nobody’s judgement, so it gets one more try past the limit. Fix only what failed.';
@@ -1539,6 +1535,14 @@ interface Control {
    */
   mergeAsked: boolean;
   done: Promise<void>;
+}
+
+/** The abort of the slow work a lane does outside its session, already aborted for a lane being stopped. */
+function gateAbortFor(ctl: Control): AbortController {
+  const abort = new AbortController();
+  ctl.gateAbort = abort;
+  if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+  return abort;
 }
 
 /** What a run's commits and its send-backs of uncommitted files have done, in memory. */
@@ -5943,11 +5947,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     /** Parks the session on its oldest open card now: the waits end, then the process stops. */
     const parkNow = (fallback: InboxItemId): void => {
       st.parkedFor = firstOpen() ?? fallback;
-      st.waitTimer?.cancel();
-      st.waitTimer = null;
-      // Abort the waits first: an answer that arrives while the session is still stopping then goes
-      // through onParkedAnswer and the card, instead of to a waiter that is about to disappear.
-      abort.abort();
+      endWaits();
       void handle?.stop();
     };
     ctl.parkOn = (inboxId) => {
@@ -7591,7 +7591,7 @@ export function createRunner(opts: RunnerOptions): Runner {
         ctl.fence,
         {
           kind: WorkstreamFailure.RetryLimit,
-          reason: `The ${currentStep(row).role} step ended with uncommitted changes in its claims after ${String(row.attempt)} fix attempts and merge sessions, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up: ${someOf(paths)}`,
+          reason: `The ${currentStep(row).role} step ended with uncommitted changes in its claims after ${String(row.attempt)} fix attempts and merge sessions, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up: ${shortPaths(paths, NOTICE_PATHS_LISTED)}`,
           next: { kind: 'uncommitted', paths: [...paths] },
         },
         undefined,
@@ -7627,9 +7627,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     row: WorkstreamRow,
     paths: readonly string[],
   ): Promise<boolean> {
-    const abort = new AbortController();
-    ctl.gateAbort = abort;
-    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    const abort = gateAbortFor(ctl);
     // A held gate with no session settles nothing, so no other held gate may wait on this run.
     ctl.gateHold = [];
     try {
@@ -8404,9 +8402,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       id,
       listEvidence(db, id).filter((e) => e.kind === 'gate').length,
     );
-    const gateAbort = new AbortController();
-    ctl.gateAbort = gateAbort;
-    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) gateAbort.abort();
+    const gateAbort = gateAbortFor(ctl);
     // A batch's branch takes its base as origin has it now, so the gate tests what would merge
     // rather than the base it was cut from. It runs once the gate holds its slot, so no other gate's
     // merge changes the tree under a running gate. Work outside a batch has no base to take.
@@ -9257,9 +9253,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   ): Promise<boolean> {
     const title = getTask(db, row.taskId).title;
     const lines = gateTailLines(tail);
-    const abort = new AbortController();
-    ctl.gateAbort = abort;
-    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    const abort = gateAbortFor(ctl);
     const notice = (line: string, body: string): void => {
       opts.state.write((ctx) => {
         postNotice(ctx, {
@@ -9490,9 +9484,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     if (row.baseHead !== null && !waited) return false;
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return false;
     const batch = getBatch(db, row.batchId);
-    const abort = new AbortController();
-    ctl.gateAbort = abort;
-    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    const abort = gateAbortFor(ctl);
     let update: BaseUpdate;
     try {
       update = await opts.baseUpdates.atLaunch(row.batchId, abort.signal, {
@@ -9565,9 +9557,7 @@ export function createRunner(opts: RunnerOptions): Runner {
   async function putBackFirst(id: WorkstreamId, ctl: Control): Promise<void> {
     const row = getWorkstreamRow(db, id);
     if (row.nextAction.kind === 'verify' || row.state === S.Verifying) return;
-    const abort = new AbortController();
-    ctl.gateAbort = abort;
-    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    const abort = gateAbortFor(ctl);
     try {
       await opts.putBackSaved(id, abort.signal);
     } catch (error) {
@@ -9600,9 +9590,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       (c) => c.kind === ClaimKind.Hazard && c.name === MIGRATIONS_HAZARD,
     );
     if (!claim) return false;
-    const abort = new AbortController();
-    ctl.gateAbort = abort;
-    if (ctl.stopReason === 'cancelled' || leavesStateAlone(ctl.stopReason)) abort.abort();
+    const abort = gateAbortFor(ctl);
     let conflict: boolean;
     try {
       const taken = await opts.migrationsBase.take(id, abort.signal);
@@ -10166,16 +10154,7 @@ export function createRunner(opts: RunnerOptions): Runner {
        * for it, and the thread takes the message back.
        */
       const stillAPage = (): void => {
-        const pass = passOfWorkstream(db, id);
-        const title = getTask(db, taskId).title;
-        if (!pass) throw new ConflictError(`${title} is no longer in a UI Workbench pass`);
-        if (pass.state !== PassState.Open)
-          throw new ConflictError(
-            `UI Workbench pass "${pass.name}" is ${pass.state.toLowerCase()}; its pages take no message`,
-          );
-        const takeOut = lastTakeOut(db, taskId);
-        if (takeOut?.passId === pass.id && takeOut.step < TakeOutStep.Done)
-          throw new ConflictError(`${title} is being taken out of its pass`);
+        refusedByPass(db, getTask(db, taskId));
       };
       stillAPage();
       // A message to a page whose sign-off waits for another page's turn takes the sign-off back.
