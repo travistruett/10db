@@ -55,17 +55,7 @@ describe('a chat’s turn and Your folder', () => {
   it('keeps the hold through a chained turn and takes it once', async () => {
     w = chatWorld();
     const chat = openHere();
-    let release: () => void = () => undefined;
-    const started = new Promise<void>((resolve) => {
-      w.adapter.shapeBehaviour = async () => {
-        resolve();
-        await new Promise<void>((r) => {
-          release = r;
-        });
-        w.adapter.shapeBehaviour = () => Promise.resolve({ text: 'Done.' });
-        return { text: 'Understood.' };
-      };
-    });
+    const { started, release } = w.holdNextTurn();
     say(chat, 'one');
     await started;
     say(chat, 'two');
