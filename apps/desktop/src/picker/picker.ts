@@ -756,9 +756,10 @@ export function startPicker(config: PickerConfig): void {
   new MutationObserver(() => {
     if (picks.some((pick) => pick.elements.some((e) => drawn.get(e) !== e.isConnected))) redraw();
   }).observe(document.documentElement, { childList: true, subtree: true });
-  // ⌥ let go in another window never reaches this one.
+  // ⌥ or the mouse button let go in another window never reaches this one.
   window.addEventListener('blur', () => {
     passthrough = false;
+    givenUp = false;
   });
 
   // The shell's calls (Pick on Page spec §5): drop picks the draft sent, removed or refused, and flash one.
