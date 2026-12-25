@@ -51,7 +51,7 @@ export interface StepProps {
   readonly change: (patch: Partial<EvalDraft>) => void;
 }
 
-/** The "why we ask" line under a step's question. */
+/** The one short line a step's question may carry; what a field wants is its placeholder's to say. */
 function Why({ children }: { readonly children: ReactNode }) {
   return (
     <Text size="sm" c="dimmed">
@@ -110,6 +110,7 @@ export function GoalStep({
   /** Opens the suggested evals instead of writing one from nothing. */
   readonly onSuggest: (() => void) | undefined;
 }) {
+  // Suggestions start over, so they are offered only while there is nothing to lose.
   const blank = draft.goal.trim() === '' && draft.name.trim() === '' && draft.cases.length === 0;
   const [better, setBetter] = useState<string | null>(null);
   const tighten = async (): Promise<void> => {
@@ -118,17 +119,14 @@ export function GoalStep({
   };
   return (
     <Stack gap="md">
-      <div>
-        <Text fw={600}>What should it do well?</Text>
-        <Why>
-          Pick one behavior, not the whole app, and say it so anyone could check it. “Works well”
-          can’t be checked; “never makes up a tracking number” can.
-        </Why>
-      </div>
       <Stack gap="xs">
         <Textarea
-          label="In one sentence, what should it do?"
-          placeholder="When a customer asks where an order is, it replies with the status from the order data and never makes up a tracking number."
+          label={
+            <Text span fw={600}>
+              What should it do well?
+            </Text>
+          }
+          placeholder="When a customer asks where an order is, it gives the status from the order data and never makes up a tracking number."
           autosize
           minRows={2}
           maxRows={6}
@@ -138,14 +136,23 @@ export function GoalStep({
             change({ goal: e.currentTarget.value });
           }}
         />
+        {/* One place for both, so nothing moves: a start for an empty field, and help with a written one. */}
         {suggestions.available ? (
-          <Group>
-            <SuggestButton
-              label="Tighten This"
-              busy={suggestions.busy}
-              disabled={draft.goal.trim() === ''}
-              onClick={() => void tighten()}
-            />
+          <Group h={30}>
+            {draft.goal.trim() !== '' ? (
+              <SuggestButton
+                label="Tighten This"
+                busy={suggestions.busy}
+                onClick={() => void tighten()}
+              />
+            ) : blank && onSuggest !== undefined ? (
+              <Text size="sm" c="dimmed">
+                Not sure?{' '}
+                <Anchor component="button" type="button" size="sm" onClick={onSuggest}>
+                  See what 10db suggests
+                </Anchor>
+              </Text>
+            ) : null}
           </Group>
         ) : null}
       </Stack>
@@ -171,7 +178,6 @@ export function GoalStep({
       )}
       <TextInput
         label="Short name"
-        description="It names the task and the eval."
         placeholder="Order status replies"
         maxLength={BEHAVIOR_MAX}
         value={draft.name}
@@ -179,15 +185,6 @@ export function GoalStep({
           change({ name: e.currentTarget.value });
         }}
       />
-      {onSuggest === undefined || !suggestions.available ? null : (
-        // It starts over, so it goes once there is something to lose; its place stays, so nothing jumps.
-        <Text size="sm" style={{ visibility: blank ? 'visible' : 'hidden' }}>
-          Not sure where to start?{' '}
-          <Anchor component="button" type="button" size="sm" onClick={onSuggest}>
-            See what 10db suggests
-          </Anchor>
-        </Text>
-      )}
     </Stack>
   );
 }
@@ -315,13 +312,13 @@ function CaseRow({
   );
 }
 
-/** How the examples stand and what would make them stronger, in one line. */
-function examplesNote(draft: EvalDraft): string {
+/** What would make the examples stronger; null while there are too few, which the footer says. */
+function examplesNote(draft: EvalDraft): string | null {
   const have = completeCases(draft).length;
-  if (have < MIN_CASES) return `${String(have)} of ${String(MIN_CASES)} to start.`;
+  if (have < MIN_CASES) return null;
   if (markedAnswers(draft).every((c) => c.verdict !== EvalCaseVerdict.Bad))
-    return `${String(have)} ready. One it really got wrong makes the eval much sharper: add its answer and mark it Bad.`;
-  return `${String(have)} ready. The agent adds more in the same spirit; 20 or so is a solid eval.`;
+    return `${String(have)} ready. A real answer it got wrong makes the eval sharper.`;
+  return `${String(have)} ready. The agent adds more like these.`;
 }
 
 export function ExamplesStep({
@@ -350,10 +347,7 @@ export function ExamplesStep({
     <Stack gap="sm">
       <div>
         <Text fw={600}>Show it what good looks like</Text>
-        <Why>
-          Start with things that have really gone wrong, then a typical one, then one where the
-          right answer is to say no or leave a blank.
-        </Why>
+        <Why>Include one that went wrong and one it should refuse.</Why>
       </div>
       {draft.cases.map((row, index) => (
         <CaseRow
@@ -428,12 +422,9 @@ export function ExamplesStep({
 const JUDGE_ANSWERS = 2;
 
 const CHECK_HELP = {
-  [EvalCheckKind.Rule]:
-    'An exact answer, a “contains” or “doesn’t contain”, or a command that passes. Cheapest and most reliable.',
-  [EvalCheckKind.Judge]:
-    'An AI reads each result, for tone or meaning a rule can’t see. The agent first checks that it agrees with the real answers you marked.',
-  [EvalCheckKind.Review]:
-    'The agent leaves a short list of results for you to read, with no automatic grade.',
+  [EvalCheckKind.Rule]: 'An exact answer, a “contains”, or a command that passes.',
+  [EvalCheckKind.Judge]: 'For tone or meaning a rule can’t see.',
+  [EvalCheckKind.Review]: 'A short list to read, with no automatic grade.',
 } as const satisfies Record<EvalCheckKind, string>;
 
 const CHECK_ORDER = [EvalCheckKind.Rule, EvalCheckKind.Judge, EvalCheckKind.Review] as const;
@@ -463,10 +454,6 @@ export function CheckingStep({
   return (
     <Stack gap="sm">
       <Text fw={600}>How do we tell good from bad?</Text>
-      <Why>
-        A rule is cheap and exact, so use one when you can. Keep it pass or fail; a 1 to 5 score is
-        harder to trust.
-      </Why>
       <Radio.Group
         value={draft.check ?? ''}
         onChange={(value) => {
@@ -501,8 +488,7 @@ export function CheckingStep({
       </Radio.Group>
       {draft.check === EvalCheckKind.Judge && markedAnswers(draft).length < JUDGE_ANSWERS ? (
         <Text size="xs" c="dimmed">
-          A judge is only as good as its agreement with you. Go back and mark a real answer on at
-          least two examples, one good and one bad.
+          To check the judge against you, mark a real answer good on one example and bad on another.
         </Text>
       ) : null}
       {draft.check === EvalCheckKind.Review ? null : (
@@ -559,10 +545,9 @@ export function CheckingStep({
             change({ bar: BAR_ORDER.find((b) => b === value) ?? null });
           }}
         />
-        <Text size="xs" c="dimmed" mt={4}>
-          {draft.bar === null
-            ? 'This is a product decision, not a score to maximize. Pick the one that fits.'
-            : BAR_HELP[draft.bar]}
+        {/* Its line is held while none is picked, so picking one moves nothing. */}
+        <Text size="xs" c="dimmed" mt={4} mih="1lh">
+          {draft.bar === null ? null : BAR_HELP[draft.bar]}
         </Text>
       </div>
     </Stack>
@@ -709,7 +694,7 @@ export function ReviewStep({
     <Stack gap="sm">
       <div>
         <Text fw={600}>What the agent will build</Text>
-        <Why>Creating the task runs no model. Go back to change any of this.</Why>
+        <Why>Creating the task runs no model.</Why>
       </div>
       <Line label="Task">{`Write the eval for ${draft.name.trim()}`}</Line>
       <Line label="What it should do well">{draft.goal.trim()}</Line>
@@ -740,8 +725,7 @@ export function ReviewStep({
       </Line>
       <Line label="How often it must pass">{draft.bar === null ? '' : BAR_LABEL[draft.bar]}</Line>
       <Line label="How it runs">
-        The free check runs with your project’s other checks. A paid run happens only when you start
-        it.
+        The free check runs with your other checks. A paid run waits for you to start it.
       </Line>
       {comparing ? (
         <ModelsToCompare draft={draft} change={change} models={models} />

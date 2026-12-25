@@ -115,7 +115,8 @@ function Wizard({
       title="New Eval"
       size={640}
       error={file.error?.message ?? null}
-      note={problem}
+      // An empty first field says by itself what is missing.
+      note={step === WizardStep.Goal && draft.goal.trim() === '' ? null : problem}
       step={step}
       actions={
         <>

@@ -63,8 +63,8 @@
   older eval says so in its cell. It reads results already on disk and never runs a model.
 - New Eval (`new-eval-modal.tsx`, steps in `new-eval-steps.tsx`, state and rules in `new-eval-draft.ts`) is the app's
   first wizard and the pattern for the next: a 640 px `FormModal` with a compact Mantine `Stepper` (Goal, Examples,
-  Checking, Review), plain words with no "oracle", "arm" or "lane", a dim "why we ask" line under each question and
-  Back/Next in the footer. Next stays shut until the step's minimum is met (`stepProblem`: a sentence and a name; 3
+  Checking, Review), plain words with no "oracle", "arm" or "lane", and Back/Next in the footer. A step is one question
+  and at most one short line under it: the placeholder shows what a field wants, so no text explains it. Next stays shut until the step's minimum is met (`stepProblem`: a sentence and a name; 3
   examples that say what goes in and what a good answer does; a check and a bar), and the footer's `note` says why;
   Back keeps every answer, and a finished step's label returns to it. An example may carry a real answer the
   builder saw, marked Good or Bad: those are what an AI judge is checked against, so the Checking step asks for two

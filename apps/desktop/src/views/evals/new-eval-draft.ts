@@ -134,13 +134,12 @@ export const markedAnswers = (draft: EvalDraft): readonly DraftCase[] =>
 export function stepProblem(step: WizardStep, draft: EvalDraft): string | null {
   switch (step) {
     case WizardStep.Goal:
-      if (draft.goal.trim() === '') return 'Say in a sentence what it should do.';
+      if (draft.goal.trim() === '') return 'Say what it should do.';
       if (draft.name.trim() === '') return 'Give it a short name.';
       return null;
     case WizardStep.Examples: {
       const short = MIN_CASES - completeCases(draft).length;
-      if (short > 0)
-        return `${String(short)} more ${short === 1 ? 'example' : 'examples'} to go, each with what a good answer does.`;
+      if (short > 0) return `${String(short)} more ${short === 1 ? 'example' : 'examples'} to go.`;
       return draft.cases.some(needsMark) ? 'Mark each real answer Good or Bad.' : null;
     }
     case WizardStep.Checking:

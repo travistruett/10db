@@ -322,7 +322,7 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   const next = form.getByRole('button', { name: 'Next' });
   await expect(next).toBeDisabled();
   await form
-    .getByRole('textbox', { name: /In one sentence/u })
+    .getByRole('textbox', { name: 'What should it do well?' })
     .fill('Summaries keep every figure the source states.');
   await next.click();
   // Three examples, each with what a good answer does, open the next step; a real answer needs its mark first.
