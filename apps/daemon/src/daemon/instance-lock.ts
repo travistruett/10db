@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { z } from 'zod';
-import { systemClock, type Clock } from '../clock';
+import { pause, systemClock, type Clock } from '../clock';
 import { outboundFetch } from '../outbound';
 import { readRuntimeInfo } from '../runtime-files';
 import { errorCode } from '../error-code';
@@ -197,12 +197,6 @@ async function healthAnswers(port: number): Promise<boolean> {
   }
 }
 
-function sleep(clock: Clock, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    clock.setTimeout(resolve, ms);
-  });
-}
-
 /**
  * Decides whether the process holding the lock still counts. Returns when the lock may be taken
  * over; throws `AlreadyRunningError` when the holder keeps it.
@@ -238,7 +232,7 @@ async function settleHolder(
   for (;;) {
     if (await healthAnswers(info.port)) throw new AlreadyRunningError(holder);
     if (clock.now().getTime() >= deadline) break;
-    await sleep(clock, HEALTH_POLL_MS);
+    await pause(clock, HEALTH_POLL_MS, undefined);
   }
 
   if (!alive(holder)) return;
@@ -260,7 +254,7 @@ async function settleHolder(
   const killDeadline = clock.now().getTime() + KILL_WAIT_MS;
   while (clock.now().getTime() < killDeadline) {
     if (await gone(holder)) return;
-    await sleep(clock, KILL_POLL_MS);
+    await pause(clock, KILL_POLL_MS, undefined);
   }
   throw new AlreadyRunningError(holder);
 }

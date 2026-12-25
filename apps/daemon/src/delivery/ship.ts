@@ -67,7 +67,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { pause as waitFor, type Clock } from '../clock';
+import { pause, type Clock } from '../clock';
 import {
   comparablePath,
   existsAsEntry,
@@ -610,23 +610,6 @@ export async function runGate(
   return { ...result, timeoutMs };
 }
 
-/** Waits `ms` on the injected clock; a shutdown (the signal) ends the wait early. */
-function pause(clock: Clock, ms: number, signal: AbortSignal): Promise<void> {
-  if (ms <= 0 || signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = clock.setTimeout(done, ms);
-    function done(): void {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }
-    function onAbort(): void {
-      timer.cancel();
-      done();
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /**
  * Logs the push's duration and output, landed or refused, so what git printed is on record. A push
  * GitHub's server fails (`GitNetworkFailure.ServerError`) is pushed again, at most
@@ -666,7 +649,9 @@ export async function pushBranch(
         attempt < PUSH_SERVER_RETRIES &&
         !signal.aborted;
       if (!retry) throw error;
-      await pause(deps.clock, deps.limits.pushRetryWaitMs, signal);
+      // No wait sets no timer: a manual clock would never fire one.
+      if (deps.limits.pushRetryWaitMs > 0)
+        await pause(deps.clock, deps.limits.pushRetryWaitMs, signal);
     }
   }
 }
@@ -1982,7 +1967,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             // Reread until no run is left that can settle the files, as a lane's gate does.
             const settled = await releases.hold(batch, signal, async (held) => {
               for (;;) {
-                if (!(await waitFor(deps.clock, GATE_FILES_POLL_MS, held))) return false;
+                if (!(await pause(deps.clock, GATE_FILES_POLL_MS, held))) return false;
                 const now = await shipBlame(
                   batch,
                   checkout,
@@ -2015,7 +2000,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
             if (
               timed &&
               !(await releases.hold(batch, signal, (held) =>
-                waitFor(deps.clock, INFRA_RERUN_MS, held),
+                pause(deps.clock, INFRA_RERUN_MS, held),
               ))
             )
               return false;

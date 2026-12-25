@@ -22,7 +22,7 @@ import {
   type ReviewLinkRow,
 } from '@10db/db';
 import { holdsPort, type AppLease, type AppRuntime, type PortHeldReaders } from '../app-runtime';
-import type { Clock, Timer } from '../clock';
+import { pause, type Clock, type Timer } from '../clock';
 import type { StateStore } from '../events';
 import type { Git } from '../git';
 import type { Logger } from '../log';
@@ -202,24 +202,6 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
     await deps.doorFollows();
   }
 
-  function pause(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) {
-        resolve();
-        return;
-      }
-      const timer = clock.setTimeout(() => {
-        signal.removeEventListener('abort', cut);
-        resolve();
-      }, ms);
-      const cut = (): void => {
-        timer.cancel();
-        resolve();
-      };
-      signal.addEventListener('abort', cut, { once: true });
-    });
-  }
-
   /** Whether the app has its port. One that can't be read counts against the app, so a no is asked once more. */
   const hasPort = async (lease: AppLease): Promise<boolean> =>
     (await holdsPort(lease, deps.ports)) || (await holdsPort(lease, deps.ports));
@@ -340,7 +322,7 @@ export function createSharedApps(deps: SharedAppsDeps): SharedApps {
         'a shared app did not start again',
       );
       if (!mayTryAgain(share)) return outcome;
-      await pause(AGAIN_AFTER_MS[Math.min(tried, AGAIN_AFTER_MS.length - 1)] ?? 0, signal);
+      await pause(clock, AGAIN_AFTER_MS[Math.min(tried, AGAIN_AFTER_MS.length - 1)] ?? 0, signal);
       if (over(signal)) return STOPPED;
     }
   }

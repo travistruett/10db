@@ -42,6 +42,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
+import { pause, systemClock } from '../clock';
 import { claimScopeOf, laneBranchOf } from '../delivery';
 import type { EventBus, StateStore } from '../events';
 import type { InboxService } from '../inbox';
@@ -149,7 +150,10 @@ async function answerOrTurnEnd(
     (error: unknown) => ({ error }),
   );
   for (;;) {
-    const next = await Promise.race([answered, sleep(a.pollMs, a.signal).then(() => null)]);
+    const next = await Promise.race([
+      answered,
+      pause(systemClock, a.pollMs, a.signal).then(() => null),
+    ]);
     if (next !== null) {
       if ('error' in next) throw next.error;
       return next.result;
@@ -945,19 +949,6 @@ function withdrawDeadlock(a: Asking): void {
   if (card) a.inbox.withdraw(card.id);
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const done = (): void => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    if (signal.aborted) done();
-    else signal.addEventListener('abort', done, { once: true });
-  });
-}
-
 /**
  * Takes the claim, or waits for the holder to free it and takes it then. The wait shows a notice on the
  * waiting task that names the holder's task; it is cleared when the wait ends.
@@ -1107,7 +1098,7 @@ async function claimOrWait(a: Asking, wait: WaitState, waits: ClaimWaits): Promi
         wait.heldBy = holder;
         waits.waitingOn();
       }
-      await sleep(a.pollMs, a.signal);
+      await pause(systemClock, a.pollMs, a.signal);
       if (a.signal.aborted)
         throw new InvalidError(
           'This session stopped waiting for the claim and did not get it. End your turn.',
