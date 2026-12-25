@@ -14,6 +14,7 @@ import {
   clearBatchNotice,
   deleteAppSetting,
   getAppSetting,
+  readAppSetting,
   getBatch,
   listBatches,
   listFixBatches,
@@ -89,8 +90,7 @@ const NONE: CiOutOfMoves = {
 
 /** The root's setting; unset or unreadable reads as nothing stored. */
 export function readCiOutOfMoves(db: DbReader, rootId: BatchId): CiOutOfMoves {
-  const stored = CiOutOfMoves.safeParse(getAppSetting(db, ciOutOfMovesKey(rootId)));
-  return stored.success ? stored.data : NONE;
+  return readAppSetting(db, ciOutOfMovesKey(rootId), CiOutOfMoves, NONE);
 }
 
 export function patchCiOutOfMoves(

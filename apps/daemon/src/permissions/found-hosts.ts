@@ -1,5 +1,11 @@
 import { FoundHostDto, type ProjectId } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type DbReader, type WriteContext } from '@10db/db';
+import {
+  getAppSetting,
+  readAppSetting,
+  setAppSetting,
+  type DbReader,
+  type WriteContext,
+} from '@10db/db';
 import { z } from 'zod';
 
 const FoundHostList = z.array(FoundHostDto);
@@ -12,8 +18,7 @@ const key = (projectId: ProjectId): string => `network-hosts-found:${projectId}`
  * hosts and file paths are kept: nothing else of a file's text is.
  */
 function readFoundHosts(db: DbReader, projectId: ProjectId): FoundHostDto[] {
-  const parsed = FoundHostList.safeParse(getAppSetting(db, key(projectId)));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, key(projectId), FoundHostList, []);
 }
 
 /** Replaces the project's found hosts with those of the latest reading. */

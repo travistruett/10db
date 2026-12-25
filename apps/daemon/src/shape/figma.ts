@@ -16,7 +16,7 @@ import {
   type ShapeId,
 } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   insertShapeAttachment,
   insertShapeMessage,
   listShapeAttachments,
@@ -63,14 +63,12 @@ const SubmitAnswer = z.looseObject({
 
 /** A mock-up's stored frame, or null when it has none or the stored value is malformed. */
 export function frameOf(db: DbReader, attachmentId: ShapeAttachmentId): FigmaFrame | null {
-  const parsed = FigmaFrame.safeParse(getAppSetting(db, figmaFrameKey(attachmentId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, figmaFrameKey(attachmentId), FigmaFrame, null);
 }
 
 /** A project's stored draft file, or null. */
 export function fileOf(db: DbReader, projectId: ProjectId): FigmaFile | null {
-  const parsed = FigmaFile.safeParse(getAppSetting(db, figmaFileKey(projectId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, figmaFileKey(projectId), FigmaFile, null);
 }
 
 /** Whether a link is a Figma design on `www.figma.com`, the only kind 10db opens. */

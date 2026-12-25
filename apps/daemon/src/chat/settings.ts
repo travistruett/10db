@@ -4,7 +4,7 @@ import {
   TerminalApp,
   type SessionsSettingsPatch,
 } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type DbReader } from '@10db/db';
+import { readAppSetting, setAppSetting, type DbReader } from '@10db/db';
 import type { StateStore } from '../events';
 
 // UI spec §5.7: Settings › Sessions, kept as one app setting. A missing or unreadable value reads as
@@ -18,8 +18,7 @@ const DEFAULTS: SessionsSettingsDto = {
 };
 
 export function sessionsSettings(db: DbReader): SessionsSettingsDto {
-  const parsed = SessionsSettingsDto.safeParse(getAppSetting(db, KEY));
-  return parsed.success ? parsed.data : DEFAULTS;
+  return readAppSetting(db, KEY, SessionsSettingsDto, DEFAULTS);
 }
 
 /** Sets the fields given and keeps the rest, read and written in one transaction. */

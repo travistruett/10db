@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { SHARE_PORT_DEFAULT } from '@10db/contracts';
-import { deleteAppSetting, getAppSetting, setAppSetting } from '@10db/db';
+import { deleteAppSetting, getAppSetting, readAppSetting, setAppSetting } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 
@@ -50,8 +50,7 @@ export function createSharingSettings(state: StateStore): SharingSettings {
       });
     },
     port() {
-      const parsed = PortSetting.safeParse(getAppSetting(state.db, KEY_PORT));
-      return parsed.success ? parsed.data : SHARE_PORT_DEFAULT;
+      return readAppSetting(state.db, KEY_PORT, PortSetting, SHARE_PORT_DEFAULT);
     },
     enable(port) {
       state.write((ctx) => {
@@ -60,8 +59,7 @@ export function createSharingSettings(state: StateStore): SharingSettings {
       });
     },
     unserveOwed() {
-      const parsed = OwedSetting.safeParse(getAppSetting(state.db, KEY_UNSERVE_OWED));
-      return parsed.success ? parsed.data : [];
+      return readAppSetting(state.db, KEY_UNSERVE_OWED, OwedSetting, []);
     },
     writeUnserveOwed(ports) {
       state.write((ctx) => {

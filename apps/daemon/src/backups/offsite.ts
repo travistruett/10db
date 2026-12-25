@@ -8,9 +8,9 @@ import {
   type OffsiteBackupStatus,
 } from '@10db/contracts';
 import {
+  readAppSetting,
   copyWithoutSecrets,
   deleteAppSetting,
-  getAppSetting,
   setAppSetting,
   type WriteContext,
 } from '@10db/db';
@@ -108,13 +108,11 @@ export function createOffsiteBackup(deps: {
   let queue: Promise<void> = Promise.resolve();
 
   const folder = (): string | null => {
-    const parsed = StoredFolder.safeParse(getAppSetting(deps.state.db, OffsiteSetting.Folder));
-    return parsed.success ? parsed.data : null;
+    return readAppSetting(deps.state.db, OffsiteSetting.Folder, StoredFolder, null);
   };
 
   const last = (): OffsiteCopyResult | null => {
-    const parsed = OffsiteCopyResult.safeParse(getAppSetting(deps.state.db, OffsiteSetting.Last));
-    return parsed.success ? parsed.data : null;
+    return readAppSetting(deps.state.db, OffsiteSetting.Last, OffsiteCopyResult, null);
   };
 
   const status = (): OffsiteBackupStatus => ({
@@ -134,12 +132,12 @@ export function createOffsiteBackup(deps: {
   };
 
   const failures = (): number => {
-    const parsed = z
-      .number()
-      .int()
-      .nonnegative()
-      .safeParse(getAppSetting(deps.state.db, OffsiteSetting.Failures));
-    return parsed.success ? parsed.data : 0;
+    return readAppSetting(
+      deps.state.db,
+      OffsiteSetting.Failures,
+      z.number().int().nonnegative(),
+      0,
+    );
   };
 
   const record = (result: OffsiteCopyResult): void => {

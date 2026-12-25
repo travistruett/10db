@@ -8,8 +8,8 @@ import {
   type RequiredChecksDto,
 } from '@10db/contracts';
 import {
+  readAppSetting,
   clearBatchNotice,
-  getAppSetting,
   getBatch,
   getProject,
   setAppSetting,
@@ -56,8 +56,7 @@ function sharedFixKey(root: BatchDto): string {
 }
 
 function readSharedFixes(db: DbReader, root: BatchDto): z.infer<typeof SharedFixes> {
-  const stored = SharedFixes.safeParse(getAppSetting(db, sharedFixKey(root)));
-  return stored.success ? stored.data : [];
+  return readAppSetting(db, sharedFixKey(root), SharedFixes, []);
 }
 
 /** A failing job, and its log when it was read. */

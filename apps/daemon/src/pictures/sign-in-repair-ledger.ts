@@ -1,5 +1,5 @@
 import { TaskId, type ProjectId } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type DbReader, type WriteContext } from '@10db/db';
+import { readAppSetting, setAppSetting, type DbReader, type WriteContext } from '@10db/db';
 import { z } from 'zod';
 
 // What 10db has done to repair a project's picture sign-in by itself. It lives apart from the failed
@@ -35,8 +35,7 @@ export function signInRepairLedgerOf(
   db: DbReader,
   projectId: ProjectId,
 ): SignInRepairLedger | null {
-  const parsed = SignInRepairLedger.safeParse(getAppSetting(db, ledgerKey(projectId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, ledgerKey(projectId), SignInRepairLedger, null);
 }
 
 export function writeSignInRepairLedger(

@@ -22,8 +22,8 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   getGoal,
   getProject,
   getShape,
@@ -93,13 +93,11 @@ const mergeSetting = (taskId: TaskId): string => `task-merge:${taskId}`;
 const splitSetting = (proposalId: ShapeProposalId): string => `task-merge-split:${proposalId}`;
 
 function mergeRecordOf(db: DbReader, taskId: TaskId): z.infer<typeof MergeRecord> | null {
-  const parsed = MergeRecord.safeParse(getAppSetting(db, mergeSetting(taskId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, mergeSetting(taskId), MergeRecord, null);
 }
 
 function splitKeysOf(db: DbReader, proposalId: ShapeProposalId): readonly string[] {
-  const parsed = z.array(z.string()).safeParse(getAppSetting(db, splitSetting(proposalId)));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, splitSetting(proposalId), z.array(z.string()), []);
 }
 
 /** Whether the goal's own dependencies stay free of cycles with each group as one task. */

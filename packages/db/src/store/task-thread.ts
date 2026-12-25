@@ -42,7 +42,7 @@ import {
   insertConversation,
   type ConversationRow,
 } from './conversations';
-import { deleteAppSetting, getAppSetting, setAppSetting } from './settings';
+import { deleteAppSetting, getAppSetting, readAppSetting, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 import { getTask } from './tasks';
 import { taskItemOf, taskMessageOf } from './transcript-kinds';
@@ -399,11 +399,7 @@ export function dropAllowThisOffers(ctx: WriteContext, taskIds: readonly TaskId[
 
 /** The text Send to Agent sends for thread notice `id`; null when it offers none. */
 export function offeredText(db: DbReader, id: TaskMessageId): string | null {
-  const stored = z
-    .string()
-    .min(1)
-    .safeParse(getAppSetting(db, sendToAgentKey(id)));
-  return stored.success ? stored.data : null;
+  return readAppSetting(db, sendToAgentKey(id), z.string().min(1), null);
 }
 
 /** Every picture pasted into a task's thread, oldest first. */

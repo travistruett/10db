@@ -1,5 +1,5 @@
 import { AgentSkillNotInstallable, EventType, type AgentSkillStatus } from '@10db/contracts';
-import { getAppSetting, setAppSetting } from '@10db/db';
+import { readAppSetting, setAppSetting } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -62,8 +62,7 @@ export function createAgentSkill(deps: {
   let lastError: string | null = null;
 
   const enabled = (): boolean => {
-    const parsed = StoredEnabled.safeParse(getAppSetting(deps.state.db, AGENT_SKILL_SETTING));
-    return parsed.success ? parsed.data : true;
+    return readAppSetting(deps.state.db, AGENT_SKILL_SETTING, StoredEnabled, true);
   };
   // Read once: the daemon enforces this version, so Settings and GET /agent-skill report it too.
   const version = placement.shippedDir === null ? null : readSkillVersion(placement.shippedDir);

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { EventType, KeepAwakeMode, type KeepAwakeStatus } from '@10db/contracts';
-import { countLanes, getAppSetting, setAppSetting } from '@10db/db';
+import { readAppSetting, countLanes, setAppSetting } from '@10db/db';
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
@@ -62,8 +62,7 @@ export function createKeepAwake(deps: {
   let stopped = false;
 
   const mode = (): KeepAwakeMode => {
-    const parsed = StoredMode.safeParse(getAppSetting(deps.state.db, KEEP_AWAKE_SETTING));
-    return parsed.success ? parsed.data : DEFAULT_KEEP_AWAKE;
+    return readAppSetting(deps.state.db, KEEP_AWAKE_SETTING, StoredMode, DEFAULT_KEEP_AWAKE);
   };
 
   const wanted = (): boolean => {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DecisionRule, type ProjectId } from '@10db/contracts';
-import { getAppSetting, setAppSetting } from './settings';
+import { getAppSetting, readAppSetting, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 
 /** The rules the builder set to ask in each project (Ask Me Next Time): project id to rule keys. */
@@ -14,8 +14,7 @@ const Undone = z.array(z.int().positive());
 
 /** A setting that doesn't parse reads as empty: it is a boundary, and a bad value must never stop a rule. */
 function readAsking(db: DbReader): z.infer<typeof Asking> {
-  const parsed = Asking.safeParse(getAppSetting(db, ASKING_KEY));
-  return parsed.success ? parsed.data : {};
+  return readAppSetting(db, ASKING_KEY, Asking, {});
 }
 
 /** The rules set to ask in a project: their next occurrence is a card, not a notice. */

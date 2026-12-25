@@ -9,6 +9,7 @@ import {
 import {
   deleteContactsOutsideWorkspaces,
   getAppSetting,
+  readAppSetting,
   liveSendsWhere,
   setAppSetting,
   type DbReader,
@@ -22,8 +23,7 @@ const projectSetting = (projectId: ProjectId): string => `slack.${projectId}`;
 
 /** The signed-in workspaces, from the `slack.workspaces` setting; a stored value of another shape reads as none. */
 export function readSlackWorkspaces(db: DbReader): SlackWorkspace[] {
-  const parsed = SlackWorkspaces.safeParse(getAppSetting(db, WORKSPACES_SETTING));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, WORKSPACES_SETTING, SlackWorkspaces, []);
 }
 
 export function writeSlackWorkspaces(ctx: WriteContext, workspaces: SlackWorkspace[]): void {

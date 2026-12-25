@@ -11,7 +11,7 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   setAppSetting,
   type DbReader,
   type Json,
@@ -163,8 +163,7 @@ export function trustOptions(
 }
 
 export function trustedWrites(db: DbReader, projectId: ProjectId): TrustedWrite[] {
-  const parsed = TrustedWrites.safeParse(getAppSetting(db, settingKey(projectId)));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, settingKey(projectId), TrustedWrites, []);
 }
 
 /** Whether a trusted write holds this path with exactly this content. */

@@ -1,7 +1,7 @@
 import type { ProjectDto, ProjectId } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   setAppSetting,
   type DbReader,
   type WriteContext,
@@ -51,8 +51,7 @@ const recordKey = (projectId: ProjectId): string => `pictures-sign-in.${projectI
 
 /** The project's failed sign-in, or null when its last one succeeded or none failed. */
 export function signInRecordOf(db: DbReader, projectId: ProjectId): SignInRecord | null {
-  const parsed = SignInRecord.safeParse(getAppSetting(db, recordKey(projectId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, recordKey(projectId), SignInRecord, null);
 }
 
 export interface FailedSignIn {

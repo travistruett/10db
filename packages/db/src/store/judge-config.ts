@@ -8,13 +8,12 @@ import {
   type AskedDecision,
 } from '@10db/contracts';
 import { findAccountRow, type AccountRow } from './accounts';
-import { getAppSetting, JUDGE_SETTING_KEY, setAppSetting } from './settings';
+import { readAppSetting, JUDGE_SETTING_KEY, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 
 /** The stored config, or the defaults when it is missing or does not parse. */
 export function getJudgeConfig(db: DbReader): JudgeConfig {
-  const parsed = JudgeConfig.safeParse(getAppSetting(db, JUDGE_SETTING_KEY));
-  return parsed.success ? parsed.data : DEFAULT_JUDGE_CONFIG;
+  return readAppSetting(db, JUDGE_SETTING_KEY, JudgeConfig, DEFAULT_JUDGE_CONFIG);
 }
 
 /** The account row decisions may run on, or an InvalidError saying why not. */

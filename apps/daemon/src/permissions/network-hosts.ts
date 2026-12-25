@@ -9,8 +9,8 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteProjectPermissionRules,
-  getAppSetting,
   getProject,
   insertPermissionRule,
   listPermissionRules,
@@ -148,8 +148,7 @@ const removedKey = (projectId: ProjectId): string => `network-hosts-removed:${pr
  * run's rounds skip them, and the builder allowing one again clears it.
  */
 export function removedNetworkHosts(db: DbReader, projectId: ProjectId): string[] {
-  const stored = RemovedHosts.safeParse(getAppSetting(db, removedKey(projectId)));
-  return stored.success ? stored.data : [];
+  return readAppSetting(db, removedKey(projectId), RemovedHosts, []);
 }
 
 function writeRemoved(ctx: WriteContext, projectId: ProjectId, hosts: readonly string[]): void {

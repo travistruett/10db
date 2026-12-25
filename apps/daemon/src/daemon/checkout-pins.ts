@@ -1,10 +1,10 @@
 import { realpathSync } from 'node:fs';
 import type { ProjectDto } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
   findBatchByWorktreePath,
   findChatByWorktreePath,
-  getAppSetting,
   getProject,
   listProjects,
   setAppSetting,
@@ -61,8 +61,7 @@ export function createProjectPinStore(state: StateStore, fallback: PinStore): Pi
     get(repo) {
       const owner = pinOwner(state.db, repo);
       if (!owner) return fallback.get(repo);
-      const parsed = CheckoutPin.safeParse(getAppSetting(state.db, owner.key));
-      return parsed.success ? parsed.data : undefined;
+      return readAppSetting(state.db, owner.key, CheckoutPin, undefined);
     },
     set(repo, pin) {
       const owner = pinOwner(state.db, repo);

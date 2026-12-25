@@ -1,8 +1,8 @@
 import { AccountKind, type AccountBalanceDto, type AccountId } from '@10db/contracts';
 import {
+  readAppSetting,
   accountSpendUsd,
   findAccountRow,
-  getAppSetting,
   getJudgeConfig,
   setAppSetting,
   type AccountRow,
@@ -129,8 +129,7 @@ export function createCreditsWatch(deps: {
   const sources = new Map<AccountId, BalanceSource>();
 
   const stored = (): Stored => {
-    const parsed = Stored.safeParse(getAppSetting(state.db, STATE_KEY));
-    return parsed.success ? parsed.data : NEVER;
+    return readAppSetting(state.db, STATE_KEY, Stored, NEVER);
   };
   const save = (next: Partial<Stored>): Stored => {
     const merged = { ...stored(), ...next };

@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import type { z } from 'zod';
 import * as schema from '../schema';
 import type { Json } from '../json';
 import type { DbReader, WriteContext } from './store';
@@ -18,6 +19,17 @@ export function getAppSetting(db: DbReader, key: string): Json | undefined {
     .where(eq(schema.appSettings.key, key))
     .get();
   return isJson(row?.value) ? row.value : undefined;
+}
+
+/** The setting as `schema` reads it, or `fallback` when it is unset or not that shape. */
+export function readAppSetting<S extends z.ZodType, F>(
+  db: DbReader,
+  key: string,
+  schema: S,
+  fallback: F,
+): z.output<S> | F {
+  const parsed = schema.safeParse(getAppSetting(db, key));
+  return parsed.success ? parsed.data : fallback;
 }
 
 /** Every stored setting whose key starts with `prefix`, in key order; a value that is not JSON is left out. */

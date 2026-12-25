@@ -1,5 +1,5 @@
 import { AutoStartHold, EventType, type TaskDto, type TaskId } from '@10db/contracts';
-import { getAppSetting, listAppSettings, setAppSetting, type DbReader } from '@10db/db';
+import { readAppSetting, listAppSettings, setAppSetting, type DbReader } from '@10db/db';
 import { z } from 'zod';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
@@ -50,8 +50,7 @@ export interface LinearStartGateDeps {
 }
 
 function verdictOf(db: DbReader, taskId: TaskId): Verdict | null {
-  const parsed = Verdict.safeParse(getAppSetting(db, startKey(taskId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, startKey(taskId), Verdict, null);
 }
 
 /** The last verdict that holds each task, for the Board's line; a verdict for an issue no longer linked is left out. */

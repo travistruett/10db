@@ -1,6 +1,6 @@
 import { AppCost, type ProjectId } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   setAppSetting,
   type DbReader,
   type Json,
@@ -126,8 +126,7 @@ const costKey = (projectId: ProjectId): string => `app-cost:${projectId}`;
 
 /** What the project's copy app was last measured to cost; null before one was. */
 export function readAppCost(db: DbReader, projectId: ProjectId): AppCost | null {
-  const parsed = AppCost.safeParse(getAppSetting(db, costKey(projectId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, costKey(projectId), AppCost, null);
 }
 
 export function writeAppCost(write: WriteContext, projectId: ProjectId, cost: AppCost): void {

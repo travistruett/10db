@@ -1,5 +1,5 @@
 import { CatalogueAttempt, CatalogueSource, type CatalogueStatusDto } from '@10db/contracts';
-import { getAppSetting, setAppSetting, type DbReader } from '@10db/db';
+import { getAppSetting, readAppSetting, setAppSetting, type DbReader } from '@10db/db';
 import { z } from 'zod';
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
@@ -94,8 +94,7 @@ export function createCatalogueSync(deps: CatalogueSyncDeps): CatalogueSync {
 
   const stored = (): StoredDocument | null => {
     try {
-      const parsed = StoredDocument.safeParse(getAppSetting(state.db, DOCUMENT_KEY));
-      return parsed.success ? parsed.data : remembered;
+      return readAppSetting(state.db, DOCUMENT_KEY, StoredDocument, remembered);
     } catch {
       return remembered;
     }
@@ -132,8 +131,7 @@ export function createCatalogueSync(deps: CatalogueSyncDeps): CatalogueSync {
   /** The hash `onChanged` last accepted; empty when it has accepted none; null before the first fetch. */
   const delivered = (): string | null => {
     try {
-      const parsed = z.string().safeParse(getAppSetting(state.db, DELIVERED_KEY));
-      return parsed.success ? parsed.data : deliveredInMemory;
+      return readAppSetting(state.db, DELIVERED_KEY, z.string(), deliveredInMemory);
     } catch {
       return deliveredInMemory;
     }

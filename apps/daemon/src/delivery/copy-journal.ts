@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { CopyId, CopyName, ProjectId, ReviewLinkId } from '@10db/contracts';
-import { getAppSetting, listAppSettings, type DbReader } from '@10db/db';
+import { readAppSetting, listAppSettings, type DbReader } from '@10db/db';
 import { z } from 'zod';
 import { TRY_PREFIX } from './branch-name';
 
@@ -55,8 +55,7 @@ export const copyJournalKey = (copyId: CopyId): string => `${COPY_JOURNAL_PREFIX
 
 /** The journal of a made copy; null when none is written or it does not parse. */
 export function readCopyJournal(db: DbReader, copyId: CopyId): CopyJournal | null {
-  const parsed = CopyJournal.safeParse(getAppSetting(db, copyJournalKey(copyId)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, copyJournalKey(copyId), CopyJournal, null);
 }
 
 /** The review link's copy whose folder is `path`, a real path; null when no journal of a share names it. */
