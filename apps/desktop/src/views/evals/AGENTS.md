@@ -130,7 +130,7 @@
   estimate, last result here; searchable past 40; at most 10 picks). Try starts with none picked; Find Cheapest preselects
   the known estimates under today's cheapest pass. Both ask for the most to spend, by default three times the latest
   run's cost to the next dollar (Try: one such run per picked model, at least three). The confirm window is the Run
-  window's parts (`Notes`, `REFUSAL_WORDS`, a refusal and no Start) over `GET .../live?models=a,b`, whose hash Start
+  window's parts (`Notes`, `EVAL_LIVE_REFUSAL_TEXT`, a refusal and no Start) over `GET .../live?models=a,b`, whose hash Start
   posts with the models in that order, and says "Estimated $x, cap $y; one run can cost more than its estimate." The sweep
   window shows a line a step (model, state in words, cost), spent of cap and Stop, and ends with the verdict and its
   reason in words. The drawer finds a running or recent sweep through `sweeps/latest` and offers it again as a button on

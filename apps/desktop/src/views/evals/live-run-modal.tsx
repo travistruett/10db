@@ -1,6 +1,7 @@
 import {
   AccountKind,
   EVAL_LIVE_MAX_CAP_USD,
+  EVAL_LIVE_REFUSAL_TEXT,
   EvalAssessmentState,
   EvalKeyProvider,
   EvalLiveRefusal,
@@ -35,21 +36,6 @@ import { ModalActions } from '../../shell/modal-actions';
 import { useNow } from '../../shell/relative';
 
 const RefusalBody = z.object({ refusal: z.string() });
-
-export const REFUSAL_WORDS: Readonly<Record<EvalLiveRefusal, string>> = {
-  [EvalLiveRefusal.NoLive]:
-    '10db does not know how this command runs yet. Assess the evals to find out.',
-  [EvalLiveRefusal.NoSandbox]: "This 10db runs no sandbox, so it can't run a live eval.",
-  [EvalLiveRefusal.DockerOff]: "This runs in Docker and the project's Docker switch is off.",
-  [EvalLiveRefusal.ManifestChanged]: 'What the suite runs changed since this window opened.',
-  [EvalLiveRefusal.Busy]: 'A live eval is already running in this project.',
-  [EvalLiveRefusal.NoModels]: 'This suite takes no model from 10db.',
-  [EvalLiveRefusal.BadModel]: 'A picked model is not one this suite accepts.',
-  [EvalLiveRefusal.SpendUnreadable]:
-    "10db couldn't read this account's spend, so it can't hold the cap. Try again, or bill another account.",
-  [EvalLiveRefusal.NoAccount]:
-    'None of your accounts can pay for the key this suite spends. Add one in Settings › Accounts.',
-};
 
 const STATE_WORDS: Readonly<Record<EvalLiveRunState, string>> = {
   [EvalLiveRunState.Running]: 'Running',
@@ -337,7 +323,7 @@ export function ConfirmBody({
           <Text size="sm" c="red" data-testid="live-refusal">
             {refusal === EvalLiveRefusal.Busy && preview.running === null
               ? 'What an interrupted run left running is still being stopped. Try again in a moment.'
-              : REFUSAL_WORDS[refusal]}
+              : EVAL_LIVE_REFUSAL_TEXT[refusal]}
           </Text>
           {refusal === EvalLiveRefusal.DockerOff ? (
             <Button
@@ -771,7 +757,7 @@ export function LiveRunControls({
     return (
       <Stack gap={4} align="flex-start">
         <Text size="xs" c="dimmed">
-          {REFUSAL_WORDS[EvalLiveRefusal.NoLive]}
+          {EVAL_LIVE_REFUSAL_TEXT[EvalLiveRefusal.NoLive]}
         </Text>
         {project === null ? null : <AssessAction assessment={assessment} project={project} />}
       </Stack>
