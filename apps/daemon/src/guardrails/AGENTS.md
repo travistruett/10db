@@ -1,7 +1,7 @@
 # apps/daemon/src/guardrails
 
 - Two pure rule tables, no I/O: `paths.ts` (`GUARDRAIL_PATHS`) and `ownership.ts` (`ownershipTest`).
-- `GUARDRAIL_PATHS` is ordered and the first matching row is a file's one kind, so a specific file (the git guard,
+- `GUARDRAIL_PATHS` is ordered and the first matching row is a file's one row, so a specific file (the git guard,
   `.claude/settings.json`) is listed before the `.claude/**` row. Reordering or dropping a row changes what a pull
   request holds and what a stray card says; `guardrails.test.ts` pins the order.
 - Claude Code's own bookkeeping (`isInsideClaudeCodeBookkeeping`) matches no row.
