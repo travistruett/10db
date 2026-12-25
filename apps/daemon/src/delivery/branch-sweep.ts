@@ -33,7 +33,15 @@ import { neverRetried } from '../team';
 import { removeBranch, settleBranch } from './branch-cleanup';
 import { batchBranchName, LANE_BRANCH_PREFIX, TRY_PREFIX } from './branch-name';
 import { BranchChoice, branchCardKey, branchCards, detailOf, type CardCommit } from './cards';
-import { ghCall, networkCall, post, raise, withdraw, type DeliveryContext } from './context';
+import {
+  stopped,
+  ghCall,
+  networkCall,
+  post,
+  raise,
+  withdraw,
+  type DeliveryContext,
+} from './context';
 import { jobKey, JobQueue } from './jobs';
 import { keepTip } from './kept-tip';
 import { abandonedRef, landedLaneRef } from './lane-branch';
@@ -95,9 +103,6 @@ export async function removeMergedBranches(
     }
   }
 }
-
-/** Whether the daemon stopped; a function, so a check after an await is not read as the one before. */
-const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
 /**
  * The head of each merged pull request already read, by URL, for each `gh`: it never changes, so a

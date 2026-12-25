@@ -1,7 +1,7 @@
 import {
+  ANSWERED_STATES,
   BuilderOwns,
   Delivery,
-  InboxState,
   PASS_RETARGET_CHOICE,
   PassNoticeKind,
   PassRetargetDetail,
@@ -336,7 +336,7 @@ async function prBaseOf(
 function retargetChosen(db: DbReader, above: PassDto): boolean {
   return listInbox(db, {
     projectId: above.projectId,
-    states: [InboxState.Answered, InboxState.Delivering, InboxState.Resolved],
+    states: [...ANSWERED_STATES],
   }).some((item) => item.answer !== null && retargetAnswered(item, item.answer) === above.id);
 }
 

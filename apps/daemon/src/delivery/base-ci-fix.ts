@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { TaskId, type BatchDto, type RequiredCheckJobDto } from '@10db/contracts';
 import {
-  getAppSetting,
+  readAppSetting,
   getProject,
   getTask,
   insertTask,
@@ -46,8 +46,7 @@ function baseFixKey(root: BatchDto, branch: string): string {
 }
 
 function readBaseFixes(db: DbReader, root: BatchDto, branch: string): BaseFix[] {
-  const stored = BaseFixes.safeParse(getAppSetting(db, baseFixKey(root, branch)));
-  return stored.success ? stored.data : [];
+  return readAppSetting(db, baseFixKey(root, branch), BaseFixes, []);
 }
 
 /** Whether the batch is itself the fix of its base, so its failing checks are its own to fix. */

@@ -12,10 +12,10 @@ import {
   type TaskId,
 } from '@10db/contracts';
 import {
+  readAppSetting,
   clearBatchNotice,
   deleteAppSetting,
   findOpenByFoldKey,
-  getAppSetting,
   getBatch,
   getWorkstreamRow,
   listWorkstreamPlaces,
@@ -54,13 +54,11 @@ const toldKey = (rootId: BatchId): string => `ci_checks_told.${rootId}`;
 const jobsKey = (rootId: BatchId): string => `ci_checks_jobs.${rootId}`;
 
 function readNames(db: DbReader, key: string): string[] | null {
-  const stored = Names.safeParse(getAppSetting(db, key));
-  return stored.success ? stored.data : null;
+  return readAppSetting(db, key, Names, null);
 }
 
 function readJobs(db: DbReader, rootId: BatchId): z.output<typeof Jobs> {
-  const stored = Jobs.safeParse(getAppSetting(db, jobsKey(rootId)));
-  return stored.success ? stored.data : { asked: [], held: [] };
+  return readAppSetting(db, jobsKey(rootId), Jobs, { asked: [], held: [] });
 }
 
 /** A job by its name and workflow run: a re-run gives it a new job id, which its link ends in. */

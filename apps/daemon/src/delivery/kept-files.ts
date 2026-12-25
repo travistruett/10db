@@ -70,12 +70,7 @@ export async function sha256File(root: string, file: string): Promise<string> {
 type HashFile = (root: string, file: string) => Promise<string>;
 
 /** Whether the checkout holds the same thing at the same path; any trouble reading counts as no. */
-async function sameInCheckout(
-  worktree: string,
-  checkout: string,
-  file: string,
-  hash: HashFile,
-): Promise<boolean> {
+async function sameInCheckout(worktree: string, checkout: string, file: string): Promise<boolean> {
   try {
     const here = await lstat(join(worktree, file));
     const there = await lstat(join(checkout, file));
@@ -86,7 +81,7 @@ async function sameInCheckout(
       );
     }
     if (!here.isFile() || !there.isFile() || here.size !== there.size) return false;
-    return (await hash(worktree, file)) === (await hash(checkout, file));
+    return (await sha256File(worktree, file)) === (await sha256File(checkout, file));
   } catch {
     return false;
   }
@@ -101,13 +96,11 @@ export async function onlyHere(input: {
   readonly worktree: string;
   readonly checkout: string;
   readonly files: readonly string[];
-  readonly hash?: HashFile;
 }): Promise<string[]> {
-  const hash = input.hash ?? sha256File;
   const kept: string[] = [];
   for (const file of input.files) {
     if (isRewritten(file)) continue;
-    if (await sameInCheckout(input.worktree, input.checkout, file, hash)) continue;
+    if (await sameInCheckout(input.worktree, input.checkout, file)) continue;
     kept.push(file);
   }
   return kept;

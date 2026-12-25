@@ -99,6 +99,7 @@ import type { AgentAdapter } from '../sessions';
 import { refuseSecrets } from '../attachments';
 import type { Hold } from '../verify';
 import type { ScreenService } from '../screens';
+import { openWithSystem } from '../mac-open';
 import {
   effectiveOneWayPaths,
   gitTrackedFiles,
@@ -111,14 +112,7 @@ import { convertProposals, type ConvertOutcome, type JoiningProblem } from './co
 import { checkDroppedFile, readyToKeep, storeFile } from './dropped-files';
 import { dropNote, editNote, restoreNote, rowLabel, unpinNote } from './edit-notes';
 import { bringBackNote, openInFigmaNote } from './figma-press';
-import {
-  FIGMA_PRESS_TTL_MS,
-  createFigmaPresses,
-  fileOf,
-  frameOf,
-  isFigmaDesignUrl,
-  openWithSystem,
-} from './figma';
+import { FIGMA_PRESS_TTL_MS, createFigmaPresses, fileOf, frameOf, isFigmaDesignUrl } from './figma';
 import { designTargets, runDesignReview } from './design-review';
 import { planningSwitch } from './planning-switch';
 import { createPlanParts, type PlanParts, type PlanTurnState } from './plan-parts';

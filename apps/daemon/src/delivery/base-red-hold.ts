@@ -26,7 +26,7 @@ import {
   type WriteContext,
 } from '@10db/db';
 import { keyWords } from './gate-failure-keys';
-import { onTurnHeldAgain, onTurnPassed, type HeldRun } from './base-red-resume-rule';
+import { onTurnHeldAgain, type HeldRun } from './base-red-resume-rule';
 import {
   BASE_RED_CARD_KEYS,
   BASE_RED_DETAIL,
@@ -253,8 +253,9 @@ export function moveHeldAt(write: WriteContext, row: HeldRow, tip: string): void
  * is withdrawn.
  */
 export function afterTurnPassed(write: WriteContext, projectId: ProjectId, branch: string): void {
+  // Every held run's evidence is read before any is sent, so a row that can't be read fails the write.
   const held = heldOnBranch(write.tx, projectId, branch).map((row) => asHeldRun(write.tx, row));
-  for (const run of onTurnPassed(held))
+  for (const run of held)
     sendToGate(write, run.row, false, `${branch} passed another held task's gate`);
   // None waits now, and the turn that passed is leaving the card.
   withdrawIn(write, projectId, [baseRedKey(projectId, branch)]);

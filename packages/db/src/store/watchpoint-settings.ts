@@ -13,7 +13,7 @@ import {
   type ProjectWatchpointEntry,
   type ProjectId,
 } from '@10db/contracts';
-import { getAppSetting, setAppSetting } from './settings';
+import { getAppSetting, readAppSetting, setAppSetting } from './settings';
 import type { DbReader, WriteContext } from './store';
 
 /** The builder's watchpoints, applying in every project. */
@@ -45,8 +45,7 @@ export function readProjectWatchpoints(
   db: DbReader,
   projectId: ProjectId,
 ): ProjectWatchpointEntry[] {
-  const parsed = ProjectWatchpoints.safeParse(getAppSetting(db, projectKey(projectId)));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, projectKey(projectId), ProjectWatchpoints, []);
 }
 
 export function writeProjectWatchpoints(

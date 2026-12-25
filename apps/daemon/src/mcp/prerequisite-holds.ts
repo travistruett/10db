@@ -8,8 +8,8 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   getInboxItem,
   getTask,
   setAppSetting,
@@ -33,8 +33,7 @@ type PrerequisiteHold = z.infer<typeof PrerequisiteHold>;
 
 /** Unset or unreadable reads as no holds. */
 function readHolds(db: DbReader): PrerequisiteHold[] {
-  const parsed = z.array(PrerequisiteHold).safeParse(getAppSetting(db, PREREQUISITE_HOLDS_KEY));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, PREREQUISITE_HOLDS_KEY, z.array(PrerequisiteHold), []);
 }
 
 function writeHolds(w: WriteContext, holds: readonly PrerequisiteHold[]): void {

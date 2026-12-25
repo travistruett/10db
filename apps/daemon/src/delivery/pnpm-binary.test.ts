@@ -149,13 +149,7 @@ describe('resolving the pnpm a worktree install runs', () => {
 
 describe('choosing the pnpm for a project that pins one', () => {
   it.each([
-    [
-      'keeps the pnpm found when it is of the pin major',
-      '10.25.0',
-      '10.30.1',
-      ['10.25.0'],
-      'default',
-    ],
+    ['keeps the pnpm found when it is of the pin major', '10.25.0', '10.30.1', ['10.25.0'], null],
     [
       'takes the exact pin over a newer one of its major',
       '10.25.0',
@@ -176,11 +170,10 @@ describe('choosing the pnpm for a project that pins one', () => {
       '9.15.0',
       '12.1.0',
       ['10.25.0', '12.1.0'],
-      'missing',
+      null,
     ],
   ])('%s', (_name, pin, have, installed, expected) => {
-    const choice = choosePnpm(pin, have, installed);
-    expect(choice.kind === 'installed' ? choice.version : choice.kind).toBe(expected);
+    expect(choosePnpm(pin, have, installed)).toBe(expected);
   });
 
   it('runs an installed pnpm of the pin major, found in mise own folder, over the one on PATH', async () => {

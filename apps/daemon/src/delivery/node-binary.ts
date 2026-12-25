@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
-import { newestNode, nodeSatisfies } from './node-range';
+import { newestVersion, nodeSatisfies } from './node-range';
 import type { NodePin } from './node-pin';
 import {
   executable,
@@ -35,7 +35,7 @@ export function chooseNode(
   pathVersion: string | null,
   installed: readonly string[],
 ): NodeChoice {
-  const best = newestNode(installed.filter((version) => nodeSatisfies(version, spec)));
+  const best = newestVersion(installed.filter((version) => nodeSatisfies(version, spec)));
   if (best !== undefined) return { kind: 'installed', version: best };
   if (pathVersion !== null && nodeSatisfies(pathVersion, spec)) return { kind: 'default' };
   return { kind: 'missing' };

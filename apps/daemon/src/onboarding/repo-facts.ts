@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { packageManagerOf, plainJson } from '../folders';
 import type { Git } from '../git';
 import { Framework, inferServeCommand, readServePackages } from '../preview';
+import { settingsOf } from '../project-file';
 import { composeFact, type ComposeFact, composeNameIn, projectNamesIn } from './compose-facts';
 import {
   includedMakefiles,
@@ -23,6 +24,7 @@ import {
   withoutMakeComments,
 } from './make-facts';
 import { startGuard, type StartGuard } from './start-guard';
+import { jsonOrNull } from '../json-or-null';
 
 // Notice's reads: the repository at one commit, from the object store only. Nothing is run and no working
 // tree is opened, so a lane's edit or an unfinished checkout never changes what 10db noticed.
@@ -97,14 +99,6 @@ const Devcontainer = z.looseObject({
   forwardPorts: z.array(z.unknown()).optional(),
 });
 
-function jsonOf(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnapshot | null {
   switch (found.kind) {
     case 'missing':
@@ -140,7 +134,7 @@ export async function readRepoFacts(
 
   const rootLockfiles = LOCKFILES.filter((name) => fileSet.has(name));
   const packageText = fileSet.has('package.json') ? await text('package.json') : null;
-  const rootPackage = RootPackage.safeParse(packageText === null ? null : jsonOf(packageText));
+  const rootPackage = RootPackage.safeParse(jsonOrNull(packageText));
   const scripts = rootPackage.success ? (rootPackage.data.scripts ?? {}) : {};
   const packageManager = rootPackage.success
     ? packageManagerOf(rootPackage.data.packageManager, rootLockfiles)
@@ -224,12 +218,7 @@ export async function readRepoFacts(
     ? await deps.git.fileAt(repo, sha, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES)
     : ({ kind: 'missing' } as const);
   const file = snapshotOf(fileText);
-  const settings: AppCommandSettings = project.repoFile?.settings ?? {
-    appStartCommand: project.appStartCommand,
-    devLoginCommand: project.devLoginCommand,
-    copyTeardownCommand: project.copyTeardownCommand,
-    copiesRunApp: project.copiesRunApp,
-  };
+  const settings = settingsOf(project);
 
   // The script files a start or a teardown may run: those the commands themselves name, then those the Makefile or
   // a package script names, each read once with what it sources in the sourcing line's place.
@@ -281,7 +270,7 @@ export async function readRepoFacts(
   );
   const devcontainerText = devcontainerPath === undefined ? null : await text(devcontainerPath);
   const devcontainer = Devcontainer.safeParse(
-    devcontainerText === null ? null : jsonOf(plainJson(devcontainerText)),
+    devcontainerText === null ? null : jsonOrNull(plainJson(devcontainerText)),
   );
   signal.throwIfAborted();
 

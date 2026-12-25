@@ -14,7 +14,6 @@ import {
   slugOf,
   StepRole,
   TaskStatus,
-  type BatchDto,
   type BatchId,
   type ChatId,
   type Effort,
@@ -22,8 +21,9 @@ import {
   type Notice,
   type AreaDef,
   PassCopyState,
-  type PassDto,
   type PassId,
+  type PassOpenedDto,
+  type PassPageWaitDto,
   type ProjectDto,
   type ProjectId,
   type StepPlanDto,
@@ -127,19 +127,6 @@ export interface PassOpenDeps {
 export interface PassOpenWithCopyDeps extends PassOpenDeps {
   /** Runs the pass's copy once the pass is written. */
   readonly copies: Pick<PassCopyRuns, 'start'>;
-}
-
-/** A task whose page another task held when the pass opened: it waits for it. */
-export interface PassPageWait {
-  readonly taskId: TaskId;
-  readonly area: string;
-  readonly heldBy: TaskId;
-}
-
-export interface PassOpened {
-  readonly pass: PassDto;
-  readonly batch: BatchDto;
-  readonly waiting: readonly PassPageWait[];
 }
 
 /** `10db/<slug>-<6 hex>`: the pass's name and the last six hex digits of its id. */
@@ -264,14 +251,14 @@ export async function openPass(
   ctx: DeliveryContext,
   input: PassOpenInput,
   deps: PassOpenWithCopyDeps,
-): Promise<PassOpened> {
+): Promise<PassOpenedDto> {
   const db = ctx.state.db;
   const { project, pageCap, tasks, newPages } = checkPassOpen(db, input);
   const whole = input.wholeProject;
   const id = mintId('Pass');
   const batchId = mintId('Batch');
   const branch = passBranchName(input.name, id);
-  return new Promise<PassOpened>((resolve, reject) => {
+  return new Promise<PassOpenedDto>((resolve, reject) => {
     ctx.jobs.run(jobKey({ projectId: project.id, worktreePath: null }, JobQueue.Cut), async () => {
       try {
         // What held at the call may not hold now: a start, a batch or a pass slipped in.
@@ -292,7 +279,7 @@ export async function openPass(
     });
   });
 
-  async function open(): Promise<PassOpened> {
+  async function open(): Promise<PassOpenedDto> {
     // Refs only, as last fetched: the cut fetches the base and moves the start to what it finds.
     const { target, start } = await stackTarget(ctx, project.id).catch(() => ({
       target: null,
@@ -466,8 +453,8 @@ export function startPassTasks(
   batchId: BatchId,
   tasks: readonly TaskDto[],
   leaseExpiresAt: string,
-): PassPageWait[] {
-  const waiting: PassPageWait[] = [];
+): PassPageWaitDto[] {
+  const waiting: PassPageWaitDto[] = [];
   const areas = passAreasOf(w.tx, passId);
   for (const task of tasks) {
     const ws = insertPlannedWorkstream(w, task.id, passPlan(w.tx, task, passId), batchId);

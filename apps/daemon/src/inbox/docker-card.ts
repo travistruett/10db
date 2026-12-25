@@ -12,33 +12,18 @@ import type { InboxService } from './service';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 
 /**
- * Why 10db turned Docker on: only what the committed base branch shows. A docker call a gate ran
- * and the sandbox refused is not a reason, because lane-written code can make one.
- */
-export const DockerWhy = {
-  /** The gate command or its Makefile target was seen to call docker. */
-  Called: 'called',
-} as const;
-export type DockerWhy = (typeof DockerWhy)[keyof typeof DockerWhy];
-
-const REASON: Readonly<Record<DockerWhy, string>> = {
-  [DockerWhy.Called]:
-    "The command that runs the project's checks (or the Makefile target or script it runs) calls docker, which sandboxed checks can't run without it.",
-};
-
-/**
  * The notice 10db leaves when it turns a project's Docker switch on by itself: what it did and why,
  * with the warning the switch carries and where to turn it off. It asks nothing; Settings › Sandbox
  * records the builder's choice, which 10db's own turning on never overrides
  * (`projects.sandbox_docker_opt_out`). The key is the project's, so a notice swept from an older card of
  * it (`daemon/notice-sweep.ts`) matches.
+ *
+ * Only what the committed base branch shows turns Docker on. A docker call a gate ran and the sandbox
+ * refused is not a reason, because lane-written code can make one.
  */
 export function postDockerOnNotice(
   deps: { readonly inbox: Pick<InboxService, 'notice'> },
-  input: {
-    readonly project: { readonly id: ProjectId; readonly name: string };
-    readonly why: DockerWhy;
-  },
+  input: { readonly project: { readonly id: ProjectId; readonly name: string } },
 ): void {
   deps.inbox.notice({
     projectId: input.project.id,
@@ -47,7 +32,7 @@ export function postDockerOnNotice(
     tone: 'info',
     line: `Docker is on for ${input.project.name}'s checks and tasks`,
     body: [
-      REASON[input.why],
+      "The command that runs the project's checks (or the Makefile target or script it runs) calls docker, which sandboxed checks can't run without it.",
       'A container can mount any folder on this Mac and reach every local port, so a check or task with Docker can reach outside the sandbox, past Allow localhost too.',
       'Settings › Sandbox has the switch; if you turn it off, 10db will not turn it on again.',
     ].join('\n'),

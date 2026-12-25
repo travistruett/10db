@@ -1,8 +1,7 @@
-import type { BatchId, PermissionRuleDto, ProjectDto } from '@10db/contracts';
+import type { BatchId, ProjectDto } from '@10db/contracts';
 import { join } from 'node:path';
-import type { Clock } from '../clock';
-import type { Logger } from '../log';
-import type { GateResult, GateRunner } from '../verify';
+import type { GateResult } from '../verify';
+import type { CopyTeardownDeps } from './copy-teardown-run';
 
 /** Runs a project's declared migrate command against its dev database after a landing brings migrations. */
 export interface DevMigrate {
@@ -20,17 +19,7 @@ export interface DevMigrate {
   }): Promise<GateResult>;
 }
 
-export interface DevMigrateDeps {
-  readonly gate: GateRunner;
-  readonly clock: Clock;
-  readonly dataDir: string;
-  readonly logger: Logger;
-  readonly timeoutMs: number;
-  readonly sessionEnv: () => Readonly<Record<string, string>>;
-  readonly rules: (
-    project: ProjectDto,
-  ) => readonly Pick<PermissionRuleDto, 'toolName' | 'pattern'>[];
-  readonly checkouts: () => readonly string[];
+export interface DevMigrateDeps extends Omit<CopyTeardownDeps, 'ran'> {
   /** Whether the command is seen to call Docker, so a dev database in a container is reachable. */
   readonly usesDocker: (project: ProjectDto, command: string) => Promise<boolean>;
 }

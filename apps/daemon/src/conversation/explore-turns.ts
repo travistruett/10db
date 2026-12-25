@@ -114,7 +114,7 @@ export function createTurns(core: EngineCore): ExploreTurns {
         markItemsHandedBack(ctx, rt.id, ids);
       });
       const reason = error instanceof Error ? error.message : String(error);
-      core.notice(rt, hooks.words?.startFailed?.(reason) ?? reason);
+      core.notice(rt, reason);
       return false;
     }
     state.write((ctx) => {

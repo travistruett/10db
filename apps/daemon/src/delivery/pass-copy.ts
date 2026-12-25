@@ -42,6 +42,7 @@ import {
   passAppProject,
   preservedPassAppTeardowns,
   readPassApp,
+  settingsOf,
   withDraftFile,
   writePassApp,
   type PassAppRecord,
@@ -319,17 +320,6 @@ function inCutQueue<T>(
       }
     });
   });
-}
-
-function settingsOf(project: ProjectDto) {
-  return (
-    project.repoFile?.settings ?? {
-      appStartCommand: project.appStartCommand,
-      devLoginCommand: project.devLoginCommand,
-      copyTeardownCommand: project.copyTeardownCommand,
-      copiesRunApp: project.copiesRunApp,
-    }
-  );
 }
 
 function passAppIdentity(db: DbReader, passId: PassId) {
@@ -961,12 +951,7 @@ export function retryPassCopy(
         ? PassCopyState.Starting
         : PassCopyState.Making;
   ctx.state.write((w) => {
-    if (
-      state === PassCopyState.Failed &&
-      (pass.copy.failedStep === PassCopyStep.App ||
-        pass.copy.failedStep === PassCopyStep.SetupAction ||
-        pass.copy.failedStep === PassCopyStep.Setup)
-    )
+    if (!waiting && again === PassCopyState.Starting)
       writePassApp(w, passId, waitingPassApp(w.tx, passId));
     writeCopy(w, passId, {
       state: again,

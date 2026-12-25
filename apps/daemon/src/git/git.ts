@@ -1578,7 +1578,6 @@ interface Operation {
   readonly origin: Map<string, { readonly config: string; readonly url: string | null }>;
 }
 
-/** A checkout as git finds it on its own, for reading what it is now, before or beside its pin. */
 /**
  * Marks the worktree root so macOS Spotlight skips everything under it: a worktree is temporary,
  * nobody searches it, and its node_modules and build output cost `mds_stores` a core. The marker
@@ -1595,6 +1594,7 @@ function keepSpotlightOut(root: string): void {
   }
 }
 
+/** A checkout as git finds it on its own, for reading what it is now, before or beside its pin. */
 const observed = (real: string): Site => ({ real, env: {} });
 
 /** `entries` as `GIT_CONFIG_COUNT` and its pairs, which keep a key holding `=` whole, unlike `-c`. */
@@ -2450,11 +2450,7 @@ export function createGit(opts: GitOptions = {}): Git {
     await git(c, ['update-index', '-q', '--ignore-submodules', '--refresh']).catch(() => undefined);
     // Read after the refresh, against the files as they are now: `read-tree -m -u` takes what git
     // doesn't track as disposable where it writes.
-    const written = new Set(
-      (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', head, target]))
-        .split('\0')
-        .filter(Boolean),
-    );
+    const written = new Set(await writtenBy(c, head, target));
     const overlapping = paths.filter((path) => written.has(path));
     if (overlapping.length > 0) return { kind: 'dirty', paths: overlapping };
     const inTheWay = await untrackedInTheWay(c, head, target, written);
@@ -2501,11 +2497,7 @@ export function createGit(opts: GitOptions = {}): Git {
       .filter(Boolean);
   }
 
-  /**
-   * Where `branch` is in use in another worktree of the repository, or null: checked out there, which
-   * `worktree list` shows, or being rebased or bisected there, which leaves that worktree detached
-   * and shows only in its git dir. `symbolic-ref` skips the check `git switch` makes, so this is it.
-   */
+  /** `branchInUse` in any worktree but this; `symbolic-ref` skips the check `git switch` makes, so this is it. */
   async function branchInUseElsewhere(c: Pinned, branch: string): Promise<string | null> {
     return branchInUse(c, branch, (path) => samePath(comparablePath(path), c.real));
   }
@@ -3251,20 +3243,10 @@ export function createGit(opts: GitOptions = {}): Git {
     const named = [...new Set(paths.map(checkPathName))].sort();
     if (named.length === 0) return [];
     const c = await pinned(repo);
-    const listed = await withPrivateIndex(c, null, async (env) => {
+    const entries = await withPrivateIndex(c, null, async (env) => {
       await indexAsOnDisk(c, env, named);
-      return git(c, ['ls-files', '-s', '-z'], { env });
+      return indexedEntries(c, env);
     });
-    const entries = new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [mode = '', oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), { mode, oid }] as const;
-        }),
-    );
     return named.map((path) => ({
       path,
       blob: entries.get(path)?.oid ?? null,
@@ -3279,18 +3261,8 @@ export function createGit(opts: GitOptions = {}): Git {
     paths: readonly string[],
   ): Promise<PathBlob[]> {
     if (paths.length === 0) return [];
-    const listed = await gitOnPaths(c, ['ls-files', '-s', '-z'], paths, { env });
-    const blobs = new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [, oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), oid] as const;
-        }),
-    );
-    return paths.map((path) => ({ path, blob: blobs.get(path) ?? null }));
+    const entries = await indexedEntries(c, env, paths);
+    return paths.map((path) => ({ path, blob: entries.get(path)?.oid ?? null }));
   }
 
   /** The tree of commit `base` with each of `paths` as the folder has it, and what each then holds. */
@@ -3323,11 +3295,7 @@ export function createGit(opts: GitOptions = {}): Git {
     );
   }
 
-  async function recordPaths(input: {
-    readonly repo: string;
-    readonly base: string;
-    readonly paths: readonly string[];
-  }): Promise<PathRecord> {
+  async function recordPaths(input: Parameters<Git['recordPaths']>[0]): Promise<PathRecord> {
     const named = [...new Set(input.paths.map(checkPathName))].sort();
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3406,16 +3374,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function landPaths(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly from: string;
-    readonly paths: readonly string[];
-    readonly message: string;
-    readonly opId: string;
-    readonly willRetry?: boolean;
-    readonly expect?: string;
-  }): Promise<LandedPaths> {
+  async function landPaths(input: Parameters<Git['landPaths']>[0]): Promise<LandedPaths> {
     const named = [...new Set(input.paths.map(checkPathName))].sort();
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3465,20 +3424,11 @@ export function createGit(opts: GitOptions = {}): Git {
 
   /** The blob each of `paths` holds on disk; null for one that is not a file or a link. */
   async function blobsOnDisk(c: Pinned, paths: readonly string[]): Promise<Map<string, string>> {
-    const listed = await withPrivateIndex(c, null, async (env) => {
+    const entries = await withPrivateIndex(c, null, async (env) => {
       await indexAsOnDisk(c, env, paths);
-      return git(c, ['ls-files', '-s', '-z'], { env });
+      return indexedEntries(c, env);
     });
-    return new Map(
-      listed
-        .split('\0')
-        .filter(Boolean)
-        .map((record) => {
-          const tab = record.indexOf('\t');
-          const [, oid = ''] = record.slice(0, tab).split(' ');
-          return [record.slice(tab + 1), oid] as const;
-        }),
-    );
+    return new Map([...entries].map(([path, { oid }]) => [path, oid] as const));
   }
 
   /** The mode and blob each of `paths` has in commit `rev`, by path; none for one it lacks. */
@@ -3539,12 +3489,15 @@ export function createGit(opts: GitOptions = {}): Git {
     ).trim();
   }
 
-  /** Each path's mode and blob as `ls-files -s -z` lists the index `env` names. */
+  /** Each path's mode and blob as `ls-files -s -z` lists the index `env` names, or those of `paths` alone. */
   async function indexedEntries(
     c: Pinned,
     env: { GIT_INDEX_FILE: string; GIT_LITERAL_PATHSPECS: string },
+    paths?: readonly string[],
   ): Promise<Map<string, { readonly mode: string; readonly oid: string }>> {
-    const listed = await git(c, ['ls-files', '-s', '-z'], { env });
+    const list = ['ls-files', '-s', '-z'];
+    const listed =
+      paths === undefined ? await git(c, list, { env }) : await gitOnPaths(c, list, paths, { env });
     return new Map(
       listed
         .split('\0')
@@ -3716,13 +3669,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function changesMissing(input: {
-    readonly repo: string;
-    readonly tip: string;
-    readonly other: string;
-    readonly from: string;
-    readonly paths: readonly string[];
-  }): Promise<string[]> {
+  async function changesMissing(input: Parameters<Git['changesMissing']>[0]): Promise<string[]> {
     const c = await pinned(input.repo);
     const merged = await mergeTree(c, input.tip, input.other, input.from);
     const conflicted = new Set(merged.conflicted);
@@ -3737,13 +3684,9 @@ export function createGit(opts: GitOptions = {}): Git {
     );
   }
 
-  async function lastChangeTrailer(input: {
-    readonly repo: string;
-    readonly from: string;
-    readonly to: string;
-    readonly path: string;
-    readonly key: string;
-  }): Promise<string | null> {
+  async function lastChangeTrailer(
+    input: Parameters<Git['lastChangeTrailer']>[0],
+  ): Promise<string | null> {
     const c = await pinned(input.repo);
     const out = await git(
       c,
@@ -3819,12 +3762,9 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
-  async function mergeFileBack(input: {
-    readonly repo: string;
-    readonly path: string;
-    readonly base: string;
-    readonly theirs: string;
-  }): Promise<'merged' | 'conflict'> {
+  async function mergeFileBack(
+    input: Parameters<Git['mergeFileBack']>[0],
+  ): Promise<'merged' | 'conflict'> {
     const path = checkPathName(input.path);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3842,12 +3782,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function putBackFiles(input: {
-    readonly repo: string;
-    readonly base: string;
-    readonly theirs: string;
-    readonly files: readonly PutBackFile[];
-  }): Promise<PutBackFilesResult> {
+  async function putBackFiles(
+    input: Parameters<Git['putBackFiles']>[0],
+  ): Promise<PutBackFilesResult> {
     const files = input.files
       .map((f) => ({ path: checkPathName(f.path), asLeft: f.asLeft }))
       .sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -3916,13 +3853,6 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  /** The paths whose entries differ between commits `from` and `to`. */
-  async function pathsBetween(c: Pinned, from: string, to: string): Promise<string[]> {
-    return (await git(c, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', from, to]))
-      .split('\0')
-      .filter(Boolean);
-  }
-
   async function moveKeptRef(
     repo: string,
     from: string,
@@ -3939,7 +3869,7 @@ export function createGit(opts: GitOptions = {}): Git {
       const held = await revParse(c, `${to}^{commit}`);
       let moved = sha;
       if (held === earlier?.sha && held !== sha) {
-        const changed = await pathsBetween(c, earlier.base, earlier.sha);
+        const changed = await writtenBy(c, earlier.base, earlier.sha);
         const ours = await treeEntries(c, sha, changed);
         const was = await treeEntries(c, earlier.workBase, changed);
         const keep = changed.filter(
@@ -4014,12 +3944,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function pointHeadAt(input: {
-    readonly repo: string;
-    readonly from: string;
-    readonly to: string;
-    readonly sha: string;
-  }): Promise<boolean> {
+  async function pointHeadAt(input: Parameters<Git['pointHeadAt']>[0]): Promise<boolean> {
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
       if ((await currentBranch(c)) !== input.from) return false;
@@ -4205,12 +4130,7 @@ export function createGit(opts: GitOptions = {}): Git {
           })
         ).trim();
       }
-      const paths = (
-        await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', tip, head])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      const paths = await writtenBy(c, tip, head);
       const written = new Set(paths);
       const changed = (await changes(c)).filter((path) => written.has(path));
       const reported = new Set(changed);
@@ -4260,7 +4180,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  /** The paths a fast forward from `from` to `to` writes, sorted. */
+  /** The paths whose entries differ between commits `from` and `to`, which a fast forward writes; sorted. */
   async function writtenBy(c: Pinned, from: string, to: string): Promise<string[]> {
     return (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', from, to]))
       .split('\0')
@@ -4462,12 +4382,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function revertCommits(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly shas: readonly string[];
-    readonly message: string;
-  }): Promise<CommitsReverted> {
+  async function revertCommits(
+    input: Parameters<Git['revertCommits']>[0],
+  ): Promise<CommitsReverted> {
     // Inside the checkout's lock, so no commit of the daemon's moves the branch meanwhile.
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -4522,12 +4439,7 @@ export function createGit(opts: GitOptions = {}): Git {
       ).trim();
       const needed = await filters(c, head);
       if (needed.length > 0) throw refusal(c.real, { kind: GitTrustFailure.Filter, paths: needed });
-      const paths = (
-        await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', tip, head])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      const paths = await writtenBy(c, tip, head);
       const marked: string[] = [];
       for (const path of paths) {
         if (!(await holdsMarkers(c, `${head}:${path}`).catch(() => false))) continue;
@@ -4561,14 +4473,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function commit(input: {
-    repo: string;
-    paths: readonly string[];
-    message: string;
-    opId: string;
-    branch: string;
-    secrets?: SecretHandling;
-  }): Promise<{ sha: string; alreadyCommitted: boolean }> {
+  async function commit(
+    input: Parameters<Git['commit']>[0],
+  ): Promise<{ sha: string; alreadyCommitted: boolean }> {
     const named = checkPaths(input.repo, input.paths);
     // The walk for secret files runs before the lock: one that fails stops the call with nothing written.
     const secrets = {
@@ -4635,16 +4542,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function commitOnBranch(input: {
-    repo: string;
-    branch: string;
-    checkedOut: string;
-    startAt: string;
-    paths: readonly string[];
-    message: string;
-    opId: string;
-    secrets?: SecretHandling;
-  }): Promise<{ sha: string; alreadyCommitted: boolean }> {
+  async function commitOnBranch(
+    input: Parameters<Git['commitOnBranch']>[0],
+  ): Promise<{ sha: string; alreadyCommitted: boolean }> {
     const named = checkPaths(input.repo, input.paths);
     const secrets = {
       files: await listedSecrets(realpathSync(input.repo)),
@@ -4967,13 +4867,9 @@ export function createGit(opts: GitOptions = {}): Git {
     return { kind: 'switched' };
   }
 
-  async function moveCheckedOutBranch(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly from: string;
-    readonly to: string;
-    readonly beforeWrite?: () => Promise<void>;
-  }): Promise<SwitchBack> {
+  async function moveCheckedOutBranch(
+    input: Parameters<Git['moveCheckedOutBranch']>[0],
+  ): Promise<SwitchBack> {
     if (!OBJECT_ID.test(input.from) || !OBJECT_ID.test(input.to))
       throw new InvalidError('A branch is moved between two commit ids');
     return withRepoLock(realpathSync(input.repo), async () => {
@@ -4997,11 +4893,7 @@ export function createGit(opts: GitOptions = {}): Git {
       if (indexTree !== null && indexTree === (await revParse(c, `${target}^{tree}`)))
         return moveRefOnly(c, ref, input.from, target, found);
       const paths = [...new Set([...(await changes(c)), ...(await stagedPaths(c))])];
-      const written = new Set(
-        (await git(c, ['diff-tree', '-r', '--name-only', '--no-renames', '-z', input.from, target]))
-          .split('\0')
-          .filter(Boolean),
-      );
+      const written = new Set(await writtenBy(c, input.from, target));
       const overlapping = paths.filter((path) => written.has(path)).sort();
       if (overlapping.length > 0) return { kind: 'dirty', paths: overlapping };
       const inTheWay = await untrackedInTheWay(c, input.from, target, written);
@@ -5032,12 +4924,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function mergeKeepingTree(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly theirs: string;
-    readonly message: string;
-  }): Promise<{ readonly kind: 'merged' | 'already'; readonly sha: string }> {
+  async function mergeKeepingTree(
+    input: Parameters<Git['mergeKeepingTree']>[0],
+  ): Promise<{ readonly kind: 'merged' | 'already'; readonly sha: string }> {
     if (!OBJECT_ID.test(input.theirs)) throw new InvalidError(`${input.theirs} is not a commit id`);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -5701,20 +5590,7 @@ export function createGit(opts: GitOptions = {}): Git {
       return [...new Set([...committed, ...working])].sort();
     },
     async filesChangedBetween(repo, base, tip) {
-      return (
-        await git(await pinned(repo), [
-          'diff-tree',
-          '-r',
-          '--name-only',
-          '--no-renames',
-          '-z',
-          base,
-          tip,
-        ])
-      )
-        .split('\0')
-        .filter(Boolean)
-        .sort();
+      return writtenBy(await pinned(repo), base, tip);
     },
     async hooksFolders(repo) {
       const c = await pinned(repo);
@@ -6078,17 +5954,8 @@ export function createGit(opts: GitOptions = {}): Git {
       return isAncestor(await pinned(repo), ancestor, tip);
     },
     async blobAt(repo, rev, path) {
-      const c = await pinned(repo);
-      const out = await git(c, ['ls-tree', '-z', '--long', '--full-tree', rev, '--', path], {
-        env: { GIT_LITERAL_PATHSPECS: '1' },
-      });
-      const entry = out
-        .split('\0')
-        .map((line) => LS_TREE_ENTRY.exec(line))
-        .find((match) => match?.[5] === path);
-      if (!entry) return null;
-      const [, mode = '', type, oid = ''] = entry;
-      return type === 'blob' && REGULAR_FILE_MODES.includes(mode) ? oid : null;
+      const found = await blobAt(repo, rev, path);
+      return found.kind === 'blob' ? found.oid : null;
     },
     ...createChatGit({
       pinned,

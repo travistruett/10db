@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { LandingProtection } from '@10db/contracts';
+import type { LandingProtection, RequiredCheckJobDto } from '@10db/contracts';
 import {
   failuresMidRun,
   GhError,
@@ -10,7 +10,6 @@ import {
   type BaseCheckState,
   type BaseStatus,
   type CheckRollupEntry,
-  type CiJob,
   type Gh,
   type JobLog,
   type MergeBlocked,
@@ -120,7 +119,7 @@ export class FakeGh implements Gh {
     readonly expectedHeadSha: string;
   }[] = [];
   /** The failed jobs of each Actions run, by run id, as `runFailedJobs` reads them; a run not set has none. */
-  readonly runJobs = new Map<string, readonly CiJob[]>();
+  readonly runJobs = new Map<string, readonly RequiredCheckJobDto[]>();
   private readonly required = new Map<string, RequiredChecks>();
   private readonly jobLogs = new Map<string, JobLog>();
   private readonly byRef = new Map<
@@ -320,7 +319,10 @@ export class FakeGh implements Gh {
     );
   }
 
-  runFailedJobs(input: { readonly repo: string; readonly runId: string }): Promise<CiJob[]> {
+  runFailedJobs(input: {
+    readonly repo: string;
+    readonly runId: string;
+  }): Promise<RequiredCheckJobDto[]> {
     return this.call('runFailedJobs', input, () => [...(this.runJobs.get(input.runId) ?? [])]);
   }
 

@@ -1,4 +1,5 @@
 export { modelJson, oneLine } from './area-naming';
+export { parentOf } from './broad-areas';
 export { inspectFolder, readFolderFiles } from './inspect';
 export { packageManagerOf, type FolderFiles } from './gate-candidates';
 export { CONVENTIONAL_NAMES } from './conventional-names';

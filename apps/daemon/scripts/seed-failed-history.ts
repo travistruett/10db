@@ -1,5 +1,5 @@
 import { BuilderOwns, TaskId, Urgency } from '@10db/contracts';
-import { createStore, getTask, openDatabase } from '@10db/db';
+import { getTask } from '@10db/db';
 import { z } from 'zod';
 import {
   BY_ANSWER,
@@ -9,6 +9,7 @@ import {
   flagCard,
   withdrawCard,
 } from '../src/inbox';
+import { openSeed } from './open-seed';
 
 /**
  * Leaves a task with a failed card that closed a moment ago, as a failure the builder already saw and settled
@@ -18,10 +19,7 @@ import {
  */
 const Seed = z.object({ taskId: TaskId });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-failed-history.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-failed-history.ts', Seed);
 store.write((ctx) => {
   const task = getTask(ctx.tx, seed.taskId);
   const card = flagCard(ctx, {

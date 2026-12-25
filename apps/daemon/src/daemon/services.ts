@@ -87,6 +87,8 @@ import {
   type InboxItemDto,
   Answerer,
   isWaitingCard,
+  OPEN_PASS_STATES,
+  type PassOpenedDto,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -242,7 +244,6 @@ import {
   workstreamChanges,
   type BatchStarter,
   type LandingProtections,
-  type PassOpened,
   type PassOpenInput,
   type PassPullRequests,
   type Shipper,
@@ -599,7 +600,7 @@ export function createServices(deps: {
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
-  readonly openPass: (input: PassOpenInput) => Promise<PassOpened>;
+  readonly openPass: (input: PassOpenInput) => Promise<PassOpenedDto>;
   /** Takes a task out of its pass in the project's delivery queue, stopping its lane through the runner. */
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
@@ -1176,7 +1177,7 @@ export function createServices(deps: {
     },
     async openPass(projectId, input) {
       refuseArchived(db, projectId);
-      let opened: PassOpened;
+      let opened: PassOpenedDto;
       try {
         opened = await deps.openPass({
           projectId,
@@ -1195,7 +1196,6 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
-    passView: (passId) => passView(db, passId, waitOf, setupActionOf),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);
@@ -1237,12 +1237,7 @@ export function createServices(deps: {
     },
     abandonPass(passId) {
       const pass = getPass(db, passId);
-      const states: readonly PassState[] = [
-        PassState.Open,
-        PassState.Closing,
-        PassState.Abandoning,
-      ];
-      if (!states.includes(pass.state))
+      if (!OPEN_PASS_STATES.includes(pass.state))
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open or closing pass is abandoned`,
         );

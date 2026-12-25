@@ -10,7 +10,7 @@
 - An explore conversation's live session belongs to the engine in `apps/daemon/src/conversation/`, which follows
   sessions spec §6.7's state table as a pure reducer (`explore-state.ts`) and applies its effects one at a time per
   conversation. Plan plugs in through `ExploreOwnerHooks` (`spec`, `digest`, `outgoing`, `onTurnEnded`,
-  `describeModel`, `freshAtContextPct`, and the optional `limits`, `keepsResume`, `readBackSpec`, `words` and
+  `describeModel`, `freshAtContextPct`, and the optional `limits`, `keepsResume`, `readBackSpec` and
   `onParked`); Sessions does too, from M5a.
 - The queue is durable: a turn starter (a builder message, or a Plan `shape_event` with a `prompt`) is stored before
   anything is sent, and stays queued until a turn takes it. After a restart, or a turn that ended in an error, waiting

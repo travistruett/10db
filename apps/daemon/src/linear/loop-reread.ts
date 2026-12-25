@@ -1,7 +1,7 @@
 import type { TaskId, WorkstreamId } from '@10db/contracts';
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   getTask,
   getWorkstreamRow,
   setAppSetting,
@@ -40,8 +40,7 @@ function nextTryAfter(tries: number): number {
 
 /** The kept state of a run; none when it has no row or the row can't be read, which starts it over. */
 function stateOf(db: DbReader, id: WorkstreamId): RereadState | null {
-  const parsed = RereadState.safeParse(getAppSetting(db, rereadKey(id)));
-  return parsed.success ? parsed.data : null;
+  return readAppSetting(db, rereadKey(id), RereadState, null);
 }
 
 /** What the notice says went wrong, in the builder's terms. */

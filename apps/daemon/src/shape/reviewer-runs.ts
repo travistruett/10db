@@ -56,8 +56,6 @@ export interface ReviewerRun {
 export interface ReviewerRuns {
   /** Queues the jobs: each lens runs one session at a time, and the lenses run beside each other. */
   start(shapeId: ShapeId, projectId: ProjectId, jobs: readonly ReviewerJob[]): void;
-  /** Whether any reviewer of the plan runs or waits. */
-  busy(shapeId: ShapeId): boolean;
   /** Whether the plan's reviewer of one lens runs or waits. */
   running(shapeId: ShapeId, slot: ShapeReviewer): boolean;
   /** The run a reviewer conversation's session starts for; InvalidError when none holds it (a restart). */
@@ -287,8 +285,6 @@ export function createReviewerRuns(deps: ReviewerRunsDeps): ReviewerRuns {
       }
       for (const lane of [...lanes.values()]) if (lane.shapeId === shapeId) next(lane);
     },
-
-    busy: (shapeId) => [...lanes.values()].some((l) => l.shapeId === shapeId),
 
     running: (shapeId, slot) => lanes.has(reviewerOwnerId(shapeId, slot)),
 

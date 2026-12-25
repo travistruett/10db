@@ -1,5 +1,5 @@
 import { BuilderOwns, CARD_OPENS, Urgency } from '@10db/contracts';
-import { findOpenByFoldKey, listProjects } from '@10db/db';
+import { listOpenByFoldKeyPrefix, listProjects } from '@10db/db';
 import type { StateStore } from '../events';
 import type { CreditsLow, CreditsSink } from '../judge';
 import type { InboxService } from './service';
@@ -30,11 +30,7 @@ export function createCreditsCard(deps: {
   readonly state: StateStore;
   readonly inbox: InboxService;
 }): CreditsSink {
-  const openCards = () =>
-    listProjects(deps.state.db).flatMap((p) => {
-      const card = findOpenByFoldKey(deps.state.db, p.id, FOLD_KEY);
-      return card === undefined ? [] : [card];
-    });
+  const openCards = () => listOpenByFoldKeyPrefix(deps.state.db, FOLD_KEY);
   return {
     raise(low) {
       if (openCards().length > 0) return true;

@@ -6,7 +6,7 @@ import { passView, type SetupActionOf } from './view';
 // Workbench spec §4.1, §5.4: the passes the Workbench shows, one per project at most but for a closed
 // pass whose work is not in the base yet, which shows beside its project's next one.
 
-/** Every live pass, oldest first, each as `GET /passes/:passId` reads it. Reads only. */
+/** Every live pass, oldest first, each as a whole view. Reads only. */
 export function livePassViews(
   db: DbReader,
   waitOf: RunWaitOf,
