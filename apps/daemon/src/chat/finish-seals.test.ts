@@ -1,5 +1,6 @@
-import { ConversationItemKind } from '@10db/contracts';
-import { getChat, insertTask, linkChatToTask, listItems } from '@10db/db';
+import { ChatMode, ConversationItemKind } from '@10db/contracts';
+import { getChat, insertTask, listItems, schema } from '@10db/db';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { chatWorld, type ChatWorld } from '../../test/chat-world';
 import { silentLogger } from '../log';
@@ -20,7 +21,12 @@ describe('finishSeals', () => {
         acceptanceCriteria: ['It is done'],
         areas: ['api'],
       });
-      linkChatToTask(ctx, chat.id, { taskId: task.id, passId: null });
+      // As an earlier build's Do It left a handed-over chat.
+      ctx.tx
+        .update(schema.chats)
+        .set({ mode: ChatMode.HandsOn, taskId: task.id })
+        .where(eq(schema.chats.id, chat.id))
+        .run();
     });
     const start = () =>
       finishSeals({

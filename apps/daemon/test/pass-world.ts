@@ -1,12 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  mintId,
   PASS_SIGN_OFF_CHOICE,
-  type ChatId,
+  WHOLE_PROJECT_PAGE,
   type PassId,
   WorkstreamState,
   type PassTurnDto,
@@ -21,15 +17,15 @@ import {
   getBatch,
   getTask,
   getWorkstreamRow,
-  insertChat,
-  insertConversation,
   insertInboxItem,
   insertPassTurn,
   listPassTasks,
   openDatabase,
   openPassTurn,
+  schema,
   transitionWorkstream,
 } from '@10db/db';
+import { eq } from 'drizzle-orm';
 import {
   createDeliveryJobs,
   createPassCopyRuns,
@@ -307,37 +303,21 @@ function bindWorld(
 export interface WholeProjectWorld extends PassWorld {
   /** The pass's one task, whose page is the whole project; `settings` and `people` are it too. */
   readonly task: TaskDto;
-  readonly chatId: ChatId;
 }
 
 /**
- * A pass of one in its own copy of a real repository and database, opened for a chat as Do It opens it. The
- * project has the Settings, People and shared `src` areas and the `deps` hazard, but the pass holds none of them.
+ * A stored pass of one in its own copy of a real repository and database. The project has the Settings,
+ * People and shared `src` areas and the `deps` hazard, but the pass holds none of them. Nothing opens one
+ * any more, so it is opened on a page and its task and claim then name the whole project.
  */
 export async function openWholeProjectWorld(
   opts: {
     readonly project?: Partial<ProjectInput>;
   } = {},
 ): Promise<WholeProjectWorld> {
-  const chatId = mintId('Chat');
   const h = timedSetup(SetupPhase.World, () => {
     const h = createDeliveryHarness({ ...PASS_PROJECT, ...opts.project });
     publish(h, WHOLE_PROJECT_FILES);
-    h.store.write((ctx) => {
-      const conv = insertConversation(ctx, {
-        projectId: h.project.id,
-        owner: { kind: ConversationOwnerKind.Chat, id: chatId },
-        profile: ConversationProfile.Explore,
-        state: ConversationState.IdleCold,
-      });
-      insertChat(ctx, {
-        id: chatId,
-        projectId: h.project.id,
-        conversationId: conv.id,
-        title: 'A chat',
-        tabPosition: 0,
-      });
-    });
     return h;
   });
   const copies = createPassCopyRuns(h.ctx, QUIET_COPY_DEPS);
@@ -346,18 +326,19 @@ export async function openWholeProjectWorld(
     h.git.operation(() =>
       openPass(
         h.ctx,
-        {
-          projectId: h.project.id,
-          name: 'Knock it out',
-          taskIds: [],
-          wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
-        },
+        { projectId: h.project.id, name: 'Knock it out', taskIds: [], pages: ['settings'] },
         { leaseMs: 60_000, putBack: nothingKept },
         copies,
       ),
     ),
   );
-  const [task] = listPassTasks(h.store.db, opened.pass.id);
-  if (!task) throw new Error('the pass of one made no task');
-  return { ...bindWorld(h, opened, copies), settings: task, people: task, task, chatId };
+  const [made] = listPassTasks(h.store.db, opened.pass.id);
+  if (!made) throw new Error('the pass of one made no task');
+  h.store.write((ctx) => {
+    const areas = [WHOLE_PROJECT_PAGE.name];
+    ctx.tx.update(schema.tasks).set({ areas }).where(eq(schema.tasks.id, made.id)).run();
+    ctx.tx.update(schema.claims).set({ name: WHOLE_PROJECT_PAGE.name }).run();
+  });
+  const task = getTask(h.store.db, made.id);
+  return { ...bindWorld(h, opened, copies), settings: task, people: task, task };
 }

@@ -20,7 +20,6 @@ import {
   type ConversationId,
   type InboxItemId,
   type NestedKnows,
-  type PassId,
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
@@ -481,35 +480,6 @@ export function recordChatTask(ctx: WriteContext, chatId: ChatId, taskId: TaskId
   ctx.tx
     .insert(schema.chatTasks)
     .values({ chatId, taskId, createdAt: ctx.now })
-    .onConflictDoNothing()
-    .run();
-  changed(ctx, row);
-}
-
-/**
- * Hands the chat's work to a task (Do It), in the caller's write: the chat's `task_id` (and `pass_id` for a pass
- * of one), its mode, and a `chat_tasks` row, so Recent counts the task as filed and the chat's `edit_task`
- * reaches it. Called again with the same task, it changes nothing more.
- */
-export function linkChatToTask(
-  ctx: WriteContext,
-  chatId: ChatId,
-  input: { readonly taskId: TaskId; readonly passId: PassId | null },
-): void {
-  const row = getChat(ctx.tx, chatId);
-  ctx.tx
-    .update(schema.chats)
-    .set({
-      mode: ChatMode.HandsOn,
-      taskId: input.taskId,
-      passId: input.passId,
-      updatedAt: ctx.now,
-    })
-    .where(eq(schema.chats.id, chatId))
-    .run();
-  ctx.tx
-    .insert(schema.chatTasks)
-    .values({ chatId, taskId: input.taskId, createdAt: ctx.now })
     .onConflictDoNothing()
     .run();
   changed(ctx, row);

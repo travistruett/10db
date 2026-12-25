@@ -2,9 +2,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   AccountKind,
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
   Effort,
   isPickableModel,
   mintId,
@@ -16,7 +13,6 @@ import {
   OnboardingWhy,
   PassCopyState,
   ProjectFileActions,
-  WHOLE_PROJECT_PAGE,
   WorkstreamState,
   type PassId,
   type ProjectInput,
@@ -26,13 +22,7 @@ import {
   activeClaims,
   getBatch,
   getPass,
-  getChat,
-  insertChat,
-  insertConversation,
-  listItems,
-  listPassTasks,
   listTaskThread,
-  madeByPass,
   patchPassCopy,
   passCopyFacts,
   patchProject,
@@ -313,79 +303,6 @@ describe('a pass task', () => {
     expect(() => h.starter.startTask(task.id)).toThrow(/in the UI Workbench pass "Polish pages"/);
     await h.jobs.idle();
     expect(runOf(task)?.id).toBe(ws.id);
-  });
-});
-
-/** A chat of the project with a conversation, as Do It reads it. */
-function chat() {
-  return h.store.write((ctx) => {
-    const id = mintId('Chat');
-    const conv = insertConversation(ctx, {
-      projectId: h.project.id,
-      owner: { kind: ConversationOwnerKind.Chat, id },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.IdleCold,
-    });
-    return insertChat(ctx, {
-      id,
-      projectId: h.project.id,
-      conversationId: conv.id,
-      title: 'A chat',
-      tabPosition: 0,
-    });
-  }).value;
-}
-
-describe('a pass of one', () => {
-  const wholeOf = (chatId: ReturnType<typeof chat>['id']) => ({
-    projectId: h.project.id,
-    name: 'Knock it out',
-    taskIds: [],
-    wholeProject: { title: 'Knock it out', brief: 'Do the thing.', chatId },
-  });
-
-  it('opens on a project with no page area, in a copy on its own branch, linking the chat, its task and the brief', async () => {
-    harness({ areas: [{ name: 'src', globs: ['src/**'] }] });
-    const startSha = h.commit('src/a.ts', 'a\n');
-    h.git$('push', '-q', 'origin', 'main');
-    const mine = chat();
-
-    const opened = await openPassInCopy(h.ctx, wholeOf(mine.id), LEASE);
-
-    const branch = passBranchName('Knock it out', opened.pass.id);
-    expect(h.git$('rev-parse', branch)).toBe(startSha);
-    expect(h.git$('symbolic-ref', 'HEAD')).toBe('refs/heads/main');
-    expect(opened.pass).toMatchObject({ returnBranch: 'main', startSha, state: 'OPEN' });
-    expect(h.store.db.select().from(schema.tasks).all()).toHaveLength(1);
-    const [task] = listPassTasks(h.store.db, opened.pass.id);
-    if (!task) throw new Error('the pass made no task');
-    expect(task).toMatchObject({
-      title: 'Knock it out',
-      description: 'Do the thing.',
-      areas: [WHOLE_PROJECT_PAGE.name],
-      passId: opened.pass.id,
-    });
-    expect(madeByPass(h.store.db, opened.pass.id, task.id)).toBe(true);
-    expect(getChat(h.store.db, mine.id)).toMatchObject({
-      mode: 'hands_on',
-      taskId: task.id,
-      passId: opened.pass.id,
-      tabPosition: 0,
-    });
-    expect(
-      h.store.db
-        .select()
-        .from(schema.chatTasks)
-        .all()
-        .map((r) => [r.chatId, r.taskId]),
-    ).toEqual([[mine.id, task.id]]);
-    expect(listItems(h.store.db, mine.conversationId).map((i) => i.body)).toEqual([
-      { kind: 'handed_to', taskId: task.id, title: 'Knock it out', place: 'here' },
-    ]);
-    // The one page is claimed whole.
-    expect(
-      activeClaims(h.store.db, runOf(task)?.id ?? mintId('Workstream')).map((c) => c.name),
-    ).toEqual([WHOLE_PROJECT_PAGE.name]);
   });
 });
 
