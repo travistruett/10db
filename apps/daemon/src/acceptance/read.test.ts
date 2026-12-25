@@ -24,22 +24,22 @@ const none = new Set<string>();
 
 const verdicts = (rs: readonly AcceptanceCriterionResult[]) => rs.map((r) => r.verdict);
 
-describe('readAcceptance', () => {
-  const read = (over: Partial<Parameters<typeof readAcceptance>[0]>) =>
-    readAcceptance({
-      criteria: [A, B, C],
-      accepted: none,
-      first: null,
-      second: null,
-      judgeable: null,
-      desk: null,
-      product: null,
-      firstFloor: 0.8,
-      secondFloor: 0.7,
-      measurements: null,
-      ...over,
-    });
+const read = (over: Partial<Parameters<typeof readAcceptance>[0]>) =>
+  readAcceptance({
+    criteria: [A, B, C],
+    accepted: none,
+    first: null,
+    second: null,
+    judgeable: null,
+    desk: null,
+    product: null,
+    firstFloor: 0.8,
+    secondFloor: 0.7,
+    measurements: null,
+    ...over,
+  });
 
+describe('readAcceptance', () => {
   it('settles met on the first call and sends the rest to the second', () => {
     const first = { [A]: 0.9, [B]: 0.6, [C]: 0.1 };
     expect(secondQuestions([A, B, C], none, first, 0.8)).toEqual([B, C]);
@@ -103,17 +103,11 @@ describe('readAcceptance', () => {
     const later = 'the suite stays under 5 s over the next ~300 CI runs';
     const checks = 'the pull request checks pass';
     const criteria = [A, device, later, checks];
-    const out = readAcceptance({
+    const out = read({
       criteria,
-      accepted: none,
       first: {},
       second: Object.fromEntries(criteria.map((c) => [c, 0.5])),
-      judgeable: null,
-      desk: null,
       product: Object.fromEntries(criteria.map((c) => [c, 0.9])),
-      firstFloor: 0.8,
-      secondFloor: 0.7,
-      measurements: null,
     });
     expect(out.map((r) => r.standing)).toEqual(['product_call', undefined, undefined, undefined]);
   });
@@ -177,22 +171,18 @@ describe('a criterion that asks for a measurement', () => {
   });
 
   it('reads met only when the report records its values, method and place, whatever the judge said', () => {
-    const read = (report: string) =>
-      readAcceptance({
+    const readReport = (report: string) =>
+      read({
         criteria: [spawns, quarter],
-        accepted: none,
         // The judge reads both as met on its first call.
         first: { [spawns]: 0.99, [quarter]: 0.99 },
-        second: null,
-        judgeable: null,
-        desk: null,
-        product: null,
-        firstFloor: 0.8,
-        secondFloor: 0.7,
         measurements: { report, ownedScope: null },
       });
-    expect(verdicts(read(`Done: ${spawns}, and ${quarter}.`))).toEqual(['not_met', 'not_met']);
-    const out = read(
+    expect(verdicts(readReport(`Done: ${spawns}, and ${quarter}.`))).toEqual([
+      'not_met',
+      'not_met',
+    ]);
+    const out = readReport(
       [
         `**Measurement:** ${spawns}.`,
         '- Values: 120/min before, 14/min after',
@@ -328,18 +318,11 @@ describe('proofNeedsHands', () => {
 });
 
 describe('where an open criterion is placed', () => {
-  const read = (criteria: string[], over: Partial<Parameters<typeof readAcceptance>[0]> = {}) =>
-    readAcceptance({
+  const readOpen = (criteria: string[], over: Partial<Parameters<typeof readAcceptance>[0]> = {}) =>
+    read({
       criteria,
-      accepted: none,
       first: {},
       second: Object.fromEntries(criteria.map((c) => [c, 0.05])),
-      judgeable: null,
-      desk: null,
-      product: null,
-      firstFloor: 0.8,
-      secondFloor: 0.7,
-      measurements: null,
       ...over,
     });
 
@@ -350,7 +333,7 @@ describe('where an open criterion is placed', () => {
     const code = 'adds the flag';
     const judged = 'the nightly job is scheduled by the platform';
     const report = `Checklist: ${spec} :: Open the spec and compare the caps.`;
-    const out = read([spec, process, hands, code, judged], {
+    const out = readOpen([spec, process, hands, code, judged], {
       repo: { [code]: 0.9, [judged]: 0.1 },
       measurements: { report, ownedScope: null },
     });
@@ -358,7 +341,7 @@ describe('where an open criterion is placed', () => {
     expect(out[0]?.drafted).toBe('Open the spec and compare the caps.');
     expect(out[1]?.drafted).toBeUndefined();
     // No answer to the repository question keeps a criterion as code.
-    expect(read([judged]).map((r) => r.class)).toEqual([undefined]);
+    expect(readOpen([judged]).map((r) => r.class)).toEqual([undefined]);
     // The process and the outside ones are never unproven; the code one is.
     expect(unprovenResults(out, false).map((r) => r.criterion)).toEqual([code]);
   });

@@ -1,4 +1,3 @@
-import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassOpenedDto, PassViewDto, ProjectDto, TaskDto, mintId } from '@10db/contracts';
@@ -9,6 +8,7 @@ import { apiClient } from './api-client';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 import { FakeCamera } from './fake-camera';
 import { createTempRepo, tempDir, waitFor, waitForAsync, type TempDir } from './fixtures';
+import { freePort } from '../src/preview';
 
 // A pass's app through the wiring: a daemon cuts the pass's copy, runs the project's preview command in it
 // on a port of its own, Restart Preview runs it again, and the daemon's stop ends it. No sandbox here, as
@@ -50,19 +50,6 @@ const post = (path: string) =>
     headers: { Authorization: `Bearer ${running().token}` },
   });
 
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const address = probe.address();
-  await new Promise<void>((resolve) =>
-    probe.close(() => {
-      resolve();
-    }),
-  );
-  if (address === null || typeof address === 'string') throw new Error('no port');
-  return address.port;
-}
-
 const answers = async (url: string): Promise<boolean> =>
   fetch(url).then(
     () => true,
@@ -71,7 +58,7 @@ const answers = async (url: string): Promise<boolean> =>
 
 describe('a pass app over HTTP', () => {
   it("runs in the pass's copy on its own port, runs again on Restart Preview, and ends with the daemon", async () => {
-    const shared = `http://127.0.0.1:${String(await freePort())}`;
+    const shared = `http://127.0.0.1:${String(await freePort(null))}`;
     const marks = join(data.path, 'starts');
     const starts = () =>
       existsSync(marks) ? readFileSync(marks, 'utf8').split('\n').filter(Boolean).length : 0;

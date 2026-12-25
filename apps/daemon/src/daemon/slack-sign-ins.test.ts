@@ -84,6 +84,18 @@ function fakeSlack(bots: Record<string, Bot>) {
   return { fetch: fetchSlack, tokens };
 }
 
+/** Stakeholder sends with no Slack: nothing is drafted or sent. */
+function noSends(w: ReturnType<typeof world>) {
+  return createStakeholderSends({
+    state: w.state,
+    slack: null,
+    clock: w.clock,
+    log: silentLogger,
+    slackFor: () => null,
+    boundTo: () => null,
+  });
+}
+
 function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
   const connections = createSlackConnections({ state: w.state, off: false });
   const watches = createReplyWatches({
@@ -95,14 +107,7 @@ function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
       },
     },
     judge: offJudge,
-    sends: createStakeholderSends({
-      state: w.state,
-      slack: null,
-      clock: w.clock,
-      log: silentLogger,
-      slackFor: () => null,
-      boundTo: () => null,
-    }),
+    sends: noSends(w),
     clock: w.clock,
     log: silentLogger,
     connections,
@@ -112,14 +117,7 @@ function services(w: ReturnType<typeof world>, fetchSlack: typeof fetch) {
     state: w.state,
     keychain: w.keychain,
     slack: null,
-    sends: createStakeholderSends({
-      state: w.state,
-      slack: null,
-      clock: w.clock,
-      log: silentLogger,
-      slackFor: () => null,
-      boundTo: () => null,
-    }),
+    sends: noSends(w),
     connections,
     clock: w.clock,
     fetch: fetchSlack,
@@ -319,14 +317,7 @@ describe('Reply watches by workspace', () => {
         },
       },
       judge: offJudge,
-      sends: createStakeholderSends({
-        state: w.state,
-        slack: null,
-        clock: w.clock,
-        log: silentLogger,
-        slackFor: () => null,
-        boundTo: () => null,
-      }),
+      sends: noSends(w),
       clock: w.clock,
       log: silentLogger,
       connections,

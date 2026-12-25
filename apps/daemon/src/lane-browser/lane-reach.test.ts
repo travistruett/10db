@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer } from 'node:net';
 import { AppUrl, StepRole, type CopyId } from '@10db/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ManualClock, systemClock } from '../clock';
@@ -24,6 +23,7 @@ import { join } from 'node:path';
 import { ledgerMemberKeys } from '../sandbox';
 import { createPortOwner, systemPortReaders, type PortReaders } from './port-owner';
 import type { LaneBrowserSession } from './session';
+import { freePort } from '../preview';
 
 const port = (p: number) => ({ kind: 'port', port: p });
 const refused = { kind: 'refused' };
@@ -617,15 +617,6 @@ describe.skipIf(process.platform !== 'darwin')(
       for (const child of children.splice(0)) child.kill('SIGKILL');
     });
 
-    async function freePort(): Promise<number> {
-      const server = createServer();
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const address = server.address();
-      const port = typeof address === 'object' && address !== null ? address.port : 0;
-      await new Promise((resolve) => server.close(resolve));
-      return port;
-    }
-
     async function serve(port: number): Promise<void> {
       const child = spawn(
         process.execPath,
@@ -665,7 +656,7 @@ describe.skipIf(process.platform !== 'darwin')(
     };
 
     it("owns a listening server of the lane and refuses one that is not a member's descendant", async () => {
-      const port = await freePort();
+      const port = await freePort(null);
       await serve(port);
       const me = (await systemProcessTable()).find((row) => row.pid === process.pid);
       if (me === undefined) throw new Error('the test process is not in the process table');
