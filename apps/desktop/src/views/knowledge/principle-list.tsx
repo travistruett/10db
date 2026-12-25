@@ -8,17 +8,21 @@ import {
   type PrincipleItem,
   type ProjectViewDto,
 } from '@10db/contracts';
-import { MultiSelect, Text } from '@mantine/core';
+import { MultiSelect, Stack, Text } from '@mantine/core';
 import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
 import { useKnowledgePrinciples, type KnowledgeFilter } from '../../daemon/knowledge-queries';
 import type { TracedRecord } from '../../daemon/knowledge-queries';
 import { AppliesTo } from './applies-to';
-import { firstColumnFiltering, ShelfSearchFilter, type ListControls } from './knowledge-filters';
+import {
+  emptyAtPlace,
+  firstColumnFilter,
+  firstColumnTitle,
+  type ListControls,
+} from './knowledge-filters';
 import { dateText, PRINCIPLE_KIND_LABELS, shortDateText } from './knowledge-labels';
 import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
-import { ALL_RECORDS } from './knowledge-places';
 import { KnowledgeShelf } from './knowledge-shelf';
 import {
   ACTIONS_COLUMN,
@@ -27,7 +31,7 @@ import {
   KnowledgeTable,
   OpenRecordText,
 } from './knowledge-table';
-import { emptyText, ListStates, StateBadge } from './record-cells';
+import { emptyText, failureOf, isLoadingList, ListStates, PastState } from './record-cells';
 
 /** Policies first, then heuristics and beliefs, as the context pack orders them. */
 const BY_KIND: DataTableSortStatus<PrincipleItem> = {
@@ -39,7 +43,6 @@ const SORTS: SortColumns = {
   principleKind: KnowledgeSort.Kind,
   scope: KnowledgeSort.Scope,
   createdAt: KnowledgeSort.CreatedAt,
-  state: KnowledgeSort.State,
 };
 
 const KIND_CHOICES = Object.values(PrincipleKind).map((k) => ({
@@ -96,21 +99,23 @@ export function PrincipleList({
   const columns: DataTableColumn<PrincipleItem>[] = [
     {
       accessor: 'statement',
-      title: 'Principle',
+      title: firstColumnTitle('Principle', controls.shelf),
       resizable: true,
-      filtering: firstColumnFiltering(controls),
-      filter: <ShelfSearchFilter controls={controls} />,
+      ...firstColumnFilter(controls),
       render: (p) => (
-        <OpenRecordText
-          label={p.statement}
-          onOpen={() => {
-            open(p);
-          }}
-        >
-          <Text component="span" size="sm" lineClamp={2}>
-            {p.statement}
-          </Text>
-        </OpenRecordText>
+        <Stack gap={4} align="flex-start">
+          <OpenRecordText
+            label={p.statement}
+            onOpen={() => {
+              open(p);
+            }}
+          >
+            <Text component="span" size="sm" lineClamp={2}>
+              {p.statement}
+            </Text>
+          </OpenRecordText>
+          {past ? <PastState state={p.state} /> : null}
+        </Stack>
       ),
     },
     {
@@ -155,19 +160,6 @@ export function PrincipleList({
       toggleable: true,
       render: (p) => <span title={dateText(p.createdAt)}>{shortDateText(p.createdAt)}</span>,
     },
-    ...(past
-      ? [
-          {
-            accessor: 'state',
-            title: 'State',
-            width: 130,
-            sortable: true,
-            resizable: true,
-            toggleable: true,
-            render: (p: PrincipleItem) => <StateBadge state={p.state} />,
-          },
-        ]
-      : []),
     {
       accessor: ACTIONS_COLUMN,
       title: '',
@@ -176,10 +168,13 @@ export function PrincipleList({
     },
   ];
   return (
-    <ListStates query={principles} what="principles">
+    <ListStates query={principles} also={controls.also}>
       <KnowledgeTable
         label="Principles"
         storeKey="knowledge-principles"
+        flush
+        loading={isLoadingList(principles) ? 'Loading principles' : null}
+        failure={failureOf(principles, 'principles')}
         records={rows}
         columns={columns}
         idOf={(p) => p.id}
@@ -188,16 +183,20 @@ export function PrincipleList({
         sort={sort ?? BY_KIND}
         onSort={setSort}
         paging={{ ...paging, total: answer?.total ?? 0, page: answer?.page ?? paging.page }}
-        empty={emptyText(
-          principles.data,
-          'principles',
-          controls.filters.place !== ALL_RECORDS
-            ? 'No principles here yet.'
-            : past
-              ? 'Nothing here yet. A principle moves here once it is replaced, retired or withdrawn.'
-              : 'No principles yet. Agents propose them and you confirm them under Pending or in the Inbox.',
-          kinds.length > 0,
-        )}
+        empty={
+          <>
+            {emptyText(
+              principles.data,
+              'principles',
+              emptyAtPlace('principles', controls) ??
+                (past
+                  ? 'Nothing here yet. A principle moves here once it is replaced, retired or withdrawn.'
+                  : 'No principles yet. Agents propose them and you confirm them under Pending or in the Inbox.'),
+              kinds.length > 0,
+            )}
+            {controls.also}
+          </>
+        }
       />
     </ListStates>
   );
