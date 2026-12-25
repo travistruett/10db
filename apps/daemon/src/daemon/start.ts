@@ -478,8 +478,8 @@ import {
   createAgentSkill,
   createMcpRegistration,
   openSkillMailbox,
-  type AgentServersOptions,
   type AgentSkillPlacement,
+  type BridgeCommand,
   type SkillMailbox,
 } from '../agent-skill';
 import {
@@ -693,6 +693,8 @@ import {
   reapLaneProcessLedgers,
   secretFilesIn,
   dockerAccess,
+  laneWritableRoots,
+  SYSTEM_TEMP_ROOTS,
   sweepSystemTempDirs,
   sweepSystemTempFiles,
   type SweepReport,
@@ -893,8 +895,8 @@ export interface DaemonOptions {
    * shipped copy is. Absent: from source, nothing is installed.
    */
   readonly agentSkill?: AgentSkillPlacement;
-  /** What adds 10db's MCP server to the builder's agent tools; only the installed app has it. */
-  readonly agentServers?: AgentServersOptions;
+  /** The bridge 10db adds to the builder's agent tools as its MCP server; only the installed app has it. */
+  readonly agentServerBridge?: BridgeCommand;
   /** better_sqlite3.node for bundled runs; source runs leave it unset. */
   readonly sqliteBinding?: string;
   /**
@@ -1295,12 +1297,21 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     home: builderHome,
     servers:
-      opts.agentServers === undefined
+      opts.agentServerBridge === undefined
         ? null
         : createMcpRegistration({
-            ...opts.agentServers,
+            bridge: opts.agentServerBridge,
             home: builderHome,
             launcher,
+            closedRoots: () => [
+              opts.dataDir,
+              ...laneWritableRoots({
+                checkouts: allCheckouts(state.db),
+                worktreeBase: worktreeRoot,
+                sandboxTempRoots: allSandboxRoots,
+                systemTempRoots: SYSTEM_TEMP_ROOTS,
+              }).map((root) => root.path),
+            ],
             logger: logger.child({ component: 'agent-servers' }),
           }),
     logger,

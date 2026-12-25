@@ -13,7 +13,7 @@ import type { McpRegistration } from './mcp-registration';
 
 export { installedSkillDir } from './install';
 export { openSkillMailbox, type SkillMailbox } from './mailbox';
-export { appBridge, createMcpRegistration, type AgentServersOptions } from './mcp-registration';
+export { appBridge, createMcpRegistration, type BridgeCommand } from './mcp-registration';
 
 export const AGENT_SKILL_SETTING = 'agent_skill_enabled';
 

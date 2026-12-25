@@ -7,14 +7,14 @@ own `10db` server, with different tools.
 
 ## 10db adds it for you
 
-The installed app adds `10db-builder` to Claude Code's user settings and to Codex's, each time it opens, through
-their own `claude mcp` and `codex mcp` commands. Start a new session in either and the tools are there. Settings ›
+The installed app adds `10db-builder` to Claude Code's user settings and to Codex's, each time it opens, with the
+`claude mcp` and `codex mcp` commands your terminal runs. Start a new session in either and the tools are there. Settings ›
 Agent Skill shows one line for each:
 
 | Shown         | Means                                                                                                          |
 | ------------- | -------------------------------------------------------------------------------------------------------------- |
 | Added         | The server is in that tool's settings and starts this copy of the app.                                         |
-| Not Installed | That tool has no settings folder on this Mac. 10db adds the server the next time it opens.                     |
+| Not Installed | Your terminal finds no such command, or it has never run on this Mac. 10db looks again the next time it opens. |
 | Left As Is    | An entry named `10db-builder` there is yours, or has a change of yours. Remove it there and 10db adds its own. |
 | Not Added     | The switch is off.                                                                                             |
 | Failed        | The tool's command failed, with its message. 10db tries again the next time it opens.                          |

@@ -815,7 +815,10 @@ they run as Claude Code and Codex run them.
     found on the login `PATH`. docker is looked for the same way: the install prefixes, then `~/.docker/bin`,
     which no lane writes. claude and codex are 10db's own pinned copies, fetched into `<data dir>/tools`,
     checked against the checksum recorded in `environment/agent-pins.ts`, read-only and in every sandbox's
-    `denyWrite`; the builder's own installs are never run (`decisions/2026-11-08-10db-runs-pinned-copies-of-codex-and-claude-code.md`).
+    `denyWrite`; no session runs the builder's own installs (`decisions/2026-11-08-10db-runs-pinned-copies-of-codex-and-claude-code.md`).
+    One thing runs those: 10db's own server is added to and taken out of the builder's settings with the `claude` and
+    `codex` their terminal runs, never one in a folder a lane writes
+    (`decisions/2026-12-25-10db-adds-its-own-tools-to-claude-code-and-codex.md`).
     `TENDB_CLAUDE_PATH` runs another claude in place of the pinned one;
   - once a checkout is pinned, every call runs with `GIT_DIR` at the pinned git dir and `GIT_WORK_TREE` at the
     checkout, so git never reads the `.git` gitfile again and a linked worktree's `commondir` comes from the

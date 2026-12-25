@@ -1,6 +1,14 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { AgentServerState, AgentSkillTool } from '@10db/contracts';
 import { createTestStore } from '@10db/db';
 import { parse, stringify } from 'smol-toml';
@@ -39,7 +47,7 @@ const theirs = { command: '/Users/me/bin/10db-builder', args: ['--mine'] };
  * `mcp add` and `mcp remove` as each real CLI does them on its own settings file, with every call logged. An add
  * holds while a `.hold` file is beside it.
  */
-const FAKE_CLI = `#!${process.execPath}
+const FAKE_CLI = `#!/usr/bin/env node
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
 const toml = require(${JSON.stringify(createRequire(import.meta.url).resolve('smol-toml'))});
 const claude = process.argv[1].endsWith('claude');
@@ -77,16 +85,19 @@ beforeEach(() => {
   home = join(root.path, 'home');
   bin = join(root.path, 'bin');
   mkdirSync(join(home, '.codex'), { recursive: true });
-  mkdirSync(bin);
-  for (const name of ['claude', 'codex']) {
-    writeFileSync(join(bin, name), FAKE_CLI);
-    chmodSync(join(bin, name), 0o755);
-  }
+  install(bin);
 });
 afterEach(() => {
   root.cleanup();
 });
 
+function install(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  for (const name of ['claude', 'codex']) {
+    writeFileSync(join(dir, name), FAKE_CLI);
+    chmodSync(join(dir, name), 0o755);
+  }
+}
 const claudeFile = (): string => join(home, '.claude.json');
 const codexFile = (): string => join(home, '.codex', 'config.toml');
 /** A tool's settings as text: a server and a setting of the builder's, beside `entry` under 10db's name. */
@@ -114,9 +125,9 @@ function expectLeft(entry: object | null): void {
   expect(JSON.parse(readFileSync(claudeFile(), 'utf8'))).toEqual(JSON.parse(claudeWith(entry)));
   expect(parse(readFileSync(codexFile(), 'utf8'))).toEqual(parse(codexWith(entry)));
 }
-const calls = (name: string): string[] =>
-  existsSync(join(bin, `${name}.calls`))
-    ? readFileSync(join(bin, `${name}.calls`), 'utf8')
+const calls = (name: string, dir = bin): string[] =>
+  existsSync(join(dir, `${name}.calls`))
+    ? readFileSync(join(dir, `${name}.calls`), 'utf8')
         .trim()
         .split('\n')
     : [];
@@ -124,11 +135,10 @@ const calls = (name: string): string[] =>
 const registration = (login: Readonly<Record<string, string>> = {}) =>
   createMcpRegistration({
     bridge,
-    cliOf: (tool) =>
-      Promise.resolve({ ready: true, path: join(bin, tool === ClaudeCode ? 'claude' : 'codex') }),
     home,
+    closedRoots: () => [join(root.path, 'closed')],
     launcher: createLauncher({
-      base: { PATH: '/usr/bin:/bin', ...login },
+      base: { ...login, PATH: `${login['PATH'] ?? bin}:${dirname(process.execPath)}` },
       clientApp: 'test/0',
       keychain: unavailableKeychain,
     }),
@@ -184,6 +194,35 @@ describe("10db's MCP server in the builder's agent tools", () => {
       expectLeft(left);
     },
   );
+
+  it('runs the first command on the login PATH, and nothing from a folder 10db or a lane writes', async () => {
+    const folder = (name: string) => join(root.path, name);
+    const link = (from: string, to: string) => {
+      mkdirSync(from);
+      for (const name of ['claude', 'codex']) symlinkSync(join(to, name), join(from, name));
+    };
+    install(folder('closed'));
+    link(folder('into-closed'), folder('closed'));
+    link(folder('linked'), bin);
+    // What a command starts comes from the same folders: this node would fail it.
+    writeFileSync(join(folder('closed'), 'node'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    seed(null);
+    const closed = [folder('closed'), folder('into-closed'), 'closed', ''].join(':');
+    expect(await applied(true, { PATH: closed })).toMatchObject({
+      [ClaudeCode]: { state: NotInstalled },
+      [Codex]: { state: NotInstalled },
+    });
+    expectLeft(null);
+
+    expect(await applied(true, { PATH: `${closed}:${folder('linked')}:${bin}` })).toMatchObject({
+      [ClaudeCode]: { state: Added },
+      [Codex]: { state: Added },
+    });
+    const ran = ['closed', 'into-closed', 'linked', 'bin'].filter(
+      (name) => calls('claude', folder(name)).length + calls('codex', folder(name)).length > 0,
+    );
+    expect(ran).toEqual(['linked']);
+  });
 
   it('changes the settings the terminal uses, and none for a tool never used', async () => {
     const [claude, codex] = [join(root.path, 'claude'), join(root.path, 'codex')];

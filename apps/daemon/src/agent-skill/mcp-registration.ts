@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, type ExecException } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   AgentServerState,
@@ -13,7 +13,9 @@ import {
 import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
 import { AUTOUPDATE_OFF, HARNESS_TRAITS, type Launcher } from '../environment';
+import { firstExecutable } from '../git';
 import type { Logger } from '../log';
+import { isEqualOrUnder, realOrSelf } from '../sandbox';
 
 const CLI_TIMEOUT_MS = 20_000;
 /** How long a CLI that was told to end gets to do so, and how long a stopping daemon waits for one that writes. */
@@ -23,18 +25,6 @@ const CLI_GRACE_MS = 5_000;
 export interface BridgeCommand {
   readonly node: string;
   readonly script: string;
-}
-
-/** The copy of an agent CLI that sessions run, or why there is none. */
-type AgentCli =
-  | { readonly ready: true; readonly path: string }
-  | { readonly ready: false; readonly message: string };
-
-/** What only the installed app has: its bridge, and the agent CLIs it runs. */
-export interface AgentServersOptions {
-  readonly bridge: BridgeCommand;
-  /** Answers once the tool's copy is fetched and checked, or refused. */
-  readonly cliOf: (tool: AgentSkillTool) => Promise<AgentCli>;
 }
 
 export interface McpRegistration {
@@ -91,6 +81,12 @@ const Servers = z.record(z.string(), z.unknown()).optional();
 const ClaudeSettings = z.object({ mcpServers: Servers }).transform((file) => file.mcpServers);
 const CodexSettings = z.object({ mcp_servers: Servers }).transform((file) => file.mcp_servers);
 
+/** A tool's own command, and the environment it runs in. */
+interface Cli {
+  readonly path: string;
+  readonly env: Record<string, string>;
+}
+
 /** Why a tool's entry could not be read or changed, in words Settings shows. */
 class RegistrationError extends Error {
   override readonly name = 'RegistrationError';
@@ -111,14 +107,15 @@ function problemOf(error: ExecException, stdout: string, stderr: string): string
  * Keeps 10db's MCP server in the builder's Claude Code and Codex settings while the switch is on, through each
  * tool's own `mcp add` and `mcp remove`. It touches only an entry that is just as 10db added it.
  */
-export function createMcpRegistration(
-  deps: AgentServersOptions & {
-    readonly home: string;
-    /** The builder's login environment and the settings folders it names, which their terminal uses. */
-    readonly launcher: Pick<Launcher, 'projectEnv' | 'loginConfigDir' | 'loginCodexHome'>;
-    readonly logger: Logger;
-  },
-): McpRegistration {
+export function createMcpRegistration(deps: {
+  readonly bridge: BridgeCommand;
+  readonly home: string;
+  /** Folders whose programs aren't the builder's own: 10db's, and every one a lane writes. Read at each change. */
+  readonly closedRoots: () => readonly string[];
+  /** The builder's login environment and the settings folders it names, which their terminal uses. */
+  readonly launcher: Pick<Launcher, 'projectEnv' | 'loginConfigDir' | 'loginCodexHome'>;
+  readonly logger: Logger;
+}): McpRegistration {
   const { bridge, home, launcher } = deps;
   const tools = Object.values(AgentSkillTool);
   const states = new Map<AgentSkillTool, AgentServer>();
@@ -145,7 +142,7 @@ export function createMcpRegistration(
     }).filter((entry): entry is [string, string] => entry[1] !== null),
   );
 
-  /** Whether the tool has ever run here: 10db makes no settings for one the builder doesn't use. */
+  /** Whether the tool has ever run here: 10db makes no settings for one that is only installed. */
   const isUsed = (tool: AgentSkillTool): boolean => {
     switch (tool) {
       case AgentSkillTool.ClaudeCode:
@@ -155,15 +152,31 @@ export function createMcpRegistration(
     }
   };
 
+  /**
+   * The command the builder's terminal runs, never the copy sessions run: another version migrates more of a settings
+   * file than the entry. It runs outside any sandbox, so neither it nor what it starts comes from a closed folder,
+   * named on the PATH or reached through a link. Null when there is none.
+   */
+  const cliOf = (tool: AgentSkillTool): Cli | null => {
+    const closed = deps.closedRoots().flatMap((root) => [root, realOrSelf(root)]);
+    const isOpen = (path: string): boolean =>
+      ![path, realOrSelf(path)].some((at) => closed.some((root) => isEqualOrUnder(at, root)));
+    const dirs = (env['PATH'] ?? '')
+      .split(delimiter)
+      .filter((dir) => isAbsolute(dir) && isOpen(dir));
+    const path = firstExecutable(dirs.map((dir) => join(dir, commandOf(tool))).filter(isOpen));
+    return path === null ? null : { path, env: { ...env, PATH: dirs.join(delimiter) } };
+  };
+
   /** One `mcp` command. One that hangs is told to end and then given up on, never killed: it may be writing. */
-  const run = (path: string, args: readonly string[]): Promise<void> =>
+  const run = (cli: Cli, args: readonly string[]): Promise<void> =>
     new Promise((resolve, reject) => {
       const tooSlow = `It did not answer within ${String(CLI_TIMEOUT_MS / 1000)} seconds`;
       let late = false;
       const started = execFile(
-        path,
+        cli.path,
         ['mcp', ...args],
-        { env, cwd: home, maxBuffer: 1_000_000 },
+        { env: cli.env, cwd: home, maxBuffer: 1_000_000 },
         (error, stdout, stderr) => {
           clearTimeout(hung);
           clearTimeout(deaf);
@@ -213,6 +226,14 @@ export function createMcpRegistration(
     }
   };
 
+  const commandOf = (tool: AgentSkillTool): string => {
+    switch (tool) {
+      case AgentSkillTool.ClaudeCode:
+        return 'claude';
+      case AgentSkillTool.Codex:
+        return 'codex';
+    }
+  };
   const scopeOf = (tool: AgentSkillTool): readonly string[] => {
     switch (tool) {
       case AgentSkillTool.ClaudeCode:
@@ -223,10 +244,8 @@ export function createMcpRegistration(
   };
 
   const settle = async (tool: AgentSkillTool, enabled: boolean): Promise<AgentServerState> => {
-    if (!isUsed(tool)) return AgentServerState.NotInstalled;
-    // First, since fetching the copy can take minutes: the entry is read just before it is changed.
-    const cli = await deps.cliOf(tool);
-    if (!cli.ready) throw new RegistrationError(cli.message);
+    const cli = isUsed(tool) ? cliOf(tool) : null;
+    if (cli === null) return AgentServerState.NotInstalled;
     const found = await find(tool);
     if (found === 'builders') return AgentServerState.LeftAsIs;
     const { node, script } = bridge;
@@ -238,7 +257,7 @@ export function createMcpRegistration(
     ];
     if (stopped) throw new RegistrationError('10db is closing');
     const change = (async () => {
-      for (const args of calls) await run(cli.path, args);
+      for (const args of calls) await run(cli, args);
     })();
     changing = change.catch(() => undefined);
     await change;

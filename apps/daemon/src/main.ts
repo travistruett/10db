@@ -1,4 +1,4 @@
-import { AgentCopyState, AgentSkillTool } from '@10db/contracts';
+import { AgentCopyState } from '@10db/contracts';
 import { join } from 'node:path';
 import type { SystemCheckDto } from '@10db/contracts';
 import { SchemaMismatchError } from '@10db/db';
@@ -139,7 +139,7 @@ const check = (resolved: ResolvedTools, ghLogin: GhLoginProbe): Promise<SystemCh
   systemCheck(login, resolved, ghLogin);
 
 // Real sessions run the pinned copies of Claude Code and Codex, fetched into the data dir and checked
-// against the recorded checksums; the builder's own installs are never run. Fake sessions run neither.
+// against the recorded checksums; no session runs the builder's own installs. Fake sessions run neither.
 const agents: RunningAgentTools | null = env.TENDB_FAKE_SCRIPTS
   ? null
   : startPinnedTools({
@@ -162,17 +162,6 @@ function sourceOf(tool: AgentTool): AdapterSource {
     ready: false,
     message: `${status?.label ?? tool} ${status?.pinned ?? ''} is still being downloaded and checked; sessions start once it is ready.`,
   };
-}
-
-/** What an agent's adapter runs on once its copy has been fetched and checked, or refused. */
-async function settledSourceOf(tool: AgentSkillTool): Promise<AdapterSource> {
-  await agents?.settled();
-  switch (tool) {
-    case AgentSkillTool.ClaudeCode:
-      return sourceOf(AgentTool.Claude);
-    case AgentSkillTool.Codex:
-      return sourceOf(AgentTool.Codex);
-  }
 }
 
 function chooseAdapter(): AgentAdapter | ((logger: Logger) => AgentAdapter) {
@@ -295,7 +284,7 @@ try {
     appDir: resolveServedAppDir(),
     harnessDir: resolveHarnessDir(),
     agentSkill: agentSkillPlacement(resolveAgentSkillDir(), dataDir, defaultDataDir()),
-    ...(bridge === null ? {} : { agentServers: { bridge, cliOf: settledSourceOf } }),
+    ...(bridge === null ? {} : { agentServerBridge: bridge }),
     // Read when no catalogue is stored: the file the environment names, else the release's own.
     catalogueSnapshot:
       env.TENDB_CATALOGUE_SNAPSHOT ?? join(import.meta.dirname, CATALOGUE_SNAPSHOT_FILE),
