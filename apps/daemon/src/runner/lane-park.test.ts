@@ -27,6 +27,16 @@ afterEach(() => {
   h.close();
 });
 
+const parkSweep = () =>
+  createParkSweep({
+    db: h.store.db,
+    ctx: h.ctx,
+    gate: { parking: () => () => undefined, isParking: () => false },
+    isRunning: () => false,
+    now: () => Date.now(),
+    logger: h.ctx.logger,
+  });
+
 type Crash = 'after_commit' | 'after_record' | 'edit_before_restore' | null;
 
 /**
@@ -229,14 +239,7 @@ describe('parking a lane run in Your folder', () => {
     h.state.write((ctx) => {
       transitionWorkstream(ctx, failed, { to: WorkstreamState.Queued, fence: null });
     });
-    const sweep = createParkSweep({
-      db: h.store.db,
-      ctx: h.ctx,
-      gate: { parking: () => () => undefined, isParking: () => false },
-      isRunning: () => false,
-      now: () => Date.now(),
-      logger: h.ctx.logger,
-    });
+    const sweep = parkSweep();
     await sweep.run(new Map());
 
     expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeUndefined();
@@ -253,14 +256,7 @@ describe('parking a lane run in Your folder', () => {
     crash.at = null;
 
     // A new daemon: nothing remembered, so the sweep reads the failed run and its claims afresh.
-    const restarted = createParkSweep({
-      db: h.store.db,
-      ctx: h.ctx,
-      gate: { parking: () => () => undefined, isParking: () => false },
-      isRunning: () => false,
-      now: () => Date.now(),
-      logger: h.ctx.logger,
-    });
+    const restarted = parkSweep();
     await restarted.run(new Map());
 
     const tip = h.git$('rev-parse', lane);

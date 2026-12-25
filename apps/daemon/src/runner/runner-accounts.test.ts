@@ -1,11 +1,10 @@
-import { AccountCardChoice, AccountKind, type WorkstreamId } from '@10db/contracts';
+import { AccountCardChoice, AccountKind } from '@10db/contracts';
 import {
   getAccount,
   getProject,
   getTask,
   insertTask,
   insertKind,
-  listEventsAfter,
   listInbox,
   listSessions,
   patchAccount,
@@ -25,16 +24,7 @@ import { createTestEngine, type TestEngine } from '../../test/engine';
 import { write, commit, turn, runnerScenario } from '../../test/runner-scenario';
 
 let engine: TestEngine;
-const { ws, transitions, moveTo, requeue } = runnerScenario(() => engine);
-
-/** The `workstream.changed` events that marked a run as handing off, in order (`handingOff` is true on them). */
-const handoffAsks = (id?: WorkstreamId) =>
-  listEventsAfter(engine.store.db, 0, 1000).filter(
-    (e) =>
-      e.type === 'workstream.changed' &&
-      e.data['handingOff'] === true &&
-      (id === undefined || e.entityId === id),
-  );
+const { ws, transitions, moveTo, requeue, handoffAsks } = runnerScenario(() => engine);
 
 describe('accounts', () => {
   it('pauses the account and sends no prompt when the identity differs, then resumes after Resume or confirms the identity', async () => {

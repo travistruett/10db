@@ -187,6 +187,33 @@ async function write(task: TaskDto, body: string): Promise<void> {
   await engine.runner.deliverMessage(task.id, message.id, { redo: false });
 }
 
+const onChatGpt = { account: { kind: 'codex_signin' as const, label: 'ChatGPT plan' } };
+/** The account's sign-in, as the fake Codex reports it. */
+const signedIn = () => {
+  engine.state.write((ctx) => {
+    patchAccount(ctx, engine.project.accountId, {
+      expectedIdentity: 'chatgpt@example.com · ws-1',
+    });
+  });
+};
+const passScheduler = () =>
+  createScheduler({
+    folderHold: createFolderHold({ state: engine.state, bus: createEventBus() }),
+    state: engine.state,
+    clock: engine.clock,
+    caps: { global: 4 },
+    instanceId: 'test-daemon',
+    leaseMs: 60_000,
+    tickMs: 2_000,
+    logger: silentLogger,
+    runner: engine.runner,
+    accounts: { ...engine.accounts, prepare: () => undefined },
+    branches: createGit(),
+    onWrongBranch: () => undefined,
+    onWorktreeMissing: () => undefined,
+    keptWork: { ready: () => true },
+  });
+
 describe('a pass task turn by turn', () => {
   it('runs three turns in one session under the pass policy, each Ready with its work kept, never failing or verifying', async () => {
     const specs: { policy: { surface: string; attended: boolean } }[] = [];
@@ -415,33 +442,14 @@ describe("a builder message's hand-over to a warm session", () => {
     expect(engine.runner.isRunning(id)).toBe(false);
     expect(engine.adapter.sent).toEqual([]);
     expect(row(id)).toMatchObject({ state: 'QUEUED', nextAction: { kind: 'feedback' } });
-    expect(
-      listInbox(engine.store.db, { states: ['OPEN'] }).filter(
-        (i) => i.detail?.['passCard'] === 'folder',
-      ),
-    ).toHaveLength(1);
-
-    // The scheduler holds the page while the folder is away, and runs it once it is back.
     const folderCards = () =>
       listInbox(engine.store.db, { states: ['OPEN'] }).filter(
         (i) => i.detail?.['passCard'] === 'folder',
       );
-    const scheduler = createScheduler({
-      folderHold: createFolderHold({ state: engine.state, bus: createEventBus() }),
-      state: engine.state,
-      clock: engine.clock,
-      caps: { global: 4 },
-      instanceId: 'test-daemon',
-      leaseMs: 60_000,
-      tickMs: 2_000,
-      logger: silentLogger,
-      runner: engine.runner,
-      accounts: { ...engine.accounts, prepare: () => undefined },
-      branches: createGit(),
-      onWrongBranch: () => undefined,
-      onWorktreeMissing: () => undefined,
-      keptWork: { ready: () => true },
-    });
+    expect(folderCards()).toHaveLength(1);
+
+    // The scheduler holds the page while the folder is away, and runs it once it is back.
+    const scheduler = passScheduler();
     expect(await scheduler.tick()).toBe(0);
     expect(folderCards()).toHaveLength(1);
     git('switch', '-q', '10db/polish-abc123');
@@ -598,16 +606,6 @@ describe("the builder's hand edits before a turn that starts a session", () => {
 });
 
 describe('a pass on a ChatGPT account', () => {
-  const onChatGpt = { account: { kind: 'codex_signin' as const, label: 'ChatGPT plan' } };
-  /** The account's sign-in, as the fake Codex reports it. */
-  const signedIn = () => {
-    engine.state.write((ctx) => {
-      patchAccount(ctx, engine.project.accountId, {
-        expectedIdentity: 'chatgpt@example.com · ws-1',
-      });
-    });
-  };
-
   it("runs the page's turns on the project's own account, each message taken on evidence, as on Claude", async () => {
     const { task, pass, id } = await openPage(
       [
@@ -686,14 +684,6 @@ describe('a pass on a ChatGPT account', () => {
 });
 
 describe('a pass on a ChatGPT account whose Codex drops a message', () => {
-  const onChatGpt = { account: { kind: 'codex_signin' as const, label: 'ChatGPT plan' } };
-  const signedIn = () => {
-    engine.state.write((ctx) => {
-      patchAccount(ctx, engine.project.accountId, {
-        expectedIdentity: 'chatgpt@example.com · ws-1',
-      });
-    });
-  };
   const messageRow = (task: TaskDto, body: string) => {
     const found = listTaskThread(engine.store.db, task.id).find((m) => m.body === body);
     if (!found) throw new Error(`no message ${body}`);
@@ -1793,22 +1783,7 @@ describe('a message to a signed-off page', () => {
     });
     expect(getTask(engine.store.db, task.id).status).toBe('open');
     // The scheduler claims the page for the new run and launches it.
-    const scheduler = createScheduler({
-      folderHold: createFolderHold({ state: engine.state, bus: createEventBus() }),
-      state: engine.state,
-      clock: engine.clock,
-      caps: { global: 4 },
-      instanceId: 'test-daemon',
-      leaseMs: 60_000,
-      tickMs: 2_000,
-      logger: silentLogger,
-      runner: engine.runner,
-      accounts: { ...engine.accounts, prepare: () => undefined },
-      branches: createGit(),
-      onWrongBranch: () => undefined,
-      onWorktreeMissing: () => undefined,
-      keptWork: { ready: () => true },
-    });
+    const scheduler = passScheduler();
     expect(await scheduler.tick()).toBe(1);
     await waitFor(isReady(again, 2));
     askSignOff(deps, pass.id, task.id);

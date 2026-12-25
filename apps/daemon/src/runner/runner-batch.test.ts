@@ -25,9 +25,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { announceWatchpointReading } from '../watchpoints';
 import { DEFAULT_RUNNER_LIMITS } from '../runner';
 import { silentLogger } from '../log';
-import { createGateRunner, type GateRunner, type Hold, HoldKind } from '../verify';
+import { createGateRunner, type GateRunner, type Hold } from '../verify';
 import type { BaseUpdate, BaseUpdates, MigrationsBase, MigrationsBaseTake } from '../delivery';
 import type { FakeScriptBook } from '../sessions';
+import { fakeHold } from '../../test/fake-hold';
 import { handoffArgs, waitFor } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { noticesPosted } from '../../test/notices-posted';
@@ -35,48 +36,6 @@ import { write, commit, turn, runnerScenario, worktreeBatch } from '../../test/r
 
 let engine: TestEngine;
 const { ws } = runnerScenario(() => engine);
-
-const HELD_SINCE = new Date('2026-11-14T00:49:40.000Z');
-
-/**
- * A hold the test opens and closes, as the load guard and an update's drain do: it holds from the
- * start unless told otherwise. `asked` lists every wait on it, and `parked` those still waiting.
- */
-function fakeHold(holdingAtFirst = true) {
-  let holding = holdingAtFirst;
-  const waiting = new Set<() => void>();
-  const asked: (AbortSignal | undefined)[] = [];
-  return {
-    asked,
-    parked: () => waiting.size,
-    begin: () => {
-      holding = true;
-    },
-    release: () => {
-      holding = false;
-      for (const open of [...waiting]) open();
-    },
-    hold: {
-      holding: () => holding,
-      reason: () => (holding ? { kind: HoldKind.Overload, since: HELD_SINCE } : null),
-      untilClear: (signal?: AbortSignal) => {
-        asked.push(signal);
-        if (!holding) return Promise.resolve(true);
-        return new Promise<boolean>((resolve) => {
-          const open = (): void => {
-            waiting.delete(open);
-            resolve(true);
-          };
-          waiting.add(open);
-          signal?.addEventListener('abort', () => {
-            waiting.delete(open);
-            resolve(false);
-          });
-        });
-      },
-    },
-  };
-}
 
 describe('a worktree batch two tasks share', () => {
   let worktrees: { cleanup(): void } | null = null;
@@ -789,7 +748,7 @@ describe("a batch's gate while new work is held", () => {
 
   it("parks before it takes the batch's turn, so nothing of the batch waits behind it", async () => {
     const order: string[] = [];
-    const fake = fakeHold(false);
+    const fake = fakeHold();
     const { workstream, endSession } = await laneInBatch(fake.hold, recordingBase(order), order);
     fake.begin();
     endSession();
@@ -803,7 +762,7 @@ describe("a batch's gate while new work is held", () => {
 
   it('starts no gate when the hold came on while its base came in', async () => {
     const order: string[] = [];
-    const fake = fakeHold(false);
+    const fake = fakeHold();
     const recording = recordingBase(order);
     let cameIn = false;
     const { workstream, endSession } = await laneInBatch(

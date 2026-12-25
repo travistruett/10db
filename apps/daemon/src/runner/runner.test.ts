@@ -58,11 +58,11 @@ import {
   type GateResult,
   type GateSlots,
   type Hold,
-  HoldKind,
   type HoldReason,
 } from '../verify';
 import { listNetworkHosts } from '../permissions';
 import type { FakeScriptBook, SessionHandle } from '../sessions';
+import { fakeHold, HELD_SINCE } from '../../test/fake-hold';
 import { handoffArgs, isolatedGitEnv, waitFor, gitIn } from '../../test/fixtures';
 import { createTestEngine, waitOnQuestion, type TestEngine } from '../../test/engine';
 import { failedRepoCheck } from '../../test/fixtures';
@@ -78,12 +78,10 @@ import {
 } from '../../test/runner-scenario';
 
 let engine: TestEngine;
-const { ws, skipsOf, everWaited, transitions } = runnerScenario(() => engine);
+const { ws, skipsOf, everWaited, transitions, handoffAsks } = runnerScenario(() => engine);
 
 /** Holds a session where a question would, until the test says the answer came. */
 const askShip = { do: 'await_signal' as const, name: 'answered' };
-
-const HELD_SINCE = new Date('2026-11-14T00:49:40.000Z');
 
 /** The holds a lane says it waits at, as the daemon's queue waits record them. */
 function heldWaits() {
@@ -104,46 +102,6 @@ function heldWaits() {
   };
 }
 
-/**
- * A hold the test opens and closes, as the load guard and an update's drain do: it holds from the
- * start unless told otherwise. `asked` lists every wait on it, and `parked` those still waiting.
- */
-function fakeHold(holdingAtFirst = true) {
-  let holding = holdingAtFirst;
-  const waiting = new Set<() => void>();
-  const asked: (AbortSignal | undefined)[] = [];
-  return {
-    asked,
-    parked: () => waiting.size,
-    begin: () => {
-      holding = true;
-    },
-    release: () => {
-      holding = false;
-      for (const open of [...waiting]) open();
-    },
-    hold: {
-      holding: () => holding,
-      reason: () => (holding ? { kind: HoldKind.Overload, since: HELD_SINCE } : null),
-      untilClear: (signal?: AbortSignal) => {
-        asked.push(signal);
-        if (!holding) return Promise.resolve(true);
-        return new Promise<boolean>((resolve) => {
-          const open = (): void => {
-            waiting.delete(open);
-            resolve(true);
-          };
-          waiting.add(open);
-          signal?.addEventListener('abort', () => {
-            waiting.delete(open);
-            resolve(false);
-          });
-        });
-      },
-    },
-  };
-}
-
 /** Gates that began: a gate held back, or stopped before its command, records none. */
 const gatesStarted = () =>
   listEventsAfter(engine.store.db, 0, 10_000).filter((e) => e.type === 'gate.started').length;
@@ -151,15 +109,6 @@ const gatesStarted = () =>
 let current: WorkstreamId;
 const ws0 = () => current;
 const openCard = () => listInbox(engine.store.db, { states: ['OPEN'] })[0];
-/** The `workstream.changed` events that marked a run as handing off, in order (`handingOff` is true on them). */
-const handoffAsks = (id?: WorkstreamId) =>
-  listEventsAfter(engine.store.db, 0, 1000).filter(
-    (e) =>
-      e.type === 'workstream.changed' &&
-      e.data['handingOff'] === true &&
-      (id === undefined || e.entityId === id),
-  );
-
 describe('runner', () => {
   // Stuck cards and restarts were once raised for runs that were moving.
   it('moves the idle clock to the end of the gate, not the end of the session', async () => {
@@ -2518,7 +2467,7 @@ describe('runner', () => {
 
   describe('when the hold comes on after a lane went past it', () => {
     it('starts no session while the Mac is overloaded or after waiting for its turn to start, gives the turn back, says the lane is parked only meanwhile, then runs it as usual', async () => {
-      const fake = fakeHold(false);
+      const fake = fakeHold();
       const waits = heldWaits();
       const logs = captureLogs();
       engine = await createTestEngine(
@@ -2585,7 +2534,7 @@ describe('runner', () => {
     // Also: the lane asked for its gate before the same command timed out elsewhere, and starts after
     // it, so it gets the raised deadline.
     it('starts no gate after waiting for a slot, keeps no slot while it is held, and logs it held, then started', async () => {
-      const fake = fakeHold(false);
+      const fake = fakeHold();
       const slots = createGateSlots(1);
       const waits = heldWaits();
       const logs = captureLogs();
@@ -2644,7 +2593,7 @@ describe('runner', () => {
     });
 
     it('leaves a lane held at its gate verifying at shutdown, for recovery to run the gate', async () => {
-      const fake = fakeHold(false);
+      const fake = fakeHold();
       const slots = createGateSlots(1);
       const workstream = await laneBehindGate(fake.hold, slots);
       const anotherGate = await slots.acquire();

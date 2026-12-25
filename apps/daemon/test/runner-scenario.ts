@@ -143,5 +143,13 @@ export function runnerScenario(engine: () => TestEngine) {
     }
   };
 
-  return { ws, skipsOf, everWaited, transitions, moveTo, requeue, until };
+  /** The `workstream.changed` events that marked a run as handing off, in order (`handingOff` is true on them). */
+  const handoffAsks = (id?: Parameters<typeof getWorkstream>[1]) =>
+    listEventsAfter(engine().store.db, 0, 1000).filter(
+      (e) =>
+        e.type === 'workstream.changed' &&
+        e.data['handingOff'] === true &&
+        (id === undefined || e.entityId === id),
+    );
+  return { ws, handoffAsks, skipsOf, everWaited, transitions, moveTo, requeue, until };
 }
