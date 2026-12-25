@@ -85,7 +85,7 @@ function describeDraft(draft: PlanDraft): string {
       ? counted(
           draft.additions.length + draft.changes.length + draft.removals.length,
           'change to what was converted',
-          'change to what was converted',
+          'changes to what was converted',
         )
       : '',
   ].filter((p) => p !== '');
