@@ -148,6 +148,14 @@ function chunks<T>(items: readonly T[]): T[][] {
 const isAsk = (tier: string | null, decider: string | null): boolean =>
   (tier ?? 'ask') === 'ask' && (decider ?? 'builder') === 'builder';
 
+/** Whether a card asks the builder for something now: not one still waiting, or one its run went ahead on. */
+const stillAsks = (row: {
+  readonly tier: string | null;
+  readonly decider: string | null;
+  readonly waits: string | null;
+  readonly assumed: string | null;
+}): boolean => row.waits === null && row.assumed === null && isAsk(row.tier, row.decider);
+
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null);
 
@@ -177,7 +185,7 @@ function asksWhere(db: DbReader, where: SQL) {
     .where(where)
     .orderBy(schema.inboxItems.createdAt)
     .all()
-    .filter((row) => row.waits === null && row.assumed === null && isAsk(row.tier, row.decider));
+    .filter(stillAsks);
 }
 
 /** The cards raised since then that were the builder's to decide, open or closed. */
@@ -240,6 +248,9 @@ export function readMorningInputs(
       waits: sql<
         string | null
       >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_WAITS_UNTIL)}')`,
+      assumed: sql<
+        string | null
+      >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(ASSUMED_OPTION_DETAIL)}')`,
     })
     .from(schema.inboxItems)
     .where(
@@ -250,10 +261,9 @@ export function readMorningInputs(
       ),
     )
     .all();
-  const cards = cardRows.map(({ tier, decider, waits, ...card }) => ({
+  const cards = cardRows.map(({ tier, decider, waits, assumed, ...card }) => ({
     ...card,
-    // A failure still waiting for 10db is not yet a decision the builder needs to make.
-    ask: waits === null && isAsk(tier, decider),
+    ask: stillAsks({ tier, decider, waits, assumed }),
   }));
 
   const assumptions = db
