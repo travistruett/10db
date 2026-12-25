@@ -143,7 +143,7 @@ function unsignedState(
       PageStatus.Paused,
       page.pausedUntil === null
         ? 'Paused: usage limit'
-        : `Paused: usage limit, resumes ${clockTime(page.pausedUntil)}`,
+        : `Paused: usage limit, resumes ${clockTime(page.pausedUntil, clock.now)}`,
     );
   const readyAt = page.turn?.readyAt ?? null;
   if (page.state === WorkstreamState.WaitingHuman && readyAt !== null) {
