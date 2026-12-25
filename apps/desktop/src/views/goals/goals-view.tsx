@@ -44,6 +44,8 @@ export function GoalsView({ goal, task }: GoalsViewProps) {
   const ownerId = goal === undefined ? undefined : owner?.id;
   const chosenFor = useRef<GoalId | null>(null);
   useEffect(() => {
+    // Off a goal's page, so Back to one chooses its project again.
+    if (goal === undefined) chosenFor.current = null;
     if (goal === undefined || ownerId === undefined) return;
     if (chosenFor.current !== goal) {
       chosenFor.current = goal;

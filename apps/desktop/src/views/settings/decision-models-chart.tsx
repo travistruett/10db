@@ -4,7 +4,7 @@ import { Paper, Text } from '@mantine/core';
 import { z } from 'zod';
 import { DECISIONS } from './decision-catalogue';
 import { costAxis, ringLabel, type DecisionModelPoint } from './decision-model-series';
-import { formatDecisionUsd } from './decision-numbers';
+import { formatDecisionUsd, secondsLabel } from './decision-numbers';
 import { decisionSourceText } from './number-source';
 import { PICK_COLOR } from './pick-color';
 import { costTickLabel, costTicks } from './rightsizing-series';
@@ -12,10 +12,6 @@ import { costTickLabel, costTicks } from './rightsizing-series';
 const TooltipPoint = z.object({ id: z.number() });
 
 const FALLBACK_SECONDS = JUDGE_TIMEOUT_MS / 1000;
-
-/** What a decision's time reads as on an axis tick: seconds, or milliseconds under one. */
-const secondsLabel = (value: number): string =>
-  value < 1 ? `${String(Math.round(value * 1000))} ms` : `${String(value)} s`;
 
 /**
  * Seconds per decision against cost per million decisions, both on log axes: a gray dot per model, a dashed line

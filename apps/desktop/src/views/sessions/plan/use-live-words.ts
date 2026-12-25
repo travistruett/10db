@@ -22,6 +22,9 @@ export function useLiveWords(
   const ids =
     row.kind === 'task' && row.converted.taskIds.length === 0 ? [undefined] : row.converted.taskIds;
   const found = ids.map((id) => (id === undefined ? undefined : byId.get(id)));
+  // A task missing from a list still loading, failed or holding an earlier reach is not known to be removed.
+  const read = tasks.isSuccess && !tasks.isPlaceholderData;
+  if (!read && ids.some((id, i) => id !== undefined && found[i] === undefined)) return null;
   const words = found.map((task) =>
     taskLiveWord(task, task?.workstreamId == null ? undefined : runs.get(task.workstreamId)),
   );

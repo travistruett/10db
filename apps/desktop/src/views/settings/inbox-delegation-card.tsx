@@ -23,11 +23,6 @@ const KINDS: readonly { kind: DelegableCard; label: string; cantUndo: string }[]
     cantUndo: 'Looks Done accepts a criterion without proof; Not Needed drops it from the task.',
   },
   {
-    kind: DelegableCard.TryIt,
-    label: 'Try It',
-    cantUndo: 'Works closes the check you were asked to try, untried; Skip stops asking.',
-  },
-  {
     kind: DelegableCard.ReadPermission,
     label: 'Read Access',
     cantUndo:
@@ -50,7 +45,9 @@ function draftOf(on: InboxDelegation): Draft {
       : (DELEGATION_HOURS.find(
           (h) => h * 3_600_000 === Date.parse(on.until ?? '') - Date.parse(on.since),
         ) ?? 4);
-  return { kinds: on.kinds, projectId: on.projectId, hours };
+  // A stored kind with no box here is left out, so the last one shown can't be unticked while on.
+  const kinds = on.kinds.filter((kind) => KINDS.some((offered) => offered.kind === kind));
+  return { kinds, projectId: on.projectId, hours };
 }
 
 /**
@@ -61,7 +58,9 @@ export function InboxDelegationCard() {
   const status = useInboxDelegation();
   const projects = useProjects();
   const set = useSetInboxDelegation();
-  const current = status.data?.delegation ?? null;
+  const stored = status.data?.delegation ?? null;
+  // With no kind left to show it reads as Off, so turning it on writes what the form holds.
+  const current = stored !== null && draftOf(stored).kinds.length > 0 ? stored : null;
   const [edited, setEdited] = useState<Draft | null>(null);
   const draft = edited ?? (current === null ? DEFAULT_DRAFT : draftOf(current));
   const on = current !== null;

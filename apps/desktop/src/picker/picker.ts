@@ -103,6 +103,10 @@ export function startPicker(config: PickerConfig): void {
     shift: boolean;
     target: Element | null;
   } | null = null;
+  /** A drag was given up with its button still down: what its release sends is not the app's to see. */
+  let givenUp = false;
+  /** What the picked elements were, on the page or off it, when the marks were last drawn. */
+  let drawn = new Map<Element, boolean>();
   let noticeTimer = 0;
   /** Crops the shell is taking: the picker's layer stays hidden until the last one is done. */
   let shooting = 0;
@@ -130,10 +134,22 @@ export function startPicker(config: PickerConfig): void {
       ? `${String(picksMax)} picks is the most one message takes`
       : `${String(picksMax)} picks is the most one send takes`;
 
+  /** The element under the pointer that is outlined; null when none is, so the next move outlines it afresh. */
+  let hovered: Element | null = null;
+
+  function hideHover() {
+    ui.hover.style.display = 'none';
+    hovered = null;
+  }
+
   function setPicking(on: boolean) {
     picking = on;
     if (!on) {
-      ui.hover.style.display = 'none';
+      hideHover();
+      // A drag under way is given up: its release picks nothing.
+      if (drag !== null) givenUp = true;
+      drag = null;
+      ui.marquee.style.display = 'none';
       closeNote();
     }
     render();
@@ -145,8 +161,11 @@ export function startPicker(config: PickerConfig): void {
     y: r.y - window.scrollY,
   });
 
+  /** An element the app has taken off the page has no box: its rect would read as the top-left corner. */
   function boxesOf(pick: Pick): PickRect[] {
-    return pick.area === null ? pick.elements.map(boxOf) : [scrollBox(pick.area)];
+    return pick.area === null
+      ? pick.elements.filter((element) => element.isConnected).map(boxOf)
+      : [scrollBox(pick.area)];
   }
 
   function render() {
@@ -164,6 +183,7 @@ export function startPicker(config: PickerConfig): void {
       ui.pillSend.disabled = posting;
     }
     ui.marks.replaceChildren();
+    drawn = new Map(picks.flatMap((pick) => pick.elements).map((e) => [e, e.isConnected]));
     picks.forEach((pick, index) => {
       boxesOf(pick).forEach((r, i) => {
         const box = document.createElement('div');
@@ -246,7 +266,7 @@ export function startPicker(config: PickerConfig): void {
     ui.note.style.left = `${String(left)}px`;
     ui.note.style.top = `${String(top)}px`;
     ui.noteText.focus();
-    ui.hover.style.display = 'none';
+    hideHover();
     render();
   }
 
@@ -522,7 +542,6 @@ export function startPicker(config: PickerConfig): void {
   }
 
   // --- events, all in the capture phase so the page never sees a click made in pick mode ---
-  let hovered: Element | null = null;
   window.addEventListener(
     'pointermove',
     (event) => {
@@ -530,7 +549,7 @@ export function startPicker(config: PickerConfig): void {
         if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > DRAG_START_PX)
           drag.moved = true;
         if (drag.moved) {
-          ui.hover.style.display = 'none';
+          hideHover();
           ui.marquee.style.display = 'block';
           place(ui.marquee, {
             x: Math.min(drag.x, event.clientX),
@@ -553,6 +572,8 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener(
     'pointerdown',
     (event) => {
+      // A new press: a release that never arrived (let go outside the window) is over.
+      givenUp = false;
       if (!picking || passthrough || ours(event.target) || event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
@@ -569,6 +590,15 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener(
     'pointerup',
     (event) => {
+      if (givenUp) {
+        event.preventDefault();
+        event.stopPropagation();
+        // The click comes straight after the release, before any timer.
+        setTimeout(() => {
+          givenUp = false;
+        });
+        return;
+      }
       const started = drag;
       if (started === null) return;
       drag = null;
@@ -586,7 +616,7 @@ export function startPicker(config: PickerConfig): void {
     window.addEventListener(
       type,
       (event) => {
-        if (picking && !passthrough && !ours(event.target)) {
+        if (givenUp || (picking && !passthrough && !ours(event.target))) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -621,7 +651,7 @@ export function startPicker(config: PickerConfig): void {
       }
       if (event.key === 'Alt' && picking) {
         passthrough = true;
-        ui.hover.style.display = 'none';
+        hideHover();
       }
     },
     true,
@@ -722,9 +752,14 @@ export function startPicker(config: PickerConfig): void {
   };
   window.addEventListener('scroll', redraw, true);
   window.addEventListener('resize', redraw);
-  // ⌥ let go in another window never reaches this one.
+  // A client-side route change takes picked elements off the page with no scroll or resize to redraw for.
+  new MutationObserver(() => {
+    if (picks.some((pick) => pick.elements.some((e) => drawn.get(e) !== e.isConnected))) redraw();
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  // ⌥ or the mouse button let go in another window never reaches this one.
   window.addEventListener('blur', () => {
     passthrough = false;
+    givenUp = false;
   });
 
   // The shell's calls (Pick on Page spec §5): drop picks the draft sent, removed or refused, and flash one.

@@ -7,7 +7,7 @@ import {
 import { notifications } from '@mantine/notifications';
 import { onAction, sendNotification } from '@tauri-apps/plugin-notification';
 import { z } from 'zod';
-import { takeNotificationId } from './notify-pass';
+import { markAllPassNotificationsActed, takeNotificationId } from './notify-pass';
 import { canNotify, isTauri } from './tauri';
 
 // When 10db finishes working out a project's app, the builder hears once: a Mantine toast while the window is
@@ -52,7 +52,9 @@ export function listenForOnboardingClicks(onClick: (projectId: ProjectId) => voi
     const clicked = ClickedNotification.safeParse(performed);
     if (!clicked.success) return;
     const target = shown.find((n) => n.id === clicked.data.notification.id);
-    if (target !== undefined) onClick(target.projectId);
+    if (target === undefined) return;
+    markAllPassNotificationsActed();
+    onClick(target.projectId);
   });
   const mine = registered.then(() => undefined);
   listening = mine;

@@ -5,6 +5,7 @@ import { DaemonRequestError, readJson } from '../../daemon/client';
 import { useDaemon } from '../../daemon/provider';
 import { reviewRouterKeys } from '../../daemon/review-link-queries';
 import { openSignInPage } from '../../desktop/tauri';
+import { showPageNotOpened } from '../../shell/page-not-opened';
 
 /** The written steps for the link service, on GitHub. */
 export const STEPS_GUIDE =
@@ -79,7 +80,11 @@ export function TestResult({ result }: { readonly result: ReviewRoadTestDto }) {
                 size="xs"
                 component="button"
                 type="button"
-                onClick={() => void openSignInPage(TOKEN_STEP)}
+                onClick={() => {
+                  openSignInPage(TOKEN_STEP).catch(() => {
+                    showPageNotOpened(TOKEN_STEP);
+                  });
+                }}
               >
                 Show How to Fix It
               </Anchor>

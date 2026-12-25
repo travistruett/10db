@@ -16,7 +16,7 @@ hooks: `daemon/radar-queries.ts`, `daemon/radar-topic-queries.ts`.
   (`topic-idea.ts`: `ideaQuestion`, worded against the pin, not its number, so a weekly topic's question stays true:
   "What's changed in Mantine since the version ampsio pins (9.8.0 today), and does any of it matter?", the parenthesis dropped
   when the version is unknown; a template's `question` is in `STARTER_CARDS`), sets the project picker to the idea's project and runs nothing. While
-  the box holds an idea its bar shows Customize… (the draft and editor above, prefilled; the editor then offers Back to Check, which
+  the box holds an idea its bar shows Customize… (the draft and editor above, prefilled, over the box's projects; the editor then offers Back to Check, which
   drops the draft and returns to Home with the box as it was, text, idea, Watch weekly and projects, kept in `idea-box.ts`
   and given back only through that Back) and a Watch weekly toggle button (`aria-pressed`; a switch's off track vanishes on the
   composer and a chip's check icon shifts the text, so on is the accent border and text colour at one width);

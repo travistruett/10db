@@ -27,7 +27,7 @@ export const QUESTION_COLUMNS = {
 
 export function QuestionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
   const [narrowing, setNarrowing] = useState(NOT_NARROWED);
-  const { query, page, paging } = useRecordPage(shapeId, 'questions', narrowing);
+  const { query, page, paging, narrowed } = useRecordPage(shapeId, 'questions', narrowing);
   const columns: DataTableColumn<PlanQuestionRow>[] = [
     {
       accessor: 'text',
@@ -88,7 +88,7 @@ export function QuestionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
       columns={Object.values(QUESTION_COLUMNS)}
       query={query}
       what="questions"
-      none={{ narrowed: narrowing.q.trim() !== '', text: 'No open questions.' }}
+      none={{ narrowed, text: 'No open questions.' }}
     >
       <KnowledgeTable
         label="Questions"
@@ -99,12 +99,7 @@ export function QuestionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
         sort={NO_SORT}
         onSort={() => undefined}
         paging={paging}
-        empty={emptyLine(
-          query,
-          narrowing.q.trim() !== '',
-          'questions',
-          'This Plan leaves no question open.',
-        )}
+        empty={emptyLine(query, narrowed, 'questions', 'This Plan leaves no question open.')}
       />
     </RecordListStates>
   );

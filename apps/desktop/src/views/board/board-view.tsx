@@ -1,4 +1,5 @@
 import {
+  LIST_SETTLED_WINDOW,
   BatchState,
   BoardStatus,
   Delivery,
@@ -172,8 +173,8 @@ interface BoardColumnsProps {
   readonly goalTitles: ReadonlyMap<GoalId, string>;
   /** A search narrows the cards, so a folded column that holds a match opens. */
   readonly searching: boolean;
-  /** Whether the Done column shows every finished task rather than its newest. */
-  readonly showAllDone: boolean;
+  /** Whether the project has finished tasks older than the ones the lists hold. */
+  readonly olderDone: boolean;
   /** Asks for the project's whole history, which the Done column then shows. */
   readonly onShowAllDone: () => void;
 }
@@ -193,7 +194,7 @@ function BoardColumns({
   openable,
   goalTitles,
   searching,
-  showAllDone,
+  olderDone,
   onShowAllDone,
 }: BoardColumnsProps) {
   const actions = useBoardActions(projectId);
@@ -393,10 +394,7 @@ function BoardColumns({
                     }
                   : {})}
                 footer={
-                  isDone(column) &&
-                  !showAllDone &&
-                  drawnOf(column) >= column.tasks.length &&
-                  column.tasks.length >= BOARD_PAGE ? (
+                  isDone(column) && olderDone && drawnOf(column) >= column.tasks.length ? (
                     // Done holds the newest finished tasks only; the rest of the history is asked for.
                     <Button variant="subtle" size="xs" onClick={onShowAllDone}>
                       Show Older
@@ -622,7 +620,25 @@ export function BoardView() {
   const [historyOf, setHistoryOf] = useState<ProjectId | null>(null);
   const showAllDone = historyOf !== null && historyOf === project?.id;
   const linkedReach = useNamedReach(project?.id ?? null, task === undefined ? [] : [task]);
-  const reach: ListReach | undefined = showAllDone ? { history: true } : linkedReach;
+  const goals = useGoals(project?.id ?? null);
+  // The goal the filter shows, by ID so it follows the refetched list. A link's `goal` starts the
+  // filter (a Factory row opens the task among its goal's tasks); the Select clears or changes it
+  // as usual, and a new link replaces it.
+  const [filterGoalId, setFilterGoalId] = useState<GoalId | null>(linkedGoalId ?? null);
+  const [filterLinkedFor, setFilterLinkedFor] = useState(linkedGoalId);
+  if (filterLinkedFor !== linkedGoalId) {
+    setFilterLinkedFor(linkedGoalId);
+    setFilterGoalId(linkedGoalId ?? null);
+  }
+  const goalList = goals.data?.goals ?? [];
+  // A filter on a goal that is gone (another project's, or deleted) shows everything.
+  const filterGoal = goalList.find((g) => g.goal.id === filterGoalId);
+  // A chosen goal's finished tasks are all asked for, however old.
+  const reach: ListReach | undefined = showAllDone
+    ? { history: true }
+    : filterGoal
+      ? { ...linkedReach, goalId: filterGoal.goal.id }
+      : linkedReach;
   const tasks = useTasks(project?.id ?? null, reach);
   const columns = useBoardColumns(project?.id ?? null);
   const workstreams = useWorkstreams({ active: false }, reach);
@@ -662,24 +678,15 @@ export function BoardView() {
     setSearchProject(project?.id);
     setSearch('');
   }
-  const goals = useGoals(project?.id ?? null);
-  // The goal the filter shows, by ID so it follows the refetched list. A link's `goal` starts the
-  // filter (a Factory row opens the task among its goal's tasks); the Select clears or changes it
-  // as usual, and a new link replaces it.
-  const [filterGoalId, setFilterGoalId] = useState<GoalId | null>(linkedGoalId ?? null);
-  const [filterLinkedFor, setFilterLinkedFor] = useState(linkedGoalId);
-  if (filterLinkedFor !== linkedGoalId) {
-    setFilterLinkedFor(linkedGoalId);
-    setFilterGoalId(linkedGoalId ?? null);
-  }
+  const closeNewTask = (): void => {
+    taskModal.close();
+    setTaskTitle(null);
+  };
   // The goal whose ready tasks the batch sheet is proposing.
   const [sheetGoalId, setSheetGoalId] = useState<GoalId | null>(null);
 
   const taskList = tasks.data ?? [];
-  const goalList = goals.data?.goals ?? [];
   const sheetGoal = goalList.find((g) => g.goal.id === sheetGoalId);
-  // A filter on a goal that is gone (another project's, or deleted) shows everything.
-  const filterGoal = goalList.find((g) => g.goal.id === filterGoalId);
   const goalTitles = new Map(goalList.map((g) => [g.goal.id, g.goal.title] as const));
   // Without the columns a parked card has nowhere to go, so it is left out rather than shown in a derived column.
   const shownTasks = columns.data ? taskList : taskList.filter((t) => t.boardColumnId === null);
@@ -693,9 +700,17 @@ export function BoardView() {
   const columnsReady = tasks.isSuccess && (columns.data !== undefined || columns.isError);
   const columnsShown = useDeferredValue(columnsReady, false);
   const workstreamById = new Map((workstreams.data ?? []).map((ws) => [ws.id, ws]));
-  const layout = boardLayout(columns.data ?? [], visibleTasks, (t) =>
-    shownStatus(t, t.workstreamId === null ? undefined : workstreamById.get(t.workstreamId)),
-  );
+  const statusOf = (t: TaskDto) =>
+    shownStatus(t, t.workstreamId === null ? undefined : workstreamById.get(t.workstreamId));
+  const layout = boardLayout(columns.data ?? [], visibleTasks, statusOf);
+  // Counted over every finished task, so a search that narrows Done never hides the way to older ones. A chosen
+  // goal's are all here already.
+  const olderDone =
+    !showAllDone &&
+    !filterGoal &&
+    (boardLayout(columns.data ?? [], shownTasks, statusOf).find(isDone)?.tasks.length ?? 0) >=
+      LIST_SETTLED_WINDOW;
+  const searchMatchesNothing = search.trim() !== '' && columnsReady && visibleTasks.length === 0;
   const batchList = batches.data ?? [];
   const batchById = new Map(batchList.map((b) => [b.id, b]));
   const peers = new Map(taskList.map((t) => [t.id, t]));
@@ -833,10 +848,23 @@ export function BoardView() {
       (columnsReady && !columnsShown) ? (
         <BoardSkeleton projectId={project?.id ?? null} layout={layout} />
       ) : null}
-      {search.trim() !== '' && columnsReady && visibleTasks.length === 0 ? (
-        <Text size="sm" c="dimmed" role="status">
-          No tasks match "{search.trim()}".
-        </Text>
+      {searchMatchesNothing ? (
+        <Group gap="xs">
+          <Text size="sm" c="dimmed" role="status">
+            No tasks match "{search.trim()}".
+          </Text>
+          {olderDone && project ? (
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              onClick={() => {
+                setHistoryOf(project.id);
+              }}
+            >
+              Show Older
+            </Button>
+          ) : null}
+        </Group>
       ) : null}
       {project && columnsReady && columnsShown ? (
         <BoardColumns
@@ -854,7 +882,8 @@ export function BoardView() {
           openable={shownTasks}
           goalTitles={filterGoal ? NO_GOAL_TITLES : goalTitles}
           searching={search.trim() !== ''}
-          showAllDone={showAllDone}
+          // Beside "No tasks match" when nothing does, so never in the Done column as well.
+          olderDone={olderDone && !searchMatchesNothing}
           onShowAllDone={() => {
             setHistoryOf(project.id);
           }}
@@ -895,15 +924,12 @@ export function BoardView() {
       {project ? (
         <FormModal
           opened={taskOpen}
-          onClose={() => {
-            taskModal.close();
-            setTaskTitle(null);
-          }}
+          onClose={closeNewTask}
           title="New Task"
           error={taskStatus.error}
           actions={
             <>
-              <Button variant="default" onClick={taskModal.close}>
+              <Button variant="default" onClick={closeNewTask}>
                 Cancel
               </Button>
               <Button type="submit" form={NEW_TASK_FORM_ID} loading={taskStatus.pending}>
@@ -920,7 +946,7 @@ export function BoardView() {
             project={project}
             tasks={taskList}
             onCreated={(created) => {
-              taskModal.close();
+              closeNewTask();
               // The new card lands at the foot of its column, so the drawer is how the builder finds it.
               void navigate({
                 to: '/board',

@@ -35,6 +35,9 @@ function isList<L extends PlanRecordList>(
   return page.list === list;
 }
 
+const isNarrowed = ({ q, state, kind, document }: RecordNarrowing): boolean =>
+  q.trim() !== '' || state !== ANY || kind !== ANY || document !== ANY;
+
 /** The page asked for, the answer and the pager's props. */
 export function useRecordPage<L extends PlanRecordList>(
   shapeId: ShapeId,
@@ -44,6 +47,11 @@ export function useRecordPage<L extends PlanRecordList>(
   readonly query: UseQueryResult<PlanRecordPage>;
   readonly page: Extract<PlanRecordPage, { list: L }> | undefined;
   readonly paging: TablePage;
+  /**
+   * Whether a filter or search stands behind what is on screen: one typed, one asked for, or the answer
+   * to an earlier one still shown while this one is read. An empty answer then matched nothing.
+   */
+  readonly narrowed: boolean;
 } {
   const [q] = useDebouncedValue(narrowing.q.trim(), 250);
   const asked = { ...narrowing, q };
@@ -64,5 +72,6 @@ export function useRecordPage<L extends PlanRecordList>(
     query,
     page,
     paging: { ...paging, total: page?.total ?? 0, page: page?.page ?? paging.page },
+    narrowed: isNarrowed(narrowing) || isNarrowed(asked) || query.isPlaceholderData,
   };
 }

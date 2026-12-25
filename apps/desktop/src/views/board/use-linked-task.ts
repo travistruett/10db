@@ -1,11 +1,12 @@
 import type { ProjectId, ProjectViewDto, TaskId } from '@10db/contracts';
 import { useEffect, useRef } from 'react';
+import { DaemonRequestError } from '../../daemon/client';
 import { useTask, useTasksOfProjects } from '../../daemon/queries';
 
 export interface LinkedTask {
   /** Every project answered and none has the task: it was removed or never existed. */
   readonly missing: boolean;
-  /** A project's tasks couldn't be read, so where the task lives is unknown. */
+  /** A project's tasks, or the task by its ID, couldn't be read, so where the task lives is unknown. */
   readonly error: Error | null;
 }
 
@@ -35,8 +36,10 @@ export function useLinkedTask(
   }, [taskId, owner, selectedId, select]);
 
   const failed = owner ? undefined : lookups.find((q) => q.isError);
+  // Only the daemon's "no such task" says it was removed; any other failed read says why.
+  const gone = whole.error instanceof DaemonRequestError && whole.error.status === 404;
   return {
-    missing: !owner && listsRead && whole.isError,
-    error: failed?.error ?? null,
+    missing: !owner && listsRead && gone,
+    error: failed?.error ?? (owner || gone ? null : whole.error),
   };
 }

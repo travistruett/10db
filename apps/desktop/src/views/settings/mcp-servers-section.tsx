@@ -109,6 +109,7 @@ export function McpServersSection() {
   if (trust.isError) return <Alert color="red">{trust.error.message}</Alert>;
   return (
     <Stack gap="xl">
+      {set.isError ? <Alert color="red">{set.error.message}</Alert> : null}
       <SettingsCard>
         <SettingRow
           label={MCP_ROW.label}

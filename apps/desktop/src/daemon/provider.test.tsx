@@ -72,6 +72,24 @@ describe('DaemonProvider', () => {
     renderWithDaemon(<StatusProbe />);
     expect(await screen.findByText('10db needs a restart')).toBeTruthy();
     expect(screen.queryByTestId('probe')).toBeNull();
+
+    // The mismatched daemon stops answering: that must not mount the app. The second check is made only
+    // once the first one's failure has been taken in.
+    let lost = 0;
+    server.use(
+      http.get(daemonUrl('/health'), () => {
+        lost += 1;
+        return HttpResponse.error();
+      }),
+    );
+    for (const asked of [1, 2]) {
+      fireEvent.focus(window);
+      await waitFor(() => {
+        expect(lost).toBeGreaterThanOrEqual(asked);
+      });
+    }
+    expect(screen.getByText('10db needs a restart')).toBeTruthy();
+    expect(screen.queryByTestId('probe')).toBeNull();
   });
 
   it('follows a restarted daemon to its new port and resumes the stream after the last event', async () => {

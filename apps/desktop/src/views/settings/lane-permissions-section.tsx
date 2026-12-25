@@ -1,4 +1,4 @@
-import { Badge, Group, Stack, Switch } from '@mantine/core';
+import { Alert, Badge, Group, Stack, Switch } from '@mantine/core';
 import { useLanePermissions, useSetLanePermissions } from '../../daemon/queries';
 import { HelpText } from './help-hint';
 import { InboxDelegationCard } from './inbox-delegation-card';
@@ -22,36 +22,39 @@ export function LanePermissionsSection() {
   const on = status.data?.autoMode ?? false;
   return (
     <Stack gap="xl">
-      <SettingsCard>
-        <SettingRow
-          label={LABEL}
-          description={
-            on
-              ? 'Routine commands, reads and builds run without asking you.'
-              : "Off: 10db's fixed rules decide, and anything they can't settle comes to you."
-          }
-          help={
-            <Stack gap={6}>
-              <HelpText>Claude models: Claude Code's auto mode approves.</HelpText>
-              <HelpText>
-                Codex and older models: 10db's judge approves (Settings › Decisions).
-              </HelpText>
-              <HelpText>Still Asks You always comes to you.</HelpText>
-            </Stack>
-          }
-        >
-          <Group justify="flex-end">
-            <Switch
-              aria-label={LABEL}
-              checked={on}
-              disabled={status.data === undefined}
-              onChange={(e) => {
-                set.mutate(e.currentTarget.checked);
-              }}
-            />
-          </Group>
-        </SettingRow>
-      </SettingsCard>
+      <Stack gap="sm">
+        <SettingsCard>
+          <SettingRow
+            label={LABEL}
+            description={
+              on
+                ? 'Routine commands, reads and builds run without asking you.'
+                : "Off: 10db's fixed rules decide, and anything they can't settle comes to you."
+            }
+            help={
+              <Stack gap={6}>
+                <HelpText>Claude models: Claude Code's auto mode approves.</HelpText>
+                <HelpText>
+                  Codex and older models: 10db's judge approves (Settings › Decisions).
+                </HelpText>
+                <HelpText>Still Asks You always comes to you.</HelpText>
+              </Stack>
+            }
+          >
+            <Group justify="flex-end">
+              <Switch
+                aria-label={LABEL}
+                checked={on}
+                disabled={status.data === undefined}
+                onChange={(e) => {
+                  set.mutate(e.currentTarget.checked);
+                }}
+              />
+            </Group>
+          </SettingRow>
+        </SettingsCard>
+        {set.isError ? <Alert color="red">{set.error.message}</Alert> : null}
+      </Stack>
       <InboxDelegationCard />
       <Stack gap="xs">
         <SectionHeading

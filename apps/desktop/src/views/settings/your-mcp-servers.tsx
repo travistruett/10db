@@ -139,74 +139,77 @@ export function YourMcpServers() {
   if (data === undefined) return null;
   const master = data.switches.yourMcpServers;
   return (
-    <SettingsCard title="Servers" description="Approve each one once, then switch it on or off.">
-      {data.mcpNotice === null ? null : (
-        <Text size="sm" c="dimmed" px="md" py="sm">
-          {data.mcpNotice}
-        </Text>
-      )}
-      {data.mcpServers.length === 0 ? (
-        <Text size="sm" c="dimmed" px="md" py="sm">
-          No MCP servers in your ~/.claude.json, ~/.codex/config.toml or plugins.
-        </Text>
-      ) : null}
-      {data.mcpServers.map((server) => {
-        const canApprove =
-          server.state === YourMcpServerState.New || server.state === YourMcpServerState.Changed;
-        return (
-          <McpServerRow
-            key={server.key}
-            server={server}
-            signIns={(signIns.data?.rows ?? []).filter((row) => row.key === server.key)}
-            ownClaudeCode={
-              signIns.data?.candidates.includes(server.key) === true
-                ? signIns.data.ownClaudeCode
-                : []
-            }
-            control={
-              <>
-                <StateBadge state={server.state} />
-                {canApprove ? (
-                  <Button
-                    size="compact-sm"
-                    aria-label={`Approve ${server.name}`}
-                    onClick={() => {
-                      setAsking(server);
-                    }}
-                  >
-                    Approve
-                  </Button>
-                ) : null}
-                {server.state === YourMcpServerState.Approved ? (
-                  <Switch
-                    aria-label={server.name}
-                    checked={server.on}
-                    disabled={!master}
-                    onChange={(e) => {
-                      const on = e.currentTarget.checked;
-                      set.mutate((saved) => ({
-                        ...saved,
-                        mcpServers: { ...saved.mcpServers, [server.key]: on },
-                      }));
-                    }}
-                  />
-                ) : null}
-              </>
-            }
+    <Stack gap="sm">
+      {set.isError ? <Alert color="red">{set.error.message}</Alert> : null}
+      <SettingsCard title="Servers" description="Approve each one once, then switch it on or off.">
+        {data.mcpNotice === null ? null : (
+          <Text size="sm" c="dimmed" px="md" py="sm">
+            {data.mcpNotice}
+          </Text>
+        )}
+        {data.mcpServers.length === 0 ? (
+          <Text size="sm" c="dimmed" px="md" py="sm">
+            No MCP servers in your ~/.claude.json, ~/.codex/config.toml or plugins.
+          </Text>
+        ) : null}
+        {data.mcpServers.map((server) => {
+          const canApprove =
+            server.state === YourMcpServerState.New || server.state === YourMcpServerState.Changed;
+          return (
+            <McpServerRow
+              key={server.key}
+              server={server}
+              signIns={(signIns.data?.rows ?? []).filter((row) => row.key === server.key)}
+              ownClaudeCode={
+                signIns.data?.candidates.includes(server.key) === true
+                  ? signIns.data.ownClaudeCode
+                  : []
+              }
+              control={
+                <>
+                  <StateBadge state={server.state} />
+                  {canApprove ? (
+                    <Button
+                      size="compact-sm"
+                      aria-label={`Approve ${server.name}`}
+                      onClick={() => {
+                        setAsking(server);
+                      }}
+                    >
+                      Approve
+                    </Button>
+                  ) : null}
+                  {server.state === YourMcpServerState.Approved ? (
+                    <Switch
+                      aria-label={server.name}
+                      checked={server.on}
+                      disabled={!master}
+                      onChange={(e) => {
+                        const on = e.currentTarget.checked;
+                        set.mutate((saved) => ({
+                          ...saved,
+                          mcpServers: { ...saved.mcpServers, [server.key]: on },
+                        }));
+                      }}
+                    />
+                  ) : null}
+                </>
+              }
+            />
+          );
+        })}
+        {(signIns.data?.terminal ?? []).map((entry) => (
+          <TerminalEntry key={entry.accountId} entry={entry} />
+        ))}
+        {asking === null ? null : (
+          <ApproveModal
+            server={asking}
+            onClose={() => {
+              setAsking(null);
+            }}
           />
-        );
-      })}
-      {(signIns.data?.terminal ?? []).map((entry) => (
-        <TerminalEntry key={entry.accountId} entry={entry} />
-      ))}
-      {asking === null ? null : (
-        <ApproveModal
-          server={asking}
-          onClose={() => {
-            setAsking(null);
-          }}
-        />
-      )}
-    </SettingsCard>
+        )}
+      </SettingsCard>
+    </Stack>
   );
 }

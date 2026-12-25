@@ -233,6 +233,14 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
           problem={removing === null ? edit.problem : null}
           onDirty={edit.setDirty}
           onSave={saveFromDrawer}
+          {...(opened !== null && isOffHere(opened)
+            ? {
+                // Dropping the `off` entry follows All Projects again, which is on.
+                onUnchangedSave: () => {
+                  void save(withoutKey(entries, opened.key), edit.close);
+                },
+              }
+            : {})}
           offUnavailable={
             opened?.yours === null ? OFF_OWN_ROW : 'Turn it off from its row in the table.'
           }

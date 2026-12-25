@@ -216,7 +216,8 @@ export function FirstRun({
           </Group>
           <Stepper
             active={active}
-            onStepClick={setActive}
+            // No step back while the project is being added, or after: its checklist is then the only screen.
+            {...(created === null && !setup.pending ? { onStepClick: setActive } : {})}
             orientation="vertical"
             allowNextStepsSelect={false}
             size="sm"
@@ -232,8 +233,8 @@ export function FirstRun({
 
         <Stack gap={0} style={{ flex: 1, minWidth: 0 }}>
           <Stack p={CONTENT_PADDING} gap="md" style={{ flex: 1, overflow: 'auto' }}>
-            {active === WELCOME ? <Welcome /> : null}
-            {active === CHECK ? <CheckYourSetup check={check} /> : null}
+            {created === null && active === WELCOME ? <Welcome /> : null}
+            {created === null && active === CHECK ? <CheckYourSetup check={check} /> : null}
             {created !== null ? (
               <Stack gap="lg">
                 <Title order={2} mb="xs">
@@ -268,6 +269,7 @@ export function FirstRun({
               {created === null && active > WELCOME ? (
                 <Button
                   variant="default"
+                  disabled={setup.pending}
                   onClick={() => {
                     setActive(active - 1);
                   }}

@@ -114,7 +114,9 @@ export function changedFields(
     const given = values[field.name];
     if (given === undefined) continue;
     const next = given.trim();
-    if (next === (from[field.name] ?? field.value) || (next === '' && field.required)) continue;
+    // Both sides trimmed: an untouched value with a space or newline at an end is no change.
+    if (next === (from[field.name] ?? field.value).trim() || (next === '' && field.required))
+      continue;
     changed[field.name] = next;
   }
   return changed;

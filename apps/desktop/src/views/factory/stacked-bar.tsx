@@ -1,7 +1,7 @@
 import type { StepRole } from '@10db/contracts';
 import { Badge, Group, Progress, Stack, Text, Tooltip, type MantineColor } from '@mantine/core';
 import { BAR_ORDER, BarPart, type BarCounts } from './factory-summary';
-import { STEP_LABEL } from './task-rows';
+import { STEP_LABEL } from '../board/step-names';
 
 export const BAR_LABELS: Readonly<Record<BarPart, string>> = {
   [BarPart.Merged]: 'Merged today',
@@ -114,7 +114,7 @@ export function BarBreakdown({ counts }: { readonly counts: BarCounts }) {
   );
 }
 
-/** A running run's step in words, with its place in the plan: "Implement 2/4". */
+/** A running run's step in words, with its place in the plan: "Build 2/4". */
 export function stepLabel(run: {
   readonly steps: readonly { readonly role: StepRole }[];
   readonly stepIndex: number;

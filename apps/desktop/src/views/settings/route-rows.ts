@@ -85,7 +85,7 @@ export function routeRows(
   }
   const rows = new Map<string, RouteRow>();
   for (const entry of byKind.values()) {
-    const key = [entry.scope, entry.subject, entry.people.join('|')].join('\u0000');
+    const key = [entry.scope, entry.subject, entry.personIds.join('|')].join('\u0000');
     const row = rows.get(key);
     rows.set(key, {
       key,

@@ -5,6 +5,7 @@ import {
   CARD_PROPOSED_PRINCIPLES,
   CARD_RESOLUTION,
   CardResolution,
+  isParkChoice,
   KnowledgeItemKind,
   KnowledgeState,
   ProposedPrinciples,
@@ -28,9 +29,11 @@ export function answerWords(item: InboxItemDto, choice: string): string {
   return option ? optionLabel(item, option) : choice;
 }
 
-/** The letter an option has in the message a stakeholder read. */
+/** The letter an option has in the message a stakeholder read, which leaves out the park option. */
 function letterOf(item: InboxItemDto, choice: string): string {
-  const index = item.options.findIndex((o) => o.label === choice);
+  const index = item.options
+    .filter((o) => !isParkChoice(o.label))
+    .findIndex((o) => o.label === choice);
   return index < 0 ? choice : String.fromCharCode(65 + index);
 }
 

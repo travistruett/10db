@@ -6,6 +6,7 @@ import {
   EvalPick,
   type EvalProposal,
   MAX_NEW_EVAL_CASES,
+  MAX_NEW_EVAL_MODELS,
   type NewEvalBody,
   NewEvalOrigin,
 } from '@10db/contracts';
@@ -147,7 +148,10 @@ export function stepProblem(step: WizardStep, draft: EvalDraft): string | null {
       if (draft.bar === null) return 'Pick how often it must pass.';
       return null;
     case WizardStep.Review:
-      return null;
+      // A plan can name more than the picker lets through.
+      return draft.modelIds.length > MAX_NEW_EVAL_MODELS
+        ? `Pick ${String(MAX_NEW_EVAL_MODELS)} models at most.`
+        : null;
   }
 }
 

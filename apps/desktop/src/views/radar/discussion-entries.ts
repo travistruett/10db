@@ -7,6 +7,7 @@ import {
 import { toolDoing, type ConversationEntry } from '../../conversation';
 import { itemEntries } from '../../conversation/item-entries';
 import { useConversationCards } from '../../conversation/permission-request';
+import { streamingOf } from '../../conversation/live-items';
 import type { Streaming } from '../../conversation/working-line';
 import {
   useConversation,
@@ -61,35 +62,28 @@ export function useDiscussionEntries(
       if (text !== null) shown.push({ ...item, text });
     }
   }
+  // A finished item stays in the live store, so what is stored comes out of it: an item left out would else be
+  // drawn again, and a finished reply or call would read as still streaming.
+  const stored = new Set(items.map((item) => item.id));
+  const unfiled = new Map(
+    [...live].filter(([id, item]) => !stored.has(id) && (!words || item.kind === 'agent_message')),
+  );
   const working = WORKING.has(conversation.state);
   const caps = conversation.capabilities;
-  const entries = itemEntries(
-    shown,
-    words ? new Map([...live].filter(([, item]) => item.kind === 'agent_message')) : live,
-    {
-      sendNow: () => undefined,
-      label: caps.label,
-      // Said beside the work, not where only the words are drawn.
-      receipts: caps.receipts && !words,
-      working,
-      cards,
-    },
-  );
-  const last = [...live.values()].at(-1);
-  const streaming: Streaming =
-    last === undefined
-      ? null
-      : last.kind === 'agent_message'
-        ? 'text'
-        : last.kind === 'reasoning'
-          ? 'reasoning'
-          : 'tool';
-  const tool = last?.kind === 'tool_call' && last.call !== null ? toolDoing(last.call) : undefined;
+  const entries = itemEntries(shown, unfiled, {
+    sendNow: () => undefined,
+    label: caps.label,
+    // Said beside the work, not where only the words are drawn.
+    receipts: caps.receipts && !words,
+    working,
+    cards,
+  });
+  const now = streamingOf(live, stored);
   return {
     conversation,
     entries: words ? entries.filter((entry) => entry.kind !== 'turn_length') : entries,
     working,
-    streaming,
-    tool,
+    streaming: now.streaming,
+    tool: now.call === null ? undefined : toolDoing(now.call),
   };
 }

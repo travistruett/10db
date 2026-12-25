@@ -14,6 +14,7 @@ import {
 import { IconEye, IconPlayerPause } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { toolDoing } from '../../conversation';
+import { streamingOf } from '../../conversation/live-items';
 import {
   useConversation,
   useConversationItems,
@@ -55,13 +56,11 @@ function sinceWords(ms: number): string {
 function useLatestStep(run: ResearchRunDto): string {
   const items = useConversationItems(run.conversationId);
   const live = useConversationLive(run.conversationId);
-  const last = [...live.values()].at(-1);
-  if (last?.kind === 'reasoning') return 'Thinking…';
-  if (last?.kind === 'agent_message') return 'Writing…';
+  const now = streamingOf(live, new Set(items.map((item) => item.id)));
+  if (now.streaming === 'reasoning') return 'Thinking…';
+  if (now.streaming === 'text') return 'Writing…';
   const call =
-    last?.kind === 'tool_call' && last.call !== null
-      ? last.call
-      : items.findLast((item) => item.kind === ConversationItemKind.ToolCall)?.call;
+    now.call ?? items.findLast((item) => item.kind === ConversationItemKind.ToolCall)?.call;
   if (call === undefined) return 'Getting started…';
   const doing = toolDoing(call);
   return `${doing.charAt(0).toUpperCase()}${doing.slice(1)}…`;

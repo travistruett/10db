@@ -1,3 +1,4 @@
+import { notifications } from '@mantine/notifications';
 import {
   EvalCandidateDto,
   EvalLiveBillingDto,
@@ -153,6 +154,13 @@ export function useAssessEvals(projectId: ProjectId) {
         EvalsDto,
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: evalsKeys.all }),
+    onError: (error) => {
+      notifications.show({
+        color: 'red',
+        title: "Couldn't assess the evals",
+        message: error.message,
+      });
+    },
   });
 }
 

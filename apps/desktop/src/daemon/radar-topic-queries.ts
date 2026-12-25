@@ -133,6 +133,7 @@ function useAfterTopicChange() {
 /** The builder's own edit of a brief field. */
 export function usePatchTopic(id: ResearchTopicId) {
   const { client } = useDaemon();
+  const queryClient = useQueryClient();
   const after = useAfterTopicChange();
   return useMutation({
     meta: { quiet: true },
@@ -141,7 +142,13 @@ export function usePatchTopic(id: ResearchTopicId) {
         await client.radar.topics[':id'].$patch({ param: { id }, json: patch }),
         ResearchTopicDto,
       ),
-    ...after,
+    onSuccess: (topic) => {
+      // The form compares its next pick with the cached topic, so it must hold this one at once.
+      queryClient.setQueryData<ResearchTopicDetailDto | null>(topicKeys.one(id), (held) =>
+        held === undefined || held === null ? held : { ...held, topic },
+      );
+      after.onSuccess();
+    },
   });
 }
 

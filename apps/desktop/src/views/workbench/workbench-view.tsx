@@ -5,6 +5,7 @@ import {
   type AppAnswer,
   type InboxItemDto,
   type PageRow,
+  type PassAbandonedDto,
   type PassJoinRequest,
   type PassDto,
   type PassOpenRequest,
@@ -44,7 +45,7 @@ import { AppProblems } from './app-problems';
 import { AbandonModal } from './abandon-modal';
 import { AddPageModal } from './add-page-modal';
 import { ClosePassModal } from './close-pass-modal';
-import { ClosedPassLine } from './closed-pass-line';
+import { ClosedPassLine, DiscardedPassLines } from './closed-pass-line';
 import { CopyProgress } from './copy-progress';
 import { copyBeforeReady } from './copy-state';
 import { HeaderNotices } from './header-notices';
@@ -126,7 +127,7 @@ export interface WorkbenchActions {
   readonly start: (request: PassOpenRequest) => Promise<unknown>;
   /** Adds pages to the open pass: `POST /passes/:passId/pages`. */
   readonly addPages: (request: PassJoinRequest) => Promise<unknown>;
-  readonly abandon: () => Promise<unknown>;
+  readonly abandon: () => Promise<PassAbandonedDto>;
   /** Goes on with the pass's copy from where it stopped: `POST /passes/:passId/copy/retry`. */
   readonly retryCopy: (answer?: AppAnswer) => Promise<unknown>;
   /** Turns Allow Localhost on for the project: `PATCH /projects/:projectId`. */
@@ -213,16 +214,23 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
   // confirms in a line until another pass opens.
   const [lastPass, setLastPass] = useState<PassDto | null>(null);
   const [closed, setClosed] = useState<PassDto | null>(null);
+  // What the last Discard Pass left behind, said above the picker: the dialog goes with the pass.
+  const [discarded, setDiscarded] = useState<PassAbandonedDto | null>(null);
   const current = live?.pass ?? null;
   if (live !== undefined && (current?.id !== lastPass?.id || current?.state !== lastPass?.state)) {
     setLastPass(current);
     setClosed(closeFinished(lastPass, current) ?? (current === null ? closed : null));
+    if (current !== null && current.id !== lastPass?.id) setDiscarded(null);
   }
   // Scan for Pages: the button that opened the setup, which gets focus back when it closes. A click does not
   // focus a button in WebKit, so Mantine's own return would land on the page.
   const scanOpener = useRef<HTMLElement | null>(null);
   const closeDialog = () => {
     setDialog(null);
+  };
+  const abandon = async () => {
+    const answer = await actions.abandon();
+    setDiscarded(answer);
   };
   const closeSetup = () => {
     setDialog(null);
@@ -296,7 +304,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
             inbox={inbox}
             now={now}
             onClose={closeDialog}
-            abandon={actions.abandon}
+            abandon={abandon}
           />
         ) : null}
       </Stack>
@@ -329,6 +337,14 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
         />
         <HeldNoteAsk project={project} />
         <WorkbenchSetupModal project={project} opened={dialog === 'setup'} onClose={closeSetup} />
+        {discarded === null ? null : (
+          <DiscardedPassLines
+            discarded={discarded}
+            onClose={() => {
+              setDiscarded(null);
+            }}
+          />
+        )}
         {closed === null ? null : (
           <Text size="sm" role="status">
             {`${closed.name} finished; its work is on ${closed.returnBranch}.`}
@@ -418,13 +434,7 @@ function WorkbenchBody(props: WorkbenchScreenProps) {
       ) : null}
       {dialog === 'close' ? <ClosePassModal view={live} onClose={closeDialog} /> : null}
       {dialog === 'abandon' ? (
-        <AbandonModal
-          view={live}
-          inbox={inbox}
-          now={now}
-          onClose={closeDialog}
-          abandon={actions.abandon}
-        />
+        <AbandonModal view={live} inbox={inbox} now={now} onClose={closeDialog} abandon={abandon} />
       ) : null}
     </Stack>
   );

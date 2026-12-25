@@ -88,8 +88,7 @@ export const DECISION_COLUMNS = {
 export function DecisionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
   const [narrowing, setNarrowing] = useState(NOT_NARROWED);
   const [open, setOpen] = useState<PlanDecisionRow | null>(null);
-  const { query, page, paging } = useRecordPage(shapeId, 'decisions', narrowing);
-  const narrowed = narrowing.q.trim() !== '' || narrowing.state !== ANY;
+  const { query, page, paging, narrowed } = useRecordPage(shapeId, 'decisions', narrowing);
   const columns: DataTableColumn<PlanDecisionRow>[] = [
     {
       accessor: 'question',

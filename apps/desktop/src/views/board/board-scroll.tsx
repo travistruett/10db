@@ -71,8 +71,10 @@ export function BoardScroll({
             before.current = null;
         }}
         viewportProps={{
-          onWheel: () => {
-            before.current = null;
+          // A column's own list scrolls up and down under this; only a sideways wheel moves the board.
+          onWheel: (event) => {
+            if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))
+              before.current = null;
           },
           ...(covered ? { 'data-covered': true } : {}),
         }}

@@ -44,7 +44,7 @@ export function TasksTab({
   readonly onSearch: (next: RecordSearch) => void;
 }) {
   const [narrowing, setNarrowing] = useState(NOT_NARROWED);
-  const { query, page, paging } = useRecordPage(shapeId, 'tasks', narrowing);
+  const { query, page, paging, narrowed } = useRecordPage(shapeId, 'tasks', narrowing);
   const pageIds = (page?.rows ?? []).map((r) => r.taskId);
   // A plan's old finished tasks are in no default list: they are named, and their batches come with them.
   const reach = useNamedReach(projectId, pageIds);
@@ -117,16 +117,13 @@ export function TasksTab({
       render: (t) => {
         const row = states.get(t.taskId);
         // Factory leaves a cancelled task out, so it is said here; one the project no longer has is
-        // Removed.
+        // Removed, which only a list read in full can say.
         if (row === undefined) {
           const task = tasks.data?.find((d) => d.id === t.taskId);
+          const unread = task === undefined && (!tasks.isSuccess || tasks.isPlaceholderData);
           return (
             <Text size="sm" c="dimmed">
-              {tasks.isPending
-                ? ''
-                : task?.status === TaskStatus.Cancelled
-                  ? 'Cancelled'
-                  : 'Removed'}
+              {unread ? '' : task?.status === TaskStatus.Cancelled ? 'Cancelled' : 'Removed'}
             </Text>
           );
         }
@@ -146,7 +143,7 @@ export function TasksTab({
       query={query}
       what="tasks"
       none={{
-        narrowed: narrowing.q.trim() !== '',
+        narrowed,
         text: 'Nothing from this Plan is on the Board yet. Accept puts its tasks there.',
       }}
     >
@@ -161,7 +158,7 @@ export function TasksTab({
         paging={paging}
         empty={emptyLine(
           query,
-          narrowing.q.trim() !== '',
+          narrowed,
           'tasks',
           'Nothing from this Plan is on the Board yet. Accept puts its tasks there.',
         )}

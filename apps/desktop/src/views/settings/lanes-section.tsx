@@ -2,6 +2,7 @@ import type { BandTrialArmView } from '@10db/contracts';
 import { Badge, Group, Text } from '@mantine/core';
 import { useBandTrial } from '../../daemon/queries';
 import { SettingRow, SettingsCard } from './setting-row';
+import { formatTokens } from './accounts/usage-text';
 
 const ARM_LABEL: Readonly<Record<BandTrialArmView['arm'], string>> = {
   control: 'Handoff at 300k to 400k',
@@ -26,7 +27,7 @@ function percent(value: number): string {
 }
 
 function tokens(value: number | null): string {
-  return value === null ? 'none yet' : `${String(Math.round(value / 1000))}k tokens`;
+  return value === null ? 'none yet' : `${formatTokens(value)} tokens`;
 }
 
 function ArmRow({ arm }: { readonly arm: BandTrialArmView }) {

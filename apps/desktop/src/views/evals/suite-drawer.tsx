@@ -175,7 +175,7 @@ function Runs({
       </Table>
       {older > 0 ? (
         <Text size="xs" c="dimmed">
-          {`${String(older)} older runs`}
+          {`${String(older)} older ${older === 1 ? 'run' : 'runs'}`}
         </Text>
       ) : null}
     </Section>

@@ -285,7 +285,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   await taskDialog.getByLabel('Model', { exact: true }).click();
   await page.getByRole('option', { name: 'Claude Fable 5.1', exact: true }).click();
   await taskDialog.getByLabel('Effort', { exact: true }).click();
-  await page.getByRole('option', { name: 'high', exact: true }).click();
+  await page.getByRole('option', { name: 'High', exact: true }).click();
   await taskDialog.getByRole('button', { name: 'Create Task' }).click();
   await expect(taskDialog).toBeHidden();
   // Creating a task opens its drawer, since the card lands at the foot of its column.
@@ -294,7 +294,7 @@ test('creates tasks, attaches a file, and orders the cards from the keyboard', a
   // The model and effort are fields of its form, which the drawer's menu opens.
   await editTask(createdDrawer);
   await expect(createdDrawer.getByLabel('Model', { exact: true })).toHaveValue('Claude Fable 5.1');
-  await expect(createdDrawer.getByLabel('Effort', { exact: true })).toHaveValue('high');
+  await expect(createdDrawer.getByLabel('Effort', { exact: true })).toHaveValue('High');
   await page.keyboard.press('Escape');
   await expect(createdDrawer).toBeHidden();
   const linked = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {

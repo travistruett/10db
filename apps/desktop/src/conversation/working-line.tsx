@@ -9,6 +9,7 @@ import { Box, Group, Text } from '@mantine/core';
 import { IconPlayerPause } from '@tabler/icons-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { clockTime } from '../shell/relative';
+import { formatElapsed } from './elapsed';
 import { webPage } from './tool-words';
 import classes from './working-line.module.css';
 
@@ -83,15 +84,6 @@ function retryWords(
   return parts.join(' · ');
 }
 
-/** A running clock as the line reads it: "8s", "1m 12s", "1h 4m". */
-function clockDuration(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${String(seconds)}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${String(minutes)}m ${String(seconds % 60)}s`;
-  return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
-}
-
 /**
  * The line's words in each state, whether it draws the dot or the pause icon, and whether the turn can be
  * stopped from it now.
@@ -112,7 +104,7 @@ function lineOf(
     case ConversationState.Starting:
       return { words: starting, mark: 'dot', stoppable: true };
     case ConversationState.Running: {
-      const clock = clockDuration(elapsedMs);
+      const clock = formatElapsed(elapsedMs);
       const status = conversation.status ?? null;
       if (status?.kind === ConversationStatusKind.Compacting)
         return { words: 'Compacting the conversation…', mark: 'dot', stoppable: true };

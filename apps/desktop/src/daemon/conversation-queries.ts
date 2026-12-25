@@ -1,3 +1,4 @@
+import { notifications } from '@mantine/notifications';
 import {
   ConversationDto,
   ConversationFullDto,
@@ -290,6 +291,9 @@ export function useStopConversation() {
         ConversationDto,
       ),
     onSuccess: (_dto, conversationId) => refreshAfter(queryClient, conversationId),
+    onError: (error) => {
+      notifications.show({ color: 'red', title: "Couldn't stop it", message: error.message });
+    },
   });
 }
 
@@ -346,6 +350,9 @@ export function useSendNow() {
         ConversationDto,
       ),
     onSuccess: (_dto, conversationId) => refreshAfter(queryClient, conversationId),
+    onError: (error) => {
+      notifications.show({ color: 'red', title: "Couldn't send it now", message: error.message });
+    },
   });
 }
 

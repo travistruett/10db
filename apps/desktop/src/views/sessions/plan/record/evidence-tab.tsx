@@ -109,8 +109,7 @@ export const EVIDENCE_COLUMNS = {
 
 export function EvidenceTab({ shapeId }: { readonly shapeId: ShapeId }) {
   const [narrowing, setNarrowing] = useState(NOT_NARROWED);
-  const { query, page, paging } = useRecordPage(shapeId, 'evidence', narrowing);
-  const narrowed = narrowing.q.trim() !== '' || narrowing.kind !== ANY || narrowing.state !== ANY;
+  const { query, page, paging, narrowed } = useRecordPage(shapeId, 'evidence', narrowing);
   const columns: DataTableColumn<PlanEvidenceRow>[] = [
     {
       accessor: 'kind',

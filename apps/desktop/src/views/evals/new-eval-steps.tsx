@@ -4,6 +4,7 @@ import {
   EvalCheckKind,
   EvalPick,
   MAX_NEW_EVAL_CASES,
+  MAX_NEW_EVAL_MODELS,
   type EvalSuggestedCase,
   type ModelRowDto,
 } from '@10db/contracts';
@@ -576,9 +577,10 @@ function ModelsToCompare({
     ...models.map((m) => ({ value: m.model, label: m.name })),
     ...draft.modelIds.filter((id) => !byId.has(id)).map((id) => ({ value: id, label: id })),
   ];
+  const full = draft.modelIds.length >= MAX_NEW_EVAL_MODELS;
   const addOther = (): void => {
     const id = cleanModelId(other);
-    if (id === '') return;
+    if (id === '' || full) return;
     if (!draft.modelIds.includes(id)) change({ modelIds: [...draft.modelIds, id] });
     setOther('');
   };
@@ -590,6 +592,7 @@ function ModelsToCompare({
         placeholder={draft.modelIds.length === 0 ? 'Search models' : ''}
         searchable
         clearable
+        maxValues={MAX_NEW_EVAL_MODELS}
         data={data}
         value={[...draft.modelIds]}
         maxDropdownHeight={260}
@@ -625,7 +628,7 @@ function ModelsToCompare({
             addOther();
           }}
         />
-        <Button variant="default" disabled={cleanModelId(other) === ''} onClick={addOther}>
+        <Button variant="default" disabled={cleanModelId(other) === '' || full} onClick={addOther}>
           Add Model
         </Button>
       </Group>

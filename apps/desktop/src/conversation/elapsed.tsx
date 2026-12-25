@@ -14,11 +14,13 @@ function useNow(): number {
   return now;
 }
 
-/** "7s" under a minute, then "1m 12s". */
+/** "7s" under a minute, "1m 12s" under an hour, then "1h 4m": a running clock and a finished turn's length alike. */
 export function formatElapsed(ms: number): string {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
   if (seconds < 60) return `${String(seconds)}s`;
-  return `${String(Math.floor(seconds / 60))}m ${String(seconds % 60)}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${String(minutes)}m ${String(seconds % 60)}s`;
+  return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
 }
 
 /**
