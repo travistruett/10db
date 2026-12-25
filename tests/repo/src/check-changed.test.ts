@@ -81,7 +81,7 @@ describe('scripts/check-changed.mjs', () => {
     expect(plan.affected).toEqual(
       expect.arrayContaining(['packages/contracts', 'packages/db', 'apps/daemon', 'apps/desktop']),
     );
-    expect(plan.drift).toEqual(['@10db/contracts']);
+    expect(plan.drift).toEqual([]);
   });
 
   it('runs the Rust checks for a change in the Tauri shell', () => {
@@ -199,7 +199,7 @@ describe('scripts/check-changed.mjs --precheck', () => {
     expect(plan.typecheck).toEqual(
       expect.arrayContaining(['@10db/contracts', '@10db/db', '@10db/daemon', '@10db/desktop']),
     );
-    expect(plan.drift).toEqual(['@10db/contracts']);
+    expect(plan.drift).toEqual([]);
   });
 
   it('checks a daemon change and its dependents only', () => {

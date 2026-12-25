@@ -1,6 +1,7 @@
 # Codex protocol types are generated from the pinned binary and checked by a stamp
 
 - **Date:** 2026-11-12
+- **Amended by:** `decisions/2026-12-24-generated-files-are-kept-only-when-something-reads-them.md`, which types and schemas are kept
 
 ## Decision
 
