@@ -534,6 +534,27 @@ describe('shell commands', () => {
       { name: 'read-only git diff', command: 'git diff HEAD~1 -- src', decision: 'allow' },
       { name: 'read-only git log', command: 'git log --oneline -5', decision: 'allow' },
       { name: 'listing branches', command: 'git branch', decision: 'allow' },
+      {
+        name: 'listing branches by a pattern',
+        command: 'git branch --list main',
+        decision: 'allow',
+      },
+      { name: 'listing merged branches', command: 'git branch --merged', decision: 'allow' },
+      {
+        name: 'listing branches that hold a commit',
+        command: "git branch --contains abc123 --format '%(refname)'",
+        decision: 'allow',
+      },
+      {
+        name: 'a format flag with a name creates it',
+        command: "git branch --format='%(refname)' x",
+        decision: 'deny',
+      },
+      {
+        name: 'a forced delete behind a listing flag',
+        command: 'git branch --list -D old',
+        decision: 'deny',
+      },
       { name: 'push a feature branch', command: 'git push origin feat/x', decision: 'deny' },
       { name: 'test runner', command: 'pnpm vitest run', decision: 'allow' },
       { name: 'rm -rf inside the repo', command: 'rm -rf build', decision: 'allow' },

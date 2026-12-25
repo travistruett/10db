@@ -20,8 +20,35 @@ const READ_ONLY_GIT = new Set([
   'rev-list',
 ]);
 const BRANCH_LISTING = new Set(['-a', '-r', '--list', '-v', '-vv', '--show-current']);
+/** Flags that put `git branch` in list mode, where the words beside them are patterns or commits. */
+const BRANCH_LIST_MODE = new Set([
+  '--list',
+  '--merged',
+  '--no-merged',
+  '--contains',
+  '--no-contains',
+]);
 /** Global options that point git at another repository or change what config says. */
 const REDIRECTING_OPTIONS = ['--git-dir', '--work-tree', '--namespace', '--config-env'];
+
+/** Whether `git branch` with these words only lists: a bare name creates a branch outside list mode. */
+function listsBranches(args: readonly string[]): boolean {
+  let listMode = false;
+  let named = false;
+  for (let at = 0; at < args.length; at += 1) {
+    const arg = args[at] ?? '';
+    if (!arg.startsWith('-')) {
+      named = true;
+      continue;
+    }
+    const flag = arg.split('=')[0] ?? arg;
+    if (BRANCH_LIST_MODE.has(flag)) listMode = true;
+    // `--format` takes the next word, and does not put git in list mode.
+    else if (flag === '--format') at += arg === flag ? 1 : 0;
+    else if (!BRANCH_LISTING.has(arg)) return false;
+  }
+  return listMode || !named;
+}
 
 /** Git accepts any unambiguous abbreviation of a long option, so `--open=x` means `--open-files-in-pager=x`. */
 export function abbreviates(arg: string, option: string): boolean {
@@ -75,7 +102,7 @@ export function gitVerdict(words: readonly string[]): GitVerdict {
     };
   }
   if (verb === 'branch') {
-    return args.every((a) => BRANCH_LISTING.has(a))
+    return listsBranches(args)
       ? null
       : {
           deny: 'Creating or deleting branches is not allowed in the shared checkout.',
