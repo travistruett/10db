@@ -34,6 +34,9 @@ export function filedEvalTask(db: DbReader, key: string): EvalFiledTaskDto | nul
   }
 }
 
+/** The filing under way by key, so two overlapping requests file one task. */
+const filing = new WeakMap<StateStore, Map<string, Promise<TaskDto>>>();
+
 /**
  * The task filed under `key` when it is still open, else the one `file` makes, which is then kept under `key`.
  * A null key files without keeping.
@@ -43,12 +46,23 @@ export async function fileEvalTaskOnce(
   key: string | null,
   file: () => Promise<TaskDto>,
 ): Promise<TaskDto> {
-  const kept = key === null ? null : filedEvalTask(state.db, key);
+  if (key === null) return file();
+  const kept = filedEvalTask(state.db, key);
   if (kept !== null) return getTask(state.db, kept.id);
-  const task = await file();
-  if (key !== null)
-    state.write((ctx) => {
-      setAppSetting(ctx, key, task.id);
+  const running = filing.get(state) ?? new Map<string, Promise<TaskDto>>();
+  filing.set(state, running);
+  const joined = running.get(key);
+  if (joined !== undefined) return joined;
+  const started = file()
+    .then((task) => {
+      state.write((ctx) => {
+        setAppSetting(ctx, key, task.id);
+      });
+      return task;
+    })
+    .finally(() => {
+      running.delete(key);
     });
-  return task;
+  running.set(key, started);
+  return started;
 }
