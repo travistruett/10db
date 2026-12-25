@@ -588,6 +588,20 @@ describe('what a copy’s teardown may delete of the builder’s own stack', () 
       null,
     ],
     [
+      'a function called down that names no stack, on one line',
+      STACK,
+      'bash bin/gone.sh',
+      { 'bin/gone.sh': `up() { ${UP} up -d; }\ndown() { docker compose down -v; }\ndown\n` },
+      'the stack shop',
+    ],
+    [
+      'the copy’s stack beside another library’s argument of its name',
+      STACK,
+      'python3 bin/gone.py',
+      python(COPY_PY, 'client = Client(name="acme-dev")', LISTED),
+      null,
+    ],
+    [
       'a stack handed over from outside the script',
       volumes(''),
       'python3 bin/gone.py',

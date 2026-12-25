@@ -10,9 +10,15 @@ import type { StartGuard } from './start-guard';
 
 /** The files compose loads when none is named, and the ones of them it merges over the others. */
 const DEFAULT_FILE = /^(?:docker-)?compose(\.override)?\.ya?ml$/;
-/** `down` with a volumes flag (`-v`, `-tv`, `--volumes`), or with arguments a variable holds. */
+/**
+ * `down` with a volumes flag (`-v`, `-tv`, `--volumes`), or with arguments a variable holds: the last one before the
+ * flag, since a function may be called that too (`down() { docker compose down -v; }`).
+ */
 const VOLUMES_FLAG = String.raw`(?:(?<![\w-])(?:--volumes\b(?!=false)|-[a-z]*v[a-z]*\b)|\$[@*({\w])`;
-const DOWN_WITH_VOLUMES = new RegExp(String.raw`\bdown\b[^\n;&|]{0,400}?${VOLUMES_FLAG}`, 'g');
+const DOWN_WITH_VOLUMES = new RegExp(
+  String.raw`\bdown\b(?:(?!\bdown\b)[^\n;&|]){0,400}?${VOLUMES_FLAG}`,
+  'g',
+);
 const COMMAND_MAX_CHARS = 2000;
 const COMPOSE = /\b(?:docker|podman)["',\s[-]{1,6}compose\b/;
 /** Past this many different ones, a teardown is too odd to follow, and one of them counts as naming no stack. */

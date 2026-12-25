@@ -13,6 +13,7 @@ export type Origin = (typeof Origin)[keyof typeof Origin];
 
 /** Past this many names a script is too odd to follow, and every further one counts as written out. */
 const MAX_VARIABLES = 200;
+/** Past this many functions with a parameter of one name, that name counts as written out. */
 const MAX_FUNCTIONS = 50;
 /** A Python type between a name and its `=`; a comma outside its brackets starts the next parameter. */
 const ANNOTATION = String.raw`(?::(?:[^=,[\n]|\[[^\]\n]{0,60}\]){1,60})?`;
@@ -50,27 +51,43 @@ function valueAt(text: string, start: number, spaced: boolean): string {
 const FUNCTIONS =
   /\b(?:def|function)[ \t]+(\w+)[ \t]*\(([^)]{0,400})\)|\b(?:const|let|var)[ \t]+(\w+)[ \t]*=[ \t]*(?:async[ \t]*)?\(([^)]{0,400})\)[ \t]*=>/g;
 
-/**
- * What the calls in `script` hand to the parameter `name`, by its place in each function that has one; null when more
- * functions have one than it follows.
- */
-function handedTo(script: string, name: string): string[] | null {
+/** The functions of `script` with a parameter `name`, and its place in each. */
+function takersOf(script: string, name: string): Map<string, number> {
   const places = new Map<string, number>();
   for (const m of script.matchAll(FUNCTIONS)) {
     const parameters = (m[2] ?? m[4] ?? '').split(',').map((p) => /\w+/.exec(p)?.[0] ?? '');
     const place = parameters.filter((p) => p !== 'self' && p !== 'cls').indexOf(name);
     if (place !== -1) places.set(m[1] ?? m[3] ?? '', place);
   }
-  if (places.size > MAX_FUNCTIONS) return null;
+  return places;
+}
+
+/** What the calls of `takers` hand over at that place. */
+function handedTo(script: string, takers: ReadonlyMap<string, number>): Set<string> {
   const handed = new Set<string>();
-  for (const [called, place] of places) {
+  for (const [called, place] of takers) {
     const calls = new RegExp(`(?<!\\b(?:def|function)[ \\t]{1,4})\\b${called}[ \\t]*\\(`, 'g');
     for (const call of script.matchAll(calls)) {
       const value = argumentAt(script, call.index + call[0].length, place);
       if (value !== '') handed.add(value);
     }
   }
-  return [...handed];
+  return handed;
+}
+
+/** The function whose call or signature holds `at` in its brackets; null when no such brackets do. */
+function callAround(script: string, at: number): string | null {
+  let depth = 0;
+  for (let i = at; i >= 0 && at - i < VALUE_MAX_CHARS; i -= 1) {
+    const ch = script.charAt(i);
+    if (')]}'.includes(ch)) depth += 1;
+    else if ('([{'.includes(ch)) {
+      if (depth === 0)
+        return /(\w+)[ \t]*$/.exec(script.slice(Math.max(0, i - 80), i))?.[1] ?? null;
+      depth -= 1;
+    }
+  }
+  return null;
 }
 
 /** The argument at `place` of the list that starts at `start`; empty when the call hands over fewer. */
@@ -165,14 +182,16 @@ export function originsIn(script: string): (expression: string) => Origin {
       `(?:^|[\\s;(,]|\\b(?:self|this)\\.)(?:for[ \\t]+${name}[ \\t]+in([ \\t]+)|${name}${ANNOTATION}([ \\t]*):?=(?![=~])[ \\t]*)`,
       'gm',
     );
+    const takers = takersOf(script, name);
     const assigned: string[] = [];
-    const handed = handedTo(script, name);
+    const handed = takers.size > MAX_FUNCTIONS ? new Set<string>() : handedTo(script, takers);
     for (const m of script.matchAll(set)) {
       const start = m.index + m[0].length;
-      // Inside brackets it is an argument passed by its name, or a parameter's default.
+      // Inside a call's brackets it is an argument passed by its name, or a parameter's default.
       const keyed = /[(,]\s*$/.test(script.slice(Math.max(0, m.index - 80), m.index + 1));
-      if (keyed) handed?.push(valueAt(script, start, true).trim());
-      else assigned.push(valueAt(script, start, (m[1] ?? m[2] ?? '') !== ''));
+      const call = keyed ? callAround(script, m.index) : null;
+      if (call === null) assigned.push(valueAt(script, start, (m[1] ?? m[2] ?? '') !== ''));
+      else if (takers.has(call)) handed.add(valueAt(script, start, true).trim());
     }
     // Where it is set, a literal beside a copy's value is a default.
     const own = [...assigned, ...answersOf(script, name)].map(of);
@@ -182,11 +201,12 @@ export function originsIn(script: string): (expression: string) => Origin {
         ? Origin.Written
         : Origin.Unseen;
     // Handed over, each value is what one call uses: it is the copy's only when all are.
-    const given = handed
-      ?.filter((value) => value !== name)
-      .map((value) => (/^[A-Za-z_]\w*$/.test(value) ? ofName(value) : of(value))) ?? [
-      Origin.Written,
-    ];
+    const given =
+      takers.size > MAX_FUNCTIONS
+        ? [Origin.Written]
+        : [...handed]
+            .filter((value) => value !== name)
+            .map((value) => (/^[A-Za-z_]\w*$/.test(value) ? ofName(value) : of(value)));
     const allCopy = given.length > 0 && given.every((o) => o === Origin.Copy);
     const origin = given.includes(Origin.Written)
       ? Origin.Written
