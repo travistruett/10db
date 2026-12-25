@@ -206,10 +206,16 @@ export const SPECS = table({
     options: [RELEASE],
   },
   start: {
-    args: '<taskId>',
+    args: '<taskId> [--fresh]',
     effect: Effect.Action,
-    summary: 'start a task, which spends usage',
-    accepts: ONE,
+    summary: 'start a Ready or held task, which spends usage',
+    accepts: { ...ONE, flags: { '--fresh': FlagTakes.Nothing } },
+    options: [
+      [
+        '--fresh',
+        'start a task whose run failed over from the base branch; retry goes on with the run instead',
+      ],
+    ],
   },
   move: {
     args: '<taskId> <column name|state>',

@@ -513,7 +513,7 @@ import {
 } from '../load';
 import { createLogger, openLogFile, rotateLogFile, type Logger } from '../log';
 import { protectedPaths } from '../guard';
-import { createBuilderMcpHandler, createBuilderTools } from '../builder';
+import { createBuilderTools } from '../builder';
 import type { LaneBrief } from '../briefing';
 import {
   createExploreEngine,
@@ -953,7 +953,7 @@ export interface DaemonOptions {
   readonly limits?: Partial<RunnerLimits>;
   /** How often the scheduler looks for work when nothing asks it to. */
   readonly tickMs?: number;
-  /** How long a start from the Board, the API or the builder's MCP waits for sizing in flight; 4 s when left out. */
+  /** How long a start from the Board, the API or a chat waits for sizing in flight; 4 s when left out. */
   readonly sizingWaitMs?: number;
   /** The GitHub CLI wrapper; tests pass a fake. */
   readonly gh?: Gh;
@@ -5734,7 +5734,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       now: () => clock.now(),
     },
     taskRemoval: services,
-    builderMcp: createBuilderMcpHandler({ services, log: logger }),
     screens: {
       claim: (signal, ask) => screenBroker.claim(signal, ask),
       release: (id) => screenBroker.release(id),

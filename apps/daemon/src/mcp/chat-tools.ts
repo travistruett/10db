@@ -1,5 +1,5 @@
 import {
-  builderToolList,
+  BUILDER_TOOL_DESCRIPTIONS,
   ChatToolName,
   TOPIC_DRAFT_TOOL_DESCRIPTIONS,
   type ChatId,
@@ -24,9 +24,7 @@ export interface ChatSessionIds {
 
 export type ChatToolsFor = (session: ChatSessionIds) => ChatToolHandlers;
 
-const BUILDER_DESCRIPTIONS = new Map<string, string>(
-  builderToolList().map((tool) => [tool.name, tool.description]),
-);
+const BUILDER_DESCRIPTIONS = new Map<string, string>(Object.entries(BUILDER_TOOL_DESCRIPTIONS));
 
 /** What a chat's agent reads about each tool: the builder's words, held to the chat's project. */
 const CHAT_NOTES: Partial<Record<string, string>> = {

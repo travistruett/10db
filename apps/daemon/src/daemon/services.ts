@@ -209,6 +209,7 @@ import {
 import { authoringPrompts, OVERRIDE_WINDOW_DAYS } from '../assumptions';
 import type { Clock } from '../clock';
 import { accountAgent } from './account-agent';
+import { refuseAgentStart } from './agent-start';
 import { windowBatches, windowRunIds, windowTaskIds } from './list-window';
 import { syncWarning, type BenchmarkSync } from '../benchmarks';
 import type { BenchmarkApiServices } from './benchmark-services';
@@ -611,7 +612,7 @@ export function createServices(deps: {
   readonly starter: BatchStarter;
   /** Starts each Run These Now follow-up its source now lets start. */
   readonly startFollowUps: () => void;
-  /** The sizing in flight, which a start from the Board, the API or the builder's MCP waits for. */
+  /** The sizing in flight, which a start from the Board, the API or a chat waits for. */
   readonly sizing: Pick<SizingService, 'settled'>;
   /** Picks the areas of a task made with none. */
   readonly areaJudge: Pick<Judge, 'off' | 'ready' | 'choose'>;
@@ -1199,6 +1200,7 @@ export function createServices(deps: {
     settleSizing: (taskIds) => deps.sizing.settled(taskIds, deps.sizingWaitMs),
     startTask(taskId, input, opts) {
       refuseArchived(db, getTask(db, taskId).projectId);
+      if (opts?.byAgent === true) refuseAgentStart(db, taskId, input?.fresh === true);
       // A held task already has its run, and its batch and worktree if it has them: it only queues again.
       const held = latestWorkstreamOf(db, taskId);
       if (held?.state === WorkstreamState.Held) {
@@ -2200,7 +2202,6 @@ export function createServices(deps: {
       return closed;
     },
     getTask: (id) => getTask(db, id),
-    getWorkstream: (id) => getWorkstream(db, id),
     closeTask(id, input, answerer) {
       const run = latestWorkstreamOf(db, id);
       const waiting = run === undefined ? undefined : openFailedCardFor(db, run);
@@ -2220,7 +2221,7 @@ export function createServices(deps: {
         const task = getTask(ctx.tx, id);
         refuseYours(by, taskPatchYours(patch, task));
         const known = listKinds(ctx.tx);
-        // A change from the Board or the API is the builder's; the builder's MCP says it is an agent's.
+        // A change from the Board or the API is the builder's; a chat says it is an agent's.
         const byBuilder = rigorSource === undefined || rigorSource === RigorSource.Builder;
         // A kind the builder adds is theirs, whatever source the form carried; one the task holds keeps its own.
         const patched =

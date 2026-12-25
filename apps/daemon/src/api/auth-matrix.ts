@@ -3,7 +3,6 @@ import { Listener } from '../listeners';
 export const RouteClass = {
   Health: 'health',
   Mcp: 'mcp',
-  BuilderMcp: 'builder_mcp',
   ScreensClaim: 'screens_claim',
   Stream: 'stream',
   Ticket: 'ticket',
@@ -20,7 +19,7 @@ export const Credential = {
   Render: 'render',
   Device: 'device',
   Ticket: 'ticket',
-  /** The agents' own token (the 10db-task skill, the builder bridge): the API and the builder MCP on the main listener. */
+  /** The agents' own token (the 10db-task skill, the builder bridge): the API on the main listener. */
   AgentSkill: 'agent_skill',
   /** A bearer that is none of 10db's: an MCP session token, a stale or foreign token. */
   Unknown: 'unknown',
@@ -40,7 +39,6 @@ export function routeClassOf(method: string, path: string): RouteClass {
   const m = method.toUpperCase();
   if (p === '/health') return RouteClass.Health;
   if (p === '/mcp') return RouteClass.Mcp;
-  if (p === '/builder/mcp') return RouteClass.BuilderMcp;
   if (p === '/screens/claim' && m === 'POST') return RouteClass.ScreensClaim;
   if (p === '/events/stream') return RouteClass.Stream;
   if (p === '/events/ticket' && m === 'POST') return RouteClass.Ticket;
@@ -70,7 +68,6 @@ const MATRIX: Record<Listener, Record<RouteClass, Row>> = {
   [Listener.Main]: {
     [RouteClass.Health]: every(AuthVerdict.Pass),
     [RouteClass.Mcp]: pass(Credential.None, Credential.Unknown),
-    [RouteClass.BuilderMcp]: pass(Credential.Ui, Credential.AgentSkill),
     [RouteClass.ScreensClaim]: pass(Credential.Ui, Credential.DevUi, Credential.Render),
     [RouteClass.Stream]: pass(Credential.Ticket),
     [RouteClass.Ticket]: pass(Credential.Ui, Credential.DevUi),
@@ -86,7 +83,6 @@ const MATRIX: Record<Listener, Record<RouteClass, Row>> = {
   [Listener.Share]: {
     [RouteClass.Health]: every(AuthVerdict.Pass),
     [RouteClass.Mcp]: every(AuthVerdict.NotFound),
-    [RouteClass.BuilderMcp]: every(AuthVerdict.NotFound),
     [RouteClass.ScreensClaim]: pass(Credential.Device),
     [RouteClass.Stream]: pass(Credential.Ticket),
     [RouteClass.Ticket]: pass(Credential.Device),

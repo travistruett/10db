@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { AGENT_SKILL_TOKEN_FILE, BuilderToolName, ProjectDto } from '@10db/contracts';
+import { AGENT_SKILL_TOKEN_FILE, ProjectDto, TaskDto } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { startDaemon, type RunningDaemon } from '../src/daemon';
@@ -77,29 +77,29 @@ async function seedProject() {
 }
 
 describe('the builder bridge over stdio, against a real daemon', () => {
-  it('initializes, lists the tools and creates a task, each answer carrying its request id', async () => {
+  it('lists two tools, and answers the name of a tool they replaced with its command alone', async () => {
     const init = await initialize(rpc);
     expect(init.result).toMatchObject({ serverInfo: { name: '10db-builder' } });
 
     const list = await rpc.request('tools/list');
     expect(list.message.id).toBe(list.id);
-    expect(
-      z.object({ tools: z.array(z.object({ name: z.string() })) }).parse(list.message.result).tools,
-    ).toHaveLength(Object.values(BuilderToolName).length + 2);
+    const { tools } = z
+      .object({ tools: z.array(z.object({ name: z.string() })) })
+      .parse(list.message.result);
+    expect(tools.map((tool) => tool.name)).toEqual(['tendb_read', 'tendb_run']);
 
     const project = await seedProject();
-    const created = await callTool('create_task', {
+    const replaced = await callTool('create_task', {
       projectId: project.id,
-      title: 'From a bridge',
+      title: 'From a tool that went',
       acceptanceCriteria: ['It exists'],
-      areas: ['src'],
     });
-    expect(created.message.id).toBe(created.id);
-    const text = Text.parse(created.message.result).content[0]?.text ?? '';
-    const task = z.object({ id: z.string() }).parse(JSON.parse(text));
-    const listed = await callTool('list_tasks', { projectId: project.id });
-    expect(listed.message.id).toBe(listed.id);
-    expect(Text.parse(listed.message.result).content[0]?.text).toContain(task.id);
+    expect(replaced.message.id).toBe(replaced.id);
+    expect(replaced.message.result).toMatchObject({ isError: true });
+    expect(Text.parse(replaced.message.result).content[0]?.text).toContain('create <projectId>');
+    if (!daemon) throw new Error('no daemon');
+    const listed = apiClient(daemon.url, daemon.token);
+    expect(await listed.get(`/projects/${project.id}/tasks`, z.array(TaskDto))).toEqual([]);
     expect(rpc.strayStdout).toEqual([]);
   });
 
@@ -135,7 +135,6 @@ describe('the builder bridge over stdio, against a real daemon', () => {
 
     // Every tool carries the agents' token, never the UI's.
     rmSync(join(data.path, 'ui-token'));
-    expect((await run('list_kinds', {})).isError).toBe(false);
     expect((await run('tendb_read', { command: 'status' })).isError).toBe(false);
     rmSync(join(data.path, AGENT_SKILL_TOKEN_FILE));
     const tokenless = await run('tendb_read', { command: 'status' });
@@ -148,7 +147,7 @@ describe('the builder bridge over stdio, against a real daemon', () => {
     await initialize(rpc);
     await daemon?.stop();
     daemon = null;
-    const called = await callTool('list_kinds', {});
+    const called = await callTool('tendb_read', { command: 'status' });
     expect(called.message.id).toBe(called.id);
     expect(called.message.error?.message).toContain('10db is not running');
     // The tool list still works without a daemon.

@@ -4,6 +4,7 @@
 - **Amends:** decisions/2026-10-29-builder-mcp-endpoint.md, decisions/2026-11-14-10db-installs-its-agent-skill-on-launch.md
 - **Amended by:** `decisions/2026-12-25-the-windows-token-is-never-on-the-disk.md`, for the token its bridge sends
 - **Amended by:** `decisions/2026-12-25-10db-adds-its-own-tools-to-claude-code-and-codex.md`, for the install, now built
+- **Amended by:** `decisions/2026-12-25-an-agents-tools-are-the-commands.md`, for the endpoint's tools, now gone
 
 ## Decision
 
