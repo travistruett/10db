@@ -89,6 +89,7 @@ import {
 } from '../src/events';
 import { createLiveRegistry, type LiveRegistry } from '../src/conversation';
 import {
+  applyBaseRedAnswer,
   applySkippedChoice,
   createDeliveryJobs,
   createKeptWorkGate,
@@ -125,7 +126,6 @@ import type { SlackClient } from '../src/slack';
 import { createInboxService, createParkAnswers, type InboxService } from '../src/inbox';
 import { droppingEdgeWrite, droppingWrite } from '../src/daemon/release-dependents';
 import { createStallCardAnswers } from '../src/stalls';
-import { applyBaseRedAnswer } from '../src/delivery/base-red-hold';
 import { silentLogger } from '../src/log';
 import { protectedPaths } from '../src/guard';
 import { createMcpHandler } from '../src/mcp';
