@@ -180,7 +180,7 @@ function canHold(name: string, value: string): boolean {
 /**
  * Prepares one of the builder's stdio servers to run outside the sandbox, from the builder's home. It
  * refuses a server whose command, a path argument, an argument holding a lane-writable root, its working
- * folder or a declared code-loading variable lies where a lane can write, existing or not, naming the field
+ * folder, a declared HOME or a declared code-loading variable lies where a lane can write, existing or not, naming the field
  * and never its value. It cleans what the login environment brought: PATH keeps only absolute entries no
  * lane can write, and a code-loading variable that points where a lane can write, or a variable a sealed
  * file can't hold, is dropped and named.
@@ -194,10 +194,13 @@ export function prepareYourMcpRun(
     path.startsWith('~/') ? join(home, path.slice(2)) : path;
   const declared = new Set(server.declaredEnv);
   const cwd = server.cwd === null ? home : resolve(home, fromHome(server.cwd));
+  // `$HOME` in an argument is the server's own where it declares one.
+  const declaredHome = declared.has('HOME') ? server.env['HOME'] : undefined;
+  const homes = [...new Set([home, declaredHome ?? home])];
   const under = (path: string): string | null =>
     underLaneWritable(fromHome(path), laneWritable, cwd);
   const pointsInto = (value: string): string | null => {
-    for (const text of readings(value, home)) {
+    for (const text of homes.flatMap((spelled) => readings(value, spelled))) {
       // A path with a space is only whole in the text itself, an option's value or a list's entry.
       const whole = [text, text.slice(text.indexOf('=') + 1), ...text.split(':')];
       for (const part of [...whole, ...pathPieces(text)]) {
@@ -231,7 +234,8 @@ export function prepareYourMcpRun(
       );
     env['PATH'] = kept.length === 0 ? HOST_PATH : kept.join(':');
   }
-  env['HOME'] = home;
+  // Only the login's HOME gives way to the builder's home: a declared one is the server's.
+  if (declaredHome === undefined) env['HOME'] = home;
 
   const refuse = (
     field: string,
@@ -270,7 +274,8 @@ export function prepareYourMcpRun(
   for (const name of server.declaredEnv) {
     const value = server.env[name];
     if (value === undefined) continue;
-    if (loadsCode(name)) {
+    // A server reads its config, and runs what it names, from its HOME.
+    if (loadsCode(name) || name === 'HOME') {
       const kind = pointsInto(value);
       if (kind !== null) return refuse(name, kind);
     }
