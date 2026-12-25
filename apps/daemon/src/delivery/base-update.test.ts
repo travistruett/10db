@@ -9,13 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import {
-  BuilderOwns,
-  mintId,
-  type BatchDto,
-  type BatchId,
-  type WorkstreamDto,
-} from '@10db/contracts';
+import { mintId, type BatchDto, type BatchId, type WorkstreamDto } from '@10db/contracts';
 import {
   getBatch,
   getWorkstreamRow,
@@ -27,7 +21,6 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { decidedByBuilder } from '../inbox';
 import { opened, pathOf } from '../../test/delivery-worlds';
 import { isolatedGitEnv } from '../../test/fixtures';
 import { openPassInCopy } from '../../test/open-pass-in-copy';
@@ -39,8 +32,6 @@ import {
   runCommits,
   workstreamChanges,
 } from './index';
-import { baseConflictKey, baseKeptKey } from './cards';
-import { raise } from './context';
 import { INSTALL_SUMMARY } from './worktree-dependencies';
 
 // Each case builds a real repository, a worktree and a teammate's push: 3 to 12 s on an idle
@@ -1829,18 +1820,9 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
     expect(getBatch(h.store.db, batch.id).baseSha).toBe(batch.baseSha);
   });
 
-  it('closes the conflict card an earlier build raised when a gate shows the conflict as a notice, clears the notice once the branch holds the base, and closes the cards an earlier build raised then', async () => {
+  it('shows the conflict as a notice and clears it once the branch holds the base', async () => {
     h = createDeliveryHarness({ workspaceMode: 'worktree' }, { trigger: false });
     const { batch } = await opened(h, { sessionStarted: true });
-    raise(h.inbox, h.project.id, {
-      tier: 'ask',
-      urgency: 'high',
-      closesWhen: { by: 'answer' },
-      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      title: `Batch "${batch.title}" conflicts with main`,
-      body: 'x',
-      foldKey: baseConflictKey(batch.id),
-    });
     await commitOnBatch(batch, 'README.md', '# ours\n');
     h.teammatePush('main', 'README.md', '# theirs\n');
     const updates = createBaseUpdates(h.ctx);
@@ -1862,22 +1844,6 @@ describe('bringing a worktree batch up to date with its base before a gate', () 
     );
     expect((await updates.beforeGate(batch.id, signal)).kind).toBe('up_to_date');
     expect(getBatch(h.store.db, batch.id).notices).toEqual([]);
-    expect(h.cards()).toEqual([]);
-
-    // The conflict and in-the-way cards an earlier build raised close once a gate finds the branch
-    // holds the base.
-    for (const foldKey of [baseConflictKey(batch.id), baseKeptKey(batch.id)])
-      raise(h.inbox, h.project.id, {
-        tier: 'ask',
-        urgency: 'high',
-        closesWhen: { by: 'answer' },
-        decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-        title: `Batch "${batch.title}" conflicts with main`,
-        body: 'x',
-        foldKey,
-      });
-    expect(h.cards()).toHaveLength(2);
-    expect((await updates.beforeGate(batch.id, signal)).kind).toBe('up_to_date');
     expect(h.cards()).toEqual([]);
   });
 });

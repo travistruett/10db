@@ -23,7 +23,7 @@ import { settleBranch } from './branch-cleanup';
 import { looseWork } from './build-output';
 import { removeStagedCiLogs } from './ci-fix-logs';
 import { removeComposeStacks } from './compose-stack-removal';
-import { baseConflictKey, baseKeptKey, keptWorktreeKey, worktreeCards } from './cards';
+import { keptWorktreeKey, worktreeCards } from './cards';
 import { hideNotices, raise, showNotice, withdraw, type DeliveryContext } from './context';
 import { baseNotices, NOTICE_KEY } from './notices';
 import { installedLockfileKey } from './installed-lockfile';
@@ -210,8 +210,7 @@ async function removeWorktreeAndSettle(
     clearWorktreePath(w, batchId);
   });
   // The base notices name the worktree too, so they go with it. A conflict that stood when the batch
-  // shipped is still the pull request's, and the tasks keep saying so until it merges. The cards an
-  // earlier build raised for them are closed as well.
+  // shipped is still the pull request's, and the tasks keep saying so until it merges.
   const conflicted = getBatch(ctx.state.db, batchId).notices.some(
     (n) => n.key === NOTICE_KEY.baseConflict,
   );
@@ -226,8 +225,6 @@ async function removeWorktreeAndSettle(
   withdraw(ctx.state, ctx.inbox, project.id, [
     keptWorktreeKey.batchChanges(batchId),
     keptWorktreeKey.batchIgnored(batchId),
-    baseConflictKey(batchId),
-    baseKeptKey(batchId),
   ]);
   ctx.logger.info({ batchId, path, state: batch.state }, 'batch worktree removed');
   return { kind: 'retired' };

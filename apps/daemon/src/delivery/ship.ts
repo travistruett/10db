@@ -132,15 +132,12 @@ import { heldCopyStop } from './held-copy';
 import { copyLandingCards, withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import {
-  autoMergeOffKey,
-  autoMergeRefusedKey,
   detailOf,
   leftOutCards,
   LEFT_OUT_HELD_DETAIL,
   leftOutFoldKey,
   type LeftOutAttempt,
   nothingToWaitFor,
-  preCheckOnlyKey,
   prCardKey,
   prCards,
   shipCards,
@@ -1408,18 +1405,11 @@ export function createShipper(deps: ShipperDeps): Shipper {
 
   /**
    * Shows on the batch's tasks why its pull request waits for the builder, or clears that with null once
-   * it is set to merge (or merged). The cards an earlier build raised for it close too: the batch's
-   * refusal card and its pre-check-only card always, and the project's auto-merge-is-off card once a
-   * pull request was set to merge, which shows the setting is on.
+   * it is set to merge (or merged).
    */
   function tellMerge(batch: BatchDto, notice: Notice | null): void {
     if (notice === null) hideNotices(deps.state, batch.id, [NOTICE_KEY.merge]);
     else showNotice(deps.state, batch.id, notice);
-    withdraw(deps.state, deps.inbox, batch.projectId, [
-      autoMergeRefusedKey(batch.id),
-      preCheckOnlyKey(batch.id),
-      ...(notice === null ? [autoMergeOffKey(batch.projectId)] : []),
-    ]);
   }
 
   /**
