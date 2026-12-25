@@ -1,6 +1,7 @@
 import type { HazardDef } from '@10db/contracts';
 import { commandForms, startsWithWords } from './command-forms';
-import { commandOf, shellLines, shellQuote, shellScripts, redirectionReadings } from './judge';
+import { commandOf, shellLines, shellQuote, redirectionReadings } from './judge';
+import { shellScripts } from './shell-scripts';
 import { findExecCommands, parseShell } from './shell-words';
 
 /** The deepest `sh -c`, `eval` and `find -exec` nesting the guard follows. */
