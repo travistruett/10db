@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import {
   FigmaFile,
   FigmaFrame,
@@ -108,16 +107,6 @@ function checkedSubmitUrl(raw: string): string {
       `submitUrl must be the address html_to_figma returned (https://${SUBMIT_HOST}/mcp/html_to_figma/<id>/submit)`,
     );
   return url.href;
-}
-
-/** Opens a page in the builder's browser with `/usr/bin/open`. */
-export function openWithSystem(url: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile('/usr/bin/open', [url], (error) => {
-      if (error === null) resolve();
-      else reject(error instanceof Error ? error : new Error('open failed'));
-    });
-  });
 }
 
 /**

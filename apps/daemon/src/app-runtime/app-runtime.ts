@@ -1182,20 +1182,32 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
 
   // ---- memory: what the apps use, the budget, and stopping the idle ----
 
-  const failed = (
+  type Acquired =
+    | {
+        readonly ok: true;
+        readonly entry: Entry;
+        readonly held: Verified | null;
+        readonly appUrl: AppUrl;
+      }
+    | Extract<AppHeld, { ok: false }>;
+
+  const fail = (
     problem: string,
-    ask: AppBudgetAsk | null = null,
+    verdict: AppVerdict | null = null,
+    output = '',
+    copyProblem = false,
   ): Extract<Acquired, { ok: false }> => ({
     ok: false,
-    verdict: null,
+    verdict,
     problem,
-    output: '',
-    copyProblem: false,
-    ask,
+    output,
+    copyProblem,
+    ask: null,
   });
+
   /** A refusal for memory alone, told apart from every other so a caller may wait for room. */
   const noRoom = (sentence: string | null): Extract<Acquired, { ok: false }> => ({
-    ...failed(sentence ?? 'No room'),
+    ...fail(sentence ?? 'No room'),
     noRoom: true,
   });
 
@@ -1450,7 +1462,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         });
         // Cancel is the builder's alone and ends the hold whatever else is true.
         if (choice === AppStartChoice.Cancel)
-          return failed(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
+          return fail(`Not started: ${decision.sentence ?? 'it does not fit in memory'}`);
         if (
           decision.kind === AdmissionKind.Start ||
           (choice === AppStartChoice.StartAnyway && memory?.pressure !== PRESSURE_CRITICAL)
@@ -1472,7 +1484,8 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           stops = null;
           continue;
         }
-        if (choice !== AppStartChoice.Wait) return failed(decision.sentence ?? '', decision.ask);
+        if (choice !== AppStartChoice.Wait)
+          return { ...fail(decision.sentence ?? ''), ask: decision.ask };
         if (!waited) {
           waited = true;
           entry.admitWaits += 1;
@@ -1480,20 +1493,10 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         options.onPhase?.(AppPhase.Wait);
         // The meter looks again for the wait, even with no app running to measure.
         ensureMeter();
-        await new Promise<void>((resolve) => {
-          const wake = (): void => {
-            changes.delete(wake);
-            for (const one of [signal, lifetime, stopping.signal])
-              one.removeEventListener('abort', wake);
-            resolve();
-          };
-          changes.add(wake);
-          for (const one of [signal, lifetime, stopping.signal])
-            one.addEventListener('abort', wake, { once: true });
-        });
-        if (stopping.signal.aborted) return failed(STOPPED_RUNTIME);
-        if (lifetime.aborted || quiet.has(entry.copyId)) return failed(REMOVING);
-        if (signal.aborted) return failed(STOPPED_RUNTIME);
+        await untilChange([signal, lifetime, stopping.signal]);
+        if (stopping.signal.aborted) return fail(STOPPED_RUNTIME);
+        if (lifetime.aborted || quiet.has(entry.copyId)) return fail(REMOVING);
+        if (signal.aborted) return fail(STOPPED_RUNTIME);
       }
     } finally {
       if (waited) entry.admitWaits -= 1;
@@ -1594,29 +1597,6 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   }
 
   // ---- holds ----
-
-  type Acquired =
-    | {
-        readonly ok: true;
-        readonly entry: Entry;
-        readonly held: Verified | null;
-        readonly appUrl: AppUrl;
-      }
-    | Extract<AppHeld, { ok: false }>;
-
-  const fail = (
-    problem: string,
-    verdict: AppVerdict | null = null,
-    output = '',
-    copyProblem = false,
-  ): Extract<Acquired, { ok: false }> => ({
-    ok: false,
-    verdict,
-    problem,
-    output,
-    copyProblem,
-    ask: null,
-  });
 
   async function acquire(
     target: AppTarget,

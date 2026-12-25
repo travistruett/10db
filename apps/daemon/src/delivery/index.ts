@@ -302,7 +302,12 @@ export {
   skippedParts,
   sweepUnlistedRuns,
 } from './skipped-card';
-export { skipFollowUpStarter, type FollowUpStarts, type SkipFollowUpDeps } from './skip-follow-up';
+export {
+  sayWhyItWaits,
+  skipFollowUpStarter,
+  type FollowUpStarts,
+  type SkipFollowUpDeps,
+} from './skip-follow-up';
 export { changeTaskStart, heldFollowUps } from './follow-up-held';
 export {
   askShipTogether,

@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
 import type { SupportedAccountKind } from '@10db/contracts';
 import { z } from 'zod';
 import { systemClock, type Clock } from '../clock';
 import type { Logger } from '../log';
+import { openWithSystem } from '../mac-open';
 import { CODEX_INITIALIZE, type CodexCall } from './codex-account-read';
 import { PORT_IN_USE } from './codex-connect';
 import {
@@ -65,14 +65,6 @@ const LoginCompleted = z.looseObject({
   success: z.boolean(),
   error: z.string().nullish(),
 });
-
-const openWithSystem = (url: string): Promise<void> =>
-  new Promise((resolve, reject) => {
-    execFile('/usr/bin/open', [url], (error) => {
-      if (error === null) resolve();
-      else reject(error instanceof Error ? error : new Error('open failed'));
-    });
-  });
 
 /** The parsed address of a page that is plain https with no userinfo, the only kind 10db hands the browser; else null. */
 function plainHttpsHref(url: string): string | null {
