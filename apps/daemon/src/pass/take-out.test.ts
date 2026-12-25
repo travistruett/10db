@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  Answerer,
   AbandonStep,
   isTerminal,
   mintId,
@@ -166,6 +167,7 @@ describe('takeOut', () => {
           w.h.ctx,
           w.opened.pass.id,
           { pages: [], taskIds: [w.settings.id], firstMessage: null },
+          Answerer.Builder,
           { leaseMs: 60_000, putBack: (input) => putBackKeptWork(w.deps, input) },
         );
         expect(read(w, 'src/settings/new.tsx'), label).toBe('added in the turn\nand by hand\n');

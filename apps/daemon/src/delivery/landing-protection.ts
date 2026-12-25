@@ -11,6 +11,7 @@ import {
 import {
   deleteAppSetting,
   getAppSetting,
+  readAppSetting,
   listActiveProjects,
   setAppSetting,
   type DbReader,
@@ -56,8 +57,7 @@ export function readLandingProtection(
   repo: string,
   branch: string,
 ): LandingProtection {
-  const stored = Stored.safeParse(getAppSetting(db, landingProtectionKey(repo, branch)));
-  return stored.success ? stored.data : LandingProtection.Unknown;
+  return readAppSetting(db, landingProtectionKey(repo, branch), Stored, LandingProtection.Unknown);
 }
 
 export interface LandingProtections {

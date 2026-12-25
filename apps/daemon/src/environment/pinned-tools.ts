@@ -1,3 +1,4 @@
+import { AgentCopyState, type AgentCopy } from '@10db/contracts';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { outboundFetch } from '../outbound';
@@ -48,32 +49,12 @@ export const CRASHED_SESSIONS = 'it kept crashing sessions';
 export const CopyVerdict = { Proved: 'proved', Crashed: 'crashed', Neutral: 'neutral' } as const;
 export type CopyVerdict = (typeof CopyVerdict)[keyof typeof CopyVerdict];
 
-export const AgentState = { Fetching: 'fetching', Ready: 'ready', Refused: 'refused' } as const;
-export type AgentState = (typeof AgentState)[keyof typeof AgentState];
-
-/** One agent CLI as the daemon runs it. */
-export interface AgentStatus {
-  readonly tool: AgentTool;
-  readonly label: string;
-  /** The reviewed release in the repository: the floor, and the major 10db runs. */
-  readonly pinned: string;
-  /** The release new sessions run on: the pin, or a later one of its major 10db adopted by itself. */
-  readonly running: string;
-  readonly state: AgentState;
+/** One agent CLI as the daemon runs it: what the contract reports of it, and the copy's executable. */
+export interface AgentStatus extends AgentCopy {
   /** The executable, once ready. */
   readonly path: string | null;
   /** What `--version` printed, once ready. */
   readonly version: string | null;
-  /** Why the copy was refused, or could not be fetched. */
-  readonly problem: string | null;
-  /** The newest upstream release of the same major, when it is newer than the one running. */
-  readonly newerRelease: string | null;
-  /** The newest upstream release when it is a new major, which only a reviewed 10db update brings. */
-  readonly newerMajor: string | null;
-  /** When the running release was adopted by itself; null while the pin runs. */
-  readonly lastUpdatedAt: string | null;
-  /** A release that failed a check or kept crashing sessions, and why; it is not tried again on its own. */
-  readonly setAside: { readonly version: string; readonly reason: string } | null;
 }
 
 /**
@@ -186,7 +167,6 @@ export interface PinnedToolsOptions {
   readonly fetchIntegrity?: FetchIntegrity;
   /** CI's verdicts on the releases it tried (`agent-checks.ts`); a release it failed is not adopted. */
   readonly fetchChecks?: FetchChecks;
-  readonly releaseCheckMs?: number;
   /** The wait of each `--version` attempt; a copy is refused when the last one fails. */
   readonly probeTimeoutsMs?: readonly number[];
   /** How soon a copy refused for not running is probed again. */
@@ -230,7 +210,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
   const releases = new Map<AgentTool, AgentPin>();
   for (const tool of tools) {
     releases.set(tool, effectiveRelease(pins[tool], updatesOf(tool).adopted));
-    state.set(tool, { state: AgentState.Fetching, path: null, version: null, problem: null });
+    state.set(tool, { state: AgentCopyState.Fetching, path: null, version: null, problem: null });
   }
   const releaseOf = (tool: AgentTool): AgentPin => releases.get(tool) ?? pins[tool];
   const isAdopted = (tool: AgentTool): boolean => releaseOf(tool) !== pins[tool];
@@ -273,12 +253,12 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
         );
       // Only the daemon's own verified copy lets an older release go.
       if (override === undefined) await prunePinned(options.dataDir, release, keptBeside(tool));
-      settle(tool, { state: AgentState.Ready, path, version, problem: null });
+      settle(tool, { state: AgentCopyState.Ready, path, version, problem: null });
     } catch (error) {
       const refusal =
         error instanceof PinnedToolError ? error : new PinnedToolError(release, messageOf(error));
       settle(tool, {
-        state: AgentState.Refused,
+        state: AgentCopyState.Refused,
         path: null,
         version: null,
         problem: refusal.message,
@@ -310,7 +290,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     if (stopped || rechecks.has(tool)) return;
     const timer = setTimeout(() => {
       rechecks.delete(tool);
-      if (state.get(tool)?.state === AgentState.Refused) void prepare(tool);
+      if (state.get(tool)?.state === AgentCopyState.Refused) void prepare(tool);
     }, options.probeRecheckMs ?? PROBE_RECHECK_MS);
     timer.unref();
     rechecks.set(tool, timer);
@@ -338,7 +318,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
   function prepare(tool: AgentTool, replaceRefused = false): Promise<void> {
     const running = inFlight.get(tool);
     if (running) return running;
-    settle(tool, { state: AgentState.Fetching });
+    settle(tool, { state: AgentCopyState.Fetching });
     return exclusive(tool, () => check(tool, replaceRefused));
   }
 
@@ -446,7 +426,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
     });
     releases.set(tool, adopted.release);
     settle(tool, {
-      state: AgentState.Ready,
+      state: AgentCopyState.Ready,
       path: adopted.path,
       version: adopted.printed,
       problem: null,
@@ -461,7 +441,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       link === null ||
       decision.kind !== UpdateDecision.Adopt ||
       decision.version === null ||
-      state.get(tool)?.state !== AgentState.Ready ||
+      state.get(tool)?.state !== AgentCopyState.Ready ||
       !link.autoUpdate()
     )
       return;
@@ -503,7 +483,7 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
       setAside: { version: adopted.version, reason: CRASHED_SESSIONS, at },
     });
     releases.set(tool, effectiveRelease(pins[tool], back));
-    settle(tool, { state: AgentState.Fetching, path: null, version: null });
+    settle(tool, { state: AgentCopyState.Fetching, path: null, version: null });
     await check(tool, false);
   }
 
@@ -513,13 +493,13 @@ export function startPinnedTools(options: PinnedToolsOptions): RunningAgentTools
   ]);
   const timer = setInterval(() => {
     void retry();
-  }, options.releaseCheckMs ?? RELEASE_CHECK_MS);
+  }, RELEASE_CHECK_MS);
   timer.unref();
 
   function retry(): Promise<void> {
     const fetches = tools
-      .filter((tool) => state.get(tool)?.state !== AgentState.Ready)
-      .map((tool) => prepare(tool, state.get(tool)?.state === AgentState.Refused));
+      .filter((tool) => state.get(tool)?.state !== AgentCopyState.Ready)
+      .map((tool) => prepare(tool, state.get(tool)?.state === AgentCopyState.Refused));
     const releasesChecked = checkReleases();
     const adoption = Promise.all([releasesChecked, ...fetches]).then(considerAll);
     working = Promise.all([working, adoption]);

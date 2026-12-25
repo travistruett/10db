@@ -1,12 +1,9 @@
 import {
   BuilderOwns,
   CARD_NO_PUSH,
-  CARD_RESOLUTION,
   clipText,
-  InboxState,
   Urgency,
   type CardBrief,
-  type CardResolution,
   type InboxItemDto,
   type InboxOption,
   type ProjectId,
@@ -14,7 +11,6 @@ import {
 import {
   findOpenByFoldKey,
   getAppSetting,
-  getInboxItem,
   getProject,
   setAppSetting,
   updateInboxItem,
@@ -25,7 +21,7 @@ import {
 import { z } from 'zod';
 import { BY_ANSWER, CardTier, decidedByBuilder } from './card-tier';
 import { CAUSE_SYMPTOMS, causeSymptomsOf, withHoldingUp, withSymptom } from './cause-detail';
-import { flagCard } from './service';
+import { flagCard, resolveCard } from './service';
 
 /** The answers a gate-crash card offers; the first is what the card recommends. */
 export const GateCrashAnswer = {
@@ -207,15 +203,6 @@ export function attachToGateCrashCause(
  */
 export function closeGateCrashCause(ctx: WriteContext, projectId: ProjectId, reason: string): void {
   const open = openGateCrashCause(ctx.tx, projectId);
-  if (open !== undefined) {
-    const item = getInboxItem(ctx.tx, open.id);
-    if (item.state === InboxState.Open) {
-      const resolution: CardResolution = { by: '10db', reason };
-      updateInboxItem(ctx, item.id, {
-        state: InboxState.Resolved,
-        detail: { ...item.detail, [CARD_RESOLUTION]: resolution },
-      });
-    }
-  }
+  if (open !== undefined) resolveCard(ctx, open.id, reason);
   setAppSetting(ctx, closedKey(projectId), ctx.now);
 }

@@ -1,5 +1,7 @@
 import {
+  Answerer,
   ConflictError,
+  fromAgent,
   InvalidError,
   passPagesProblem,
   PassState,
@@ -9,6 +11,7 @@ import {
   type ProjectDto,
   type TaskDto,
   type TaskId,
+  type PassPageWaitDto,
 } from '@10db/contracts';
 import {
   getBatch,
@@ -33,7 +36,6 @@ import {
   type DeliveryContext,
   type NewPageTask,
   type PassOpenDeps,
-  type PassPageWait,
   passCheckout,
   refuseBeforeReady,
 } from '../delivery';
@@ -44,7 +46,7 @@ import {
 /** What Add Page did: the tasks now in the pass, in the order named, and those that wait for a page. */
 export interface PassJoined {
   readonly joined: readonly TaskId[];
-  readonly waiting: readonly PassPageWait[];
+  readonly waiting: readonly PassPageWaitDto[];
 }
 
 /** Throws what refuses these tasks and pages a place in the pass, read from the database. */
@@ -77,14 +79,15 @@ function refuseJoin(
  * Adds a task with no brief for each of `pages`, and the open tasks named, to the open pass: in one
  * write, each joins the pass, gets its run in the pass's batch on the implement step alone, and claims
  * its pages, a page another task holds making it wait with the holder named. Then, still in the job,
- * each task with saved work has it put back, and only after that, when the builder wrote one, each is
- * sent `firstMessage`, so no page starts on a folder half put back. Refused while Your folder is off
+ * each task with saved work has it put back, and only after that, when there is one, each is sent
+ * `firstMessage`, under the mark when an agent wrote it, so no page starts on a folder half put back. Refused while Your folder is off
  * the pass's branch. A refusal rejects and joins nothing.
  */
 export async function joinPass(
   ctx: DeliveryContext,
   passId: PassId,
   input: PassJoinRequest,
+  by: Answerer,
   deps: PassOpenDeps,
 ): Promise<PassJoined> {
   const db = ctx.state.db;
@@ -131,12 +134,11 @@ export async function joinPass(
    * is refused in words that say so, and the builder sends the message from each page.
    */
   function sendFirstMessage(joined: PassJoined): void {
-    const { firstMessage } = input;
-    if (firstMessage === null) return;
+    if (input.firstMessage === null) return;
+    const body = by === Answerer.Agent ? fromAgent(input.firstMessage) : input.firstMessage;
     try {
       ctx.state.write((w) => {
-        for (const id of joined.joined)
-          insertBuilderMessage(w, id, { body: firstMessage, files: [] });
+        for (const id of joined.joined) insertBuilderMessage(w, id, { body, files: [] });
       });
     } catch (error) {
       const titles = joined.joined.map((id) => getTask(db, id).title).join(', ');

@@ -1,8 +1,8 @@
 import { ClaimKind, isTerminal, NotFoundError, WorkstreamId } from '@10db/contracts';
 import {
+  readAppSetting,
   activeClaims,
   deleteAppSetting,
-  getAppSetting,
   getWorkstreamRow,
   setAppSetting,
   type DbReader,
@@ -48,13 +48,11 @@ export const deadlockNoticeKey = (a: WorkstreamId, b: WorkstreamId): string =>
 
 /** Unset or unreadable reads as no pairs. */
 function readPairs(db: DbReader): DeadlockPair[] {
-  const parsed = z.array(DeadlockPair).safeParse(getAppSetting(db, CLAIM_DEADLOCKS_KEY));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, CLAIM_DEADLOCKS_KEY, z.array(DeadlockPair), []);
 }
 
 function readTaken(db: DbReader): TakenClaims[] {
-  const parsed = z.array(TakenClaims).safeParse(getAppSetting(db, CLAIMS_TAKEN_KEY));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, CLAIMS_TAKEN_KEY, z.array(TakenClaims), []);
 }
 
 function writePairs(w: WriteContext, pairs: readonly DeadlockPair[]): void {

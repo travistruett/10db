@@ -63,6 +63,7 @@ export interface UndoMoves {
   /** Puts a project's settings back; a `ConflictError` naming those that changed since the agent set them. */
   restoreProjectFields(
     action: Extract<UndoAction, { kind: 'restore_project_fields' }>,
+    by: Answerer,
   ): Promise<void>;
 }
 
@@ -105,7 +106,7 @@ export function createActivityActions(deps: {
   }
 
   /** Each kind of `UndoAction` is one move; a move that fails throws and the row stays as it was. */
-  async function perform(action: UndoAction): Promise<void> {
+  async function perform(action: UndoAction, by: Answerer): Promise<void> {
     switch (action.kind) {
       case 'move_project':
         deps.moves.moveProject(action.projectId, action.accountId);
@@ -126,7 +127,7 @@ export function createActivityActions(deps: {
         });
         return;
       case 'restore_project_fields':
-        await deps.moves.restoreProjectFields(action);
+        await deps.moves.restoreProjectFields(action, by);
         return;
     }
   }
@@ -140,7 +141,7 @@ export function createActivityActions(deps: {
         throw new ConflictError(`This ${what} can't be undone now: ${decision.undo.reason}`);
       }
       if (undoneRows(db).has(seq)) throw new ConflictError(`This ${what} was already undone`);
-      await perform(decision.undo.action);
+      await perform(decision.undo.action, by);
       deps.state.write((ctx) => {
         markRowUndone(ctx, seq);
         postNotice(ctx, {

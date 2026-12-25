@@ -158,7 +158,6 @@ export interface WatchpointCoverageDeps {
   /** Told when a count that was being made lands, so a page that showed `counting` asks again. */
   readonly landed: (projectId: ProjectId) => void;
   readonly logger: Pick<Logger, 'warn'>;
-  readonly scheduleMs?: number;
   readonly now?: () => number;
 }
 
@@ -392,7 +391,7 @@ export function createWatchpointCoverage(deps: WatchpointCoverageDeps): Watchpoi
               'a background watchpoint count failed',
             );
           });
-        }, deps.scheduleMs ?? SCHEDULE_MS),
+        }, SCHEDULE_MS),
       );
     },
     stop() {

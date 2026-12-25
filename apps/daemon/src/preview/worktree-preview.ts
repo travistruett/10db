@@ -5,6 +5,7 @@ import {
   type CopyId,
   type PermissionRuleDto,
   type ProjectDto,
+  appPortOf,
 } from '@10db/contracts';
 import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
@@ -89,11 +90,6 @@ interface Run {
   readonly done: Promise<GateResult | null>;
   readonly ledger: PreviewLedger | null;
 }
-
-const portOf = (appUrl: string): number => {
-  const url = new URL(appUrl);
-  return url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
-};
 
 const tailOf = (output: string): string => output.trim().split('\n').slice(-TAIL_LINES).join('\n');
 
@@ -204,7 +200,7 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
         why: "a worktree's preview needs Allow localhost in Project Settings › Sandbox: the gate's sandbox lets nothing listen without it",
       };
     if (stopped() || input.signal.aborted) return { ok: false, why: 'the check was stopped' };
-    const port = await pickPort(new Set([portOf(appUrl), ...input.avoid]));
+    const port = await pickPort(new Set([appPortOf(appUrl), ...input.avoid]));
     if (port === null) return { ok: false, why: 'no free port was found for its preview' };
     const own = AppUrl.parse(addressOnPort(appUrl, port));
     // Whether the shared address answered before: a command that hard-codes its port serves there instead.
@@ -224,7 +220,7 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
       if (result?.exitCode !== 0) failed.result = result;
     });
     const deadline = Date.now() + timing.answerWithinMs;
-    const howToMove = `10db runs it with PORT=${String(port)}${new URL(appUrl).port === '' ? '' : ` and moves ${String(portOf(appUrl))} on its command line to ${String(port)}`}; make it take its port from that, so a worktree can serve its own app`;
+    const howToMove = `10db runs it with PORT=${String(port)}${new URL(appUrl).port === '' ? '' : ` and moves ${String(appPortOf(appUrl))} on its command line to ${String(port)}`}; make it take its port from that, so a worktree can serve its own app`;
     /** Read through a call: the lane may end during an await. */
     const laneEnded = (): boolean => input.signal.aborted;
     for (;;) {

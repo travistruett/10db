@@ -2,6 +2,7 @@ import {
   agentWordsOf,
   Answerer,
   InboxState,
+  isFromAgent,
   OUTPUT_TAIL_CHARS,
   PermissionChoice,
   type ConversationItemDto,
@@ -65,25 +66,27 @@ function answeredLine(card: InboxItemDto): {
   if (choice === undefined) return null;
   const note = card.answer?.note;
   const call = askedOf(card);
-  const who = card.answer?.answerer === Answerer.Agent ? 'An agent' : 'You';
+  const agents = card.answer?.answerer === Answerer.Agent;
+  const who = agents ? 'An agent' : 'You';
+  const forYou = agents ? ' for you' : '';
   switch (choice) {
     case PermissionChoice.AllowOnce:
-      return { text: `${who} allowed`, call, tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: forYou, tone: 'allowed' };
     case PermissionChoice.AllowWorkstream:
-      return { text: `${who} allowed`, call, tail: ' for the session', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: `${forYou} for the session`, tone: 'allowed' };
     case PermissionChoice.AllowProject:
-      return { text: `${who} allowed`, call, tail: ' in the project', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: `${forYou} in the project`, tone: 'allowed' };
     case PermissionChoice.AllowChat:
-      return { text: `${who} allowed`, call, tail: ' in this turn', tone: 'allowed' };
+      return { text: `${who} allowed`, call, tail: `${forYou} in this turn`, tone: 'allowed' };
     case PermissionChoice.Deny:
       return {
         text: `${who} said no to`,
         call,
-        ...(note === undefined ? {} : { tail: `: ${agentWordsOf(note)}` }),
+        tail: note === undefined ? forYou : `${forYou}: ${agentWordsOf(note)}`,
         tone: 'refused',
       };
     default:
-      return { text: `${who} answered: ${choice}`, tone: 'info' };
+      return { text: `${who} answered${forYou}: ${choice}`, tone: 'info' };
   }
 }
 
@@ -104,7 +107,13 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
     files.length === 0 && item.mentions.length === 0 && line === null
       ? null
       : createElement(MentionChips, { files, paths: item.mentions, waiting: line });
-  return { kind: 'builder', id: item.id, text: item.text, extra };
+  return {
+    kind: 'builder',
+    id: item.id,
+    text: agentWordsOf(item.text),
+    agents: isFromAgent(item.text),
+    extra,
+  };
 }
 
 /**

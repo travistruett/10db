@@ -111,8 +111,7 @@ export const TASKS_ACTIONS = {
     name: 'tasks.send-message',
     says: "Write in a task's thread, with pictures if you have them",
     did: "wrote in a task's thread",
-    who: Who.Partly,
-    yours: 'a message in a session that has Full access',
+    who: Who.Agent,
     body: { kind: 'form', schema: TaskThreadForm, files: ['picture'] },
   },
   'POST /tasks/:taskId/thread/:messageId/send-to-agent': {
@@ -120,7 +119,7 @@ export const TASKS_ACTIONS = {
     says: 'Send the text a notice offers to the agent on a task',
     did: 'sent the text a notice offers to the agent on a task',
     who: Who.Partly,
-    yours: 'a message in a session that has Full access',
+    yours: 'the go-ahead for a call auto mode stopped',
   },
   'GET /tasks/:taskId/session': {
     name: 'tasks.get-workplace',
@@ -154,8 +153,8 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/attachments/:attachmentId/open': {
     name: 'tasks.open-attachment',
     says: "Open a task's attached file on this Mac",
-    did: "opened a task's attached file on this Mac",
     who: Who.Agent,
+    quiet: true,
   },
   'GET /tasks/:taskId/links': {
     name: 'tasks.list-links',
@@ -230,8 +229,8 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/open-in-editor': {
     name: 'tasks.open-in-editor',
     says: "Open a task's copy in the editor on this Mac",
-    did: "opened a task's copy in the editor on this Mac",
     who: Who.Agent,
+    quiet: true,
   },
   'GET /tasks/:taskId/discussion': {
     name: 'tasks.get-discussion',

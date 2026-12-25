@@ -206,7 +206,7 @@ export function createBuilderTools(
           boardStatus: task.boardStatus,
           boardColumnId: task.boardColumnId,
         })),
-    [BuilderToolName.CreateTask]: async (args) => {
+    [BuilderToolName.CreateTask]: async (args, by) => {
       const { projectId, kinds: named, ...loose } = BuilderToolInputs.create_task.parse(args);
       const trimmed = {
         ...loose,
@@ -219,9 +219,9 @@ export function createBuilderTools(
       };
       const refusal = newTaskRefusal(trimmed);
       if (refusal !== null) throw new DomainError('invalid', refusal);
-      return taskSummary(await services.createTask(projectId, NewTaskInput.parse(trimmed)));
+      return taskSummary(await services.createTask(projectId, NewTaskInput.parse(trimmed), by));
     },
-    [BuilderToolName.EditTask]: async (args) => {
+    [BuilderToolName.EditTask]: async (args, by) => {
       const { taskId, kinds: named, ...changes } = BuilderToolInputs.edit_task.parse(args);
       const patch: Record<string, unknown> = { ...changes };
       if (named !== undefined) {
@@ -240,7 +240,7 @@ export function createBuilderTools(
         if (criteria.length === 0) throw new DomainError('invalid', NEW_TASK_NO_CRITERIA);
         patch['acceptanceCriteria'] = criteria;
       }
-      return taskSummary(await services.patchTask(taskId, AuthoredTaskPatch.parse(patch)));
+      return taskSummary(await services.patchTask(taskId, AuthoredTaskPatch.parse(patch), by));
     },
     [BuilderToolName.RemoveTask]: (args) =>
       taskSummary(services.removeTask(BuilderToolInputs.remove_task.parse(args).taskId)),

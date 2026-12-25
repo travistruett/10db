@@ -10,20 +10,14 @@ const ENDPOINTS: Readonly<Record<string, boolean>> = {
   'ALL /mcp': false,
 };
 
-/** The partly open actions whose own route refuses what stays the builder's. */
-const HELD_BY_THE_ROUTE: ReadonlySet<string> = new Set([
-  'PATCH /projects/:projectId',
-  'POST /projects/:projectId/tasks',
-  'PATCH /tasks/:taskId',
-  'POST /tasks/:taskId/remove',
-  'GET /projects/:projectId/evals/:suiteKey/live/billing',
-  'POST /projects/:projectId/evals/:suiteKey/live/runs',
-]);
-
-interface MatchedRoute {
+export interface MatchedRoute {
   readonly method: string;
   readonly path: string;
 }
+
+/** A matched route as the table names it. A HEAD is matched as its GET. */
+export const routeKey = ({ method, path }: MatchedRoute): string =>
+  `${method === 'HEAD' ? 'GET' : method} ${path}`;
 
 /** The error a refused call gets, with a message an agent can pass on to the builder. */
 export interface Refusal {
@@ -93,10 +87,10 @@ export function agentRefusal(route: string): Refusal | null {
       return NOT_AN_ACTION;
     case Who.Builder:
       return onlyYours(action.because ?? Because.Limit);
-    case Who.Partly:
-      return HELD_BY_THE_ROUTE.has(route) ? null : onlyYours(Because.Limit);
+    // An action that asks first is asked about after the gate (`ask-first.ts`), and a partly open one's own route
+    // refuses what stays the builder's.
     case Who.AskFirst:
-      return onlyYours(Because.Limit);
+    case Who.Partly:
     case Who.Agent:
       return null;
   }
@@ -104,14 +98,14 @@ export function agentRefusal(route: string): Refusal | null {
 
 /**
  * Why an agent may not make a request, given every route Hono matched for it: each has to be open, not only the
- * one that answers, so a route a broader pattern shadows is judged too. A HEAD is matched as its GET, and a
- * request that only the global middleware matched is refused.
+ * one that answers, so a route a broader pattern shadows is judged too. A request that only the global
+ * middleware matched is refused.
  */
 export function agentRequestRefusal(matched: readonly MatchedRoute[]): Refusal | null {
   const routes = matched.filter((route) => !isGlobalMiddleware(route));
   if (routes.length === 0) return NOT_AN_ACTION;
-  for (const { method, path } of routes) {
-    const refusal = agentRefusal(`${method === 'HEAD' ? 'GET' : method} ${path}`);
+  for (const route of routes) {
+    const refusal = agentRefusal(routeKey(route));
     if (refusal !== null) return refusal;
   }
   return null;

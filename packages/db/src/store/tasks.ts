@@ -1966,6 +1966,24 @@ function listedTaskRows(db: DbReader, projectId: ProjectId, only?: SQL) {
     .all();
 }
 
+function countListedTasks(db: DbReader, where: SQL): number {
+  const row = db.select({ n: count() }).from(schema.tasks).where(and(listedTask, where)).get();
+  return row?.n ?? 0;
+}
+
+/** How many tasks are in a column the builder added. */
+export function countTasksInColumn(db: DbReader, id: BoardColumnId): number {
+  return countListedTasks(db, eq(schema.tasks.boardColumnId, id));
+}
+
+/** How many tasks of any project name the kind, by its key. */
+export function countTasksOfKind(db: DbReader, key: string): number {
+  return countListedTasks(
+    db,
+    sql`EXISTS (SELECT 1 FROM json_each(${schema.tasks.kinds}) WHERE json_extract(value, '$.key') = ${key})`,
+  );
+}
+
 /**
  * `taskFacts` for every task of a project at once. A dependency is read whatever its status, since a
  * removed task still holds up the one that waits on it.

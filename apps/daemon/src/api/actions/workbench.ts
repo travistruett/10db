@@ -17,11 +17,6 @@ export const WORKBENCH_ACTIONS = {
     who: Who.Agent,
     query: PassesQuery,
   },
-  'GET /passes/:passId': {
-    name: 'workbench.get-pass',
-    says: 'Get a Workbench pass with its pages and turns',
-    who: Who.Agent,
-  },
   'GET /projects/:projectId/pass-start': {
     name: 'workbench.get-start-options',
     says: 'See what opening a Workbench pass on a project would start from',
@@ -74,8 +69,8 @@ export const WORKBENCH_ACTIONS = {
   'POST /passes/:passId/open-in-editor': {
     name: 'workbench.open-in-editor',
     says: "Open a Workbench pass's copy in the editor on this Mac",
-    did: "opened a Workbench pass's copy in the editor on this Mac",
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: PassOpenInEditorRequest },
   },
   'GET /passes/:passId/close': {

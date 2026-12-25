@@ -98,7 +98,7 @@ export function startPendingSkipFollowUps(deps: SkipFollowUpDeps): void {
 }
 
 /** Tells the follow-up's task why it waits, once: a pass over it again with the same reason writes nothing. */
-function sayWhyItWaits(deps: SkipFollowUpDeps, taskId: TaskId, reason: string): void {
+export function sayWhyItWaits(deps: SkipFollowUpDeps, taskId: TaskId, reason: string): void {
   deps.state.write((ctx) => {
     const said = listTaskThread(ctx.tx, taskId).findLast((m) => m.kind === TaskMessageKind.Notice);
     if (said?.body !== reason) insertSystemNotice(ctx, taskId, reason);

@@ -23,6 +23,7 @@ import {
 import type { Git } from '../git';
 import type { Clock } from '../clock';
 import type { ReadRepoFile } from '../trust';
+import { mapAtMost } from '../map-at-most';
 import { suggestAppStart } from './app-start-suggestion';
 import { callsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
 import type { ListenerReader } from './listening-ports';
@@ -54,8 +55,6 @@ export interface SuggestSettingsDeps {
   readonly probe: AddressProbe;
   /** Writes the dev login command; null leaves it unsuggested. */
   readonly asker: AreaNamer | null;
-  /** Overrides `NAMING_MS`. */
-  readonly askMs?: number;
   readonly daemonPort: () => number | null;
   readonly clock: Clock;
 }
@@ -91,12 +90,7 @@ const depth = (path: string): number => path.split('/').length;
 
 /** The texts of `paths` that could be read, by path, in the order given, a few reads at a time. */
 async function readAll(read: Reader, paths: readonly string[]): Promise<Map<string, string>> {
-  const texts: (string | null)[] = new Array<string | null>(paths.length).fill(null);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    for (let i = next++; i < paths.length; i = next++) texts[i] = await read(paths[i] ?? '');
-  };
-  await Promise.all(Array.from({ length: Math.min(READS_AT_ONCE, paths.length) }, worker));
+  const texts = await mapAtMost(paths, READS_AT_ONCE, read);
   const found = new Map<string, string>();
   paths.forEach((path, i) => {
     const text = texts[i];
@@ -174,7 +168,7 @@ async function devLogin(
   const text = await askWithin(
     deps.asker,
     devLoginPrompt(found, evidence),
-    deps.askMs ?? NAMING_MS,
+    NAMING_MS,
     signal,
     project,
     deps.clock,

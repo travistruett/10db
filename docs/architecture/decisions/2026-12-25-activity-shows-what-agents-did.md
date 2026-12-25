@@ -10,13 +10,16 @@ touched by name, and the tool the agent says it runs in. A read, a refusal and a
 run when its action takes one and the answer says so; the request's word is not enough, since a route that takes none
 drops it and makes the change.
 
-- **Quiet actions.** An entry of the actions table marked `quiet` leaves no line, because the action leaves its own that
-  names the agent: an answered card, a held task, an undone line, and a project's settings.
+- **Quiet actions.** An entry of the actions table marked `quiet` leaves no line, for one of two reasons. The action
+  leaves its own that names the agent: an answered card, a held task, an undone line, and a project's settings. Or it
+  keeps nothing and changes nothing the builder would see later: reading a folder, a suggestion, checking a sign-in,
+  fetching a list again, opening something in an editor. One that keeps what it found is told.
 - **A project's settings.** The line gives each changed field by its label in Settings, the old value and the new, both
   read in the write that makes the change, so another writer's value is never told as the agent's. Its
   Undo puts back those fields alone, and only while each still holds what the agent set; otherwise it changes nothing and
   names the ones that changed since. Each such line stands alone: folding two would leave one Undo for both. A patch that
-  splits an area has no Undo, since the split renamed the area in open tasks too.
+  splits an area has no Undo, since the split renamed the area in open tasks too. An agent may undo only what it could
+  have set back itself, so it can't undo its way to an account billed by use or out of a hold.
 - **Nothing else has an Undo here.** What an agent removes for good asks first instead.
 - **The tool is a claim.** The skill and the builder's MCP bridge send `x-10db-client` (`claude-code`, `codex` or
   `other`) from the environment or the MCP client's name. Nothing checks it and nothing is allowed by it, so a row says

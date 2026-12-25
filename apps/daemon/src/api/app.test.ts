@@ -1,6 +1,7 @@
 import {
   ANSWERER_HEADER,
   Answerer,
+  CopyId,
   SKILL_VERSION_HEADER,
   DevUiConnectionDto,
   mintId,
@@ -149,21 +150,56 @@ describe('who answered a card', () => {
       // Another credential's routes: the served app and a device's pairing take none, the stream a ticket.
       if (/^\w+ (\/app(\/\*)?|\/devices\/pair|\/events\/stream)$/.test(route)) continue;
       const refusal = JSON.stringify(agentRefusal(route));
-      const open = who === Who.Agent || (who === Who.Partly && refusal === 'null');
+      const open = who === Who.Agent || who === Who.Partly;
       for (const headers of NOT_THE_BUILDER) {
         const { status, text } = await answer(route, headers);
-        // The credential's own check may refuse it first, with a 401.
-        if (open ? status === 403 || status === 401 : status !== 401 && text !== refusal)
-          wrong.push(`${route} (${who}) -> ${String(status)} ${text}`);
+        // One that asks first isn't refused, and doesn't run either.
+        const wrongly =
+          who === Who.AskFirst
+            ? status < 400 || status === 401 || status === 403
+            : // The credential's own check may refuse it first, with a 401.
+              open
+              ? status === 403 || status === 401
+              : status !== 401 && text !== refusal;
+        if (wrongly) wrong.push(`${route} (${who}) -> ${String(status)} ${text}`);
       }
-      if (!open && (await answer(route, BUILDER)).text === refusal)
+      if (refusal !== 'null' && (await answer(route, BUILDER)).text === refusal)
         wrong.push(`${route}, the builder`);
     }
     expect(wrong).toEqual([]);
   });
 
-  it("keeps the account and the cap of a live eval, a project's settings and saved work for the builder", async () => {
-    const calls = { patchProject: 0, startEvalLive: 0 };
+  it('answers an agent that opens an app with its plain address, and the builder with the sign-in link', async () => {
+    const link = 'http://me:pass@127.0.0.1:4100/login?token=s3cret#t';
+    const opened = {
+      ok: true,
+      url: link,
+      signedIn: true,
+      copyId: CopyId.parse('0a1b2c3d4e5f'),
+      signedOutBecause: null,
+      route: '/settings',
+    } as const;
+    const api = app(
+      stubServices({
+        openProjectApp: () => Promise.resolve(opened),
+        openTaskPreview: () => Promise.resolve(opened),
+      }),
+    );
+    for (const path of [`/projects/${mintId('Project')}/app`, `/tasks/${mintId('Task')}/preview`]) {
+      const answer = async (headers: Record<string, string>): Promise<unknown> =>
+        (await api.request(path, { method: 'POST', headers })).json();
+      for (const headers of NOT_THE_BUILDER)
+        expect(await answer(headers), path).toEqual({
+          ...opened,
+          url: 'http://127.0.0.1:4100/',
+          signedIn: false,
+        });
+      expect(await answer(BUILDER), path).toEqual(opened);
+    }
+  });
+
+  it('keeps the account and the cap of a live eval for the builder', async () => {
+    let started = 0;
     const services = stubServices({
       evalLiveBilling: () =>
         Promise.resolve({
@@ -179,12 +215,8 @@ describe('who answered a card', () => {
           keyLimitRemainingUsd: null,
         }),
       startEvalLive: () => {
-        calls.startEvalLive += 1;
+        started += 1;
         throw new Error('reached startEvalLive');
-      },
-      patchProject: () => {
-        calls.patchProject += 1;
-        throw new Error('reached patchProject');
       },
     });
     const api = app(services);
@@ -200,20 +232,16 @@ describe('who answered a card', () => {
       ['POST', liveRuns, { previewHash: 'hash', accountId: mintId('Account') }],
       ['POST', liveRuns, { previewHash: 'hash', capUsd: 1.5 }],
       ['GET', `${project}/evals/quality/live/billing?account=${mintId('Account')}`],
-      ['PATCH', project, { hazards: [], gateCommand: 'make gate' }],
     ];
     for (const headers of NOT_THE_BUILDER)
       for (const [method, path, body] of refused)
         expect((await send(method, path, headers, body)).status, `${method} ${path}`).toBe(403);
-    expect(calls).toEqual({ patchProject: 0, startEvalLive: 0 });
+    expect(started).toBe(0);
 
     const agent = { Authorization: `Bearer ${SKILL_TOKEN}` };
-    await send('PATCH', project, agent, { hazards: [] });
-    await send('PATCH', project, BUILDER, { gateCommand: 'make gate' });
-    expect(calls.patchProject).toBe(2);
     await send('POST', liveRuns, agent, { previewHash: 'hash', capUsd: 1 });
     await send('POST', liveRuns, BUILDER, { previewHash: 'hash', capUsd: 1.5 });
-    expect(calls.startEvalLive).toBe(2);
+    expect(started).toBe(2);
   });
 });
 
@@ -345,7 +373,6 @@ describe('shape routes', () => {
       ['GET', `/projects/${projectId}/shapes`],
       ['GET', `/shapes/${shapeId}`],
       ['POST', `/shapes/${shapeId}/convert`],
-      ['POST', `/shapes/${shapeId}/files`],
       ['PATCH', `/shapes/${shapeId}/proposals/${mintId('ShapeProposal')}`],
     ] as const)
       expect((await app().request(path, { method })).status).toBe(401);

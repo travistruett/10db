@@ -80,6 +80,7 @@ export * from './research';
 export * from './research-topics';
 export * from './review';
 export * from './pick-fence';
+export * from './plain-object';
 export * from './stream-ticket';
 export * from './ids';
 export * from './gate-check';

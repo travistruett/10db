@@ -1,8 +1,10 @@
 import {
   ACTIVE_STATES,
+  Answerer,
   AreaRole,
   ClaimKind,
   ConflictError,
+  fromAgent,
   InvalidError,
   mintId,
   PASS_PAGE_CAP_DEFAULT,
@@ -14,7 +16,6 @@ import {
   slugOf,
   StepRole,
   TaskStatus,
-  type BatchDto,
   type BatchId,
   type ChatId,
   type Effort,
@@ -22,8 +23,9 @@ import {
   type Notice,
   type AreaDef,
   PassCopyState,
-  type PassDto,
   type PassId,
+  type PassOpenedDto,
+  type PassPageWaitDto,
   type ProjectDto,
   type ProjectId,
   type StepPlanDto,
@@ -92,9 +94,9 @@ export interface PassOpenInput {
   /**
    * Each page's first turn starts from a message, written with the pass: `firstMessage`, else the task's
    * description. A page the open made a task for from a page name has none, so it waits for the builder's
-   * first word. Absent, nothing is sent.
+   * first word. Either goes under the mark when an agent opened the pass. Absent, nothing is sent.
    */
-  readonly send?: { readonly firstMessage: string | undefined };
+  readonly send?: { readonly firstMessage: string | undefined; readonly by: Answerer };
 }
 
 /** What a put-back of a task's saved work did: the files it wrote, and those it left and named. */
@@ -127,19 +129,6 @@ export interface PassOpenDeps {
 export interface PassOpenWithCopyDeps extends PassOpenDeps {
   /** Runs the pass's copy once the pass is written. */
   readonly copies: Pick<PassCopyRuns, 'start'>;
-}
-
-/** A task whose page another task held when the pass opened: it waits for it. */
-export interface PassPageWait {
-  readonly taskId: TaskId;
-  readonly area: string;
-  readonly heldBy: TaskId;
-}
-
-export interface PassOpened {
-  readonly pass: PassDto;
-  readonly batch: BatchDto;
-  readonly waiting: readonly PassPageWait[];
 }
 
 /** `10db/<slug>-<6 hex>`: the pass's name and the last six hex digits of its id. */
@@ -264,14 +253,14 @@ export async function openPass(
   ctx: DeliveryContext,
   input: PassOpenInput,
   deps: PassOpenWithCopyDeps,
-): Promise<PassOpened> {
+): Promise<PassOpenedDto> {
   const db = ctx.state.db;
   const { project, pageCap, tasks, newPages } = checkPassOpen(db, input);
   const whole = input.wholeProject;
   const id = mintId('Pass');
   const batchId = mintId('Batch');
   const branch = passBranchName(input.name, id);
-  return new Promise<PassOpened>((resolve, reject) => {
+  return new Promise<PassOpenedDto>((resolve, reject) => {
     ctx.jobs.run(jobKey({ projectId: project.id, worktreePath: null }, JobQueue.Cut), async () => {
       try {
         // What held at the call may not hold now: a start, a batch or a pass slipped in.
@@ -292,7 +281,7 @@ export async function openPass(
     });
   });
 
-  async function open(): Promise<PassOpened> {
+  async function open(): Promise<PassOpenedDto> {
     // Refs only, as last fetched: the cut fetches the base and moves the start to what it finds.
     const { target, start } = await stackTarget(ctx, project.id).catch(() => ({
       target: null,
@@ -359,7 +348,7 @@ export async function openPass(
       stackOn(w, id, target);
       const leaseExpiresAt = new Date(ctx.clock.now().getTime() + deps.leaseMs).toISOString();
       const waiting = startPassTasks(w, project, id, inserted.batch.id, pageTasks, leaseExpiresAt);
-      if (input.send) sendFirstMessages(w, id, input.send.firstMessage);
+      if (input.send) sendFirstMessages(w, id, input.send);
       return { ...inserted, waiting };
     });
     ctx.logger.info(
@@ -378,10 +367,11 @@ export async function openPass(
 function sendFirstMessages(
   w: WriteContext,
   passId: PassId,
-  firstMessage: string | undefined,
+  send: NonNullable<PassOpenInput['send']>,
 ): void {
   for (const task of listPassTasks(w.tx, passId)) {
-    const body = firstMessage ?? task.description;
+    const words = send.firstMessage ?? task.description;
+    const body = send.by === Answerer.Agent ? fromAgent(words) : words;
     if (body.trim() !== '') insertBuilderMessage(w, task.id, { body, files: [] });
   }
 }
@@ -466,8 +456,8 @@ export function startPassTasks(
   batchId: BatchId,
   tasks: readonly TaskDto[],
   leaseExpiresAt: string,
-): PassPageWait[] {
-  const waiting: PassPageWait[] = [];
+): PassPageWaitDto[] {
+  const waiting: PassPageWaitDto[] = [];
   const areas = passAreasOf(w.tx, passId);
   for (const task of tasks) {
     const ws = insertPlannedWorkstream(w, task.id, passPlan(w.tx, task, passId), batchId);

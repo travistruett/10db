@@ -1,23 +1,12 @@
 import { BatchState, type BatchId } from '@10db/contracts';
 import { getBatch, getProject } from '@10db/db';
-import { FolderWaitCancelledError, type FolderHold } from '../folder-hold';
-import type { Git } from '../git';
-import type { InboxService } from '../inbox';
-import type { StateStore } from '../events';
-import type { Logger } from '../log';
+import { FolderWaitCancelledError } from '../folder-hold';
 import { resolveBranchReadyCards } from './branch-ready';
 import { wrongBranchCard } from './cards';
 import { batchCheckout } from './checkout';
+import type { CheckoutReturnDeps } from './checkout-return';
 import { raise } from './context';
 import { reserveGitNaming } from './folder-wait';
-
-export interface CheckoutSwitchDeps {
-  readonly state: StateStore;
-  readonly folderHold: FolderHold;
-  readonly git: Git;
-  readonly inbox: InboxService;
-  readonly logger: Logger;
-}
 
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -29,7 +18,7 @@ const message = (error: unknown): string =>
  * or a detached HEAD stays as it is, and a new card says why.
  */
 export async function switchToBatchBranch(
-  deps: CheckoutSwitchDeps,
+  deps: CheckoutReturnDeps,
   batchId: BatchId,
   opts: { readonly signal?: AbortSignal } = {},
 ): Promise<void> {

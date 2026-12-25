@@ -1,6 +1,6 @@
 import type { WorkstreamId } from './ids';
 
-export type DomainErrorCode = 'not_found' | 'conflict' | 'invalid' | 'upstream';
+export type DomainErrorCode = 'not_found' | 'conflict' | 'invalid' | 'upstream' | 'forbidden';
 
 /** An error the API maps to an HTTP status; its message is safe to show the builder. */
 export class DomainError extends Error {
@@ -39,6 +39,14 @@ export class UpstreamError extends DomainError {
   override readonly name = 'UpstreamError';
   constructor(message: string) {
     super('upstream', message);
+  }
+}
+
+/** A call an agent may not make: what it asks is the builder's alone. */
+export class ForbiddenError extends DomainError {
+  override readonly name = 'ForbiddenError';
+  constructor(message: string) {
+    super('forbidden', message);
   }
 }
 

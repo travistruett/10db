@@ -12,16 +12,21 @@ import {
 import { ProjectPatchRequest } from '../project-patch-route';
 import { type Actions, Because, Who } from './action';
 
+/** What a project keeps out of an agent's answer. */
+const HARNESS_ENV = "the values its Claude Code settings put in a session's environment";
+
 export const PROJECTS_ACTIONS = {
   'GET /projects': {
     name: 'projects.list',
     says: 'List the active projects with their settings',
     who: Who.Agent,
+    trims: HARNESS_ENV,
   },
   'GET /projects/archived': {
     name: 'projects.list-archived',
     says: 'List the archived projects',
     who: Who.Agent,
+    trims: HARNESS_ENV,
   },
   'POST /projects': {
     name: 'projects.create',
@@ -29,7 +34,8 @@ export const PROJECTS_ACTIONS = {
     did: 'added a project for a repository',
     who: Who.Partly,
     yours:
-      'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; an account billed by use in place of a plan; and work held for you landing by itself',
+      'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; and an account billed by use in place of a plan',
+    trims: HARNESS_ENV,
     body: { kind: 'json', schema: ProjectInput },
   },
   'PATCH /projects/:projectId': {
@@ -39,6 +45,7 @@ export const PROJECTS_ACTIONS = {
     quiet: true,
     yours:
       'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; a move from a plan to an account billed by use; and work held for you landing by itself',
+    trims: HARNESS_ENV,
     body: { kind: 'json', schema: ProjectPatchRequest },
   },
   'POST /projects/:projectId/archive': {
@@ -65,6 +72,7 @@ export const PROJECTS_ACTIONS = {
     says: "Set a project's icon from a PNG, JPEG or WebP",
     did: "set a project's icon",
     who: Who.Agent,
+    trims: HARNESS_ENV,
     body: { kind: 'file' },
   },
   'DELETE /projects/:projectId/icon': {
@@ -72,6 +80,7 @@ export const PROJECTS_ACTIONS = {
     says: "Put a project's initials back in place of its icon",
     did: "put a project's initials back in place of its icon",
     who: Who.Agent,
+    trims: HARNESS_ENV,
   },
   'GET /projects/:projectId/icon': {
     name: 'projects.get-icon',
@@ -181,21 +190,21 @@ export const PROJECTS_ACTIONS = {
   'POST /folders/inspect': {
     name: 'projects.inspect-folder',
     says: 'Read a folder to see what a new project there would start with',
-    did: 'read a folder to see what a new project there would start with',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: FolderInspectInput },
   },
   'POST /folders/propose-areas': {
     name: 'projects.propose-areas',
     says: 'Have a model propose areas for a repository, saving nothing',
-    did: 'had a model propose areas for a repository',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: AreaProposalInput },
   },
   'POST /projects/:projectId/workbench-setup': {
     name: 'projects.propose-workbench-setup',
     says: "Work out a project's pages and Workbench settings from its repository, saving nothing",
-    did: "worked out a project's pages and Workbench settings from its repository",
     who: Who.Agent,
+    quiet: true,
   },
 } as const satisfies Actions;

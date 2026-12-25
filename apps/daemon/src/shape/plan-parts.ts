@@ -4,6 +4,7 @@ import type { Provider } from '@10db/contracts';
 import {
   ConversationItemKind,
   EventType,
+  isFromAgent,
   ShapeMessageAuthor,
   ShapeMessageKind,
   ShapeOrigin,
@@ -500,7 +501,8 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
         // charged to this one. This line marks it instead.
         say(shapeId, ShapeMessageKind.Tool, FRESH_START_LINE, ShapeMessageAuthor.Claude);
       // A session that never heard the conversation is told what the builder has said so far: the
-      // builder's messages before the first one it is sent, by their place in the transcript.
+      // builder's messages before the first one it is sent, by their place in the transcript. An agent's is
+      // left out: it never shares a turn with the builder's.
       if (start.resume === null && !spoken) {
         const first = listQueuedTurnStarters(state.db, conv.id)[0];
         const at = first === undefined ? -1 : transcript.findIndex((m) => m.id === first.id);
@@ -508,7 +510,10 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
           ...transcript
             .slice(0, at < 0 ? transcript.length : at)
             .filter(
-              (m) => m.author === ShapeMessageAuthor.Builder && m.kind === ShapeMessageKind.Text,
+              (m) =>
+                m.author === ShapeMessageAuthor.Builder &&
+                m.kind === ShapeMessageKind.Text &&
+                !isFromAgent(m.body),
             )
             .map((m) => `[m:${m.id}] ${m.body}`),
         );

@@ -13,6 +13,9 @@ import {
 import { ReviewLinksQuery, ReviewShareQuery } from '../request-schemas';
 import { type Actions, Because, Who } from './action';
 
+/** What a review link keeps out of an agent's answer. */
+const LINK_ADDRESS = 'the name its address is served under';
+
 export const SHARING_ACTIONS = {
   'GET /sharing': {
     name: 'sharing.get',
@@ -141,12 +144,14 @@ export const SHARING_ACTIONS = {
     name: 'sharing.list-review-links',
     says: "List the links that show a task's build to other people",
     who: Who.Agent,
+    trims: LINK_ADDRESS,
     query: ReviewLinksQuery,
   },
   'GET /review-links/:id': {
     name: 'sharing.get-review-link',
     says: "Get one review link's state",
     who: Who.Agent,
+    trims: LINK_ADDRESS,
   },
   'GET /review-share': {
     name: 'sharing.check-shareable',
@@ -190,18 +195,21 @@ export const SHARING_ACTIONS = {
     says: 'Sign out everyone who has a review link open',
     did: 'signed out everyone who had a review link open',
     who: Who.AskFirst,
+    trims: LINK_ADDRESS,
   },
   'DELETE /review-links/:id': {
     name: 'sharing.revoke-review-link',
     says: 'Revoke a review link',
     did: 'revoked a review link',
     who: Who.AskFirst,
+    trims: LINK_ADDRESS,
   },
   'POST /review-links/revoke-all': {
     name: 'sharing.revoke-all-review-links',
     says: 'Revoke every review link',
     did: 'revoked every review link',
     who: Who.AskFirst,
+    trims: LINK_ADDRESS,
   },
   'GET /review-links/:id/notes': {
     name: 'sharing.list-review-notes',

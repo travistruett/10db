@@ -1,5 +1,5 @@
 import { basename, dirname, resolve } from 'node:path';
-import { ActionBodyKind, type ActionDto } from '@10db/contracts';
+import { ActionBodyKind, type ActionDto, CONFIRM_HEADER, ConfirmFirstDto } from '@10db/contracts';
 import { z } from 'zod';
 import { actionNamed, namesFile } from './actions-command';
 import type { CommandDeps } from './commands';
@@ -14,8 +14,7 @@ import { fieldsOf } from './schema-text';
 
 /** What stands for the input file when the JSON comes beside the command line. */
 const BESIDE = '-';
-/** The header that carries the code of an action that asks first. */
-const CONFIRM_HEADER = 'x-10db-confirm';
+/** Carries the code of an action that asks first. */
 const CONFIRM_FLAG = '--confirm';
 /** The most of an answer that is printed. */
 const PRINTED_MAX_BYTES = 200 * 1024;
@@ -224,12 +223,6 @@ function newFile(deps: CommandDeps, path: string): string {
   return at;
 }
 
-const AsksFirst = z.object({
-  error: z.literal('confirm'),
-  message: z.string(),
-  goes: z.array(z.string()),
-  code: z.string(),
-});
 const Refused = z.object({ message: z.string() });
 const Invalid = z.object({ issues: z.array(z.object({ path: z.string(), message: z.string() })) });
 
@@ -248,14 +241,14 @@ function confirming(args: readonly string[], code: string): string {
 function refusal(args: readonly string[], line: Line, answered: Answered): TendbError {
   const text = textOf(answered.bytes);
   const answer = parseJson(text);
-  const asks = AsksFirst.safeParse(answer);
+  const asks = ConfirmFirstDto.safeParse(answer);
   if (answered.status === 409 && asks.success) {
     const { message, goes, code } = asks.data;
     return new TendbError(
       [
         message,
         ...goes.map((each) => `- ${each}`),
-        `Nothing has changed. To go ahead, run this${line.input === BESIDE ? ' with the same input' : ''}:`,
+        `To go ahead, run this${line.input === BESIDE ? ' with the same input' : ''}:`,
         confirming(args, code),
       ].join('\n'),
       answered.status,

@@ -68,6 +68,10 @@ const SWEEP_ENDED_TEXT = 'The sweep this run belongs to has ended, so the run do
 /** What a refusal tells the builder; the sweep service speaks with the same words. */
 export const refusalText = (refusal: EvalLiveRefusal): string => REFUSAL_TEXT[refusal];
 
+/** The error a Run is refused with. */
+const refused = (refusal: EvalLiveRefusal, text = refusalText(refusal)): EvalLiveRefused =>
+  new EvalLiveRefused(refusal, text);
+
 /** A stop command ends the work inside the container; it gets this long. */
 const STOP_COMMAND_MS = 2 * 60 * 1000;
 const RECENT_RUNS = 5;
@@ -729,7 +733,7 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
     async preview(projectId, suiteKey, picked = []) {
       const project = getProject(state.db, projectId);
       const suite = suiteOf(projectId, suiteKey);
-      const refused =
+      const against =
         refusalOf(suite, project, null) ?? (picked.length > 0 ? pickRefusal(suite, picked) : null);
       const live = suite.live;
       const lastRunCostUsd = await lastCostUsd(project, suiteKey);
@@ -746,8 +750,8 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
         models: live?.models ?? null,
         lastRunCostUsd,
         previewHash: previewHash(suite, project, picked),
-        refusal: refused?.refusal ?? null,
-        running: refused?.running ? viewOf(refused.running) : null,
+        refusal: against?.refusal ?? null,
+        running: against?.running ? viewOf(against.running) : null,
       };
     },
 
@@ -783,14 +787,12 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       }
       // Nothing below awaits before the run is registered, so a stop that comes during the reads above, or
       // after, finds the run or refuses it: nothing starts once the daemon or the project is stopping.
-      if (closed) throw new EvalLiveRefused(EvalLiveRefusal.Busy, REFUSAL_TEXT.shuttingDown);
+      if (closed) throw refused(EvalLiveRefusal.Busy, REFUSAL_TEXT.shuttingDown);
       const project = getProject(state.db, projectId);
-      if (project.archivedAt !== null)
-        throw new EvalLiveRefused(EvalLiveRefusal.Busy, REFUSAL_TEXT.archived);
+      if (project.archivedAt !== null) throw refused(EvalLiveRefusal.Busy, REFUSAL_TEXT.archived);
       const suite = suiteOf(projectId, suiteKey);
-      const refused = refusalOf(suite, project, sweepId);
-      if (refused !== null)
-        throw new EvalLiveRefused(refused.refusal, REFUSAL_TEXT[refused.refusal]);
+      const found = refusalOf(suite, project, sweepId);
+      if (found !== null) throw refused(found.refusal);
       // The env value comes from the picks alone, checked against what the suite accepts, before a row exists.
       const modelEnv =
         picked.length === 0
@@ -798,47 +800,27 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
           : suite.live?.models === undefined
             ? undefined
             : { name: suite.live.models.env, value: modelEnvValue(suite.live.models, picked) };
-      if (picked.length > 0 && modelEnv === undefined)
-        throw new EvalLiveRefused(EvalLiveRefusal.NoModels, REFUSAL_TEXT[EvalLiveRefusal.NoModels]);
+      if (picked.length > 0 && modelEnv === undefined) throw refused(EvalLiveRefusal.NoModels);
       if (previewHash(suite, project, picked) !== shown) {
-        throw new EvalLiveRefused(
-          EvalLiveRefusal.ManifestChanged,
-          REFUSAL_TEXT[EvalLiveRefusal.ManifestChanged],
-        );
+        throw refused(EvalLiveRefusal.ManifestChanged);
       }
       const live = suite.live;
       const command = suite.liveCommand;
       // Refused above when either is missing.
-      if (live === undefined || command === undefined)
-        throw new EvalLiveRefused(EvalLiveRefusal.NoLive, REFUSAL_TEXT[EvalLiveRefusal.NoLive]);
+      if (live === undefined || command === undefined) throw refused(EvalLiveRefusal.NoLive);
       // The account was picked for the key the shown suite takes; a key changed since is a changed suite.
       if (JSON.stringify(handedKey(suite)) !== JSON.stringify(handedKey(firstSuite)))
-        throw new EvalLiveRefused(
-          EvalLiveRefusal.ManifestChanged,
-          REFUSAL_TEXT[EvalLiveRefusal.ManifestChanged],
-        );
-      if (handed !== null && account === null)
-        throw new EvalLiveRefused(
-          EvalLiveRefusal.NoAccount,
-          REFUSAL_TEXT[EvalLiveRefusal.NoAccount],
-        );
-      if (unreadable)
-        throw new EvalLiveRefused(
-          EvalLiveRefusal.SpendUnreadable,
-          REFUSAL_TEXT[EvalLiveRefusal.SpendUnreadable],
-        );
+        throw refused(EvalLiveRefusal.ManifestChanged);
+      if (handed !== null && account === null) throw refused(EvalLiveRefusal.NoAccount);
+      if (unreadable) throw refused(EvalLiveRefusal.SpendUnreadable);
       if (handed !== null && accountKey === null)
-        throw new EvalLiveRefused(EvalLiveRefusal.NoAccount, KEY_UNREADABLE_TEXT);
+        throw refused(EvalLiveRefusal.NoAccount, KEY_UNREADABLE_TEXT);
       const secretEnv =
         handed === null || accountKey === null
           ? undefined
           : { name: handed.env, value: accountKey };
       const ledger = openLedger();
-      if (ledger === null)
-        throw new EvalLiveRefused(
-          EvalLiveRefusal.NoSandbox,
-          REFUSAL_TEXT[EvalLiveRefusal.NoSandbox],
-        );
+      if (ledger === null) throw refused(EvalLiveRefusal.NoSandbox);
       const id = mintId('EvalLiveRun');
       let row: EvalLiveRunRow | null;
       const sweep = { ended: false };
@@ -878,8 +860,8 @@ export function createEvalLiveRuns(deps: EvalLiveRunsDeps): EvalLiveRuns {
       }
       if (row === null) {
         await ledger.end();
-        if (sweep.ended) throw new EvalLiveRefused(EvalLiveRefusal.Busy, SWEEP_ENDED_TEXT);
-        throw new EvalLiveRefused(EvalLiveRefusal.Busy, REFUSAL_TEXT[EvalLiveRefusal.Busy]);
+        if (sweep.ended) throw refused(EvalLiveRefusal.Busy, SWEEP_ENDED_TEXT);
+        throw refused(EvalLiveRefusal.Busy);
       }
       const started = row;
       const abort = new AbortController();

@@ -43,8 +43,8 @@ export const MODELS_ACTIONS = {
   'POST /models/refresh': {
     name: 'models.refresh',
     says: 'Fetch the list of models again',
-    did: 'fetched the list of models again',
     who: Who.Agent,
+    quiet: true,
   },
   'GET /playbook': {
     name: 'models.get-playbook',
@@ -91,8 +91,8 @@ export const MODELS_ACTIONS = {
   'POST /benchmarks/sync': {
     name: 'models.sync-benchmarks',
     says: 'Fetch model benchmarks again',
-    did: 'fetched model benchmarks again',
     who: Who.Agent,
+    quiet: true,
   },
   'PUT /benchmarks/key': {
     name: 'models.set-benchmark-key',
@@ -117,7 +117,8 @@ export const MODELS_ACTIONS = {
     says: "Change which model makes 10db's small decisions",
     did: "changed which model makes 10db's small decisions",
     who: Who.Partly,
-    yours: 'which model decides whether a call crosses a limit, and how sure it must be',
+    yours:
+      'the account decisions run on, which model decides whether a call crosses a limit, and how sure it must be',
     body: { kind: 'json', schema: JudgeConfigPatch },
   },
   'GET /judge/models': {

@@ -22,7 +22,7 @@ export {
   type TakeOutInput,
 } from './take-out';
 export { pinKeptRef, putBackKeptWork } from './put-back';
-export { abandonPass, startAbandon, type AbandonDeps } from './abandon';
+export { abandonPass, pagesAbandoned, startAbandon, type AbandonDeps } from './abandon';
 export { resumePassWork } from './resume';
 export { discardKeptWork, discardKeptWorkWith } from './discard';
 export { goalPassPages } from './goal-pages';

@@ -89,7 +89,7 @@ describe('every route the daemon serves has an entry in the table of actions', (
         !/^[A-Z0-9].*[^.]$/.test(says),
     );
     expect(wrong).toEqual([]);
-    // Activity tells each change an agent may make, but for one that is told already.
+    // Activity tells each change an agent may make, but for one that is told already or leaves nothing to tell.
     const mayChange: readonly Who[] = [Who.Agent, Who.Partly, Who.AskFirst];
     const untold = entries.filter(([route, action]: [string, Action]) => {
       const told = !route.startsWith('GET ') && mayChange.includes(action.who) && !action.quiet;

@@ -17,22 +17,21 @@ export const APPS_ACTIONS = {
     name: 'apps.open-project-app',
     says: "Start a project's app in a scratch copy and get its address",
     did: "started a project's app in a scratch copy",
-    who: Who.Partly,
-    yours: 'the sign-in link: the answer has the plain address',
+    who: Who.Agent,
+    trims: 'the sign-in link: the answer has the plain address',
     body: { kind: 'json', schema: TaskPreviewOpenBody },
   },
   'GET /tasks/:taskId/preview': {
     name: 'apps.get-task-preview',
     says: "See whether a task's own copy of the app is running",
-    who: Who.Partly,
-    yours: 'the sign-in link: the answer has the plain address',
+    who: Who.Agent,
   },
   'POST /tasks/:taskId/preview': {
     name: 'apps.open-task-preview',
     says: "Start a task's own copy of the app and get its address",
     did: "started a task's own copy of the app",
-    who: Who.Partly,
-    yours: 'the sign-in link: the answer has the plain address',
+    who: Who.Agent,
+    trims: 'the sign-in link: the answer has the plain address',
     body: { kind: 'json', schema: TaskPreviewOpenBody },
   },
   'DELETE /tasks/:taskId/preview': {
@@ -103,7 +102,7 @@ export const APPS_ACTIONS = {
   'POST /projects/:projectId/pictures/sign-in-check': {
     name: 'apps.check-sign-in',
     says: "Check that the dev login of a project's app works",
-    did: "checked that the dev login of a project's app works",
     who: Who.Agent,
+    quiet: true,
   },
 } as const satisfies Actions;

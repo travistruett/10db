@@ -1267,7 +1267,7 @@ export function createToolHandlers(
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
           const declared = [...new Set([...(input.kinds ?? []), ...(input.riskTags ?? [])])];
           const known = listKinds(ctx.tx);
-          const taskKinds = withKindsNamed([], declared, known, 'agent');
+          const taskKinds = withKindsNamed(declared, known);
           if (input.watchpoint) {
             const { proposalId } = proposeWatchpointChange(ctx, {
               projectId: project.id,

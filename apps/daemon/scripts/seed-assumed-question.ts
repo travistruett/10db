@@ -7,15 +7,14 @@ import {
   WorkstreamState,
 } from '@10db/contracts';
 import {
-  createStore,
   insertAssumption,
   insertInboxItem,
   insertTask,
   insertWorkstream,
-  openDatabase,
   transitionWorkstream,
 } from '@10db/db';
 import { z } from 'zod';
+import { openSeed } from './open-seed';
 
 /**
  * Seeds a running task and the question card its lane raised before going ahead on an option, with the
@@ -34,10 +33,7 @@ const Seed = z.object({
   landed: z.boolean().optional(),
 });
 
-const [databasePath, json] = process.argv.slice(2);
-if (!databasePath || !json) throw new Error('usage: seed-assumed-question.ts <database> <json>');
-const seed = Seed.parse(JSON.parse(json));
-const store = createStore(openDatabase(databasePath));
+const { seed, store } = openSeed('seed-assumed-question.ts', Seed);
 
 const task = store.write((ctx) =>
   insertTask(ctx, seed.projectId, {

@@ -50,7 +50,10 @@ export interface Action {
   readonly query?: z.ZodType;
   /** Its body takes `dryRun`, and the answer to one says `dryRun: true`. */
   readonly dryRun?: true;
-  /** An agent's call of it leaves no second line: the one it leaves itself already says an agent did it. */
+  /**
+   * An agent's call of it leaves no line for its `did`: it leaves one of its own that names the agent, or it keeps
+   * nothing and changes nothing the builder would see later, such as reading a folder.
+   */
   readonly quiet?: true;
 }
 

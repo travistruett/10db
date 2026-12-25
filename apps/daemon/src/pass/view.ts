@@ -2,6 +2,7 @@ import {
   AreaRole,
   InboxKind,
   InboxState,
+  isFromAgent,
   passHeldAreas,
   PassSignOff,
   SessionActivityData,
@@ -117,7 +118,10 @@ function pageView(
   const run = task.workstreamId === null ? null : getWorkstream(db, task.workstreamId);
   const turn = turns.filter((t) => t.taskId === task.id).at(-1);
   const spokenTo = listTaskThreadRows(db, task.id).some(
-    (m) => m.author === TaskMessageAuthor.Builder && m.createdAt >= pass.openedAt,
+    (m) =>
+      m.author === TaskMessageAuthor.Builder &&
+      m.createdAt >= pass.openedAt &&
+      !isFromAgent(m.body),
   );
   return {
     taskId: task.id,

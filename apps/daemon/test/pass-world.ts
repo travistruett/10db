@@ -13,6 +13,7 @@ import {
   type ProjectInput,
   type TaskDto,
   type WorkstreamId,
+  type PassOpenedDto,
 } from '@10db/contracts';
 import {
   createStore,
@@ -33,7 +34,6 @@ import {
   createDeliveryJobs,
   createPassCopyRuns,
   type PassCopyRuns,
-  type PassOpened,
   type PutBackKeptWork,
 } from '../src/delivery';
 import { createEventBus, createStateStore } from '../src/events';
@@ -92,7 +92,7 @@ const undescribed: SignOffDeps['describePage'] = () => Promise.resolve(null);
 
 export interface PassWorld {
   readonly h: DeliveryHarness;
-  readonly opened: PassOpened;
+  readonly opened: PassOpenedDto;
   readonly branch: string;
   /** The folder of the pass's copy, where its pages' files are. */
   readonly copy: string;
@@ -187,7 +187,7 @@ export async function openPassWorld(
 /** What a pass world shares whatever its pages: the copy's writes, the turns and the restart. */
 function bindWorld(
   h: DeliveryHarness,
-  opened: PassOpened,
+  opened: PassOpenedDto,
   copies: PassCopyRuns,
 ): Omit<PassWorld, 'settings' | 'people'> {
   const copy = copyFolderOf(h.ctx, opened);

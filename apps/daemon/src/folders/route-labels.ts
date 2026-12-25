@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import { PageLabel } from '@10db/contracts';
+import { stringEnd } from './import-graph';
 
 // Workbench setup: the name a page goes by in the app, guessed from the nav that links to it, an
 // object holding both a path (`to`, `path`, `href` or `route`) and a `label`.
@@ -28,17 +29,6 @@ export function routeKey(route: string): string {
 }
 
 const isWordChar = (ch: string | undefined): boolean => ch !== undefined && /[\w$]/u.test(ch);
-
-/** The index just past the `'` or `"` string opening at `start`; a string ends at a line's end too. */
-function quotedEnd(text: string, start: number): number {
-  const quote = text[start];
-  let i = start + 1;
-  while (i < text.length && text[i] !== quote) {
-    if (text[i] === '\n') return i;
-    i += text[i] === '\\' ? 2 : 1;
-  }
-  return Math.min(i + 1, text.length);
-}
 
 /** The index just past a template literal opening at `start`, its `${}` parts stepped over by depth. */
 function templateEnd(text: string, start: number): number {
@@ -78,7 +68,7 @@ export function routeLabels(text: string): Map<string, string> {
   while (i < text.length) {
     const ch = text[i];
     if (ch === "'" || ch === '"') {
-      i = quotedEnd(text, i);
+      i = stringEnd(text, i);
     } else if (ch === '`') {
       i = templateEnd(text, i);
     } else if (ch === '/' && text[i + 1] === '/') {
@@ -109,7 +99,7 @@ export function routeLabels(text: string): Map<string, string> {
       while (text[at] === ' ' || text[at] === '\t') at += 1;
       const quote = text[at];
       if (quote !== "'" && quote !== '"') continue;
-      const stop = quotedEnd(text, at);
+      const stop = stringEnd(text, at);
       if (text[stop - 1] !== quote || stop - 1 === at) continue;
       const value = unescaped(text.slice(at + 1, stop - 1));
       i = stop;

@@ -1,4 +1,4 @@
-import { AccountKind, ConversationItemKind, EventType } from '@10db/contracts';
+import { Answerer, AccountKind, ConversationItemKind, EventType } from '@10db/contracts';
 import { getConversation, listItems } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chatWorld, type ChatWorld } from './chat-world';
@@ -41,7 +41,7 @@ describe('a chat message while the reply streams', () => {
     w = chatWorld();
     const chat = w.open();
     const turn = holdAfterFirstOutput();
-    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
+    w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] }, Answerer.Builder);
     await turn.streaming;
 
     // The turn is still held: nothing but its first output has happened.
@@ -90,7 +90,7 @@ describe('a chat message while the reply streams', () => {
       return { text: 'Done.' };
     };
     const say = (text: string) =>
-      w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] });
+      w.chat.send(chat.conversationId, { text, mentions: [], pictures: [] }, Answerer.Builder);
     say('one');
     await held;
     say('two');
@@ -125,7 +125,11 @@ describe('a chat message a crash cut off before it was seen taken', () => {
         return new Promise(() => undefined);
       };
     });
-    crashed.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
+    crashed.chat.send(
+      chat.conversationId,
+      { text: 'one', mentions: [], pictures: [] },
+      Answerer.Builder,
+    );
     await running;
     // Codex has named its thread; the daemon dies with the turn still unanswered.
     await vi.waitFor(

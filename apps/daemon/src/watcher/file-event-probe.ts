@@ -23,7 +23,6 @@ export interface FileEventProbe {
   start(): void;
   /** Stops probing and closes its watch; with nothing watched, a stall no longer matters. */
   stop(): void;
-  isStalled(): boolean;
 }
 
 export interface FileEventProbeDeps {
@@ -149,6 +148,5 @@ export function createFileEventProbe(deps: FileEventProbeDeps): FileEventProbe {
       write();
     },
     stop,
-    isStalled: () => stalled,
   };
 }

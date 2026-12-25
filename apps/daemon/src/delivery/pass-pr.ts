@@ -62,7 +62,7 @@ import { pushBranch, runGate } from './ship';
 // Workbench spec §5.5, §8.3, W6, W8: a pass's pull request, on any delivery. Open Pull Request pushes
 // the pass's branch, which holds signed-off pages only, and opens a draft; its gate and its one review
 // then read the pushed commit outside the delivery key. The close (slice 7a) is handed the same steps
-// as `PassShipDeps`, injected by the composition root, since `pass/` never imports this module.
+// as `PassShipDeps`, injected by the composition root.
 
 /** What a pass's close needs of its pull request and its gate (slice 7a's seam). */
 export interface PassShipDeps {
@@ -78,7 +78,6 @@ export interface PassShipDeps {
     logPath: string;
     /** The end of the gate's log; empty when it did not run. */
     tail: string;
-    dirtyNamed: readonly string[];
   }>;
   pushPassBranch(passId: PassId, signal: AbortSignal): Promise<'pushed' | 'no_origin'>;
   /** Draft at Open Pull Request, ready at close; base = the stacked-on pass's branch while its PR is open. */
@@ -211,19 +210,9 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     return { pass, batch, project };
   }
 
-  async function gatePassTip(i: {
-    passId: PassId;
-    sha: string;
-    where: 'scratch' | 'copy';
-    signal: AbortSignal;
-  }): Promise<{
-    passed: boolean;
-    aborted: boolean;
-    logPath: string;
-    /** The end of the gate's log; empty when it did not run. */
-    tail: string;
-    dirtyNamed: readonly string[];
-  }> {
+  async function gatePassTip(
+    i: Parameters<PassShipDeps['gatePassTip']>[0],
+  ): ReturnType<PassShipDeps['gatePassTip']> {
     const { pass, batch, project } = placeOf(i.passId);
     const command = shipCheck(project)?.command ?? '';
     const beforeStart = () => Promise.resolve(deps.holdShips?.() !== true);
@@ -241,11 +230,10 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
           i.signal,
           beforeStart,
         );
-        if (result === null)
-          return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
+        if (result === null) return { passed: false, aborted: true, logPath: '', tail: '' };
         if (await cleanAtTip()) {
           const passed = result.exitCode === 0;
-          checked.set(pass.id, { kind: 'folder', command, passed, dirty: [] });
+          checked.set(pass.id, { kind: 'folder', command, passed });
           // Only a close gates in the copy: its failure's notice is the close's to write, once the
           // pass has reopened.
           if (passed) deps.state.write((w) => clearPassNotice(w, pass.id, PASS_GATE_NOTICE));
@@ -254,7 +242,6 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
             aborted: false,
             logPath: result.logPath,
             tail: result.tail,
-            dirtyNamed: [],
           };
         }
       }
@@ -270,7 +257,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     if (ran.kind === 'aborted') {
       // Held back or stopped: the body says it did not run, not that it is running.
       checked.set(pass.id, { kind: 'scratch', command, sha: i.sha, state: 'not_run' });
-      return { passed: false, aborted: true, logPath: '', tail: '', dirtyNamed: [] };
+      return { passed: false, aborted: true, logPath: '', tail: '' };
     }
     const passed = ran.kind === 'ran' && ran.result.exitCode === 0;
     const logPath = ran.kind === 'ran' ? ran.result.logPath : (ran.logPath ?? '');
@@ -298,7 +285,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       });
     });
     const tail = ran.kind === 'ran' ? ran.result.tail : '';
-    return { passed, aborted: false, logPath, tail, dirtyNamed: [] };
+    return { passed, aborted: false, logPath, tail };
   }
 
   async function pushPassBranch(

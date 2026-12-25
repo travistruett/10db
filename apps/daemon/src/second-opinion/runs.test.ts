@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import {
+  Answerer,
   ConversationItemKind,
   ConversationOwnerKind,
   ConversationProfile,
@@ -156,7 +157,7 @@ function setup(changesOf = changesFor) {
         // A message is held to the limit a chat holds it to.
         carryOn: (_id, text) => {
           keepBuilderMessage(
-            { text, pictures: [] },
+            { text, pictures: [], by: Answerer.Builder },
             {
               limits: { maxChars: TASK_MESSAGE_MAX_CHARS, maxPictures: 0, maxPicturesBytes: 0 },
               filesDir: dataDir,

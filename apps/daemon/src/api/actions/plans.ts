@@ -12,7 +12,6 @@ import {
   ShapeUnpinInput,
   ShapeWithdrawInput,
 } from '@10db/contracts';
-import { ShapeFileQuery } from '../request-schemas';
 import { type Actions, Because, Who } from './action';
 
 export const PLANS_ACTIONS = {
@@ -160,14 +159,6 @@ export const PLANS_ACTIONS = {
     who: Who.Agent,
     body: { kind: 'json', schema: ShapeWithdrawInput },
   },
-  'POST /shapes/:shapeId/files': {
-    name: 'plans.add-file',
-    says: 'Give a Plan a file, such as a mock-up or a document',
-    did: 'gave a Plan a file',
-    who: Who.Agent,
-    body: { kind: 'file' },
-    query: ShapeFileQuery,
-  },
   'GET /shapes/:shapeId/attachments/:attachmentId/image': {
     name: 'plans.get-mockup',
     says: 'Get the picture of a mock-up in a Plan',
@@ -190,8 +181,8 @@ export const PLANS_ACTIONS = {
   'POST /shapes/:shapeId/attachments/:attachmentId/figma/open': {
     name: 'plans.open-figma',
     says: "Open a mock-up's Figma frame in the browser on this Mac",
-    did: "opened a mock-up's Figma frame in the browser on this Mac",
     who: Who.Agent,
+    quiet: true,
   },
   'GET /shapes/:shapeId/screens/:name': {
     name: 'plans.get-screenshot',

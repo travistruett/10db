@@ -87,6 +87,8 @@ import {
   type InboxItemDto,
   Answerer,
   isWaitingCard,
+  OPEN_PASS_STATES,
+  type PassOpenedDto,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -120,7 +122,9 @@ import {
   watchpointCost,
   rigorFigures,
   acceptanceFigures,
+  defaultAccountId,
   findAccountRow,
+  getPostedNotice,
   getJudgeConfig,
   latestWorkstreamOf,
   openGoalDigest,
@@ -229,12 +233,20 @@ import { createTaskAreaPicker } from './task-area-pick';
 import type { Judge } from '../judge';
 import type { DecisionReplay } from '../decision-replay';
 import type { Logger } from '../log';
-import type {
-  AgentCaller,
-  ApiServices,
-  TaskLookupServices,
-  TaskRemovalServices,
-  TaskStarted,
+import {
+  type AgentCaller,
+  type ApiServices,
+  type KindOf,
+  newProjectYours,
+  newTaskYours,
+  projectPatchYours,
+  refuseApproval,
+  refuseYours,
+  taskPatchYours,
+  undoYours,
+  type TaskLookupServices,
+  type TaskRemovalServices,
+  type TaskStarted,
 } from '../api';
 import {
   createFailedRestarts,
@@ -248,7 +260,6 @@ import {
   workstreamChanges,
   type BatchStarter,
   type LandingProtections,
-  type PassOpened,
   type PassOpenInput,
   type PassPullRequests,
   type Shipper,
@@ -608,7 +619,7 @@ export function createServices(deps: {
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
-  readonly openPass: (input: PassOpenInput) => Promise<PassOpened>;
+  readonly openPass: (input: PassOpenInput) => Promise<PassOpenedDto>;
   /** Takes a task out of its pass in the project's delivery queue, stopping its lane through the runner. */
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
@@ -622,7 +633,7 @@ export function createServices(deps: {
   /** Try Again on a pass's copy: queues it again from the step that failed, answers its ask or checks it again. */
   readonly retryPassCopy: (passId: PassId, answer?: AppAnswer) => void;
   /** Adds pages to an open pass in the project's delivery queue (`joinPass` with its lease and put-back). */
-  readonly joinPass: (passId: PassId, input: PassJoinRequest) => Promise<PassJoined>;
+  readonly joinPass: (passId: PassId, input: PassJoinRequest, by: Answerer) => Promise<PassJoined>;
   /** Discards a task's saved Workbench work in its project's delivery queue. */
   readonly discardKeptWork: (taskId: TaskId) => Promise<void>;
   /** As `discardKeptWork`, with a write run in the same transaction: a refusal keeps the work. */
@@ -788,9 +799,12 @@ export function createServices(deps: {
     return { ...given, areas };
   }
 
+  const kindOfAccount: KindOf = (id) => findAccountRow(db, id)?.kind;
+
   async function makeTask(
     projectId: ProjectId,
     given: NewTaskInput,
+    by: Answerer,
     rigorSource?: RigorSource,
   ): Promise<TaskDto> {
     refuseArchived(db, projectId);
@@ -798,6 +812,7 @@ export function createServices(deps: {
     // The judge is asked after the refusals that don't need areas; the kind and rigor checks run inside the write.
     const input = await withAreas(projectId, given);
     const task = deps.state.write((ctx) => {
+      refuseYours(by, newTaskYours(input, getProject(ctx.tx, projectId)));
       const known = listKinds(ctx.tx);
       const kinds = input.kinds ?? [];
       refuseRigorBelowKinds({ rigor: input.rigor ?? null, taskKinds: kinds, kinds: known });
@@ -858,13 +873,14 @@ export function createServices(deps: {
     const named = new Set(
       request.where.flatMap((path) => classifyPath(path, project.areas, []).areas),
     );
-    return makeTask(projectId, {
+    const task = {
       title: draft.title,
       why: draft.why,
       description: draft.description,
       acceptanceCriteria: [...draft.acceptanceCriteria],
       areas: named.size > 0 ? [...named] : fallbackAreas(project),
-    });
+    };
+    return makeTask(projectId, task, Answerer.Agent);
   }
 
   async function fileSwitchTask(
@@ -880,13 +896,14 @@ export function createServices(deps: {
         (glob) => classifyPath(glob.split(/[*?[{]/u)[0] ?? '', project.areas, []).areas,
       ),
     );
-    return makeTask(projectId, {
+    const task = {
       title: draft.title,
       why: draft.why,
       description: draft.description,
       acceptanceCriteria: [...draft.acceptanceCriteria],
       areas: named.size > 0 ? [...named] : fallbackAreas(project),
-    });
+    };
+    return makeTask(projectId, task, Answerer.Agent);
   }
 
   async function refuseMissingLandingBranch(
@@ -916,17 +933,21 @@ export function createServices(deps: {
       'new tasks',
     );
   }
-  /** Saves a project's settings. `mayWrite` sees the project as the write is about to change it, and throws to stop it. */
+  /** Saves a project's settings as the one who asked may. */
   async function saveProject(
     id: ProjectId,
     patch: ProjectPatch,
     {
-      mayWrite,
+      by,
       agent = null,
+      mayWrite,
     }: {
-      readonly mayWrite?: (project: ProjectDto) => void;
+      readonly by: Answerer;
+      /** The agent whose change Activity tells in the same write; null when nothing is to be told. */
       readonly agent?: AgentCaller | null;
-    } = {},
+      /** Sees the project as the write is about to change it, and throws to stop it. */
+      readonly mayWrite?: (project: ProjectDto) => void;
+    },
   ): Promise<ProjectDto> {
     const { workbenchRevision, ...projectPatch } = patch;
     // A page loaded at 10db's own port would reach its API with the dev session.
@@ -941,8 +962,9 @@ export function createServices(deps: {
             revision: workbenchRevision,
             source: await readWorkbenchSetupSource(db, deps.git, id),
           };
-    // Read after the last wait, so nothing else writes between this and the write below.
+    // Read after the last wait, so the write below changes the project this was judged against.
     const before = getProject(db, id);
+    refuseYours(by, projectPatchYours(projectPatch, before, kindOfAccount));
     mayWrite?.(before);
     const tell = (ctx: WriteContext) => {
       if (agent !== null) agentChanges.tellSettings(ctx, before, Object.keys(patch), agent);
@@ -1000,13 +1022,13 @@ export function createServices(deps: {
       restoreWorktree: (action) =>
         undoHandMadeRemoval({ state: deps.state, git: deps.git }, action),
       // The same save as Settings makes, so it checks what a save checks.
-      restoreProjectFields: async (action) => {
+      restoreProjectFields: async (action, by) => {
         const project = getProject(db, action.projectId);
         const unchanged = (now: ProjectDto) => {
           refuseChangedSince(db, now, action.fields);
         };
         unchanged(project);
-        await saveProject(project.id, patchBack(action, project), { mayWrite: unchanged });
+        await saveProject(project.id, patchBack(action, project), { by, mayWrite: unchanged });
       },
     },
   });
@@ -1091,8 +1113,9 @@ export function createServices(deps: {
       return deps.state.write((ctx) => moveOpenTasks(ctx, projectId, skip));
     },
     projectIcon: (projectId) => deps.projectIcons.read(projectId),
-    async createProject(input) {
+    async createProject(input, by) {
       const asked = ProjectInput.parse(input);
+      refuseYours(by, newProjectYours(asked, defaultAccountId(db), kindOfAccount));
       if (!existsSync(join(asked.repoPath, '.git'))) {
         throw new InvalidError(`${asked.repoPath} is not a git repository`);
       }
@@ -1259,9 +1282,9 @@ export function createServices(deps: {
         reach,
       ).map(deps.landingProtections.withBatch);
     },
-    async openPass(projectId, input) {
+    async openPass(projectId, input, by) {
       refuseArchived(db, projectId);
-      let opened: PassOpened;
+      let opened: PassOpenedDto;
       try {
         opened = await deps.openPass({
           projectId,
@@ -1272,7 +1295,7 @@ export function createServices(deps: {
           ...(input.goalId === undefined ? {} : { goalId: input.goalId }),
           ...(input.model === undefined ? {} : { model: input.model }),
           ...(input.effort === undefined ? {} : { effort: input.effort }),
-          send: { firstMessage: input.firstMessage },
+          send: { firstMessage: input.firstMessage, by },
         });
       } catch (error) {
         throw openFailure(error);
@@ -1280,7 +1303,6 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
       return { ...opened, waiting: [...opened.waiting] };
     },
-    passView: (passId) => passView(db, passId, waitOf, setupActionOf),
     async takeOutPage(passId, taskId, input) {
       const pass = getPass(db, passId);
       const task = getTask(db, taskId);
@@ -1322,12 +1344,7 @@ export function createServices(deps: {
     },
     abandonPass(passId) {
       const pass = getPass(db, passId);
-      const states: readonly PassState[] = [
-        PassState.Open,
-        PassState.Closing,
-        PassState.Abandoning,
-      ];
-      if (!states.includes(pass.state))
+      if (!OPEN_PASS_STATES.includes(pass.state))
         throw new ConflictError(
           `Pass "${pass.name}" is ${pass.state.toLowerCase()}: only an open or closing pass is abandoned`,
         );
@@ -1353,8 +1370,8 @@ export function createServices(deps: {
         },
         projectId,
       ),
-    async addPassPages(passId, input) {
-      await deps.joinPass(passId, input);
+    async addPassPages(passId, input, by) {
+      await deps.joinPass(passId, input, by);
       deps.scheduler.requestTick();
       return passView(db, passId, waitOf, setupActionOf);
     },
@@ -1444,7 +1461,7 @@ export function createServices(deps: {
     },
     passPullRequest: (passId) => deps.passPullRequests.preview(passId),
     openPassPullRequest: (passId, input) => deps.passPullRequests.open(passId, input),
-    async sendToAgent(taskId, noticeId) {
+    async sendToAgent(taskId, noticeId, by) {
       const task = getTask(db, taskId);
       const message = TaskMessageId.safeParse(noticeId);
       const onThread =
@@ -1466,12 +1483,14 @@ export function createServices(deps: {
       const offered = message.success && onThread !== null ? message.data : null;
       // A go-ahead names a call of this pass's page; with no open pass there is nothing to approve.
       const allowThis = offered !== null && isAllowThisOffer(db, offered);
+      if (allowThis) refuseApproval(by);
       if (allowThis && pass?.state !== PassState.Open)
         throw new ConflictError('That go-ahead can only go to a page of an open pass');
       if (offered !== null && deps.state.write((ctx) => takeOffer(ctx, offered)) === null)
         throw new ConflictError('That notice was sent to the agent already');
       try {
-        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] });
+        // The notice's own words, whoever pressed for them.
+        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] }, Answerer.Builder);
       } catch (error) {
         if (offered !== null)
           deps.state.write((ctx) => {
@@ -1640,7 +1659,19 @@ export function createServices(deps: {
       return { since, rules: ruleStats(db, { projectId: query.project ?? null, now }) };
     },
     tellAgentChange: agentChanges.tell,
-    undoActivity: (seq, by) => activityActions.undo(seq, by),
+    undoActivity(seq, by) {
+      const undo = getPostedNotice(db, seq)?.data.decision?.undo;
+      if (undo?.state === 'undoable')
+        refuseYours(
+          by,
+          undoYours(undo.action, {
+            project: (id) => getProject(db, id),
+            patchBack,
+            kindOf: kindOfAccount,
+          }),
+        );
+      return activityActions.undo(seq, by);
+    },
     askNextTime: (seq, asking) => {
       activityActions.askNextTime(seq, asking);
     },
@@ -2109,7 +2140,8 @@ export function createServices(deps: {
       await deps.refreshModels({ force: true });
       return catalogueStatus();
     },
-    patchProject: (id, patch, agent) => saveProject(id, patch, { agent: agent ?? null }),
+    patchProject: (id, patch, by, client = null) =>
+      saveProject(id, patch, { by, agent: by === Answerer.Agent ? { client } : null }),
     listAccounts: () =>
       deps.accounts.list().map((account) => {
         // A kind no harness runs has no sign-in to open and no agent to name, so it carries neither.
@@ -2176,7 +2208,7 @@ export function createServices(deps: {
       return closed;
     },
     reopenTask: (id) => deps.state.write((ctx) => reopenTask(ctx, id)),
-    async patchTask(id, patch, rigorSource) {
+    async patchTask(id, patch, by, rigorSource) {
       await refuseMissingLandingBranch(getProject(db, getTask(db, id).projectId), patch.landing);
       // The store refuses a task whose run holds its claims; a join still pending has not written yet.
       if (patch.workspaceMode !== undefined || patch.areas !== undefined)
@@ -2185,6 +2217,7 @@ export function createServices(deps: {
       // copy only if it hasn't started and the builder hasn't placed it.
       return deps.state.write((ctx) => {
         const task = getTask(ctx.tx, id);
+        refuseYours(by, taskPatchYours(patch, task));
         const known = listKinds(ctx.tx);
         // A change from the Board or the API is the builder's; the builder's MCP says it is an agent's.
         const byBuilder = rigorSource === undefined || rigorSource === RigorSource.Builder;

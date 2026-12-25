@@ -154,21 +154,18 @@ export interface PageScreens {
 
 /** What is said of the routes that are not pictured as a pair. */
 export interface PictureNotes {
-  readonly same: readonly { readonly title: string; readonly route: string }[];
+  readonly same: readonly { readonly route: string }[];
   readonly afterOnly: readonly {
-    readonly title: string;
     readonly route: string;
     readonly why: string;
   }[];
   /** Routes whose page never finished loading, with what kept it from it. */
   readonly loading: readonly {
-    readonly title: string;
     readonly route: string;
     readonly reason: string;
   }[];
   /** Routes whose replayed story was not shown, with the step that stopped it and why. */
   readonly stepsFailed: readonly {
-    readonly title: string;
     readonly route: string;
     readonly failedStep: number | null;
     /** A fixed sentence (`STORY_FAILURE_TEXT`), never page text; null when none was kept. */
@@ -249,19 +246,22 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
       const before = byId(r.beforeId);
       const steps = stepsFor(page, r);
       const held = page.heldRoutes?.includes(r.route) === true;
+      const pair: PagePicturePair = {
+        title: page.title,
+        route: r.route,
+        before:
+          r.verdict === PictureVerdict.Changed && before !== undefined && !held
+            ? { name: name(r.route, 'before'), screen: before }
+            : null,
+        after: after === undefined || held ? null : { name: name(r.route, 'after'), screen: after },
+        verdict: r.verdict,
+        why: r.reason,
+        composite: null,
+      };
       if (steps !== undefined)
         return [
           {
-            title: page.title,
-            route: r.route,
-            before:
-              r.verdict === PictureVerdict.Changed && before !== undefined && !held
-                ? { name: name(r.route, 'before'), screen: before }
-                : null,
-            after:
-              after === undefined || held ? null : { name: name(r.route, 'after'), screen: after },
-            verdict: r.verdict,
-            why: r.reason,
+            ...pair,
             composite: {
               name: name(r.route, 'steps', PictureFormat.Gif),
               storedPath: steps.storedPath,
@@ -277,18 +277,6 @@ function pagePlan(page: PageScreens, index: number): PagePicturePair[] {
         (r.verdict !== PictureVerdict.Changed && r.verdict !== PictureVerdict.AfterOnly)
       )
         return [];
-      const pair = {
-        title: page.title,
-        route: r.route,
-        before:
-          r.verdict === PictureVerdict.Changed && before !== undefined
-            ? { name: name(r.route, 'before'), screen: before }
-            : null,
-        after: { name: name(r.route, 'after'), screen: after },
-        verdict: r.verdict,
-        why: r.reason,
-        composite: null,
-      };
       // A changed route with composites is posted as one image for each change, never as its raw pair.
       const made =
         r.verdict === PictureVerdict.Changed
@@ -469,7 +457,7 @@ export function slackNoteLines(pages: readonly PageScreens[]): string[] {
         if (replayed([page], r.route)) continue;
         const reason = r.reason ?? 'still loading';
         if (isAppNotReady(reason)) notReady.push(`${routeCode(r.route)} (${reasonWords(reason)})`);
-        else other.push({ title: page.title, route: r.route, reason });
+        else other.push({ route: r.route, reason });
         // A route with no before is said on its own line, and a waived replay has its own too.
       } else if (r.verdict === PictureVerdict.Changed && r.steps === null && missingStory)
         noStory.push(routeCode(r.route));
@@ -596,7 +584,6 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
     for (const route of page.missingStories ?? []) {
       if (routeMayLeave(route))
         stepsFailed.push({
-          title: page.title,
           route,
           failedStep: null,
           why: STORY_FAILURE_TEXT[StoryFailure.NoAfter],
@@ -608,16 +595,15 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
       if (!routeMayLeave(r.route)) continue;
       if (r.steps?.shown === false)
         stepsFailed.push({
-          title: page.title,
           route: r.route,
           failedStep: r.steps.failedStep,
           why: r.steps.why === null ? null : STORY_FAILURE_TEXT[r.steps.why],
         });
       // A route a GIF stands for is not also said to look the same or to be loading.
       if (stepsFor(page, r) !== undefined) continue;
-      if (r.verdict === PictureVerdict.Same) same.push({ title: page.title, route: r.route });
+      if (r.verdict === PictureVerdict.Same) same.push({ route: r.route });
       if (r.verdict === PictureVerdict.Unsettled)
-        loading.push({ title: page.title, route: r.route, reason: r.reason ?? 'still loading' });
+        loading.push({ route: r.route, reason: r.reason ?? 'still loading' });
     }
   }
   return {
@@ -627,7 +613,7 @@ export function pictureNotes(pages: readonly PageScreens[]): PictureNotes {
       pair.verdict === PictureVerdict.AfterOnly &&
       pair.why !== null &&
       pair.composite?.format !== PictureFormat.Gif
-        ? [{ title: pair.title, route: pair.route, why: pair.why }]
+        ? [{ route: pair.route, why: pair.why }]
         : [],
     ),
     loading,

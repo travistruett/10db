@@ -345,8 +345,7 @@ describe('the 10db-task skill against the real daemon', () => {
 
   it("tells a change in Activity whose body says dryRun, which its route drops and doesn't obey", async () => {
     const { first } = await createTwoTasks();
-    const hazards = [...project.hazards, { name: 'schema', globs: ['schema/**'], commands: [] }];
-    const settings = file('settings.json', { projectId: project.id, hazards, dryRun: true });
+    const settings = file('settings.json', { projectId: project.id, maxLanes: 3, dryRun: true });
     await skill().run('do', 'projects.change-settings', settings);
     const edit = file('edit.json', { taskId: first.id, title: 'Renamed', dryRun: true });
     await skill().run('do', 'tasks.edit', edit);
@@ -354,7 +353,7 @@ describe('the 10db-task skill against the real daemon', () => {
     const page = await api.get(`/activity/page?project=${project.id}&agents=true`, ActivityPageDto);
     expect(page.rows).toMatchObject([
       { line: 'An agent changed a task', body: `${first.title} → Renamed` },
-      { line: 'An agent changed Hazards: added schema (schema/**)' },
+      { line: `An agent changed Most Tasks at Once: ${String(project.maxLanes)} → 3` },
       { line: 'An agent created a task', body: `Second\n${first.title}`, count: 2 },
     ]);
   });

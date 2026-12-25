@@ -8,7 +8,6 @@ import {
   RestoreInput,
   SelfUpdateInput,
   SelfUpdateWaitInput,
-  SessionsSettingsDto,
   SessionsSettingsPatch,
 } from '@10db/contracts';
 import { ActionsQuery, SystemQuery } from '../request-schemas';
@@ -133,13 +132,6 @@ export const SETTINGS_ACTIONS = {
     name: 'settings.get-sessions',
     says: 'Get the settings of sessions, such as the terminal and editor they open in',
     who: Who.Agent,
-  },
-  'PUT /settings/sessions': {
-    name: 'settings.set-sessions',
-    says: 'Set all the settings of sessions',
-    did: 'set all the settings of sessions',
-    who: Who.Agent,
-    body: { kind: 'json', schema: SessionsSettingsDto },
   },
   'PATCH /settings/sessions': {
     name: 'settings.change-sessions',

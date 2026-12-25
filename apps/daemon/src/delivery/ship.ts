@@ -7,7 +7,6 @@ import {
   ConflictError,
   endedOnBranch,
   INSTALL_NOW_ENDS_WAIT,
-  NotFoundError,
   COPY_NEEDS_REVIEW,
   EvidenceKind,
   InvalidError,
@@ -237,7 +236,7 @@ import {
 import { measurementsOfRuns } from './pr-measurements';
 import { readPrScopes, scopeOf } from './pr-scopes';
 import { watchpointsOfRuns } from './pr-watchpoints';
-import type { RetryMergeOptions } from './pr-watch';
+import type { PullRequestLanding, RetryMergeOptions } from './pr-watch';
 import {
   bodyWithForYou,
   bodyWithMeasurements,
@@ -253,6 +252,7 @@ import {
 import { readPrTemplate } from './pr-template';
 import { autoTestBudgetLine, TEST_BUDGET_SCRIPT } from './test-budget-reason';
 import type { LineBranchCheck } from './landing-line';
+import { findBatch } from './shared-ci-fix';
 import { ensureHeldCards, watchpointHoldOf } from './watchpoint-hold';
 import { removeComposeStacks } from './compose-stack-removal';
 import { FINISHED, retireWorktree } from './worktree-cleanup';
@@ -351,7 +351,7 @@ export interface ShipperDeps extends DeliveryContext {
   readonly startFlakyFix?: (taskId: TaskId) => void;
 }
 
-export interface Shipper {
+export interface Shipper extends PullRequestLanding {
   checkBatch(batchId: BatchId): void;
   checkOpenBatches(): void;
   /**
@@ -396,47 +396,6 @@ export interface Shipper {
    * against the batch's budget.
    */
   fixWithNote(batchId: BatchId, note: string, failure: string): void;
-  /**
-   * The open pull request of a shipped batch that merges by itself conflicts with its base: merges the
-   * base into its branch in a worktree made for it, checks the result as shipping does, pushes it onto
-   * the pull request and retires the worktree. A conflict 10db can't settle, or a check that fails,
-   * is one card that names the files. Queued in the ship queue; a call for a pull request already
-   * queued, or not one 10db lands, does nothing.
-   */
-  catchUp(batchId: BatchId): void;
-  /**
-   * The open pull request of a batch that merges by itself has had minutes to get its required
-   * checks and its head has none: merges the base into it the same way and pushes it, so GitHub
-   * starts its workflows on a new head. Pushes nothing when the head has any check by the time the
-   * job runs, when the branch already holds the base, or when the merge or its check fails; none of
-   * those raises a card, since the watch's notice says the checks never started.
-   */
-  restartCi(batchId: BatchId): boolean;
-  /**
-   * The open pull request failed required checks the base failed too, and the base passes them
-   * again: merges the base into it the same way and pushes it, so its checks run on a head that holds
-   * the base's fix. Pushes nothing when the branch already holds the base, and, as for a conflict, when
-   * the pull request is in the merge queue, a running CI fix holds the branch, or it does not merge by
-   * itself. Returns false when the shipper holds the ask (a drain is on) and did nothing.
-   */
-  catchUpToBase(batchId: BatchId): boolean;
-  /**
-   * The open pull request merges cleanly: merges it again, or turns auto-merge on again, when GitHub
-   * refused that earlier, 10db just pushed to it, or the watch just withdrew the card of a catch-up
-   * that stopped (`catchUpCardWasOpen`). Does nothing when no merge is due.
-   */
-  retryMerge(batchId: BatchId, opts?: RetryMergeOptions): void;
-  /**
-   * Why the landing line must not move this pull request's branch now, or null when it is free: a
-   * catch-up or merge retry is running, a CI fix or resolve step works on it, or a merge 10db wrote
-   * is not yet pushed. Reads memory and the database only.
-   */
-  lineBusyNow(batchId: BatchId): string | null;
-  /**
-   * `lineBusyNow`, and whether the local branch holds a commit GitHub's head `head` lacks. Asked of
-   * the one pull request the line chose, right before it asks GitHub to update it.
-   */
-  lineBusy(batchId: BatchId, head: string, signal: AbortSignal): Promise<LineBranchCheck>;
   /**
    * The builder answered Merge on a held pull request's card: reads its diff at its head now and turns
    * auto-merge on for the root batch when the approval covers it, or raises the card again for a diff that
@@ -1539,14 +1498,10 @@ export function createShipper(deps: ShipperDeps): Shipper {
     batch: BatchDto,
     checkout: string,
     head: string | null,
-  ): Promise<{
-    guardrail: GuardrailReading;
-    watchpoints: ReturnType<typeof watchpointHoldOf>;
-    held: boolean;
-  }> {
+  ): Promise<{ guardrail: GuardrailReading; held: boolean }> {
     const guardrail = await readHold(batch, checkout, head);
     const watchpoints = watchpointHoldOf(db, getBatch(db, holdRootOf(batch)));
-    return { guardrail, watchpoints, held: guardrail.action === 'hold' || watchpoints.held };
+    return { guardrail, held: guardrail.action === 'hold' || watchpoints.held };
   }
 
   /**
@@ -2367,16 +2322,6 @@ export function createShipper(deps: ShipperDeps): Shipper {
     );
   }
 
-  /** The batch, or null when it is gone: a check that follows an event may run after its batch was deleted. */
-  function batchOrNull(reader: DbReader, batchId: BatchId): BatchDto | null {
-    try {
-      return getBatch(reader, batchId);
-    } catch (error) {
-      if (error instanceof NotFoundError) return null;
-      throw error;
-    }
-  }
-
   function checkBatch(batchId: BatchId): void {
     considerShipping(batchId, true);
   }
@@ -2427,7 +2372,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
       leaving: [],
     };
     const moved = deps.state.write((w) => {
-      const batch = batchOrNull(w.tx, batchId);
+      const batch = findBatch(w.tx, batchId);
       if (batch?.state !== BatchState.Open) return false;
       // A pass's batch ships only when the pass closes: signing off its last page lands a commit and
       // nothing more (Workbench spec §5.5).
@@ -2485,7 +2430,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
    * made). Empty when any of it fails. With `failedShip` a failed run may remain, as Ship anyway ships it.
    */
   function leavingBySelf(reader: DbReader, batchId: BatchId, failedShip = false): WorkstreamId[] {
-    const batch = batchOrNull(reader, batchId);
+    const batch = findBatch(reader, batchId);
     if (batch?.state !== BatchState.Open || batch.passId != null) return [];
     const current = members(reader, batchId);
     const rest = current.filter((m) => !leftOut(m) && !leavesOutBySelf(reader, m));
@@ -2567,9 +2512,9 @@ export function createShipper(deps: ShipperDeps): Shipper {
 
   /**
    * A separate copy whose landing may have written the builder's folder keeps its journal until it
-   * settles, so it takes no fix task that would reopen it; any other failed copy does.
+   * settles, so it is not abandoned and takes no fix task that would reopen it; any other failed copy does.
    */
-  function refuseLocalCopyFix(batch: BatchDto): void {
+  function refuseWhileSettling(batch: BatchDto): void {
     const copy = getLocalCopy(db, batch.id);
     if (copy !== null && isLivePromoting(copy))
       throw new ConflictError(
@@ -3303,10 +3248,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         deps.logger.warn({ batchId, prUrl, stop: why.kind }, 'checks not started again');
         return;
       }
-      raise(deps.inbox, batch.projectId, prCards.catchUpStopped(getBatch(db, batchId), why));
-      hideNotices(deps.state, batchId, [NOTICE_KEY.baseConflict, NOTICE_KEY.merge]);
-      mergeAgain.add(batchId);
-      deps.logger.warn({ batchId, prUrl, stop: why.kind }, 'pull request not caught up');
+      cardConflict(batchId, why);
     };
     let made = false;
     let before: string | null = null;
@@ -3992,7 +3934,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     moreFixes(batchId, more, forceInside) {
       const batch = getBatch(db, batchId);
       refusePassBatch(batch);
-      refuseLocalCopyFix(batch);
+      refuseWhileSettling(batch);
       deps.state.write((w) => {
         refuseUnlessFailed(getBatch(w.tx, batchId));
         grantMore(w, batchId, more, forceInside);
@@ -4002,7 +3944,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
     fixWithNote(batchId, note, failure) {
       const batch = getBatch(db, batchId);
       refusePassBatch(batch);
-      refuseLocalCopyFix(batch);
+      refuseWhileSettling(batch);
       deps.state.write((w) => {
         refuseUnlessFailed(getBatch(w.tx, batchId));
         const tasks = members(w.tx, batchId).map((m) => getTask(w.tx, m.taskId));
@@ -4044,10 +3986,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         throw new ConflictError(
           `Batch "${batch.title}" is ${batch.state.toLowerCase()}; only an open or failed batch can be abandoned`,
         );
-      if (copy !== null && isLivePromoting(copy))
-        throw new ConflictError(
-          `Batch "${batch.title}": a landing is settling in your folder; press Retry on its card to settle it first`,
-        );
+      refuseWhileSettling(batch);
       const all = listWorkstreams(db, { batchId });
       const running = all.filter(
         (w) =>

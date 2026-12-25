@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ChatToolName,
   ChatToolResult,
   InboxKind,
@@ -58,7 +59,7 @@ describe("a chat's edit_task", () => {
     await expect(edit(stored)).rejects.toThrow('only names a process');
     expect(read(task.id).acceptanceCriteria).toEqual([reworded]);
 
-    await services.patchTask(task.id, TaskPatch.parse(result.previous));
+    await services.patchTask(task.id, TaskPatch.parse(result.previous), Answerer.Builder);
     expect(read(task.id).acceptanceCriteria).toEqual([stored]);
   });
 });

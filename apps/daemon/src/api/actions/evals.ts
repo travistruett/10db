@@ -63,8 +63,8 @@ export const EVALS_ACTIONS = {
   'POST /projects/:projectId/evals/suggest': {
     name: 'evals.suggest',
     says: 'Have a model suggest one part of a new eval, saving nothing',
-    did: 'had a model suggest one part of a new eval',
     who: Who.Agent,
+    quiet: true,
     body: { kind: 'json', schema: EvalSuggestRequest },
   },
   'POST /projects/:projectId/evals/tasks': {
