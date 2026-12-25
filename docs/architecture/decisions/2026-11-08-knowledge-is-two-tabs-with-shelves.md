@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-08
 - **Amended by:** `decisions/2026-12-24-a-record-says-where-and-for-what-work-it-applies.md`, the Scope column and its filter
+- **Amended by:** `decisions/2026-12-24-a-filter-moves-only-a-knowledge-lists-rows.md`, the State column and its sort
 - **Amends:** `decisions/2026-11-03-knowledge-is-a-top-level-view-with-three-tabs.md`
 
 ## Decision

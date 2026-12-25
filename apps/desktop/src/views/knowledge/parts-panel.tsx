@@ -5,6 +5,7 @@ import {
   filterTreeData,
   getTreeExpandedState,
   Group,
+  Paper,
   ScrollArea,
   Stack,
   Text,
@@ -14,7 +15,8 @@ import {
   type TreeNodeData,
 } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { PageLoading, PageLoadingShape, SKELETON_ON_PANEL } from '../../shell/page-loading';
 import { PanelSearch } from '../../shell/panel-search';
 import {
   ALL_RECORDS,
@@ -22,8 +24,10 @@ import {
   EVERYWHERE,
   GONE,
   isBusy,
+  partAt,
   partMatches,
-  partNodes,
+  placeNodes,
+  trailTo,
 } from './knowledge-places';
 import classes from './parts-panel.module.css';
 
@@ -58,9 +62,46 @@ function CountAt({
 }
 
 /**
- * The project as a tree beside the lists: all of its knowledge, what applies everywhere, then each part of
- * the repository with how many of the current records name it, hold it or are in it. Choosing a node narrows
- * the lists to it.
+ * A list and, at its left, the tree that narrows it, as the two panes of one card. The tree's pane keeps its
+ * width while the tree loads, so the list never moves.
+ */
+export function PartsCard({
+  tree,
+  children,
+}: {
+  /** The tree's pane; null leaves the card to the list. */
+  readonly tree: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Paper variant="raised" radius="md" className={classes['card'] ?? ''}>
+      <Group align="stretch" wrap="nowrap" gap={0}>
+        {tree === null ? null : (
+          <Box className={classes['pane'] ?? ''}>
+            <Box className={classes['stuck'] ?? ''}>{tree}</Box>
+          </Box>
+        )}
+        <Box flex={1} miw={0}>
+          {children}
+        </Box>
+      </Group>
+    </Paper>
+  );
+}
+
+/** What stands in the tree's pane until the parts are read. */
+export function PartsLoading() {
+  return (
+    <Box {...(SKELETON_ON_PANEL === undefined ? {} : { className: SKELETON_ON_PANEL })} p={6}>
+      <PageLoading shape={PageLoadingShape.Lines} rows={6} label="Loading the parts" />
+    </Box>
+  );
+}
+
+/**
+ * The project as a tree: all of the list's records, those for the whole project, then each part of the
+ * repository with how many of the current records name it, hold it or are in it. Choosing a node narrows the
+ * lists to it.
  */
 export function PartsPanel({
   projectName,
@@ -80,23 +121,22 @@ export function PartsPanel({
   readonly onPlace: (place: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const tree = useTree({ initialExpandedState: { [GONE]: true } });
+  // The chosen part is in sight from the start, whichever parts hold it.
+  const chosen = partAt(place);
+  const tree = useTree({
+    initialExpandedState: {
+      [GONE]: true,
+      ...Object.fromEntries(
+        (chosen === null ? [] : trailTo(chosen, read.parts)).map((p) => [p.path, true]),
+      ),
+    },
+  });
   const all = useMemo<TreeNodeData[]>(
     () => [
-      { value: ALL_RECORDS, label: 'Everything' },
-      { value: EVERYWHERE, label: 'Applies Everywhere' },
-      ...partNodes(read.parts),
-      ...(read.gone.length > 0
-        ? [
-            {
-              value: GONE,
-              label: 'No Longer There',
-              children: read.gone.map((path) => ({ value: path, label: path })),
-            },
-          ]
-        : []),
+      { value: ALL_RECORDS, label: `All ${what[0]?.toUpperCase() ?? ''}${what.slice(1)}` },
+      ...placeNodes(read, records, place),
     ],
-    [read],
+    [read, records, place, what],
   );
   const counts = useMemo(
     () =>
@@ -116,70 +156,68 @@ export function PartsPanel({
   };
   const data = query.trim() === '' ? all : filterTreeData(all, query, partMatches);
   return (
-    <Box className={classes['panel'] ?? ''} visibleFrom="md">
-      <Stack gap="xs">
-        <PanelSearch
-          aria-label={`Find a part of ${projectName}`}
-          placeholder={`Find a part of ${projectName}`}
-          value={query}
-          onChange={(e) => {
-            search(e.currentTarget.value);
-          }}
-        />
-        <ScrollArea.Autosize mah="calc(100dvh - 240px)" type="hover">
-          <Tree
-            aria-label={`Parts of ${projectName}`}
-            data={data}
-            tree={tree}
-            levelOffset="md"
-            expandOnClick={false}
-            renderNode={({ node, expanded, hasChildren, elementProps }) => (
-              <Group
-                {...elementProps}
-                gap={4}
-                wrap="nowrap"
-                className={`${elementProps.className} ${classes['row'] ?? ''}`}
-                {...(node.value === place ? { 'data-chosen': true } : {})}
-                {...(node.value.startsWith('/') ? {} : { title: node.value })}
+    <Stack gap={12}>
+      <PanelSearch
+        aria-label={`Find a part of ${projectName}`}
+        placeholder={`Find a part of ${projectName}`}
+        value={query}
+        onChange={(e) => {
+          search(e.currentTarget.value);
+        }}
+      />
+      <ScrollArea.Autosize mah="calc(100dvh - 290px)" type="hover">
+        <Tree
+          aria-label={`Parts of ${projectName}`}
+          data={data}
+          tree={tree}
+          levelOffset="md"
+          expandOnClick={false}
+          renderNode={({ node, expanded, hasChildren, elementProps }) => (
+            <Group
+              {...elementProps}
+              gap={4}
+              wrap="nowrap"
+              className={`${elementProps.className} ${classes['row'] ?? ''}`}
+              {...(node.value === place ? { 'data-chosen': true } : {})}
+              {...(node.value.startsWith('/') ? {} : { title: node.value })}
+              onClick={(event) => {
+                elementProps.onClick(event);
+                if (node.value === GONE) tree.toggleExpanded(GONE);
+                else {
+                  onPlace(node.value);
+                  if (hasChildren) tree.expand(node.value);
+                }
+              }}
+            >
+              <ActionIcon
+                component="span"
+                size={18}
+                variant="transparent"
+                c="dimmed"
+                style={{ visibility: hasChildren ? 'visible' : 'hidden' }}
                 onClick={(event) => {
-                  elementProps.onClick(event);
-                  if (node.value === GONE) tree.toggleExpanded(GONE);
-                  else {
-                    onPlace(node.value);
-                    if (hasChildren) tree.expand(node.value);
-                  }
+                  event.stopPropagation();
+                  tree.toggleExpanded(node.value);
                 }}
               >
-                <ActionIcon
-                  component="span"
-                  size={18}
-                  variant="transparent"
-                  c="dimmed"
-                  style={{ visibility: hasChildren ? 'visible' : 'hidden' }}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    tree.toggleExpanded(node.value);
-                  }}
-                >
-                  <IconChevronRight
-                    size={14}
-                    style={{ transform: expanded ? 'rotate(90deg)' : 'none' }}
-                  />
-                </ActionIcon>
-                <Text size="sm" truncate className={classes['name'] ?? ''}>
-                  {node.label}
-                </Text>
-                <CountAt
-                  count={counts.get(node.value) ?? 0}
-                  part={byPath.get(node.value)}
-                  recentChanges={read.recentChanges}
-                  what={what}
+                <IconChevronRight
+                  size={14}
+                  style={{ transform: expanded ? 'rotate(90deg)' : 'none' }}
                 />
-              </Group>
-            )}
-          />
-        </ScrollArea.Autosize>
-      </Stack>
-    </Box>
+              </ActionIcon>
+              <Text size="sm" truncate className={classes['name'] ?? ''}>
+                {node.label}
+              </Text>
+              <CountAt
+                count={counts.get(node.value) ?? 0}
+                part={byPath.get(node.value)}
+                recentChanges={read.recentChanges}
+                what={what}
+              />
+            </Group>
+          )}
+        />
+      </ScrollArea.Autosize>
+    </Stack>
   );
 }
