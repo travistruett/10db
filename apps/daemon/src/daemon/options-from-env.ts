@@ -14,7 +14,6 @@ export type EnvDaemonOptions = Pick<
   | 'uiToken'
   | 'devUiOrigin'
   | 'worktreeRoot'
-  | 'agentOsFolder'
   | 'limits'
   | 'judgeOff'
   | 'benchmarksOff'
@@ -70,7 +69,6 @@ export function daemonOptionsFromEnv(env: DaemonEnv, bundled: boolean): EnvDaemo
     sandbox: env.TENDB_FAKE_SCRIPTS ? null : {},
     ...(env.TENDB_DEV_UI_TOKEN ? { uiToken: env.TENDB_DEV_UI_TOKEN } : {}),
     ...(env.TENDB_WORKTREE_ROOT ? { worktreeRoot: env.TENDB_WORKTREE_ROOT } : {}),
-    ...(env.TENDB_AGENT_OS_FOLDER ? { agentOsFolder: env.TENDB_AGENT_OS_FOLDER } : {}),
     ...(env.TENDB_GATE_SLOTS === undefined ? {} : { limits: { gateSlots: env.TENDB_GATE_SLOTS } }),
     ...(env.TENDB_DEV_UI_ORIGIN ? { devUiOrigin: env.TENDB_DEV_UI_ORIGIN } : {}),
     ...(env.TENDB_JUDGE === 'off' ? { judgeOff: true } : {}),

@@ -709,8 +709,8 @@ $ node $T task tsk_… --board
 
 A card has `id`, `projectId`, `kind`, `state`, `category`, `urgency`, `title`, `body`, `recommendation`,
 `recommendationReason`, `brief` (10db's `happened`, `yours`, `did` and `ifLeft` lines, or null), `options` (each
-`label`, `description` and, when set, `undo` and `needsNote`), `closesItself`, `dismissible`, `workstreamIds`,
-`outOfMoves` and `principleDifferences`. `answer` takes an option's `label` word for word. A card that `closesItself` needs nothing from you
+`label`, `description` and, when set, `undo` and `needsNote`), `closesItself`, `dismissible`, `workstreamIds`
+and `outOfMoves`. `answer` takes an option's `label` word for word. A card that `closesItself` needs nothing from you
 and is never `dismissible`. Being able to read a card is no permission to answer it: see Inbox cards below.
 
 `outOfMoves` says why 10db stopped on an out-of-moves card, from the card's stored fields, never its words. It is
@@ -727,38 +727,6 @@ null on every other card, and for a detail this skill doesn't know: null tells y
   to them and don't run `answer`. `"unknown"` says nothing either way; it is never permission to answer.
 - `nextAllowance`: how many tries `Spend More Attempts` would allow next on an open card, or null. It is not a
   count of tries already made.
-
-`principleDifferences` is set on the card that lists where the builder's agent-os principles and 10db's Knowledge
-differ. That card has no `options`, yet the app has a button for each principle on it. It is null on every other
-card, and for a detail this skill doesn't know: null tells you nothing. Otherwise it lists, per principle:
-
-- `topicKey`: which principle. The words are in the card's `body`.
-- `recordMissing`: true when Knowledge held no record under the key when the card was last written.
-- `appAction`: `"Add"` or `"Supersede"`, the button the builder has in the app's Inbox for that principle; null
-  when there is none to press.
-- `cannotApply`: `"text_too_long"` on an open card when the words are longer than a Knowledge record holds, so
-  the button is off until they are shortened in agent-os. Otherwise null.
-
-On a card that isn't `OPEN`, `appAction` and `cannotApply` are both null: what is left is history, so recommend
-nothing. You can't apply a principle: `answer` has no choice for it, and the button is the builder's, so tell them
-which to press. Dismissing the card is something else: it applies nothing and changes neither agent-os nor
-Knowledge, and the card stays away until something new differs. The short `inbox` list marks such a card
-`(principle actions in the app)`, or `(principles too long to apply)`, after `(dismiss)`.
-
-```
-$ node $T inbox inb_…                     # an open card where agent-os and Knowledge differ, other fields left out
-{
-  "card": {
-    "kind": "flag",
-    "state": "OPEN",
-    "options": [],
-    "dismissible": true,
-    "principleDifferences": [
-      { "topicKey": "testing.first", "recordMissing": true, "appAction": "Add", "cannotApply": null }
-    ]
-  }
-}
-```
 
 ```
 $ node $T inbox inb_…                     # an open card for checks 10db couldn't prove, other fields left out
@@ -801,8 +769,7 @@ $ node $T inbox inb_…
     "closesItself": false,
     "dismissible": false,
     "workstreamIds": [],
-    "outOfMoves": null,
-    "principleDifferences": null
+    "outOfMoves": null
   }
 }
 $ node $T answer inb_… "Keep the first"
@@ -924,8 +891,7 @@ open task waits on. No field says a task is ready, which branch it is on or that
 - **Inbox cards** (`inbox` lists them, `inbox <id>` reads one whole, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
   criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
   "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
-  you leave the card to them. A card whose `outOfMoves.decider` is `builder` is theirs even then. Applying a
-  principle from a card with `principleDifferences` is the builder's, in the app. Never claim to be the builder.
+  you leave the card to them. A card whose `outOfMoves.decider` is `builder` is theirs even then. Never claim to be the builder.
 
 ## Import a planning effort
 

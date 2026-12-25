@@ -44,7 +44,7 @@ before 08:00 never saves a partial night; the 08:00 job allows its timer to fire
   Activity is 10db's log.
 - **Card diet.** A card with no choice that does work is not an ask. Notices, each swept by `daemon/notice-sweep.ts`: a
   failed Radar run (`radar-run-failed`), a ready report (`radar-report-ready`), "app did not start"
-  (`app-start-failed`, so setup health does not list it) and agent-os differing from Knowledge (`agent-os-differs`).
+  (`app-start-failed`, so setup health does not list it).
   A Slack picture post a retry can clear and a skipped listing with nothing to run are statuses. Stay asks: a Slack
   failure a retry cannot fix (revoked token, missing scope, channel without the bot), skipped cards with calls or config,
   assumption questions (an override files a change task; they become report lines with Override when the Inbox
