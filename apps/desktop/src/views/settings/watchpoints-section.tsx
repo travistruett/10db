@@ -22,7 +22,7 @@ import { SplitButton, SplitButtonLoading } from './split-button';
 import { Pill } from './table-cells';
 import { settingsSearch, watchpointFocus } from './focus-target';
 import { WatchpointDrawer } from './watchpoint-drawer';
-import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
+import { refusal, useJustAdded, useRowEditing } from './watchpoint-editing';
 import {
   pickedChoice,
   coverageLookup,
@@ -62,7 +62,11 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   const countFor = coverageLookup(useWatchpointCoverage(project.id));
   const added = useJustAdded();
   const set = useSetProjectWatchpoints(project.id);
-  const edit = useWatchpointEditing<ProjectRow>((row) => row.shown.label);
+  const edit = useRowEditing<ProjectRow>({
+    keyOf: (row) => row.key,
+    name: (row) => row.shown.label,
+    noun: 'watchpoint',
+  });
   const [removing, setRemoving] = useState<ProjectRow | null>(null);
   const guide = usePageGuide(WATCHPOINTS_GUIDE);
   const [sorted, setSorted] = useSortByLoudness();

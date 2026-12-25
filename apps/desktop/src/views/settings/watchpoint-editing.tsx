@@ -3,10 +3,19 @@ import { useEffect, useState } from 'react';
 import { ConfirmModal } from '../../shell/confirm-modal';
 
 /**
- * Which watchpoint a page's drawer has open, or a new one, and the daemon's refusal of the last save. Asking for
- * another row while the open one has unsaved edits asks to discard them first.
+ * Which row a page's drawer has open, or a new one, and the daemon's refusal of the last save. Asking for
+ * another row while the open one has unsaved edits asks to discard them first. `keyOf` tells rows apart,
+ * `name` says one in the question and `noun` says a new one.
  */
-export function useWatchpointEditing<T extends { readonly key: string }>(name: (row: T) => string) {
+export function useRowEditing<T>({
+  keyOf,
+  name,
+  noun,
+}: {
+  readonly keyOf: (row: T) => string;
+  readonly name: (row: T) => string;
+  readonly noun: string;
+}) {
   const [editing, setEditing] = useState<T | null>(null);
   const [adding, setAdding] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -21,7 +30,8 @@ export function useWatchpointEditing<T extends { readonly key: string }>(name: (
   };
   const request = (to: T | null) => {
     // The open row again changes nothing, and keeps its edits.
-    if (opened && editing?.key === to?.key) return;
+    if (opened && (editing === null ? null : keyOf(editing)) === (to === null ? null : keyOf(to)))
+      return;
     if (dirty && opened) setSwitchTo({ to });
     else show(to);
   };
@@ -44,7 +54,7 @@ export function useWatchpointEditing<T extends { readonly key: string }>(name: (
         setSwitchTo(null);
       }}
     >
-      {`Discard your changes to ${editing === null ? 'the new watchpoint' : name(editing)}?`}
+      {`Discard your changes to ${editing === null ? `the new ${noun}` : name(editing)}?`}
     </ConfirmModal>
   );
   return { editing, opened, request, close, setDirty, problem, setProblem, discardModal };

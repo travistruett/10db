@@ -24,7 +24,7 @@ import { SettingsSectionKey } from './sections';
 import { SettingsPageHeader } from './settings-page';
 import { SplitButton, SplitButtonLoading } from './split-button';
 import { WatchpointDrawer } from './watchpoint-drawer';
-import { refusal, useJustAdded, useWatchpointEditing } from './watchpoint-editing';
+import { refusal, useJustAdded, useRowEditing } from './watchpoint-editing';
 import { coverageLookup, withoutKey } from './watchpoint-lists';
 import { FaderLevel } from './watchpoint-fader';
 import {
@@ -178,7 +178,11 @@ export function AllWatchpointsSection() {
   const countFor = coverageLookup(useWatchpointCoverage(null));
   const costs = useWatchpointCost(null).data;
   const added = useJustAdded();
-  const edit = useWatchpointEditing<Watchpoint>((w) => w.label);
+  const edit = useRowEditing<Watchpoint>({
+    keyOf: (w) => w.key,
+    name: (w) => w.label,
+    noun: 'watchpoint',
+  });
   const [removing, setRemoving] = useState<Watchpoint | null>(null);
   const guide = usePageGuide(WATCHPOINTS_GUIDE);
   const [sorted, setSorted] = useSortByLoudness();
