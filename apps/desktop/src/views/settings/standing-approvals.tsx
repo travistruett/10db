@@ -18,7 +18,7 @@ import { SettingsLink } from './settings-link';
 type Precedent = ProjectPrecedentsDto['precedents'][number];
 
 /** Calls are the agent's text: shown as text on one line each, never run or parsed. */
-function CallLines({ calls }: { readonly calls: readonly string[] }) {
+export function CallLines({ calls }: { readonly calls: readonly string[] }) {
   return (
     <Stack gap={4}>
       {calls.map((call, index) => (
