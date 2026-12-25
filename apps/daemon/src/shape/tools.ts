@@ -1,7 +1,5 @@
 import {
   InvalidError,
-  ShapeMessageAuthor,
-  ShapeMessageKind,
   ShapeOrigin,
   type ChatId,
   type ConversationId,
@@ -10,13 +8,7 @@ import {
   type SessionId,
   type ShapeId,
 } from '@10db/contracts';
-import {
-  ensurePlanOfChat,
-  findRecords,
-  insertShapeMessage,
-  planOfChat,
-  similarTasks,
-} from '@10db/db';
+import { ensurePlanOfChat, findRecords, planOfChat, similarTasks } from '@10db/db';
 import type { StateStore } from '../events';
 import type { ChatSessionIds, ShapeToolHandlers } from '../mcp';
 import { outboundFetch } from '../outbound';
@@ -24,7 +16,7 @@ import type { ScreenService } from '../screens';
 import { attach } from './attach';
 import { createFigmaTools, openWithSystem, type FigmaPresses } from './figma';
 import { reconcileDraft } from './rounds';
-import { reportFinding, resolveFinding, writeSpec } from './review';
+import { reportFinding, resolveFinding, writeSpec, insertToolLine } from './review';
 import { buildSizes } from './sizing';
 import { ceremonies, type ViewWorld } from './view';
 
@@ -121,11 +113,7 @@ export function createShapeToolHandlers(
   const planNow = (): ShapeId | null => planOfChat(deps.state.db, chat.chatId);
   const line = (shapeId: ShapeId, body: string): void => {
     deps.state.write((ctx) => {
-      insertShapeMessage(ctx, shapeId, {
-        author: ShapeMessageAuthor.Claude,
-        kind: ShapeMessageKind.Tool,
-        body,
-      });
+      insertToolLine(ctx, shapeId, body);
     });
   };
   // A dimmed line goes in the transcript only when there is a plan to hold it.
@@ -216,13 +204,13 @@ export function createShapeToolHandlers(
           const { shapeId, made } = ensurePlanOfChat(ctx, chat.chatId, ShapeOrigin.App);
           const result = reconcileDraft(ctx, shapeId, input.draft);
           if (!result.ok && made) throw new RefusedFirstRoundError(result.errors);
-          insertShapeMessage(ctx, shapeId, {
-            author: ShapeMessageAuthor.Claude,
-            kind: ShapeMessageKind.Tool,
-            body: result.ok
+          insertToolLine(
+            ctx,
+            shapeId,
+            result.ok
               ? `propose_plan · ${describeDraft(input.draft)} · passed`
               : `propose_plan · refused · ${plural(result.errors.length, result.errors.length === 1 ? 'error' : 'errors')}`,
-          });
+          );
           return { result, shapeId };
         });
       } catch (error) {

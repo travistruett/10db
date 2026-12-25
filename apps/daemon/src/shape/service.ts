@@ -17,8 +17,6 @@ import {
   ShapeOrigin,
   ShapeProposalState,
   ShapeReviewer,
-  type AccountId,
-  type AccountKind,
   type ConversationFileId,
   type ConversationId,
   type ConversationItemId,
@@ -83,7 +81,6 @@ import {
 } from '@10db/db';
 import type { Clock } from '../clock';
 import {
-  createExploreEngine,
   keepPdfText,
   pdfTextPath,
   pictureLimitsFor,
@@ -91,20 +88,14 @@ import {
   type ExploreEngine,
   type PictureLimits,
 } from '../conversation';
-import { createEventBus, createLiveFrames, type StateStore } from '../events';
+import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import type { Pictures } from '../pictures';
-import { mintSessionToken, type ShapeToolsFor } from '../mcp';
+import type { ShapeToolsFor } from '../mcp';
 import type { AgentAdapter } from '../sessions';
 import { refuseSecrets } from '../attachments';
-import type { Hold } from '../verify';
 import type { ScreenService } from '../screens';
-import {
-  effectiveOneWayPaths,
-  gitTrackedFiles,
-  oneWayNamesOf,
-  type TrackedFiles,
-} from './ceremony';
+import { effectiveOneWayPaths, gitTrackedFiles, oneWayNamesOf } from './ceremony';
 import { mockupImage } from './attach';
 import { isMockupRow } from './mockup-rows';
 import { convertProposals, type ConvertOutcome, type JoiningProblem } from './convert';
@@ -168,9 +159,9 @@ export interface ShapeServiceDeps {
   readonly adapter: AgentAdapter;
   /**
    * The explore engine that runs each conversation's session (sessions spec §6.1); Plan registers as
-   * its owner. Absent, the service runs one of its own over `adapter`, `clock` and `hold`.
+   * its owner.
    */
-  readonly engine?: ExploreEngine;
+  readonly engine: ExploreEngine;
   readonly clock: Clock;
   readonly log: Logger;
   /** Takes the planning rules a chat's session is owed, once; see `ShapeToolDeps.owedRules`. */
@@ -189,24 +180,10 @@ export interface ShapeServiceDeps {
   readonly filesDir: string;
   /** The starter's read of a pending join, which Convert refuses a change of areas over. */
   readonly joiningProblem: JoiningProblem;
-  /** How long a session idles before its process closes; 10 minutes. */
-  readonly idleMs?: number;
   /** Jev's shadow decisions, told of each builder message (§9); it asks only for a project that opted in. */
   readonly jev?: ShapeJev;
-  /** The files git tracks in a checkout, for the ceremony rule's one-way paths (§7); `git ls-files` by default. */
-  readonly trackedFiles?: TrackedFiles;
   /** Draws the app's screens for `see_screen` (§5.5); the tool is not offered to a session without it. */
   readonly screens?: Pick<ScreenService, 'see'>;
-  /**
-   * The picture limits of an account kind (§5.4); `pictureLimitsFor` by default. A test gives smaller round
-   * figures to exercise the budget without dropping tens of megabytes.
-   */
-  readonly limitsFor?: (
-    kind: AccountKind,
-    on?: { readonly accountId: AccountId; readonly launchId: string },
-  ) => PictureLimits;
-  /** Holds new turns back, as a waiting update's drain does; given to the engine the service runs. */
-  readonly hold?: Hold;
   /** Draws a mock-up and shoots the app's pages for a Design review; absent, the press is refused. */
   readonly pictures?: Pick<Pictures, 'shootNow' | 'drawMockup'>;
   /** The `fetch` the Figma tools use; see `ShapeToolDeps.figmaFetch`. */
@@ -368,21 +345,18 @@ export interface ShapeService {
   readonly reviewerRuns: ReviewerRuns;
   /** Jev's shadow decisions hear a builder message of a chat with a plan; it never throws. */
   heard(conversationId: ConversationId, itemId: ConversationItemId): void;
-  /** Resolves when no turn is running or queued. */
-  settled(shapeId: ShapeId): Promise<void>;
   /**
-   * How many conversations have a turn running or queued: Claude is answering the builder, and a
-   * quit now would cut the answer off. A conversation counts once, however many turns it has queued.
-   */
-  turnsInProgress(): number;
-  /**
-   * The conversations whose turn has begun, by name: those `turnsInProgress` counts minus the ones
+   * The conversations whose turn has begun, by name: those `turnSnapshot().inProgress` counts minus the ones
    * a drain or the install holds back before they started anything. An update waits for exactly
    * these, so it can say which conversation keeps it waiting.
    */
   runningTurns(): { id: ShapeId; title: string }[];
   /** Both update-status views from one plan and busy snapshot. */
   turnSnapshot(): {
+    /**
+     * How many conversations have a turn running or queued: Claude is answering the builder, and a
+     * quit now would cut the answer off. A conversation counts once, however many turns it has queued.
+     */
     readonly inProgress: number;
     readonly running: { readonly id: ShapeId; readonly title: string }[];
   };
@@ -394,27 +368,9 @@ export interface ShapeService {
 const IMPORTED = 'This Plan was imported. Re-import to change it.';
 /** How long a checkout's tracked files are reused before git is asked again. */
 const TRACKED_FILES_TTL_MS = 30_000;
-/** How long a conversation the service runs waits out a rate limit that names no reset. */
-const DEFAULT_PAUSE_MS = 30 * 60_000;
-
 export function createShapeService(deps: ShapeServiceDeps): ShapeService {
   const { state, clock, log } = deps;
-  const engine =
-    deps.engine ??
-    createExploreEngine({
-      state,
-      adapter: deps.adapter,
-      clock,
-      log,
-      dataDir: deps.filesDir,
-      frames: createLiveFrames(),
-      bus: createEventBus(),
-      mintToken: mintSessionToken,
-      accountBlocked: () => null,
-      defaultPauseMs: DEFAULT_PAUSE_MS,
-      ...(deps.hold === undefined ? {} : { hold: deps.hold }),
-      ...(deps.idleMs === undefined ? {} : { idleMs: deps.idleMs }),
-    });
+  const { engine } = deps;
   const turns = new Map<ShapeId, PlanTurnState>();
   const turnOf = (shapeId: ShapeId): PlanTurnState => {
     let turn = turns.get(shapeId);
@@ -541,13 +497,12 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
 
   // What the ceremony rule reads about a project: the files git tracks, kept for a short while so the
   // screen refreshing on every transcript line doesn't list a large repository each time.
-  const trackedFiles = deps.trackedFiles ?? gitTrackedFiles;
   const tracked = new Map<string, { readonly at: number; readonly files: readonly string[] }>();
   const trackedOf = (repoPath: string): readonly string[] => {
     const now = clock.now().getTime();
     let held = tracked.get(repoPath);
     if (held === undefined || now - held.at > TRACKED_FILES_TTL_MS) {
-      held = { at: now, files: trackedFiles(repoPath) };
+      held = { at: now, files: gitTrackedFiles(repoPath) };
       tracked.set(repoPath, held);
     }
     return held.files;
@@ -575,7 +530,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     figmaPending: (id) => figmaPresses.pending(shapeId, id),
   });
 
-  const limitsFor = deps.limitsFor ?? pictureLimitsFor;
   /**
    * The picture limits a conversation's next session would run under: those of the account the project's launch
    * names now. A launch that can't be resolved (its account can't start a session) is held to the strictest,
@@ -585,7 +539,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     try {
       const shape = getShape(state.db, shapeId);
       const launch = deps.launch(shape.projectId, shape.model, shape.effort);
-      return limitsFor(launch.account.kind, {
+      return pictureLimitsFor(launch.account.kind, {
         accountId: getProject(state.db, shape.projectId).accountId,
         launchId: launch.model,
       });
@@ -1324,12 +1278,6 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       const shapeId = planOfConversation(state.db, conversationId);
       if (shapeId !== null) void deps.jev?.heard(shapeId, itemId);
     },
-    settled: (shapeId) => engine.settled(conversationOf(shapeId)),
-
-    turnsInProgress() {
-      return turnSnapshot().inProgress;
-    },
-
     runningTurns() {
       return turnSnapshot().running;
     },
