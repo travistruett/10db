@@ -4,9 +4,7 @@ import type { Provider } from '@10db/contracts';
 import {
   Effort,
   projectHarness,
-  isModelTier,
   ModelTier,
-  StepRole,
   type AccountId,
   type ProjectId,
   signInHarnessOf,
@@ -22,9 +20,8 @@ import {
 import { capStatus, unready } from '../accounts';
 import type { Clock } from '../clock';
 import type { Launcher } from '../environment';
-import { chooseModel } from '../routing';
 import type { AgentAdapter } from '../sessions';
-import { routingInputs } from '../team';
+import { tierDefaultChoice } from '../team';
 
 export interface ProjectQuestionDeps {
   readonly adapter: Pick<AgentAdapter, 'complete'>;
@@ -73,21 +70,9 @@ export function prepareProjectQuestion(
   const harness = projectHarness(project, account);
   const refused = refusal(deps, account, harness);
   if (refused !== null) return refused;
-  const choice = chooseModel({
-    ...routingInputs(deps.db, {
-      accountId: project.accountId,
-      harness,
-    }),
-    def: { role: StepRole.Plan, need: 0 },
-    requirements: [{ kind: 'automatic' }],
-    effort: at.effort,
-    fallback: null,
-    pinned: false,
-    task: { modelSetting: { kind: 'tier', tier: at.tier }, effortPin: at.effort },
-    project,
-    byScore: false,
-  });
-  if (isModelTier(choice.model)) return { kind: 'declined', reason: 'no_account' };
+  const on = { accountId: project.accountId, harness };
+  const choice = tierDefaultChoice(deps.db, on, at.tier, at.effort, project);
+  if (choice === null) return { kind: 'declined', reason: 'no_account' };
   return asked(deps, account, harness, choice.model, at.effort);
 }
 

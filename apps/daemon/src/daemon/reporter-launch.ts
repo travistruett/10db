@@ -2,8 +2,6 @@ import {
   Effort,
   InvalidError,
   ModelTier,
-  StepRole,
-  isModelTier,
   type AccountId,
   type ProjectId,
   projectHarness,
@@ -11,8 +9,7 @@ import {
 import { getAccountRow, getProject, listAccountModels, type DbReader } from '@10db/db';
 import type { Launcher } from '../environment';
 import type { ReporterLaunch } from '../linear';
-import { chooseModel } from '../routing';
-import { routingInputs } from '../team';
+import { tierDefaultChoice } from '../team';
 
 /**
  * What a Linear reporter's session launches on: the given account (the project's own, or the one standing in
@@ -29,19 +26,10 @@ export function createReporterLaunch(deps: {
     const row = getAccountRow(deps.db, accountId);
     // The harness the project runs on the account the run goes out on.
     const harness = projectHarness(project, row);
-    const choice = chooseModel({
-      // The models of the account the run goes out on, which is not the project's own when that one has no Linear.
-      ...routingInputs(deps.db, { accountId, harness }),
-      def: { role: StepRole.Plan, need: 0 },
-      requirements: [{ kind: 'automatic' }],
-      effort: Effort.Low,
-      fallback: null,
-      pinned: false,
-      task: { modelSetting: { kind: 'tier', tier: ModelTier.Efficient }, effortPin: Effort.Low },
-      project,
-      byScore: false,
-    });
-    if (isModelTier(choice.model))
+    // The models of the account the run goes out on, which is not the project's own when that one has no Linear.
+    const on = { accountId, harness };
+    const choice = tierDefaultChoice(deps.db, on, ModelTier.Efficient, Effort.Low, project);
+    if (choice === null)
       throw new InvalidError(`${row.label} offers no model to report to Linear with.`);
     const session = deps.launcher.session(
       row,
