@@ -544,7 +544,9 @@ test.describe.serial('Radar', () => {
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Schedule' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Options' })).toBeVisible();
-    await expect(page.getByText(/Leave empty to use Radar’s cap of \d+k tokens/)).toBeVisible();
+    await expect(
+      page.getByText(/Leave empty to use Radar’s cap of [\d.]+[KM] tokens/),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.getByRole('button', { name: 'Add Measure' }).click();
     await page.getByRole('textbox', { name: 'Measure 1' }).fill('Prompts stay under 40 lines');

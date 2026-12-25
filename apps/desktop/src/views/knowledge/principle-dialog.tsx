@@ -22,9 +22,9 @@ export interface PrincipleFields extends Applies {
 const KINDS: readonly string[] = Object.values(PrincipleKind);
 const isKind = (v: string): v is PrincipleKind => KINDS.includes(v);
 
-/** A check refused as the save itself would be: the save goes on and says why. */
+/** A check the daemon refused over the record: the save goes on, meets the same refusal and says why. */
 export const refusedAsTheSaveWouldBe = (failure: unknown): boolean =>
-  failure instanceof DaemonRequestError && (failure.status === 400 || failure.status === 409);
+  failure instanceof DaemonRequestError && failure.status >= 400 && failure.status < 500;
 
 /** The record a save would replace, and the fields it was asked about: an edit after it asks again. */
 interface Replacing {

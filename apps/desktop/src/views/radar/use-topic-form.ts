@@ -331,11 +331,14 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     if (!work.claim(field, JSON.stringify(clean))) return;
     // An edit the daemon would hold as it already is (trailing whitespace) is spent at once, so the assistant's
     // later write to the field shows and Save Topic never writes the old text back. A field with a patch on its
-    // way will not stay as it is, so a change back to the topic's value is sent like any other.
+    // way will not stay as it is, so a change back to the topic's value is sent like any other. A value that
+    // only matches one on its way is kept: that patch may be refused.
     const held = work.expected(server);
     if (same(clean, held[field])) {
-      setEdits((now) => without(now, [field]));
-      work.settle(field, value);
+      if (same(clean, server[field])) {
+        setEdits((now) => without(now, [field]));
+        work.settle(field, value);
+      }
       return;
     }
     const next = patchBetween(held, { ...held, [field]: clean });

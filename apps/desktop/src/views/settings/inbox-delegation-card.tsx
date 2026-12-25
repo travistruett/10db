@@ -58,7 +58,9 @@ export function InboxDelegationCard() {
   const status = useInboxDelegation();
   const projects = useProjects();
   const set = useSetInboxDelegation();
-  const current = status.data?.delegation ?? null;
+  const stored = status.data?.delegation ?? null;
+  // With no kind left to show it reads as Off, so turning it on writes what the form holds.
+  const current = stored !== null && draftOf(stored).kinds.length > 0 ? stored : null;
   const [edited, setEdited] = useState<Draft | null>(null);
   const draft = edited ?? (current === null ? DEFAULT_DRAFT : draftOf(current));
   const on = current !== null;
