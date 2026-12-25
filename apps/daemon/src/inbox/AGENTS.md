@@ -282,7 +282,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   accepts its old title, in one place (`EARLIER_TITLES`). Delete
   those titles once none can still be open.
 - A refused start folds under `start-refused:<task ids>:<cause>` (`StartRefusalCause`, `delivery/start-refusal-key.ts`),
-  never its title; `closeStartRefusalsUnderTitleKeys` closes, once at start, a card still open under an older key.
+  never its title.
 - A card with a sentence and nothing to answer is a status; a Stuck card whose only answer is Keep Waiting stays one and
   never escalates. A failed card with no answer (a task in no batch whose session errored, was blocked or ended
   without a result) is a status too (`failedCardStanding`); a task that comes to wait on it adds the waiting tasks'
