@@ -100,10 +100,10 @@ export interface RepairDeps {
   readonly logger: Pick<Logger, 'warn' | 'info'>;
   /** Whether the lane waits at a hold on new sessions: it has begun nothing, so the time is not charged. */
   readonly waitsAtHold?: (id: WorkstreamId) => boolean;
-  /** Waits `ms` unless `signal` aborts first; a timer by default. */
-  readonly pause?: (ms: number, signal: AbortSignal) => Promise<void>;
-  readonly timing?: Partial<{ readonly budgetMs: number; readonly watchEveryMs: number }>;
 }
+
+/** How often the lane is looked at. */
+const WATCH_EVERY_MS = 2_000;
 
 /** A lane state that has stopped working on its own: finished, waiting on a person, failed or stopped. */
 const LANE_OVER: readonly WorkstreamState[] = [
@@ -114,7 +114,7 @@ const LANE_OVER: readonly WorkstreamState[] = [
   WorkstreamState.Cancelled,
 ];
 
-const realPause = (ms: number, signal: AbortSignal): Promise<void> =>
+const pause = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
     // A real timer on purpose: it paces a real lane.
     const timer = setTimeout(resolve, ms);
@@ -133,9 +133,6 @@ const wordsOf = (error: unknown): string =>
 
 export function createRepair(deps: RepairDeps): Repair {
   const db: DbReader = deps.state.db;
-  const pause = deps.pause ?? realPause;
-  const budgetMs = deps.timing?.budgetMs ?? REPAIR_BUDGET_MS;
-  const watchEveryMs = deps.timing?.watchEveryMs ?? 2_000;
   /** Each session's worktree cut, which its lane starts after. */
   const cuts = new Map<TaskId, Promise<string>>();
 
@@ -262,7 +259,7 @@ export function createRepair(deps: RepairDeps): Repair {
       }
       let used: SetupClock = SETUP_CLOCK_START;
       for (;;) {
-        await pause(watchEveryMs, signal);
+        await pause(WATCH_EVERY_MS, signal);
         if (signal.aborted) return { kind: 'stopped' };
         const ws = latestWorkstreamOf(db, taskId);
         const running =
@@ -271,7 +268,7 @@ export function createRepair(deps: RepairDeps): Repair {
           deps.waitsAtHold?.(ws.id) !== true &&
           proving?.() !== true;
         used = chargeSetupClock(used, deps.clock.now().getTime(), running);
-        if (used.usedMs > budgetMs) return { kind: 'spent' };
+        if (used.usedMs > REPAIR_BUDGET_MS) return { kind: 'spent' };
         if (ws !== undefined && LANE_OVER.includes(ws.state)) return { kind: 'ended' };
       }
     },

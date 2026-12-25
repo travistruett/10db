@@ -3,7 +3,6 @@ import {
   type AreaDef,
   type ResearchFindingDto,
   type ResearchRunDto,
-  type ProjectId,
   SetAsideReason,
 } from '@10db/contracts';
 import { classifyPath } from '../guard';
@@ -84,7 +83,6 @@ export function findingMarkdown(
 
 /** What the Make a Task dialog starts with, from one finding and the project's areas. */
 export interface TaskDefaults {
-  readonly projectId: ProjectId;
   readonly title: string;
   readonly criteria: string[];
   readonly area: string;
@@ -96,7 +94,6 @@ export interface TaskDefaults {
  */
 export function findingTaskDefaults(
   finding: Pick<ResearchFindingDto, 'title' | 'nextStep' | 'ifYouDo' | 'evidencePaths'>,
-  projectId: ProjectId,
   areas: readonly AreaDef[],
 ): TaskDefaults {
   const tally = new Map<string, number>();
@@ -106,7 +103,6 @@ export function findingTaskDefaults(
   const named = [...tally.entries()].toSorted((a, b) => b[1] - a[1])[0]?.[0];
   const area = named ?? areas.find((a) => a.role !== AreaRole.Page)?.name ?? areas[0]?.name ?? '';
   return {
-    projectId,
     title: finding.title.slice(0, 200),
     criteria: [finding.nextStep, finding.ifYouDo].map((c) => c.slice(0, 500)),
     area,

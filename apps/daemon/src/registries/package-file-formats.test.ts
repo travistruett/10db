@@ -4,14 +4,11 @@ import { NAMED_FORMATS, type FolderContext } from './package-file-formats';
 function reading(name: string, text: string, folder: Partial<FolderContext> = {}) {
   const context: FolderContext = { npmRegistryNamed: false, usesNext: false, ...folder };
   const formats = NAMED_FORMATS.filter((format) => format.matches(name));
-  return {
-    hosts: formats.flatMap((format) => format.hosts(text, context)),
-    downloads: formats.flatMap((format) => format.downloads(text)),
-  };
+  return { hosts: formats.flatMap((format) => format.hosts(text, context)) };
 }
 
 describe('files named by pattern', () => {
-  it('reads a Dockerfile: registry families in, stages, scratch and unset ARGs out, curl shown not allowed', () => {
+  it('reads a Dockerfile: registry families in, stages, scratch and unset ARGs out, curl not allowed', () => {
     const found = reading(
       'api.Dockerfile',
       [
@@ -39,7 +36,6 @@ describe('files named by pattern', () => {
       'cdn.quay.io',
       'mcr.microsoft.com',
     ]);
-    expect(found.downloads).toEqual(['deb.nodesource.com']);
   });
 
   it('reads compose images and next/font only in a Next project', () => {

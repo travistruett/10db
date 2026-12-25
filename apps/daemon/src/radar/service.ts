@@ -94,21 +94,11 @@ export function createRadar(deps: RadarDeps): Radar {
     routes: {
       start: (body) => runs.start(body),
       list,
+      ...triage,
       detail: (id) => {
         requireResearchRun(deps.state.db, id);
         return triage.detail(id);
       },
-      finding: (id) => triage.finding(id),
-      task: (id, body) => triage.task(id, body),
-      notDoing: (id, body) => triage.notDoing(id, body),
-      principle: (id, body) => triage.principle(id, body),
-      decision: (id, body) => triage.decision(id, body),
-      discuss: (id, body) => triage.discuss(id, body),
-      discussReport: (id, body) => triage.discussReport(id, body),
-      archiveRun: (id, archived) => triage.archiveRun(id, archived),
-      renameRun: (id, name) => triage.rename(id, name),
-      reopen: (id) => triage.reopen(id),
-      forTask: (taskId) => triage.forTask(taskId),
       topics: () => deps.topics.list(),
       topic: (id) => deps.topics.detail(id),
       recommendations: (project) => deps.topics.recommendations(project),

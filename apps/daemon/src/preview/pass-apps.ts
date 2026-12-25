@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   AppUrl,
   AreaRole,
@@ -291,12 +292,6 @@ const isStopped = (signal: AbortSignal): boolean => signal.aborted;
 
 const STOPPED_UP = { up: false, stack: false, problem: 'Stopped', tried: [], tail: '' } as const;
 const STOPPED: PassAppUp = STOPPED_UP;
-
-/** A real timer on purpose: it paces a real child process, as the other preview timers do. */
-const pause = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   const { db } = deps.state;
@@ -664,7 +659,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
     const startedAt = now();
     let late = false;
     for (;;) {
-      await pause(timing.probeEveryMs);
+      // A real timer on purpose: it paces a real child process.
+      await delay(timing.probeEveryMs);
       if (entry.served !== served || served.abort.signal.aborted || entry.abort.signal.aborted)
         return;
       if (entry.appUrl !== null && (await statusAt(entry.appUrl, entry.route)) !== null) {
@@ -720,7 +716,8 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
           reason: 'silent',
           tail: '',
         };
-      await pause(timing.probeEveryMs);
+      // A real timer on purpose: it paces a real child process.
+      await delay(timing.probeEveryMs);
     }
   }
 

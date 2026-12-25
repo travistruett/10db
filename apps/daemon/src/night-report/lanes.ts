@@ -16,22 +16,23 @@ const ACTIVE: ReadonlySet<string> = new Set([
   'HANDING_OFF',
 ]);
 
-/** Waits no free lane could fix: something else has to happen first. */
-const BLOCKED: ReadonlySet<string> = new Set([
-  QueueWaitKind.Claim,
-  QueueWaitKind.Dependency,
-  QueueWaitKind.Copy,
-  QueueWaitKind.Folder,
-  QueueWaitKind.KeptWork,
-  QueueWaitKind.Account,
-  QueueWaitKind.Pass,
-  QueueWaitKind.Ceiling,
-  QueueWaitKind.Update,
-  QueueWaitKind.Checkout,
-  QueueWaitKind.Parked,
-  QueueWaitKind.Turn,
-  QueueWaitKind.Before,
-]);
+/** Waits no free lane could fix: something else has to happen first. Each is named as the report says it. */
+export const BLOCKED_NAMES: Record<string, string> = {
+  [QueueWaitKind.Claim]: 'area and hazard claims held by other runs',
+  [QueueWaitKind.Dependency]: 'prerequisites (tasks waiting on unfinished tasks)',
+  [QueueWaitKind.Copy]: "a batch's copy that was not ready",
+  [QueueWaitKind.Folder]: "the builder's folder, held by a chat or 10db's own git work",
+  [QueueWaitKind.KeptWork]: "a task's saved work being put back first",
+  [QueueWaitKind.Account]: 'the account (signing in, paused or at its limit)',
+  [QueueWaitKind.Pass]: 'a UI Workbench pass',
+  [QueueWaitKind.Ceiling]: "the project's daily ceiling, which the builder sets",
+  [QueueWaitKind.Update]: 'a waiting app update',
+  [QueueWaitKind.Checkout]: "a task's checkout or worktree",
+  [QueueWaitKind.Parked]: 'tasks the builder parked',
+  [QueueWaitKind.Turn]: 'another task going first',
+  [QueueWaitKind.Before]: 'a before picture being taken before a first session',
+};
+const BLOCKED: ReadonlySet<string> = new Set(Object.keys(BLOCKED_NAMES));
 const NO_WAIT = 'none';
 
 export interface LaneProject {

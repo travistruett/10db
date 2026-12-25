@@ -22,9 +22,11 @@ import {
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { systemClock } from '../clock';
-import { createEventBus, createStateStore } from '../events';
+import { createEventBus, createLiveFrames, createStateStore } from '../events';
+import { createExploreEngine } from '../conversation';
 import { createJudge } from '../judge';
 import { silentLogger } from '../log';
+import { mintSessionToken } from '../mcp';
 import { readPlanRecordPage } from '../plan-record';
 import { FakeAdapter } from '../sessions';
 import { createShapeService, reconcileDraft } from '../shape';
@@ -76,9 +78,23 @@ function plan(yes: number) {
     off: false,
     logger: silentLogger,
   });
+  const adapter = new FakeAdapter({});
+  const engine = createExploreEngine({
+    state,
+    adapter,
+    clock: systemClock,
+    log: silentLogger,
+    dataDir: files.path,
+    frames: createLiveFrames(),
+    bus: createEventBus(),
+    mintToken: mintSessionToken,
+    accountBlocked: () => null,
+    defaultPauseMs: 30 * 60_000,
+  });
   const shape = createShapeService({
     state,
-    adapter: new FakeAdapter({}),
+    adapter,
+    engine,
     clock: systemClock,
     log: silentLogger,
     launch: () => {

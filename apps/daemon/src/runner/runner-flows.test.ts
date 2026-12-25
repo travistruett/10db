@@ -337,7 +337,6 @@ describe('flows', () => {
         raiseLookCard(ctx, {
           workstreamId: workstream.id,
           projectId: task.projectId,
-          taskTitle: task.title,
           detail: { ...detail, hits: held },
           landing: null,
         });

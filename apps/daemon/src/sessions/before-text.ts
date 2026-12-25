@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { openInRoot } from './open-in-root';
+import { errorCode } from '../error-code';
 
 /** The largest file whose previous text an edit card shows. */
 export const BEFORE_TEXT_MAX_BYTES = 1_048_576;
@@ -52,9 +53,6 @@ const nodeFs: CheckoutFs = {
 const UNREAD: BeforeText = { kind: 'unread' };
 const ABSENT: BeforeText = { kind: 'absent' };
 
-const codeOf = (error: unknown): string | null =>
-  error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : null;
-
 const within = (root: string, path: string): boolean =>
   path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 
@@ -89,7 +87,7 @@ export function readCheckoutText(
     try {
       realParent = fs.realpathSync(parent);
     } catch (error) {
-      return codeOf(error) === 'ENOENT' ? ABSENT : UNREAD;
+      return errorCode(error) === 'ENOENT' ? ABSENT : UNREAD;
     }
     if (!within(realCheckout, realParent)) return UNREAD;
     // The file is named from its real folder, never by the path as given.
@@ -98,7 +96,7 @@ export function readCheckoutText(
     try {
       seen = fs.lstatSync(target);
     } catch (error) {
-      return codeOf(error) === 'ENOENT' ? ABSENT : UNREAD;
+      return errorCode(error) === 'ENOENT' ? ABSENT : UNREAD;
     }
     if (!seen.isFile()) return UNREAD;
     // Opened by its spelling under the checkout's real path, refusing a link anywhere on the way:

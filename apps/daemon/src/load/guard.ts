@@ -94,12 +94,8 @@ export interface LoadGuardOptions {
    */
   onLevel?(level: number, holding: boolean): void;
   readonly sampleMs?: number;
-  /** Overloaded means the load stays above this many times the core count... */
-  readonly overloadFactor?: number;
-  /** ...for this long. */
+  /** Overloaded means the load stays above `DEFAULT_OVERLOAD_FACTOR` times the core count for this long. */
   readonly sustainedMs?: number;
-  /** An overload ends when the load is below this many times the core count. */
-  readonly clearFactor?: number;
 }
 
 export const DEFAULT_SAMPLE_MS = 15_000;
@@ -130,9 +126,7 @@ interface Episode {
 
 export function createLoadGuard(opts: LoadGuardOptions): LoadGuard {
   const sampleMs = opts.sampleMs ?? DEFAULT_SAMPLE_MS;
-  const overloadFactor = opts.overloadFactor ?? DEFAULT_OVERLOAD_FACTOR;
   const sustainedMs = opts.sustainedMs ?? DEFAULT_SUSTAINED_MS;
-  const clearFactor = opts.clearFactor ?? DEFAULT_CLEAR_FACTOR;
   let timer: Timer | null = null;
   let started = false;
   let sampling: Promise<void> | null = null;
@@ -147,17 +141,12 @@ export function createLoadGuard(opts: LoadGuardOptions): LoadGuard {
   }
 
   async function culpritsNow(): Promise<readonly Culprit[]> {
-    let giveUp: () => void = () => undefined;
-    const late = new Promise<null>((resolve) => {
-      giveUp = () => {
-        resolve(null);
-      };
-    });
+    const late = Promise.withResolvers<null>();
     const wait = opts.clock.setTimeout(() => {
-      giveUp();
+      late.resolve(null);
     }, CULPRITS_WAIT_MS);
     try {
-      const found = await Promise.race([opts.culprits(), late]);
+      const found = await Promise.race([opts.culprits(), late.promise]);
       if (found !== null) return found;
       opts.logger.warn(
         { waitedMs: CULPRITS_WAIT_MS },
@@ -178,13 +167,13 @@ export function createLoadGuard(opts: LoadGuardOptions): LoadGuard {
   async function run(): Promise<void> {
     const { load, cores } = opts.read();
     await step(load, cores);
-    opts.onLevel?.(load / (overloadFactor * cores), current !== null);
+    opts.onLevel?.(load / (DEFAULT_OVERLOAD_FACTOR * cores), current !== null);
   }
 
   async function step(load: number, cores: number): Promise<void> {
     const now = opts.clock.now();
     if (current === null) {
-      if (load <= overloadFactor * cores) {
+      if (load <= DEFAULT_OVERLOAD_FACTOR * cores) {
         above = null;
         return;
       }
@@ -195,7 +184,7 @@ export function createLoadGuard(opts: LoadGuardOptions): LoadGuard {
       above = null;
       opts.logger.warn({ load, cores }, 'the Mac is overloaded: holding new lanes and gates');
     } else {
-      if (load < clearFactor * cores) {
+      if (load < DEFAULT_CLEAR_FACTOR * cores) {
         current.ended = now;
         current = null;
         opts.logger.info({ load, cores }, 'the Mac is no longer overloaded');
@@ -262,7 +251,7 @@ export function createLoadGuard(opts: LoadGuardOptions): LoadGuard {
             since: current.since,
             load: current.latest,
             cores: current.cores,
-            factor: overloadFactor,
+            factor: DEFAULT_OVERLOAD_FACTOR,
           },
     overloadedSince(since) {
       const episode = current ?? last;

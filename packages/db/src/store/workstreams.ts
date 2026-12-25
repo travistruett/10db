@@ -7,6 +7,7 @@ import {
   drawArm,
   EvidenceKind,
   HandoffArm,
+  isTerminal,
   LANE_STATES,
   lastRevertTold,
   learnsBand,
@@ -107,6 +108,16 @@ export function getWorkstreamRow(db: DbReader, id: WorkstreamId): WorkstreamRow 
   const row = db.select().from(schema.workstreams).where(eq(schema.workstreams.id, id)).get();
   if (!row) throw new NotFoundError('workstream', id);
   return row;
+}
+
+/** A run whose row is gone, with its deleted project, has ended too. */
+export function runHasEnded(db: DbReader, id: WorkstreamId): boolean {
+  try {
+    return isTerminal(getWorkstreamRow(db, id).state);
+  } catch (error) {
+    if (error instanceof NotFoundError) return true;
+    throw error;
+  }
 }
 
 /**
@@ -785,13 +796,7 @@ export function runNext(
   taskId: TaskId,
 ): { readonly workstream: WorkstreamDto; readonly waitingOn: string[] } {
   const task = getTask(ctx.tx, taskId);
-  const latest = ctx.tx
-    .select()
-    .from(schema.workstreams)
-    .where(eq(schema.workstreams.taskId, taskId))
-    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
-    .limit(1)
-    .get();
+  const latest = latestWorkstreamOf(ctx.tx, taskId);
   if (latest?.state !== WorkstreamState.Queued)
     throw new ConflictError(`Task ${task.title} isn't waiting for a lane`);
   // A pass's page starts a turn when the builder writes to it, whatever its place in the line.

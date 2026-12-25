@@ -7,8 +7,6 @@ import {
   figmaFileKey,
   figmaFrameKey,
   mockupDocument,
-  ShapeMessageAuthor,
-  ShapeMessageKind,
   type ConversationItemId,
   type ProjectId,
   type ShapeAttachmentId,
@@ -17,7 +15,6 @@ import {
 import {
   readAppSetting,
   insertShapeAttachment,
-  insertShapeMessage,
   listShapeAttachments,
   setAppSetting,
   setShapeAttachmentApproved,
@@ -27,6 +24,7 @@ import {
 import { z } from 'zod';
 import type { StateStore } from '../events';
 import { isMockupRow, pictureOf } from './mockup-rows';
+import { insertToolLine } from './review';
 
 // The Figma round trip of a Plan mock-up. `html_to_figma` (the agent's Figma server) hands back a one-time
 // upload address; the agent gives it to `send_mockup_to_figma`, and the daemon posts the mock-up it stored,
@@ -234,11 +232,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
   };
   const line = (shapeId: ShapeId, body: string): void => {
     state.write((ctx) => {
-      insertShapeMessage(ctx, shapeId, {
-        author: ShapeMessageAuthor.Claude,
-        kind: ShapeMessageKind.Tool,
-        body,
-      });
+      insertToolLine(ctx, shapeId, body);
     });
   };
   return {
@@ -283,11 +277,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
       state.write((ctx) => {
         setAppSetting(ctx, figmaFrameKey(row.id), { fileKey, nodeId, fileUrl: answer.fileUrl });
         if (kept === null) setAppSetting(ctx, figmaFileKey(projectId), { fileKey });
-        insertShapeMessage(ctx, shapeId, {
-          author: ShapeMessageAuthor.Claude,
-          kind: ShapeMessageKind.Tool,
-          body: `send_mockup_to_figma · ${row.key} · ${answer.fileUrl}`,
-        });
+        insertToolLine(ctx, shapeId, `send_mockup_to_figma · ${row.key} · ${answer.fileUrl}`);
       });
       // The frame exists and is kept by now, so a browser that will not open does not fail the send.
       try {
@@ -338,11 +328,7 @@ export function createFigmaTools(deps: FigmaDeps, projectId: ProjectId) {
           (a) => isMockupRow(a) && a.key === row.key && a.approvedAt !== null,
         );
         if (approved) setShapeAttachmentApproved(ctx, shapeId, next.id, true);
-        insertShapeMessage(ctx, shapeId, {
-          author: ShapeMessageAuthor.Claude,
-          kind: ShapeMessageKind.Tool,
-          body: `file_figma_version · mockup · ${row.key}`,
-        });
+        insertToolLine(ctx, shapeId, `file_figma_version · mockup · ${row.key}`);
         return next;
       });
       return { attachmentId: made.id, fileUrl: frame.fileUrl };

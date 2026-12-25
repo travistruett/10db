@@ -79,10 +79,7 @@ export function testValueState(c: TestValueCase): string {
 }
 
 /** The one question about a new test: keep, move cheaper, or fold into or duplicate one neighbour. */
-export function testValueRequest(
-  c: TestValueCase,
-  asked: { readonly taskId: TaskId; readonly signal?: AbortSignal },
-): JudgeRequest {
+export function testValueRequest(c: TestValueCase, taskId: TaskId): JudgeRequest {
   const options: [string, ...string[]] = [KEEP, MOVE];
   const criteria: Record<string, string> = {
     [KEEP]:
@@ -105,8 +102,7 @@ export function testValueRequest(
     criteria,
     // It runs after a step, off any path a person waits on.
     budget: JudgeBudget.Unattended,
-    taskId: asked.taskId,
-    ...(asked.signal === undefined ? {} : { signal: asked.signal }),
+    taskId,
   };
 }
 

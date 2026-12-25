@@ -48,31 +48,34 @@ import {
   updateDraft,
   updateInboxItem,
   type DbReader,
-  type WriteContext,
 } from '@10db/db';
 import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
-import { SlackError, tsMillis, type SlackClient, type SlackMessage } from '../slack';
+import {
+  SlackError,
+  SLACK_TRANSPORT_FAILURE,
+  tsMillis,
+  type SlackClient,
+  type SlackMessage,
+} from '../slack';
 import { closingLine, type ClosingReason } from './closing-lines';
 import type { SlackClients } from './slack-clients';
 import { readSlackWorkspaces } from './slack-workspaces';
 import { draftContext, draftFor, previewDraft } from './drafts';
 import { OPTION_LETTERS } from './letters';
-import { SECRET_PATTERN_NAMES, scanOutbound } from './outbound-scan';
-import { findLine, postLine } from './bot-lines';
+import { mergeHits, SECRET_PATTERN_NAMES, scanOutbound } from './outbound-scan';
+import { findLine, postLine, SEND_EVENT } from './bot-lines';
 import { builderReplyLine } from './lines';
 import { neutralizeAngles } from './escape';
 import { blocksOf } from './slack-text';
-import { failSendsToBuilder } from './send-returns';
+import { failSendsToBuilder, giveToBuilder } from './send-returns';
+import { stakeholderOptions } from './compose';
 import { holdFor } from './send-holds';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How far before a send started a search for its post begins, for clocks that differ a little. */
 const SEARCH_SKEW_SECONDS = 60;
-/** Slack failures that say the connection is down, not that Slack refused: the post may or may not have landed. */
-const TRANSPORT = /^(?:unreachable|timeout|ratelimited|bad_reply|http_5\d\d)$/;
-const SEND_METADATA = 'tendb_send';
 
 export interface SendsDeps {
   readonly state: StateStore;
@@ -140,14 +143,6 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
     return send.people.flatMap((p) => (p.recipient && p.personId ? getPerson(db, p.personId) : []));
   }
 
-  function toBuilder(ctx: WriteContext, cardId: InboxItemId): void {
-    setInboxRecipients(ctx, cardId, {
-      assignees: [BUILDER_HANDLE],
-      routedBy: RoutedBy.Builder,
-      suggestion: null,
-    });
-  }
-
   /** The thread a follow-up joins; one from before the workspace's bot was recorded is never joined. */
   function threadFor(
     card: InboxItemDto,
@@ -182,9 +177,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
     const failed = sendForCard(state.db, card.id);
     if (failed?.state !== 'failed' || card.state !== InboxState.Open) return null;
     const outcome = state.write((ctx) => {
-      const people = failed.people.flatMap((p) =>
-        p.recipient && p.personId ? [getPerson(ctx.tx, p.personId)] : [],
-      );
+      const people = recipientsOf(failed, ctx.tx);
       const teamId = deps.slackFor(card.projectId);
       if (teamId === null) throw new ConflictError(SLACK_OFF_FOR_PROJECT);
       setInboxRecipients(ctx, card.id, {
@@ -195,11 +188,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
       const unreachable = people.filter((p) => contactIn(p, teamId) === null);
       if (unreachable.length > 0) {
         // As anyone unreachable: the card is the builder's, with Copy for them.
-        setInboxRecipients(ctx, card.id, {
-          assignees: [BUILDER_HANDLE],
-          routedBy: RoutedBy.Builder,
-          suggestion: null,
-        });
+        giveToBuilder(ctx, card.id);
         updateInboxItem(ctx, card.id, {
           detail: { ...card.detail, [COPY_FOR_KEY]: people.map((p) => p.handle) },
         });
@@ -227,11 +216,6 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
   }
 
   /**
-   * Decides what a fresh draft does and reserves it in one write: held for the builder, or `sending`, which
-   * counts toward the person's limit at once. Two cards decided together cannot both pass a limit, and a
-   * draft is never left unheld and unsent: if the post fails here, `recoverSending` finishes it.
-   */
-  /**
    * A draft the builder did not edit is composed again at Send, so it carries the builder's name as it is
    * now and the card as it is now, not as they were when it was drafted.
    */
@@ -246,6 +230,11 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
     return { ...stored, text: fresh.text, hits: fresh.hits };
   }
 
+  /**
+   * Decides what a fresh draft does and reserves it in one write: held for the builder, or `sending`, which
+   * counts toward the person's limit at once. Two cards decided together cannot both pass a limit, and a
+   * draft is never left unheld and unsent: if the post fails here, `recoverSending` finishes it.
+   */
   async function afterDraft(cardId: InboxItemId): Promise<void> {
     if (slack === null) return;
     const reserved = state.write((ctx) => {
@@ -334,7 +323,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
           channelId = opened;
         } catch (error) {
           const code = slackCode(error);
-          if (TRANSPORT.test(code) || code === 'no_token') {
+          if (SLACK_TRANSPORT_FAILURE.test(code) || code === 'no_token') {
             log.warn({ sendId, code }, 'a drafted question waits for Slack; it is tried again');
             return;
           }
@@ -394,7 +383,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
       channelId = await channelFor(client, people, teamId, thread);
     } catch (error) {
       const code = slackCode(error);
-      if (TRANSPORT.test(code) || code === 'no_token')
+      if (SLACK_TRANSPORT_FAILURE.test(code) || code === 'no_token')
         throw new ConflictError(`Slack could not be reached (${code}); the draft is kept`);
       // Refused before it began: starting and failing the send are one write.
       state.write((ctx) => {
@@ -437,13 +426,13 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
         text,
         blocks: blocksOf(text),
         ...(threadTs === null ? {} : { threadTs }),
-        metadata: { eventType: SEND_METADATA, eventPayload: { sendId } },
+        metadata: { eventType: SEND_EVENT, eventPayload: { sendId } },
       });
       await landed(client, sendId, cardId, channelId, threadTs ?? ts, ts);
     } catch (error) {
       if (error instanceof ConflictError) throw error;
       const code = slackCode(error);
-      if (TRANSPORT.test(code)) {
+      if (SLACK_TRANSPORT_FAILURE.test(code)) {
         log.warn(
           { sendId, code },
           'a question may or may not have posted; it is checked next tick',
@@ -532,9 +521,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
   function letterOf(card: InboxItemDto): string | null {
     const choice = card.answer?.choice;
     if (choice === undefined) return null;
-    const index = card.options
-      .filter((o) => !isParkChoice(o.label))
-      .findIndex((o) => o.label === choice);
+    const index = stakeholderOptions(card).findIndex((o) => o.label === choice);
     return index >= 0 ? (OPTION_LETTERS[index] ?? null) : null;
   }
 
@@ -681,7 +668,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
         const old = sendForCard(ctx.tx, cardId);
         if (old?.state === 'draft') dropDraft(ctx, old.id);
         return draftFor(ctx, routed, {
-          ...draftContext(ctx.tx, routed),
+          teamId: draftContext(ctx.tx, routed).teamId,
           afterDraft: (id) => {
             afterDraft(id).catch((error: unknown) => {
               log.warn({ err: error, cardId: id }, 'a drafted question could not be sent');
@@ -698,7 +685,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
       const found = liveSend(cardId);
       if (!found) throw new ConflictError('There is nothing to take back');
       state.write((ctx) => {
-        toBuilder(ctx, cardId);
+        giveToBuilder(ctx, cardId);
         overrideRouteCalls(ctx, cardId);
         if (found.state === 'draft') closeSend(ctx, found.id, 'taken_back');
       });
@@ -880,13 +867,7 @@ export function createStakeholderSends(deps: SendsDeps): StakeholderSends {
 function namesSend(message: SlackMessage, sendId: string, bot: string): boolean {
   return (
     message.user === bot &&
-    message.metadata?.eventType === SEND_METADATA &&
+    message.metadata?.eventType === SEND_EVENT &&
     message.metadata.eventPayload['sendId'] === sendId
   );
-}
-
-function mergeHits(a: readonly OutboundHit[], b: readonly OutboundHit[]): OutboundHit[] {
-  const merged = [...a];
-  for (const hit of b) if (!merged.some((h) => h.pattern === hit.pattern)) merged.push(hit);
-  return merged;
 }

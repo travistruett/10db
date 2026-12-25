@@ -1,6 +1,10 @@
-import { SignInCheckState, type ProjectDto, type SignInCheckDto } from '@10db/contracts';
-import { pageAreaRoutes } from './kept-route';
-import { pageRouteLoads } from './picture-routes';
+import {
+  SignInCheckState,
+  type ProjectDto,
+  type SignInCheckDto,
+  pageAreaRoutes,
+  pageRouteLoads,
+} from '@10db/contracts';
 
 /** The page a check loads when the project has no page area that loads. */
 const ROOT_ROUTE = '/';

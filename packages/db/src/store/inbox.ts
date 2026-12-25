@@ -373,33 +373,34 @@ export function findOpenProposalCard(
   return row ? toInboxItemDto(db, row) : undefined;
 }
 
-/**
- * Whether the builder ever answered a card of the project with this fold key. A card that is still
- * open, or that was withdrawn or expired unanswered, doesn't count.
- */
-export function hasAnsweredByFoldKey(db: DbReader, projectId: ProjectId, foldKey: string): boolean {
+/** Whether the project has a card with this fold key that also meets `also`, when given. */
+function hasFoldKeyCard(db: DbReader, projectId: ProjectId, foldKey: string, also?: SQL): boolean {
   const row = db
     .select({ id: schema.inboxItems.id })
     .from(schema.inboxItems)
     .where(
-      and(
-        eq(schema.inboxItems.projectId, projectId),
-        eq(schema.inboxItems.foldKey, foldKey),
-        inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
-      ),
+      and(eq(schema.inboxItems.projectId, projectId), eq(schema.inboxItems.foldKey, foldKey), also),
     )
     .get();
   return row !== undefined;
 }
 
+/**
+ * Whether the builder ever answered a card of the project with this fold key. A card that is still
+ * open, or that was withdrawn or expired unanswered, doesn't count.
+ */
+export function hasAnsweredByFoldKey(db: DbReader, projectId: ProjectId, foldKey: string): boolean {
+  return hasFoldKeyCard(
+    db,
+    projectId,
+    foldKey,
+    inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
+  );
+}
+
 /** Whether the project ever had a card with this fold key, in any state: for a card that is raised once. */
 export function hasCardByFoldKey(db: DbReader, projectId: ProjectId, foldKey: string): boolean {
-  const row = db
-    .select({ id: schema.inboxItems.id })
-    .from(schema.inboxItems)
-    .where(and(eq(schema.inboxItems.projectId, projectId), eq(schema.inboxItems.foldKey, foldKey)))
-    .get();
-  return row !== undefined;
+  return hasFoldKeyCard(db, projectId, foldKey);
 }
 
 /**
@@ -412,18 +413,7 @@ export function hasRecentCardByFoldKey(
   foldKey: string,
   since: string,
 ): boolean {
-  const row = db
-    .select({ id: schema.inboxItems.id })
-    .from(schema.inboxItems)
-    .where(
-      and(
-        eq(schema.inboxItems.projectId, projectId),
-        eq(schema.inboxItems.foldKey, foldKey),
-        gte(schema.inboxItems.updatedAt, since),
-      ),
-    )
-    .get();
-  return row !== undefined;
+  return hasFoldKeyCard(db, projectId, foldKey, gte(schema.inboxItems.updatedAt, since));
 }
 
 /**

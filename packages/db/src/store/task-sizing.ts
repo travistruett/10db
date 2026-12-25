@@ -141,7 +141,8 @@ export type PlacementForKinds = (
   kinds: readonly TaskKind[],
 ) => Placement | undefined;
 
-const PINNED_KIND_SOURCES: readonly TaskKind['source'][] = [
+/** The kind sources a sizing leaves as they are: what the builder or an agent gave. */
+export const PINNED_KIND_SOURCES: readonly TaskKind['source'][] = [
   TaskKindSource.Builder,
   TaskKindSource.Agent,
 ];

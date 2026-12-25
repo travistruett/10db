@@ -163,12 +163,10 @@ function throughSymlink(root: string, path: string): boolean {
  * a symlink, otherwise a string naming each one's device, inode and change time to the nanosecond (empty
  * when there is none), or null when one is missing. The change time moves when the directory is renamed,
  * swapped with a link, recreated, or has an entry added or removed, and no process can set it back, so two
- * equal strings mean none of those happened to these directories between the two looks. That was observed on
- * APFS (macOS, the data volume), including `renamex_np(RENAME_SWAP)` of a real directory with a symlink: each
- * swap moved the directory's change time, in both directions, and left its modification time alone. Other
- * filesystems were not checked, and the daemon does not check which filesystem a checkout is on. A directory
- * that can't be looked at throws: two refused looks prove nothing about what was there, so they must not read
- * as two equal looks.
+ * equal strings mean none of those happened to these directories between the two looks. That was checked on
+ * APFS only (macOS, the data volume, `renamex_np(RENAME_SWAP)` with a symlink included), and the daemon does
+ * not check which filesystem a checkout is on. A directory that can't be looked at throws: two refused looks
+ * prove nothing about what was there, so they must not read as two equal looks.
  */
 function lookAtAncestors(root: string, path: string): string | null {
   const rel = relative(root, path);
@@ -192,20 +190,11 @@ function lookAtAncestors(root: string, path: string): string | null {
 
 /**
  * Whether `path` still leads to the file an open descriptor (`fd`, its `fstat`) is on, checked after the open
- * and the read. `throughSymlink` runs before the open, and the open runs on the thread pool, so a lane that
- * flips a directory above the file between a real directory and a link can have the open follow the link.
- * A look at the ancestors and an `lstat` of the path are separate steps, and a lane flipping a directory
- * faster than they run (by rename, which keeps the inode) can show a real directory to each look while the
- * open and the `lstat` both went through the link. So the ancestors are looked at before the open
- * (`before`, with the device, inode and change time of each), after the read, and once more after the `lstat`
- * of the path, and the answer is 'yes' only when no look saw a link and every look saw the same. A directory
- * that was swapped, renamed away and back, or recreated at any moment in between has another change time
- * whatever the timing of the flips, because each such operation moves it and it can't be set back: the
- * tests run the rename and symlink sequences on the filesystem they run on, and a `renamex_np(RENAME_SWAP)`
- * of a directory with a symlink, run by hand on APFS, moved the directory's change time on every swap (Node
- * has no `renamex_np`, so no test here runs it). 'link': a directory above the file is a link. 'moved': the
- * path is gone or names another file (a rename over it is a real write, so the read is tried again), or a
- * directory above it changed.
+ * and the read, since a lane can flip a directory above the file to a link and back around any one look or
+ * the open itself. The ancestors are looked at before the open (`before`), after the read, and once more
+ * after the `lstat` of the path (`lookAtAncestors`). 'yes': no look saw a link and every look saw the same.
+ * 'link': a directory above the file is a link. 'moved': the path is gone or names another file (a rename
+ * over it is a real write, so the read is tried again), or a directory above it changed.
  *
  * The cost: adding or removing an entry in a directory above the file, such as a neighbouring file, also moves
  * its change time, so a neighbour written during the read makes this read 'moved'. `stampOrReason` reads again
@@ -285,9 +274,6 @@ export const STAMP_BUDGET_MS = 30_000;
 /**
  * One read of a regular file through a single descriptor: the file type and the metadata before and after
  * come from that descriptor (`fstat`), never from path lookups that another process could answer differently.
- * A link in a directory above the file is refused by `stampOrReason` (`throughSymlink`) before this opens it,
- * and a swap in the window between that check and the open is caught after the read (`descriptorIsAtPath`),
- * which compares the ancestors as they were just before the open with how they are after the read.
  * The open (`openForStamp`) is non-blocking, so a FIFO can't block the daemon on the open, and it refuses a
  * link at the path or at a directory on the way, so a symlink, to a file, a FIFO or nothing, is not a file,
  * and where the open itself can refuse a swapped-in directory the checks by path are a second proof. The read is

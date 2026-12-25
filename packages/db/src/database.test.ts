@@ -1,18 +1,9 @@
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  DB_MIGRATIONS_DIR,
   DanglingRowsError,
   GatewayAccountError,
   MigrationIntegrityError,
@@ -22,7 +13,7 @@ import {
   schema,
   type TendbDatabase,
 } from './index';
-import { migrationsBefore } from './migrations-test-support';
+import { migrationsBefore, seedOldAccount, seedOldProject } from './migrations-test-support';
 
 let dir: string;
 let db: TendbDatabase;
@@ -105,8 +96,8 @@ describe('migrateDatabase', () => {
 
 describe('a database that already holds a dangling reference', () => {
   it('is refused before any migration runs, naming the rows, and left as it was', () => {
-    // The last migration before the conversations, whose copy would move an orphan row and drop its table.
-    migrateDatabase(db, migrationsThrough('0074_rigor_source_of_set_rigors'));
+    // The migrations before the conversations, whose copy would move an orphan row and drop its table.
+    migrateDatabase(db, migrationsBefore(dir, '0075_conversation_tables'));
     db.$client.pragma('foreign_keys = OFF');
     db.$client
       .prepare(
@@ -165,27 +156,9 @@ describe('migrating a v0.1.0 database', () => {
   const projectA = 'prj_a';
   const projectB = 'prj_b';
 
-  /** The migrations v0.1.0 shipped: the first two journal entries and their SQL. */
-  function releasedMigrations(): string {
-    const released = join(dir, 'released');
-    cpSync(DB_MIGRATIONS_DIR, released, { recursive: true });
-    const journalPath = join(released, 'meta/_journal.json');
-    // A journal this test just copied from the shipped migrations; the shape is known.
-    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
-      entries: { tag: string }[];
-    };
-    const keep = new Set(journal.entries.slice(0, 2).map((e) => e.tag));
-    journal.entries = journal.entries.filter((e) => keep.has(e.tag));
-    writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-    for (const file of readdirSync(released)) {
-      if (file.endsWith('.sql') && !keep.has(file.slice(0, -'.sql'.length)))
-        rmSync(join(released, file));
-    }
-    return released;
-  }
-
   beforeEach(() => {
-    migrateDatabase(db, releasedMigrations());
+    // v0.1.0 shipped the first two migrations.
+    migrateDatabase(db, migrationsBefore(dir, '0002_mcp_approval_hosts'));
     // The rows below stand alone: only the columns under test matter.
     db.$client.pragma('foreign_keys = OFF');
     db.$client
@@ -286,44 +259,14 @@ describe('migrating a v0.1.0 database', () => {
   });
 });
 
-/** The shipped migrations up to and including `lastTag`, so a later one runs over rows written before it. */
-function migrationsThrough(lastTag: string): string {
-  const older = join(dir, `through-${lastTag}`);
-  cpSync(DB_MIGRATIONS_DIR, older, { recursive: true });
-  const journalPath = join(older, 'meta/_journal.json');
-  // A journal this test just copied from the shipped migrations; the shape is known.
-  const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as {
-    entries: { tag: string }[];
-  };
-  const end = journal.entries.findIndex((e) => e.tag === lastTag);
-  if (end === -1) throw new Error(`no migration ${lastTag}`);
-  for (const later of journal.entries.splice(end + 1)) rmSync(join(older, `${later.tag}.sql`));
-  writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-  return older;
-}
-
 describe('migrating a database that holds Review cards', () => {
   const AT = '2026-10-21T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before passing the gate stopped raising a Review card.
-    migrateDatabase(db, migrationsThrough('0013_short_roughhouse'));
-    const run = (sql: string, ...args: string[]): void => {
-      db.$client.prepare(sql).run(...args);
-    };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    // The migrations before passing the gate stopped raising a Review card.
+    migrateDatabase(db, migrationsBefore(dir, '0014_withdraw_review_cards'));
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     const card = db.$client.prepare(
       `INSERT INTO inbox_items (id, project_id, kind, state, title, body, options, category, urgency, assignee,
          answer, targets, created_at, updated_at)
@@ -387,19 +330,8 @@ describe('migrating a database that has a gate command and evidence', () => {
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(
       `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status, board_order,
          workspace_mode, created_at, updated_at)
@@ -437,24 +369,13 @@ describe('migrating a database that has a gate command and evidence', () => {
 describe('migrating a task headline into its title', () => {
   it('makes the headline the title where one exists and keeps the title otherwise', () => {
     const AT = '2026-11-02T12:00:00.000Z';
-    // The last migration before the headline was merged into the title.
-    migrateDatabase(db, migrationsThrough('0103_lying_pete_wisdom'));
+    // The migrations before the headline was merged into the title.
+    migrateDatabase(db, migrationsBefore(dir, '0104_task_headline_into_title'));
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     const insertTask = (id: string, title: string, headline: string): void => {
       run(
         `INSERT INTO tasks (id, project_id, title, headline, description, acceptance_criteria, areas, status,
@@ -480,16 +401,11 @@ describe('migrating a task headline into its title', () => {
 describe('migrating to the 30 / 40 context thresholds', () => {
   it('moves projects on the old 40 / 50 pair and keeps every pair the builder tuned', () => {
     const AT = '2026-11-25T12:00:00.000Z';
-    migrateDatabase(db, migrationsThrough('0117_real_wrecker'));
+    migrateDatabase(db, migrationsBefore(dir, '0118_flimsy_franklin_storm'));
     const run = (sql: string, ...args: (string | number)[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
     const insertProject = (id: string, handoff: number, nudge: number): void => {
       run(
         `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
@@ -523,17 +439,12 @@ describe('migrating to per-task placement', () => {
   const AT = '2026-10-29T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before placement moved onto the task.
-    migrateDatabase(db, migrationsThrough('0014_withdraw_review_cards'));
+    // The migrations before placement moved onto the task.
+    migrateDatabase(db, migrationsBefore(dir, '0015_task_placement_columns'));
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
     for (const [id, mode, delivery] of [
       ['prj_copies', 'worktree', 'pull_request'],
       ['prj_folder', 'shared', 'pull_request'],
@@ -607,24 +518,13 @@ describe('migrating to Shape sessions (Shape spec §5.1, §13)', () => {
   const AT = '2026-11-02T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before a session could belong to a Shape conversation.
-    migrateDatabase(db, migrationsThrough('0026_workstream_failure_kind'));
+    // The migrations before a session could belong to a Shape conversation.
+    migrateDatabase(db, migrationsBefore(dir, '0027_shape_tables'));
     const run = (sql: string, ...args: string[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(
       `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status, board_order,
          workspace_mode, created_at, updated_at)
@@ -661,7 +561,7 @@ describe('migrating to Shape sessions (Shape spec §5.1, §13)', () => {
       AT,
     );
     // Through the migration under test: a later one replaces `shape_id` and this CHECK.
-    migrateDatabase(db, migrationsThrough('0028_session_owner'));
+    migrateDatabase(db, migrationsBefore(dir, '0029_tiny_phantom_reporter'));
   });
 
   it('keeps a lane session and its handoff, with no shape', () => {
@@ -696,24 +596,13 @@ describe('migrating to lane time (Shape spec §8)', () => {
   const AT = '2026-11-02T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before task_lane_times.
-    migrateDatabase(db, migrationsThrough('0030_shape_files_told'));
+    // The migrations before task_lane_times.
+    migrateDatabase(db, migrationsBefore(dir, '0031_brown_banshee'));
     const run = (sql: string, ...args: (string | number | null)[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     // Finished with two ended sessions, finished with one never ended, and still running.
     const cases: readonly [string, string, readonly (readonly [string, string | null])[]][] = [
       [
@@ -782,24 +671,13 @@ describe('migrating to principles (M3 knowledge)', () => {
   const AT = '2026-11-03T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before the principles table.
-    migrateDatabase(db, migrationsThrough('0034_blue_blindfold'));
+    // The migrations before the principles table.
+    migrateDatabase(db, migrationsBefore(dir, '0035_strong_klaw'));
     const run = (sql: string, ...args: (string | number | null)[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(`INSERT INTO sources (id, kind, ref, created_at) VALUES ('src_a', 'builder', '{}', ?)`, AT);
     run(
       `INSERT INTO decisions (id, project_id, question, choice, rationale, decided_by, scope, source_id,
@@ -898,21 +776,10 @@ describe('migrating to principle and question links (Shape spec §13)', () => {
   };
 
   beforeEach(() => {
-    // The last migration before shape_links could name a principle or a question.
-    migrateDatabase(db, migrationsThrough('0038_green_sauron'));
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    // The migrations before shape_links could name a principle or a question.
+    migrateDatabase(db, migrationsBefore(dir, '0039_shape_questions'));
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(
       `INSERT INTO tasks (id, project_id, title, description, acceptance_criteria, areas, status, board_order,
          workspace_mode, created_at, updated_at)
@@ -988,24 +855,13 @@ describe('migrating to the inline image count (Shape spec §5.4)', () => {
   const AT = '2026-11-03T12:00:00.000Z';
 
   beforeEach(() => {
-    // The last migration before shape_files recorded which files went inline.
-    migrateDatabase(db, migrationsThrough('0042_solid_sasquatch'));
+    // The migrations before shape_files recorded which files went inline.
+    migrateDatabase(db, migrationsBefore(dir, '0043_demonic_stardust'));
     const run = (sql: string, ...args: (string | number | null)[]): void => {
       db.$client.prepare(sql).run(...args);
     };
-    run(
-      `INSERT INTO accounts (id, kind, label, payer, settings, lane_cap, created_at, updated_at)
-       VALUES ('acc_x', 'subscription', 'main', 'me', '{}', 2, ?, ?)`,
-      AT,
-      AT,
-    );
-    run(
-      `INSERT INTO projects (id, name, repo_path, gate_command, areas, hazards, max_lanes, provider, account_id,
-         handoff_pct, nudge_pct, human_wait_minutes, created_at, updated_at)
-       VALUES ('prj_a', 'a', '/tmp/a', 'make gate', '[]', '[]', 2, 'claude', 'acc_x', 40, 50, 10, ?, ?)`,
-      AT,
-      AT,
-    );
+    seedOldAccount(db, AT);
+    seedOldProject(db, AT, 'make gate');
     run(
       `INSERT INTO shapes (id, project_id, title, state, origin, propose_unlocked, round, created_at, updated_at)
        VALUES ('shp_a', 'prj_a', 'Density', 'proposed', 'app', 1, 1, ?, ?)`,
@@ -1025,7 +881,7 @@ describe('migrating to the inline image count (Shape spec §5.4)', () => {
       );
     }
     // Through the migration under test: shape_files is gone at the head.
-    migrateDatabase(db, migrationsThrough('0044_shape_files_inline_sent_backfill'));
+    migrateDatabase(db, migrationsBefore(dir, '0045_handy_lady_ursula'));
   });
 
   it('marks every told file as inline, so a resumed session keeps the old safe count', () => {

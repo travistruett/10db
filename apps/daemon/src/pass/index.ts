@@ -27,7 +27,6 @@ export { resumePassWork } from './resume';
 export { discardKeptWork, discardKeptWorkWith } from './discard';
 export { goalPassPages } from './goal-pages';
 export { joinPass, type PassJoined } from './join';
-export { livePassViews } from './live';
 export { passStartPreview } from './start-preview';
 export { createTurnFiles, openTurn, taskTurns, turnFileDiff, turnLog } from './turns';
 export { passTurnChanges } from './turn-changes';

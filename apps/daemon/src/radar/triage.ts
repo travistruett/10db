@@ -12,21 +12,12 @@ import {
   KnowledgeScope,
   RADAR_VIA,
   ResearchRunState,
-  type FindingDecisionBody,
-  type FindingDiscussBody,
-  type FindingNotDoingBody,
-  type FindingPrincipleBody,
-  type FindingTaskBody,
   type ProjectId,
   type ResearchFindingDto,
   type ResearchFindingId,
   type ResearchRunDto,
-  type ReportDiscussBody,
-  type ReportDiscussDto,
   type ChatId,
   type ResearchRunId,
-  type TaskId,
-  type TaskRadarFindingDto,
 } from '@10db/contracts';
 import {
   getProject,
@@ -45,7 +36,7 @@ import {
   triageResearchFinding,
   type FindingTriage,
 } from '@10db/db';
-import type { ApiServices } from '../api';
+import type { ApiServices, RadarRoutes } from '../api';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
 import { findingTaskDefaults, untrustedFindingBlock } from './finding-text';
@@ -63,24 +54,21 @@ export interface RadarTriageDeps {
   readonly archived: (run: ResearchRunDto) => void;
 }
 
-export interface RadarTriage {
-  detail(id: ResearchRunId): { run: ResearchRunDto; findings: ResearchFindingDto[] };
-  finding(id: ResearchFindingId): ResearchFindingDto;
-  task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
-  notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
-  principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
-  /** Records a decision the run proposed for the finding. */
-  decision(id: ResearchFindingId, body: FindingDecisionBody): ResearchFindingDto;
-  discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
-  /** A chat about the whole report; changes no finding. */
-  discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
-  /** Archives a settled one-off check or brings it back; an archived report's open card closes. */
-  archiveRun(id: ResearchRunId, archived: boolean): ResearchRunDto;
-  /** Names a report for the builder, over the name the run filed. */
-  rename(id: ResearchRunId, name: string): ResearchRunDto;
-  reopen(id: ResearchFindingId): ResearchFindingDto;
-  forTask(taskId: TaskId): TaskRadarFindingDto;
-}
+export type RadarTriage = Pick<
+  RadarRoutes,
+  | 'detail'
+  | 'finding'
+  | 'task'
+  | 'notDoing'
+  | 'principle'
+  | 'decision'
+  | 'discuss'
+  | 'discussReport'
+  | 'archiveRun'
+  | 'renameRun'
+  | 'reopen'
+  | 'forTask'
+>;
 
 /**
  * A finding's size is research output, so it only raises rigor: a Core finding makes a task Careful when the
@@ -172,7 +160,7 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
         const { finding, run } = actionable(id);
         const dto = toResearchFindingDto(finding);
         const project = getProject(state.db, body.projectId);
-        const defaults = findingTaskDefaults(dto, project.id, project.areas);
+        const defaults = findingTaskDefaults(dto, project.areas);
         const area = body.area ?? defaults.area;
         if (area === '' || !project.areas.some((a) => a.name === area))
           throw new InvalidError(`${project.name} has no area "${area}" to put the task in.`);
@@ -304,7 +292,7 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
       return run;
     },
 
-    rename(id, name) {
+    renameRun(id, name) {
       state.write((ctx) => renameResearchRun(ctx, id, name));
       return runOf(id);
     },

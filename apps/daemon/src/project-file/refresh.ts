@@ -64,7 +64,10 @@ interface ProjectFileDeps {
 const WAITS_FOR_MERGE =
   "10db.json's pull request also changes other files, so it is used once it merges.";
 
-function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnapshot | null {
+/** What one read of `10db.json` found, parsed; null when there is no file. */
+export function projectFileSnapshot(
+  found: Awaited<ReturnType<Git['fileAt']>>,
+): ProjectFileSnapshot | null {
   switch (found.kind) {
     case 'missing':
       return null;
@@ -146,7 +149,7 @@ export async function refreshProjectFile(
     setProjectFile(
       ctx,
       projectId,
-      proposed !== null ? proposalSnapshot(proposed) : (kept ?? snapshotOf(found)),
+      proposed !== null ? proposalSnapshot(proposed) : (kept ?? projectFileSnapshot(found)),
     );
   });
   const changed = !isDeepStrictEqual(

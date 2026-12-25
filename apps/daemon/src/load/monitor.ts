@@ -1,7 +1,6 @@
 import { availableParallelism, loadavg } from 'node:os';
 import { ACTIVE_STATES, BatchState, type WorkstreamId } from '@10db/contracts';
 import {
-  findOpenByFoldKey,
   getBatchRow,
   getWorkstreamRow,
   hasAnsweredByFoldKey,
@@ -19,7 +18,7 @@ import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
 import { STATUS_HYSTERESIS_MS, type StatusService } from '../status';
 import { GATEKEEPER_FOLD_KEY, gatekeeperNotice } from './gatekeeper-card';
-import { busiestNames, OVERLOAD_FOLD_KEY, overloadStatus, type ProgramScan } from './card';
+import { busiestNames, overloadStatus, type ProgramScan } from './card';
 import {
   findCulprits,
   programScanCpu,
@@ -108,12 +107,10 @@ export function knownProcesses(
   };
 }
 
-export interface LoadMonitorOptions extends Partial<
-  Pick<LoadGuardOptions, 'read' | 'sampleMs' | 'overloadFactor' | 'sustainedMs' | 'clearFactor'>
-> {
+export interface LoadMonitorOptions extends Partial<Pick<LoadGuardOptions, 'read' | 'sampleMs'>> {
   readonly state: StateStore;
-  /** Withdraws the card an earlier run raised for the overload, posts the notice when a hold ends, and posts the Gatekeeper notice. */
-  readonly inbox: Pick<InboxService, 'withdraw' | 'notice'>;
+  /** Posts the notice when a hold ends, and posts the Gatekeeper notice. */
+  readonly inbox: Pick<InboxService, 'notice'>;
   readonly status: Pick<StatusService, 'hold' | 'release' | 'busy'>;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -123,8 +120,6 @@ export interface LoadMonitorOptions extends Partial<
   readonly tempDirs: LaneTempDirs;
   /** Called once the overload is over, so the scheduler launches what it held. */
   onCleared(): void;
-  /** Tests replace ps and lsof. */
-  readonly processes?: ProcessSnapshot;
 }
 
 const OVERLOAD_STATUS_KEY = 'overload';
@@ -145,26 +140,13 @@ function waited(ms: number): string {
 
 /**
  * The load guard with its status line: the hold is reported from the moment an overload is declared,
- * with the busy processes as they change, and lifted when it ends. It raises no card for the hold itself (one
- * left open by an earlier run, which raised one, is withdrawn when the monitor is made); the one card it raises
- * is the Developer Tools suggestion, when macOS's per-program scan is among the busy processes.
+ * with the busy processes as they change, and lifted when it ends. It raises no card for the hold itself; the
+ * one card it raises is the Developer Tools suggestion, when macOS's per-program scan is among the busy
+ * processes.
  */
 export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
   const db = opts.state.db;
-  const processes = opts.processes ?? systemProcessSnapshot();
-
-  // A card an earlier version raised and a run left open would say for good that 10db is holding work.
-  for (const project of listProjects(db)) {
-    try {
-      const stale = findOpenByFoldKey(db, project.id, OVERLOAD_FOLD_KEY);
-      if (stale) opts.inbox.withdraw(stale.id);
-    } catch (error) {
-      opts.logger.error(
-        { err: error instanceof Error ? error.message : String(error) },
-        'could not withdraw an overload card left from before a restart',
-      );
-    }
-  }
+  const processes = systemProcessSnapshot();
 
   // The latest report of the overload on now, for the notice that says what it was busy with.
   let latest: OverloadReport | null = null;
@@ -244,9 +226,6 @@ export function createLoadMonitor(opts: LoadMonitorOptions): LoadGuard {
     logger: opts.logger,
     read: opts.read ?? systemLoad,
     ...(opts.sampleMs === undefined ? {} : { sampleMs: opts.sampleMs }),
-    ...(opts.overloadFactor === undefined ? {} : { overloadFactor: opts.overloadFactor }),
-    ...(opts.sustainedMs === undefined ? {} : { sustainedMs: opts.sustainedMs }),
-    ...(opts.clearFactor === undefined ? {} : { clearFactor: opts.clearFactor }),
     culprits: () =>
       findCulprits(watched, () =>
         knownProcesses(db, {

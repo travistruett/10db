@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { systemClock, type Clock } from '../clock';
 import { outboundFetch } from '../outbound';
 import { readRuntimeInfo } from '../runtime-files';
+import { errorCode } from '../error-code';
 
 const run = promisify(execFile);
 
@@ -55,7 +56,7 @@ function lockIdentity(path: string): LockIdentity | null {
   try {
     raw = readFileSync(path, 'utf8');
   } catch (error) {
-    if (hasCode(error, 'ENOENT')) return null;
+    if (errorCode(error) === 'ENOENT') return null;
     throw error;
   }
   const pid = Number(raw);
@@ -64,7 +65,7 @@ function lockIdentity(path: string): LockIdentity | null {
     const stat = statSync(path);
     return { pid, device: stat.dev, inode: stat.ino, modifiedAt: stat.mtimeMs };
   } catch (error) {
-    if (hasCode(error, 'ENOENT')) return null;
+    if (errorCode(error) === 'ENOENT') return null;
     throw error;
   }
 }
@@ -105,16 +106,12 @@ function withLockExclusion<T>(
   }
 }
 
-function hasCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
-}
-
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return hasCode(error, 'EPERM');
+    return errorCode(error) === 'EPERM';
   }
 }
 
@@ -257,7 +254,7 @@ async function settleHolder(
   try {
     if (!signalIfOwned()) return;
   } catch (error) {
-    if (hasCode(error, 'ESRCH')) return;
+    if (errorCode(error) === 'ESRCH') return;
     throw new AlreadyRunningError(holder);
   }
   const killDeadline = clock.now().getTime() + KILL_WAIT_MS;

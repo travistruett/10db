@@ -37,7 +37,12 @@ export interface Delivery {
   pushUntaken(lead?: string | null): void;
   /** Marks delivered the messages among the uuids a turn took; answers those marked now. */
   consumed(uuids: readonly string[]): ConversationItemId[];
-  /** Interrupts the running turn, then pushes again each message the interrupt may have lost. */
+  /**
+   * Interrupts the running turn, then pushes again each message the interrupt may have lost. A turn
+   * may have taken one whose `consumed` event is not read yet when the receipt comes: that message is
+   * pushed again, which at-least-once delivery allows, since it goes under its message id, which the
+   * session is told names one message, and the event marks it delivered once read.
+   */
   interrupt(): Promise<void>;
   /**
    * Hands back to 10db's queue the messages among the uuids the session dropped without a turn taking

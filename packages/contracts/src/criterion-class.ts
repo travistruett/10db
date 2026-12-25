@@ -87,17 +87,9 @@ export function processOnlyProblem(criteria: readonly string[]): string | null {
   return found === undefined ? null : processOnlyRefusal(found);
 }
 
-/** A list of acceptance criteria that names no process-only one: what a task is created or edited with. */
-export const noProcessOnlyCriteria = (criteria: readonly string[]): boolean =>
-  processOnlyProblem(criteria) === null;
-
-/** The zod refinement message for a list that holds a process-only criterion. */
-export const processOnlyIssue = {
-  error: (issue: { readonly input?: unknown }): string =>
-    processOnlyProblem(Array.isArray(issue.input) ? issue.input.map(String) : []) ??
-    'A criterion only names a process',
-} as const;
-
 /** `schema`, an array of criteria, refusing one that only names a process: for what someone writes, never for a stored task. */
 export const refuseProcessOnly = <T extends z.ZodType<string[]>>(schema: T): T =>
-  schema.refine(noProcessOnlyCriteria, processOnlyIssue);
+  schema.superRefine((criteria, ctx) => {
+    const problem = processOnlyProblem(criteria);
+    if (problem !== null) ctx.addIssue({ code: 'custom', message: problem });
+  });

@@ -2,6 +2,7 @@ import type { SDKPartialAssistantMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod';
 import { PROVISIONAL_INPUT_CHARS, type ClaudeToolCalls } from './claude-tool-calls';
 import type { SessionEvent } from './types';
+import { remember } from './bounded-map';
 
 // Sessions spec §5.4: Claude Code's partial messages as text and reasoning deltas, and each text
 // block's message once it stops. Claude gives text no item id of its own, so a block's is
@@ -202,12 +203,8 @@ function mapToolUseFrame(
       const block = ToolUseStart.safeParse(event.content_block);
       if (!block.success) return null;
       const held = { id: block.data.id, name: block.data.name, parentId, json: '' };
-      state.toolUses.set(toolUseKey(parentId, event.index), held);
       // A subagent's stream that was cut leaves its block here: the oldest go past the bound.
-      if (state.toolUses.size > TOOL_USES_KEPT) {
-        const oldest = state.toolUses.keys().next();
-        if (oldest.done !== true) state.toolUses.delete(oldest.value);
-      }
+      remember(state.toolUses, toolUseKey(parentId, event.index), held, TOOL_USES_KEPT);
       return calls.starting(held, '');
     }
     case 'content_block_delta': {
@@ -320,10 +317,6 @@ export function mapClaudeStreamEvent(
 export function unstreamedTextId(state: ClaudeStreamState, messageId: string): string | null {
   if (state.streamed.has(messageId)) return null;
   const n = state.textFrames.get(messageId) ?? 0;
-  state.textFrames.set(messageId, n + 1);
-  if (state.textFrames.size > STREAMED_KEPT) {
-    const oldest = state.textFrames.keys().next();
-    if (oldest.done !== true) state.textFrames.delete(oldest.value);
-  }
+  remember(state.textFrames, messageId, n + 1, STREAMED_KEPT);
   return `${messageId}:a${String(n)}`;
 }

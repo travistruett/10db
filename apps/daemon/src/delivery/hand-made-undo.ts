@@ -6,6 +6,7 @@ import { getProject } from '@10db/db';
 import type { StateStore } from '../events';
 import { GitError, surelyInside, WorktreeNotOursError, type Git } from '../git';
 import { keptRoot } from './kept-files';
+import { errorCode } from '../error-code';
 
 /** What putting a removed hand-made worktree back needs. */
 export interface HandMadeUndoDeps {
@@ -30,10 +31,6 @@ async function filesUnder(dir: string, prefix = ''): Promise<string[]> {
   return found.sort();
 }
 
-/** True when `error` is a file system error with this code. */
-const failedWith = (error: unknown, code: string): boolean =>
-  error instanceof Error && 'code' in error && error.code === code;
-
 /**
  * Copies each file saved under `keptDir` back to the same relative path in `worktree`, with its mode
  * and a link as a link. Nothing is overwritten: a file already there stays as it is. The kept folder
@@ -55,7 +52,7 @@ async function copyKeptBack(keptDir: string, worktree: string): Promise<string[]
       } else continue;
       restored.push(file);
     } catch (error) {
-      if (!failedWith(error, 'EEXIST')) throw error;
+      if (errorCode(error) !== 'EEXIST') throw error;
     }
   }
   return restored;

@@ -383,12 +383,7 @@ export function markTasksMadeByPass(
 
 /** Whether `passId` made the task for one of its pages, rather than the task joining from the Board. */
 export function madeByPass(db: DbReader, passId: PassId, taskId: TaskId): boolean {
-  const row = db
-    .select({ madeByPassId: schema.tasks.madeByPassId })
-    .from(schema.tasks)
-    .where(eq(schema.tasks.id, taskId))
-    .get();
-  return row?.madeByPassId === passId;
+  return passThatMadeTask(db, taskId) === passId;
 }
 
 /** The pass that made the task for one of its pages, even after the task left it; null when none did. */
@@ -625,8 +620,6 @@ export interface PassProgress {
   readonly closeStep: CloseStep | null;
   readonly closePlan: PassCloseRequest | null;
   readonly stackedOn: PassId | null;
-  readonly closedAt: string | null;
-  readonly settledAt: string | null;
   readonly reviewedSha: string | null;
   readonly notices: readonly PassNotice[];
 }
@@ -638,8 +631,6 @@ export function getPassProgress(db: DbReader, passId: PassId): PassProgress {
       closeStep: schema.passes.closeStep,
       closePlan: schema.passes.closePlan,
       stackedOn: schema.passes.stackedOn,
-      closedAt: schema.passes.closedAt,
-      settledAt: schema.passes.settledAt,
       reviewedSha: schema.passes.reviewedSha,
       notices: schema.passes.notices,
     })

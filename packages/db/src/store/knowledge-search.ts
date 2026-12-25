@@ -5,9 +5,7 @@ import {
   RecordHit,
   SearchMatch,
   searchTerms,
-  type KnowledgeScope,
   type PrincipleDto,
-  type PrincipleKind,
   type ProjectId,
 } from '@10db/contracts';
 import { sql, type SQL } from 'drizzle-orm';
@@ -63,36 +61,27 @@ export interface SearchQuery {
   readonly projectId: ProjectId;
   readonly query: string;
   readonly limit: number;
-  /** How the query's words select records; any word unless named. */
-  readonly match?: SearchMatch;
-  readonly scope?: KnowledgeScope;
-  readonly area?: string;
   /** Only records of these parts, by their tags or their area. */
   readonly within?: KnowledgeWithin | undefined;
-  /** Also superseded, retired, withdrawn and proposed records. */
-  readonly history?: boolean;
 }
 
-/** The project's rows and the builder's own, narrowed by scope and area; `alias` is the table's alias in the query. */
+/** The project's rows and the builder's own, of the named parts when given; `alias` is the table's alias in the query. */
 function narrow(alias: 'd' | 'p', q: SearchQuery): SQL[] {
   const column = (name: string) => sql.raw(`${alias}.${name}`);
   const parts: SQL[] = [
     sql`(${column('project_id')} = ${q.projectId} OR ${column('project_id')} IS NULL)`,
   ];
-  if (q.scope) parts.push(sql`${column('scope')} = ${q.scope}`);
-  if (q.area) parts.push(sql`${column('area')} = ${q.area}`);
   if (q.within) parts.push(withinSql(column, q.within));
   return parts;
 }
 
 const DecisionIdRows = z.array(z.object({ id: DecisionId }));
 
-/** Decisions matching the query, best first; current ones unless `history`. */
+/** Current decisions matching the query, best first. */
 export function searchDecisionIds(db: DbReader, q: SearchQuery): DecisionId[] {
-  const match = ftsQuery(q.query, q.match);
+  const match = ftsQuery(q.query);
   if (match === null) return [];
-  const where = [sql`decisions_fts MATCH ${match}`, ...narrow('d', q)];
-  if (!q.history) where.push(currentDecisionSql);
+  const where = [sql`decisions_fts MATCH ${match}`, ...narrow('d', q), currentDecisionSql];
   const rows = db.all(sql`
     SELECT d.id AS id FROM decisions_fts f JOIN decisions d ON d.rowid = f.rowid
     WHERE ${sql.join(where, sql` AND `)}
@@ -171,16 +160,11 @@ export function findRecords(
 
 const PrincipleIdRows = z.array(z.object({ id: PrincipleId }));
 
-/** Principles matching the query, best first; current ones unless `history`. */
-export function searchPrincipleIds(
-  db: DbReader,
-  q: SearchQuery & { readonly kind?: PrincipleKind },
-): PrincipleId[] {
-  const match = ftsQuery(q.query, q.match);
+/** Current principles matching the query, best first. */
+export function searchPrincipleIds(db: DbReader, q: SearchQuery): PrincipleId[] {
+  const match = ftsQuery(q.query);
   if (match === null) return [];
-  const where = [sql`principles_fts MATCH ${match}`, ...narrow('p', q)];
-  if (q.kind) where.push(sql`p.kind = ${q.kind}`);
-  if (!q.history) where.push(currentPrincipleSql);
+  const where = [sql`principles_fts MATCH ${match}`, ...narrow('p', q), currentPrincipleSql];
   const rows = db.all(sql`
     SELECT p.id AS id FROM principles_fts f JOIN principles p ON p.rowid = f.rowid
     WHERE ${sql.join(where, sql` AND `)}

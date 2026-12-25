@@ -16,7 +16,6 @@ import {
   DEFAULT_PICKS,
   DEFAULT_PROCESS,
   DEFAULT_ROWS,
-  FALLBACK_RUNG,
   type FallbackRung,
   type RowProcess,
 } from './playbook-defaults';
@@ -202,6 +201,8 @@ export function resolveSteps(input: {
       minimumOf(cell.model) ?? 0,
       ...overrides.map((o) => minimumOf(o.model) ?? 0),
     );
+    const pick = DEFAULT_PICKS[cellRigor][role];
+    const rung = pick ? { tier: pick.tier, top: false, effort: pick.effort } : null;
     return {
       role,
       personaId: overrides.find((o) => o.personaId !== null)?.personaId ?? cell.personaId,
@@ -213,7 +214,7 @@ export function resolveSteps(input: {
       effort: strongest([cell.effort, ...overrides.map((o) => o.effort)]),
       need,
       fallback: withEffort(
-        fallbackFor(FALLBACK_RUNG[cellRigor][role] ?? null, role, need),
+        fallbackFor(rung, role, need),
         cell.effort,
         overrides.map((o) => o.effort),
       ),

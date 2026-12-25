@@ -74,7 +74,7 @@
   untrusted. The report rules (`first-message.ts`) ask a finding that bears on one to name it in "where it touches".
 - A report names itself (`name`, at most 8 words, in the rules) and a finding may carry a proposed principle or decision
   (`principle`, `decision`), which `fileResearchReport` stores as `proposed_principle` and `proposed_decision`. The builder's
-  rename (`PATCH /radar/runs/:id`, `triage.rename`) is the same `name` column, which a later filing never replaces.
+  rename (`PATCH /radar/runs/:id`, `triage.renameRun`) is the same `name` column, which a later filing never replaces.
   `POST /radar/findings/:id/decision` records a decision the run proposed (state `decided`), as `principle` does a principle.
 - Discuss (`triage.ts` `discuss` on a finding, `discussReport` on a report; `POST /radar/findings/:id/discuss`,
   `POST /radar/runs/:id/discuss`) opens an ordinary chat (no Plan; the model is the chat default, and the builder's chip

@@ -36,22 +36,17 @@ import {
 } from '@10db/db';
 import type { Logger } from '../log';
 import { composeSlackQuestion, type ComposeInput } from './compose';
-import { scanOutbound } from './outbound-scan';
+import { mergeHits, scanOutbound } from './outbound-scan';
+import { giveToBuilder } from './send-returns';
 import { projectSlack } from './slack-workspaces';
 import { fallbackHandles } from './triage';
 
 export interface DraftDeps {
-  readonly projectName: string;
-  /** The goal the card's task belongs to; the message names it, else the project. */
-  readonly goalTitle: string | null;
-  readonly builderName: string;
   /** The project's effective workspace (`projectSlack`): what a draft is made in; null when Slack is off for it. */
   readonly teamId: string | null;
   /** Called after the write commits: sends at once when nothing holds the draft. */
   readonly afterDraft: (id: InboxItemId) => void;
   readonly log: Logger;
-  /** The composer, replaceable only so a failure to compose can be exercised. */
-  readonly compose?: typeof composeSlackQuestion;
 }
 
 /** A lane's question the run did not wait on says so to the person it is sent to. */
@@ -81,18 +76,20 @@ function recipientsOf(db: DbReader, card: InboxItemDto, teamId: string | null): 
 /** The scan of the composed message and of the card's own words, so a fence dropped by composing still holds. */
 function hitsFor(card: InboxItemDto, text: string): OutboundHit[] {
   const raw = [card.title, card.body, ...card.options.map((o) => `${o.label}\n${o.description}`)];
-  const hits = scanOutbound(text);
-  for (const hit of scanOutbound(raw.join('\n'))) {
-    if (!hits.some((h) => h.pattern === hit.pattern)) hits.push(hit);
-  }
-  return hits;
+  return mergeHits(scanOutbound(text), scanOutbound(raw.join('\n')));
 }
 
 /** What the message names: the project, the goal of the card's task, and the builder. */
 export function draftContext(
   db: DbReader,
   card: InboxItemDto,
-): Pick<DraftDeps, 'projectName' | 'goalTitle' | 'builderName' | 'teamId'> {
+): {
+  projectName: string;
+  /** The goal the card's task belongs to; the message names it, else the project. */
+  goalTitle: string | null;
+  builderName: string;
+  teamId: string | null;
+} {
   const [taskId] = targetTaskIds(db, card.targets);
   const task = taskId === undefined ? null : getTask(db, taskId);
   return {
@@ -143,11 +140,7 @@ export function draftFor(
   const recipients = recipientsOf(ctx.tx, card, teamId);
   if (recipients?.length === 0) return null;
   const toBuilder = (failedCompose: boolean): null => {
-    setInboxRecipients(ctx, card.id, {
-      assignees: [BUILDER_HANDLE],
-      routedBy: RoutedBy.Builder,
-      suggestion: null,
-    });
+    giveToBuilder(ctx, card.id);
     // A draft that could not be made is marked, so the start sweep can tell it from a card the builder
     // kept on purpose and try again with the routes of that day.
     if (failedCompose)
@@ -163,15 +156,7 @@ export function draftFor(
   }
   let message: { text: string; hits: OutboundHit[] };
   try {
-    const { text } = (deps.compose ?? composeSlackQuestion)({
-      card,
-      projectName: deps.projectName,
-      goalTitle: deps.goalTitle,
-      builderName: deps.builderName,
-      recipientNames: recipients.map((p) => p.name),
-      ...assumptionOf(ctx.tx, card),
-    });
-    message = { text, hits: hitsFor(card, text) };
+    message = previewDraft(ctx.tx, card, recipients);
   } catch (error) {
     deps.log.warn({ err: error, cardId: card.id }, 'could not draft a routed question');
     return toBuilder(true);
@@ -203,14 +188,14 @@ export function draftOnOpen(
   card: InboxItemDto,
   opts: { readonly afterDraft: (id: InboxItemId) => void; readonly log: Logger },
 ): (() => void) | null {
-  let context: ReturnType<typeof draftContext>;
+  let teamId: string | null;
   try {
-    context = draftContext(ctx.tx, card);
+    ({ teamId } = draftContext(ctx.tx, card));
   } catch (error) {
     opts.log.warn({ err: error, cardId: card.id }, 'could not read what a drafted question names');
     return null;
   }
-  return draftFor(ctx, card, { ...context, afterDraft: opts.afterDraft, log: opts.log });
+  return draftFor(ctx, card, { teamId, afterDraft: opts.afterDraft, log: opts.log });
 }
 
 function isLive(ctx: WriteContext, id: InboxItemId): boolean {

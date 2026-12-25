@@ -26,10 +26,9 @@ import {
   TurnStartResponse,
 } from './codex-protocol';
 import type { StdioRpc } from './stdio-rpc';
-import { createCodexRpc, spawnAppServer } from './codex-app-server';
+import { createCodexRpc, spawnAppServer, stopRpc } from './codex-app-server';
 import { codexAccountKey, codexKeyConfig, codexProcessEnv } from './codex-key-delivery';
 import { guardSocketPath } from './codex-session';
-import { stopLoginProcess } from './login-stop';
 import { CompletionError, type CompletionSpec } from './types';
 
 /**
@@ -286,16 +285,7 @@ export async function completeWithCodex(
     timer.cancel();
     spec.signal?.removeEventListener('abort', onAbort);
     if (rpc !== null) {
-      const proc = rpc;
-      await stopLoginProcess(
-        {
-          kill: (signal) => {
-            proc.close(signal);
-          },
-          exited: proc.exited,
-        },
-        clock,
-      );
+      await stopRpc(rpc, clock);
     }
     // The caller removes the folder after this returns, so its path still resolves to the pinned key.
     if (prepared)

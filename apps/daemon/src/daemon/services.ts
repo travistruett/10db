@@ -116,6 +116,7 @@ import {
   insertProject,
   insertTask,
   latestEventSeq,
+  listLivePasses,
   listKinds,
   humanTouchDays,
   inboxCardTypes,
@@ -301,7 +302,6 @@ import type { SlackConnections } from '../stakeholders';
 import {
   createTurnFiles,
   goalPassPages,
-  livePassViews,
   openTurn,
   openFailure,
   passStartPreview,
@@ -1247,7 +1247,8 @@ export function createServices(deps: {
     retryPassCopy: (passId, answer) => {
       deps.retryPassCopy(passId, answer);
     },
-    livePasses: () => livePassViews(db, waitOf, setupActionOf),
+    livePasses: () =>
+      listLivePasses(db).map((pass) => passView(db, pass.id, waitOf, setupActionOf)),
     passStart: (projectId) =>
       passStartPreview(
         {

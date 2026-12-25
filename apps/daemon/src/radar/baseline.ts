@@ -39,7 +39,6 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 export function workingOnText(
   goals: readonly { readonly title: string; readonly objective: string }[],
   tasks: { readonly titles: readonly string[]; readonly total: number },
-  max: number = WORKING_ON_BYTES,
 ): string {
   const lines: { readonly text: string; readonly goal: boolean }[] = [
     ...goals.map((g) => ({
@@ -52,7 +51,7 @@ export function workingOnText(
   const kept: typeof lines = [];
   let used = 0;
   for (const line of lines) {
-    if (used + line.text.length + 1 > max) break;
+    if (used + line.text.length + 1 > WORKING_ON_BYTES) break;
     kept.push(line);
     used += line.text.length + 1;
   }
@@ -175,19 +174,16 @@ export function renderBaseline(baseline: ProjectBaseline): string {
 export const INLINE_BASELINES_MAX = 160_000;
 
 /**
- * Every baseline rendered, the first project's always whole, the rest while the total stays within `max`; a
+ * Every baseline rendered, the first project's always whole, the rest while the total stays within `INLINE_BASELINES_MAX`; a
  * project left out is named in a closing note, so the run knows it was not shown.
  */
-export function renderBaselines(
-  baselines: readonly ProjectBaseline[],
-  max: number = INLINE_BASELINES_MAX,
-): string[] {
+export function renderBaselines(baselines: readonly ProjectBaseline[]): string[] {
   const shown: string[] = [];
   const cut: string[] = [];
   let used = 0;
   baselines.forEach((baseline, index) => {
     const text = renderBaseline(baseline);
-    if (index === 0 || used + text.length <= max) {
+    if (index === 0 || used + text.length <= INLINE_BASELINES_MAX) {
       shown.push(text);
       used += text.length;
     } else {

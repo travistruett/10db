@@ -12,13 +12,7 @@ import {
   StatusKind,
   UPDATE_WAIT_STATUS_KEY,
 } from '@10db/contracts';
-import {
-  deleteAppSetting,
-  findOpenByFoldKey,
-  getAppSetting,
-  listProjects,
-  setAppSetting,
-} from '@10db/db';
+import { deleteAppSetting, getAppSetting, setAppSetting } from '@10db/db';
 import type { Clock, Timer } from '../clock';
 import type { StateStore } from '../events';
 import { GhError, GhFailure, SIGN_IN_IN_SETTINGS } from '../github';
@@ -74,8 +68,6 @@ const GATE_WAIT_MAX_MS = GATE_TIMEOUT_CAP_MS;
  */
 const UNBUILT_RECHECK_MS = 5 * 60_000;
 const GATE_HOLD_STATUS_KEY = 'update-gate';
-/** The card an earlier version raised for the shaping hold; one left open is withdrawn at start. */
-export const SHAPE_HOLD_FOLD_KEY = 'self-update-shape-turn';
 const SHAPE_HOLD_STATUS_KEY = 'update-shape-turn';
 const DRAIN_STATUS_KEY = 'update-drain';
 
@@ -778,21 +770,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     ].join('\n\n');
   }
 
-  /**
-   * The hold is only in memory, so a card an earlier version raised for it would say for good that
-   * lanes are paused. Every project, because the one that placed the cards could change.
-   */
-  function closeShapeHoldCards(): void {
-    for (const project of listProjects(state.db)) {
-      try {
-        const stale = findOpenByFoldKey(state.db, project.id, SHAPE_HOLD_FOLD_KEY);
-        if (stale) inbox.resolve(stale.id, '10db restarted, so that turn is over.');
-      } catch (error) {
-        logger.error({ err: error }, 'could not close a shaping card left from before a restart');
-      }
-    }
-  }
-
   function endDrain(): void {
     releaseShapeHold();
     releaseGateHold();
@@ -1470,7 +1447,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
   return {
     tick,
     settle() {
-      closeShapeHoldCards();
       takeInRollback();
       const status = deps.outcome.read();
       deps.outcome.clear();
