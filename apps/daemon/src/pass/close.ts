@@ -47,7 +47,7 @@ import {
   transitionBatch,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, PASS_GATE_NOTICE, passCheckout } from '../delivery';
+import { jobKey, JobQueue, PASS_GATE_NOTICE, passCheckout, signedOffTasks } from '../delivery';
 import { GitNetworkError, GitTrustError, PassFolderOffBranchError } from '../git';
 import { postNotice } from '../inbox';
 import {
@@ -525,12 +525,8 @@ export async function closeSteps(
   }
 
   pass = closing();
-  for (const task of listPassTasks(db, passId))
-    if (
-      task.workstreamId !== null &&
-      getWorkstreamRow(db, task.workstreamId).state === WorkstreamState.Done
-    )
-      await deps.git.deleteKeptRef(repo, passKeptRef(passId, task.id));
+  for (const task of signedOffTasks(db, passId))
+    await deps.git.deleteKeptRef(repo, passKeptRef(passId, task.id));
   const settled = lands;
   deps.state.write((ctx) => {
     if (!closePass(ctx, passId, { settled })) return;

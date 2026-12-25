@@ -233,7 +233,7 @@ export function judgePreview(deps: PreviewMarksDeps, input: JudgedLoad): void {
             cause: { route: mark.route },
           });
           // Only a card raised for the broken preview is the mark's, for its mend to withdraw.
-          if (!asked.notNow && !asked.hazardCard) setPreviewMarkCard(ctx, mark.id, asked.inboxId);
+          if (!asked.notNow) setPreviewMarkCard(ctx, mark.id, asked.inboxId);
         }
         break;
       }

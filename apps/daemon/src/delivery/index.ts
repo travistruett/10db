@@ -99,6 +99,7 @@ export {
   type PutBackHolding,
   type PutBackKeptWork,
 } from './pass-open';
+export { signedOffTasks } from './pass-signed-off';
 export {
   createPassPullRequests,
   PASS_GATE_NOTICE,

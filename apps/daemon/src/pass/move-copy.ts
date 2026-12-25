@@ -92,20 +92,12 @@ export function askMoveToCopy(
 ): {
   readonly inboxId: InboxItemId;
   readonly notNow: boolean;
-  /** A broken preview met the task's open hazard card, one an earlier version raised, and left it as it is. */
-  readonly hazardCard: boolean;
 } {
   const answered = notNowAnswered(ctx.tx, input.pass, input.taskId);
-  if (answered !== undefined) return { inboxId: answered.id, notNow: true, hazardCard: false };
+  if (answered !== undefined) return { inboxId: answered.id, notNow: true };
   const task = getTask(ctx.tx, input.taskId);
   const key = moveToCopyKey(input.taskId);
   const open = findOpenByFoldKey(ctx.tx, input.pass.projectId, key);
-  // A hazard's card says what the agent waits on: a broken preview never words it over.
-  if (open !== undefined) {
-    const held = PassMoveToCopyDetail.safeParse(open.detail);
-    if (held.success && held.data.hazard !== null)
-      return { inboxId: open.id, notNow: false, hazardCard: true };
-  }
   const raised = open === undefined;
   const detail: PassMoveToCopyDetail = {
     kind: 'pass_move_to_copy',
@@ -144,7 +136,7 @@ export function askMoveToCopy(
     ],
   });
   if (raised) insertSystemNotice(ctx, input.taskId, words.line);
-  return { inboxId: card.id, notNow: false, hazardCard: false };
+  return { inboxId: card.id, notNow: false };
 }
 
 /** What the move needs: a take-out's, and the start of a task in a separate copy. */

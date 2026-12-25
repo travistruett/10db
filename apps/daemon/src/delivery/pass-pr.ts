@@ -7,7 +7,6 @@ import {
   PassPullRequestGate,
   PassState,
   PullRequestState,
-  WorkstreamState,
   type PassDto,
   type PassId,
   type PassPullRequestDto,
@@ -22,8 +21,6 @@ import {
   getPassProgress,
   getPassPullRequest,
   getProject,
-  getWorkstream,
-  listPassTasks,
   setPassNotice,
   setPassPullRequest,
   type DbReader,
@@ -580,13 +577,8 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
     if (tip === null || tip === pass.startSha) {
       // A page signed off with no change of its own lands no commit, so the branch can stay where it
       // started with pages signed off.
-      const signedOff = listPassTasks(db, passId).some(
-        (task) =>
-          task.workstreamId !== null &&
-          getWorkstream(db, task.workstreamId).state === WorkstreamState.Done,
-      );
       return refuse(
-        signedOff
+        signedOffTasks(db, passId).length > 0
           ? 'The committed pages changed no file, so there is nothing to put in a pull request'
           : 'Commit a page first: the pull request holds committed pages',
         ahead,
