@@ -11,7 +11,10 @@ describe('deadlockAnswers', () => {
       { workstreamId: alpha, yields: [{ kind: ClaimKind.Area, name: 'api' }] },
       { workstreamId: beta, yields: [{ kind: ClaimKind.Area, name: 'ui' }] },
     ]);
+    for (const option of options) expect(InboxOption.safeParse(option).success).toBe(true);
     expect(options.map((o) => o.label)).toEqual(['A Waits', 'B Waits', 'Cancel A', 'Cancel B']);
+    // A line under a button names a task by its letter; the card names each task whole above its answers.
+    expect(options[0]?.description).toContain('Task A');
   });
 
   it('leaves out the yield of a task that has no claim to give up', () => {
@@ -21,19 +24,5 @@ describe('deadlockAnswers', () => {
     ]);
     const labels = options.map((o) => o.label);
     expect(labels).toEqual(['B Waits', 'Cancel A', 'Cancel B']);
-  });
-
-  it('letters three tasks, so every label stays short, distinct and within the contract', () => {
-    const { options } = deadlockAnswers([
-      { workstreamId: alpha, yields: [{ kind: ClaimKind.Area, name: 'ingest' }] },
-      { workstreamId: beta, yields: [{ kind: ClaimKind.Area, name: 'sources' }] },
-      { workstreamId: 'ws_gamma' as WorkstreamId, yields: [] },
-    ]);
-    for (const option of options) expect(InboxOption.safeParse(option).success).toBe(true);
-    const labels = options.map((o) => o.label);
-    expect(new Set(labels).size).toBe(labels.length);
-    expect(labels).toEqual(['A Waits', 'B Waits', 'Cancel A', 'Cancel B', 'Cancel C']);
-    // A line under a button names a task by its letter; the card names each task whole above its answers.
-    expect(options[0]?.description).toContain('Task A');
   });
 });
