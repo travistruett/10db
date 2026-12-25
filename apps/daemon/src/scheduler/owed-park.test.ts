@@ -85,7 +85,6 @@ function holder(
 }
 
 describe('what a run owes for the folder claim', () => {
-  // Value: protects=a folder task waiting on a person gives Your folder to the next folder task, and one queued between its own steps keeps it; fails_when=a waiting run holds the folder for ever, or a queued run is parked out of its own turn; why_new=recovery and claims (core); no_claim=the park itself or the wait line.
   it('parks a run waiting on a person for the folder, not for an area, and leaves a queued run its turn', () => {
     const waiting = holder(WorkstreamState.WaitingHuman);
     expect(waiting.owed(waiting.need(ClaimKind.Folder, 'folder'))?.reason).toBe(ParkReason.Taken);

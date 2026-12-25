@@ -89,9 +89,6 @@ function boot() {
   return schedule;
 }
 
-// Value: protects=a topic runs on its rhythm once, however the daemon was started; fails_when=a topic due while
-// the daemon was down is missed or runs again at the next start; why_new=the schedule's restart catch-up rule
-// (decision: a missed topic runs once); no_claim=the run's session, the cap or the report
 describe('the schedule', () => {
   it('runs a topic that came due while the daemon was down once, and not again after the next start', () => {
     const topicId = state.write((ctx) => {

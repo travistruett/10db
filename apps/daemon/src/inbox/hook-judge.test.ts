@@ -554,7 +554,6 @@ describe('the hook judge, attended', () => {
     expect(sent.map((s) => s.includes(grant))).toEqual([false, true, false]);
   });
 
-  // Value: protects=a verdict on committed text isn't reused after an edit; fails_when=the key ignores runs; why_new=trust/judge cache; no_claim=imports
   it("a script's verdict is judged again once the checkout's text of it changes, and then without its text", async () => {
     let script: CommittedFile = { kind: 'same', text: 'echo report\n' };
     const judgeCall = hookJudge({
@@ -567,7 +566,7 @@ describe('the hook judge, attended', () => {
     expect(sent.map((s) => s.includes('echo report'))).toEqual([true, false]);
   });
 
-  // Value: protects=a write the fast path allowed is checked again on the disk; fails_when=a remembered fast-path allow lets a write follow a new link onto data that was there before; why_new=escaped bug found in review: the session memory of verdicts; no_claim=other ways a session changes the disk between two calls
+  // Review found the session's memory of verdicts could let such a write skip the check.
   it('a write the fast path allowed is checked again once its file links to data that was there before', async () => {
     mkdirSync(join(checkout, 'data'));
     writeFileSync(join(checkout, 'data', 'app.db'), 'rows');

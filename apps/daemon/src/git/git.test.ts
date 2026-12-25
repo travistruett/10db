@@ -703,9 +703,8 @@ describe('untrackedAndIgnored', () => {
 });
 
 describe('changedPaths', () => {
-  // Value: protects=a path list of any size is read, a changed file under a named folder included;
-  // fails_when=a long list goes on one command line again, or matching it drops what lies under a folder;
-  // why_new=escaped bug: "spawn E2BIG" dropped a whole watcher batch; no_claim=other callers' lists
+  // A list too long for one command line once failed with "spawn E2BIG" and dropped a whole watcher
+  // batch.
   it('reads a list of paths too long for one command line', async () => {
     // Past ARG_MAX on macOS and Linux.
     const absent = Array.from({ length: 50_000 }, (_, i) => `${'x'.repeat(100)}/${String(i)}`);

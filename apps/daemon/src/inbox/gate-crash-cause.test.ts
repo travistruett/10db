@@ -247,9 +247,6 @@ describe("a failure waits thirty minutes before it is the builder's", () => {
     expect(now && shouldNotifyOpened(now)).toBe(true);
   });
 
-  // Value: protects=a task that comes to wait on a waiting failure card makes it the builder's at once;
-  // fails_when=the wait outlives the first dependent, so a held-up task sits behind a card the builder cannot see;
-  // why_new=core: what reaches the builder; no_claim=the wait's own thirty minutes.
   it('ends the wait when another task comes to wait on the card, and says so once', () => {
     fail();
     expect(inOpen().total).toBe(0);
@@ -266,9 +263,6 @@ describe("a failure waits thirty minutes before it is the builder's", () => {
     expect(events.filter((type) => type === EventType.InboxTriaged)).toHaveLength(1);
   });
 
-  // Value: protects=a failure card never stays hidden: a wait too far ahead ends, and a card that needs the builder ends it;
-  // fails_when=a wrong clock or a repeat that is not a waiting failure leaves the card out of Open for good;
-  // why_new=core: what reaches the builder; no_claim=a row that cannot be written.
   it('ends a wait that lies beyond what a wait lasts, and a repeat that needs the builder at once ends it', () => {
     fail();
     const waiting = failedCard();

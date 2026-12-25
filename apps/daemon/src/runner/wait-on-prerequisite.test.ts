@@ -387,9 +387,6 @@ describe('a run waiting on a prerequisite', () => {
     expect(getWorkstream(db, dependent.workstream.id).state).toBe(WorkstreamState.Done);
   });
 
-  // Value: protects=one decision for a failed batch member others wait on; fails_when=Later closes its card
-  // and the next sweep asks again on an ended-prerequisite card; why_new=escaped bug; no_claim=the desktop
-  // notification itself, which follows each newly opened card.
   it('keeps one card for a failed batch member another waits on, and takes no Later for it, stale or not', async () => {
     engine = await createTestEngine({ Dead: [], Waiter: [] });
     const { state, inbox, clock, bus } = engine;

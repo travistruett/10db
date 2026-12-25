@@ -114,10 +114,6 @@ describe('lanePermissions and the setup reads', () => {
     expect(filesystem([], denyWrite())).toMatchObject(expected());
   });
 
-  // Value: protects=a read-only session whose checkout lies under a denied root (a second opinion's
-  // context folder, under 10db's data dir) only reads it on Codex; fails_when=the checkout's write
-  // grant outlives its denyWrite because the path sits under a denyRead root; why_new=sandbox core;
-  // no_claim=that Codex's kernel applies the entry.
   it('maps a read-only checkout under a denied root to read', () => {
     checkout = join(home, '.claude', 'second-opinions', 'sop_1');
     mkdirSync(checkout, { recursive: true });

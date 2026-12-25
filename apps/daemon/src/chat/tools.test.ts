@@ -19,9 +19,6 @@ afterEach(() => {
 });
 
 describe("a chat's edit_task", () => {
-  // Value: protects=a chat can reword a stored criterion that only names a process, and Undo can put it back;
-  // fails_when=the refusal for authored criteria also parses stored ones, so the edit is written and then
-  // reported as failed; why_new=escaped bug found in review; no_claim=the desktop's Undo button is drawn
   it('replaces a stored process criterion, answers the old one, and takes it back on Undo', async () => {
     const world = createTestStore();
     close = world.close;
@@ -64,9 +61,6 @@ describe("a chat's edit_task", () => {
 });
 
 describe("a chat's get_task and get_inbox_card", () => {
-  // Value: protects=a chat reads a task or an Inbox card whole only in its own project; fails_when=get_task,
-  // offer_task_actions or get_inbox_card takes any id; why_new=permissions: they are the tools that hand a chat a
-  // task's reports and plan and a card's words and detail; no_claim=what the answer holds
   it("read their own project's and refuse another project's", async () => {
     const world = createTestStore();
     close = world.close;

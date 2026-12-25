@@ -1001,9 +1001,6 @@ describe('recoverOnStartup for a project without a gate command', () => {
     expect(getWorkstream(state.db, ws.workstream.id).state).not.toBe('DONE');
   });
 
-  // Value: protects=a run held on a red base stays held across a restart with its one card;
-  // fails_when=recovery requeues it, counts a recovery attempt, or leaves it on a closed card;
-  // why_new=recovery is core and this is the new base_red action; no_claim=the resume timer is not run.
   it('leaves a run held on a red base waiting, charges it no recovery attempt, and raises its card again', async () => {
     const project = seedProject(base, { repoPath: repo.path, gateCommand: null });
     const held = [seedWorkstream(base, { project }), seedWorkstream(base, { project })];
@@ -1107,9 +1104,7 @@ describe('recoverOnStartup for a workstream waiting for the builder to approve i
   });
 });
 
-// Value: protects=a cancelled lane stays cancelled through a restart and gives up its claims;
-// fails_when=recovery requeues a run whose task is Cancelled; why_new=escaped bug: a cancelled
-// copy-setup lane came back after a restart and kept its claims; no_claim=lane-branch take-out.
+// A cancelled copy-setup lane once came back after a restart and kept its claims.
 describe('a lane whose task is cancelled', () => {
   it('ends CANCELLED at start-up with its claims and cards released; a lane-branch run keeps its claims', async () => {
     const plain = inState(['STARTING', 'RUNNING', 'VERIFYING']);

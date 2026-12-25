@@ -2,10 +2,7 @@ import { SkipKind, WorkstreamFailure } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { blockedBySetup, failureCauseLine } from './failure-cause';
 
-// Value: protects=a failed run's card blames 10db's setup, not the work, when a claim was refused or a
-// check command can't run; fails_when=every blocked run reads "the task's own work"; why_new=escaped bug:
-// the AMP-95 and AMP-129 cards blamed the work for a base conflict and a refused claim;
-// no_claim=that the runner records what these read.
+// A failed-run card once blamed the work for a base conflict and a refused claim.
 describe('the cause a failed-run card names', () => {
   it('blames 10db setup when the last claim was refused', () => {
     expect(blockedBySetup({ skips: [], lastClaimRefused: true })).toBe(true);

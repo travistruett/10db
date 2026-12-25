@@ -936,9 +936,6 @@ describe('Pictures to Slack', () => {
   });
 });
 
-// Value: protects=a replayed story is posted as its GIF once, and a failed one falls back with its step;
-// fails_when=the replay, its keep or the plan drops the GIF or posts it twice; why_new=core: what leaves the
-// Mac, through the verdict's wiring; no_claim=Playwright plays it (the live case).
 describe('a task whose page looks the same', () => {
   /** Slack, the project's channel, and the pictures service over the fake camera, as the daemon wires them. */
   function slackOver(options?: {

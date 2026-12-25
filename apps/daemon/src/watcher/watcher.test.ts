@@ -212,10 +212,7 @@ const commitAll = (rel: string, text: string): void => {
 };
 
 describe('watcher', () => {
-  // Value: protects=a batch of any size is checked and its stray writes still card or are told;
-  // fails_when=a long path list is put on one git command line again, dropping the whole batch;
-  // why_new=escaped bug: "watcher batch failed: spawn E2BIG" when node_modules was cloned or deleted;
-  // no_claim=how long such a batch takes
+  // Cloning or deleting node_modules once failed the watcher batch with "spawn E2BIG".
   it('checks a batch too long for one command line and still cards the guardrail write in it', async () => {
     running();
     watcher.sync();
@@ -231,9 +228,6 @@ describe('watcher', () => {
     expect(noticedPaths()).toEqual(['docs/new.md']);
   });
 
-  // Value: protects=a single stray card closing when its lane gets the covering claim; fails_when=the card's
-  // "Written while" line keeps it from matching; why_new=claims, audit bug 107; no_claim=a card a failed
-  // run left, which stays open
   it('closes a stray card written during a pass once its lane holds a claim covering the path', async () => {
     // A pass in Your folder, whose lane is working.
     const { task, workstream } = state.write((ctx) => {
@@ -297,11 +291,7 @@ describe('watcher', () => {
     });
   });
 
-  // Value: protects=a write outside every claim to a path that is no guardrail is a notice in Activity,
-  // told once, and raises no card, while a guardrail path (agent instructions) still raises its card;
-  // fails_when=a stray to an ordinary path cards the builder again, or a guardrail path goes quiet;
-  // why_new=escaped bug: 58 stray-write cards were answered with a choice that changed nothing;
-  // no_claim=the notice says nothing of who wrote the path beyond the lanes working
+  // 58 stray-write cards were once answered with a choice that changed nothing.
   it('tells a write outside every claim to an ordinary path once as a notice and raises no card, but cards a guardrail path', async () => {
     const { workstream } = running();
     watcher.sync();
@@ -351,11 +341,6 @@ describe('watcher', () => {
     expect(guarded?.options.map((o) => o.label)).toEqual(['Keep', 'Revert']);
   });
 
-  // Value: protects=a stray write onto a guardrail path is a builder card with its diff, and Revert puts the
-  // committed file back or keeps a verified copy before removing an untracked one; fails_when=the card loses
-  // its diff, Revert leaves the lane's edit in place, or removes an untracked file with no copy kept;
-  // why_new=permissions and data loss (the watcher's guardrail card, a removal); no_claim=the held pull
-  // request, or paths outside the list
   it('shows a tracked guardrail file as a diff, and Revert restores it from HEAD or keeps a copy of an untracked one first', async () => {
     commitAll('.github/workflows/ci.yml', 'on: push\n');
     running();
@@ -398,10 +383,7 @@ describe('watcher', () => {
     expect(answered.answer?.note).toContain('.github/workflows/new.yml');
   });
 
-  // Value: protects=an ordinary write outside every claim is told only once it has outlasted the wait, and a
-  // sensitive one is carded at once; fails_when=a stray that settles within the wait is still told, or the
-  // wait holds back a sensitive path's card; why_new=claims (core): six copy cards for make api-client's
-  // generated files each closed by themselves within two minutes; no_claim=the step end tells what still waits
+  // Six copy cards for generated files once each closed by themselves within two minutes.
   it("holds an ordinary write outside every claim for the wait and tells it only if it hasn't settled, while a sensitive write cards at once", async () => {
     watcher.stop();
     watcher = createWatcher({
@@ -452,9 +434,7 @@ describe('watcher', () => {
     expect(noticedPaths()).toEqual(['docs/stray.md']);
   });
 
-  // Value: protects=a stray notice names the run that left the file; fails_when=a failed run's leftover is pinned
-  // on whichever lanes are running; why_new=escaped bug: a Diagnostic run's .proof file carded two other lanes;
-  // no_claim=a run that never named the file is found
+  // A Diagnostic run's .proof file once carded two other lanes.
   it('names the failed run whose skipped call named a leftover file, not the lanes running now', async () => {
     running();
     const left = seedWorkstream(base, { project, title: 'Diagnostic', areas: ['api'] });
@@ -712,9 +692,7 @@ describe('watcher', () => {
       watcher.sync();
     };
 
-    // Value: protects=a guardrail card opens only for content that differs from the commit, and closes once the
-    // file is back to it; fails_when=a same-bytes rewrite cards again, or a restored file keeps its card;
-    // why_new=escaped bug: two "A task edited your hooks" cards with nothing to show; no_claim=bulk cards
+    // Two "A task edited your hooks" cards once had nothing to show.
     it('raises no card for the same bytes, cards a change, and closes the card once the file is back', async () => {
       startedHere();
       await rewrite('one\n');
@@ -732,9 +710,6 @@ describe('watcher', () => {
       expect(flags()).toEqual([]);
     });
 
-    // Value: protects=a change a task committed before its batch ran still cards, with the diff from where the
-    // task started; fails_when=the commit hides the change, or the card shows an empty diff or offers a Revert
-    // that restores the same bytes; why_new=permissions (the guardrail card); no_claim=a finished task's commit
     it('cards a change the task committed, with its diff and no Revert, and leaves that card open', async () => {
       startedHere();
       commitAll(agent, 'two\n');
@@ -750,11 +725,7 @@ describe('watcher', () => {
     });
   });
 
-  // Value: protects=a write inside another task's claim to an ordinary path is a notice in Activity naming
-  // writer and holder, told once, while a guardrail path inside the claim still raises the builder's card;
-  // fails_when=an ordinary claim write cards the builder again (29 in a day, all answered Keep It), or a
-  // guardrail path goes quiet; why_new=escaped noise in the claims (core): 29 Keep It cards in 24 hours;
-  // no_claim=sensitive paths, which the same split sends to a card
+  // 29 Keep It cards were once raised in 24 hours.
   it('tells a write inside the claim of a workstream that is not running as a notice, but cards a guardrail path', async () => {
     const a = running('Alpha', ['api']);
     const idle = seedWorkstream(base, { project, title: 'Beta', areas: ['ui'] });
@@ -920,11 +891,7 @@ describe('watcher', () => {
     expect(flags().map((f) => f.body)).toEqual(['.git/hooks/pre-commit']);
   });
 
-  // Value: protects=a run that paused on a wait, released its claims and went back to the queue keeps the
-  // uncommitted files it wrote during its sessions as its own, while a write made after them is still carded;
-  // fails_when=the watcher cards the paused run's own AGENTS.md note, or excuses the builder's later write;
-  // why_new=escaped bug: a paused lane's own AGENTS.md note was carded as a file no task was working on;
-  // no_claim=who wrote a file inside a session window, only that a session of the paused run was open then
+  // A paused lane's own AGENTS.md note was once carded as a file no task was working on.
   it('does not card a paused run’s own edits in the shared folder, but cards a write made after its sessions', async () => {
     const paused = running('Alpha', ['api']);
     const other = running('Beta', ['ui']);
@@ -1083,10 +1050,7 @@ describe('worktree checkouts', () => {
     fake.open.get(root)?.onChange(rel);
   };
 
-  // Value: protects=10db's own removal of a copy cards nothing it deletes, still judges what was written
-  // before it, and watches the copy again when it stops; fails_when=a removal deletes a watched copy, drops
-  // its pending writes, or leaves a refused one unwatched; why_new=escaped bug: 21 stray-write cards for the
-  // files a copy's removal deleted; no_claim=a write made into the copy while it is removed is not seen
+  // A copy's removal once raised 21 stray-write cards for the files it deleted.
   it('raises nothing for what its own removal of a copy deletes, but judges the writes made before it', async () => {
     commitAll('docs/AGENTS.md', 'rules\n');
     const lane = inWorktree('Alpha', 'api');

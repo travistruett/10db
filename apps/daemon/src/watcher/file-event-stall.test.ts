@@ -100,10 +100,6 @@ const strayPaths = (): string[] =>
     .map((n) => n.body.split('\n')[0] ?? '');
 
 describe('file events that stop arriving', () => {
-  // Value: protects=a healthy machine with quiet lanes raises no stall card;
-  // fails_when=a probe event that arrives on time is counted as a stall;
-  // why_new=core (the watcher): a false stall would tell the builder to restart a healthy Mac;
-  // no_claim=a daemon that slept through the wait, or a real FSEvents stall
   it('raises no card while events arrive', () => {
     watcher.sync();
     for (let i = 0; i < 6; i++) {
@@ -113,11 +109,7 @@ describe('file events that stop arriving', () => {
     expect(stallCards(['OPEN', 'RESOLVED'])).toEqual([]);
   });
 
-  // Value: protects=a stall of file events is told to the builder only once it has lasted ten minutes, closes itself
-  // when events return, and a write made during it is flagged once they do; fails_when=a stall that ends sooner is
-  // told, the card never opens, never closes, or the write made while events were stopped is never looked at again;
-  // why_new=core (the watcher): the 2026-11-05 fseventsd stall dropped every event for hours, and 20 cards for stalls
-  // of under five minutes followed; no_claim=that events resume the same way on a real Mac
+  // A file-event stall once dropped every event for hours, and short stalls once raised 20 cards.
   it('tells the builder events stopped, flags a write made meanwhile once they return, and closes itself', async () => {
     watcher.sync();
     clock.advance(9 * 60_000);
@@ -144,9 +136,6 @@ describe('file events that stop arriving', () => {
     });
   });
 
-  // Value: protects=the stall probe coming back after its own watch fails; fails_when=a probe with no watch
-  // stays "running" and reads every later write as unheard; why_new=core (the watcher), audit bug 106;
-  // no_claim=a real FSEvents error
   it('watches again at the next sync when the probe loses its watch', () => {
     watcher.sync();
     open.get(probeDir.path)?.onError(new Error('lost'));

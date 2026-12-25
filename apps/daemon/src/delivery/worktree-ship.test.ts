@@ -732,10 +732,7 @@ describe('shipping a worktree batch', () => {
     expect(recordedStacks(h.store.db, ws.id)).toEqual([]);
   });
 
-  // Value: protects=a copy whose landing check failed or timed out has its containers stopped, and up
-  // again when Retry's check runs; fails_when=the stack stays up until Abandon, or Retry's check runs
-  // with it stopped; why_new=core area recovery and containers, from an escaped bug (a failed copy's
-  // stack ran for 30 hours); no_claim=a real engine, or how long health checks take.
+  // A failed copy's stack once ran for 30 hours.
   it('stops a failed copy’s containers after a failed or timed-out check, and has them up again when Retry’s check runs', async () => {
     let copy = '';
     let running = false;
@@ -821,10 +818,7 @@ describe('shipping a worktree batch', () => {
     expect(h.git$('rev-parse', `refs/heads/${batch.branch ?? ''}`)).toBe(moved);
   });
 
-  // Value: protects=a batch's own copy holding files its runs left uncommitted ships what they
-  // committed, the files copied and checked first; fails_when=the batch stops FAILED on dirty_checkout
-  // with no way on, or the files are shipped or lost; why_new=escaped bug (a stray uncommitted file in
-  // a copy stopped its ship with only a card); no_claim=what the builder does with the copy.
+  // A stray uncommitted file in a copy once stopped its ship with only a card.
   it("sets aside the worktree's uncommitted files under the kept folder and ships what its runs committed", async () => {
     const { batch, ws } = await opened(h);
     const wt = pathOf(batch);

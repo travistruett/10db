@@ -456,9 +456,6 @@ describe('the lane pull', () => {
     expect(tried).toEqual(['Other', 'Dependent']);
   });
 
-  // Value: protects=ordinary pickup never starts a follow-up its source holds; fails_when=a free
-  // lane takes a follow-up from the old base before the pull request is read or merged;
-  // why_new=recovery and delivery core, escaped bug; no_claim=the change task's own starter.
   it('leaves a follow-up of an unmerged source and pulls other work past it', async () => {
     const { tried, file, tick, turn, runs } = await pulling({}, { delivery: Delivery.PullRequest });
     const source = file('Source');

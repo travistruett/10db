@@ -67,10 +67,7 @@ const worktrees = (): string[] =>
     (m) => m[1] ?? '',
   );
 
-// Value: protects=a copy's own start, setup and teardown read the env files its commit tracks (Compose reads the
-// root .env) and never an untracked one; fails_when=the runtime hands its commands no readable env file, so
-// Compose dies on "operation not permitted"; why_new=sandbox: an escaped bug (Work It Out's proof of a project
-// with a tracked .env failed at start); no_claim=a real sandbox lets the file through.
+// A project with a tracked .env once failed at start.
 describe('the env files of a copy that its commands may read', () => {
   it('names the tracked .env to the start and the teardown, and not an untracked one', async () => {
     h.commit('.env', 'A=1\n');
@@ -100,9 +97,6 @@ describe('the env files of a copy that its commands may read', () => {
   });
 });
 
-// Value: protects=a made copy whose stack could not be removed is retried by the runtime's sweep; fails_when=a
-// kept retire leaves the dead entry registered, so the sweep takes the copy for a live one and skips it; why_new=
-// recovery (retiring a copy), an escaped bug from M7 (#1551); no_claim=real Docker removes the stack.
 describe('a made copy kept by a failed stack removal', () => {
   it('is no longer held by the runtime, so its sweep retires it', async () => {
     let refuses = true;
@@ -358,9 +352,6 @@ function shareOf(sha: string) {
   } as const;
 }
 
-// Value: protects=people outside who open a shared app reach only committed work: no file the builder left out of
-// git, and no host the project's own runs may reach; fails_when=a share's copy is filled as a lane's is, or its app
-// starts with the project's rules; why_new=core: security, sending data out; no_claim=the sandbox holds the rules.
 it("fills a share's copy from its commit alone, and starts its app with none of the project's rules", async () => {
   h.commit('.gitignore', 'uploads/\n.env\n');
   h.commit('.worktreeinclude', '.env\n');
@@ -399,10 +390,6 @@ it("fills a share's copy from its commit alone, and starts its app with none of 
   await runtime.retire(share);
 });
 
-// Value: protects=what reviewers did in a shared app lasts through a restart of 10db, and nothing of a share is left
-// once its link has ended; fails_when=the start-up sweep removes a live share's copy or keeps an ended one's, or the
-// next daemon cuts a second copy; why_new=core: recovery and data loss (made copies were never kept before);
-// no_claim=a real app's own data survives its processes being ended.
 describe("a share's copy across a restart", () => {
   it('is run again where it is while its link is live, and removed once the link has ended', async () => {
     const noSignIn = () => Promise.reject(new Error('no sign-in here'));
@@ -441,9 +428,6 @@ describe("a share's copy across a restart", () => {
   });
 });
 
-// Value: protects=a signed-in QA lease stays bound to the one Compose container publication captured by its
-// runtime launch; fails_when=a replacement container, another project, an ambiguous publisher or a released
-// lease can reuse the proof; why_new=core: sign-in session isolation; no_claim=the real engine or app answers.
 it('binds a task lease to the exact Compose publisher captured by its launch', async () => {
   h.close();
   h = createDeliveryHarness(

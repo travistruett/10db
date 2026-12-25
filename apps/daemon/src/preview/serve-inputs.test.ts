@@ -7,9 +7,6 @@ import { createGit } from '../git';
 import { PackageManager } from './serve-command';
 import { readServePackages } from './serve-inputs';
 
-// Value: protects=the web packages and their managers are read from the start commit; fails_when=a
-// working-tree edit, a bad package.json or a missing lockfile changes what is served;
-// why_new=reads the base's files for a command run in a copy; no_claim=the scripts serve an app
 it('reads packages and their managers at the commit, never the working tree', async () => {
   const remote = createTempRepoWithOrigin();
   const { repo } = remote;

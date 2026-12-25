@@ -545,9 +545,6 @@ describe('dependencies', () => {
 
 describe('a task its shipped batch left out', () => {
   it('stays Blocked after the pull request merges, and Start still runs it again in a new batch', async () => {
-    // Value: protects=a left-out task is started afresh, never stranded behind its merged pull request;
-    //   fails_when=the board's Blocked state for a left-out run makes Start refuse it;
-    //   why_new=core area: starts and what a shipped batch leaves out; no_claim=the desktop shows Start
     const alpha = h.addTask('Alpha');
     const first = await started('Greetings', alpha);
     const run = h.only(listWorkstreams(h.store.db, { batchId: first.id }));

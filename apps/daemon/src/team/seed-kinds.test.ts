@@ -9,9 +9,6 @@ import { KINDS_UI_QA_SEEDED_KEY } from './seed-kinds';
 let close: (() => void) | undefined;
 afterEach(() => close?.());
 
-// Value: protects=the UI kind carrying its QA step once for an install seeded before it, and the builder's
-// later removal of it staying; fails_when=a restart puts the step back or an old install never gets it;
-// why_new=one-time seeding migration; no_claim=the step runs.
 describe('the UI kind gets its QA step once', () => {
   it('adds it to an install that seeded the kind without one, then leaves the builder alone', () => {
     const test = createTestStore();

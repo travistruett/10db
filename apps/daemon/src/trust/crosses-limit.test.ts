@@ -298,7 +298,6 @@ describe('crossesLimit', () => {
     expect(second?.latencyMs).toBeGreaterThanOrEqual(2_000);
   });
 
-  // Value: protects=a rate-limited provider is left alone; fails_when=each unclear call asks the second opinion again inside its Retry-After; why_new=escaped bug found in review of the judge; no_claim=requests already in flight when the limit starts
   it('under a sustained rate limit the second opinion is asked once per backoff window, whichever session asks', async () => {
     const shared = judge();
     const askShared = () => crossesLimit({ judge: shared, state }, request());

@@ -8,8 +8,6 @@ function due(rhythm: TopicRhythm, after: string, zone = NY): string {
   return nextDue(rhythm, new Date(after), zone).toISOString();
 }
 
-// Value: protects=a topic's next run time; fails_when=a rhythm fires on the wrong day or hour, twice, or never;
-// why_new=a pure rule table that Radar's schedule rests on; no_claim=the timer, catch-up or the database.
 describe('nextDue', () => {
   it("names the next moment each rhythm runs, in the builder's own time zone", () => {
     const rows: [string, TopicRhythm, string, string][] = [

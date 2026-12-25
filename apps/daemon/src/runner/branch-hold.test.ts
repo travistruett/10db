@@ -105,11 +105,6 @@ const recover = () =>
     logger: silentLogger,
   });
 
-// Value: protects=a run that reports itself blocked ends HELD on one card with its branch intact, frees
-// its claims only when nothing uncommitted sits under them, and a restart keeps it so and charges it no
-// attempt; fails_when=the run fails as before (its work taken out, rescues counted), a held run hands
-// uncommitted files to another run, or a restart re-queues or fails it; why_new=core: claims and
-// recovery; replaces a FAILED that rescues counted; no_claim=a lane-branch run's park (scheduler tests).
 describe('a run that reports itself blocked', () => {
   it('ends HELD on its branch and frees its claims once its tree is clean', async () => {
     const { id, taskId, tip } = await blockedLane([], false);
@@ -143,9 +138,6 @@ describe('a run that reports itself blocked', () => {
     expect(approvedCallKeys(engine.store.db, taskId)).toHaveLength(1);
   });
 
-  // Value: protects=a held run its batch left out (commits reverted) lets go of its claims once its tree
-  // is clean; fails_when=the reverted commits still pin its claims for good; why_new=core: claims;
-  // no_claim=a left-out run with an edit under its claims, which the test above keeps.
   it('lets go of its claims once its batch left it out and its tree is clean', async () => {
     const { id } = await blockedLane([]);
     const row = getWorkstreamRow(engine.store.db, id);
@@ -183,10 +175,6 @@ describe('a run that reports itself blocked', () => {
   });
 });
 
-// Value: protects=a run parked on a question before the upgrade becomes HELD on that card at the next start,
-// keeping its claims over an uncommitted file, and its answer still re-queues it; fails_when=recovery queues
-// it for a session with nothing to do, lets go of claims over uncommitted work, or loses its answer;
-// why_new=core: recovery of runs parked before the upgrade; no_claim=check and plan cards (recovery tests).
 describe('a run left in WAITING_HUMAN by an earlier daemon', () => {
   it('becomes held on its question card with its claims kept, and its answer re-queues it', async () => {
     engine = await createTestEngine({ Alpha: [[turn]] });

@@ -263,10 +263,7 @@ describe('stopping after fixes that did not help', () => {
     expect(hasPendingNotice(root)).toBe(true);
   });
 
-  // Value: protects=a pull request red only for a merge of the base that has since been fixed goes
-  // green without the builder; fails_when=a fix that changed nothing stops the pull request at once,
-  // though its branch lacks the base; why_new=escaped bug (#1745 stayed red until the builder pressed
-  // Update branch); no_claim=GitHub's own run on the merged head
+  // A pull request once stayed red until the builder pressed Update branch.
   it('brings the base in after a fix that changed nothing, and stops only if the checks still fail', async () => {
     const { batch: root } = await shipped(h);
     const prUrl = root.prUrl ?? '';

@@ -866,9 +866,6 @@ describe("a Light task's review safety net", () => {
     expect(engine.adapter.prompts).toHaveLength(1);
   });
 
-  // Value: protects=a run whose gate passed still lands when the builder commits on the base during the
-  // landing; fails_when=the landing's lost compare-and-swap fails the run instead of landing from the new
-  // tip; why_new=git landing (lane landings); no_claim=a base that keeps moving through every retry.
   it("lands a passed run's work from the new tip when the builder commits on the base during the landing", async () => {
     const real = createGit();
     const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
@@ -1128,9 +1125,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(alpha.id).attempt).toBe(0);
   });
 
-  // Value: protects=a held run waits for an owner that ended its turn with the files uncommitted;
-  // fails_when=the hold ends once the owner leaves a writing state, so the gate reruns on the same
-  // files; why_new=escaped bug (held shared-folder gate); no_claim=a ship gate's hold.
   it('keeps holding when its owner ends its turn with the files uncommitted, until the owner commits them', async () => {
     const real = createGit();
     let reads = 0;
@@ -1176,10 +1170,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(alpha.id).attempt).toBe(0);
   });
 
-  // Value: protects=a held gate and the run it waits on never wait for each other when that run asks
-  // for an area the held run keeps; fails_when=request_claim keeps the asker waiting in its session,
-  // or its park leaves its claims on the held files; why_new=claims and recovery (gate hold
-  // deadlock); no_claim=a Workbench page, or a gate read while the park is still moving the files.
   it('lets the held run go when its owner leaves to wait for a claim the held run keeps', async () => {
     const { alpha, beta, waits } = await startBothLanes(
       'src/api/a.txt',
@@ -1213,9 +1203,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(beta.id)).toMatchObject({ state: 'QUEUED', attempt: 0 });
   });
 
-  // Value: protects=of two verifying runs whose gates blame each other, only one holds on the other;
-  // fails_when=a gate-held run counts as an owner, so both wait for ever; why_new=recovery (gate hold
-  // deadlock); no_claim=two gates that read their facts at the same instant.
   it('never makes a run wait on an owner whose own gate is held', async () => {
     // The first gate run (Alpha's) blames Beta's file, and every later one Alpha's.
     const blameEachOther = [
@@ -1268,9 +1255,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     await engine.runner.cancel(alpha.id);
   });
 
-  // Value: protects=a gate already waiting for a fix task stops waiting once a gate-held run keeps an
-  // area the task needs; fails_when=only the run's own claims are read, so two held runs wait on fix
-  // tasks that can never start; why_new=recovery (gate hold deadlock); no_claim=a ship gate's wait.
   it('stops waiting for a fix task once a held run keeps the area it needs', async () => {
     // The first gate (Beta's) names a file nobody claims in api, the second (Alpha's) one in docs, and
     // every later one the api file again.
@@ -1328,9 +1312,6 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     await engine.runner.cancel(alpha.id);
   });
 
-  // Value: protects=a gate never waits for a fix task whose session needs a hazard the run keeps;
-  // fails_when=only the fix task's areas are compared with the run's claims; why_new=claims (gate hold
-  // deadlock); no_claim=a hazard no glob ties to the files that the session never asks for.
   it.each([
     { needs: 'its files sit under', globs: ['src/db/**'], asks: false },
     { needs: 'its session parked on', globs: ['migrations/**'], asks: true },
@@ -1381,10 +1362,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(listWorkstreams(engine.store.db, {})).toHaveLength(asks ? 2 : 1);
   });
 
-  // Value: protects=the fix task a held gate waits on starts beside that run in Your Folder, through the
-  // real scheduler, in either delivery; fails_when=it asks for the folder claim the held run keeps, gives
-  // way to a chat that waits for that run, or has no batch where only batched work launches;
-  // why_new=escaped bug (gate hold deadlock); no_claim=a chat's turn or a takeover.
+  // A held run and the fix task it waited on once deadlocked.
   it.each([Delivery.Local, Delivery.PullRequest])(
     'starts the fix task a held run waits for although that run keeps Your Folder (%s delivery)',
     async (delivery) => {
@@ -1513,9 +1491,7 @@ describe('a gate that fails on another task’s uncommitted files in a shared fo
     expect(ws(alpha.id).attempt).toBe(1);
   });
 
-  // Value: protects=a fix task a lane gate files starts without waiting for the periodic tick;
-  // fails_when=the hold files it and asks the scheduler for nothing; why_new=escaped bug (unowned
-  // fix left queued); no_claim=that the scheduler then launches it.
+  // An unowned fix task was once left queued.
   it('ends the hold when its owner is cancelled, reads the gate afresh and asks for the fix task to be scheduled', async () => {
     // The number of runs there were at each request for a scheduler tick.
     const ticks: number[] = [];
@@ -1575,9 +1551,7 @@ describe('a gate whose database connection drops', () => {
     ).toEqual([1, 0]);
   });
 
-  // Value: protects=a drop printed only in a failing step's log costs no attempt and is on record for
-  // the two-run rule; fails_when=only the gate's own output is read for a crash; why_new=escaped bug
-  // (a run charged for a dropped Postgres connection); no_claim=a log from any runner but this shape.
+  // A run was once charged for a dropped Postgres connection.
   it('reads the drop from the failing step’s log when the gate’s output only names the log', async () => {
     const loggedDrop = [
       'if test -f .git/dropped-once; then exit 0; fi',

@@ -29,11 +29,7 @@ const listed = (state: RequiredChecks['state']): RequiredChecks => ({
   cancelled: [],
 });
 
-// Value: protects=the watch telling a pull request held for a required check no workflow reports
-// from one whose checks still run or that can merge; fails_when=the stuck case reads as over (silent
-// forever-wait) or a running or clean one reads as stuck (a false notice); why_new=pure rule table
-// and escaped bug (a renamed required job left a pull request BLOCKED with nothing raised);
-// no_claim=the rules read or the notice's wiring.
+// A renamed required job once left a pull request BLOCKED with nothing raised.
 describe('a pull request held for a required check that never reports', () => {
   it('is stuck only while every check has finished and GitHub still blocks it on one', () => {
     const rows: [

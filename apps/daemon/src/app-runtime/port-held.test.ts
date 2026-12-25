@@ -5,10 +5,6 @@ import { tempDir } from '../../test/fixtures';
 import { createProcessLedger, LedgerKind, type ProcessRow } from '../sandbox';
 import { holdsPort, type PortHeldReaders } from './port-held';
 
-// Value: protects=a share's door reaches only the app 10db started, never another program on this Mac that took its
-// port; fails_when=a listener outside the app's processes, an unreadable port or a refused container counts as the
-// app; why_new=core: security, the port a stranger's requests are sent to; no_claim=lsof and ps report every listener.
-
 const APP = 500;
 const row = (pid: number, ppid: number, startedAt = 'then'): ProcessRow => ({
   pid,

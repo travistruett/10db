@@ -130,9 +130,6 @@ const owedFailed =
       : null;
 
 describe('parking a lane run in Your folder', () => {
-  // Value: protects=a park never loses or strands work; fails_when=a crash between steps drops kept
-  // work or releases claims over files still in the folder; why_new=recovery and git (core);
-  // no_claim=when parks are triggered.
   it.each<Crash>([null, 'after_commit', 'after_record'])(
     'holds the run’s files on its lane and lets go of its claims once, after a crash at %s',
     async (at) => {
@@ -174,9 +171,6 @@ describe('parking a lane run in Your folder', () => {
     },
   );
 
-  // Value: protects=a held park tells the builder why and clears once the park lands; fails_when=the
-  // off-base card is missing, or stays after the work is aside; why_new=recovery (core);
-  // no_claim=the card's wording or when the sweep retries.
   it('shows one project card while the folder is off the base, and closes it when the work is aside', async () => {
     const { failed } = await world({ at: null });
     const key = `lane-park-off-base:${h.project.id}`;
@@ -194,9 +188,6 @@ describe('parking a lane run in Your folder', () => {
     expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeUndefined();
   });
 
-  // Value: protects=a failed run's card matches what its take-out did; fails_when=the card names a
-  // lane branch that does not exist, or does not say the files stayed in Your folder; why_new=an
-  // escaped bug in recovery and git (core); no_claim=the rest of the card's wording.
   it.each([true, false])(
     'says on the failed card that the files stayed off the base, naming a lane only if it exists (committed: %s)',
     async (commit) => {
@@ -211,9 +202,6 @@ describe('parking a lane run in Your folder', () => {
     },
   );
 
-  // Value: protects=a secret a take-out leaves in Your folder is named even when there is nothing to
-  // keep; fails_when=the failed card says only that no work was left; why_new=an escaped bug in
-  // recovery and git (core); no_claim=the rest of the card's wording.
   it('names on the failed card a secret left in Your folder by a run with nothing else to keep', async () => {
     const { failed, lane } = await world({ at: null }, { commit: false });
     for (const file of ['committed', 'uncommitted']) rmSync(join(h.repo, `src/api/${file}.ts`));
@@ -227,10 +215,6 @@ describe('parking a lane run in Your folder', () => {
     expect(body()).not.toContain(lane);
   });
 
-  // Value: protects=the off-base card drops a run that stops owing a park without one settling;
-  // fails_when=the card keeps naming a run that is moved out of Failed and escalates about work that
-  // is gone; why_new=an escaped defect found in review before merge (recovery, core);
-  // no_claim=the card's wording or the sweep's retry timing.
   it('closes the off-base card when its run stops owing a park without a park settling', async () => {
     const { failed } = await world({ at: null });
     const key = `lane-park-off-base:${h.project.id}`;
@@ -258,9 +242,6 @@ describe('parking a lane run in Your folder', () => {
     expect(findOpenByFoldKey(h.store.db, h.project.id, key)).toBeUndefined();
   });
 
-  // Value: protects=a failed run's take-out that a stop cut short is finished by the first sweep of a
-  // new daemon, from the database alone; fails_when=a failed run's claims or files stay in the folder
-  // until something else asks; why_new=recovery (core); no_claim=the retry timing or the card's wording.
   it('finishes a take-out a stop cut short with the first sweep of a fresh scheduler', async () => {
     const crash = { at: null as Crash };
     const { failed, lane, base } = await world(crash);
@@ -294,7 +275,6 @@ describe('parking a lane run in Your folder', () => {
     expect(activeClaims(h.store.db, failed)).toEqual([]);
   });
 
-  // Value: protects=a file edited while the park puts it back is kept in the newest bytes; fails_when=the second save of the same file is skipped as already done and the restore drops the newest edit; why_new=a data-loss defect found in review before merge (git and recovery, core); no_claim=the wording of any notice.
   it('keeps the newest bytes of a file that changed between its commit and its put-back', async () => {
     const crash = { at: null as Crash };
     const { failed, lane } = await world(crash);
@@ -307,11 +287,7 @@ describe('parking a lane run in Your folder', () => {
     expect(existsSync(join(h.repo, 'src/api/uncommitted.ts'))).toBe(false);
   });
 
-  // Value: protects=files an idle run with no claim left in Your folder go back to the base and are
-  // recorded as its task's kept work, so other tasks' gates stop reading them and its start puts them
-  // back; fails_when=such files stay in the folder, are reset with no record, or a working or verifying
-  // run's files are taken; why_new=an escaped bug (queued runs' unclaimed files failed every gate in a
-  // builder's folder) in recovery and git (core); no_claim=when the sweep runs or the put-back itself.
+  // Queued runs' unclaimed files once failed every gate in a builder's folder.
   it('takes idle unclaimed runs’ lane files out of the folder and records them as kept work', async () => {
     const writeLate = { tip: '' };
     h = createDeliveryHarness(

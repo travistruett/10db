@@ -149,7 +149,7 @@ describe('a judge outage', () => {
     expect(cards()).toHaveLength(0);
   });
 
-  // Value: protects=a hard judge outage is loud: high urgency, one push when it opens, one more each day it lasts, and a card that says how long and how many calls; fails_when=the card is normal urgency, never pushes again after the first day, or shows no duration or count; why_new=escaped bug: a two-day outage sat as a normal card with one push; no_claim=a phone receives the push
+  // A two-day outage once sat as a normal card with one push.
   it('opens a hard outage as a high-urgency card, pushes again each day, and says how long and how many calls failed', async () => {
     const opened: string[] = [];
     bus.subscribe((event) => {

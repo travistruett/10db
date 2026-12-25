@@ -11,11 +11,6 @@ import {
   signInFailStep,
 } from './verdict-rule';
 
-// Value: protects=which step of an app's check failed, whether it blocks a pass's start, and how
-// Check Sign-in reads it; fails_when=a 404 first page reads as signed in, or a sign-in failure blocks a
-// pass's start; why_new=core area (the one rule table behind a pass's Ready, Check Sign-in and the
-// copy tests); no_claim=the verifier runs the steps in order or the camera classifies a load.
-
 const shot = (
   outcome: ShotOutcome,
   extra: Partial<Parameters<typeof shotStep>[0]> = {},

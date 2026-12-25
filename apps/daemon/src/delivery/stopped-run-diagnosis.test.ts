@@ -8,9 +8,6 @@ const answer = (over: Record<string, unknown>): string =>
   JSON.stringify({ move: 'fix', why: 'The rows\nnever load.', note: 'Wait for them.', ...over });
 
 describe('what 10db does with a stopped run', () => {
-  // Value: protects=10db stops after two tries, asks nobody before it looked, and closes nothing by itself;
-  // fails_when=a third try starts, a question skips its try, or a commit 10db did not list ends the work;
-  // why_new=core recovery: a pure rule table; no_claim=that a real model's answer is right.
   it.each([
     ['fixes it', answer({}), 0, { do: 'try', move: 'fix', note: 'Wait for them.' }],
     ['rebuilds it', answer({ move: 'rebuild' }), 1, { do: 'try', move: 'rebuild' }],
@@ -54,9 +51,6 @@ describe('what 10db does with a stopped run', () => {
     },
   );
 
-  // Value: protects=10db tries again only a stop another try can end, and leaves the builder's own to them;
-  // fails_when=10db retries a refused landing, a judge's question or the builder's send-backs, or asks about the rest;
-  // why_new=core recovery: a pure rule table; no_claim=which facts the runner hands it.
   it.each([
     [WorkstreamFailure.RejectedAtLimit, { redo: true, builds: true }, true],
     [WorkstreamFailure.RejectedAtLimit, { redo: false, builds: true }, false],

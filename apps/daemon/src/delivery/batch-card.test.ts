@@ -262,10 +262,7 @@ describe('the failed workstream card', () => {
     return h.only(cards).id;
   }
 
-  // Value: protects=a failed run's card closes by itself once its pull request merged or its batch is
-  // gone; fails_when=the card stays open with nothing left to decide, waiting for the builder;
-  // why_new=escaped bug: failed-run cards of merged and abandoned batches were answered with a choice
-  // that changed nothing; no_claim=a batch whose pull request is open or unknown keeps its card
+  // Failed-run cards of merged and abandoned batches once offered a choice that changed nothing.
   it.each([
     [
       'its pull request merges',
@@ -451,10 +448,7 @@ describe('the failed workstream card', () => {
     /** The open cards of a stopped Ship without it, as a fresh Inbox read finds them. */
     const stoppedCards = () => h.cards().filter((c) => c.title.includes('task out'));
 
-    // Value: protects=the Inbox asks about leaving out only runs that are still failed; fails_when=a
-    // Retry leaves the conflict card offering to ship around the running task, or a refused Retry,
-    // another failed run or a later conflict loses its card; why_new=escaped bug: a retried task kept
-    // its revert-conflict card; no_claim=a card whose revert is on the branch is untouched
+    // A retried task once kept its revert-conflict card.
     it('retires the conflict card when Retry on the failed card runs the task again', async () => {
       const { card, batchId, failed } = await failedInBatch('DONE', {
         'src/api/shared.txt': 'alpha\n',
@@ -1611,9 +1605,7 @@ describe('the failed workstream card', () => {
 });
 
 describe('cards that outlive their cause', () => {
-  // Value: protects=a failed-run card closes once a later run of its task finished; fails_when=the card
-  // stays open for a task that is done; why_new=escaped bug: a failed card raised after its task finished
-  // stayed in the Inbox; no_claim=a task still open keeps its card
+  // A failed card raised after its task finished once stayed in the Inbox.
   it('closes a failed run card of a task that is done, and not before', async () => {
     const { card, failed } = await failedInBatch('DONE');
     expect(resolveFinishedFailedCards(h.store.db, inbox)).toBe(0);
@@ -1624,10 +1616,7 @@ describe('cards that outlive their cause', () => {
     expect(getInboxItem(h.store.db, card.id).state).toBe('RESOLVED');
   });
 
-  // Value: protects=a review card of a batch shipped over a day ago leaves Open with its reason;
-  // fails_when=an acceptance or look card stays open days after its pull request merged;
-  // why_new=escaped bug: review cards of shipped work piled up in the Inbox; no_claim=a card held on an
-  // unmerged pull request, or a batch shipped under a day ago, is never closed here
+  // Review cards of shipped work once piled up in the Inbox.
   it('resolves review cards a day after the batch shipped, with the reason', async () => {
     const { batchId, failed } = await failedInBatch('DONE');
     const review = (kind: 'acceptance' | 'watchpoint') =>

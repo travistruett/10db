@@ -10,8 +10,6 @@ const keyOf = (command: string, cwd = CHECKOUT): string | null =>
   programKey('Bash', { command }, CHECKOUT, cwd);
 
 describe('programKey', () => {
-  // Value: protects=which precedent a call is shown; fails_when=a compound or substituted line gets a key, or two
-  // targets share one; why_new=the judge (a pure parser); no_claim=that a keyed call is allowed
   it.each([
     ['make t', 'make t'],
     ['make', 'make'],
@@ -66,10 +64,6 @@ describe('programKey', () => {
     expect(keyOf(command)).toBeNull();
   });
 
-  // Value: protects=a skip or judge-call row never carries a program key the precedent store refuses or trims;
-  // fails_when=programKey returns an over-long, control-character, $defaults or untrimmed key; why_new=escaped
-  // bug found reviewing the precedent store plan (the judge, a pure parser); no_claim=that the store accepts every
-  // key a caller passes by hand
   it('gives no key the precedent store would refuse, and the trimmed form of one it would trim', () => {
     expect(keyOf(`foo ${'x'.repeat(PROGRAM_KEY_MAX + 1)}`)).toBeNull();
     expect(keyOf('foo "a\tb"')).toBeNull();

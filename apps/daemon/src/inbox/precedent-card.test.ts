@@ -187,10 +187,7 @@ describe('standing approvals proposed on one card', () => {
     expect(listTrustGrants(store.db, project.id)).toEqual([]);
   });
 
-  // Value: protects=a kind of command a run reported itself blocked on is offered as a standing approval even
-  // with one skip; fails_when=a run held with cause blocked no longer counts, as the removed failed-blocked
-  // ending did; why_new=escaped bug: holding blocked runs removed the only writer of the blocked failure;
-  // no_claim=the card's answers.
+  // Holding blocked runs once removed the only writer of the blocked failure.
   it('offers a kind a run was held blocked on, whatever its skip count', async () => {
     const { project, runs, clock } = setup();
     const [a] = runs;

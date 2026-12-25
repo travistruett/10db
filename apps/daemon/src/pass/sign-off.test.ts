@@ -611,8 +611,6 @@ describe("a sign-off from the pass's copy", () => {
     scratch.cleanup();
   });
 
-  // Value: protects=a sign-off lands from the pass's copy; fails_when=a pass git call runs in Your
-  // folder; why_new=git merges/worktrees; no_claim=take-out and hand edits
   it("lands one commit on the pass's branch from the copy and leaves Your folder as it was", async () => {
     w = await openPassWorld();
     // Your folder moves to another branch with one uncommitted edit; the pass's branch is then free

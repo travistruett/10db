@@ -138,9 +138,6 @@ const round = async (w: PrWatch, ms = INTERVAL) => {
 };
 
 it('prefilters merged history before checking the one root with an unlanded fix', () => {
-  // Value: protects=the pull request watch stays responsive with deep shipped history;
-  //   fails_when=every recent root is expanded before missing landing evidence is known;
-  //   why_new=escaped performance bug; no_claim=GitHub is reachable
   setup();
   const root = shipped(h.project.id, 'Landing root');
   const fix = h.state.write((ctx) => {
@@ -213,9 +210,6 @@ it('prefilters merged history before checking the one root with an unlanded fix'
 });
 
 it('still diagnoses invalid landing evidence while prefiltering merged history', () => {
-  // Value: protects=corrupt landing proof is reported instead of silently treated as complete;
-  //   fails_when=the SQL prefilter skips an invalid stored landing row;
-  //   why_new=core evidence contract; no_claim=the landing itself is valid
   setup();
   const root = shipped(h.project.id, 'Invalid landing');
   const task = h.addTask('Invalid proof task');
@@ -428,9 +422,6 @@ describe('the pull request watch', () => {
     expect(started).toEqual([]);
   });
 
-  // Value: protects=a pull request merged by hand has its checks rerun once the base recovers;
-  // fails_when=a rerun refused as still running counts as asked, so it is never asked again;
-  // why_new=escaped bug in delivery; no_claim=what GitHub words a refusal as.
   it('asks again for the rerun GitHub refused while the run was still going', async () => {
     setup();
     const { prUrl } = shipped(

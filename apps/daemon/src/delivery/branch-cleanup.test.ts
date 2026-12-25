@@ -120,10 +120,6 @@ function watch(): PrWatch {
 }
 
 describe('an abandoned task whose branch holds commits', () => {
-  // Value: protects=an abandoned task's branch goes without losing its commits; fails_when=the branch
-  // is left behind (cruft), or is deleted before its tip is kept so its commits can be gc'd;
-  // why_new=core git: branch deletion; no_claim=a branch git has checked out, which the startup test
-  // covers.
   it("deletes the branch once its tip is kept at the batch's abandoned ref, says how to bring it back, raises no card, and never removes a branch outside 10db/", async () => {
     const counted = await opened(h, { title: 'Alpha' });
     await commitIn(h, counted.batch, 'src/api/alpha-one.txt');
@@ -291,10 +287,7 @@ describe('a pull request that merged', () => {
     expect(exists(headless.batch.branch)).toBe(true);
   });
 
-  // Value: protects=a merged task's branch with commits its pull request never carried goes without
-  // losing them; fails_when=the branch is swept again every round, or is deleted before its tip is
-  // kept; why_new=escaped bug: six such branches were swept every two minutes; no_claim=a branch git
-  // has checked out.
+  // Six such branches were once swept every two minutes.
   it('leaves a branch checked out in the main checkout until a round after it is switched away, and deletes one that holds a commit the pull request did not carry once its tip is kept, saying how to bring it back', async () => {
     const late = await shipped(h, { title: 'Beta' });
     h.gh.setState(late.prUrl, PrState.Merged);
@@ -321,9 +314,7 @@ describe('a pull request that merged', () => {
     expect(exists(batch.branch)).toBe(false);
   });
 
-  // Value: protects=a branch the sweep must leave is said once, with why; fails_when=every sweep logs
-  // it again; why_new=escaped bug: 1,657 such lines in one day; no_claim=that it is said once across
-  // daemon restarts.
+  // One day once logged 1,657 lines about such branches.
   it('keeps a branch whose pull request head cannot be had, or that is checked out, saying why once however often it sweeps, and does not let it hold back the branches after it', async () => {
     const first = await shipped(h, { title: 'Alpha' });
     const second = await shipped(h, { title: 'Beta' });
@@ -597,10 +588,6 @@ describe('the lane branches of ended runs', () => {
     return { id, taskId: task.id, lane, tip };
   }
 
-  // Value: protects=a lane branch whose run ended without landing goes, its commits kept; fails_when=a
-  // cancelled run's branch is left (cruft), a failed run's branch goes while its task could still be
-  // retried, or the tip is not kept so the run's commits can no longer be read; why_new=core git:
-  // branch deletion; no_claim=a run that still holds claims or a task with saved work, which stay.
   it("deletes a cancelled run's branch, and a failed run's once its task is closed, keeping each tip at the run's abandoned ref its commits are still read from and a later run on the same name never moves, and leaves a failed run's whose task may be retried", async () => {
     const cancelled = laneRun('Cancelled', 'CANCELLED');
     const retryable = laneRun('Retryable', 'FAILED');

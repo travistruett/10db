@@ -103,9 +103,6 @@ describe('restoreFiles', () => {
 });
 
 describe('restoreAllFiles', () => {
-  // Value: protects=a set-aside puts a copy's files back all or none; fails_when=one file changed after
-  // its copy and the others are reverted anyway, leaving the copy half reverted; why_new=escaped bug
-  // (review of the ship's set-aside), recovery/data loss; no_claim=the kept copies themselves.
   it('puts nothing back when one file changed after it was hashed, and every file once none has', async () => {
     write('src/a.ts', 'a, uncommitted\n');
     write('src/new.ts', 'new, uncommitted\n');
@@ -150,10 +147,6 @@ describe('mergeFileBack', () => {
 });
 
 describe('putBackFiles', () => {
-  // Value: protects=a put-back never writes or removes a file through a folder swapped for a link
-  // after it was planned; fails_when=a write or removal follows a path the daemon resolves itself,
-  // after other processes ran; why_new=sandbox integrity and git worktrees (core); no_claim=every
-  // other writer of the folder.
   it('removes nothing outside the checkout when a folder on the way becomes a link after planning', async () => {
     rawGit('rm', '-q', 'src/b.ts');
     rawGit('commit', '-q', '-m', 'Kept');

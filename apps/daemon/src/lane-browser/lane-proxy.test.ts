@@ -4,9 +4,6 @@ import { expect, it } from 'vitest';
 import { silentLogger } from '../log';
 import { startLaneProxy } from './lane-proxy';
 
-// Value: protects=a cancelled browser cannot open a late tunnel or leave an authenticated stream;
-// fails_when=ownership resolves after close and connects, or loss leaves a stream open;
-// why_new=core browser permissions; no_claim=foreign port ownership.
 it('retires an active stream and a CONNECT waiting for the lane to prove ownership', async () => {
   let connections = 0;
   const started = Promise.withResolvers<true>();

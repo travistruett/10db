@@ -280,9 +280,6 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       return seen;
     };
 
-    // Value: protects=a kind's builder skill reaches every session, named for Claude and inlined for Codex;
-    // fails_when=the runner drops a `yours:` name or briefs Codex without its text; why_new=trust (core);
-    // no_claim=that either agent follows the skill.
     it("starts a lane with the project's instructions, the builder's skills and the setup reads in its profile, a kind's builder skill named for Claude and inlined for Codex", async () => {
       const probe = sandboxProbe();
       engine = await setupEngine(probe, {
@@ -351,9 +348,6 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       expect(readdirSync(probe.filesRoot)).toEqual([]);
     });
 
-    // Value: protects=a sandboxed lane runs a repo hook only once the builder approved its exact hash, and never
-    // waits on the card; fails_when=an unapproved or changed hook reaches the spec, or the lane holds for the card;
-    // why_new=trust (core); no_claim=that Claude Code runs the hook.
     it("starts a lane without the repo's unapproved hooks, runs them once approved, and asks again when one changes", async () => {
       const probe = sandboxProbe();
       engine = await setupEngine(probe, { Alpha: [[turn]], Beta: [[turn]], Gamma: [[turn]] });
@@ -1931,10 +1925,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         }
       });
 
-      // Value: protects=a copy-setup lane's copy stays at the pass's start commit, which its teardown is pinned to;
-      // fails_when=a setup lane's launch or gate brings the base into the copy;
-      // why_new=escaped bug: a setup lane merged origin into a pass copy, so its pinned
-      // teardown failed on Discard; no_claim=the real git merge is not run.
+      // A setup lane once merged origin into a pass copy, so its pinned teardown failed on Discard.
       it('brings no base into the copy of a copy-setup lane, at its launch or before its gate', async () => {
         const order: string[] = [];
         const restore = watchGates(order);

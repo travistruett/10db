@@ -117,9 +117,7 @@ describe('startPendingSkipFollowUps', () => {
     expect(s.notices()).toEqual([ON_PULL_REQUEST]);
   });
 
-  // Value: protects=a follow-up sees the code it is about; fails_when=a pull request not yet read
-  // counts as none and the follow-up starts from the old base; why_new=escaped bug: a change task
-  // started seven seconds after its source's pull request opened; no_claim=the watcher's timing.
+  // A change task once started seconds after its source's pull request opened.
   it('waits quietly for the first read of the pull request, then starts once it merges', () => {
     const s = shippedSource(null);
     // Each pass reads the store afresh, so the second is what a restart sees.

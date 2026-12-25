@@ -161,7 +161,7 @@ const handoffAsks = (id?: WorkstreamId) =>
   );
 
 describe('runner', () => {
-  // Value: protects=a run's idle clock restarts when its gate runs, so the stall sweep does not judge a run idle from its session's end; fails_when=verify leaves lastActivityAt at the session's last activity; why_new=escaped bug: Stuck cards and restarts raised for runs that were moving; no_claim=the sweep's thresholds or the slot wait.
+  // Stuck cards and restarts were once raised for runs that were moving.
   it('moves the idle clock to the end of the gate, not the end of the session', async () => {
     let engineRef: TestEngine | null = null;
     engine = await createTestEngine(
@@ -814,9 +814,7 @@ describe('runner', () => {
       ).toEqual([]);
     });
 
-    // Value: protects=a failed check's card names the check and says its cause is not known;
-    // fails_when=an exit code, a named failing test or a timeout is read as the task's fault;
-    // why_new=escaped bug: a card blamed the task for a check's timed-out test; no_claim=what broke it.
+    // A card once blamed the task for a check's timed-out test.
     it.each([
       { how: 'exits', exitCode: 2, timedOut: false },
       { how: 'times out', exitCode: 124, timedOut: true },
@@ -882,9 +880,6 @@ describe('runner', () => {
     });
   });
 
-  // Value: protects=a gate that only ran out of time is not blamed on the task;
-  // fails_when=the card states a cause or a failing check from a timeout alone;
-  // why_new=recovery (core); no_claim=what made the gate slow.
   it('says a gate that only timed out ran past its limit, and blames nothing for it', async () => {
     const timedOut: GateResult = {
       exitCode: 124,
@@ -918,9 +913,6 @@ describe('runner', () => {
     });
   });
 
-  // Value: protects=a lint-only gate past the retry limit gets one more session before it asks the builder;
-  // fails_when=a mechanical failure cards at once, or is given another session every time;
-  // why_new=recovery (core); no_claim=that the extra session fixes it.
   it('gives a gate that fails only lint one more session past the limit, then cards it with what failed', async () => {
     // The gate fails only over the run's own file, so the base is not read as red.
     engine = await createTestEngine(
@@ -959,9 +951,6 @@ describe('runner', () => {
     });
   });
 
-  // Value: protects=a failed gate says a lane run's commits are on its branch only when it has some;
-  // fails_when=a run that committed nothing is told of commits on a branch that does not exist;
-  // why_new=an escaped bug in recovery and git (core); no_claim=which gate output points at git's state.
   it.each([false, true])(
     'names the lane branch of a gate that read git only when the run committed there (committed: %s)',
     async (committed) => {
@@ -2414,10 +2403,7 @@ describe('runner', () => {
     expect(listEvidence(engine.store.db, verifying.id)).toEqual([]);
   });
 
-  // Value: protects=a waiting lane's files never sit in Your folder under another run's claim; fails_when=a
-  // release site lets a lane's claims go without first putting its files on its lane; why_new=escaped bug
-  // (Ampsio 6f94f95c, AMP-144, 2026-12-02): a lane waiting on a claim gave up its area and its files stayed,
-  // so the next lane's gate failed on them; no_claim=the live deadlock yield.
+  // A lane waiting on a claim once left its files behind, and the next lane's gate failed on them.
   it('a lane waiting on a claim has its files put on its lane before another run takes its area, and its restart puts them back', async () => {
     const ask = (opId: string, name: string) => ({
       do: 'mcp' as const,

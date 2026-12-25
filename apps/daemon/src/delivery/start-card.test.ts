@@ -84,10 +84,6 @@ describe('the answers of a refused start', () => {
   });
 });
 
-// Value: protects=a refused-start card raised under an older key (one that ended in its title) is closed once at
-// start, while a card under a cause name stays, so a repeat folds into one card; fails_when=the old card is left
-// open beside the new one or a current card is closed; why_new=start refusals keep the builder's tasks from
-// delivery (core: the key is what folds and closes them); no_claim=what text the card shows.
 describe('the refusals an earlier daemon raised under a title key', () => {
   it('are closed once, and a card under a cause name is kept', async () => {
     const { tasks, card } = await refusedStart('Alpha');
@@ -107,9 +103,6 @@ describe('the refusals an earlier daemon raised under a title key', () => {
   });
 });
 
-// Value: protects=Retry start on a refused separate copy's card in a project that commits directly;
-// fails_when=it asks for a batch start, which such a project never takes; why_new=escaped bug in delivery;
-// no_claim=a task that no longer fits a copy, which the Board's Start moves to the folder.
 describe('a refused separate copy in a project that commits directly', () => {
   it('starts the task again on Retry start', async () => {
     h.close();

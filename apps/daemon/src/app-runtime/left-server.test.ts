@@ -3,10 +3,6 @@ import type { Listener } from '../folders';
 import type { ProcessRow } from '../sandbox';
 import { leftServers } from './left-server';
 
-// Value: protects=10db signals a listener on an app's port only when the copy's start command must have left it;
-// fails_when=a server of the builder's, an older one or one working elsewhere is named; why_new=core: a pure rule that
-// decides which processes are ended; no_claim=ps and lsof report every process and folder.
-
 const FOLDER = '/copies/one';
 const OLD = 'Thu Dec 24 08:00:00 2026';
 const START = 'Thu Dec 24 09:00:00 2026';

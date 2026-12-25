@@ -469,9 +469,6 @@ describe('flows', () => {
     });
   });
 
-  // Value: protects=a run its review stopped is held for 10db with a true reason, and its card keeps the finding;
-  // fails_when=the reason counts wrong, a card comes before 10db gave up, or the finding is lost;
-  // why_new=escaped bug in the Inbox's explanation; no_claim=how the card is drawn.
   it.each([
     {
       rounds: 0,

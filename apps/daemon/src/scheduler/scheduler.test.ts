@@ -575,8 +575,6 @@ describe('scheduler', () => {
     ).toHaveLength(1);
   });
 
-  // Value: protects=a queued run saying its own project is full; fails_when=it reads as a wait for any lane
-  // while the Mac has room; why_new=escaped bug; no_claim=how the Board or the CLI lays the line out
   it('says a project’s own lanes are full while the Mac has room, and starts the run once one frees', async () => {
     const two = seedProject(store, { name: 'two', maxLanes: 2 });
     const one = seedProject(store, { name: 'one', maxLanes: 1 });
@@ -601,9 +599,6 @@ describe('scheduler', () => {
     expect(launched.map((l) => l.id)).toEqual([third.workstream.id]);
   });
 
-  // Value: protects=a claim wait names the exact reservation, and its time is that reservation's;
-  // fails_when=the claim is dropped, or one holder's switch to another claim keeps the old time;
-  // why_new=claims (core): an agent waits on what this says; no_claim=other waits keep their times.
   it('names the claim a run waits on, and times each claim of one holder on its own', async () => {
     // Names that differ only past a wait line's end, so the line can't tell them apart.
     const long = (end: string) => `${'x'.repeat(QUEUE_WAIT_LINE_MAX)}-${end}`;
@@ -830,7 +825,7 @@ describe('scheduler', () => {
       expect(held(a.workstream.id)).toEqual(['api', 'folder', 'ui']);
     });
 
-    // Value: protects=a failed lane run keeps the claims over its files until a park has them out, and Retry takes its areas again; fails_when=a queued lane takes claims over files still in Your folder, or Retry cannot take them back; why_new=core claims and recovery, the Ampsio incident where seven lanes sat behind one unanswered out-of-moves card; no_claim=a park that succeeds (the lane-park and engine tests) or the wording on screen.
+    // Seven lanes once sat behind one unanswered out-of-moves card.
     it('keeps the claims of a failed lane run whose park is held, so a queued lane waits, and takes them again on Retry', async () => {
       const failed = queue({}, ['api']);
       const waiter = add(failed.project, ['api']);
@@ -877,7 +872,7 @@ describe('scheduler', () => {
       expect(held(waiter.workstream.id)).toEqual([]);
     });
 
-    // Value: protects=a claim held by a failed lane run whose park is still owed is a wait that ends, so the stall sweep raises no "finished" card; fails_when=the wait is marked endless for the seconds before the park releases the claims; why_new=escaped bug: Stuck cards raised for runs that were moving; no_claim=the park itself or the wording on screen.
+    // Stuck cards were once raised for runs that were moving.
     it('does not call a failed lane holder an endless wait while its park is still owed', async () => {
       const failed = queue({}, ['api']);
       const waiter = add(failed.project, ['api']);
@@ -897,7 +892,6 @@ describe('scheduler', () => {
       expect(waits.get(waiter.workstream.id)?.line).toContain('moving out of Your Folder');
     });
 
-    // Value: protects=a new run of a task whose finished run still holds claims takes all of them; fails_when=the take-over releases a claim the old run took mid-session and does not take it again, leaving its files in the folder unclaimed; why_new=a claims defect found in review before merge (core claims); no_claim=a park that moves the files.
     it('gives a new run of a task every claim its finished run held, not only the ones it asks for', async () => {
       const old = queue({}, ['api']);
       claim(old.workstream.id, old.project, 'api');
@@ -1631,8 +1625,6 @@ describe('UI Workbench passes', () => {
     expect(getWorkstream(store.db, opened.queued.id).notice).toBeNull();
   });
 
-  // Value: protects=a pass never holds Board work; fails_when=W9's wait comes back through placement or the
-  // scheduler; why_new=claims; no_claim=claims across checkouts
   it('launches ordinary work in Your folder while a pass is open, with no wait notice', async () => {
     const project = seedProject(store, { areas: PAGES });
     openPass(project);
@@ -1702,9 +1694,6 @@ describe('UI Workbench passes', () => {
     expect(launched.map((l) => l.id)).toEqual([setup.id]);
   });
 
-  // Value: protects=an onboarding repair the builder waits on starting over the machine cap and its project's
-  // lane limit; fails_when=the queue reads a repair as background work; why_new=scheduler admission, a review
-  // finding that escaped to main; no_claim=the account's lane limit or a real repair session
   it('starts an onboarding repair at the daemon-wide cap, ahead of background work queued earlier', async () => {
     const project = seedProject(store, {
       delivery: 'pull_request',
@@ -1846,10 +1835,6 @@ describe('Your folder and chats', () => {
     expect(getWorkstream(store.db, run.workstream.id).notice).toBeNull();
   });
 
-  // Value: protects=a task never starts in Your folder under a chat that took it a moment before the write;
-  // fails_when=the write that moves the task to STARTING skips its own look at the chat holders;
-  // why_new=every other row holds the folder before the tick, so the earlier check alone passes them;
-  // no_claim=a take that lands after the write, which the hold's own rows cover.
   it('does not start a first start when a chat takes the folder after the earlier checks', async () => {
     const run = queue();
     const me = chat('Retry login', run.project.id);
@@ -2530,7 +2515,6 @@ describe('shared and separate-copy work in one project', () => {
     expect(launched.map((l) => l.id).sort()).toEqual([shared.id, copy.id].sort());
   });
 
-  // Value: protects=one task's work is in the project's folder at a time, so a folder gate reads one task; fails_when=a second folder task launches beside the first, or waits on the shared area instead of the folder, or a copy task waits for the folder; why_new=scheduler claims (core); no_claim=the park of a waiting occupant or the wording on screen.
   it('serializes shared tasks on the folder claim, whatever their areas, and lets a copy run beside', async () => {
     const project = seed();
     const batch = openBatch(project, 'shared');

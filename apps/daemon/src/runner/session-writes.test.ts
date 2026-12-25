@@ -79,11 +79,6 @@ describe('a session’s writes', () => {
     utimesSync(join(checkout, path), atMs / 1000, atMs / 1000);
   };
 
-  // Value: protects=a file written after the lane's last commit while none of its session's calls that
-  // may write ran is never the run's own, and the session's own edit always is;
-  // fails_when=the split keeps a later write, or drops the session's own edit or a command's write;
-  // why_new=claims and retry accounting (core);
-  // no_claim=does not prove who wrote the file or that a write made while a session's command ran is caught
   it('calls a file written while none of the session’s calls that may write ran another writer’s, and any other the session’s', () => {
     const start = Date.parse('2026-12-03T13:46:00.000Z');
     let now = start;

@@ -205,9 +205,6 @@ describe('moving accounts', () => {
 });
 
 describe('resuming a session', () => {
-  // Value: protects=a lane never resumes a session on another harness; fails_when=the resume check compares the
-  // account but not the harness; why_new=recovery (core); no_claim=the warm-chat and admission-write checks,
-  // covered by review.
   it('starts fresh, not a resume, when the session it would resume ran on another harness of the same account', async () => {
     engine = await createTestEngine({
       Alpha: [

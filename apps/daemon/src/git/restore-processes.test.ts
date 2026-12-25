@@ -19,9 +19,7 @@ afterEach(() => {
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
 describe('restoring many files', () => {
-  // Value: protects=a restore holds the repository lock for a few git processes however many files it
-  // writes; fails_when=a restore reads or stages each file with its own git call again; why_new=git
-  // worktrees and recovery (core): 500 files took thousands of processes; no_claim=how long they take.
+  // 500 files once took thousands of git processes.
   it('takes a bounded number of git processes for 500 files', async () => {
     const paths = Array.from({ length: 500 }, (_, i) => `many/f${String(i)}.ts`);
     const writeAll = (text: string) => {

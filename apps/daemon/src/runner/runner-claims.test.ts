@@ -164,11 +164,7 @@ describe('a step that ends with changes in its claims', () => {
     expect(repoGit('status', '--porcelain')).toBe('?? src/api/builder.txt');
   });
 
-  // Value: protects=a Commit Directly run's commits reach the base only once its checks pass, and a
-  // failed run's work leaves the base and Your folder for its own branch; fails_when=a blocked run's
-  // checkpoint commit lands on the base, or its files stay in the folder for the next lane's gate;
-  // why_new=escaped bug: two blocked Ampsio lanes left checkpoint commits on build, failing every later gate;
-  // no_claim=a take-out or landing a crash cut short.
+  // Two blocked lanes once left checkpoint commits on the base, failing every later gate.
   it("a blocked run's commit never reaches the base: its work moves to its lane branch, and a retry lands it once, after which the branch goes", async () => {
     // The script of a lane that asks about one of the commits, written once the commit is known.
     const asking: FakeScriptBook['Alpha'] = [];
@@ -317,11 +313,8 @@ describe('a step that ends with changes in its claims', () => {
     expect(laneRefs()).toBe('');
   });
 
-  // Value: protects=a failed run's take-out keeps only its own work in a shared folder; fails_when=it
-  // commits another unfinished lane's committed file onto its own lane branch and resets it in Your
-  // folder because no claim covers it now; why_new=escaped bug: an Ampsio run's take-out swept 8 files of
-  // two other lanes and reset them, so a verifying lane was gated without its change; no_claim=another
-  // lane's uncommitted edits, which have no author to match.
+  // A take-out once swept 8 files of two other lanes, so a verifying lane was gated without its
+  // change.
   it("a failed run's take-out leaves another unfinished lane's committed file in Your folder", async () => {
     const blocked = [
       { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
@@ -385,11 +378,7 @@ describe('a step that ends with changes in its claims', () => {
     await engine.jobs.idle();
   });
 
-  // Value: protects=a step in a shared folder is sent back only for its own uncommitted work;
-  // fails_when=another unfinished lane's committed file in its claimed area counts as its uncommitted
-  // change, so the step is sent back to commit work it never wrote until its attempts run out;
-  // why_new=escaped bug: Ampsio runs were sent back for 20 files other lanes committed, and one failed;
-  // no_claim=another lane's uncommitted edits, which have no author to match.
+  // Runs were once sent back for 20 files other lanes committed, and one failed.
   it("a step is not sent back for another unfinished lane's committed file in its area", async () => {
     const blocked = [
       { do: 'tool', toolName: 'Bash', input: { command: 'curl -s https://example.com' } },
@@ -446,10 +435,6 @@ describe('a step that ends with changes in its claims', () => {
     await engine.jobs.idle();
   });
 
-  // Value: protects=a failed lane run's files stay its own until its take-out has them out of Your
-  // folder; fails_when=the failure frees its claims before the take-out's turn, so another run starts on
-  // its area and the take-out commits and removes that run's files; why_new=claims and git (core);
-  // no_claim=a take-out a restart cut short.
   it("holds a failed lane run's claims until its take-out ends, so no run starts on its files", async () => {
     engine = await createTestEngine({
       Alpha: [
@@ -499,11 +484,6 @@ describe('a step that ends with changes in its claims', () => {
     ).not.toContain('src/api/new.txt');
   });
 
-  // Value: protects=a base change made after a lane's newest commit of a file is never undone by the
-  // lane's landing, and one the lane's commit already took lands; fails_when=the landing takes a file
-  // from the lane's tip over a base commit that changed it, or refuses a file a builder's commit in the
-  // shared folder took the lane's edits of; why_new=git landing (core); no_claim=a base change to a file
-  // the lane never committed again after it.
   it('lands over a base change its lane already holds, and refuses one it does not', async () => {
     engine = await createTestEngine({
       Alpha: [
@@ -572,10 +552,7 @@ describe('a step that ends with changes in its claims', () => {
     expect(repoGit('show', `10db/lane/${beta.id.slice(-8)}:src/api/a.txt`)).toBe('run');
   });
 
-  // Value: protects=a task's failures show as one Inbox card that speaks for its newest run;
-  // fails_when=each failed run of a task raises a card of its own, or a later run's success leaves it open;
-  // why_new=escaped bug: one Ampsio task showed three "Workstream failed" cards, one per run;
-  // no_claim=the card's answers act correctly on the newest run (batch-card tests cover those)
+  // One task once showed three failed-run cards, one per run.
   it("folds every failed run of a task into the task's one failed card, which closes when a later run finishes", async () => {
     const blocked = [
       // Skipped, sent out to the network; the session is then refused, so the run fails.
@@ -698,10 +675,7 @@ describe('a step that ends with changes in its claims', () => {
     utimesSync(join(engine.repoPath, path), later, later);
   };
 
-  // Value: protects=a lane is not failed for another writer's edits made after its session ended;
-  // fails_when=verify charges an attempt for a path written after the session ended;
-  // why_new=escaped bug: two Ampsio tasks failed retry_limit on 2026-12-03 for files other writers left;
-  // no_claim=does not prove behavior with a live gate or the real Ampsio dev stack
+  // Two tasks once failed at their retry limit for files other writers left.
   it("sends back only the session's own uncommitted file, never one written after it ended or between its sessions, and charges it once", async () => {
     engine = await createTestEngine({
       Alpha: [
@@ -730,11 +704,7 @@ describe('a step that ends with changes in its claims', () => {
     expect(ws(workstream.id)).toMatchObject({ state: 'DONE', attempt: 1 });
   });
 
-  // Value: protects=a lane is not charged for another writer's file written after its last commit,
-  // while none of its session's calls that may write ran, though the session ran a command later;
-  // fails_when=verify charges a file whose time falls between the session's calls that may write;
-  // why_new=escaped bug: an Ampsio task failed retry_limit on 2026-12-03 for files written 12 s after its last commit;
-  // no_claim=does not prove a write made while one of the session's commands ran is told apart
+  // A task once failed at its retry limit for files written 12 s after its last commit.
   it('finishes the step and posts a notice when the only uncommitted claimed file was written after its commit, while none of its calls that may write ran', async () => {
     // The test clock reads as the system clock that stamps the files and the calls.
     const started = new Date();
@@ -805,12 +775,7 @@ describe('a step that ends with changes in its claims', () => {
     expect(noticesPosted(engine.store.db)[0]?.body).toContain('src/api/theirs.txt');
   });
 
-  // Value: protects=a run in Your folder is never failed at its retry limit for a file none of its
-  // edits since its last commit of it named, and asks about it once before it waits;
-  // fails_when=verify charges attempts for another writer's change that its time can't clear, waits
-  // on a file no send-back asked about, or stops waiting while the file is still uncommitted;
-  // why_new=escaped bug: two Ampsio tasks failed retry_limit on 2026-12-03 for another lane's files;
-  // no_claim=a run that also has its own edit uncommitted, which is charged as ever.
+  // Two tasks once failed at their retry limit for another lane's files.
   it("asks once, then waits with no further attempt used and says why, on files it did not write, though a command it left running hides the writer's time", async () => {
     engine = await createTestEngine({
       Alpha: [

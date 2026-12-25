@@ -200,10 +200,7 @@ const cards = () => listInbox(state.db, {});
 const openLines = (id: TaskId) => openChecksOf(state.db, id).map((c) => c.criterion);
 
 describe('the sweep of changes that landed', () => {
-  // Value: protects=checks a merged change left open are retried twice, then stay on the task, and are never a card;
-  // fails_when=a spent or cancelled fix raises a card, the task stops saying which check is open, or it still says so
-  // after a fix proved it; why_new=escaped: a cleanup that cancelled fix tasks put 23 merged checks in the Inbox;
-  // no_claim=how the drawer draws them
+  // A cleanup that cancelled fix tasks once put 23 merged checks in the Inbox.
   it('files a fix task per landed attempt, two at most, then leaves the checks on the task and asks nothing', () => {
     const project = seedProject(base);
     const task = base.write((ctx) =>
@@ -306,10 +303,6 @@ describe('the sweep of changes that landed', () => {
     expect(sweep(oldRun)).toEqual({ steps: 0, followUps: 0 });
   });
 
-  // Value: protects=a criterion no lane can prove (the builder's, or one whose proof is outside the checkout)
-  // never files a task or card and reaches the checklist; fails_when=such a criterion files
-  // an Attempt task or card, or the outside one loses the lane's drafted text; why_new=the landing sweep
-  // decides what is retried (core); no_claim=the placement of every wording is right
   it('puts the builder and outside criteria on no task, no card: steps carry the drafted text', () => {
     const BROWSER = 'By hand in Chromium and WebKit, the pill shows';
     const SPEC = 'The brainstorm-chat spec gives the count caps';
@@ -346,9 +339,6 @@ describe('the sweep of changes that landed', () => {
     expect(cards()).toEqual([]);
   });
 
-  // Value: protects=one code criterion is retried even beside a measurement the lane could not take;
-  // fails_when=the measurement blocks the fix task or rides in its criteria; why_new=the landing sweep decides
-  // what is retried (core); no_claim=the measurement is ever taken
   it('files one fix task naming only the code criterion when a measurement sits beside it', () => {
     const MEASURE = 'the PR shows lsof and ps spawns per minute before and after';
     const project = seedProject(base);
@@ -370,9 +360,6 @@ describe('the sweep of changes that landed', () => {
     expect(cards()).toEqual([]);
   });
 
-  // Value: protects=a fix task whose run changed nothing ends its chain; fails_when=an empty fix run files
-  // round 3 or loses its criteria; why_new=the landing sweep decides what is retried (core); no_claim=a fix
-  // that changed something is proven
   it('ends the chain when a fix task ran and changed nothing: no further round, a checklist step', () => {
     const project = seedProject(base);
     const task = base.write((ctx) =>
@@ -394,9 +381,6 @@ describe('the sweep of changes that landed', () => {
     ).toEqual([`Couldn't prove: ${LANE}`]);
   });
 
-  // Value: protects=a measurement criterion is credited only by 10db's numbers at landing;
-  // fails_when=an owned criterion over its bound reads met, files a fix task or a card, or the task doesn't say so;
-  // why_new=the landing sweep decides credit (core); no_claim=lane-measured numbers are true
   it('reads an owned measurement at landing: over its bound writes one row, no fix task and no card', () => {
     const GATE = 'The full gate finishes in under 15 minutes';
     const project = seedProject(base);
