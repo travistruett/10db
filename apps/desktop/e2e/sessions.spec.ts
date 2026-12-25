@@ -9,6 +9,7 @@ import { expectAccessible } from './expect-accessible';
 import { FILES, PICTURE, Tasks, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
+import { openProject, startSession } from './open-session';
 import { selectProject } from './select-project';
 
 // The chat flow: a project of its own and one chat on the real daemon (the fake adapter answers the first
@@ -344,12 +345,6 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
   request,
 }) => {
   test.setTimeout(300_000);
-  const projectId = await createProject(
-    request,
-    'sessions-terminal',
-    [{ name: 'repo', globs: ['**'] }],
-    { 'src/login.ts': 'export const login = () => null;\n' },
-  );
   // Copy the Command opens no window, so the run needs no Terminal on the screen.
   const setting = async (terminalApp: 'terminal' | 'copy'): Promise<void> => {
     const saved = await request.patch(`${daemonUrl}/settings/sessions`, {
@@ -360,19 +355,13 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
   };
   await setting('copy');
   try {
-    await claudeIsInstalled(page);
-    await selectProject(page, projectId);
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto('/board');
-    await expect(page.getByRole('button', { name: /^Project: sessions-terminal/ })).toBeVisible();
-    await page.keyboard.press('Meta+t');
-    await expect(page).toHaveURL(/\/sessions\?fresh=/);
+    const projectId = await openProject(page, request, 'sessions-terminal', {
+      'src/login.ts': 'export const login = () => null;\n',
+    });
 
     // A reply gives the chat an agent session to resume.
+    await startSession(page, 'Move to the terminal');
     const composer = page.getByRole('textbox', { name: 'Message' });
-    await composer.click();
-    await composer.pressSequentially('Move to the terminal');
-    await composer.press('Enter');
     await expect(page.getByText('Ready for the terminal.')).toBeVisible();
 
     // Open in Terminal warns first; Copy the Command takes the chat and shows the banner.
@@ -444,23 +433,9 @@ test('a session nested in another: ⌥⏎ sends to one that knows the conversati
   page,
   request,
 }) => {
-  const projectId = await createProject(
-    request,
-    'sessions-nested',
-    [{ name: 'repo', globs: ['**'] }],
-    { 'notes.md': '# Notes\n' },
-  );
-  await claudeIsInstalled(page);
-  await selectProject(page, projectId);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/board');
-  await expect(page.getByRole('button', { name: /^Project: sessions-nested/ })).toBeVisible();
-  await page.keyboard.press('Meta+t');
-  await expect(page).toHaveURL(/\/sessions\?fresh=/);
+  await openProject(page, request, 'sessions-nested', { 'notes.md': '# Notes\n' });
+  await startSession(page, 'Plan the settings page');
   const composer = page.getByRole('textbox', { name: 'Message' });
-  await composer.click();
-  await composer.pressSequentially('Plan the settings page');
-  await composer.press('Enter');
   await expect(page.getByText('The page has three parts.')).toBeVisible();
   const parentUrl = page.url();
 

@@ -75,8 +75,8 @@ tailnet name on 4319, and a script policy with no eval still highlights code) an
 - The session flows are four files, split by flow so no one file sets a CI job's floor (one file took about six
   minutes on CI): `sessions-branch.spec.ts`, `sessions-plan.spec.ts`, `sessions-radar.spec.ts` (the Radar flow, from
   a Check question to a report, its findings and a topic on a rhythm) and `sessions.spec.ts`. Each adds its own
-  projects and stands alone. They share `escape-menu.ts`, `session-rows.ts`
-  and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file past about 90 s on CI is
+  projects and stands alone. They share `escape-menu.ts`, `open-session.ts`,
+  `session-rows.ts` and `session-fixtures.ts`; a new session test goes in the file of its flow, and a file past about 90 s on CI is
   split, by the rule above.
 - `sessions.spec.ts`'s File as Tasks step is typed words, not a menu item. A script book names a task by title
   with `$task:<title>`.
