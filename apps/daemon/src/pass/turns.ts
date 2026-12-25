@@ -51,6 +51,12 @@ export function firstChangedLines(diff: string): ReadonlyMap<string, number> {
   let oldLeft = 0;
   let newLeft = 0;
   for (const line of diff.split('\n')) {
+    // No line of a hunk starts so: a hunk cut short must not swallow the next file's header.
+    if (line.startsWith('diff --git ')) {
+      path = at = null;
+      oldLeft = newLeft = 0;
+      continue;
+    }
     const inHunk = oldLeft > 0 || newLeft > 0;
     if (inHunk && !line.startsWith('\\')) {
       if (!line.startsWith('+')) oldLeft -= 1;
