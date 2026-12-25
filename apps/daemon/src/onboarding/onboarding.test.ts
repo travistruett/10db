@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   OnboardingState,
@@ -12,6 +12,7 @@ import {
   listAppSettings,
   listPermissionRules,
   openOnboardingTasks,
+  patchProject,
   removeTaskFromBoard,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -29,6 +30,7 @@ import {
   removedNetworkHosts,
   removeNetworkHost,
 } from '../permissions';
+import type { ListedContainer, ParkEngine } from '../sandbox';
 import type { GateRunner } from '../verify';
 import { silentLogger } from '../log';
 import {
@@ -62,6 +64,7 @@ function seedFile(setup: string, app = 'make up', signIn?: string): void {
 
 beforeEach(() => {
   ended.length = 0;
+  teardowns.length = 0;
   notes = tempDir('onboarding-notes').path;
   h = createDeliveryHarness({ delivery: 'local' }, { trigger: false });
   // What origin's base holds is what Notice reads: a file with a setup and an app, a Makefile with a teardown.
@@ -90,6 +93,8 @@ const worktrees = (): string[] =>
 
 /** What each daemon told of the runs that ended: told after the picture and the ref are kept. */
 const ended: string[] = [];
+/** The project each teardown named to the gate and the Docker switch it asked for. */
+const teardowns: { id: string | undefined; docker: boolean | undefined }[] = [];
 
 /**
  * Stands in for the sandbox's proxy: a command that names one of the `hosts` fails, refused it, unless the
@@ -146,7 +151,8 @@ const repairWithoutClaude = () =>
 /** Services over the harness's store, as one daemon start builds them. */
 function daemon(
   camera: FakeCamera,
-  takenOver: string | null = null,
+  /** The container engine the copies' stacks run on; null has none. */
+  engine: Pick<ParkEngine, 'list'> | null = null,
   extra: {
     readonly repair?: Repair;
     readonly refusesDocker?: (command: string) => boolean;
@@ -159,6 +165,20 @@ function daemon(
   const runHosts = createRunHosts();
   const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
     camera,
+    ...(engine === null
+      ? {}
+      : {
+          copyContainers: {
+            list: engine.list,
+            stop: () => Promise.resolve(),
+            start: () => Promise.resolve('started' as const),
+            starting: () => Promise.resolve(false),
+          },
+        }),
+    onGate: (request) => {
+      if (request.command === 'make copy-teardown')
+        teardowns.push({ id: request.project.id, docker: request.project.sandboxDocker });
+    },
     wrapGate: (inner) =>
       runHosts.gate(sandboxRefusing(inner, extra.refused ?? [], extra.refusedQuietly ?? [])),
     ...(extra.refusesDocker === undefined ? {} : { refusesDocker: extra.refusesDocker }),
@@ -193,7 +213,6 @@ function daemon(
       runtime,
       // The Mac's processes are not ours: nothing is listening and nothing works in the copy.
       leftovers: (copy) => leftoversOf({ lsof: () => Promise.resolve('') }, copy),
-      stacks: () => ({ before: () => Promise.resolve(), after: () => Promise.resolve(takenOver) }),
       clock: h.ctx.clock,
     }),
   });
@@ -384,8 +403,60 @@ describe('Prove through the real runtime and a real repository', () => {
     expect(onboarding.proposal(h.project.id)?.sha).toBe(commit?.sha);
   });
 
+  /** The builder's `infra` stack; when `taken`, it runs from the copy once the copy's setup has run. */
+  const infraEngine = (taken: boolean): Pick<ParkEngine, 'list'> => ({
+    list: () => {
+      const copy = taken && existsSync(join(notes, 'setup.log')) ? worktrees()[1] : undefined;
+      const infra: ListedContainer = {
+        id: copy === undefined ? 'infra-1' : 'infra-2',
+        names: ['/infra-db-1'],
+        image: 'postgres',
+        binds: [],
+        composeDir: copy ?? h.repo,
+        composeProject: 'infra',
+        socket: '/engine.sock',
+      };
+      return Promise.resolve({ containers: [infra], failed: [] });
+    },
+  });
+
+  it('never tears down a stack a start took over when it is stopped or its daemon dies', async () => {
+    // Stopped by the builder while the first page is being shot.
+    const camera = new FakeCamera();
+    camera.hold();
+    const stopped = daemon(camera, infraEngine(true));
+    stopped.onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => camera.holding, 'the first page to be shot');
+    await stopped.onboarding.halt(h.project.id);
+    expect(worktrees()).toHaveLength(1);
+    expect(teardowns).toEqual([]);
+
+    // The daemon dies there instead: the next one's sweep has only the copy's journal to go by.
+    rmSync(join(notes, 'setup.log'));
+    const second = new FakeCamera();
+    second.hold();
+    const dead = daemon(second, infraEngine(true));
+    dead.onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => second.holding, 'the next first page to be shot');
+    await daemon(second, infraEngine(true)).runtime.sweep();
+    expect(worktrees()).toHaveLength(1);
+    expect(teardowns).toEqual([]);
+    second.release();
+    await dead.onboarding.stop();
+  });
+
+  it('tears down with no Docker when a start only reused a stack that was there', async () => {
+    h.state.write((w) => patchProject(w, h.project.id, { sandboxDocker: true }));
+    const { onboarding } = daemon(new FakeCamera(), infraEngine(false));
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Proved), 'the proof');
+    // It names no project: the daemon gives a run that does the project's own switch, which is on.
+    expect(teardowns).toEqual([{ id: undefined, docker: false }]);
+    expect(existsSync(join(notes, 'torn'))).toBe(true);
+  });
+
   it('removes a copy whose start took over a stack without running its teardown', async () => {
-    const { onboarding } = daemon(new FakeCamera(), 'infra');
+    const { onboarding } = daemon(new FakeCamera(), infraEngine(true));
     onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
     await until(() => ended.includes(OnboardingState.Failed), 'the failure');
 
@@ -395,7 +466,8 @@ describe('Prove through the real runtime and a real repository', () => {
     // The teardown would resolve to the builder's own stack: it never ran, and the copy is still removed.
     expect(existsSync(join(notes, 'torn'))).toBe(false);
     expect(worktrees()).toHaveLength(1);
-    expect(readRecord(h.store.db, h.project.id)?.tookOver).toBe(true);
+    const record = readRecord(h.store.db, h.project.id);
+    expect(record?.tookOverAt).toBe(record?.sha);
   });
 });
 

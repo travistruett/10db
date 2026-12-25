@@ -192,7 +192,7 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   const suites = page.getByRole('table', { name: 'Evals' });
   await expect(suites).toContainText('ingest.mapping');
   await expect(suites).toContainText('acme/model-b');
-  await expect(suites).toContainText('complete 0.5 < 1');
+  await expect(suites).toContainText('complete 50%');
   // A trial with no answer is availability, said apart from the gates.
   await expect(suites).toContainText('1 provider error');
   // The fake adapter has no model, so Assess ends in a reason and can be pressed again. The project's own
@@ -303,33 +303,42 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   await expect(liveDrawer.getByRole('button', { name: 'Assess', exact: true })).toBeVisible();
   await expect(liveDrawer.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
-  // The tiles filter the one table: Failing keeps the failing suite, No Eval keeps the gap's row.
+  // The counts under the bar filter the one table: Failing keeps the failing suite, No Eval keeps the gap's row.
   await page.getByRole('button', { name: /failing/u }).click();
   await expect(page.getByRole('table', { name: 'Evals' })).toContainText('ingest.mapping');
   await expect(page.getByRole('table', { name: 'Evals' })).not.toContainText('Summarizer');
   await page.getByRole('button', { name: /no eval/u }).click();
   await expect(page.getByRole('table', { name: 'Evals' })).toContainText('Summarizer');
   await expect(page.getByRole('table', { name: 'Evals' })).not.toContainText('ingest.mapping');
+  // Suggest Evals reads the project and asks its model, which this adapter has none of, so the window says so.
+  await page.getByRole('button', { name: 'More Ways to Add an Eval' }).click();
+  await page.getByRole('menuitem', { name: /Suggest Evals/u }).click();
+  const suggested = page.getByRole('dialog', { name: 'Suggested Evals' });
+  await expect(suggested).toContainText('The fake adapter has no model to ask.');
+  await suggested.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'New Eval for Summarizer' }).click();
   const form = page.getByRole('dialog', { name: 'New Eval' });
   await expect(form.getByRole('textbox', { name: 'Short name' })).toHaveValue('Summarizer');
   const next = form.getByRole('button', { name: 'Next' });
   await expect(next).toBeDisabled();
   await form
-    .getByRole('textbox', { name: /In one sentence/u })
+    .getByRole('textbox', { name: 'What should it do well?' })
     .fill('Summaries keep every figure the source states.');
   await next.click();
-  // Three examples, each marked Good or Bad, open the next step.
-  for (const index of [0, 1, 2]) {
+  // Three examples, each with what a good answer does, open the next step; a real answer needs its mark first.
+  for (const n of ['1', '2', '3']) {
     await form.getByRole('button', { name: 'Add Example' }).click();
-    await form
-      .getByRole('textbox', { name: `Example ${String(index + 1)} input` })
-      .fill(`case ${String(index + 1)}`);
-    await form
-      .getByRole('button', { name: index === 2 ? 'Bad' : 'Good', exact: true })
-      .nth(index)
-      .click();
+    const example = form.getByRole('group', { name: `Example ${n}` });
+    await example.getByRole('textbox', { name: 'What goes in' }).fill(`case ${n}`);
+    await example
+      .getByRole('textbox', { name: 'What a good answer does' })
+      .fill(`keeps figure ${n}`);
   }
+  const third = form.getByRole('group', { name: 'Example 3' });
+  await third.getByRole('button', { name: 'Add a Real Answer' }).click();
+  await third.getByRole('textbox', { name: 'What it really answered' }).fill('dropped figure 3');
+  await expect(next).toBeDisabled();
+  await third.getByRole('button', { name: 'Bad', exact: true }).click();
   await next.click();
   await form.getByRole('radio', { name: /A rule or test/u }).click();
   await form
@@ -337,10 +346,10 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
     .fill('A human-written summary per case');
   await form.getByText('Every time', { exact: true }).click();
   await next.click();
+  await expect(form).toContainText('What the agent will build');
+  await form.getByRole('button', { name: 'Compare others too' }).click();
   await form.getByRole('textbox', { name: /A model that isn.t listed/u }).fill('acme/model-b');
   await form.getByRole('button', { name: 'Add Model' }).click();
-  await next.click();
-  await expect(form).toContainText('What the agent will build');
   await form.getByRole('button', { name: 'Create Task' }).click();
   await expect(form).toContainText('Task created: Write the eval for Summarizer');
   await form.getByRole('link', { name: 'Write the eval for Summarizer' }).click();
@@ -364,7 +373,8 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   expect(filed.description).toContain('.claude/skills/llm-eval/SKILL.md');
   expect(filed.description).toContain('src/summarize.py');
   expect(filed.description).toContain('Never run the live command');
-  expect(filed.description).toContain('Bad: "case 3"');
+  expect(filed.description).toContain('"keeps figure 3"');
+  expect(filed.description).toContain('marked bad by the builder: "dropped figure 3"');
   expect(filed.description).toContain('`acme/model-b`');
 });
 

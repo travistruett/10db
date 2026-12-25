@@ -129,8 +129,6 @@ API.
 - A card's `outOfMoves` (`src/out-of-moves-summary.ts`) repeats the daemon's `OutOfMovesDetail` and its one
   builder-only kind (`apps/daemon/src/inbox/service.ts`, `answer`): a change to either changes both.
   `apps/daemon/test/agent-skill-details.test.ts` compares them. Its `decider` is never permission to answer.
-- A card's `principleDifferences` (`src/principle-differences.ts`) repeats which button the app's rows show and
-  when it is off (`apps/desktop/src/views/inbox/agent-os-rows.tsx`): a change there changes it.
 - `task --progress` (`src/task-progress.ts`) has its own `format`: IDs, states and holds from one `GET /tasks/:id`,
   never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and
   latest run; it never works out for itself whether a prerequisite has landed. Same on every provider.

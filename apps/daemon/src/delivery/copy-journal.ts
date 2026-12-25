@@ -5,6 +5,9 @@ import { getAppSetting, listAppSettings, type DbReader } from '@10db/db';
 import { z } from 'zod';
 import { TRY_PREFIX } from './branch-name';
 
+/** A proof's journal says this while nothing is known of what stood before its copy. */
+export const STANDING_UNKNOWN = 'unknown';
+
 /**
  * What a copy the app runtime made needs to be torn down and removed, written before its worktree is made so a
  * daemon that dies part way leaves nothing behind. The runtime's sweep retires every one it finds at start-up,
@@ -30,6 +33,17 @@ export const CopyJournal = z.object({
       generation: z.int().positive(),
       ready: z.boolean(),
     })
+    .nullable()
+    .default(null),
+  /**
+   * What stood before a proof's copy ran its first command: every container's id and every compose project's name,
+   * lowercased. Unknown until it is read, and when it could not be; null for a copy whose teardown is not held to it.
+   */
+  standing: z
+    .union([
+      z.object({ containers: z.array(z.string()), projects: z.array(z.string()) }),
+      z.literal(STANDING_UNKNOWN),
+    ])
     .nullable()
     .default(null),
 });

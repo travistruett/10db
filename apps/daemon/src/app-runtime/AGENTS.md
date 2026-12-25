@@ -21,13 +21,22 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
   - An onboarding target carries `file`, a draft 10db.json laid over the project's for that copy (`onboardingProject`):
     its setup, app, sign-in and teardown. Its commands are not recorded as the project's runs, and an earlier copy
     never serves it (`placeMade` retires one first). No compose project name is set for its commands: a copy-aware
-    start may rely on the file's own `name:`; Notice's guard and the takeover check are what protect the builder's stack.
+    start may rely on the file's own `name:`; Notice's guard and `copy-docker.ts` are what protect the builder's stack.
   - A made copy runs `repoFile.actions.setup` once per cut, before its app first starts (`AppPhase.Setup`); a failed
     setup fails the hold at that phase. `HoldOptions.onLog` is told the log of the setup and of the start, and
     `onPlaced` the made copy as soon as it exists, so a caller can look at it when the hold fails.
   - `retire` answers the `RetiredCopy` it removed (null when none, or when its removal was cut short): what a
-    check of what it left behind needs. `{ teardown: false }` removes the copy without its teardown. A copy counts
-    as started from the moment its setup runs, so a failed or stopped setup is torn down too.
+    check of what it left behind needs. A copy counts as started from the moment its setup runs, so a failed or
+    stopped setup is torn down too.
+  - **A proof's teardown is held to what stood before its copy** (`copy-docker.ts`). The project's teardown can name a
+    stack that is not the copy's, and `compose up` may reuse one without a trace, so the copy's journal notes every
+    container and compose project there is before its first command, and stacks that came up outside it before its
+    start. `retireCut` reads the engine against that note, so a stop, an archive and the next daemon's sweep all get
+    the same answer: a stack that stood before and now runs from the copy means the teardown is not run; no container
+    provably the copy's own, or an engine that can't be read, means it runs without Docker, and may leave the copy's
+    stack up for `leftovers.ts` to name. That run names no project, since a run that does is given the project's own
+    Docker switch (`daemon/auto-docker.ts`). Not covered: a start that both reuses a standing stack as it was and
+    runs a container of its own, and a copy that proves nothing.
   - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`), except a
     share's that `isKeptShare` (`share-copy.ts`).
   - A share's copy holds what its reviewers did in the app, so it is the one made copy that outlives a daemon: its

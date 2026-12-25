@@ -1,0 +1,30 @@
+/* One model's two lines, the same height in every column, so a model's cost and time sit beside its name. */
+.line {
+  height: 40px;
+  min-width: 0;
+}
+
+.trend {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 14px;
+  /* Centred on the first line's text, as the model's name beside it. */
+  margin-top: 4px;
+}
+
+.tick {
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--mantine-color-green-filled);
+}
+
+.tick[data-failed] {
+  height: 7px;
+  background: var(--mantine-color-red-filled);
+}
+
+.tick[data-changed] {
+  margin-left: 6px;
+}

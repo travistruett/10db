@@ -228,8 +228,6 @@ function startDaemonProcess(): ChildProcess {
       ...inherited,
       TENDB_DATA_DIR: dataDir,
       TENDB_WORKTREE_ROOT: join(work, 'worktrees'),
-      // The builder's own principles would put a card in this run's Inbox.
-      TENDB_AGENT_OS_FOLDER: join(work, 'agent-os'),
       TENDB_PORT: String(args.port),
       TENDB_DEV_UI_TOKEN: token,
       // The browser UI it prints the command for runs on Vite's port.

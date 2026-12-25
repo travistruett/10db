@@ -6,6 +6,8 @@ export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promi
     };
     if (signal.aborted) {
       onAbort();
+      // Nobody waits for the promise now, and a rejection left unhandled ends the daemon.
+      promise.catch(() => undefined);
       return;
     }
     signal.addEventListener('abort', onAbort, { once: true });
