@@ -83,7 +83,7 @@ export function proposalSignals({
       id: `C${String(i + 1)}`,
       kind: EvalEvidenceKind.Gap,
       text: oneLine(gap.label),
-      ref: gap.where,
+      ref: oneLine(gap.where),
       detail: oneLine(gap.why, MAX_DETAIL),
       paths: tracked.has(path) ? [path] : [],
       aboutModel: true,

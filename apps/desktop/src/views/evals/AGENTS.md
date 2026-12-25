@@ -77,9 +77,9 @@
 - Suggest Evals (`suggested-evals-modal.tsx`, `useEvalProposals`) is in New Eval's split menu beside Assess Again,
   in the `NoEvals` state and behind the Goal step's "See what 10db suggests". Each suggestion shows the evidence it
   rests on in the project's own words (a model call with no eval, a past fix, an open bug), and Use This opens the
-  wizard filled in but for the bar. The answer is kept for the session outside `evalsKeys`, since reading it again
-  is a model call: only Look Again asks again, and closing the window doesn't stop it. A suggestion filed as a task
-  leaves the list.
+  wizard filled in but for the bar. The answer is kept for the session (`staleTime: 'static'`), since reading it again
+  is a model call and every event socket that opens invalidates every query: only Look Again asks again, and closing
+  the window doesn't stop it. A suggestion filed as a task leaves the list.
 - Switch: a sweep that ends Found (`try-models-modal.tsx`, `SweepWindow`) offers "Switch to <model>", which files the
   task through `POST /projects/:id/evals/:suiteKey/switch` (the daemon finds the slot) and then links it on the Board.
   It needs a Found sweep, which the e2e daemon cannot run (no live command), so no flow clicks it.

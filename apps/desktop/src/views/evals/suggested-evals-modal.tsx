@@ -1,16 +1,27 @@
-import { EvalEvidenceKind, type EvalProposal, type ProjectId } from '@10db/contracts';
+import {
+  EvalCheckKind,
+  EvalEvidenceKind,
+  type EvalProposal,
+  type ProjectId,
+} from '@10db/contracts';
 import { Anchor, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import { IconBug, IconCode, IconGitCommit } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { useEvalProposals } from '../../daemon/eval-suggest-queries';
 import { FormModal } from '../../shell/form-modal';
-import { CHECK_LABEL, EVIDENCE_LABEL } from './new-eval-draft';
+import { EVIDENCE_LABEL } from './new-eval-draft';
 
 const EVIDENCE_ICON = {
   [EvalEvidenceKind.Gap]: IconCode,
   [EvalEvidenceKind.Fix]: IconGitCommit,
   [EvalEvidenceKind.Bug]: IconBug,
 } as const satisfies Record<EvalEvidenceKind, typeof IconCode>;
+
+const CHECKED_BY = {
+  [EvalCheckKind.Rule]: 'checked by a rule',
+  [EvalCheckKind.Judge]: 'checked by an AI judge',
+  [EvalCheckKind.Review]: 'you check the results',
+} as const satisfies Record<EvalCheckKind, string>;
 
 /** A bordered block of the list, the shape a suggestion and its placeholder share. */
 function Block({ children }: { readonly children: ReactNode }) {
@@ -41,7 +52,7 @@ function Suggestion({
       : [
           `${String(proposal.cases.length)} ${proposal.cases.length === 1 ? 'example' : 'examples'} drafted`,
         ]),
-    `checked by: ${CHECK_LABEL[proposal.check].toLowerCase()}`,
+    CHECKED_BY[proposal.check],
   ];
   return (
     <Block>

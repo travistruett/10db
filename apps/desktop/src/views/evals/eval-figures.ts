@@ -87,7 +87,7 @@ export function rateText(rate: number): string {
   return `${String(Math.floor(rate * 1000 + 1e-6) / 10)}%`;
 }
 
-/** How a failing suite got there, from its recent runs of the same eval; null when it passes or has not run. */
+/** How a failing suite got there, from its recent runs of the same eval. */
 export const FailureKind = {
   /** Its last run failed and the one before passed. */
   JustBroke: 'just_broke',
@@ -107,12 +107,14 @@ function sameEvalRuns(trend: EvalSuiteDto['trend']): EvalSuiteDto['trend'] {
   return changed === -1 ? trend : trend.slice(changed);
 }
 
+/** Null when the suite passes, has not run, or has failed too few runs of this eval to say. */
 export function failureKind(suite: EvalSuiteDto): FailureKind | null {
   if (suite.latest === null || suite.latest.passed) return null;
   const runs = sameEvalRuns(suite.trend);
   if (runs.length >= RUNS_TO_SAY_EVERY && runs.every((run) => !run.passed))
     return FailureKind.NeverPasses;
-  return runs.at(-2)?.passed === true ? FailureKind.JustBroke : FailureKind.OnAndOff;
+  if (runs.at(-2)?.passed === true) return FailureKind.JustBroke;
+  return runs.some((run) => run.passed) ? FailureKind.OnAndOff : null;
 }
 
 /** What a suite's recent runs say to do next, for its drawer; null when they say nothing. */

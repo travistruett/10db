@@ -157,7 +157,12 @@ export function createEvalSuggester(deps: EvalSuggesterDeps): EvalSuggester {
     return {
       prompt: evalProposalsPrompt({ suites: evals.suites, signals, files }),
       ms: deps.askMs ?? PROPOSE_MS,
-      parse: (reply) => parseProposals(reply, signals, tracked),
+      parse: (reply) =>
+        parseProposals(
+          reply,
+          signals,
+          new Set([...signals.flatMap((s) => s.paths), ...files.map((f) => f.path)]),
+        ),
     };
   }
 

@@ -594,7 +594,7 @@ const RationaleText = z
   .refine(plainText, 'no control characters other than newlines and tabs');
 
 /** A path the brief names in backticks: one line, and no backtick to end the span early. */
-const BriefPath = RepoPath.refine(
+export const BriefPath = RepoPath.refine(
   (p) => !/[\p{Cc}`]/u.test(p),
   'no control characters or backticks',
 );

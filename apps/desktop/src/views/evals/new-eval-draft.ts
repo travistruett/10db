@@ -226,7 +226,9 @@ export const prefillFromProposal = (proposal: EvalProposal): NewEvalPrefill => (
   goal: proposal.behavior,
   evidence: [
     proposal.why,
-    ...proposal.evidence.map((e) => `- ${EVIDENCE_LABEL[e.kind]}: ${e.text} (${e.ref})`),
+    ...proposal.evidence.map(
+      (e) => `- ${EVIDENCE_LABEL[e.kind]}: ${JSON.stringify(e.text)} (${e.ref})`,
+    ),
   ]
     .filter((line) => line !== '')
     .join('\n'),

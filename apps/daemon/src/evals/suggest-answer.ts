@@ -1,4 +1,5 @@
 import {
+  BriefPath,
   EvalCheckKind,
   MAX_SUGGESTED_EVALS,
   type EvalProposal,
@@ -78,13 +79,13 @@ export function parseSuggestAnswer(kind: SuggestKind, reply: string): SuggestAns
 
 /**
  * Reads a model's suggested evals against what it was shown: evidence is the ids of `signals`, answered in the
- * project's own words, and a path is one of `tracked`. An eval that names no real evidence is left out, and
+ * project's own words, and a path is one of `shown`, the files the model was told of. An eval that names no real evidence is left out, and
  * one that names no real path takes its evidence's.
  */
 export function parseProposals(
   reply: string,
   signals: readonly Signal[],
-  tracked: ReadonlySet<string>,
+  shown: ReadonlySet<string>,
 ): SuggestAnswer {
   const parsed = Proposals.safeParse(modelJson(reply));
   if (!parsed.success) return { ok: false, reason: UNUSABLE };
@@ -95,18 +96,21 @@ export function parseProposals(
     const { evidence, where, ...draft } = one.data;
     const cited = [...new Set(evidence)].flatMap((id) => byId.get(id) ?? []).slice(0, MAX_EVIDENCE);
     if (cited.length === 0) return [];
-    const named = where.filter((path) => tracked.has(path));
+    const named = where.filter((path) => shown.has(path));
     const paths = named.length > 0 ? named : cited.flatMap((s) => s.paths);
     return [
       {
         ...draft,
         evidence: cited.map(({ kind, text, ref }) => ({ kind, text, ref })),
-        // A brief names each path in backticks, so one that would end them early is left out.
-        where: [...new Set(paths)].filter((path) => !/[\p{Cc}`]/u.test(path)).slice(0, MAX_WHERE),
+        where: [...new Set(paths)]
+          .filter((path) => BriefPath.safeParse(path).success)
+          .slice(0, MAX_WHERE),
       },
     ];
   });
   // Evals that all failed their checks are an unusable answer, not a project with nothing to test.
   if (evals.length === 0 && parsed.data.evals.length > 0) return { ok: false, reason: UNUSABLE };
-  return { ok: true, answer: { kind: 'evals', evals: evals.slice(0, MAX_SUGGESTED_EVALS) } };
+  // The page tells suggestions apart by name.
+  const named = [...new Map(evals.toReversed().map((e) => [e.name, e])).values()].toReversed();
+  return { ok: true, answer: { kind: 'evals', evals: named.slice(0, MAX_SUGGESTED_EVALS) } };
 }

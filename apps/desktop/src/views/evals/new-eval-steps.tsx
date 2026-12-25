@@ -110,6 +110,7 @@ export function GoalStep({
   /** Opens the suggested evals instead of writing one from nothing. */
   readonly onSuggest: (() => void) | undefined;
 }) {
+  const blank = draft.goal.trim() === '' && draft.name.trim() === '' && draft.cases.length === 0;
   const [better, setBetter] = useState<string | null>(null);
   const tighten = async (): Promise<void> => {
     const answer = await suggestions.ask({ kind: 'tighten', behavior: draft.goal.trim() });
@@ -124,14 +125,6 @@ export function GoalStep({
           can’t be checked; “never makes up a tracking number” can.
         </Why>
       </div>
-      {onSuggest === undefined || !suggestions.available ? null : (
-        <Text size="sm">
-          Not sure where to start?{' '}
-          <Anchor component="button" type="button" size="sm" onClick={onSuggest}>
-            See what 10db suggests
-          </Anchor>
-        </Text>
-      )}
       <Stack gap="xs">
         <Textarea
           label="In one sentence, what should it do?"
@@ -186,6 +179,15 @@ export function GoalStep({
           change({ name: e.currentTarget.value });
         }}
       />
+      {onSuggest === undefined || !suggestions.available ? null : (
+        // It starts over, so it goes once there is something to lose; its place stays, so nothing jumps.
+        <Text size="sm" style={{ visibility: blank ? 'visible' : 'hidden' }}>
+          Not sure where to start?{' '}
+          <Anchor component="button" type="button" size="sm" onClick={onSuggest}>
+            See what 10db suggests
+          </Anchor>
+        </Text>
+      )}
     </Stack>
   );
 }

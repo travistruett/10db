@@ -5,6 +5,7 @@ import {
   EvalPick,
   type EvalSuiteDto,
   type NewEvalBody,
+  NewEvalOrigin,
 } from '@10db/contracts';
 import type { Git } from '../git';
 
@@ -146,8 +147,9 @@ function caseLines(cases: NewEvalBody['cases']): string {
 function modelLines(request: NewEvalBody): string {
   const parts = [
     request.modelIds.length === 0
-      ? request.models === ''
-        ? 'Run it on the model the code uses today.'
+      ? // Pick Models writes no eval, and runs none.
+        request.models === '' && request.origin !== NewEvalOrigin.PickModels
+        ? 'Write it for the model the code uses today.'
         : ''
       : ['Models to compare:', ...request.modelIds.map((m) => `- \`${m}\``)].join('\n'),
     request.costCapUsd === null
