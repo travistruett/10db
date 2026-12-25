@@ -1327,6 +1327,12 @@ export function createPrWatch(input: {
     };
     for (const runId of runs) {
       const ofRun = fresh.filter((job) => job.runId === runId);
+      const next = {
+        ...done,
+        attempts: record.attempts + 1,
+        jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
+        names,
+      };
       try {
         await rerun(repo, runId, signal);
       } catch (error) {
@@ -1338,21 +1344,11 @@ export function createPrWatch(input: {
           'could not rerun a job with no runner',
         );
         // Counted and never asked for again: a refusal that repeated would otherwise ask every round.
-        done = {
-          ...done,
-          attempts: record.attempts + 1,
-          jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
-          names,
-        };
+        done = next;
         store('refused', detailOf(error));
         continue;
       }
-      done = {
-        ...done,
-        attempts: record.attempts + 1,
-        jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
-        names,
-      };
+      done = next;
       store('ran');
     }
     noRunnerSince.set(root.id, { head, at: nowMs });
