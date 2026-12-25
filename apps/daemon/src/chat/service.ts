@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { copyFiles, planningSwitch } from '../shape';
 import {
   ACTIVE_STATES,
+  agentWordsOf,
+  Answerer,
   CHAT_DEFAULT_TITLE,
   ChatTitleSource,
   ConflictError,
@@ -199,6 +201,8 @@ export interface ChatMessageInput {
   readonly pictures: readonly PastedFile[];
   /** The chat's dropped files the message is sent with; absent for none. */
   readonly fileIds?: readonly ConversationFileId[];
+  /** The words are 10db's own, whoever asked for them: kept with no agent's mark on them, only a note that one asked. */
+  readonly ours?: true;
 }
 
 export interface ChatService {
@@ -233,17 +237,19 @@ export interface ChatService {
   /**
    * The chat branch of the message route: the message stored queued, the chat touched, a turn asked for.
    * With `wait`, a turn Your folder keeps out waits for it to free, ahead of any task that hasn't started;
-   * the latest send's choice applies to everything queued.
+   * the latest send's choice applies to everything queued. An agent's message is stored under its mark, and
+   * refused (ForbiddenError) where the session has Full access, as its redo and send-now are.
    */
   send(
     conversationId: ConversationId,
     input: ChatMessageInput,
+    by: Answerer,
     folder?: FolderWhileHeld,
   ): ConversationItemRow;
   /** Stops the turn, or drops what waits for Your folder. */
   stop(conversationId: ConversationId): Promise<void>;
   /** Runs what waits for Your folder now, reading only. Refused with the engine's words when nothing waits. */
-  sendNow(conversationId: ConversationId): void;
+  sendNow(conversationId: ConversationId, by: Answerer): void;
   /**
    * A turn that needs Your folder found it taken as it began: its starters park, and run once the folder can be
    * the chat's, as a blocked Here send's do.
@@ -255,13 +261,15 @@ export interface ChatService {
   redo(
     conversationId: ConversationId,
     input: ChatMessageInput,
+    by: Answerer,
     folder?: FolderWhileHeld,
   ): Promise<ConversationItemRow>;
   /**
    * The line that resumes a session after the builder chose where it works, as a system line in the thread (the
    * builder reads `shown`, the agent `text`), and the turn it asks for: held behind the checkout when this session works there and a Board task has it.
+   * `by` is who chose. An agent's isn't sent where the session has Full access by now, and the thread says so.
    */
-  carryOn(chatId: ChatId, text: string, shown: string): void;
+  carryOn(chatId: ChatId, text: string, shown: string, by: Answerer): void;
   /** Seals a chat a daemon stop left half-handed to a task: its session ends. */
   seal(chatId: ChatId): Promise<void>;
   /**
@@ -405,12 +413,14 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     const conv = getConversation(state.db, conversationId);
     return conv.state !== null && BUSY.has(conv.state);
   };
+  // The open session says what the turn runs with; before one opens, what the turn was given as it started.
+  const runningAccess = (conversationId: ConversationId): boolean | null => {
+    const launch = engine.openLaunch(conversationId);
+    return launch === null ? engine.turnAccess(conversationId) : (launch.fullAccess ?? false);
+  };
   // A change is pending while the session that runs the turn was opened with other access than the stored choice.
   const accessPending = (chat: ChatRow): boolean => {
-    // The open session says what the turn runs with; before one opens, what the turn was given as it started.
-    const launch = engine.openLaunch(chat.conversationId);
-    const running =
-      launch === null ? engine.turnAccess(chat.conversationId) : (launch.fullAccess ?? false);
+    const running = runningAccess(chat.conversationId);
     return running !== null && running !== chat.fullAccess;
   };
   const refuseFullAccessChange = (chat: ReturnType<typeof getChat>, on: boolean): void => {
@@ -675,12 +685,12 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       return dtoOf(id);
     },
 
-    send(conversationId, input, folder) {
+    send(conversationId, input, by, folder) {
       const chat = requireChat(conversationId);
       refuseArchived(state.db, chat.projectId);
-      const item = post(conversationId, input);
+      const item = post(conversationId, input, by);
       dispatch(chat, conversationId, folder);
-      deps.planHeard?.(conversationId, item.id);
+      if (by === Answerer.Builder) deps.planHeard?.(conversationId, item.id);
       return item;
     },
 
@@ -694,8 +704,9 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       engine.releaseStarts(conversationId);
     },
 
-    sendNow(conversationId) {
+    sendNow(conversationId, by) {
       const chat = requireChat(conversationId);
+      engine.refuseAgent(conversationId, by);
       if (deps.folderHold.waiting(chat.id)) {
         stopWaiting(chat);
         return;
@@ -705,9 +716,11 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
 
     waiting: (conversationId) => deps.folderHold.waiting(requireChat(conversationId).id),
 
-    async redo(conversationId, input, folder) {
+    async redo(conversationId, input, by, folder) {
       const chat = requireChat(conversationId);
       refuseArchived(state.db, chat.projectId);
+      // Before the stop, so a refused redo stops nothing.
+      engine.refuseAgent(conversationId, by);
       if (chat.workPlace === WorkPlace.Moving) throw new ConflictError(MOVING_WORDS);
       deps.folderHold.cancelWait(chat.id);
       await engine.stop(conversationId);
@@ -715,15 +728,23 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
       const wait =
         (folder !== undefined || getChat(state.db, chat.id).fullAccess) && mustWait(chat);
       if (wait) engine.holdStarts(conversationId);
-      const edit = await engine.redo(conversationId, () => post(conversationId, input));
+      const edit = await engine.redo(conversationId, by === Answerer.Agent, () =>
+        post(conversationId, input, by),
+      );
       if (wait) watchFolder(chat);
-      deps.planHeard?.(conversationId, edit.id);
+      if (by === Answerer.Builder) deps.planHeard?.(conversationId, edit.id);
       return edit;
     },
 
-    carryOn(chatId, text, shown) {
+    carryOn(chatId, text, shown, by) {
       const chat = getChat(state.db, chatId);
-      post(chat.conversationId, { text, mentions: [], pictures: [] }, 'carry_on', shown);
+      post(
+        chat.conversationId,
+        { text, mentions: [], pictures: [], ours: true },
+        by,
+        'carry_on',
+        shown,
+      );
       dispatch(getChat(state.db, chatId), chat.conversationId, FolderWhileHeld.Wait);
     },
 
@@ -808,6 +829,7 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
   function post(
     conversationId: ConversationId,
     input: ChatMessageInput,
+    by: Answerer,
     purpose?: 'carry_on',
     shown?: string,
   ): ConversationItemRow {
@@ -817,34 +839,45 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     // A sealed chat runs no turn again: a message kept in it would wait for ever.
     if (getConversation(state.db, conversationId).state === ConversationState.Sealed)
       throw new ConflictError(SEALED_NO_MESSAGES);
-    return keepBuilderMessage(input, {
-      limits: {
-        maxChars: TASK_MESSAGE_MAX_CHARS,
-        maxPictures: TASK_MESSAGE_PICTURES_MAX,
-        maxPicturesBytes: TASK_MESSAGE_PICTURES_MAX_BYTES,
+    return keepBuilderMessage(
+      { ...input, by: input.ours === true ? Answerer.Builder : by },
+      {
+        limits: {
+          maxChars: TASK_MESSAGE_MAX_CHARS,
+          maxPictures: TASK_MESSAGE_PICTURES_MAX,
+          maxPicturesBytes: TASK_MESSAGE_PICTURES_MAX_BYTES,
+        },
+        filesDir: join(chatFolder(deps.dataDir, conversationId), 'pictures'),
+        write: (body, files) =>
+          state.write((ctx) => {
+            // A choice already made is not refused its line: the engine leaves one it may not send unsent.
+            if (purpose === undefined) engine.refuseAgent(conversationId, by);
+            const first = !hasItemOfKind(ctx.tx, conversationId, ConversationItemKind.Message);
+            const attached = droppedFilesOf(ctx.tx, conversationId, input.fileIds ?? []);
+            const row = insertItem(ctx, conversationId, {
+              author: ConversationItemAuthor.Builder,
+              kind: ConversationItemKind.Message,
+              body: {
+                text: body,
+                ...(input.mentions.length === 0 ? {} : { mentions: [...input.mentions] }),
+                ...(attached.length === 0 ? {} : { attached }),
+                ...(purpose === undefined ? {} : { purpose }),
+                ...(shown === undefined ? {} : { shown }),
+                ...(input.ours === true && by === Answerer.Agent ? { askedBy: by } : {}),
+              },
+            });
+            insertFiles(ctx, conversationId, row.id, files);
+            if (first && purpose === undefined)
+              setChatTitle(
+                ctx,
+                chat.id,
+                firstMessageTitle(agentWordsOf(body)),
+                ChatTitleSource.Agent,
+              );
+            touchChat(ctx, chat.id, ctx.now);
+            return row;
+          }),
       },
-      filesDir: join(chatFolder(deps.dataDir, conversationId), 'pictures'),
-      write: (body, files) =>
-        state.write((ctx) => {
-          const first = !hasItemOfKind(ctx.tx, conversationId, ConversationItemKind.Message);
-          const attached = droppedFilesOf(ctx.tx, conversationId, input.fileIds ?? []);
-          const row = insertItem(ctx, conversationId, {
-            author: ConversationItemAuthor.Builder,
-            kind: ConversationItemKind.Message,
-            body: {
-              text: body,
-              ...(input.mentions.length === 0 ? {} : { mentions: [...input.mentions] }),
-              ...(attached.length === 0 ? {} : { attached }),
-              ...(purpose === undefined ? {} : { purpose }),
-              ...(shown === undefined ? {} : { shown }),
-            },
-          });
-          insertFiles(ctx, conversationId, row.id, files);
-          if (first && purpose === undefined)
-            setChatTitle(ctx, chat.id, firstMessageTitle(body), ChatTitleSource.Agent);
-          touchChat(ctx, chat.id, ctx.now);
-          return row;
-        }),
-    });
+    );
   }
 }

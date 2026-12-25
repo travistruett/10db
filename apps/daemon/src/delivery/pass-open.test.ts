@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  Answerer,
   AccountKind,
   ConversationOwnerKind,
   ConversationProfile,
@@ -163,6 +164,7 @@ describe('opening a pass', () => {
         h.ctx,
         opened.pass.id,
         { pages: [], taskIds: [people.id], firstMessage: null },
+        Answerer.Builder,
         LEASE,
       );
 
@@ -505,7 +507,7 @@ describe('a pass opens in its own copy', () => {
         projectId: h.project.id,
         name: 'Polish pages',
         taskIds: [people.id],
-        send: { firstMessage: 'Start with the header' },
+        send: { firstMessage: 'Start with the header', by: Answerer.Builder },
       },
       { ...LEASE, copies: { start: () => undefined } },
     );

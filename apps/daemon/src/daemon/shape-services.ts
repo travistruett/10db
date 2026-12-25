@@ -254,15 +254,15 @@ export function createShapeServices(deps: {
     setOneWayPaths: (projectId, input) => ({
       paths: shape.setOneWayPaths(projectId, input.paths),
     }),
-    rehearseShape: (shapeId, input) => shape.rehearse(shapeId, input.proposalIds),
-    reviewShape: (shapeId, input) => shape.review(shapeId, input.proposalIds),
-    designReviewShape: (shapeId, input) => shape.designReview(shapeId, input.proposalIds),
+    rehearseShape: (shapeId, input, by) => shape.rehearse(shapeId, input.proposalIds, by),
+    reviewShape: (shapeId, input, by) => shape.review(shapeId, input.proposalIds, by),
+    designReviewShape: (shapeId, input, by) => shape.designReview(shapeId, input.proposalIds, by),
     shapeMockupImage: (shapeId, attachmentId) => shape.mockupImage(shapeId, attachmentId),
     approveShapeAttachment: (shapeId, attachmentId, input) => {
       shape.approveAttachment(shapeId, attachmentId, input.approved);
     },
-    figmaShapeAttachment: (shapeId, attachmentId, input) =>
-      shape.figma(shapeId, attachmentId, input),
+    figmaShapeAttachment: (shapeId, attachmentId, input, by) =>
+      shape.figma(shapeId, attachmentId, input, by),
     openFigmaFrame: (shapeId, attachmentId) => shape.openFigmaFrame(shapeId, attachmentId),
     dismissShapeFinding: (shapeId, findingId, input) => {
       shape.dismissFinding(shapeId, findingId, input.how);

@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AGENT_CLIENT_HEADER, AgentClient } from '@10db/contracts';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
-import { E2E_DATA, E2E_DIR } from './paths';
+import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { runSeed } from './run-seed';
 import { test } from './routed-test';
 import { auth } from './shape-project';
@@ -224,12 +225,67 @@ test('a deleted empty branch shows in the Factory Activity drawer, and Open and 
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Activity' });
   await expect(drawer.getByRole('button', { name: new RegExp(NOTICE_LINE) })).toBeVisible();
-  await drawer.getByLabel('Decided For You').check();
+  const shown = drawer.getByRole('radiogroup', { name: 'Show' });
+  await shown.locator('label', { hasText: 'Decided For You' }).click();
   await expect(drawer.getByRole('button', { name: new RegExp(NOTICE_LINE) })).toHaveCount(0);
 
   expect(await openTotal(request)).toBe(openBefore);
   expect(await openCardIds(request)).toEqual(cardsBefore);
   expect(await badgeText()).toBe(settled);
+});
+
+const Projects = z.array(
+  z.looseObject({
+    id: z.string(),
+    hazards: z.array(z.looseObject({ name: z.string(), globs: z.array(z.string()) })),
+  }),
+);
+
+test('an agent’s change of a setting shows its old and new value under Agents, and Undo puts the old one back', async ({
+  page,
+  request,
+}) => {
+  const schemaFiles = async (): Promise<string[] | undefined> => {
+    const response = await request.get(`${daemonUrl}/projects`, { headers: auth, maxRetries: 2 });
+    return Projects.parse(await response.json())
+      .find((project) => project.id === projectId)
+      ?.hazards.find((hazard) => hazard.name === 'schema')?.globs;
+  };
+  const setHazard = async (headers: Record<string, string>, globs: string[]): Promise<void> => {
+    const response = await request.patch(`${daemonUrl}/projects/${projectId}`, {
+      headers,
+      data: { hazards: [{ name: 'schema', globs, commands: [] }] },
+    });
+    expect(response.ok()).toBe(true);
+  };
+  await setHazard(auth, ['db/**']);
+  // Without the window's own header the caller is an agent, whatever token it holds. It may only add to a hazard.
+  await setHazard(
+    {
+      Authorization: `Bearer ${E2E_TOKEN}`,
+      [AGENT_CLIENT_HEADER]: AgentClient.ClaudeCode,
+    },
+    ['db/**', 'sql/**'],
+  );
+  expect(await schemaFiles()).toEqual(['db/**', 'sql/**']);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/factory?project=${projectId}`);
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Activity' });
+  const change = drawer.getByRole('button', {
+    name: /An agent changed Hazards: schema: db\/\*\* → db\/\*\*, sql\/\*\*/,
+  });
+  await expect(change).toBeVisible();
+  const shown = drawer.getByRole('radiogroup', { name: 'Show' });
+  await shown.locator('label', { hasText: 'Decided For You' }).click();
+  await expect(change).toHaveCount(0);
+  await shown.locator('label', { hasText: 'Agents' }).click();
+  await expect(change).toContainText('Says it is Claude Code');
+  await change.click();
+  await drawer.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(drawer.getByText('Undone', { exact: true })).toBeVisible();
+  expect(await schemaFiles()).toEqual(['db/**']);
 });
 
 const UpdateRows = z.object({

@@ -1,4 +1,11 @@
-import { DaemonEvent, EventType, TaskDto, TaskStatus } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  DaemonEvent,
+  EventType,
+  TaskDto,
+  TaskStatus,
+} from '@10db/contracts';
 import { getTaskKeptWork, insertBatch, setTaskKeptWork } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -87,7 +94,11 @@ describe('POST /tasks/:id/remove', () => {
 
     const res = await fetch(`${daemon.url}/tasks/${saved.id}/remove`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ discardSavedWork: true }),
     });
 

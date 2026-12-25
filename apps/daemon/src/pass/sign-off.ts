@@ -5,6 +5,7 @@ import {
   EventType,
   InboxKind,
   InboxState,
+  isFromAgent,
   Answerer,
   pageLabel,
   PASS_SIGN_OFF_CHOICE,
@@ -371,7 +372,8 @@ async function pageChange(
   const area = project.areas.find((a) => a.role === AreaRole.Page && task.areas.includes(a.name));
   return {
     page: area === undefined ? task.title : pageLabel(area),
-    asks: said(TaskMessageAuthor.Builder, TaskMessageKind.Message),
+    // What an agent wrote on the page is no ask of the builder's.
+    asks: said(TaskMessageAuthor.Builder, TaskMessageKind.Message).filter((m) => !isFromAgent(m)),
     replies: said(TaskMessageAuthor.Agent, TaskMessageKind.Reply),
     files: [...paths, ...shared],
     diff: patch,

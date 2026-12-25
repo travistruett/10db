@@ -1,6 +1,9 @@
 import {
+  DELEGATED_ANSWER_KEY,
   EventType,
+  NoticeDecider,
   NoticePostedData,
+  decidingRule,
   type ActivityPageDto,
   type ActivityPageQuery,
   type DecisionRule,
@@ -59,8 +62,14 @@ function filterOf(q: ActivityPageQuery): SQL[] {
           (SELECT ${schema.tasks.id} FROM ${schema.tasks} WHERE NOT ${ofActiveProject(schema.tasks.projectId)})))`,
     );
   }
+  // Only what 10db decided for the builder names a rule.
   if (q.decided !== undefined)
-    where.push(sql`json_extract(${events.data}, '$.decision') IS NOT NULL`);
+    where.push(sql`json_extract(${events.data}, '$.decision.rule') IS NOT NULL`);
+  if (q.agents !== undefined)
+    where.push(
+      sql`(json_extract(${events.data}, '$.decision.by') = ${NoticeDecider.Agent}
+        OR json_extract(${events.data}, '$.key') LIKE ${`${DELEGATED_ANSWER_KEY}%`})`,
+    );
   if (q.q !== undefined) {
     const pattern = likePattern(q.q);
     where.push(
@@ -86,6 +95,7 @@ export function pageActivity(db: DbReader, q: ActivityPageQuery): ActivityPageDt
     rows: page.rows.map((row) => {
       if (row.decision === undefined) return row;
       const { projectId } = row;
+      const rule = decidingRule(row.decision);
       let rules = projectId === null ? undefined : asking.get(projectId);
       if (projectId !== null && rules === undefined) {
         rules = askingRules(db, projectId);
@@ -93,7 +103,7 @@ export function pageActivity(db: DbReader, q: ActivityPageQuery): ActivityPageDt
       }
       return {
         ...row,
-        asking: rules?.has(row.decision.rule) ?? false,
+        asking: rule !== null && rules?.has(rule) === true,
         undone: undone.has(row.seq),
       };
     }),

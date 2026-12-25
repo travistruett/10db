@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { connectionFrom, httpApi, runCommand } from '@10db/agent-skill';
+import { connectionFrom, httpExchange, jsonApi, runCommand } from '@10db/agent-skill';
 import {
   AdmissionDto,
   BatchState,
@@ -159,8 +159,12 @@ async function read(...args: string[]): Promise<string> {
   };
   const connection = connectionFrom(skill.dataDir, (path) => readFileSync(path, 'utf8'));
   const lines: string[] = [];
+  const exchange = httpExchange(connection, version);
   await runCommand(args, {
-    api: httpApi(connection, version),
+    exchange,
+    api: jsonApi(exchange),
+    readInput: unavailable,
+    writeNew: unavailable,
     out: (line) => lines.push(line),
     cwd: skill.home,
     git: unavailable,

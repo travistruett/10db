@@ -135,6 +135,8 @@ export interface Runtime {
   closing: Promise<void>;
   /** The turn starters the running turn began with. */
   starters: ConversationItemId[];
+  /** Whether those were agents' messages; the builder's wait for a turn of their own while it runs, and the reverse. */
+  agentsTurn: boolean;
   inTurn: boolean;
   /** How the turn that ended last ended, for `on_turn_ended`. */
   ended: TurnEnd['how'];
@@ -193,6 +195,7 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
     chain: Promise.resolve(),
     closing: Promise.resolve(),
     starters: [],
+    agentsTurn: false,
     inTurn: false,
     ended: 'complete',
     idle: null,

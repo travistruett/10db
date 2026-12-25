@@ -1,4 +1,5 @@
 import {
+  type Answerer,
   ChatTitleSource,
   ConflictError,
   InvalidError,
@@ -67,7 +68,7 @@ export interface RadarTopics {
    * Starts the draft's conversation, once: a Plan chat in its first project, linked and titled, then the first
    * message. A draft that has one returns it unchanged; a topic that is not a draft is a conflict.
    */
-  conversation(id: ResearchTopicId): ResearchTopicDto;
+  conversation(id: ResearchTopicId, by: Answerer): ResearchTopicDto;
   patch(id: ResearchTopicId, patch: ResearchTopicPatch): ResearchTopicDto;
   save(id: ResearchTopicId): ResearchTopicDto;
   pause(id: ResearchTopicId): ResearchTopicDto;
@@ -276,7 +277,7 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       return dtoOf(row.id);
     },
 
-    conversation(id) {
+    conversation(id, by) {
       const row = requireResearchTopic(state.db, id);
       if (row.state !== TopicState.Draft)
         throw new ConflictError('Only a draft has a conversation to start.');
@@ -303,11 +304,11 @@ export function createRadarTopics(deps: RadarTopicsDeps): RadarTopics {
       }
       // A chat that has never had a message (the first send threw) gets its setup message on the retry.
       if (chat.lastActivityAt === null)
-        deps.chat.send(chat.conversationId, {
-          text: topicDraftFirstMessage(row.id),
-          mentions: [],
-          pictures: [],
-        });
+        deps.chat.send(
+          chat.conversationId,
+          { text: topicDraftFirstMessage(row.id), mentions: [], pictures: [], ours: true },
+          by,
+        );
       return dtoOf(id);
     },
 

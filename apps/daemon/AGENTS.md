@@ -37,9 +37,9 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
 - Listen on `127.0.0.1` only. The share listener is a second `127.0.0.1` port behind `tailscale serve`, tailnet only;
   `api/auth-matrix.ts` says which credential each route takes on each listener
   (`decisions/2026-11-25-a-shared-mac-answers-on-its-tailnet-address.md`).
-- A route, project field or judge decision that lets agents do more is named in `api/builder-only-settings.ts` in the
-  same commit; only the builder's window or a paired device, sending the builder's answerer header, reaches it
-  (`decisions/2026-12-03-settings-that-widen-what-agents-may-do-are-builder-only.md`).
+- A route, project field or judge decision that lets agents do more is the builder's in the table of actions
+  (`api/actions/`) in the same commit; only the builder's window or a paired device, sending the builder's answerer
+  header, reaches it (`decisions/2026-12-25-agents-reach-every-action-but-four-groups.md`).
 - A bearer secret is never compared with `===`: the UI, dev-UI and render tokens go through `same-token/`
   (SHA-256 digests and `timingSafeEqual`), and device tokens through `devices/tokens.ts`.
 - Browser origins: only the Tauri webview's are built in. `TENDB_DEV_UI_ORIGIN` opts one loopback http origin in

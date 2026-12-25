@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  Answerer,
   PassClosePageChoice,
   PassNoticeKind,
   TaskMessageAuthor,
@@ -192,6 +193,7 @@ describe('the check after each turn', () => {
       w.h.ctx,
       passId(),
       { pages: ['billing', 'admin'], taskIds: [], firstMessage: null },
+      Answerer.Builder,
       { leaseMs: 60_000, putBack: nothingKept },
     );
     const pageOf = (area: string): TaskDto => {

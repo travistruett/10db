@@ -167,7 +167,8 @@ export function ConversationList({
 }: ConversationListProps) {
   const rows = conversationRows(entries);
   // The builder's newest message: a new one is theirs just sent, which brings the list to its end.
-  const lastSent = entries.findLast((entry) => entry.kind === 'builder')?.id ?? null;
+  const lastSent =
+    entries.findLast((entry) => entry.kind === 'builder' && entry.sender === undefined)?.id ?? null;
   const articles = conversationArticles(unfolded ? rows : collapseWork(rows, working));
   const marked = new Set(highlight?.ids ?? []);
   const targetIndex =
@@ -546,12 +547,18 @@ interface ArticleProps {
 /** One message: a hidden heading saying who speaks, then its rows. */
 function Article({ article, marked, loadFull, onAllow, agentLabel }: ArticleProps) {
   const heading = useId();
+  const asker =
+    article.rows
+      .map((row) =>
+        row.kind === 'entry' && row.entry.kind === 'builder' ? row.entry.sender : undefined,
+      )
+      .find((sender) => sender !== undefined) ?? 'You';
   return (
     <article aria-labelledby={heading}>
       <VisuallyHidden {...{ [FIND_SKIP_ATTRIBUTE]: true }}>
         <h2 id={heading}>
           {article.speaker === 'builder'
-            ? 'You'
+            ? asker
             : article.continued
               ? `${agentLabel}, continued`
               : agentLabel}

@@ -1,6 +1,9 @@
 import {
+  Answerer,
   ConflictError,
+  NoticeDecider,
   NotFoundError,
+  decidingRule,
   type AccountId,
   type DecisionRule,
   type NoticeDecision,
@@ -26,6 +29,7 @@ import {
 import type { StateStore } from '../events';
 import { postNotice } from './notice';
 import { postRuleAsksNotice, type UndoneLine } from './rule-asks-card';
+import { LASTING } from './agent-changes';
 
 /** What the builder does to an Activity row that reports a decision 10db made for them. */
 export interface ActivityActions {
@@ -34,7 +38,7 @@ export interface ActivityActions {
    * `ConflictError` for one that can't be undone or was already undone. The row's rule then stays as it
    * was; Undo undoes one move, Ask Me Next Time changes the rule. A move that fails marks nothing.
    */
-  undo(seq: number): Promise<void>;
+  undo(seq: number, by?: Answerer): Promise<void>;
   /**
    * Sets the row's rule to ask (or back to deciding) in the row's project, so the rule's next
    * occurrence is a card. A `NotFoundError` for a row that is no decision of a project.
@@ -57,6 +61,11 @@ export interface UndoMoves {
   cancelSignInRepair(projectId: ProjectId, taskId: TaskId): Promise<void>;
   /** Makes a removed hand-made worktree again; a `ConflictError` when its path or branch is not as it was. */
   restoreWorktree(action: Extract<UndoAction, { kind: 'restore_worktree' }>): Promise<void>;
+  /** Puts a project's settings back; a `ConflictError` naming those that changed since the agent set them. */
+  restoreProjectFields(
+    action: Extract<UndoAction, { kind: 'restore_project_fields' }>,
+    by: Answerer,
+  ): Promise<void>;
 }
 
 export function createActivityActions(deps: {
@@ -78,7 +87,8 @@ export function createActivityActions(deps: {
     const found: UndoneLine[] = [];
     for (const seq of [...undoneRows(ctx.tx)].reverse()) {
       const notice = getPostedNotice(ctx.tx, seq);
-      if (notice?.data.projectId !== projectId || notice.data.decision?.rule !== rule) continue;
+      if (notice?.data.projectId !== projectId || decidingRule(notice.data.decision) !== rule)
+        continue;
       found.unshift({ line: notice.data.line, at: notice.at });
       if (found.length === RULE_UNDOS_TO_ASK) break;
     }
@@ -97,7 +107,7 @@ export function createActivityActions(deps: {
   }
 
   /** Each kind of `UndoAction` is one move; a move that fails throws and the row stays as it was. */
-  async function perform(action: UndoAction): Promise<void> {
+  async function perform(action: UndoAction, by: Answerer): Promise<void> {
     switch (action.kind) {
       case 'move_project':
         deps.moves.moveProject(action.projectId, action.accountId);
@@ -117,17 +127,22 @@ export function createActivityActions(deps: {
             throw new ConflictError('None of these tasks is removed any more');
         });
         return;
+      case 'restore_project_fields':
+        await deps.moves.restoreProjectFields(action, by);
+        return;
     }
   }
 
   return {
-    async undo(seq) {
+    async undo(seq, by = Answerer.Builder) {
       const { data, decision } = decidedRow(seq);
+      const what = decision.by === NoticeDecider.Agent ? 'change' : 'decision';
+      const byAgent = by === Answerer.Agent;
       if (decision.undo.state === 'final') {
-        throw new ConflictError(`This decision can't be undone now: ${decision.undo.reason}`);
+        throw new ConflictError(`This ${what} can't be undone now: ${decision.undo.reason}`);
       }
-      if (undoneRows(db).has(seq)) throw new ConflictError('This decision was already undone');
-      await perform(decision.undo.action);
+      if (undoneRows(db).has(seq)) throw new ConflictError(`This ${what} was already undone`);
+      await perform(decision.undo.action, by);
       deps.state.write((ctx) => {
         markRowUndone(ctx, seq);
         postNotice(ctx, {
@@ -135,20 +150,24 @@ export function createActivityActions(deps: {
           taskId: data.taskId,
           key: `undo:${String(seq)}`,
           tone: 'info',
-          line: `Undone: ${data.line}`,
-          body: `You undid this decision from Activity.\n\n${data.body}`,
+          line: `${byAgent ? 'Undone by an agent' : 'Undone'}: ${data.line}`,
+          body: `${byAgent ? 'An agent' : 'You'} undid this ${what} from Activity.\n\n${data.body}`.trimEnd(),
+          ...(byAgent
+            ? { decision: { by: NoticeDecider.Agent, client: null, undo: LASTING } }
+            : {}),
         });
         // A rule asks per project: an app's row has none, so it counts toward nothing.
-        if (data.projectId !== null) countUndo(ctx, data.projectId, decision.rule);
+        const rule = decidingRule(decision);
+        if (data.projectId !== null && rule !== null) countUndo(ctx, data.projectId, rule);
       });
     },
     askNextTime(seq, asking) {
       const { data, decision } = decidedRow(seq);
       const { projectId } = data;
-      if (projectId === null) {
+      const rule = decidingRule(decision);
+      if (projectId === null || rule === null) {
         throw new NotFoundError('Activity decision of a project', String(seq));
       }
-      const rule: DecisionRule = decision.rule;
       if (isRuleAsking(db, projectId, rule) === asking) return;
       deps.state.write((ctx) => {
         setRuleAsking(ctx, projectId, rule, asking);

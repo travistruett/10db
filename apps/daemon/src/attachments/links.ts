@@ -1,6 +1,8 @@
 import { realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, normalize } from 'node:path';
 import {
+  Answerer,
+  ForbiddenError,
   InvalidError,
   TaskLinkKind,
   type PermissionRuleDto,
@@ -10,6 +12,7 @@ import {
 } from '@10db/contracts';
 import {
   deleteTaskLink,
+  getProject,
   getTask,
   insertTaskLink,
   listTaskLinks,
@@ -48,8 +51,25 @@ function read(path: string): { readonly kind: TaskLinkKind; readonly real: strin
   }
 }
 
-/** Why a path can't be linked, in the builder's words; null when it can. */
-function refusal(deps: Pick<LinkDeps, 'home' | 'dataDir'>, path: string): string | null {
+/** Whether a path, as written and as it resolves, is the project's repository or in it. */
+function placeIn(
+  repoPath: string,
+  path: string,
+): { readonly spelled: boolean; readonly real: boolean } {
+  const repo = [repoPath, read(repoPath).real ?? repoPath];
+  const within = (one: string): boolean => repo.some((root) => isEqualOrUnder(one, root));
+  return { spelled: within(path), real: within(read(path).real ?? path) };
+}
+
+/**
+ * Why a path can't be linked, in the builder's words; null when it can. One in the repository must stay in it: a
+ * session writes there, and could swap a linked folder for a link to anywhere in the home.
+ */
+function refusal(
+  deps: Pick<LinkDeps, 'home' | 'dataDir'>,
+  repoPath: string,
+  path: string,
+): string | null {
   if (!isAbsolute(path)) return `Give an absolute path, or one under ~/, not ${path}`;
   if (GLOB_CHARACTER.test(path)) return 'Name one file or folder, with no glob characters';
   if (!isEqualOrUnder(path, deps.home) || isEqualOrUnder(deps.home, path))
@@ -68,6 +88,9 @@ function refusal(deps: Pick<LinkDeps, 'home' | 'dataDir'>, path: string): string
       if (isEqualOrUnder(spelling, secret) || isEqualOrUnder(secret, spelling))
         return `${path} can't be linked: it is or holds ${secret}, which 10db never lets a session read`;
   if (!isSandboxPath(found.real)) return `${path} can't be linked: a sandbox can't open that path`;
+  const place = placeIn(repoPath, path);
+  if (place.spelled && !place.real)
+    return `${path} can't be linked: it leads out of the project's repository. Link ${found.real} itself`;
   return null;
 }
 
@@ -82,12 +105,22 @@ const toDto = (row: TaskLinkRow): TaskLinkDto => ({
 /**
  * Links a file or folder in the builder's home to a task. Throws NotFoundError for an unknown task and
  * InvalidError, saying why, for a path that can't be linked: outside the home, under a folder macOS keeps
- * from the daemon, gone, or one that is or holds what no session may read.
+ * from the daemon, gone, or one that is or holds what no session may read. A link is a standing leave to read, so
+ * an agent links only what is in the project's repository: ForbiddenError for anything else.
  */
-export function addTaskLink(deps: LinkDeps, taskId: TaskId, spelled: string): TaskLinkDto {
-  getTask(deps.state.db, taskId);
+export function addTaskLink(
+  deps: LinkDeps,
+  taskId: TaskId,
+  spelled: string,
+  by: Answerer,
+): TaskLinkDto {
+  const { repoPath } = getProject(deps.state.db, getTask(deps.state.db, taskId).projectId);
   const path = normalize(expandHome(spelled.trim(), deps.home));
-  const why = refusal(deps, path);
+  if (by !== Answerer.Builder && !placeIn(repoPath, path).spelled)
+    throw new ForbiddenError(
+      `Only you can do this, in the 10db app: link a path outside the project's repository, which every session of the task may then read. To give the task a file, attach a copy of it (--attach <path>)`,
+    );
+  const why = refusal(deps, repoPath, path);
   if (why !== null) throw new InvalidError(why);
   return toDto(deps.state.write((ctx) => insertTaskLink(ctx, taskId, path)));
 }
@@ -128,11 +161,12 @@ export function linksForSession(
   readonly links: readonly LinkForSession[];
   readonly rules: readonly Pick<PermissionRuleDto, 'toolName' | 'pattern'>[];
 } {
+  const { repoPath } = getProject(db, getTask(db, taskId).projectId);
   const links: LinkForSession[] = [];
   const paths = new Set<string>();
   for (const row of listTaskLinks(db, taskId)) {
     const found = read(row.path);
-    if (found.real === null || refusal(deps, row.path) !== null) {
+    if (found.real === null || refusal(deps, repoPath, row.path) !== null) {
       links.push({ path: row.path, kind: TaskLinkKind.Gone });
       continue;
     }

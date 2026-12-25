@@ -1,17 +1,17 @@
 import {
   ANSWERER_HEADER,
   Answerer,
+  CopyId,
   SKILL_VERSION_HEADER,
   DevUiConnectionDto,
-  JudgeDecision,
   mintId,
   NONE_ANSWERED_BY_AGENTS,
 } from '@10db/contracts';
+import { inspect } from 'node:util';
 import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
 import { devUiMayRead } from '../screens';
-import { AGENT_SKILL_ALLOWED, AGENT_SKILL_REFUSAL } from './agent-skill-access';
-import { BUILDER_ONLY_SETTING_REFUSAL, BUILDER_ONLY_SETTINGS } from './builder-only-settings';
+import { ACTIONS, agentRefusal, Who } from './actions';
 import { createApp, MAX_BODY_BYTES } from './app';
 
 const TOKEN = 'ui-token-for-tests';
@@ -47,6 +47,7 @@ function app(
   });
 }
 const auth = { headers: { Authorization: `Bearer ${TOKEN}` } };
+const BUILDER = { ...auth.headers, [ANSWERER_HEADER]: Answerer.Builder };
 
 describe('the skill version check', () => {
   it('answers 401 before it compares versions', async () => {
@@ -123,155 +124,83 @@ describe('who answered a card', () => {
     expect(reached).toBe(1);
   });
 
-  it('lets only the builder widen what agents may do', async () => {
-    const calls = { patchProject: 0, patchJudge: 0 };
-    const services = stubServices({
-      patchProject: () => {
-        calls.patchProject += 1;
-        throw new Error('reached patchProject');
-      },
-      patchJudge: () => {
-        calls.patchJudge += 1;
-        throw new Error('reached patchJudge');
-      },
-    });
-    const api = app(services);
-    const builder = { ...auth.headers, [ANSWERER_HEADER]: Answerer.Builder };
-    const send = (method: string, path: string, headers: Record<string, string>, body: object) =>
-      api.request(path, {
-        method,
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-    const refusal = JSON.stringify(BUILDER_ONLY_SETTING_REFUSAL);
+  /** Every credential that isn't the builder's own call: an agent's token whatever it says, and the window's bare. */
+  const NOT_THE_BUILDER: readonly Record<string, string>[] = [
+    { Authorization: `Bearer ${SKILL_TOKEN}` },
+    { Authorization: `Bearer ${SKILL_TOKEN}`, [ANSWERER_HEADER]: Answerer.Builder },
+    auth.headers,
+    { ...auth.headers, [ANSWERER_HEADER]: Answerer.Agent },
+  ];
 
-    for (const route of Object.keys(BUILDER_ONLY_SETTINGS)) {
+  it('refuses an agent a route if and only if the table of actions says so', async () => {
+    const api = app();
+    const answer = async (route: string, headers: Record<string, string>) => {
       const [method = '', pattern = ''] = route.split(' ');
-      const path = pattern.replace(/:(\w+)/g, (_, name: string) => `${name}-1`);
-      const bare = await send(method, path, auth.headers, {});
-      expect(bare.status, route).toBe(403);
-      expect(await bare.text(), route).toBe(refusal);
-      const agent = { ...auth.headers, [ANSWERER_HEADER]: Answerer.Agent };
-      expect((await send(method, path, agent, {})).status, route).toBe(403);
-      const skill = { Authorization: `Bearer ${SKILL_TOKEN}`, [ANSWERER_HEADER]: Answerer.Builder };
-      expect((await send(method, path, skill, {})).status, route).toBe(403);
-      expect(await (await send(method, path, builder, {})).text(), route).not.toBe(refusal);
+      const res = await api.request(
+        pattern.replace(/:(\w+)/g, (_, name: string) => `${name}-1`),
+        {
+          method,
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          ...(method === 'GET' ? {} : { body: '{}' }),
+        },
+      );
+      return { status: res.status, text: await res.text() };
+    };
+    const wrong: string[] = [];
+    for (const [route, { who }] of Object.entries(ACTIONS)) {
+      // Another credential's routes: the served app and a device's pairing take none, the stream a ticket.
+      if (/^\w+ (\/app(\/\*)?|\/devices\/pair|\/events\/stream)$/.test(route)) continue;
+      const refusal = JSON.stringify(agentRefusal(route));
+      const open = who === Who.Agent || who === Who.Partly;
+      for (const headers of NOT_THE_BUILDER) {
+        const { status, text } = await answer(route, headers);
+        // One that asks first isn't refused, and doesn't run either.
+        const wrongly =
+          who === Who.AskFirst
+            ? status < 400 || status === 401 || status === 403
+            : // The credential's own check may refuse it first, with a 401.
+              open
+              ? status === 403 || status === 401
+              : status !== 401 && text !== refusal;
+        if (wrongly) wrong.push(`${route} (${who}) -> ${String(status)} ${text}`);
+      }
+      if (refusal !== 'null' && (await answer(route, BUILDER)).text === refusal)
+        wrong.push(`${route}, the builder`);
     }
-
-    const project = `/projects/${mintId('Project')}`;
-    const widened = await send('PATCH', project, auth.headers, { sandboxDocker: true });
-    expect(widened.status).toBe(403);
-    expect(await widened.text()).toBe(refusal);
-    expect(calls.patchProject).toBe(0);
-    await send('PATCH', project, auth.headers, { name: 'x' });
-    expect(calls.patchProject).toBe(1);
-    await send('PATCH', project, builder, { sandboxDocker: true });
-    expect(calls.patchProject).toBe(2);
-
-    const floor = { decisions: { [JudgeDecision.CrossesLimit]: { floor: 0.5 } } };
-    const judge = await send('PATCH', '/judge', auth.headers, floor);
-    expect(judge.status).toBe(403);
-    expect(await judge.text()).toBe(refusal);
-    expect(calls.patchJudge).toBe(0);
-    await send('PATCH', '/judge', builder, floor);
-    expect(calls.patchJudge).toBe(1);
+    expect(wrong).toEqual([]);
   });
 
-  it("refuses the skill's token every builder-side route, and only those", async () => {
-    const calls = {
-      approve: 0,
-      lanes: 0,
-      removeHost: 0,
-      runSkips: 0,
-      connect: 0,
-      liveSystems: 0,
-      patchChat: 0,
-    };
-    const services = stubServices({
-      approveYourMcpServer: () => {
-        calls.approve += 1;
-        throw new Error('reached approveYourMcpServer');
-      },
-      connectService: () => {
-        calls.connect += 1;
-        throw new Error('reached connectService');
-      },
-      setLiveSystems: () => {
-        calls.liveSystems += 1;
-        throw new Error('reached setLiveSystems');
-      },
-      patchChat: () => {
-        calls.patchChat += 1;
-        throw new Error('reached patchChat');
-      },
-      setLanePermissions: (autoMode) => {
-        calls.lanes += 1;
-        return { autoMode };
-      },
-      removeNetworkHost: () => {
-        calls.removeHost += 1;
-        throw new Error('reached removeNetworkHost');
-      },
-      runSkippedCalls: () => {
-        calls.runSkips += 1;
-        throw new Error('reached runSkippedCalls');
-      },
-    });
-    const api = app(services);
-    const skill = { Authorization: `Bearer ${SKILL_TOKEN}` };
-    const send = (method: string, path: string, headers: Record<string, string>, body?: object) =>
-      api.request(path, {
-        method,
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-    const hostPath = `/projects/${mintId('Project')}/network-hosts/api.example.com`;
-    const refused: [string, string, object?][] = [
-      ['POST', '/devices/pairing-code'],
-      ['PUT', '/sharing', { enabled: true }],
-      ['DELETE', `/devices/${mintId('Device')}`],
-      ['POST', '/settings/trust/mcp-servers/approve', {}],
-      ['PUT', '/settings/lane-permissions', { autoMode: true }],
-      ['DELETE', hostPath],
-      ['POST', `/workstreams/${mintId('Workstream')}/skips/run?routine=true`],
-      ['POST', '/settings/connect/linear', { projectId: mintId('Project') }],
-      ['PUT', `/projects/${mintId('Project')}/live-systems`, { liveSystems: [] }],
-      ['PATCH', `/chats/${mintId('Chat')}`, { fullAccess: true }],
-    ];
-    for (const [method, path, body] of refused)
-      expect((await send(method, path, skill, body)).status, `${method} ${path}`).toBe(403);
-    expect(calls).toEqual({
-      approve: 0,
-      lanes: 0,
-      removeHost: 0,
-      runSkips: 0,
-      connect: 0,
-      liveSystems: 0,
-      patchChat: 0,
-    });
-
-    expect((await send('POST', '/devices/pairing-code', auth.headers)).status).toBe(501);
-    const lanes = await send(
-      'PUT',
-      '/settings/lane-permissions',
-      { ...auth.headers, [ANSWERER_HEADER]: Answerer.Builder },
-      { autoMode: true },
+  it('answers an agent that opens an app with its plain address, and the builder with the sign-in link', async () => {
+    const link = 'http://me:pass@127.0.0.1:4100/login?token=s3cret#t';
+    const opened = {
+      ok: true,
+      url: link,
+      signedIn: true,
+      copyId: CopyId.parse('0a1b2c3d4e5f'),
+      signedOutBecause: null,
+      route: '/settings',
+    } as const;
+    const api = app(
+      stubServices({
+        openProjectApp: () => Promise.resolve(opened),
+        openTaskPreview: () => Promise.resolve(opened),
+      }),
     );
-    expect(lanes.status).toBe(200);
-    await send('DELETE', hostPath, auth.headers);
-    expect(calls).toMatchObject({ lanes: 1, removeHost: 1 });
-
-    expect((await send('GET', '/projects', skill)).status).toBe(200);
-    expect((await send('PATCH', `/tasks/${mintId('Task')}`, skill, {})).status).not.toBe(403);
+    for (const path of [`/projects/${mintId('Project')}/app`, `/tasks/${mintId('Task')}/preview`]) {
+      const answer = async (headers: Record<string, string>): Promise<unknown> =>
+        (await api.request(path, { method: 'POST', headers })).json();
+      for (const headers of NOT_THE_BUILDER)
+        expect(await answer(headers), path).toEqual({
+          ...opened,
+          url: 'http://127.0.0.1:4100/',
+          signedIn: false,
+        });
+      expect(await answer(BUILDER), path).toEqual(opened);
+    }
   });
 
-  it("refuses the skill's token every route it doesn't call, and a project's settings", async () => {
-    const calls = {
-      patchProject: 0,
-      patchAccount: 0,
-      acceptProposal: 0,
-      startEvalLive: 0,
-    };
+  it('keeps the account and the cap of a live eval for the builder', async () => {
+    let started = 0;
     const services = stubServices({
       evalLiveBilling: () =>
         Promise.resolve({
@@ -287,69 +216,58 @@ describe('who answered a card', () => {
           keyLimitRemainingUsd: null,
         }),
       startEvalLive: () => {
-        calls.startEvalLive += 1;
+        started += 1;
         throw new Error('reached startEvalLive');
-      },
-      patchProject: () => {
-        calls.patchProject += 1;
-        throw new Error('reached patchProject');
-      },
-      patchAccount: () => {
-        calls.patchAccount += 1;
-        throw new Error('reached patchAccount');
-      },
-      acceptProposal: () => {
-        calls.acceptProposal += 1;
-        throw new Error('reached acceptProposal');
       },
     });
     const api = app(services);
-    const skill = { Authorization: `Bearer ${SKILL_TOKEN}` };
-    const send = (method: string, path: string, body?: object) =>
+    const send = (method: string, path: string, headers: Record<string, string>, body?: object) =>
       api.request(path, {
         method,
-        headers: { ...skill, 'Content-Type': 'application/json' },
+        headers: { ...headers, 'Content-Type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     const project = `/projects/${mintId('Project')}`;
     const liveRuns = `${project}/evals/quality/live/runs`;
     const refused: [string, string, object?][] = [
-      // A live eval the skill starts bills the account 10db picks, at the default cap or lower.
       ['POST', liveRuns, { previewHash: 'hash', accountId: mintId('Account') }],
       ['POST', liveRuns, { previewHash: 'hash', capUsd: 1.5 }],
       ['GET', `${project}/evals/quality/live/billing?account=${mintId('Account')}`],
-      ['PATCH', project, { gateCommand: 'make gate' }],
-      ['PATCH', project, { hazards: [], gateCommand: 'make gate' }],
-      ['PATCH', project, { guestBrowserHosts: ['api.example.com'] }],
-      ['PATCH', `/accounts/${mintId('Account')}`, { label: 'Work' }],
-      ['POST', `/proposals/${mintId('Proposal')}/accept`, {}],
-      ['POST', `${project}/evals/live/runs/${mintId('EvalLiveRun')}/stop`, {}],
     ];
-    const refusal = JSON.stringify(AGENT_SKILL_REFUSAL);
-    for (const [method, path, body] of refused) {
-      const res = await send(method, path, body);
-      expect(res.status, `${method} ${path}`).toBe(403);
-      expect(await res.text(), `${method} ${path}`).toBe(refusal);
-    }
-    expect(calls).toEqual({
-      patchProject: 0,
-      patchAccount: 0,
-      acceptProposal: 0,
-      startEvalLive: 0,
+    for (const headers of NOT_THE_BUILDER)
+      for (const [method, path, body] of refused)
+        expect((await send(method, path, headers, body)).status, `${method} ${path}`).toBe(403);
+    expect(started).toBe(0);
+
+    const agent = { Authorization: `Bearer ${SKILL_TOKEN}` };
+    await send('POST', liveRuns, agent, { previewHash: 'hash', capUsd: 1 });
+    await send('POST', liveRuns, BUILDER, { previewHash: 'hash', capUsd: 1.5 });
+    expect(started).toBe(2);
+  });
+});
+
+describe("an answer whose secrets couldn't be taken out for an agent", () => {
+  it('is never sent, and says that the action may have run', async () => {
+    const logged: unknown[] = [];
+    const services = stubServices({
+      openTaskPreview: () =>
+        Promise.resolve({
+          ok: true,
+          url: 'no address?token=m4rkedsecret',
+          signedIn: true,
+          copyId: CopyId.parse('0a1b2c3d4e5f'),
+          signedOutBecause: null,
+          route: '/',
+        }),
     });
-
-    await send('PATCH', project, { hazards: [] });
-    expect(calls.patchProject).toBe(1);
-    await send('POST', liveRuns, { previewHash: 'hash', capUsd: 1 });
-    expect(calls.startEvalLive).toBe(1);
-
-    // Every route the skill calls reaches its handler, whatever the handler then answers.
-    for (const route of Object.keys(AGENT_SKILL_ALLOWED)) {
-      const [method = '', pattern = ''] = route.split(' ');
-      const path = pattern.replace(/:(\w+)/g, (_, name: string) => `${name}-1`);
-      const res = await send(method, path, method === 'GET' ? undefined : {});
-      expect(await res.text(), route).not.toBe(refusal);
-    }
+    const res = await app(services, (error) => logged.push(error)).request(
+      `/tasks/${mintId('Task')}/preview`,
+      { method: 'POST', headers: { Authorization: `Bearer ${SKILL_TOKEN}` } },
+    );
+    const said = await res.text();
+    expect([res.status, said]).toEqual([500, expect.stringContaining('may have run')]);
+    expect(logged).toHaveLength(1);
+    expect(said + inspect(logged, { depth: null })).not.toContain('m4rkedsecret');
   });
 });
 
@@ -374,9 +292,11 @@ describe('API', () => {
     });
 
     it('is handed to the app over its full token only, and exists only with a dev UI origin', async () => {
-      const res = await devApp(DEV_TOKEN).request('/dev-ui/connection', auth);
+      const res = await devApp(DEV_TOKEN).request('/dev-ui/connection', { headers: BUILDER });
       expect(DevUiConnectionDto.parse(await res.json())).toEqual({ token: DEV_TOKEN });
-      expect((await devApp(null).request('/dev-ui/connection', auth)).status).toBe(404);
+      expect((await devApp(null).request('/dev-ui/connection', { headers: BUILDER })).status).toBe(
+        404,
+      );
       expect((await devApp(null).request('/projects', as(DEV_TOKEN))).status).toBe(401);
     });
   });

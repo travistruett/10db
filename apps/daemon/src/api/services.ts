@@ -1,4 +1,5 @@
 import type {
+  AgentClient,
   OnboardingRunDto,
   OnboardingAllowHostsBody,
   OnboardingCommitBody,
@@ -254,6 +255,7 @@ import type {
   AppliesDto,
   AppliesQuery,
   TagRecords,
+  TagRecordsDryRunDto,
   TagRecordsDto,
   TagSuggestionAsk,
   TagSuggestionsDto,
@@ -376,7 +378,6 @@ import type {
   ProposalVerdictAccept,
   ProposalVerdictReject,
   ProvenanceDto,
-  RigorSource,
   PassOpenInEditorRequest,
   PassTurnFileDiffDto,
 } from '@10db/contracts';
@@ -491,6 +492,21 @@ export interface TaskLookupServices {
   getWorkstream(id: WorkstreamId): WorkstreamDto;
 }
 
+/** An agent that calls the API. */
+export interface AgentCaller {
+  /** The tool it says it runs in; null when it doesn't say. */
+  readonly client: AgentClient | null;
+}
+
+/** A change an agent is about to make over the API. */
+export interface AgentCall extends AgentCaller {
+  /** The action's name, and what the agent did by it, as the table has them. */
+  readonly action: string;
+  readonly did: string;
+  /** What the path holds, by the name of each parameter. */
+  readonly params: Readonly<Record<string, string>>;
+}
+
 /** A builder's message to a conversation, as its routes read it. */
 export interface BuilderMessage {
   readonly text: string;
@@ -531,7 +547,8 @@ export interface ApiServices extends PlanRecordServices {
   removeProjectIcon(projectId: ProjectId): ProjectDto;
   /**
    * Move Open Tasks: moves every open task that may move to the project's saved Where Tasks Work and
-   * answers what moved and what stayed, with a reason for each. `dryRun` answers the same and writes nothing.
+   * answers what moved and what stayed, with a reason for each. `dryRun` answers the same, says so and writes
+   * nothing.
    */
   moveProjectTasks(projectId: ProjectId, input: PlacementMoveRequest): OpenTaskMove;
   /** The project's icon; NotFoundError when it has none. */
@@ -540,7 +557,7 @@ export interface ApiServices extends PlanRecordServices {
     readonly mediaType: TaskPictureKind;
   };
   /** Registers the project and allows the registries its package files name. */
-  createProject(input: ProjectInput): Promise<ProjectDto>;
+  createProject(input: ProjectInput, by: Answerer): Promise<ProjectDto>;
   /** Every task of the project, whole; the project's list route sends each as the row `toTaskRow` makes. */
   listTasks(projectId: ProjectId): TaskDto[];
   /**
@@ -552,14 +569,11 @@ export interface ApiServices extends PlanRecordServices {
   getTask(taskId: TaskId): TaskDto;
   /**
    * Throws InvalidError when the task's landing names a branch origin does not have, so the
-   * answer may come after asking origin. A rigor in `input` is pinned as `rigorSource` says: the builder's
-   * when left out, which is how the builder's own sessions (the Board, the API and the builder MCP) set it; a proposal's is the agent's.
+   * answer may come after asking origin. A rigor or a kind in `input` is pinned as set by whoever `by` says asked.
+   * Each method that takes `by` throws ForbiddenError when it is an agent's and sets what stays the builder's
+   * (`api/actions/yours.ts`).
    */
-  createTask(
-    projectId: ProjectId,
-    input: NewTaskInput,
-    rigorSource?: RigorSource,
-  ): TaskDto | Promise<TaskDto>;
+  createTask(projectId: ProjectId, input: NewTaskInput, by: Answerer): TaskDto | Promise<TaskDto>;
   /**
    * Resolves when the sizing in flight for these tasks has ended, or after a short wait, whichever is
    * first; never rejects. A start from the Board, the API or the builder's MCP awaits it before it reads
@@ -600,10 +614,10 @@ export interface ApiServices extends PlanRecordServices {
   listBatchWindow(projectId: ProjectId, reach: ListReach): BatchDto[];
   /**
    * Opens a Workbench pass on the project's folder and writes each page's first message: the one
-   * given, else the task's description when it has one. Refused (409) for whatever the open itself
-   * refuses. A pass runs on the project's own account, Claude or Codex.
+   * given, else the task's description when it has one, under the mark when an agent opens it. Refused
+   * (409) for whatever the open itself refuses. A pass runs on the project's own account, Claude or Codex.
    */
-  openPass(projectId: ProjectId, input: PassOpenRequest): Promise<PassOpenedDto>;
+  openPass(projectId: ProjectId, input: PassOpenRequest, by: Answerer): Promise<PassOpenedDto>;
   /**
    * Takes a page out of its pass (spec §5.4): its agent stopped, its work kept with the task, its files
    * put back as they were without it, and the task back on the Board, its shared changes chosen Drop
@@ -644,10 +658,10 @@ export interface ApiServices extends PlanRecordServices {
   passStart(projectId: ProjectId): Promise<PassStartDto>;
   /**
    * Add Page: a task for each page named and the open tasks named join the open pass, each sent the
-   * builder's first message only when there is one. Refused (409) while the pass is not open or full,
+   * first message only when there is one, under the mark when it is an agent's. Refused (409) while the pass is not open or full,
    * or for a task that can't join; (400) for a page it can't take.
    */
-  addPassPages(passId: PassId, input: PassJoinRequest): Promise<PassViewDto>;
+  addPassPages(passId: PassId, input: PassJoinRequest, by: Answerer): Promise<PassViewDto>;
   /** Discard Saved Work: forgets the task's saved Workbench work and deletes its kept ref; 409 in a pass. */
   discardKeptWork(taskId: TaskId): Promise<void>;
   /** The checks the task's merged change left open; empty until it is out. */
@@ -699,14 +713,15 @@ export interface ApiServices extends PlanRecordServices {
    * Close Pass, confirmed: stops every agent of the pass, and closes in the background only when the
    * lists are still the ones the token names; otherwise answers them again with what changed.
    * Refused (409) while the pass is not open or Your folder is off its branch, and for choices the
-   * lists do not allow.
+   * lists do not allow. Throws ForbiddenError for an agent's that signs a page off, or that lands the
+   * pass where the project holds its work for the builder to merge.
    */
-  closePass(passId: PassId, input: PassCloseRequest): Promise<PassCloseAnswerDto>;
+  closePass(passId: PassId, input: PassCloseRequest, by: Answerer): Promise<PassCloseAnswerDto>;
   /**
    * Continue Close: the close of a closing pass whose job stopped goes on from its recorded step.
-   * Refused (409) for a pass that is not closing.
+   * Refused (409) for a pass that is not closing, and to an agent where `closePass` is.
    */
-  continueClose(passId: PassId): PassCloseContinueDto;
+  continueClose(passId: PassId, by: Answerer): Promise<PassCloseContinueDto>;
   /** Whether Open Pull Request is offered for the pass (spec §8.3), why not, and what it would do. */
   passPullRequest(passId: PassId): Promise<PassPullRequestPreviewDto>;
   /**
@@ -718,9 +733,10 @@ export interface ApiServices extends PlanRecordServices {
   /**
    * Send to Agent (D19): sends the text a notice offers as the builder's message to the task: a notice
    * on its thread, or one in the header of the pass holding it, by id. Refused (409) for a notice that
-   * offers nothing to send, and as a message to the task is.
+   * offers nothing to send, and as a message to the task is. A go-ahead for a call auto mode stopped is the
+   * builder's approval, so an agent is refused it (403).
    */
-  sendToAgent(taskId: TaskId, noticeId: string): Promise<TaskMessageDto>;
+  sendToAgent(taskId: TaskId, noticeId: string, by: Answerer): Promise<TaskMessageDto>;
   /**
    * The project's goals, each with its digest and count of new items since the builder last opened
    * it, and the Ungrouped group. Leaves every view mark as it was.
@@ -820,7 +836,7 @@ export interface ApiServices extends PlanRecordServices {
   /** Removes a chat's dropped file; throws ConflictError when a message carries it. */
   removeChatFile(chatId: ChatId, fileId: ConversationFileId): void;
   /**
-   * Keeps the builder's message and its pasted pictures. Throws NotFoundError for an unknown task and
+   * Keeps the builder's message, or an agent's under its mark, and its pasted pictures. Throws NotFoundError for an unknown task and
    * InvalidError, naming what is refused, for an empty message or a file that is no PNG, JPEG or
    * WebP by its bytes. A message to a page of a Workbench pass goes to its agent; `redo` stops the
    * page's running turn first. Refused (409) while the pass is not open or the page is being taken out.
@@ -833,6 +849,7 @@ export interface ApiServices extends PlanRecordServices {
       /** The files its `@` mentions name, kept on the message. */
       readonly mentions?: readonly string[];
     },
+    by: Answerer,
     opts?: { readonly redo?: boolean; readonly reviewNoteIds?: readonly ReviewNoteId[] },
   ): Promise<TaskMessageDto>;
   /**
@@ -869,7 +886,7 @@ export interface ApiServices extends PlanRecordServices {
    * saying why, for a path that can't be linked (outside the home, under Downloads, Desktop or Documents,
    * gone, or one no session may read).
    */
-  addTaskLink(taskId: TaskId, path: string): TaskLinkDto;
+  addTaskLink(taskId: TaskId, path: string, by: Answerer): TaskLinkDto;
   /** Takes a link off a task. NotFoundError when the task holds no such link. */
   removeTaskLink(taskId: TaskId, linkId: TaskLinkId): void;
   /**
@@ -990,7 +1007,7 @@ export interface ApiServices extends PlanRecordServices {
   getSmallProposalLimit(projectId: ProjectId): SmallProposalLimitDto;
   setSmallProposalLimit(projectId: ProjectId, input: SmallProposalLimitDto): SmallProposalLimitDto;
   /** Rehearse, and opening the Convert modal with an unrehearsed task (spec §7). */
-  rehearseShape(shapeId: ShapeId, input: ShapeRehearseInput): ShapeRehearseResult;
+  rehearseShape(shapeId: ShapeId, input: ShapeRehearseInput, by: Answerer): ShapeRehearseResult;
   /** The picture of a mock-up image of the plan. */
   shapeMockupImage(
     shapeId: ShapeId,
@@ -1007,17 +1024,25 @@ export interface ApiServices extends PlanRecordServices {
     shapeId: ShapeId,
     attachmentId: ShapeAttachmentId,
     input: FigmaPressInput,
+    by: Answerer,
   ): { status: 'started' | 'running' };
   /** Opens a mock-up's Figma frame in the builder's browser. */
   openFigmaFrame(shapeId: ShapeId, attachmentId: ShapeAttachmentId): Promise<void>;
   /** Plan review on the given rows (or all); `tasks` counts the goals and loose tasks it reads. */
-  reviewShape(shapeId: ShapeId, input: ShapeRehearseInput): ShapeRehearseResult;
+  reviewShape(shapeId: ShapeId, input: ShapeRehearseInput, by: Answerer): ShapeRehearseResult;
   /** Design review on the given rows (or all): answers once the pictures are taken and the turn is queued. */
-  designReviewShape(shapeId: ShapeId, input: ShapeRehearseInput): Promise<ShapeRehearseResult>;
+  designReviewShape(
+    shapeId: ShapeId,
+    input: ShapeRehearseInput,
+    by: Answerer,
+  ): Promise<ShapeRehearseResult>;
   /** The builder dismisses a finding or a rehearsal question. */
   dismissShapeFinding(shapeId: ShapeId, findingId: ShapeFindingId, input: ShapeDismissInput): void;
-  /** Ship anyway (from OPEN) or Retry (from FAILED). */
-  shipBatch(id: BatchId): BatchDto;
+  /**
+   * Ship anyway (from OPEN) or Retry (from FAILED). Throws ForbiddenError for an agent's in a local project that
+   * holds its work for the builder; a held pull request is shipped and left for the builder to merge.
+   */
+  shipBatch(id: BatchId, by: Answerer): BatchDto;
   /** `answerer` is who asked, as `retryWorkstream` takes it. */
   abandonBatch(id: BatchId, answerer?: Answerer): BatchDto;
   /**
@@ -1070,8 +1095,15 @@ export interface ApiServices extends PlanRecordServices {
   markActivitySeen(): void;
   /** What each rule decided, had undone and sent up in the last 30 days, in one project or every active one. */
   ruleStats(query: RuleStatsQuery): RuleStatsListDto;
+  /**
+   * Has Activity say what an agent's call changed. It is called before the call runs, while what it touches can
+   * still be named, and answers what to call once the call has gone through.
+   */
+  tellAgentChange: (
+    call: AgentCall,
+  ) => (sent: { readonly body: unknown; readonly answer: unknown }) => void;
   /** Takes back the decision an Activity row reports, where it can be; a 404 or 409 says why not. */
-  undoActivity(seq: number): Promise<void>;
+  undoActivity(seq: number, by: Answerer): Promise<void>;
   /** Sets the row's rule to ask in its project (or back to deciding), so its next occurrence is a card. */
   askNextTime(seq: number, asking: boolean): void;
   /** The card's conversation's last messages; a `NotFoundError` for an unknown card. */
@@ -1098,6 +1130,7 @@ export interface ApiServices extends PlanRecordServices {
   postConversationMessage(
     id: ConversationId,
     message: BuilderMessage,
+    by: Answerer,
   ): Promise<ConversationItemDto>;
   /** A picture sent with one of the conversation's messages; NotFoundError for any other file. */
   conversationPicture(
@@ -1119,7 +1152,7 @@ export interface ApiServices extends PlanRecordServices {
   /** A new chat on the project's account; ConflictError, in words, on an account that runs none yet. */
   createChat(input: ChatCreateInput): ChatDto;
   /** Discuss a goal: a new Plan session in its project that starts from the goal; NotFoundError for an unknown goal. */
-  discussGoal(goalId: GoalId): ChatDto;
+  discussGoal(goalId: GoalId, by: Answerer): ChatDto;
   /** The chat the builder asks about a task in, from its drawer; null before the first question. */
   taskDiscussion(taskId: TaskId): DiscussionDto;
   /** The same chat, made when there is none open; NotFoundError for an unknown task. It starts no turn. */
@@ -1145,6 +1178,7 @@ export interface ApiServices extends PlanRecordServices {
   chooseChatWork(
     id: ChatId,
     choice: ChatWorkChoice,
+    by: Answerer,
   ): Promise<{ readonly settled: boolean; readonly work: ChatWork }>;
   /** The title row's Commit: the files given, in the session's own folder; answers the state after it. */
   chatCommit(
@@ -1186,11 +1220,15 @@ export interface ApiServices extends PlanRecordServices {
   takeoverOf(id: ConversationId): TakeoverDto;
   takeoverPreview(id: ConversationId): Promise<TakeoverPreviewDto>;
   /** Sends what waits under "Send now"; ConflictError, with the state's words, when nothing would run. */
-  sendConversationNow(id: ConversationId): ConversationDto;
+  sendConversationNow(id: ConversationId, by: Answerer): ConversationDto;
   /** Stops the turn; answers once it is stopping or settled. */
   stopConversation(id: ConversationId): Promise<ConversationDto>;
   /** Stops the turn and sends the edited message, with its pictures and files, as the next. */
-  redoConversation(id: ConversationId, message: BuilderMessage): Promise<ConversationItemDto>;
+  redoConversation(
+    id: ConversationId,
+    message: BuilderMessage,
+    by: Answerer,
+  ): Promise<ConversationItemDto>;
   /** What an item keeps on disk past what it holds; NotFoundError when it keeps nothing. */
   conversationFull(id: ConversationId, itemId: ConversationItemId): ConversationFullDto;
   /** The system check; `recheck` probes the tools and gh's login again instead of answering from the last probe. */
@@ -1209,7 +1247,7 @@ export interface ApiServices extends PlanRecordServices {
   keepAwake(): KeepAwakeStatus;
   setKeepAwake(mode: KeepAwakeMode): KeepAwakeStatus;
   /** Export data: writes one export file into the folder `dir`. */
-  exportData(dir: string): Promise<ExportResultDto>;
+  exportData(dir: string, by: Answerer): Promise<ExportResultDto>;
   /** Restore From Export: stages the file and restarts into it; asks first where there are projects. */
   restoreData(input: RestoreInput): RestoreResultDto;
   /** The active projects whose repository is not at the path 10db has for it. */
@@ -1483,7 +1521,11 @@ export interface ApiServices extends PlanRecordServices {
   /** The Slack workspace a project is bound to, and its Linear reporting. */
   projectIntegrations(projectId: ProjectId): ProjectIntegrationsDto;
   /** From Linear: a Plan session that imports issues through the project's account; ConflictError when the account has no Linear. */
-  importFromLinear(projectId: ProjectId, issueIds?: readonly string[]): Promise<ChatDto>;
+  importFromLinear(
+    projectId: ProjectId,
+    issueIds: readonly string[] | undefined,
+    by: Answerer,
+  ): Promise<ChatDto>;
   /** The open issues the project's key sees; ConflictError without a usable key. */
   listLinearIssues(projectId: ProjectId): Promise<LinearIssuesDto>;
   /** Imports the chosen issues as tasks, all or none, parked or on the board; nothing is written to Linear. */
@@ -1570,15 +1612,15 @@ export interface ApiServices extends PlanRecordServices {
    */
   getPlaybook(projectId: ProjectId | null): PlaybookDto;
   /** Applies a form to one scope's playbook and answers what that scope now sees. */
-  setPlaybook(projectId: ProjectId | null, input: PlaybookInput): PlaybookDto;
+  setPlaybook(projectId: ProjectId | null, input: PlaybookInput, by: Answerer): PlaybookDto;
   /** The settings the move to the playbook could not carry over; empty once dismissed. */
   playbookMoveReport(): PlaybookMoveEntry[];
   dismissPlaybookMoveReport(): void;
   listKinds(): KindDto[];
   /** Throws ConflictError for a key another kind has. */
-  createKind(input: KindInput): KindDto;
-  patchKind(id: KindId, patch: KindPatch): KindDto;
-  deleteKind(id: KindId): void;
+  createKind(input: KindInput, by: Answerer): KindDto;
+  patchKind(id: KindId, patch: KindPatch, by: Answerer): KindDto;
+  deleteKind(id: KindId, by: Answerer): void;
   /** Puts a kind at a place in the list and answers the list. */
   moveKind(input: KindOrderInput): KindDto[];
   /** What each account offers, with its launch ID and its own price. */
@@ -1590,12 +1632,21 @@ export interface ApiServices extends PlanRecordServices {
    * while a refresh runs joins it.
    */
   refreshModels(): Promise<CatalogueStatusDto>;
-  /** Throws InvalidError when the default landing names a branch origin does not have, after asking origin. */
-  patchProject(id: ProjectId, patch: ProjectPatch): ProjectDto | Promise<ProjectDto>;
+  /**
+   * Throws InvalidError when the default landing names a branch origin does not have, after asking origin. When an
+   * agent asks, the same write has Activity say what it changed, from what to what, with Undo; `client` is the tool
+   * the agent says it runs in.
+   */
+  patchProject(
+    id: ProjectId,
+    patch: ProjectPatch,
+    by: Answerer,
+    client?: AgentClient | null,
+  ): ProjectDto | Promise<ProjectDto>;
   listRoutingRules(projectId: ProjectId): RoutingRuleDto[];
   setRoutingRules(projectId: ProjectId, input: RoutingRulesInput): RoutingRuleDto[];
-  /** A rigor in `patch` is pinned as `rigorSource` says: the builder's when left out. */
-  patchTask(id: TaskId, patch: TaskPatch, rigorSource?: RigorSource): TaskDto | Promise<TaskDto>;
+  /** A rigor or a kind `patch` sets is pinned as set by whoever `by` says asked; one it leaves as it was keeps its own. */
+  patchTask(id: TaskId, patch: TaskPatch, by: Answerer): TaskDto | Promise<TaskDto>;
   /** Places a task in a column between new neighbours; throws ConflictError for a stale or locked move. */
   moveTask(id: TaskId, move: TaskMove): TaskDto;
   listBoardColumns(projectId: ProjectId): BoardColumnDto[];
@@ -1658,8 +1709,8 @@ export interface ApiServices extends PlanRecordServices {
     ask: TagSuggestionAsk,
     signal?: AbortSignal,
   ): Promise<TagSuggestionsDto>;
-  /** Tags several current records in one write, in place. */
-  tagRecords(projectId: ProjectId, body: TagRecords): TagRecordsDto;
+  /** Tags several current records in one write, in place; with `dryRun` writes nothing and says how many it would. */
+  tagRecords(projectId: ProjectId, body: TagRecords): TagRecordsDto | TagRecordsDryRunDto;
   /** Records a decision as made by `by`; with `dryRun` writes nothing and says what would be written. */
   recordDecision(
     projectId: ProjectId,

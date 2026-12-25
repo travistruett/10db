@@ -14,6 +14,7 @@ const answered: Partial<ApiServices> = {
   pageActivity: () => ({ rows: [], next: null }),
   activityAttention: () => ({ since: null }),
   ruleStats: () => ({ since: new Date(0).toISOString(), rules: [] }),
+  tellAgentChange: () => () => undefined,
   eventsAfter: () => [] as DaemonEvent[],
   subscribe: () => () => undefined,
   subscribeLive: () => () => undefined,

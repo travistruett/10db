@@ -5,6 +5,7 @@ import {
   AccountCreatedDto,
   Answerer,
   ANSWERER_HEADER,
+  fromTenDb,
   mintId,
   PASS_SIGN_OFF_CHOICE,
   PassAbandonedDto,
@@ -382,8 +383,8 @@ describe('POST /projects/:projectId/passes', () => {
     expect(opened.pass).toMatchObject({ state: 'OPEN', returnBranch: 'main' });
     // Your folder is not switched: the pass has its own copy.
     expect(rawGit('symbolic-ref', '--short', 'HEAD')).toBe('main');
-    // A task with a description starts from it; one without has nothing to start from.
-    expect(firstMessages(settings)).toEqual(['Tidy the form']);
+    // A task with a description starts from it, not in the builder's name; one without has nothing to start from.
+    expect(firstMessages(settings)).toEqual([fromTenDb('Tidy the form')]);
     expect(firstMessages(people)).toEqual([]);
     const view = await viewOf(opened.pass.id);
     expect(view.pass.id).toBe(opened.pass.id);
@@ -515,7 +516,7 @@ async function postMessage(task: TaskDto, text: string, path = 'thread', mention
   if (mention !== undefined) form.set('mention', mention);
   const res = await fetch(`${daemon.url}/tasks/${task.id}/${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${daemon.token}` },
+    headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     body: form,
   });
   return res.status;
@@ -559,7 +560,7 @@ describe("a page's messages and Stop over HTTP", () => {
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
 
     expect(res.status).toBe(204);
@@ -578,7 +579,7 @@ describe("a page's messages and Stop over HTTP", () => {
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(res.status).toBe(204);
     expect(runOf(task)).toEqual(ready);
@@ -607,6 +608,7 @@ describe("a page's messages and Stop over HTTP", () => {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${daemon.token}`,
+              [ANSWERER_HEADER]: Answerer.Builder,
               'content-type': 'application/json',
             },
             body: JSON.stringify({ text: 'And this', mentions: [file] }),
@@ -625,7 +627,7 @@ describe("a page's messages and Stop over HTTP", () => {
     const task = await taskOn(project, 'Settings: alone', ['settings']);
     const res = await fetch(`${daemon.url}/tasks/${task.id}/stop`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(res.status).toBe(409);
   });
@@ -635,7 +637,11 @@ describe('Sign Off over HTTP', () => {
   const signOffOf = (pass: { id: PassDto['id'] }, task: TaskDto, method = 'POST') =>
     fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/sign-off`, {
       method,
-      headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       ...(method === 'POST' ? { body: '{}' } : {}),
     });
   const readyOf = async (title: string) => {
@@ -906,7 +912,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
     const { task, pass } = await openedPage(WORKING);
     await waitFor(() => existsSync(inCopy(PAGE_FILE)));
     const preview = await fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/take-out`, {
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(preview.status).toBe(200);
     expect(TakeOutPreviewDto.parse(await preview.json())).toEqual({ shared: [] });
@@ -924,7 +930,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
     const { task, pass } = await openedPage(SHARED);
     await waitFor(() => existsSync(inCopy(SHARED_FILE)));
     const preview = await fetch(`${daemon.url}/passes/${pass.id}/tasks/${task.id}/take-out`, {
-      headers: { Authorization: `Bearer ${daemon.token}` },
+      headers: { Authorization: `Bearer ${daemon.token}`, [ANSWERER_HEADER]: Answerer.Builder },
     });
     expect(TakeOutPreviewDto.parse(await preview.json())).toEqual({
       shared: [{ seq: 1, paths: [SHARED_FILE], dropRefusal: null, laterPages: [] }],

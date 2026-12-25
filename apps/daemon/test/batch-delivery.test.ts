@@ -1,4 +1,11 @@
-import { BatchDto, ProjectDto, ProjectViewDto, TaskDto } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  BatchDto,
+  ProjectDto,
+  ProjectViewDto,
+  TaskDto,
+} from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
@@ -93,7 +100,10 @@ describe('batch delivery through the daemon', () => {
     const call = (id: string) =>
       fetch(`${world.daemon?.url ?? ''}/tasks/${id}/start`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${world.daemon?.token ?? ''}` },
+        headers: {
+          Authorization: `Bearer ${world.daemon?.token ?? ''}`,
+          [ANSWERER_HEADER]: Answerer.Builder,
+        },
       });
     const [a, b] = await Promise.all([call(alpha.id), call(beta.id)]);
     // The second start joins the batch (202) or meets it still CUTTING (409); it never makes a second one.

@@ -1,4 +1,5 @@
 import {
+  isFromAgent,
   JudgeDecision,
   JudgeOutcome,
   SHADOW_MIN_AGREEMENT,
@@ -64,7 +65,9 @@ function stateOf(db: DbReader, shapeId: ShapeId, messageId: ConversationItemId):
   const messages = listShapeMessages(db, shapeId).filter(
     (m) =>
       m.kind === ShapeMessageKind.Text &&
-      (m.author === ShapeMessageAuthor.Builder || m.author === ShapeMessageAuthor.Claude),
+      (m.author === ShapeMessageAuthor.Builder || m.author === ShapeMessageAuthor.Claude) &&
+      // An agent's message is neither side's: no decision is read from it.
+      !isFromAgent(m.body),
   );
   const at = messages.findIndex((m) => m.id === messageId);
   const window = messages.slice(Math.max(0, at - CONTEXT_MESSAGES), at + 1);
