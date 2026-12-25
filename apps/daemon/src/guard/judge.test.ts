@@ -80,6 +80,7 @@ function judge(
   toolInput: unknown,
   claims: Claims = [{ kind: 'area', name: 'api' }],
   readOnly = false,
+  extra: Partial<Parameters<typeof judgeToolUse>[0]> = {},
 ) {
   return judgeToolUse({
     judge: JudgeKind.Rules,
@@ -93,28 +94,25 @@ function judge(
     readOnly,
     protectedPaths: guarded(),
     ownSession: { configDir: CONFIG, providerSessionId: 'sess_own', filesDir: OWN_FILES },
+    ...extra,
   });
 }
 const bash = (command: string, claims?: Claims) => judge('Bash', { command }, claims);
 
 describe('file edits', () => {
   it('denies a run holding only a later area a file the first matching area owns, and names it', () => {
-    const verdict = judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName: 'Edit',
-      toolInput: { file_path: 'src/api/a.ts' },
-      repoPath: repo.path,
-      areas: [
-        { name: 'src', globs: ['src/**'] },
-        { name: 'home', globs: ['src/api/**'] },
-      ],
-      hazards: DEFAULT_HAZARDS,
-      claims: [{ kind: 'area', name: 'home' }],
-      readOnly: false,
-      protectedPaths: guarded(),
-      ownSession: { configDir: CONFIG, providerSessionId: 'sess_own', filesDir: OWN_FILES },
-    });
+    const verdict = judge(
+      'Edit',
+      { file_path: 'src/api/a.ts' },
+      [{ kind: 'area', name: 'home' }],
+      false,
+      {
+        areas: [
+          { name: 'src', globs: ['src/**'] },
+          { name: 'home', globs: ['src/api/**'] },
+        ],
+      },
+    );
     expect(verdict).toMatchObject({ decision: 'deny' });
     expect(verdict).toHaveProperty(
       'reason',
@@ -376,23 +374,20 @@ describe('file edits', () => {
       },
     ];
     for (const { name, inPass, claims, path, decision, reason } of rows) {
-      const verdict = judgeToolUse({
-        judge: JudgeKind.Rules,
-        coveredByAllowRule: false,
-        toolName: 'Edit',
-        toolInput: { file_path: path, old_string: 'a', new_string: 'b' },
-        repoPath: repo.path,
-        areas: [
-          { name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' },
-          { name: 'profile', globs: ['src/profile/**'] },
-          { name: 'src', globs: ['src/**'], role: 'shared' },
-        ],
-        hazards: DEFAULT_HAZARDS,
+      const verdict = judge(
+        'Edit',
+        { file_path: path, old_string: 'a', new_string: 'b' },
         claims,
-        readOnly: false,
-        ...(inPass === undefined ? {} : { inPass }),
-        protectedPaths: guarded(),
-      });
+        false,
+        {
+          areas: [
+            { name: 'settings', globs: ['src/settings/**'], role: 'page', route: '/settings' },
+            { name: 'profile', globs: ['src/profile/**'] },
+            { name: 'src', globs: ['src/**'], role: 'shared' },
+          ],
+          ...(inPass === undefined ? {} : { inPass }),
+        },
+      );
       expect.soft(verdict.decision, name).toBe(decision);
       if (reason && verdict.decision === 'deny')
         expect.soft(verdict.reason, name).toContain(reason);
@@ -458,19 +453,16 @@ describe('file edits', () => {
       },
     ];
     for (const { name, claims, path, decision, reason } of rows) {
-      const verdict = judgeToolUse({
-        judge: JudgeKind.Rules,
-        coveredByAllowRule: false,
-        toolName: 'Edit',
-        toolInput: { file_path: path, old_string: 'a', new_string: 'b' },
-        repoPath: repo.path,
-        areas: [WHOLE_PROJECT_PAGE],
-        hazards: DEFAULT_HAZARDS,
+      const verdict = judge(
+        'Edit',
+        { file_path: path, old_string: 'a', new_string: 'b' },
         claims,
-        readOnly: false,
-        inPass: { pages: [WHOLE_PROJECT_PAGE.name], baseBranch: 'main' },
-        protectedPaths: guarded(),
-      });
+        false,
+        {
+          areas: [WHOLE_PROJECT_PAGE],
+          inPass: { pages: [WHOLE_PROJECT_PAGE.name], baseBranch: 'main' },
+        },
+      );
       expect.soft(verdict.decision, name).toBe(decision);
       if (reason && verdict.decision === 'deny')
         expect.soft(verdict.reason, name).toContain(reason);
@@ -1034,17 +1026,9 @@ describe('paths that climb out of a link', () => {
     ];
     for (const { setup, areas, claim } of setups) {
       const run = (toolName: string, toolInput: unknown) =>
-        judgeToolUse({
-          judge: JudgeKind.Rules,
-          coveredByAllowRule: false,
-          toolName,
-          toolInput,
+        judge(toolName, toolInput, [{ kind: 'area', name: claim }], false, {
           repoPath: own.path,
           areas,
-          hazards: DEFAULT_HAZARDS,
-          claims: [{ kind: 'area', name: claim }],
-          readOnly: false,
-          protectedPaths: guarded(),
         });
       // rm -rf of a path that reaches .git through a link.
       expect.soft(run('Bash', { command: 'rm -rf a/../objects' }), setup).toEqual({
@@ -1078,17 +1062,9 @@ describe('a path decided by its collapsed reading', () => {
   });
 
   it('denies an edit whose kernel reading is claimed but whose text is not', () => {
-    const verdict = judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName: 'Edit',
-      toolInput: { file_path: 'docs/lk/../x.ts' },
+    const verdict = judge('Edit', { file_path: 'docs/lk/../x.ts' }, undefined, false, {
       repoPath: own.path,
       areas: [...AREAS, { name: 'docs', globs: ['docs/**'] }],
-      hazards: DEFAULT_HAZARDS,
-      claims: [{ kind: 'area', name: 'api' }],
-      readOnly: false,
-      protectedPaths: guarded(),
     });
     expect(verdict).toEqual({
       decision: 'deny',
@@ -1113,19 +1089,7 @@ describe('rm -r arguments beyond a plain path', () => {
     own.cleanup();
     away.cleanup();
   });
-  const run = (command: string) =>
-    judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName: 'Bash',
-      toolInput: { command },
-      repoPath: own.path,
-      areas: AREAS,
-      hazards: DEFAULT_HAZARDS,
-      claims: [],
-      readOnly: false,
-      protectedPaths: guarded(),
-    });
+  const run = (command: string) => judge('Bash', { command }, [], false, { repoPath: own.path });
   const unjudged = {
     decision: 'deny',
     reason: 'rm -r argument uses shell syntax the guard does not judge; name the paths.',
@@ -1646,16 +1610,8 @@ describe('protected paths reached through a link and ..', () => {
     root.cleanup();
   });
   const run = (toolName: string, toolInput: unknown) =>
-    judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName,
-      toolInput,
+    judge(toolName, toolInput, undefined, false, {
       repoPath: repoDir(),
-      areas: AREAS,
-      hazards: DEFAULT_HAZARDS,
-      claims: [{ kind: 'area', name: 'api' }],
-      readOnly: false,
       protectedPaths: protectedPaths({ dataDir: dataDir(), home: homeDir(), loginConfigDir: null }),
       ownSession: { configDir: configDir(), providerSessionId: 'sess_own' },
     });
@@ -1825,34 +1781,22 @@ describe('classifyPath with dotfiles', () => {
   });
 
   it('lets an area edit a dotfile once it claims the area', () => {
-    const verdict = judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName: 'Edit',
-      toolInput: { file_path: '.gitignore' },
-      repoPath: repo.path,
-      areas: REPO_AREA,
-      hazards: DEFAULT_HAZARDS,
-      claims: [{ kind: 'area', name: 'repo' }],
-      readOnly: false,
-      protectedPaths: guarded(),
-    });
+    const verdict = judge(
+      'Edit',
+      { file_path: '.gitignore' },
+      [{ kind: 'area', name: 'repo' }],
+      false,
+      {
+        areas: REPO_AREA,
+      },
+    );
     expect(verdict.decision).toBe('allow');
   });
 
   it('denies an edit of .git with the ** area claimed and no file-access judge', () => {
     for (const path of ['.git/hooks/pre-commit', '.git/config']) {
-      const verdict = judgeToolUse({
-        judge: JudgeKind.Rules,
-        coveredByAllowRule: false,
-        toolName: 'Edit',
-        toolInput: { file_path: path },
-        repoPath: repo.path,
+      const verdict = judge('Edit', { file_path: path }, [{ kind: 'area', name: 'repo' }], false, {
         areas: REPO_AREA,
-        hazards: DEFAULT_HAZARDS,
-        claims: [{ kind: 'area', name: 'repo' }],
-        readOnly: false,
-        protectedPaths: guarded(),
       });
       expect.soft(verdict.decision, path).toBe('deny');
     }
@@ -2124,19 +2068,7 @@ describe('read-only steps', () => {
 
 describe('delivery and gh', () => {
   const run = (command: string, delivery: Delivery) =>
-    judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName: 'Bash',
-      toolInput: { command },
-      repoPath: repo.path,
-      areas: AREAS,
-      hazards: DEFAULT_HAZARDS,
-      claims: [{ kind: 'area', name: 'api' }],
-      readOnly: false,
-      delivery,
-      protectedPaths: guarded(),
-    }).decision;
+    judge('Bash', { command }, undefined, false, { delivery }).decision;
 
   it('allows read-only gh and git, and denies a push, a write, a token print or an alias', () => {
     const rows: {
@@ -2505,18 +2437,8 @@ describe('delivery and gh', () => {
   });
 
   it('tells an agent that 10db pushes, whatever the delivery', () => {
-    const verdict = judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName: 'Bash',
-      toolInput: { command: 'git push origin feat/x' },
-      repoPath: repo.path,
-      areas: AREAS,
-      hazards: DEFAULT_HAZARDS,
-      claims: [],
-      readOnly: false,
+    const verdict = judge('Bash', { command: 'git push origin feat/x' }, [], false, {
       delivery: 'pull_request',
-      protectedPaths: guarded(),
     });
     expect(verdict).toEqual({
       decision: 'deny',
@@ -2546,20 +2468,7 @@ describe('file access judge', () => {
     fileAccess: FileAccessJudge | undefined,
     toolName: string,
     toolInput: unknown,
-  ) =>
-    judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName,
-      toolInput,
-      repoPath: repo.path,
-      areas: AREAS,
-      hazards: DEFAULT_HAZARDS,
-      claims: [{ kind: 'area', name: 'api' }],
-      readOnly: false,
-      protectedPaths: guarded(),
-      ...(fileAccess ? { fileAccess } : {}),
-    });
+  ) => judge(toolName, toolInput, undefined, false, fileAccess ? { fileAccess } : {});
 
   const rows: {
     name: string;
@@ -2855,16 +2764,7 @@ describe('account isolation with a nested data directory', () => {
     nested.cleanup();
   });
   const run = (toolName: string, toolInput: unknown) =>
-    judgeToolUse({
-      judge: JudgeKind.Rules,
-      coveredByAllowRule: false,
-      toolName,
-      toolInput,
-      repoPath: repo.path,
-      areas: AREAS,
-      hazards: DEFAULT_HAZARDS,
-      claims: [{ kind: 'area', name: 'api' }],
-      readOnly: false,
+    judge(toolName, toolInput, undefined, false, {
       protectedPaths: protectedPaths({
         dataDir: NESTED_DATA,
         home: homedir(),
