@@ -22,7 +22,7 @@ import {
 import { useProjectIntegrations } from '../../daemon/sign-in-queries';
 import { AskSomeone } from './ask-someone';
 import { plainMessage } from './plain-message';
-import { copyPeople, copyReason, joinNames, routeLine, StakeholderMode } from './route-line';
+import { copyReason, copyRecipients, joinNames, routeLine, StakeholderMode } from './route-line';
 import { TakeBackModal } from './take-back-modal';
 
 /** The route line of a card that is not showing a draft: why this person, and Change. */
@@ -39,7 +39,7 @@ export function RouteLineRow({
   const line = routeLine(
     item,
     people,
-    mode === StakeholderMode.Copy ? copyPeople(item, people) : undefined,
+    mode === StakeholderMode.Copy ? copyRecipients(item, people) : undefined,
   );
   return (
     <Group gap="xs">

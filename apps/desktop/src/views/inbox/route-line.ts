@@ -42,6 +42,12 @@ export function copyPeople(item: InboxItemDto, people: readonly PersonDto[]): Pe
   });
 }
 
+/** Who the builder copies the message to: the people they asked, else the people the card is routed to. */
+export function copyRecipients(item: InboxItemDto, people: readonly PersonDto[]): PersonDto[] {
+  const asked = copyPeople(item, people);
+  return asked.length > 0 ? asked : recipientsOf(item, people);
+}
+
 /**
  * What the builder sees for a question, given the project's Slack workspace (`null` for Off): a person
  * with no contact in it is one the builder passes the message to.

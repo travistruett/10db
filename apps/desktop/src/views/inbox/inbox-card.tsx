@@ -81,7 +81,7 @@ import {
   SendInsteadLink,
   SentNotice,
 } from './stakeholder-extras';
-import { copyPeople, joinNames, StakeholderMode, stakeholderMode } from './route-line';
+import { copyRecipients, joinNames, StakeholderMode, stakeholderMode } from './route-line';
 import { SettingsLink } from '../settings/settings-link';
 
 export interface InboxCardProps {
@@ -609,7 +609,7 @@ export function InboxCard({
         <RouteLineRow item={item} people={people} mode={mode} />
         <SentNotice item={item} />
         {mode === StakeholderMode.Copy ? (
-          <ComposedMessage item={item} recipients={copyPeople(item, people)} />
+          <ComposedMessage item={item} recipients={copyRecipients(item, people)} />
         ) : null}
         {answeringMyself && item.send !== null ? (
           <SendInsteadLink
