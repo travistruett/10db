@@ -283,6 +283,7 @@ import {
   createBatchCardAnswers,
   createBranchCardAnswers,
   createCiStopAnswers,
+  resumeCiStopAnswers,
   createGuardrailHoldAnswers,
   answerWatchpointCardBeforeShipper,
   createWatchpointHoldAnswers,
@@ -398,6 +399,7 @@ import {
   exportAwsCredentials,
   downloadFile,
   ensurePinned,
+  sweepPinnedStaging,
   extractZipWithTar,
   REQUIRED_TOOLS,
   slackBotAccount,
@@ -1199,6 +1201,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // A probe that a crash cut off leaves its scratch folders; none is ever reused.
   await sweepConnectorProbeRoot(connectorProbeRoot(opts.dataDir)).catch((error: unknown) => {
     logger.warn({ err: error }, 'could not empty the connector probe folder');
+  });
+  // As does a download of a pinned tool that an exit cut off.
+  await sweepPinnedStaging(opts.dataDir).catch((error: unknown) => {
+    logger.warn({ err: error }, 'could not remove a cut-off download');
   });
 
   bootSteps.reached('Opening the database');
@@ -4071,6 +4077,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     logger: logger.child({ component: 'delivery' }),
     worktrees: { ctx: delivery, root: worktreeRoot },
   });
+  // An answer to a stopped pull request the last daemon was carrying out is finished.
+  resumeCiStopAnswers(delivery);
   // What a restore brought here without its worktree is made again, where the repository is here.
   remakeRestoredCopies({ ctx: delivery, starter, shipper });
   // A batch whose last run settled just before the daemon stopped has had no event since: it ships without a run

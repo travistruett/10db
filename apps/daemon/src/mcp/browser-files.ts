@@ -241,17 +241,13 @@ export function writeScreenCopy(
           named.ino === made.ino &&
           named.nlink === 1;
         if (!intact) {
-          closeSync(fd);
           if (named !== null && named.ino === made.ino && named.dev === made.dev) unlinkSync(path);
           return { path: null, why: `${dir} changed while the copy was written` };
         }
         writeSync(fd, png);
       } finally {
-        try {
-          closeSync(fd);
-        } catch {
-          // Already closed above.
-        }
+        // Closed here only: a number closed twice can by then be another open file's.
+        closeSync(fd);
       }
       return { path };
     } finally {

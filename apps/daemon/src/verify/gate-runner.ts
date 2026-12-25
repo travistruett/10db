@@ -239,14 +239,17 @@ function runGroup(
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  // Decoded per stream, so a character split between two chunks stays whole.
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   // A log that cannot be written must not take the daemon down; the gate still runs and reports its tail.
   log.on('error', () => undefined);
   // A kept process may still write after the verdict; the pipes keep draining, and nothing more is recorded.
   let finished = false;
-  const onData = (chunk: Buffer | string): void => {
+  const onData = (chunk: string): void => {
     if (finished) return;
     log.write(chunk);
-    tail = (tail + chunk.toString()).slice(-TAIL_BYTES);
+    tail = (tail + chunk).slice(-TAIL_BYTES);
   };
   // Only a sandboxed gate has srt's proxy to refuse a host; its debug log shares the command's stderr.
   const filter =
@@ -260,14 +263,13 @@ function runGroup(
   const secret = sandboxed === null ? undefined : request.secretEnv;
   const outScrub = secret === undefined ? null : createSecretScrubber(secret);
   const errScrub = secret === undefined ? null : createSecretScrubber(secret);
-  const onErr = (chunk: Buffer | string): void => {
-    const text = errScrub === null ? chunk : errScrub.push(chunk.toString());
+  const onErr = (chunk: string): void => {
+    const text = errScrub === null ? chunk : errScrub.push(chunk);
     if (text !== '') onData(text);
   };
   if (outScrub === null) {
     child.stdout.on('data', onData);
   } else {
-    child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
       const text = outScrub.push(chunk);
       if (text !== '') onData(text);
@@ -276,7 +278,6 @@ function runGroup(
   if (filter === null) {
     child.stderr.on('data', onErr);
   } else {
-    child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => {
       const kept = filter.push(chunk);
       if (kept !== '') onErr(kept);

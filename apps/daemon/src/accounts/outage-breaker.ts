@@ -369,6 +369,8 @@ export function createOutageBreaker(deps: {
       entry.since = deps.clock.now();
       entry.probes = 0;
       entry.state = { paused: false, badProbes: 0, lastGoodAt: entry.state.lastGoodAt };
+      // The outage's ask closes on Resume; a probe that fails again in two hours raises it again.
+      deps.startFailures.clean(account);
       run(account, false);
     },
     restore() {

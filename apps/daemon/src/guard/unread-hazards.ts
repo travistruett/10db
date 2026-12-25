@@ -1,5 +1,6 @@
 import type { HazardDef } from '@10db/contracts';
-import { redirectionViews, shellScripts, SHELLS, withoutRedirections } from './judge';
+import { redirectionViews, withoutRedirections } from './judge';
+import { SHELLS, shellScripts } from './shell-scripts';
 import {
   hazardPatterns,
   mayStartWith,

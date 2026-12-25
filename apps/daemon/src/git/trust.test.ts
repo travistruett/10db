@@ -884,19 +884,26 @@ describe('a commit lands only on its branch', () => {
     }
   });
 
-  it("signs only as the builder's own config says, with the builder's signing program", async () => {
-    const builders = marker('builder-gpg');
-    const lanes = marker('lane-gpg');
-    const global = join(scratch.path, 'gitconfig');
-    writeFileSync(global, `[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = ${builders.path}\n`);
-    vi.stubEnv('GIT_CONFIG_GLOBAL', global);
-    rawGit('config', 'gpg.program', lanes.path);
-    rawGit('config', 'gpg.openpgp.program', lanes.path);
-    // The stand-in signer prints no signature, so git refuses to commit: what matters is who ran.
-    await commitA(createGit(), 'op-lane-7', 'lane').catch(() => undefined);
-    expect(builders.ran()).toBe(true);
-    expect(lanes.ran()).toBe(false);
-  });
+  it.each([
+    ['set to true', 'gpgsign = true'],
+    // git reads a key with no `=` as true.
+    ['written with no value', 'gpgsign'],
+  ])(
+    "signs only as the builder's own config says (%s), with the builder's signing program",
+    async (_name, line) => {
+      const builders = marker('builder-gpg');
+      const lanes = marker('lane-gpg');
+      const global = join(scratch.path, 'gitconfig');
+      writeFileSync(global, `[commit]\n\t${line}\n[gpg]\n\tprogram = ${builders.path}\n`);
+      vi.stubEnv('GIT_CONFIG_GLOBAL', global);
+      rawGit('config', 'gpg.program', lanes.path);
+      rawGit('config', 'gpg.openpgp.program', lanes.path);
+      // The stand-in signer prints no signature, so git refuses to commit: what matters is who ran.
+      await commitA(createGit(), 'op-lane-7', 'lane').catch(() => undefined);
+      expect(builders.ran()).toBe(true);
+      expect(lanes.ran()).toBe(false);
+    },
+  );
 
   it('refuses a file whose attributes ask for a filter, committing nothing', async () => {
     write('.gitattributes', '*.bin filter=lfs\n');

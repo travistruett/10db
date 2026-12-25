@@ -25,6 +25,8 @@ describe('isTrustedKey', () => {
   it('refuses every key the allowlist does not name, and a name that is no key', () => {
     for (const name of [
       'core.worktree',
+      // A section named after a member every object has.
+      'constructor.x.y',
       'core.sshcommand',
       'remote.origin.receivepack',
       'remote.origin.vcs',

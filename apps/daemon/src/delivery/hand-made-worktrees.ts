@@ -135,11 +135,13 @@ export async function mergedHandMadeWorktrees(
  * whose cause is gone: one offering to remove the worktrees whose pull request merged, and one
  * telling the builder Spotlight indexes an older folder that holds worktrees. The builder's own answer is never taken for them.
  * A project with no folder gets nothing, and a card the builder answered Keep is not raised again
- * for the same worktrees. A gh that is down ends the look, and nothing else rejects.
+ * for the same worktrees. A gh that is down ends the look, and nothing else rejects. The removal it
+ * queues ends after the look, so `onGhDown` says when gh was down for that.
  */
 export async function offerHandMadeFolders(
   ctx: DeliveryContext,
   signal: AbortSignal,
+  onGhDown: () => void = () => undefined,
 ): Promise<void> {
   closeGoneMergedWorktreeCards(ctx.state.db, ctx.inbox);
   closeGoneOrphanWorktreeCards(ctx.state.db, ctx.inbox);
@@ -173,6 +175,7 @@ export async function offerHandMadeFolders(
             await removeIdleMergedHandMade(ctx, project, jobSignal);
           } catch (error) {
             if (jobSignal.aborted) return;
+            if (ghDown(error)) onGhDown();
             ctx.logger.warn(
               { projectId: project.id, err: detailOf(error) },
               'idle merged hand-made worktrees not removed',
@@ -308,8 +311,13 @@ export function createHandMadeFolderLook(
   return async (signal) => {
     const now = ctx.clock.now().getTime();
     if (now - lastAt < LOOK_EVERY_MS) return;
-    await offerHandMadeFolders(ctx, signal);
-    lastAt = now;
+    // A queued removal may fail before the look is over or long after it.
+    const removal = { ghWasDown: false };
+    await offerHandMadeFolders(ctx, signal, () => {
+      removal.ghWasDown = true;
+      lastAt = Number.NEGATIVE_INFINITY;
+    });
+    lastAt = removal.ghWasDown ? Number.NEGATIVE_INFINITY : now;
   };
 }
 

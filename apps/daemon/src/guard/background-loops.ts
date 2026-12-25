@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { SHELLS, shellScripts } from './shell-scripts';
 
 /**
  * Finds a command that starts something that never ends in the background: a `while :` loop, `yes`,
@@ -124,15 +125,9 @@ const WRAPPERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['caffeinate', new Set(['-t', '-w'])],
 ]);
 
-/** A shell's `-c` among its flags (`-c`, `-lc`, `-xc`): a plain character check, linear in the word. */
-function isCommandFlag(word: string): boolean {
-  return /^-[a-z]+$/.test(word) && word.includes('c');
-}
-
 /** How many tokens a `for ((…))` header is read for: enough for any real one, and linear overall. */
 const MAX_FOR_HEADER_TOKENS = 64;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 const INTERPRETERS = new Set(['python', 'python3', 'node', 'perl', 'ruby', 'php', 'awk']);
 export const ENDLESS_FILES: ReadonlySet<string> = new Set([
   '/dev/zero',
@@ -263,10 +258,7 @@ function scan(text: string, depth: number): Scan {
       const reads = args.some((a) => a.startsWith('if=') && ENDLESS_FILES.has(a.slice(3)));
       if (reads && !args.some((a) => a.startsWith('count='))) endless = true;
     } else if (SHELLS.has(name)) {
-      const args = argsFrom(i + 1);
-      const at = args.findIndex(isCommandFlag);
-      const script = at < 0 ? undefined : args[at + 1];
-      if (script !== undefined) {
+      for (const script of shellScripts(argsFrom(i + 1))) {
         const nested = scan(script, depth + 1);
         endless ||= nested.endless;
         flagged ||= nested.flagged;

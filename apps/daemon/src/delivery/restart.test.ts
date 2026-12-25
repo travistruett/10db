@@ -1,6 +1,8 @@
 import {
   BuilderOwns,
   ConflictError,
+  Delivery,
+  InvalidError,
   mintId,
   WorkspaceMode,
   type TaskDto,
@@ -118,6 +120,19 @@ describe('a task whose latest run failed in an open batch', () => {
     await h.jobs.idle();
     expect(fresh.id).not.toBe(batchId);
     expect(getBatch(h.store.db, fresh.id).state).toBe('OPEN');
+  });
+
+  it('keeps the attempt when a local project’s new start has no plan', async () => {
+    const { alpha, batchId } = await failedAlone();
+    h.state.write((w) => {
+      // A local project's batch is a separate copy's; its delivery is set on the row, past the
+      // refusal to change it while work is unfinished.
+      w.tx.update(schema.projects).set({ delivery: Delivery.Local }).run();
+      w.tx.update(schema.tasks).set({ areas: [] }).run();
+    });
+
+    expect(() => restarts.supersede(alpha.id, { refusalAnswered: true })).toThrow(InvalidError);
+    expect(getBatch(h.store.db, batchId).state).not.toBe('ABANDONED');
   });
 
   it('refuses to start over while a prerequisite is unfinished, raising a card only for a caller with no answer to give', async () => {

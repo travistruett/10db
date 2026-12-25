@@ -245,7 +245,8 @@ function valueFits(kind: OptionValue, value: string): boolean {
       return true;
     case OptionValue.Format:
       // `%G` asks git to check a signature, which runs the gpg program the repository's config names.
-      return !value.includes('%G');
+      // git allows `+`, `-` or a space between the `%` and the placeholder.
+      return !/%[-+ ]?G/.test(value);
   }
 }
 

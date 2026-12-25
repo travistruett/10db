@@ -684,6 +684,13 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
       return limitsOf(deps.launch(conv.projectId, conv.model, conv.effort));
     },
 
+    // A message pushed and never seen taken is looked for in the thread, where the agent can be read back.
+    readBackSpec(conv) {
+      const launch = deps.launch(conv.projectId, conv.model, conv.effort);
+      const { root } = chatRoot(withWorktreeOnDisk(chatOf(conv)), { repoPath: launch.cwd });
+      return Promise.resolve({ account: launch.account, env: launch.env, cwd: root });
+    },
+
     async spec(conv, start) {
       const chat = chatOf(conv);
       const launch = deps.launch(conv.projectId, conv.model, conv.effort);

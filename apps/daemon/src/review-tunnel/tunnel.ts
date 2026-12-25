@@ -15,7 +15,7 @@ import {
 } from '../environment';
 import type { Logger } from '../log';
 import { rateLimitedWarn, readCappedLines, type DoorHost, type DoorLink } from '../review-door';
-import { systemProcessTable } from '../sandbox';
+import { sameStart, systemProcessTable } from '../sandbox';
 import { CLOUDFLARED_PIN } from './cloudflared-pin';
 import { dnsLookup, resolveEdge, type EdgeLookup } from './edge';
 import { cloudflaredProfile } from './profile';
@@ -251,7 +251,7 @@ export function createTunnel(deps: {
         const { pid, startedAt } = record;
         const row = (await systemProcessTable()).find((r) => r.pid === pid);
         // Another start time is another process that took the pid.
-        if (row?.startedAt === startedAt) {
+        if (row !== undefined && sameStart(startedAt, row.startedAt)) {
           log.warn({ pid }, 'ending a cloudflared left by an earlier start');
           signal(pid, 'SIGTERM');
           const deadline = Date.now() + KILL_AFTER_MS;

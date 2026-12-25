@@ -862,7 +862,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       expect(spec.preToolUse(deploy).decision).toBe('deny');
       await engine.runner.idle();
       expect(floorNotices(task.id)).toEqual([
-        '10db\'s rules judge this session, not auto mode: "Lanes decide routine permissions" is off in Settings. A call those rules can\'t settle waits on a card.',
+        '10db\'s rules judge this session, not auto mode: "Lanes decide routine permissions" is off in Settings. A call those rules can\'t settle is skipped, not asked about.',
       ]);
     });
 
@@ -880,7 +880,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       await engine.runner.idle();
       expect(engine.adapter.observations.map((o) => o.kind)).toContain('denied_by_guard');
       expect(floorNotices(task.id)).toEqual([
-        "Claude Code stopped running in auto mode during this session, so 10db's rules judge its calls from here. A call those rules can't settle waits on a card.",
+        "Claude Code stopped running in auto mode during this session, so 10db's rules judge its calls from here. A call those rules can't settle is skipped, not asked about.",
       ]);
     });
 

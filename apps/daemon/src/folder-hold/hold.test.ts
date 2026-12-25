@@ -400,6 +400,25 @@ describe('10db’s git work waiting for the folder', () => {
     ).rejects.toBeInstanceOf(FolderWaitCancelledError);
   });
 
+  it('serves the chat an aborted wait was keeping out', async () => {
+    const hold = newHold();
+    const [a, b] = [chat('A'), chat('B')];
+    hold.takeTurn(project.id, a);
+    const abort = new AbortController();
+    const waiting = hold.reserveGitWhenFree(project.id, 'cutting a branch', {
+      signal: abort.signal,
+    });
+    let served = false;
+    hold.wait(project.id, b, () => {
+      served = true;
+      return 'began';
+    });
+    expect(served).toBe(false);
+    abort.abort();
+    await expect(waiting).rejects.toBeInstanceOf(FolderWaitCancelledError);
+    expect(served).toBe(true);
+  });
+
   it('leaves no abort listener on a signal once it has the folder', async () => {
     const hold = newHold();
     const a = chat('A');

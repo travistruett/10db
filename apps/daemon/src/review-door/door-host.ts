@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { ReviewLabel } from '@10db/contracts';
 import type { Logger } from '../log';
 import { resolveReviewDoor } from '../paths';
-import { systemProcessTable } from '../sandbox';
+import { sameStart, systemProcessTable } from '../sandbox';
 import { readCappedLines } from './capped-lines';
 import { DoorOutLine, lineOf, parseLine, SOCKET_FILE } from './lines';
 import { rateLimitedWarn } from './rate-limited-warn';
@@ -226,7 +226,7 @@ export function createDoorHost(deps: {
       const ours =
         leader === undefined
           ? rows.some((row) => row.pgid === record.pgid)
-          : leader.pgid === record.pgid && leader.startedAt === record.startedAt;
+          : leader.pgid === record.pgid && sameStart(record.startedAt, leader.startedAt);
       if (ours) {
         deps.logger.warn({ pgid: record.pgid }, 'ending a review door left by an earlier start');
         await endGroup(record.pgid, () => !groupAlive(record.pgid));

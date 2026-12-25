@@ -135,17 +135,9 @@ export function createMoveBack(opts: {
     opts.inbox.flag({
       projectId,
       workstreamId: null,
-      tier: card.tier,
-      urgency: card.urgency,
-      closesWhen: card.closesWhen,
-      decision: card.decision,
-      title: card.title,
-      body: card.body,
-      detail: card.detail,
-      foldKey: card.foldKey,
+      ...card,
       // A project that moves back by itself is asked about only because the rule asks.
       ...(asking && project.moveBackAutomatic ? { sentUp: DecisionRule.MoveBack } : {}),
-      ...(card.options ? { options: card.options } : {}),
     });
   }
 

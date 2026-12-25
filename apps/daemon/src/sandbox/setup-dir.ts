@@ -288,9 +288,7 @@ function rootState(root: string, judge: SetupJudge): RootState | null {
  */
 function taken(names: Map<string, string>, name: string, kind: 'skill' | 'plugin'): string | null {
   const first = names.get(foldPathCase(name));
-  if (first !== undefined) return `a ${kind} named ${first} is already loaded`;
-  names.set(foldPathCase(name), name);
-  return null;
+  return first === undefined ? null : `a ${kind} named ${first} is already loaded`;
 }
 
 /**
@@ -330,6 +328,8 @@ export function keepSetup(input: SetupInput, judge: SetupJudge, home: string): K
     const unread = changes.notes.find((_, i) => changes.rewrites[i]?.text === null);
     if (unread !== undefined) leftOut.push({ what, why: unread.why });
     else {
+      // A name is taken only by what is kept: one left out leaves it for another of the same name.
+      skillNames.set(foldPathCase(skill.name), skill.name);
       skills.push({ skill, folder, fileDir });
       skillRewrites.set(skill.name, changes.rewrites);
       notes.set(
@@ -358,6 +358,7 @@ export function keepSetup(input: SetupInput, judge: SetupJudge, home: string): K
       leftOut.push({ what: plugin.id, why: TOO_MANY });
       continue;
     }
+    pluginNames.set(foldPathCase(pluginName(plugin.id)), pluginName(plugin.id));
     plugins.push({ ...plugin, real, rewrites: changes.rewrites });
     notes.set(
       plugin.id,

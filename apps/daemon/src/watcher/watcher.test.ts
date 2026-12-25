@@ -27,9 +27,13 @@ import {
   type TaskDto,
   type WorkstreamDto,
   type WorkstreamId,
+  DecisionRule,
+  mintId,
 } from '@10db/contracts';
 import {
   acquireClaims,
+  insertPass,
+  setRuleAsking,
   claimRequestsForTask,
   copyHazardNames,
   createTestStore,
@@ -60,6 +64,7 @@ import {
   tempDir,
   type TempDir,
   waitFor,
+  waitForAsync,
 } from '../../test/fixtures';
 import { ManualClock, systemClock } from '../clock';
 import { createEventBus, createStateStore, type StateStore } from '../events';
@@ -224,6 +229,72 @@ describe('watcher', () => {
 
     expect(flags().map((f) => f.body)).toEqual(['docs/AGENTS.md']);
     expect(noticedPaths()).toEqual(['docs/new.md']);
+  });
+
+  // Value: protects=a single stray card closing when its lane gets the covering claim; fails_when=the card's
+  // "Written while" line keeps it from matching; why_new=claims, audit bug 107; no_claim=a card a failed
+  // run left, which stays open
+  it('closes a stray card written during a pass once its lane holds a claim covering the path', async () => {
+    // A pass in Your folder, whose lane is working.
+    const { task, workstream } = state.write((ctx) => {
+      const task = insertTask(ctx, project.id, {
+        title: 'Alpha',
+        acceptanceCriteria: ['x'],
+        areas: ['api'],
+      });
+      const { batch } = insertPass(ctx, {
+        id: mintId('Pass'),
+        projectId: project.id,
+        name: 'Polish',
+        pageCap: 4,
+        returnBranch: 'main',
+        startSha: 'a'.repeat(40),
+        copyId: null,
+        copyState: 'gone',
+        teardownCommand: null,
+        teardownSha: null,
+        branch: '10db/polish-abc123',
+        baseBranch: 'main',
+        repo: null,
+        taskIds: [task.id],
+      });
+      const workstream = insertWorkstream(ctx, task.id, {
+        batchId: batch.id,
+        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+      });
+      return { task, workstream };
+    });
+    state.write((ctx) => {
+      acquireClaims(ctx, {
+        projectId: project.id,
+        workstreamId: workstream.id,
+        requests: claimRequestsForTask(task, project),
+        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+      });
+      transitionWorkstream(ctx, workstream.id, { to: WorkstreamState.Starting, fence: null });
+      transitionWorkstream(ctx, workstream.id, { to: WorkstreamState.Running, fence: null });
+      setRuleAsking(ctx, project.id, DecisionRule.StrayWrite, true);
+    });
+    watcher.sync();
+    touch('src/ui/new.ts');
+    emit('src/ui/new.ts');
+    clock.advance(500);
+    await watcher.flush();
+    expect(flags().map((f) => f.body)).toEqual(['src/ui/new.ts\nWritten while Alpha was working']);
+
+    state.write((ctx) => {
+      acquireClaims(ctx, {
+        projectId: project.id,
+        workstreamId: workstream.id,
+        requests: [{ kind: 'area', name: 'ui' }],
+        leaseExpiresAt: '2999-01-01T00:00:00.000Z',
+      });
+    });
+
+    await waitForAsync(async () => {
+      await watcher.flush();
+      return openFlags().length === 0;
+    });
   });
 
   // Value: protects=a write outside every claim to a path that is no guardrail is a notice in Activity,

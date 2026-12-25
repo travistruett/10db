@@ -29,6 +29,7 @@ import {
   listWorkstreams,
   patchBatch,
   patchTask,
+  patchProject,
   seedProject,
   setAppSetting,
   setRuleAsking,
@@ -947,6 +948,16 @@ describe('sweepWorktrees', () => {
     expect(h.git$('for-each-ref', '--format=%(refname)', 'refs/10db/').split('\n').sort()).toEqual(
       [theirs, mine(member(live.id))].sort(),
     );
+  });
+
+  it('removes an orphan of a local project whose separate copies are off', async () => {
+    h.state.write((c) => {
+      patchProject(c, h.project.id, { delivery: 'local' });
+      patchProject(c, h.project.id, { localCopies: false });
+    });
+    mkdirSync(h.worktreeRoot, { recursive: true });
+    const orphan = worktreeAt(under('orphan'), ours(mintId('Batch')));
+    expect((await sweep()).map(comparable)).toEqual([comparable(orphan)]);
   });
 
   it('prunes after removing', async () => {

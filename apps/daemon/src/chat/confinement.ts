@@ -16,7 +16,7 @@ import {
 } from '../guard';
 import type { ShapeVerdict } from '../sessions';
 import { expandHome } from '../sandbox';
-import { judgePlanTool, judgeShapeCall, type ShapeAccess } from '../shape';
+import { judgePlanTool, judgeShapeCall, unofferedAgentModel, type ShapeAccess } from '../shape';
 import { firstChangeOf } from './first-change';
 import { CHAT_GIT_REFUSAL, JUDGED_CHAT_TOOL_ASK, JUDGED_CHAT_TOOLS } from './git-rule';
 
@@ -227,7 +227,9 @@ export function judgeChatCall(
       typeof call.input === 'object' &&
       call.input !== null &&
       stringField(call.input, 'isolation') !== null;
-    return isolated ? deny('A chat launches its agents in place, with no isolation set.') : ALLOW;
+    if (isolated) return deny('A chat launches its agents in place, with no isolation set.');
+    const unoffered = unofferedAgentModel(call.input, access);
+    return unoffered === null ? ALLOW : deny(unoffered);
   }
   if (call.toolName.startsWith(OWN_PREFIX)) {
     const own = call.toolName.slice(OWN_PREFIX.length);

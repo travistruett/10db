@@ -2,6 +2,7 @@ import {
   JUDGE_TIMEOUT_MS,
   JUDGE_UNATTENDED_TIMEOUT_MS,
   JudgeBudget,
+  JudgeConfig,
   mintId,
   type AccountId,
 } from '@10db/contracts';
@@ -366,6 +367,15 @@ describe('judge.choose with a chat model', () => {
   it('reads a missing cost as null', async () => {
     handler = () => json(chatBody('{"choice":"review","confidence":0.5}', {}));
     expect(await build().choose(request)).toMatchObject({ kind: 'answered', costUsd: null });
+  });
+});
+
+describe('a stored judge config', () => {
+  it("reads a decision it doesn't name at that decision's own default floor", () => {
+    // The limits floor is 0.7: at the shared 0.8 a config saved without the key judged limits differently.
+    expect(JudgeConfig.parse({ enabled: true, decisions: {} }).decisions.crosses_limit.floor).toBe(
+      0.7,
+    );
   });
 });
 

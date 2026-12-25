@@ -222,6 +222,11 @@ export function readInstructions(input: InstructionsInput): Instructions {
       leftOut.push({ what: candidate.source, why: candidate.refused });
       continue;
     }
+    // An earlier file's import already put this one in the text.
+    if (seen.has(candidate.real)) {
+      sources.push(candidate.source);
+      continue;
+    }
     const stripped = stripBlockComments(candidate.content).trim();
     const heading = `## ${candidate.label} (${candidate.source})\n\n`;
     const content =

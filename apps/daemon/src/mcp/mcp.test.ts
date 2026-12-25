@@ -1775,6 +1775,20 @@ describe('a proposal that overlaps work the builder answered Not Now', () => {
     );
     expect(assumed.json?.['note']).toContain(`wait_on_prerequisite with taskId ${filed?.id ?? ''}`);
     expect(filed).toBeDefined();
+
+    // Parking can't be the assumption: the lane would be told to go on and nothing would be parked.
+    const parked = await lane.call('ask_human', {
+      ...ask,
+      opId: 'fence-ask-3',
+      question: 'The export needs its schema settled. Carry on?',
+      options: [
+        { label: 'Use the old schema', description: 'Keep going' },
+        { label: 'Park this task', description: 'Leave it' },
+      ],
+      assume: 'Park this task',
+      undo: 'Nothing to undo',
+    });
+    expect(parked.isError).toBe(true);
   });
 
   it('tells a prerequisite that names the lane branch of a cancelled task so, and files nothing', async () => {

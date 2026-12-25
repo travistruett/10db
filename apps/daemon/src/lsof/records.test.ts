@@ -14,6 +14,19 @@ describe('lsofRecords', () => {
     expect(lsofRecords('', Process)).toEqual([]);
   });
 
+  it('reads a name as it is on disk, not as lsof escapes it', () => {
+    const names = [
+      // What lsof prints under the C locale for folders named `café €`, `a\b`, a tab, and `lit\x41`.
+      ['/x/caf\\xc3\\xa9 \\xe2\\x82\\xac', '/x/café €'],
+      ['/x/a\\\\b', '/x/a\\b'],
+      ['/x/a\\tb', '/x/a\tb'],
+      ['/x/lit\\\\x41', '/x/lit\\x41'],
+      ['/x/a^Ab', '/x/a^Ab'],
+    ] as const;
+    for (const [printed, name] of names)
+      expect.soft(lsofRecords(`p10\nfcwd\nn${printed}\n`, Process)[0]?.n, printed).toEqual([name]);
+  });
+
   it.each<[string, string]>([
     ['text before any process', 'n/a\np1\n'],
     ['a pid that is not a number', 'pabc\nn/a\n'],

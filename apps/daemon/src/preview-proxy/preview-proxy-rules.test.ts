@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { injectIntoHead, pageNonce, pickerScriptTag } from './inject-picker';
 import { PathVerdict, previewPathVerdict } from './path-rule';
-import { appTarget, proxyRequestHeaders, proxyResponseHeaders } from './rewrite-headers';
+import {
+  appTarget,
+  proxyRequestHeaders,
+  proxyResponseHeaders,
+  relativeLocation,
+} from './rewrite-headers';
 
 const target = appTarget('http://127.0.0.1:5173');
 
@@ -34,6 +39,12 @@ describe('the preview proxy rules', () => {
     ];
     for (const path of refused) expect(previewPathVerdict(path), path).toBe(PathVerdict.Refuse);
     for (const path of passed) expect(previewPathVerdict(path), path).toBe(PathVerdict.Pass);
+  });
+
+  it('keeps a redirect to the app’s own origin on the preview’s host', () => {
+    expect(relativeLocation('http://127.0.0.1:5173//evil.example/x?a=1', target)).toBe(
+      '/evil.example/x?a=1',
+    );
   });
 
   it('rewrites what goes to the app and what comes back', () => {

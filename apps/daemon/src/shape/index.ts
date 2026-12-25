@@ -11,6 +11,7 @@ export {
   judgeShapeCall,
   privateHostProblem,
   startsBackgroundJob,
+  unofferedAgentModel,
   type ShapeAccess,
 } from './confinement';
 export type { ShapeLaunch } from './session-launch';

@@ -341,6 +341,11 @@ describe('git guard decisions', TABLE, () => {
         ['force push short flag', 'git push -f', 'ask'],
         ['push to main', 'git push origin main', 'ask'],
         ['push HEAD to main', 'git push origin HEAD:main', 'ask'],
+        ['push after --attr-source', 'git --attr-source log push origin main', 'ask'],
+        ['push after --shallow-file', 'git --shallow-file log push origin main', 'ask'],
+        ['a one-word message attached to -m', 'git commit -mban -- a.ts', 'allow'],
+        ['-a before an attached message', 'git commit -amupdate -- a.ts', 'deny'],
+        ['-n before an attached message', 'git commit -nmx -- a.ts', 'deny'],
         ['push @ to main', 'git push origin @:main', 'ask'],
         ['push an older commit to main', 'git push origin HEAD~1:main', 'ask'],
         ['push to main by a partial ref', 'git push origin HEAD:heads/main', 'ask'],
@@ -482,6 +487,10 @@ describe('git guard decisions', TABLE, () => {
         ['bash -ce cluster', "bash -ce 'git add -A'", 'deny'],
         ['absolute bash -c', "/bin/bash -c 'git add -A'", 'deny'],
         ['pipe into bash', "echo 'git add -A' | bash", 'ask'],
+        ...['dash', 'ksh', 'fish', 'csh', 'tcsh'].flatMap((shell): Row[] => [
+          [`${shell} -c`, `${shell} -c 'git add -A'`, 'deny'],
+          [`pipe into ${shell}`, `echo 'git add -A' | ${shell}`, 'ask'],
+        ]),
       ],
       clean,
     );
@@ -740,6 +749,17 @@ describe("git guard with another session's work already staged", TABLE, () => {
       dirty,
     );
     expect(runHook(bash("git add a.ts && git commit -m 'x'", dirty)).reason).toContain('other.ts');
+  });
+
+  it('reads each added path from the directory its add runs in', () => {
+    // a.ts and src/c.ts are staged, and the command adds each from its own directory.
+    const retry = makeRepo(['a.ts', 'src/c.ts']);
+    try {
+      const command = "cd ./src && git add c.ts && cd .. && git add a.ts && git commit -m 'x'";
+      expectOutcomes([['a second cd', command, 'allow']], retry.dir);
+    } finally {
+      retry.remove();
+    }
   });
 
   it('judges the index where a cd leads only when CDPATH cannot redirect it', () => {
@@ -1386,6 +1406,7 @@ describe('git guard judging a push in the directory the command runs in', TABLE,
       ['HEAD, which is main there', 'cd MAIN && git push -u origin HEAD'],
       ['@, which is main there', 'cd MAIN && git push origin @'],
       ['cd to a variable', 'cd $DIR && git push'],
+      ['HEAD after a cd to a variable', 'cd $DIR && git push origin HEAD'],
       ['cd to a braced variable', 'cd ${DIR} && git push'],
       ['cd to a substitution', 'cd $(pwd) && git push'],
       ['cd to a backtick substitution', 'cd `pwd` && git push'],

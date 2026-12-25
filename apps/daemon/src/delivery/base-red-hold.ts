@@ -161,11 +161,18 @@ export function syncBaseRedCards(
   }
   const first = held[0];
   const keys = seen?.keys ?? [...new Set(held.flatMap((run) => run.nextAction.keys))];
+  // A run stores only the first failures, so the count the card was last given stands for the rest.
+  const cut = seen === null && held.some((run) => run.nextAction.keys.length >= BASE_RED_CARD_KEYS);
+  const counted =
+    cut && open !== undefined
+      ? (baseRedDetailOf(getInboxItem(write.tx, open.id).detail)?.total ?? 0)
+      : 0;
   const card = localBaseRedCard({
     projectId,
     branch,
     commit: seen?.commit ?? first?.nextAction.heldAt ?? '',
-    keys: keys.slice(0, BASE_RED_CARD_KEYS),
+    keys,
+    total: Math.max(keys.length, counted),
     waiting: held.length,
   });
   if (open === undefined) raiseIn(write, projectId, card);
@@ -280,16 +287,23 @@ export function applyBaseRedAnswer(
   if (item.kind !== InboxKind.Flag || answer.choice !== BASE_RED_FIX_CHOICE) return false;
   const seen = baseRedDetailOf(item.detail);
   if (seen === null) return false;
-  const [source] = heldOnBranch(write.tx, item.projectId, seen.branch);
-  if (source === undefined) return false;
+  // The one run held on the card may be gating in its turn.
+  const source =
+    heldOnBranch(write.tx, item.projectId, seen.branch)[0] ??
+    turnOn(write.tx, item.projectId, seen.branch);
+  if (source === null) return false;
   const keys = seen.keys.map((key) => `- ${key.replace('\0', ' > ')}`).join('\n');
   const fix = insertFollowUpTask(write, source.taskId, {
     title: `${seen.branch} passes its checks again`,
     description: `${seen.branch} fails its checks on its own, and tasks wait on it without a fix attempt. Its failures:\n${keys}\n\nWhen ${seen.branch} changes, 10db runs a waiting task's checks again by itself.`,
     acceptanceCriteria: [`The checks pass on ${seen.branch} with none of these failures`],
   });
+  const { total, ...rest } = seen;
   updateInboxItem(write, item.id, {
-    detail: { ...item.detail, [BASE_RED_DETAIL]: { ...seen, fixTaskId: fix.id } },
+    detail: {
+      ...item.detail,
+      [BASE_RED_DETAIL]: { ...rest, ...(total === undefined ? {} : { total }), fixTaskId: fix.id },
+    },
   });
   return true;
 }

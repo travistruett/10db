@@ -1,4 +1,4 @@
-import { symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from '../../test/fixtures';
@@ -120,6 +120,35 @@ describe('resolveProjectMcp', () => {
       HOME: '/h',
       GITHUB_TOKEN: 'gh-secret',
     });
+  });
+});
+
+describe('what a repo’s broken MCP files put on a card', () => {
+  it.each([
+    ['text that is not JSON', '.mcp.json', '[1,\u202e\nxy]'],
+    ['a hosts file that is not JSON', '.10db/mcp-hosts.json', '[1,\u202e\nxy]'],
+    ['an unknown key', '.10db/mcp-hosts.json', '{"servers":{},"x\\n\\u202eevil":1}'],
+  ])('can add no line and reorder none: %s', (_what, file, text) => {
+    mkdirSync(join(repo.path, '.10db'));
+    writeFileSync(join(repo.path, file), text);
+    let message = '';
+    try {
+      readRepoMcp(repo.path);
+    } catch (error) {
+      message = error instanceof Error ? error.message : '';
+    }
+    expect(message).toContain(file);
+    expect(message).not.toMatch(/[\n\u202e]/);
+  });
+});
+
+describe('a variable named like an object member', () => {
+  it('reads its default when the session environment does not set it', () => {
+    writeMcp({
+      mcpServers: { tool: { command: 'tool', env: { MODE: '${constructor:-fast}' } } },
+    });
+    const tool = resolve({ tool: approved('constructor') }).servers['tool'];
+    expect(tool?.type === 'stdio' ? tool.env['MODE'] : null).toBe('fast');
   });
 });
 

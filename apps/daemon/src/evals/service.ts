@@ -70,14 +70,15 @@ export interface EvalsService {
   ): Promise<{ models: EvalLiveModels | null; runs: readonly ParsedRun[] }>;
   /**
    * `keepAgents` records nothing when the stored manifest is an agent's, checked in the write that would replace
-   * it, so an agent's manifest recorded while the caller was working is never overwritten.
+   * it, so an agent's manifest recorded while the caller was working is never overwritten. `assessed` is the
+   * commit the caller read, stored in place of HEAD, which may have moved since.
    */
   record(
     projectId: ProjectId,
     repoPath: string,
     manifest: EvalManifest,
     source?: EvalManifestSource,
-    options?: { readonly keepAgents?: boolean },
+    options?: { readonly keepAgents?: boolean; readonly assessed?: string },
   ): Promise<EvalManifestResult>;
   /** Where each queried suite stands against its task's times, in the checkout's results as read now. */
   standing(repoPath: string, queries: readonly CoverageQuery[]): Promise<CoverageStanding[]>;
@@ -374,7 +375,8 @@ export function createEvalsService(deps: EvalsDeps): EvalsService {
           message: `Not a regular file in the checkout (no link), so nothing was recorded: ${missingEnv.join(', ')}`,
         };
       }
-      const stored = { manifest, source, commit: read.commit, assessedAt: deps.state.now() };
+      const commit = options?.assessed ?? read.commit;
+      const stored = { manifest, source, commit, assessedAt: deps.state.now() };
       const written = deps.state.write((ctx) => {
         if (
           options?.keepAgents === true &&

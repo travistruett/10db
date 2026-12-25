@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LsofUnreadableError } from '../lsof';
 import {
   cachedProcessTable,
   parseOpenPaths,
   parseProcessTable,
+  sameStart,
   type ProcessRow,
 } from './process-table';
 
@@ -131,5 +132,25 @@ describe('cachedProcessTable', () => {
     );
     await expect(failingOnce()).rejects.toThrow('ps failed');
     await expect(failingOnce()).resolves.toEqual(rows);
+  });
+});
+
+describe('sameStart', () => {
+  it('matches a stored start written in UTC or in the Mac’s own zone, and no other', () => {
+    // Nine hours east, with no clock change to move a row.
+    vi.stubEnv('TZ', 'Asia/Tokyo');
+    const rows: readonly [name: string, stored: string, read: string, same: boolean][] = [
+      ['the text read', 'Sat Dec  5 03:40:33 2026', 'Sat Dec  5 03:40:33 2026', true],
+      ['the Mac’s zone', 'Sat Dec  5 12:40:33 2026', 'Sat Dec  5 03:40:33 2026', true],
+      ['the Mac’s zone, a day on', 'Fri Jan  1 08:00:00 2027', 'Thu Dec 31 23:00:00 2026', true],
+      ['another second', 'Sat Dec  5 12:40:34 2026', 'Sat Dec  5 03:40:33 2026', false],
+      ['another zone', 'Sat Dec  5 04:40:33 2026', 'Sat Dec  5 03:40:33 2026', false],
+      ['the other way round', 'Fri Dec  4 18:40:33 2026', 'Sat Dec  5 03:40:33 2026', false],
+      ['not a time', 'ps said nothing', 'Sat Dec  5 03:40:33 2026', false],
+    ];
+    for (const [name, stored, read, same] of rows) {
+      expect.soft(sameStart(stored, read), name).toBe(same);
+    }
+    vi.unstubAllEnvs();
   });
 });

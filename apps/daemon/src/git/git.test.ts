@@ -1284,8 +1284,12 @@ describe('network calls', () => {
 
     const done = await push('10db/done-0a1b2c3d');
     pushFromElsewhere('feature/10db/other', 'other.txt');
+    // Past the 2,000 characters git's output is kept to for logs, so the whole answer is read.
+    const base = origin('rev-parse', 'refs/heads/main');
+    const more = Array.from({ length: 30 }, (_, i) => `10db/many-${String(i).padStart(8, '0')}`);
+    for (const name of more) origin('update-ref', `refs/heads/${name}`, base);
     expect(await git.originBranchTips(remote.repo.path, '10db/', net)).toEqual(
-      new Map([['10db/done-0a1b2c3d', done]]),
+      new Map([['10db/done-0a1b2c3d', done], ...more.map((name) => [name, base] as const)]),
     );
     await expect(
       git.deletePushedBranch(remote.repo.path, '10db/done-0a1b2c3d', done, net),

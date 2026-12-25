@@ -9,7 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homeOutsideTemp, type TempDir } from '../../test/fixtures';
@@ -100,6 +100,18 @@ describe('prepareYourMcpRun', () => {
     ] as const) {
       expect.soft(refusal(server(over)), name).toBeNull();
     }
+  });
+
+  it('keeps a HOME the server declares, and judges $HOME paths under it too', () => {
+    const declared = (value: string, args: string[] = []) =>
+      server({ args, env: { ...server().env, HOME: value }, declaredEnv: ['HOME'] });
+    expect(prepare(declared('/opt/tool-home')).env['HOME']).toBe('/opt/tool-home');
+    expect(refusal(declared(`${checkout}/x`))).toBe(
+      `Its HOME points at a project's folder${SUFFIX}`,
+    );
+    expect(refusal(declared(dirname(checkout), [`$HOME/${basename(checkout)}/server.js`]))).toBe(
+      `Its argument 1 points at a project's folder${SUFFIX}`,
+    );
   });
 
   it('refuses a server whose command, argument, folder or declared env points where an agent can write', () => {

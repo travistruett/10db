@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManualClock } from '../clock';
 import {
   createLaneProcessWatch,
@@ -90,6 +90,7 @@ const children: ChildProcess[] = [];
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   for (const child of children.splice(0)) child.kill('SIGKILL');
+  vi.unstubAllEnvs();
 });
 
 /** A real process that stays alive until the test ends: a daemon still running. */
@@ -672,6 +673,19 @@ describe('processes left by a daemon that died', () => {
     expect(report).toEqual({ ledgers: 1, stopped: loops.length });
     for (const pid of loops) expect(world.has(pid)).toBe(false);
     expect(existsSync(ledger)).toBe(false);
+  });
+
+  it('stops what a ledger names by a start time written in the Mac’s own zone', async () => {
+    vi.stubEnv('TZ', 'Pacific/Kiritimati');
+    world.add(400, 1, 400);
+    // T1, which the table lists in UTC, as `ps` printed it fourteen hours east.
+    const members = [{ pid: 400, pgid: 400, startedAt: 'Sat Oct 31 02:00:05 2026' }];
+    const ledger = createProcessLedger(dir, await deadPid());
+    writeFileSync(ledger, JSON.stringify({ version: 1, members }));
+
+    await reapLaneProcessLedgers(dir, deps({ ownPid: 9999 }));
+
+    expect(world.has(400)).toBe(false);
   });
 
   it('reads no machine without a ledger, removes an unreadable one, ignores files that are not ledgers, and names the daemon that owns each', async () => {

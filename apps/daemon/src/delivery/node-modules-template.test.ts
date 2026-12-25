@@ -143,6 +143,25 @@ describe('a node_modules template', () => {
     expect(nodeModulesDirs(other)).toEqual(['node_modules', 'packages/app/node_modules']);
   });
 
+  it("replaces a copy's linked node_modules, keeping the template and what the link named", async () => {
+    installedWorkspace(copy);
+    const key = templateKey(copy, '10.0.0');
+    if (key === null) throw new Error('no key');
+    const templates = createNodeModulesTemplates({ root, logger: silentLogger });
+    await templates.capture({ key, path: copy });
+
+    const other = join(tmp.path, 'other');
+    installedWorkspace(other);
+    const elsewhere = join(tmp.path, 'elsewhere');
+    write(elsewhere, { 'kept.txt': 'kept\n' });
+    rmSync(join(other, 'packages/app/node_modules'), { recursive: true });
+    symlinkSync(elsewhere, join(other, 'packages/app/node_modules'));
+
+    expect(await templates.cloneInto({ key, path: other, signal })).toBe('cloned');
+    expect(existsSync(join(root, key))).toBe(true);
+    expect(readdirSync(elsewhere)).toEqual(['kept.txt']);
+  });
+
   it('answers none when no template has the key', async () => {
     installedWorkspace(copy);
     const templates = createNodeModulesTemplates({ root, logger: silentLogger });

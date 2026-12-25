@@ -34,6 +34,14 @@ const BUILDER_RUN_TIMEOUT_MS = 10 * 60_000;
 /** The exit code of a call 10db stopped, at its deadline or with its session, as `timeout` gives. */
 const STOPPED_EXIT_CODE = 124;
 
+/** A run with its standard output apart, for what 10db reads itself: git may warn on stderr. */
+interface Ran extends BuilderRun {
+  readonly stdout: string;
+}
+
+/** A run as its session is answered. */
+const answered = ({ exitCode, output }: Ran): BuilderRun => ({ exitCode, output });
+
 /**
  * Runs `argv` with no terminal in a process group of its own; never throws: a program that can't
  * start is exit code 127. At `BUILDER_RUN_TIMEOUT_MS`, or when `signal` ends it, the whole group is
@@ -45,11 +53,15 @@ function run(
   env: Readonly<Record<string, string>>,
   signal: AbortSignal,
   clock: Clock,
-): Promise<BuilderRun> {
+): Promise<Ran> {
   const [program = '', ...args] = argv;
   return new Promise((done) => {
     if (signal.aborted) {
-      done({ exitCode: STOPPED_EXIT_CODE, output: '10db stopped it: its session ended.\n' });
+      done({
+        exitCode: STOPPED_EXIT_CODE,
+        output: '10db stopped it: its session ended.\n',
+        stdout: '',
+      });
       return;
     }
     let stdout = '';
@@ -77,7 +89,7 @@ function run(
     const deadline = clock.setTimeout(() => {
       stop(`10db stopped it after ${String(BUILDER_RUN_TIMEOUT_MS / 60_000)} minutes.`);
     }, BUILDER_RUN_TIMEOUT_MS);
-    const finish = (result: BuilderRun): void => {
+    const finish = (result: Ran): void => {
       deadline.cancel();
       signal.removeEventListener('abort', onAbort);
       done(result);
@@ -91,7 +103,7 @@ function run(
       stderr = keepEnd(stderr + chunk);
     });
     child.on('error', (error) => {
-      finish({ exitCode: 127, output: `${stdout}${stderr}${error.message}\n` });
+      finish({ exitCode: 127, output: `${stdout}${stderr}${error.message}\n`, stdout });
     });
     child.on('close', (code) => {
       // What the call left in its group goes with it.
@@ -103,8 +115,8 @@ function run(
         }
       finish(
         stopped === null
-          ? { exitCode: code ?? 1, output: `${stdout}${stderr}` }
-          : { exitCode: STOPPED_EXIT_CODE, output: `${stdout}${stderr}${stopped}\n` },
+          ? { exitCode: code ?? 1, output: `${stdout}${stderr}`, stdout }
+          : { exitCode: STOPPED_EXIT_CODE, output: `${stdout}${stderr}${stopped}\n`, stdout },
       );
     });
   });
@@ -314,11 +326,11 @@ export async function runPassGit(
   const empty = await bare(base, 'hash-object', '-t', 'tree', '--stdin');
   if (empty.exitCode !== 0)
     return refused("10db couldn't prepare git for this checkout, so it won't run the call.");
-  const attrSource = empty.output.trim();
+  const attrSource = empty.stdout.trim();
   const env = { ...base, GIT_ATTR_SOURCE: attrSource };
   const git = (...gitArgs: string[]) => bare(env, ...gitArgs);
   const common = await git('rev-parse', '--git-common-dir');
-  const commonDir = common.output.trim();
+  const commonDir = common.stdout.trim();
   const commonReal = (() => {
     try {
       return realpathSync.native(
@@ -334,14 +346,14 @@ export async function runPassGit(
     );
   if (call.push !== null) {
     const remotes = await git('remote');
-    const listed = remotes.output.split('\n').map((line) => line.trim());
+    const listed = remotes.stdout.split('\n').map((line) => line.trim());
     if (remotes.exitCode !== 0 || !listed.includes(call.push.remote))
       return refused(
         `${call.push.remote} is no remote this checkout lists, so 10db won't push there. Push to one \`git remote\` lists, such as origin.`,
       );
     if (call.push.currentBranch) {
       const head = await git('symbolic-ref', '--short', '-q', 'HEAD');
-      const branch = head.exitCode === 0 ? head.output.trim() : '';
+      const branch = head.exitCode === 0 ? head.stdout.trim() : '';
       if (branch === '' || isProtected(branch, opts.baseBranch))
         return refused(
           `This push sends the current branch, ${branch === '' ? 'a detached HEAD' : branch}, and a push of ${branch === '' ? 'it' : branch} stays refused in a pass: 10db lands the work on main and the base branch when it ships. Push a branch of your own by name.`,
@@ -402,7 +414,7 @@ export async function runPassGit(
   if (binary === null)
     return refused('gh is not installed where 10db looks for it, so 10db could not run this call.');
   const path = opts.env['PATH'];
-  return run(
+  const ran = await run(
     [binary, ...args],
     place.root,
     {
@@ -415,6 +427,7 @@ export async function runPassGit(
     opts.signal,
     clock,
   );
+  return answered(ran);
 }
 
 /**
@@ -455,7 +468,9 @@ async function runContained(
     const host = Object.fromEntries(
       Object.entries(contained.env).filter(([name]) => name !== 'SRT_DEBUG'),
     );
-    return await run([contained.file, ...contained.args], contained.cwd, host, signal, clock);
+    return answered(
+      await run([contained.file, ...contained.args], contained.cwd, host, signal, clock),
+    );
   } finally {
     // Its files are swept later if they can't go now; the call's result stands.
     await contained.dispose().catch(() => undefined);

@@ -139,7 +139,10 @@ async function retire(
   if (loose.length > 0) {
     const outcome = await save([], ignored);
     if (outcome.kind === 'saved') return removeSaved(ctx, batch, project, path, outcome);
-    raise(ctx.inbox, project.id, worktreeCards.keptIgnored(batch, main, path, loose));
+    raise(ctx.inbox, project.id, {
+      ...worktreeCards.keptIgnored(batch, main, path, loose),
+      ...sentUpBy(outcome),
+    });
     return { kind: 'kept', reason: 'ignored', paths: loose };
   }
   return removeWorktreeAndSettle(ctx, batch, project, path);

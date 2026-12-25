@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { McpHost } from '@10db/contracts';
 import { z } from 'zod';
-import { describeIssues } from './config-issues';
+import { describeIssues, shownText } from './config-issues';
 import { McpServerName } from './mcp-server-name';
 import {
   readRepoConfigFileIn,
@@ -47,7 +47,8 @@ export function readMcpHosts(
     json = JSON.parse(text);
   } catch (error) {
     throw new McpHostsFileError(
-      `${path} is not valid JSON (${error instanceof Error ? error.message : String(error)}). ` +
+      // The parser quotes the file.
+      `${path} is not valid JSON (${shownText(error instanceof Error ? error.message : String(error))}). ` +
         'Fix it, or remove it, so 10db can start sessions in this repo.',
     );
   }

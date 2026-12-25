@@ -11,7 +11,12 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
-import type { OpenPathReader, ProcessRow, ProcessTable } from './process-table';
+import {
+  sameStart,
+  type OpenPathReader,
+  type ProcessRow,
+  type ProcessTable,
+} from './process-table';
 import { isEqualOrUnder } from './protected-reads';
 import { daemonMarkName, processAlive } from './stale-files';
 import { SandboxTempDirError } from './temp-dir';
@@ -264,7 +269,7 @@ function findMembers(
   };
   for (const member of known) {
     const row = byPid.get(member.pid);
-    if (row?.startedAt === member.startedAt) take(row);
+    if (row !== undefined && sameStart(member.startedAt, row.startedAt)) take(row);
   }
   const seenGroups = new Set<number>();
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {

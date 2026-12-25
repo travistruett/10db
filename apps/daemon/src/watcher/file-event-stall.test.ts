@@ -143,4 +143,15 @@ describe('file events that stop arriving', () => {
       return strayPaths().includes('docs/missed.md');
     });
   });
+
+  // Value: protects=the stall probe coming back after its own watch fails; fails_when=a probe with no watch
+  // stays "running" and reads every later write as unheard; why_new=core (the watcher), audit bug 106;
+  // no_claim=a real FSEvents error
+  it('watches again at the next sync when the probe loses its watch', () => {
+    watcher.sync();
+    open.get(probeDir.path)?.onError(new Error('lost'));
+    expect(open.has(probeDir.path)).toBe(false);
+    watcher.sync();
+    expect(open.has(probeDir.path)).toBe(true);
+  });
 });

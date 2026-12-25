@@ -84,6 +84,7 @@ export {
   extractWithTar,
   extractZipWithTar,
   pinnedToolsRoot,
+  sweepPinnedStaging,
 } from './pinned-install';
 export {
   AUTOUPDATE_OFF,

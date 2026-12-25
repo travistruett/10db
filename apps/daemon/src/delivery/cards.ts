@@ -1887,6 +1887,8 @@ const BaseRedDetail = z.object({
   projectId: z.string(),
   branch: z.string().min(1),
   keys: z.array(z.string()),
+  /** How many failures the card counts, when it names only some of them in `keys`. */
+  total: z.number().int().optional(),
   /** The task File Fix Task filed from the card. */
   fixTaskId: TaskId.optional(),
 });
@@ -1915,10 +1917,13 @@ export function localBaseRedCard(input: {
   readonly branch: string;
   readonly commit: string;
   readonly keys: readonly string[];
+  /** Every failure there is, when `keys` holds only some of them. */
+  readonly total?: number;
   readonly waiting: number;
 }): Card {
   const keys = input.keys.slice(0, BASE_RED_CARD_KEYS);
-  const more = input.keys.length - keys.length;
+  const total = input.total ?? input.keys.length;
+  const more = total - keys.length;
   const runs = `${String(input.waiting)} ${input.waiting === 1 ? 'task waits' : 'tasks wait'}`;
   return {
     tier: CardTier.Ask,
@@ -1952,7 +1957,12 @@ export function localBaseRedCard(input: {
       },
     ],
     detail: {
-      [BASE_RED_DETAIL]: { projectId: input.projectId, branch: input.branch, keys },
+      [BASE_RED_DETAIL]: {
+        projectId: input.projectId,
+        branch: input.branch,
+        keys,
+        ...(more > 0 ? { total } : {}),
+      },
     },
   };
 }

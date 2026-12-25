@@ -305,10 +305,16 @@ describe('removeTaskFromBoard', () => {
     run(shipped, [S.Starting, S.Running, S.Verifying, S.Done]);
     run(shipped, [S.Cancelled]);
     run(batch(BatchState.Abandoned, null), [S.Cancelled]);
+    // Parked by hand before it is removed.
+    const column = store.write((ctx) =>
+      insertBoardColumn(ctx, projectId, { name: 'Someday' }),
+    ).value;
+    store.write((ctx) => moveTask(ctx, task.id, { to: column.id, after: null, before: null }));
 
     const { value } = store.write((ctx) => removeTaskFromBoard(ctx, task.id));
 
     expect(value.status).toBe(TaskStatus.Done);
+    expect(value.boardColumnId).toBeNull();
   });
 });
 

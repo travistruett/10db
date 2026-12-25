@@ -3,7 +3,6 @@ import { basename, resolve } from 'node:path';
 import {
   BatchId,
   ChatId,
-  Delivery,
   NotFoundError,
   WorkPlace,
   type BatchDto,
@@ -312,8 +311,6 @@ async function dropOrphanedTeardownRefs(deps: SweepDeps, project: ProjectDto): P
 async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<string[]> {
   const main = project.repoPath;
   const swept: string[] = [];
-  // A local project has batch worktrees only while it allows separate copies, and a chat's always.
-  const batches = project.delivery === Delivery.PullRequest || project.localCopies;
   for (const entry of await deps.git.listWorktrees(main)) {
     if (lockedOwner(entry)?.kind === 'chat') {
       try {
@@ -323,7 +320,6 @@ async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<strin
       }
       continue;
     }
-    if (!batches) continue;
     const orphan = orphanVerdict(deps.state, entry, deps.root);
     if ('why' in orphan) continue;
     try {
@@ -355,21 +351,20 @@ async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<strin
       deps.logger.warn({ path: entry.path, err: message(error) }, 'orphaned worktree kept');
     }
   }
-  if (batches)
-    await dropOrphanStarts(
-      { db: deps.state.db, git: deps.git, logger: deps.logger, worktreeRoot: deps.root },
-      main,
-    ).catch((error: unknown) => {
-      deps.logger.warn({ projectId: project.id, err: message(error) }, 'task starts not swept');
-    });
-  if (batches) await dropOrphanedTeardownRefs(deps, project);
+  await dropOrphanStarts(
+    { db: deps.state.db, git: deps.git, logger: deps.logger, worktreeRoot: deps.root },
+    main,
+  ).catch((error: unknown) => {
+    deps.logger.warn({ projectId: project.id, err: message(error) }, 'task starts not swept');
+  });
+  await dropOrphanedTeardownRefs(deps, project);
   await deps.git.pruneWorktrees(main);
   return swept;
 }
 
 /**
- * At startup, so no crash leaves a worktree behind for good: in each pull_request project's main
- * checkout (a local project's too, for a chat's worktree only), remove every worktree under `root` locked `10db <batch id>` whose batch is gone or
+ * At startup, so no crash leaves a worktree behind for good: in each project's main
+ * checkout, however it delivers now (a crash may leave copies it has since turned off), remove every worktree under `root` locked `10db <batch id>` whose batch is gone or
  * whose `worktree_path` is cleared or different, then prune. An orphan with uncommitted changes,
  * one git can't read, or one holding git-ignored files 10db didn't seed that are not build output
  * is kept and named on a card, which a later removal withdraws. It then drops the kept task starts no

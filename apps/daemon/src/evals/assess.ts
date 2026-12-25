@@ -126,6 +126,8 @@ async function pickFiles(
 export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
   const running = new Map<ProjectId, Promise<EvalAssessOutcome>>();
   const waiting = new Map<ProjectId, ReturnType<typeof setTimeout>>();
+  /** Projects scheduled while being assessed, to look at once more. */
+  const trailing = new Set<ProjectId>();
   /** Aborted by `stop`, so an assessment in flight ends and touches nothing the daemon is closing. */
   const closing = new AbortController();
   const lastFailure = new Map<ProjectId, { unavailable: boolean; message: string }>();
@@ -200,7 +202,8 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
       answer.manifest,
       EvalManifestSource.Auto,
       // An agent may record its manifest while the model is asked; a scheduled run leaves it.
-      { keepAgents: scheduled },
+      // The commit the model read: one made while it answered is still to assess.
+      { keepAgents: scheduled, assessed: commit },
     );
     if (!recorded.ok) return refuse(recorded.message);
     return { ok: true };
@@ -238,6 +241,7 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
         }
         // Whatever the outcome, the page stops saying Assessing.
         changed(projectId);
+        if (trailing.delete(projectId)) void run(projectId, undefined, true);
         return outcome;
       });
     running.set(projectId, started);
@@ -263,12 +267,14 @@ export function createEvalsAssessor(deps: EvalsAssessorDeps): EvalsAssessor {
         projectId,
         setTimeout(() => {
           waiting.delete(projectId);
-          void run(projectId, undefined, true);
+          if (running.has(projectId)) trailing.add(projectId);
+          else void run(projectId, undefined, true);
         }, deps.scheduleMs ?? SCHEDULE_MS),
       );
     },
     stop() {
       closing.abort();
+      trailing.clear();
       for (const timer of waiting.values()) clearTimeout(timer);
       waiting.clear();
     },

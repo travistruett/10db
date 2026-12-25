@@ -17,7 +17,8 @@ import {
   UNREAD_WORD,
 } from './command-forms';
 import { isNumericArithmetic, numericNames } from './numeric-names';
-import { commandOf, SHELL_C_FLAG, shellLines, shellQuote, shellScripts } from './judge';
+import { commandOf, shellLines, shellQuote } from './judge';
+import { SHELL_C_FLAG, SHELLS, shellScripts } from './shell-scripts';
 import {
   commandName,
   findExecCommands,
@@ -85,16 +86,6 @@ const OPAQUE: ReadonlySet<string> = new Set([
 const SOURCING: ReadonlySet<string> = new Set(['.', 'source']);
 /** A redirection that feeds a command from a file, a descriptor or a here-string. */
 const INPUT_REDIRECTION = /^\d*<(?!<<)|^\d*<<</;
-const SHELLS: ReadonlySet<string> = new Set([
-  'sh',
-  'bash',
-  'zsh',
-  'dash',
-  'ksh',
-  'fish',
-  'csh',
-  'tcsh',
-]);
 
 function hazardCommands(hazards: readonly HazardDef[]): string[][] {
   return hazards.flatMap((hazard) =>

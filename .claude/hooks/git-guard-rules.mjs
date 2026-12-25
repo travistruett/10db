@@ -417,7 +417,7 @@ function segments(command) {
 }
 
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const SHELLS = ['bash', 'sh', 'zsh'];
+const SHELLS = ['bash', 'sh', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh'];
 // Programs that read their stdin or arguments as a script to run.
 const SCRIPT_RUNNERS = [...SHELLS, 'eval', 'source', '.'];
 
@@ -654,6 +654,9 @@ const GIT_OPTIONS_WITH_VALUE = [
   '--git-dir',
   '--work-tree',
   '--namespace',
+  '--attr-source',
+  '--shallow-file',
+  '--super-prefix',
 ];
 
 /**
@@ -1303,6 +1306,15 @@ function hasShortFlag(args, letters) {
 }
 
 /**
+ * `git commit`'s arguments with each short cluster cut after its first letter that takes the rest as
+ * a value (`-mupdate` is a message, not `-u -p -d`).
+ * @param {string[]} args
+ */
+function withoutAttachedValues(args) {
+  return args.map((x) => x.replace(/^(-[^-mFCctuS]*[mFCctuS]).*$/s, '$1'));
+}
+
+/**
  * True when `git checkout` overwrites files, and so any uncommitted work in them: it is forced, takes
  * its paths from a file, or names paths, after a `--` or without one.
  * @param {string[]} args
@@ -1425,22 +1437,24 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
   // decisions that need to know where git runs (a bare push, a whole-index commit, the discard
   // exception) treat the directory as unknown.
   let searchedCd = false;
-  /** @type {string | null | undefined} undefined until looked up; null when git can't say */
-  let prefix;
-  const repoPrefix = () => {
-    if (prefix === undefined) {
-      prefix = attempt(() => gitOutput(dir ?? cwd, ['rev-parse', '--show-prefix']).trim());
+  /** @type {Map<string, string | null>} git's answers, one per question and directory */
+  const answers = new Map();
+  /**
+   * What `git rev-parse <option>` says where the segment runs; null when git can't say.
+   * @param {string} option
+   */
+  const revParse = (option) => {
+    const at = dir ?? cwd;
+    const asked = `${option}\0${at}`;
+    let answer = answers.get(asked);
+    if (answer === undefined) {
+      answer = attempt(() => gitOutput(at, ['rev-parse', option]).trim());
+      answers.set(asked, answer);
     }
-    return prefix;
+    return answer;
   };
-  /** @type {string | null | undefined} the repository's top directory, looked up like `prefix` */
-  let topDir;
-  const repoTop = () => {
-    if (topDir === undefined) {
-      topDir = attempt(() => gitOutput(dir ?? cwd, ['rev-parse', '--show-toplevel']).trim());
-    }
-    return topDir;
-  };
+  const repoPrefix = () => revParse('--show-prefix');
+  const repoTop = () => revParse('--show-toplevel');
   for (const [index, seg] of segs.entries()) {
     const start = commandStart(seg.words);
     const previous = index > 0 ? segs[index - 1].separator : '';
@@ -1561,10 +1575,8 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
       // be read, and then neither a bare push nor a whole-index commit guesses. The commit rule's
       // index lookup does not follow `-C`.
       const knownDir = touchedDirectory && GIT_REPOSITORY_VARIABLE.test(whole) ? null : runDir;
-      if (
-        a.some(isNoVerify) ||
-        (git.verb === 'commit' && a.some((x) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(x)))
-      ) {
+      const commitArgs = git.verb === 'commit' ? withoutAttachedValues(a) : [];
+      if (a.some(isNoVerify) || commitArgs.some((x) => /^-[a-zA-Z]*n[a-zA-Z]*$/.test(x))) {
         verdicts.push({
           decision: 'deny',
           reason: 'Agents never skip git hooks (--no-verify). Fix what the hook reports.',
@@ -1618,7 +1630,7 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
         }
       }
       if (git.verb === 'commit') {
-        if (hasShortFlag(a, 'a') || hasLongOption(a, '--all', 3)) {
+        if (hasShortFlag(commitArgs, 'a') || hasLongOption(a, '--all', 3)) {
           verdicts.push({
             decision: 'deny',
             reason: 'git commit -a stages everything. Use git add <path> <path>, then commit.',
@@ -1632,7 +1644,7 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
         }
         const dashDash = a.indexOf('--');
         // --include commits the paths on top of the whole index, so a pathspec no longer limits it.
-        const includesIndex = hasShortFlag(a, 'i') || hasLongOption(a, '--include');
+        const includesIndex = hasShortFlag(commitArgs, 'i') || hasLongOption(a, '--include');
         const namesPaths = dashDash >= 0 && dashDash < a.length - 1 && !includesIndex;
         if (hasLongOption(a, '--amend')) {
           verdicts.push({
@@ -1713,15 +1725,13 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
       }
       const pushTargets = git.verb === 'push' ? a.filter((x) => !x.startsWith('-')).slice(1) : [];
       // A bare push sends the branch checked out where git runs, as does one that names HEAD; when
-      // that is unknown, a bare push asks.
+      // that is unknown, both ask.
       const pushesHead = pushTargets.some((t) => /^\+?(HEAD|@)$/.test(t));
       const pushesMain =
         git.verb === 'push' &&
         (pushTargets.some((t) => MAIN_REFSPEC.test(t)) ||
-          (pushTargets.length === 0 && knownDir === null) ||
           ((pushTargets.length === 0 || pushesHead) &&
-            knownDir !== null &&
-            currentBranch(knownDir) === 'main'));
+            (knownDir === null || currentBranch(knownDir) === 'main')));
       // A `+` refspec forces the update and a `:` refspec deletes the remote ref.
       const rewritesRefs =
         git.verb === 'push' &&
@@ -1792,11 +1802,12 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
           deletesOnlyMergedBranches(a, cwd)
         )
       ) {
-        const unknownBranch = git.verb === 'push' && pushTargets.length === 0 && knownDir === null;
+        const unknownBranch =
+          git.verb === 'push' && (pushTargets.length === 0 || pushesHead) && knownDir === null;
         verdicts.push({
           decision: 'ask',
           reason: unknownBranch
-            ? 'The guard cannot tell which directory this push runs in, so it cannot tell which branch a bare push sends; main changes only through a pull request.'
+            ? 'The guard cannot tell which directory this push runs in, so it cannot tell which branch this push sends; main changes only through a pull request.'
             : pushesMain
               ? 'main changes only through a pull request.'
               : `git ${git.verb} ${a.join(' ')} cannot be undone easily.`,

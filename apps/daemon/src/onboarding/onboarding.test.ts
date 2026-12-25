@@ -6,6 +6,7 @@ import {
   OnboardingWhy,
   ProjectFileActions,
   RunHostReason,
+  type TaskId,
 } from '@10db/contracts';
 import {
   getAppSetting,
@@ -42,8 +43,9 @@ import {
   leftoversOf,
 } from './index';
 import { onboardingRef } from './branch';
+import { NO_PROOF_SENTENCE } from './onboarding';
 import type { Repair } from './repair';
-import { readRecord } from './run-record';
+import { readRecord, writeRecord } from './run-record';
 
 let h: DeliveryHarness;
 let notes: string;
@@ -301,6 +303,34 @@ describe('Prove through the real runtime and a real repository', () => {
     const again = onboarding.openAsTask(h.project.id);
     expect(again).not.toBe(opened);
     expect(onboarding.openAsTask(h.project.id)).toBe(again);
+  });
+
+  it('names the step a repair died on, not the reading of the repository, after a restart', async () => {
+    seedFile('exit 3');
+    h.git$('fetch', 'origin');
+    const { onboarding } = daemon(new FakeCamera());
+    onboarding.start(h.project.id, OnboardingWhy.AddProject, { repair: false });
+    await until(() => ended.includes(OnboardingState.Failed), 'the failure');
+    // As a daemon that stopped while repairing left it, its session's lane never cut.
+    const failed = readRecord(h.store.db, h.project.id);
+    if (failed === null) throw new Error('no record');
+    h.state.write((ctx) => {
+      writeRecord(ctx, {
+        ...failed,
+        state: OnboardingState.Repairing,
+        endedAt: null,
+        repair: { taskId: 'tsk_0190a000-0000-7000-8000-000000000000' as TaskId, wait: null },
+        rows: failed.rows.map((row) =>
+          row.step === 'setup' ? { ...row, state: 'fixing' as const } : row,
+        ),
+      });
+    });
+
+    await onboarding.recover();
+
+    const run = onboarding.get(h.project.id);
+    expect(run?.failure?.step).toBe('setup');
+    expect(run?.failure?.sentence).toBe(NO_PROOF_SENTENCE);
   });
 
   it('refuses a setup whose teardown may delete a volume of the builder’s own stack before anything runs', async () => {

@@ -231,6 +231,8 @@ describe.skipIf(SANDBOXED)('runPassGit', () => {
 
       writeFileSync(join(repo.path, 'page.ts'), 'export {};\n');
       git(repo.path, 'add', 'page.ts');
+      // A deprecated key git still takes, warning on stderr: 10db reads git's stdout alone.
+      git(repo.path, 'config', 'core.fsyncObjectFiles', 'true');
       const before = git(other.path, 'rev-parse', 'HEAD');
       const ran = await runIn(repo.path, "git commit -m 'Add the page'", {
         GIT_DIR: join(other.path, '.git'),

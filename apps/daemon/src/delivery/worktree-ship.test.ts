@@ -17,6 +17,7 @@ import {
   AppUrl,
   AreaRole,
   BuilderOwns,
+  DecisionRule,
   DesignCheckPurpose,
   EventType,
   ScreenKind,
@@ -39,6 +40,7 @@ import {
   listTasks,
   listWorkstreams,
   patchProject,
+  ruleStats,
   setBatchNotice,
   setAppSetting,
   setTaskStatus,
@@ -1646,6 +1648,9 @@ describe('a finished worktree with git-ignored files', () => {
     await retireWorktree(h.ctx, batch.id);
     expect(worktreePaths()).toEqual([realpathSync(h.repo), wt]);
     expect(h.only(h.cards()).title).toBe(keptTitle());
+    // The rule's asking left it to the builder, so the card counts as sent up by that rule.
+    const stats = ruleStats(h.store.db, { projectId: h.project.id, now: new Date() });
+    expect(stats.find((r) => r.rule === DecisionRule.WorktreeLeftovers)?.sentUp).toBe(1);
   });
 
   it('keeps a worktree whose git dir 10db will not read through, with a card, and removes nothing', async () => {
