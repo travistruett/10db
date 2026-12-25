@@ -106,6 +106,29 @@ import {
 import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
 import { ParkedError, type AskOwner, type InboxService } from './service';
 
+/** What the broker needs to ask the builder about a command that runs outside the sandbox. */
+export interface UnsandboxedAsk {
+  readonly mayRun: () => string | null;
+  /**
+   * The session's count of calls that could change something, which also moves when its turn ends or another
+   * chat joins the checkout: a remembered command lasts until it moves. `toolUseId` is the asking call's,
+   * whose own sandboxed attempt (a Codex escalation's) does not count.
+   */
+  readonly changes: (toolUseId: string | null) => number;
+  /** Counts a command the builder allowed to run outside the sandbox: it may have changed anything. */
+  readonly bump: () => void;
+  /** Whether a background task or job is running now, which may still write. */
+  readonly background: () => boolean;
+  /**
+   * False once the session started something in the background, and while something that can write
+   * the checkout shares it (not a waiting chat, nor a closed pass waiting for its merge): no command
+   * is remembered then.
+   */
+  readonly remembers: () => boolean;
+  /** The checkout's HEAD and working tree now, as one value; null when they can't be read. */
+  readonly checkoutState: () => Promise<string | null>;
+}
+
 export interface WaitObserver {
   onWaitStart(item: InboxItemDto): void;
   onWaitEnd(item: InboxItemDto): void;
@@ -150,28 +173,9 @@ type BrokerContext = AskOwner & {
      * the builder is asked about that exact command. `mayRun` says why it may not run now (null: it may), at
      * the call and again at the builder's yes. Absent, such a call is refused.
      */
-    readonly unsandboxed?: {
+    readonly unsandboxed?: UnsandboxedAsk & {
       /** The agent that asks, named on the card. */
       readonly agent: Provider;
-      readonly mayRun: () => string | null;
-      /**
-       * The session's count of calls that could change something, which also moves when its turn ends or another
-       * chat joins the checkout: a remembered command lasts until it moves. `toolUseId` is the asking call's,
-       * whose own sandboxed attempt (a Codex escalation's) does not count.
-       */
-      readonly changes: (toolUseId: string | null) => number;
-      /** Counts a command the builder allowed to run outside the sandbox: it may have changed anything. */
-      readonly bump: () => void;
-      /** Whether a background task or job is running now, which may still write. */
-      readonly background: () => boolean;
-      /**
-       * False once the session started something in the background, and while something that can write
-       * the checkout shares it (not a waiting chat, nor a closed pass waiting for its merge): no command
-       * is remembered then.
-       */
-      readonly remembers: () => boolean;
-      /** The checkout's HEAD and working tree now, as one value; null when they can't be read. */
-      readonly checkoutState: () => Promise<string | null>;
     };
     /**
      * Where an allowed Read of the checkout's secret is served from (`LaneSession.secretReadsDir`):

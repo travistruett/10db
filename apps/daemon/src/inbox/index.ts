@@ -124,7 +124,11 @@ export {
   projectsWithOffBaseCard,
   settleOffBaseCard,
 } from './park-held-card';
-export { createPermissionBroker, type WaitObserver } from './permission-broker';
+export {
+  createPermissionBroker,
+  type UnsandboxedAsk,
+  type WaitObserver,
+} from './permission-broker';
 export { createReadRequest, type ReadRequest } from './read-request';
 export { openReadCardNaming, READ_CARD_PREFIXES } from './read-card-fold';
 export { withdrawStaleConversationCards } from './conversation-cards';
