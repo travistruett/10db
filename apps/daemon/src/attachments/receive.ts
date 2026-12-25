@@ -147,7 +147,7 @@ export async function addTaskAttachment(
   }
   const kept = settleKept(dir, part.partPath, part.sha256, storedExtension(judged.kind));
   try {
-    const { row } = deps.state.write((ctx) =>
+    const { row, added } = deps.state.write((ctx) =>
       insertTaskAttachment(ctx, taskId, {
         name: placedName(name, judged.kind),
         mediaType: judged.kind,
@@ -157,6 +157,9 @@ export async function addTaskAttachment(
         description: describeAttachment(judged.kind, judged.text),
       }),
     );
+    // The same bytes under another extension: no row names this copy, unless it restored the held one.
+    if (!added && kept.written && row.storedPath !== kept.storedPath)
+      rmSync(kept.storedPath, { force: true });
     return toTaskAttachmentDto(row);
   } catch (error) {
     // No row names a file this call kept; one kept before stays.
