@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -53,7 +54,8 @@ export async function attachmentThumbnail(
   const kept = thumbnailPath(row.storedPath, row.sha256);
   if (!existsSync(kept)) {
     mkdirSync(dirname(kept), { recursive: true });
-    const making = `${kept}.${String(process.pid)}.part.png`;
+    // A name of its own: two first asks would otherwise make one file and one would find it gone.
+    const making = `${kept}.${randomUUID()}.part.png`;
     try {
       await make(row.storedPath, making, THUMBNAIL_PIXELS);
       renameSync(making, kept);
