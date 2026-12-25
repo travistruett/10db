@@ -485,6 +485,15 @@
           grid-template-columns: 1fr;
         }
       }
+      @media (max-width: 640px) {
+        .wrap {
+          padding-left: max(18px, env(safe-area-inset-left, 0px));
+          padding-right: max(18px, env(safe-area-inset-right, 0px));
+        }
+        nav.top .opt {
+          display: none;
+        }
+      }
     </style>
   </head>
   <body>
