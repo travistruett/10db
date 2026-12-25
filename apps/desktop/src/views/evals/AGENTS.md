@@ -112,7 +112,7 @@
   10db can't read); and "Evals call paid models and cost money.". The button reads "Run · up to $N" (whole dollars
   drop cents) when a live cap is held, else "Run". A refusal shows its reason and no Run (`docker_off` links to
   Settings › Allow Docker; `busy` with no running run means a stop command left by an interrupted run is still
-  going; `spend_unreadable` says try again or bill another account). Run posts the hash the window showed, the
+  going; `spend_unreadable` says try again or pick another account). Run posts the hash the window showed, the
   account only when it is a listed payer and the cap only for a live account; a `manifest_changed` 409 reloads the
   preview and says the window now
   shows what changed. Rows and the run read "Spent $x of $cap" while a live-spend run goes, and "Cost $x" or

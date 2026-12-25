@@ -606,10 +606,10 @@ export function InboxCard({
           </Text>
         )}
         <StepLogLink item={item} />
-        <RouteLineRow item={item} people={people} mode={mode} />
+        <RouteLineRow item={item} people={people} mode={mode} teamId={slackTeam} />
         <SentNotice item={item} />
         {mode === StakeholderMode.Copy ? (
-          <ComposedMessage item={item} recipients={copyRecipients(item, people)} />
+          <ComposedMessage item={item} recipients={copyRecipients(item, people, slackTeam)} />
         ) : null}
         {answeringMyself && item.send !== null ? (
           <SendInsteadLink

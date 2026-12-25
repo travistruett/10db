@@ -34,17 +34,30 @@ export function recipientsOf(item: InboxItemDto, people: readonly PersonDto[]): 
   });
 }
 
-/** The people the builder asked who have no Slack: the daemon keeps such a card, and names them in `copyFor`. */
-function copyPeople(item: InboxItemDto, people: readonly PersonDto[]): PersonDto[] {
-  return item.copyFor.flatMap((handle) => {
+/**
+ * The people the builder asked and passes the message to, from the card's `copyFor`: none once a message
+ * was sent, or once 10db can reach one of them in the project's Slack workspace.
+ */
+export function askedToCopy(
+  item: InboxItemDto,
+  people: readonly PersonDto[],
+  teamId: string | null,
+): PersonDto[] {
+  if (item.send !== null) return [];
+  const asked = item.copyFor.flatMap((handle) => {
     const person = people.find((p) => p.handle === handle);
     return person === undefined ? [] : [person];
   });
+  return asked.every((p) => contactIn(p, teamId) === null) ? asked : [];
 }
 
 /** Who the builder copies the message to: the people they asked, else the people the card is routed to. */
-export function copyRecipients(item: InboxItemDto, people: readonly PersonDto[]): PersonDto[] {
-  const asked = copyPeople(item, people);
+export function copyRecipients(
+  item: InboxItemDto,
+  people: readonly PersonDto[],
+  teamId: string | null,
+): PersonDto[] {
+  const asked = askedToCopy(item, people, teamId);
   return asked.length > 0 ? asked : recipientsOf(item, people);
 }
 
@@ -57,19 +70,13 @@ export function stakeholderMode(
   people: readonly PersonDto[],
   teamId: string | null,
 ): StakeholderMode {
-  const copyFor = copyPeople(item, people);
   if (item.kind !== InboxKind.Question) return StakeholderMode.None;
   if (item.routedBy === RoutedBy.TriagePending) return StakeholderMode.Pending;
   if (item.send?.state === SendState.Draft) return StakeholderMode.Draft;
   if (item.send?.state === SendState.Failed) return StakeholderMode.Failed;
   // Sending, sent or answered: its row at the end of Decisions, or Resolved, shows it, not this card.
   if (item.send !== null && item.send.state !== SendState.Closed) return StakeholderMode.None;
-  if (
-    item.send === null &&
-    copyFor.length > 0 &&
-    copyFor.every((p) => contactIn(p, teamId) === null)
-  )
-    return StakeholderMode.Copy;
+  if (askedToCopy(item, people, teamId).length > 0) return StakeholderMode.Copy;
   const recipients = recipientsOf(item, people);
   if (recipients.length === 0) return StakeholderMode.Unrouted;
   return recipients.every((p) => contactIn(p, teamId) === null)
