@@ -56,7 +56,7 @@ export function parseProcessTable(output: string): ProcessRow[] {
 /** The system's process table. Throws when `ps` cannot run, so a caller never mistakes that for an empty machine. */
 export const systemProcessTable: ProcessTable = async () => {
   const { stdout } = await run('/bin/ps', ['-axo', 'pid=,ppid=,pgid=,lstart=,comm='], {
-    env: { LC_ALL: 'C' },
+    env: { LC_ALL: 'C', TZ: 'UTC' },
     maxBuffer: 64 * 1024 * 1024,
     timeout: READ_TIMEOUT_MS,
     killSignal: 'SIGKILL',

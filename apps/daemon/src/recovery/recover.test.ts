@@ -41,7 +41,7 @@ import {
   updateInboxItem,
   type Store,
 } from '@10db/db';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createTempRepo,
   isolatedGitEnv,
@@ -243,6 +243,49 @@ function ask(ws: ReturnType<typeof inState>, title: string, signal: AbortSignal)
     signal,
   });
 }
+
+// Both identify processes with `ps`, which is setuid: no sandbox can run it.
+describe.skipIf(SANDBOXED)('systemProcesses', () => {
+  it('reads a start time in UTC, so a change of time zone does not make a leftover another process', async () => {
+    const orphan = await orphanProcess();
+    try {
+      // Read as UTC it is now; in the Mac's own zone it would be hours off.
+      expect(Math.abs(Date.parse(`${orphan.startedAt} UTC`) - Date.now())).toBeLessThan(60_000);
+    } finally {
+      orphan.child.kill('SIGKILL');
+    }
+  });
+
+  it('kills a gate group member that outlives its leader and ignores SIGTERM', async () => {
+    const leader = spawn(
+      'sh',
+      ['-c', '(trap "" TERM; echo ready; while :; do sleep 1; done) & wait'],
+      { detached: true, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    const pid = leader.pid;
+    if (pid === undefined) throw new Error('spawn failed');
+    try {
+      await new Promise((ready) => leader.stdout.once('data', ready));
+      const startedAt = await systemProcesses.identify(pid);
+      if (startedAt === null) throw new Error('ps could not see the group');
+
+      await systemProcesses.terminate({ pid, startedAt, group: true });
+
+      await vi.waitFor(
+        () => {
+          expect(() => process.kill(-pid, 0)).toThrow();
+        },
+        { timeout: 5_000 },
+      );
+    } finally {
+      try {
+        process.kill(-pid, 'SIGKILL');
+      } catch {
+        // The group is gone, as it should be.
+      }
+    }
+  });
+});
 
 describe('recoverOnStartup', () => {
   // Identifies the process with `ps`, which is setuid: no sandbox can run it.
