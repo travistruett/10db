@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { packageManagerOf, plainJson } from '../folders';
 import type { Git } from '../git';
 import { Framework, inferServeCommand, readServePackages } from '../preview';
+import { settingsOf } from '../project-file';
 import { composeFact, type ComposeFact, composeNameIn, projectNamesIn } from './compose-facts';
 import {
   includedMakefiles,
@@ -217,12 +218,7 @@ export async function readRepoFacts(
     ? await deps.git.fileAt(repo, sha, PROJECT_FILE_NAME, PROJECT_FILE_MAX_BYTES)
     : ({ kind: 'missing' } as const);
   const file = snapshotOf(fileText);
-  const settings: AppCommandSettings = project.repoFile?.settings ?? {
-    appStartCommand: project.appStartCommand,
-    devLoginCommand: project.devLoginCommand,
-    copyTeardownCommand: project.copyTeardownCommand,
-    copiesRunApp: project.copiesRunApp,
-  };
+  const settings = settingsOf(project);
 
   // The script files a start or a teardown may run: those the commands themselves name, then those the Makefile or
   // a package script names, each read once with what it sources in the sourcing line's place.

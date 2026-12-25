@@ -88,9 +88,7 @@ export {
   passPlan,
   type PassOpenDeps,
   type PassOpenWithCopyDeps,
-  type PassOpened,
   type PassOpenInput,
-  type PassPageWait,
   type PutBackHolding,
   type PutBackKeptWork,
 } from './pass-open';

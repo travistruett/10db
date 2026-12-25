@@ -87,6 +87,7 @@ import {
   Answerer,
   isWaitingCard,
   OPEN_PASS_STATES,
+  type PassOpenedDto,
 } from '@10db/contracts';
 import {
   closeTask,
@@ -242,7 +243,6 @@ import {
   workstreamChanges,
   type BatchStarter,
   type LandingProtections,
-  type PassOpened,
   type PassOpenInput,
   type PassPullRequests,
   type Shipper,
@@ -598,7 +598,7 @@ export function createServices(deps: {
   /** How long that wait is at most. */
   readonly sizingWaitMs: number;
   /** Opens a pass in the project's delivery queue (`openPass` with its lease and put-back). */
-  readonly openPass: (input: PassOpenInput) => Promise<PassOpened>;
+  readonly openPass: (input: PassOpenInput) => Promise<PassOpenedDto>;
   /** Takes a task out of its pass in the project's delivery queue, stopping its lane through the runner. */
   readonly takeOut: (input: TakeOutInput) => Promise<TakeOutResultDto>;
   /** Abandons a pass in the project's delivery queue, stopping its lanes through the runner. */
@@ -1175,7 +1175,7 @@ export function createServices(deps: {
     },
     async openPass(projectId, input) {
       refuseArchived(db, projectId);
-      let opened: PassOpened;
+      let opened: PassOpenedDto;
       try {
         opened = await deps.openPass({
           projectId,
