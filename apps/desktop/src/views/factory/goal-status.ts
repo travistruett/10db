@@ -3,10 +3,10 @@ import {
   type GoalDigestDto,
   type GoalStatus as Status,
   type GoalSummaryDto,
+  andList,
 } from '@10db/contracts';
 import { GOAL_STATUS_LOOK } from '../board/goal-status';
 import { elapsedWords } from '../../shell/relative';
-import { joinNames } from '../inbox/route-line';
 
 const G = GoalStatus;
 
@@ -40,7 +40,7 @@ export function progressLine(digest: GoalDigestDto): string {
 /** Who a goal waiting on someone else waits on, by name, or the status's own label when no name is known. */
 function waitingOn(digest: GoalDigestDto, label: string): string {
   const names = [...new Set(digest.waitingOnSomeone.flatMap((c) => c.names))];
-  return names.length > 0 ? `Waiting on ${joinNames(names)}` : label;
+  return names.length > 0 ? `Waiting on ${andList(names)}` : label;
 }
 
 /** The status a goal row shows: "Waiting on Mark Ellis", "Running", "Not started". */

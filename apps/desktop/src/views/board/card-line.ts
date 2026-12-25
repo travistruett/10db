@@ -19,11 +19,11 @@ import {
   type TaskDto,
   type TaskId,
   type UnmetDependency,
+  andList,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import type { RunWithSteps } from '../../daemon/run-steps';
 import { comingTime } from '../../shell/relative';
-import { joinNames } from '../inbox/route-line';
 import { autoStartLine } from './auto-started';
 import { ciWords, passFailure } from './ci-line';
 import { ordinal } from './queue-place';
@@ -281,7 +281,7 @@ function runLine(input: CardLineInput, run: RunWithSteps): CardLine | null {
     case WorkstreamState.WaitingHuman:
       return run.waitingOn === null
         ? askLine(run, batch)
-        : waits(`Asked ${joinNames(run.waitingOn.names)} in Slack`);
+        : waits(`Asked ${andList(run.waitingOn.names)} in Slack`);
     case WorkstreamState.PausedLimit:
       return paused(
         run.pausedUntil === null

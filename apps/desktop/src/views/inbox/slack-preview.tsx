@@ -4,6 +4,7 @@ import {
   type OutboundHit,
   type PersonDto,
   type StakeholderSendDto,
+  andList,
 } from '@10db/contracts';
 import { Alert, Button, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import { useNavigate } from '@tanstack/react-router';
@@ -14,7 +15,7 @@ import { CardActions, CardLinkButton, KeyHint } from './card-actions';
 import { CardSurface } from './card-surface';
 import classes from './inbox-card.module.css';
 import { AskSomeone } from './ask-someone';
-import { joinNames, routeLine } from './route-line';
+import { routeLine } from './route-line';
 import { sendFailureWords } from './send-failure';
 import { useViewTaskButton } from './view-task';
 
@@ -104,7 +105,7 @@ export function SlackPreview({
   const unbound = people.find((p) => p.isBuilder)?.name === SEEDED_BUILDER_NAME;
   const [edited, setEdited] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const names = joinNames(recipientNames(send));
+  const names = andList(recipientNames(send));
   const recipientCount = recipientNames(send).length;
   const text = edited ?? send.text;
   const hold = send.hits.find((h) => h.severity === 'hold');

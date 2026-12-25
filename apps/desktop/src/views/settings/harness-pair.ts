@@ -8,6 +8,7 @@ import {
   type HarnessChoice,
   type ProjectDto,
   type ProjectPatch,
+  orList,
 } from '@10db/contracts';
 import { ACCOUNT_KIND_LABEL } from './account-kind-label';
 
@@ -180,9 +181,7 @@ function noAccountLine(choice: HarnessChoice): string {
   const names = SUPPORTED_ACCOUNT_KINDS.filter(
     (kind) => harnessRule(kind, choice.harness).allowed,
   ).map((kind) => ACCOUNT_KIND_LABEL[kind]);
-  const last = names.pop();
-  const list = names.length === 0 ? (last ?? '') : `${names.join(', ')} or ${last ?? ''}`;
-  return `No account can run ${choice.label}: add a ${list} in Accounts.`;
+  return `No account can run ${choice.label}: add a ${orList(names)} in Accounts.`;
 }
 
 /** One option per harness, disabled with its reason when no live account can run it. */

@@ -10,6 +10,7 @@ import {
   type InboxOption,
   type ProjectId,
   Urgency,
+  andList,
 } from '@10db/contracts';
 import {
   getLatestApprovedMcpApproval,
@@ -33,19 +34,13 @@ function shownHost(host: string): string {
   return `*.${domain} (every subdomain of ${domain}, not ${domain} itself)`;
 }
 
-/** "a", "a and b", "a, b and c". */
-function listed(items: readonly string[]): string {
-  const last = items.at(-1) ?? '';
-  return items.length < 2 ? last : `${items.slice(0, -1).join(', ')} and ${last}`;
-}
-
 /** What the sandbox lets a stdio server reach, and where an approved token can go. */
 function networkLine(hosts: readonly string[]): string {
   const sandbox =
     'It runs in a sandbox: it reads what task commands read, writes only its own temp dir and';
   if (hosts.length > 0) {
     return (
-      `${sandbox} reaches only ${listed(hosts.map(shownHost))}, never localhost. ` +
+      `${sandbox} reaches only ${andList(hosts.map(shownHost))}, never localhost. ` +
       'Whatever it is given, an approved token included, can leave over the network only to those hosts, ' +
       'and through what its tools return to the session.'
     );

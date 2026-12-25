@@ -2,6 +2,7 @@ import {
   INSTALL_NOW_ENDS_WAIT,
   SHAPE_HOLD_WAY_OUT,
   type SelfUpdateStatusDto,
+  andList,
 } from '@10db/contracts';
 import { clockTime } from '../../shell/relative';
 
@@ -16,11 +17,6 @@ const STEPS_SHOWN = 3;
 
 const count = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
-
-const joined = (parts: readonly string[]): string =>
-  parts.length < 2
-    ? (parts[0] ?? '')
-    : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1] ?? ''}`;
 
 const quoted = (shapes: MidSession['shapes']): string =>
   shapes.map((shape) => `“${shape.title}”`).join(', ');
@@ -42,7 +38,7 @@ function stepsClause(names: MidSession['steps'], counted: number, named: boolean
     return counted > 0 ? count(counted, 'running step', 'running steps') : null;
   const shown = names.slice(0, STEPS_SHOWN).map((name) => `“${name}”`);
   const more = names.length - shown.length;
-  const listed = more > 0 ? `${shown.join(', ')} and ${String(more)} more` : joined(shown);
+  const listed = more > 0 ? `${shown.join(', ')} and ${String(more)} more` : andList(shown);
   return `the running ${names.length === 1 ? 'step' : 'steps'} ${listed}`;
 }
 
@@ -76,7 +72,7 @@ export function updateWaitsFor(data: SelfUpdateStatusDto, named = true): string 
     if (work.length === 0) running = 'Nothing is left running, so it installs on the next check.';
     else if (work.length === 1 && shapes.length > 0)
       running = `It is waiting only for ${turnsIn(shapes)} to finish. No lane is running: lanes stay paused until it ends. ${SHAPE_HOLD_WAY_OUT}`;
-    else running = `It is waiting for ${joined(work)} to finish.`;
+    else running = `It is waiting for ${andList(work)} to finish.`;
     if (work.length > 0) running = `${running} ${INSTALL_NOW_ENDS_WAIT}.`;
     if (waitingOnCard === 0) return running;
     return `${running} Lanes waiting on a card (${String(waitingOnCard)}) do not hold it: after the restart each waits on its card again and resumes when you answer.`;
@@ -88,7 +84,7 @@ export function updateWaitsFor(data: SelfUpdateStatusDto, named = true): string 
       ? `${count(waitingOnCard, 'lane', 'lanes')} waiting on a card (answer it, or it stops holding the update once lanes pause)`
       : null,
   ].filter((part) => part !== null);
-  return `Waiting on ${joined(holding)}.`;
+  return `Waiting on ${andList(holding)}.`;
 }
 
 /** When a waiting update stops waiting and pauses new work, as a time of day; null when it is not waiting. */

@@ -17,6 +17,7 @@ import {
   type PassStartPageDto,
   type TaskDto,
   type TaskId,
+  andList,
 } from '@10db/contracts';
 import { shortAgo } from '../factory/short-ago';
 
@@ -146,9 +147,7 @@ export function passName(pages: readonly string[]): string {
     pages.length <= NAMED_PAGES
       ? pages
       : [...pages.slice(0, NAMED_PAGES - 1), `${String(pages.length - NAMED_PAGES + 1)} more`];
-  const last = listed.at(-1) ?? '';
-  const head = listed.slice(0, -1);
-  return head.length === 0 ? last : `${head.join(', ')} and ${last}`;
+  return andList(listed);
 }
 
 /** The pass holds the default number of pages, or every ticked one when more are. */

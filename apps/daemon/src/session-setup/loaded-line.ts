@@ -1,3 +1,4 @@
+import { andList } from '@10db/contracts';
 import type { Provider } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
 import type { SetupInput } from '../sandbox';
@@ -12,12 +13,6 @@ interface Loaded {
   readonly plugins: readonly string[];
   readonly projectFiles: SetupInput['projectFiles'];
   readonly leftOut: readonly LeftOut[];
-}
-
-/** `a`, `a and b`, `a, b and c`. */
-function listed(names: readonly string[]): string {
-  const last = names.at(-1) ?? '';
-  return names.length < 2 ? last : `${names.slice(0, -1).join(', ')} and ${last}`;
 }
 
 /** A plugin's name as its skills are prefixed with it: the id before its marketplace. */
@@ -42,7 +37,7 @@ export function loadedLine(loaded: Loaded): string | null {
     ...(loaded.skills.length > 0 ? [`${String(loaded.skills.length)} of your skills`] : []),
     ...(plugins.length > 0
       ? [
-          `${HARNESS_TRAITS[loaded.provider].skills === 'inline' ? 'the skills of ' : ''}the plugin${plugins.length > 1 ? 's' : ''} ${listed(plugins)}`,
+          `${HARNESS_TRAITS[loaded.provider].skills === 'inline' ? 'the skills of ' : ''}the plugin${plugins.length > 1 ? 's' : ''} ${andList(plugins)}`,
         ]
       : []),
     ...(projectSkills > 0 ? [`${String(projectSkills)} project skills`] : []),

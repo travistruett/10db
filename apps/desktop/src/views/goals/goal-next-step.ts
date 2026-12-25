@@ -1,5 +1,4 @@
-import { GoalStatus, type GoalDigestDto } from '@10db/contracts';
-import { joinNames } from '../inbox/route-line';
+import { GoalStatus, type GoalDigestDto, andList } from '@10db/contracts';
 
 /** What the builder can do about a goal now: one button, or nothing while the goal moves on its own. */
 export const NextAction = {
@@ -52,8 +51,8 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
     case GoalStatus.WaitingOnSomeone: {
       const names = [...new Set(digest.waitingOnSomeone.flatMap((c) => c.names))];
       return {
-        line: `Waiting on ${joinNames(names)} to answer.`,
-        short: `${joinNames(names)} to answer`,
+        line: `Waiting on ${andList(names)} to answer.`,
+        short: `${andList(names)} to answer`,
         action: null,
       };
     }

@@ -10,6 +10,7 @@ import {
   type BatchDto,
   type FailingCheckDto,
   type Notice,
+  andList,
 } from '@10db/contracts';
 import { z } from 'zod';
 import { worktreeMergeCommand, worktreeRestoreCommand } from '../git';
@@ -895,8 +896,7 @@ const namedJobs = (matched: readonly BaseMatchedJob[]): string => {
   const names = matched.map((m) => m.job);
   const shown =
     names.length > 3 ? [...names.slice(0, 2), `${String(names.length - 2)} more jobs`] : names;
-  const last = shown.at(-1) ?? '';
-  return shown.length < 2 ? last : `${shown.slice(0, -1).join(', ')} and ${last}`;
+  return andList(shown);
 };
 
 /** What is stored of a pull request head that waits on a base that is not green. */

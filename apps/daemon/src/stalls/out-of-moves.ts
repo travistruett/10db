@@ -1,4 +1,4 @@
-import { ClaimKind, WorkstreamState, type TaskId, orNull } from '@10db/contracts';
+import { ClaimKind, WorkstreamState, type TaskId, orNull, andList } from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -85,9 +85,8 @@ function holdsOf(
         ].sort();
   if (claims.length > 0) held.push(`its claims (${claims.join(', ')})`);
   if (input.gate) held.push('a gate slot');
-  const last = held.pop();
-  if (last === undefined) return 'It holds nothing.';
-  return `It holds ${held.length === 0 ? last : `${held.join(', ')} and ${last}`}.`;
+  if (held.length === 0) return 'It holds nothing.';
+  return `It holds ${andList(held)}.`;
 }
 
 function titleOf(db: DbReader, taskId: TaskId | null): string | null {

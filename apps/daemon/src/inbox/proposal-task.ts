@@ -24,6 +24,7 @@ import {
   type ProposalId,
   type TaskDto,
   type TaskKind,
+  andList,
 } from '@10db/contracts';
 import {
   areasForProposal,
@@ -440,7 +441,7 @@ export function carriesKinds(
 ): string | null {
   const asking = askingForCard(declared, known);
   if (asking.length === 0) return null;
-  return `it carries the ${listWords(asking)} kind${asking.length === 1 ? '' : 's'}`;
+  return `it carries the ${andList(asking)} kind${asking.length === 1 ? '' : 's'}`;
 }
 
 /** The first kind, limit or batch rule that keeps a proposal from being filed; null when none does. */
@@ -486,13 +487,6 @@ ${proposal.body}`;
   return Object.entries(RISK_WORDS)
     .filter(([key, words]) => asking.has(key) && !declared.has(key) && words.test(text))
     .map(([key]) => key);
-}
-
-/** "a", "a and b", "a, b and c". */
-function listWords(words: readonly string[]): string {
-  const last = words.at(-1);
-  if (last === undefined || words.length === 1) return words.join('');
-  return `${words.slice(0, -1).join(', ')} and ${last}`;
 }
 
 /** The longest task title the contract accepts (the Title rule in @10db/contracts). */

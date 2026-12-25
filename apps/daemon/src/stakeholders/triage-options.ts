@@ -1,3 +1,4 @@
+import { andList } from '@10db/contracts';
 import type { PersonDto, PersonId, QuestionCategory, RoutingRuleDto } from '@10db/contracts';
 
 type Hints = Readonly<Record<QuestionCategory, { readonly hint: string; readonly covers: string }>>;
@@ -15,12 +16,6 @@ export const NOBODY = 'nobody';
 const NOBODY_CRITERION = 'None of these: the builder answers it';
 
 const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-
-/** "A", "A and B", "A, B and C". */
-function listed(names: readonly string[]): string {
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
-}
 
 /** The route key for a category's project routes. */
 export const categoryKey = (category: QuestionCategory): string => `category:${category}`;
@@ -63,7 +58,7 @@ export function triageOptions(
   const peopleFor: Record<string, PersonId[]> = {};
   for (const [key, route] of routes) {
     const names = route.ids.flatMap((id) => byId.get(id)?.name ?? []);
-    criteria[key] = `${route.label} Answered by ${listed(names)}.`;
+    criteria[key] = `${route.label} Answered by ${andList(names)}.`;
     peopleFor[key] = route.ids;
   }
   criteria[NOBODY] = NOBODY_CRITERION;

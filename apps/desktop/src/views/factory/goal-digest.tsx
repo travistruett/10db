@@ -1,3 +1,4 @@
+import { andList } from '@10db/contracts';
 import type { GoalDigestDto, WorkstreamId } from '@10db/contracts';
 import {
   Alert,
@@ -18,7 +19,6 @@ import { useId, useState, type ReactNode } from 'react';
 import { useRetryWorkstream } from '../../daemon/queries';
 import { useNow } from '../../shell/relative';
 import { failureLine } from '../board/task-state';
-import { joinNames } from '../inbox/route-line';
 import { formatTokens } from '../settings/accounts/usage-text';
 import { shortAgo } from './short-ago';
 import { StatusDot } from '../../shell/status-dot';
@@ -221,7 +221,7 @@ export function WaitingOnOthers({ digest }: { readonly digest: GoalDigestDto }) 
             <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
               <StatusDot color="yellow" />
               <Text size="sm" lineClamp={1}>
-                {`${joinNames(card.names)}: ${card.title}`}
+                {`${andList(card.names)}: ${card.title}`}
               </Text>
             </Group>
             <Text size="xs" c="dimmed" style={{ flex: 'none' }}>

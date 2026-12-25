@@ -1,4 +1,4 @@
-import { clipText, WorkstreamFailure } from '@10db/contracts';
+import { clipText, WorkstreamFailure, andList } from '@10db/contracts';
 import { CARD_SENTENCE_LIMIT } from './card-words';
 
 /**
@@ -30,14 +30,6 @@ function words(happened: string, note: readonly string[]): FailureWords {
     happened: clipText(happened, HAPPENED_MAX),
     retryNote: clipText([NOTE_OPENS, ...note].join('\n'), NOTE_MAX),
   };
-}
-
-/** "test", "test and migrations", "test, lint and build": names read as a list. */
-function nameList(names: readonly string[]): string {
-  const last = names.at(-1);
-  if (last === undefined) return '';
-  const rest = names.slice(0, -1);
-  return rest.length === 0 ? last : `${rest.join(', ')} and ${last}`;
 }
 
 function andMore(items: readonly string[]): string {
@@ -95,8 +87,8 @@ export function gateWords(input: {
       : first === undefined
         ? `The checks failed${exit}.`
         : test.length > 0
-          ? `${String(test.length)} test${test.length === 1 ? '' : 's'} failed in the ${nameList(input.checks.filter((c) => c.tests.length > 0).map((c) => c.name))} check${input.checks.filter((c) => c.tests.length > 0).length === 1 ? '' : 's'}.`
-          : `The ${nameList(input.checks.map((c) => c.name))} check${input.checks.length === 1 ? '' : 's'} failed.`;
+          ? `${String(test.length)} test${test.length === 1 ? '' : 's'} failed in the ${andList(input.checks.filter((c) => c.tests.length > 0).map((c) => c.name))} check${input.checks.filter((c) => c.tests.length > 0).length === 1 ? '' : 's'}.`
+          : `The ${andList(input.checks.map((c) => c.name))} check${input.checks.length === 1 ? '' : 's'} failed.`;
   return words(happened, [
     `The checks failed${exit}. Fix this before anything else.`,
     ...input.checks.map(

@@ -20,6 +20,7 @@ import {
   TaskId,
   Urgency,
   WorkstreamId,
+  andList,
 } from '@10db/contracts';
 import type { Json } from '@10db/db';
 import { z } from 'zod';
@@ -1236,11 +1237,7 @@ const capitalised = (text: string): string => text.charAt(0).toUpperCase() + tex
 function checksFailSentence(steps: readonly GateStepFailure[]): string {
   const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
   const names = steps.map((s) => s.name);
-  const last = names.pop();
-  const where =
-    last === undefined
-      ? ''
-      : ` in ${names.length === 0 ? last : `${names.join(', ')} and ${last}`}`;
+  const where = names.length === 0 ? '' : ` in ${andList(names)}`;
   if (tests === 0) return `the checks failed${where}`;
   return `${String(tests)} test${tests === 1 ? ' fails' : 's fail'}${where}`;
 }
@@ -1248,14 +1245,10 @@ function checksFailSentence(steps: readonly GateStepFailure[]): string {
 /** What still fails after the fixes, said as one sentence that names what is known: tests, else checks. */
 function stillFailSentence(steps: readonly GateStepFailure[]): string {
   const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
-  const names = steps.map((s) => s.name);
-  const last = names.pop();
-  const list =
-    last === undefined ? '' : names.length === 0 ? last : `${names.join(', ')} and ${last}`;
-  const checks = `${list} check${steps.length === 1 ? '' : 's'}`;
+  const checks = `${andList(steps.map((s) => s.name))} check${steps.length === 1 ? '' : 's'}`;
   if (tests > 0)
     return `${String(tests)} test${tests === 1 ? ' still fails' : 's still fail'} in the ${checks}.`;
-  return last === undefined
+  return steps.length === 0
     ? 'The checks still fail.'
     : `The ${checks} still fail${steps.length === 1 ? 's' : ''}.`;
 }

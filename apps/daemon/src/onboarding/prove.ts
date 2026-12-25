@@ -19,6 +19,7 @@ import {
   type ProjectFileActions,
   type RunHost,
   type StartVariant,
+  andList,
 } from '@10db/contracts';
 import { verdictSentence } from '../app-verify';
 import type { AppRuntime, RetiredCopy } from '../app-runtime';
@@ -518,11 +519,6 @@ export function createProver(deps: ProverDeps): Prover {
     };
   }
 
-  const named = (names: readonly string[]): string =>
-    names.length < 2
-      ? (names[0] ?? '')
-      : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
-
   const allowable = (host: string, removed: ReadonlySet<string>): boolean =>
     !removed.has(host) && concrete(host);
 
@@ -588,8 +584,8 @@ export function createProver(deps: ProverDeps): Prover {
         step: failure.step,
         state: OnboardingRowState.Running,
         lastLine: `Allowing ${[
-          ...(places.length > 0 ? [`downloads from ${named(places)}`] : []),
-          ...(judgedHosts.length > 0 ? [named(judgedHosts)] : []),
+          ...(places.length > 0 ? [`downloads from ${andList(places)}`] : []),
+          ...(judgedHosts.length > 0 ? [andList(judgedHosts)] : []),
         ].join(' and ')} and trying again`,
         startedAt: at(),
       });

@@ -1,7 +1,7 @@
+import { andList } from '@10db/contracts';
 import type { InboxItemDto } from '@10db/contracts';
 import { useTakeBack } from '../../daemon/people';
 import { ConfirmModal } from '../../shell/confirm-modal';
-import { joinNames } from './route-line';
 
 /** Withdraw Question posts in the person's Slack thread, so it asks first and says what it will do. */
 export function TakeBackModal({
@@ -14,7 +14,7 @@ export function TakeBackModal({
   readonly onClose: () => void;
 }) {
   const takeBack = useTakeBack();
-  const names = joinNames((item.send?.people ?? []).filter((p) => p.recipient).map((p) => p.name));
+  const names = andList((item.send?.people ?? []).filter((p) => p.recipient).map((p) => p.name));
   return (
     <ConfirmModal
       opened={opened}

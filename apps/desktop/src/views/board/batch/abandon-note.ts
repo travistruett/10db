@@ -5,6 +5,7 @@ import {
   WorkstreamState,
   type BatchDto,
   type WorkstreamSummaryDto,
+  andList,
 } from '@10db/contracts';
 
 export interface AbandonNote {
@@ -20,11 +21,6 @@ function isLive(w: WorkstreamSummaryDto): boolean {
     LANE_STATES.includes(w.state) ||
     (w.state === WorkstreamState.WaitingHuman && w.currentSessionId !== null)
   );
-}
-
-function names(titles: readonly string[]): string {
-  if (titles.length <= 1) return titles.join('');
-  return `${titles.slice(0, -1).join(', ')} and ${titles.at(-1) ?? ''}`;
 }
 
 /**
@@ -49,7 +45,7 @@ export function abandonNote(
     live.length === 0
       ? null
       : live.length === 1
-        ? `${names(live)} is running: cancel it first.`
-        : `${names(live)} are running: cancel them first.`;
+        ? `${andList(live)} is running: cancel it first.`
+        : `${andList(live)} are running: cancel them first.`;
   return { refusal, line: refusal ? `${refusal} ${does}` : does };
 }
