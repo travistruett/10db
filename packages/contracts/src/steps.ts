@@ -227,6 +227,15 @@ export const ROLE_LABEL: Readonly<Record<StepRole, string>> = {
   qa: 'QA',
 };
 
+/** A step by name, in Settings' words, wherever a run's steps are listed or added. */
+export const STEP_LABEL: Readonly<Record<StepRole, string>> = {
+  [StepRole.Plan]: 'Plan',
+  [StepRole.PlanReview]: 'Plan Review',
+  [StepRole.Implement]: 'Build',
+  [StepRole.Review]: 'Review',
+  [StepRole.Qa]: 'QA',
+};
+
 /** A task's plan as the builder reads it, and who wrote it. */
 export interface TaskPlan {
   readonly personaName: string;

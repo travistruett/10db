@@ -7,9 +7,9 @@ import {
   type ActivityRow,
   type BatchDto,
   type Notice,
+  STEP_LABEL,
 } from '@10db/contracts';
 import type { RunWithSteps } from '../../daemon/run-steps';
-import { STEP_LABEL } from './step-names';
 import { shippedAtLimitLine, taskHistory, taskNotices } from './task-state';
 
 /** What kind of thing happened, which picks the mark a line wears. */

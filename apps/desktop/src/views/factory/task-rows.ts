@@ -10,10 +10,10 @@ import {
   type TaskId,
   type WorkstreamSummaryDto,
   LANE_STATES,
+  STEP_LABEL,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
 import { withSteps, type RunSteps, type RunWithSteps } from '../../daemon/run-steps';
-import { STEP_LABEL } from '../board/step-names';
 import { canRetryRun, taskState } from '../board/task-state';
 
 const S = WorkstreamState;
