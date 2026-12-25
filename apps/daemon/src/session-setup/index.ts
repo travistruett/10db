@@ -10,7 +10,7 @@ export {
 } from './installed-plugins';
 export { planSessionSetup, readChatInstructions } from './plan';
 export { setupSkillOverrides } from './skill-listing';
-export { yourMcpForSession } from './your-mcp-for-session';
+export { yourMcpForSession, yourSessionServers } from './your-mcp-for-session';
 export { projectHooksForSession } from './project-hooks-for-session';
 export { readYourMcpConfig } from './your-mcp-config';
 export { yourMcpServerDtos } from './your-mcp-dto';
