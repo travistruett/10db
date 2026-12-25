@@ -103,6 +103,10 @@ export function startPicker(config: PickerConfig): void {
     shift: boolean;
     target: Element | null;
   } | null = null;
+  /** A drag was given up with its button still down: what its release sends is not the app's to see. */
+  let givenUp = false;
+  /** What the picked elements were, on the page or off it, when the marks were last drawn. */
+  let drawn = new Map<Element, boolean>();
   let noticeTimer = 0;
   /** Crops the shell is taking: the picker's layer stays hidden until the last one is done. */
   let shooting = 0;
@@ -143,6 +147,7 @@ export function startPicker(config: PickerConfig): void {
     if (!on) {
       hideHover();
       // A drag under way is given up: its release picks nothing.
+      if (drag !== null) givenUp = true;
       drag = null;
       ui.marquee.style.display = 'none';
       closeNote();
@@ -178,6 +183,7 @@ export function startPicker(config: PickerConfig): void {
       ui.pillSend.disabled = posting;
     }
     ui.marks.replaceChildren();
+    drawn = new Map(picks.flatMap((pick) => pick.elements).map((e) => [e, e.isConnected]));
     picks.forEach((pick, index) => {
       boxesOf(pick).forEach((r, i) => {
         const box = document.createElement('div');
@@ -566,6 +572,8 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener(
     'pointerdown',
     (event) => {
+      // A new press: a release that never arrived (let go outside the window) is over.
+      givenUp = false;
       if (!picking || passthrough || ours(event.target) || event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
@@ -582,6 +590,15 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener(
     'pointerup',
     (event) => {
+      if (givenUp) {
+        event.preventDefault();
+        event.stopPropagation();
+        // The click comes straight after the release, before any timer.
+        setTimeout(() => {
+          givenUp = false;
+        });
+        return;
+      }
       const started = drag;
       if (started === null) return;
       drag = null;
@@ -599,7 +616,7 @@ export function startPicker(config: PickerConfig): void {
     window.addEventListener(
       type,
       (event) => {
-        if (picking && !passthrough && !ours(event.target)) {
+        if (givenUp || (picking && !passthrough && !ours(event.target))) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -736,12 +753,8 @@ export function startPicker(config: PickerConfig): void {
   window.addEventListener('scroll', redraw, true);
   window.addEventListener('resize', redraw);
   // A client-side route change takes picked elements off the page with no scroll or resize to redraw for.
-  let gone = 0;
   new MutationObserver(() => {
-    const now = picks.flatMap((pick) => pick.elements).filter((e) => !e.isConnected).length;
-    if (now === gone) return;
-    gone = now;
-    redraw();
+    if (picks.some((pick) => pick.elements.some((e) => drawn.get(e) !== e.isConnected))) redraw();
   }).observe(document.documentElement, { childList: true, subtree: true });
   // ⌥ let go in another window never reaches this one.
   window.addEventListener('blur', () => {
