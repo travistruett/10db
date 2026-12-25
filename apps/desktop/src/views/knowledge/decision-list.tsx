@@ -13,19 +13,24 @@ import {
   type KnowledgeFilter,
   type TracedRecord,
 } from '../../daemon/knowledge-queries';
-import { AppliesTo } from './applies-to';
 import {
   emptyAtPlace,
   firstColumnFilter,
   firstColumnTitle,
   type ListControls,
 } from './knowledge-filters';
-import { dateText, shortDateText } from './knowledge-labels';
 import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
 import { KnowledgeShelf } from './knowledge-shelf';
-import { ACTIONS_COLUMN, ActionsCell, KnowledgeTable, OpenRecordText } from './knowledge-table';
-import { emptyText, failureOf, isLoadingList, ListStates, PastState } from './record-cells';
+import { KnowledgeTable, OpenRecordText } from './knowledge-table';
+import {
+  emptyText,
+  failureOf,
+  isLoadingList,
+  ListStates,
+  PastState,
+  recordColumns,
+} from './record-cells';
 
 /** The daemon's own order: newest first. */
 const NEWEST: DataTableSortStatus<DecisionItem> = {
@@ -103,31 +108,7 @@ export function DecisionList({
         </Stack>
       ),
     },
-    {
-      accessor: 'scope',
-      title: 'Applies To',
-      width: 190,
-      sortable: true,
-      resizable: true,
-      toggleable: true,
-      render: (d) => <AppliesTo record={d} projectId={project.id} areas={project.areas} />,
-    },
-    {
-      accessor: 'createdAt',
-      title: 'Date',
-      width: 110,
-      noWrap: true,
-      sortable: true,
-      resizable: true,
-      toggleable: true,
-      render: (d) => <span title={dateText(d.createdAt)}>{shortDateText(d.createdAt)}</span>,
-    },
-    {
-      accessor: ACTIONS_COLUMN,
-      title: '',
-      width: 56,
-      render: (d) => <ActionsCell>{actions(d)}</ActionsCell>,
-    },
+    ...recordColumns(project, actions),
   ];
   return (
     <ListStates query={decisions} also={controls.also}>
