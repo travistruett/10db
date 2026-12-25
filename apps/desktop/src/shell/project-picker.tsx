@@ -203,25 +203,16 @@ export function ProjectsField({
   projects,
   value,
   onChange,
-  onCard = false,
   ariaLabel = 'Projects',
-  width = FIELD_WIDTH,
-  onBlur,
 }: {
   readonly projects: readonly ProjectViewDto[];
   readonly value: CheckedAgainst;
   readonly onChange: (next: CheckedAgainst) => void;
-  /** On a card of the input's own colour, the button takes the page's colour so its edge still shows. */
-  readonly onCard?: boolean;
   readonly ariaLabel?: string;
-  /** A set width, so the field doesn't grow and shrink with the name it shows; null lets a form's column set it. */
-  readonly width?: number | null;
-  readonly onBlur?: () => void;
 }) {
   const combobox = useCombobox({
     onDropdownClose: () => {
       combobox.resetSelectedOption();
-      onBlur?.();
     },
     onDropdownOpen: () => {
       combobox.focusSearchInput();
@@ -251,9 +242,8 @@ export function ProjectsField({
         <InputBase
           component="button"
           type="button"
-          {...(width === null ? {} : { w: width })}
+          w={FIELD_WIDTH}
           size="sm"
-          {...(onCard ? { styles: { input: { background: 'var(--mantine-color-body)' } } } : {})}
           pointer
           aria-label={ariaLabel}
           rightSection={<IconChevronDown size={12} stroke={1.8} aria-hidden />}

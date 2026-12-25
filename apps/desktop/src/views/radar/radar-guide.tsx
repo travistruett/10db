@@ -76,14 +76,7 @@ function ActionsPicture() {
 }
 
 /** How Radar works: paste something, read the report, turn a finding into work. */
-export function RadarGuide({
-  guide,
-  onTry,
-}: {
-  readonly guide: PageGuideHandle;
-  /** The first step's action, offered while the page is empty. */
-  readonly onTry?: () => void;
-}) {
+export function RadarGuide({ guide }: { readonly guide: PageGuideHandle }) {
   return (
     <PageGuide
       guide={guide}
@@ -106,7 +99,6 @@ export function RadarGuide({
         },
       ]}
       scope="Findings for one project go to its Board and Knowledge; for several, to Knowledge for all projects."
-      {...(onTry === undefined ? {} : { action: { label: 'Try an Example', onClick: onTry } })}
     />
   );
 }

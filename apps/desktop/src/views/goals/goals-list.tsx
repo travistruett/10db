@@ -118,7 +118,7 @@ export function GoalsList({ project, goals, ready, onStart }: GoalsListProps) {
       render: ({ digest }) => (
         <Box style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Box style={{ flex: 1, minWidth: 60 }}>
-            <StackedBar counts={goalBar(digest.progress)} size="sm" tips={false} />
+            <StackedBar counts={goalBar(digest.progress)} size="sm" />
           </Box>
           <Text size="xs" c="dimmed" style={{ fontVariantNumeric: 'tabular-nums' }}>
             {`${String(digest.progress.merged)}/${String(digest.progress.total)}`}

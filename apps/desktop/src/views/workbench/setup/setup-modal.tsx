@@ -10,13 +10,10 @@ export function WorkbenchSetupModal({
   project,
   opened,
   onClose,
-  returnFocus = false,
 }: {
   readonly project: ProjectDto;
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Set where what opened it stays on screen; an opener that may be gone (a menu item) moves focus itself. */
-  readonly returnFocus?: boolean;
 }) {
   return (
     // Set Up Review Links opens over it.
@@ -27,7 +24,7 @@ export function WorkbenchSetupModal({
         onClose={onClose}
         title={`Pages in ${project.name}`}
         size="xl"
-        returnFocus={returnFocus}
+        returnFocus={false}
         scrollAreaComponent={ScrollArea.Autosize}
       >
         {opened ? (

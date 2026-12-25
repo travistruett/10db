@@ -59,7 +59,7 @@ export function GoalList({
           .filter((part) => part !== undefined)
           .join(' ')}
         color={GOAL_STATUS_LOOK[summary.digest.status].color}
-        bar={<StackedBar counts={goalBar(summary.digest.progress)} size="sm" tips={false} />}
+        bar={<StackedBar counts={goalBar(summary.digest.progress)} size="sm" />}
       />
     );
   }

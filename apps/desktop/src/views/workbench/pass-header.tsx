@@ -53,10 +53,9 @@ export function headerLine(project: string, pass: string, statuses: readonly Pag
   return [project, pass, countsLine(statuses)].filter((part) => part !== '').join(' · ');
 }
 
-/** What the pass's own menu does; Finish is offered only with `onClose`. */
+/** What the pass's own menu does. */
 export interface PassActions {
-  /** Without it there is no Close Pass. */
-  readonly onClose?: () => void;
+  readonly onClose: () => void;
   readonly onAbandon: () => void;
 }
 
@@ -153,7 +152,7 @@ export function PassMenu({
             )}
           </>
         )}
-        {onClose && mergeTo !== null ? (
+        {mergeTo !== null ? (
           <MenuAction
             label={`Merge to ${mergeTo}`}
             byline="Land the committed pages there and end the pass."
@@ -185,7 +184,7 @@ export function PassHeader(props: PassHeaderProps) {
   const { project, view, inbox, now } = props;
   const { panelShown } = useFrameSlots();
   const menuActions: PassActions = {
-    ...(props.onClose === undefined ? {} : { onClose: props.onClose }),
+    onClose: props.onClose,
     onAbandon: props.onAbandon,
   };
   const clock = { now, medianTurnMinutes: medianTurnMinutes(view.turns) };

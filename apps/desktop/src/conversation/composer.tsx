@@ -95,8 +95,6 @@ export interface ComposerProps {
   readonly label?: string;
   /** Attach's accessible name. */
   readonly attachLabel?: string;
-  /** The screen's own controls on the left of the bar, before Attach (a page's Open Page). */
-  readonly leading?: ReactNode;
   /** The screen's own buttons before Send (a page's Sign Off). */
   readonly actions?: ReactNode;
   /** The model chip and the context ring, beside Attach. */
@@ -137,7 +135,6 @@ export function Composer({
   mentions,
   label = 'Message',
   attachLabel = 'Attach',
-  leading,
   actions,
   modelControl,
   uploads,
@@ -386,7 +383,6 @@ export function Composer({
         {quiet ? null : (
           <Group justify="space-between" wrap="nowrap" gap="xs" pt={4}>
             <Group gap="xs" wrap="nowrap">
-              {leading}
               {canAttach ? (
                 <ActionIcon
                   variant="subtle"

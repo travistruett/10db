@@ -319,7 +319,7 @@ function ProjectItem({
                   opacity: idle ? 0.45 : undefined,
                 }}
               >
-                <StackedBar counts={counts} tips={false} />
+                <StackedBar counts={counts} />
               </Box>
             </HoverCard.Target>
             {/* Words only, so the card never takes a click meant for the rows it lies over. */}

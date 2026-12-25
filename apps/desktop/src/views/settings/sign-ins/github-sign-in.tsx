@@ -1,5 +1,5 @@
 import { Button, Code, Group, Stack, Text } from '@mantine/core';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import {
   useCancelGithubSignin,
   useGithubLoginEnd,
@@ -78,19 +78,17 @@ function Waiting({ code, url }: { readonly code: string; readonly url: string })
 /**
  * GitHub's Sign In: the button that runs `gh auth login` through the daemon, and, while it waits for the
  * builder, the one-time code with Copy, Open Page Again and Cancel in place of the buttons. A screen mounted
- * mid-sign-in restores the wait from the status. `extra` sits beside the button when no sign-in waits.
+ * mid-sign-in restores the wait from the status.
  * gh's own message about a sign-in that did not finish stays beside the button for another try.
  */
 export function GithubSignIn({
   label,
   filled,
-  extra,
   hideButton = false,
 }: {
   readonly label: 'Sign In' | 'Switch Account';
   /** The primary action of its surface: a filled button. */
   readonly filled: boolean;
-  readonly extra?: ReactNode;
   /** Show only the wait and gh's failure line: the card's menu starts the sign-in. */
   readonly hideButton?: boolean;
 }) {
@@ -132,7 +130,6 @@ export function GithubSignIn({
           >
             {label}
           </Button>
-          {extra}
         </Group>
       ) : null}
     </Stack>

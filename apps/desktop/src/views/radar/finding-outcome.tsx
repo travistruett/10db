@@ -10,7 +10,6 @@ import { ActionIcon, Anchor, Group, Menu, Text, Tooltip } from '@mantine/core';
 import {
   IconBan,
   IconBulb,
-  IconChevronRight,
   IconDots,
   IconEye,
   IconLayoutKanban,
@@ -162,28 +161,22 @@ function useOutcome(
 
 /**
  * The line a finding becomes once acted on: a gray icon, the outcome in words, the title (dim) and a link to
- * what it made, then a menu holding Reopen Finding. `onToggle` adds a chevron that opens the argument again.
+ * what it made, then a menu holding Reopen Finding.
  */
 export function OutcomeLine({
   finding,
   run,
   projects,
-  open,
-  onToggle,
   onOpenTask,
   onOpenRecord,
   showTitle = true,
-  panelId,
 }: {
   readonly finding: ResearchFindingDto;
   readonly run: ResearchRunDto;
   readonly projects: readonly ProjectViewDto[];
-  readonly open?: boolean;
-  readonly onToggle?: () => void;
   readonly onOpenTask: (taskId: TaskId) => void;
   readonly onOpenRecord: (record: RecordRef, label: string) => void;
   readonly showTitle?: boolean;
-  readonly panelId?: string;
 }): ReactNode {
   const reopen = useReopenFinding(finding.id);
   const read = readProjects(run, projects);
@@ -203,26 +196,6 @@ export function OutcomeLine({
   );
   return (
     <Group gap="sm" wrap="nowrap" mih={44} data-outcome={finding.state}>
-      {onToggle === undefined ? null : (
-        <ActionIcon
-          variant="subtle"
-          color="gray"
-          size="sm"
-          aria-expanded={open === true}
-          {...(panelId === undefined ? {} : { 'aria-controls': panelId })}
-          aria-label={open === true ? 'Hide the finding' : 'Show the finding'}
-          onClick={onToggle}
-        >
-          <IconChevronRight
-            size={16}
-            stroke={1.5}
-            style={{
-              transition: 'transform 150ms ease',
-              transform: open === true ? 'rotate(90deg)' : 'none',
-            }}
-          />
-        </ActionIcon>
-      )}
       <Glyph size={16} stroke={1.5} color="var(--mantine-color-dimmed)" aria-hidden />
       {outcome.hint === null ? (
         words

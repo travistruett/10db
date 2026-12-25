@@ -8,17 +8,10 @@ export interface LandingFieldProps {
   readonly onChange: (draft: LandingDraft) => void;
   /** Why the typed branch is not usable, shown under its box. */
   readonly error?: string | null | undefined;
-  readonly disabled?: boolean;
 }
 
 /** The three places a task's pull request can land, and the branch box for another branch. */
-export function LandingField({
-  baseBranch,
-  value,
-  onChange,
-  error = null,
-  disabled = false,
-}: LandingFieldProps) {
+export function LandingField({ baseBranch, value, onChange, error = null }: LandingFieldProps) {
   return (
     <Stack gap="xs">
       <Radio.Group
@@ -32,12 +25,7 @@ export function LandingField({
       >
         <Stack gap={6} mt="xs">
           {landingOptions(baseBranch).map((option) => (
-            <Radio
-              key={option.value}
-              value={option.value}
-              label={option.label}
-              disabled={disabled}
-            />
+            <Radio key={option.value} value={option.value} label={option.label} />
           ))}
         </Stack>
       </Radio.Group>
@@ -46,7 +34,6 @@ export function LandingField({
           label="Branch to Merge Into"
           description="It has to exist on origin. The task is built from it, and its pull request merges into it."
           placeholder="feature/search"
-          disabled={disabled}
           value={value.branch}
           error={error}
           onChange={(e) => {

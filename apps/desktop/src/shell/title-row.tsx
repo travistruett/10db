@@ -5,20 +5,17 @@ import { useFrameSlots } from './frame-slots';
 
 /**
  * Draws a view's title and actions into the frame's title row while the view is mounted: the title,
- * an optional switcher beside it, a dim meta line, then the actions at the right. The row's own box and
+ * a dim meta line, then the actions at the right. The row's own box and
  * the empty space between its parts drag the window; the controls a view puts in never do.
  */
 export function TitleRow({
   title,
   meta,
-  switcher,
   actions,
   lines = 1,
 }: {
   readonly title: ReactNode;
   readonly meta?: ReactNode;
-  /** A control beside the title that switches what the view shows. */
-  readonly switcher?: ReactNode;
   readonly actions?: ReactNode;
   /** How many lines a long title takes before it is cut: two reads whole at a narrow width. */
   readonly lines?: 1 | 2;
@@ -42,9 +39,6 @@ export function TitleRow({
         >
           {title}
         </Title>
-      )}
-      {switcher === undefined ? null : (
-        <Box style={{ flex: '0 1 auto', minWidth: 0 }}>{switcher}</Box>
       )}
       {meta === undefined ? null : (
         <Box
