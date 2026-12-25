@@ -25,3 +25,6 @@
   kept for half an hour under `tag-suggestions`, apart from `knowledge`, because each asking costs a question: closing
   the dialog doesn't stop it, and only a save drops it. `suggested-tags.tsx` offers the same in a form, asked once the
   words are left (a decision's once all three are written), and draws nothing when there is no answer.
+- A tab with lost records (of an area the project no longer has) says so above the list (`lost-records.tsx`), and Choose
+  Places opens the same dialog on them, where a question the account can't answer still lists them. A lost record counts
+  under All of its kind and no other place of the tree.

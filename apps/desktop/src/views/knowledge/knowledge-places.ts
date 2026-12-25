@@ -199,8 +199,9 @@ function isAt(place: string, named: readonly string[]): boolean {
   return named.some((part) => partsRelate(part, place));
 }
 
+/** A lost record, of an area that is gone, counts only among all of them. */
 export const countAt = (place: string, records: readonly TaggedRecord[]): number =>
-  records.filter((r) => isAt(place, partsOfRecord(r))).length;
+  records.filter((r) => (r.lost ? place === ALL_RECORDS : isAt(place, partsOfRecord(r)))).length;
 
 /** The daemon's rule for a list at a place, for the proposals the browser narrows itself. */
 export function recordIsAt(

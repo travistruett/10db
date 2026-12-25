@@ -5,17 +5,7 @@ import {
   type ProjectViewDto,
   type TaggedRecord,
 } from '@10db/contracts';
-import {
-  Anchor,
-  Badge,
-  Button,
-  Container,
-  Group,
-  Paper,
-  Stack,
-  Text,
-  VisuallyHidden,
-} from '@mantine/core';
+import { Anchor, Badge, Container, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useDebouncedValue, useElementSize, useMergedRef } from '@mantine/hooks';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback, useState, type ReactNode } from 'react';
@@ -32,6 +22,7 @@ import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
 import { useSelectedProject } from '../../shell/selected-project';
 import { DecisionList } from './decision-list';
+import { KnowledgeBanner } from './knowledge-banner';
 import { NO_FILTERS, type FilterState, type ListControls } from './knowledge-filters';
 import { isPast, KnowledgeShelf, listShelf } from './knowledge-shelf';
 import { PrincipleList } from './principle-list';
@@ -52,6 +43,7 @@ import {
   partAt,
   partName,
 } from './knowledge-places';
+import { LostRecords } from './lost-records';
 import { PartsCard, PartsLoading, PartsPanel } from './parts-panel';
 import { SuggestTagsButton } from './suggest-tags-dialog';
 import { WhatApplies, type AskedTask } from './what-applies';
@@ -105,25 +97,16 @@ function PendingBanner({
   if (pending === 0) return null;
   const reviewing = shelf === KnowledgeShelf.Pending;
   return (
-    <Paper role="status" withBorder px="sm" py={6} bg="var(--mantine-color-yellow-light)">
-      <Group gap="xs" justify="space-between" wrap="nowrap">
-        <Text size="sm">
-          {pending === 1
-            ? '1 proposed principle waits for your verdict.'
-            : `${String(pending)} proposed principles wait for your verdict.`}
-        </Text>
-        <Button
-          size="compact-sm"
-          variant="light"
-          color="yellow"
-          onClick={() => {
-            onShelf(reviewing ? KnowledgeShelf.Current : KnowledgeShelf.Pending);
-          }}
-        >
-          {reviewing ? 'Show Current' : 'Review'}
-        </Button>
-      </Group>
-    </Paper>
+    <KnowledgeBanner
+      action={reviewing ? 'Show Current' : 'Review'}
+      onAction={() => {
+        onShelf(reviewing ? KnowledgeShelf.Current : KnowledgeShelf.Pending);
+      }}
+    >
+      {pending === 1
+        ? '1 proposed principle waits for your verdict.'
+        : `${String(pending)} proposed principles wait for your verdict.`}
+    </KnowledgeBanner>
   );
 }
 
@@ -338,6 +321,9 @@ function ProjectKnowledge({
         {tab === KnowledgeTab.Principles ? (
           <PendingBanner pending={pending} shelf={principleShelf} onShelf={setChosenShelf} />
         ) : null}
+        {listed === null ? null : (
+          <LostRecords key={listed} project={project} kind={listed} what={what} records={records} />
+        )}
         <PartsCard
           tree={
             !treeBeside ? null : tree.data === undefined ? (
