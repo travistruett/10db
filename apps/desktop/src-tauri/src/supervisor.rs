@@ -492,7 +492,7 @@ struct ChildEnd {
 
 fn run_loop(shared: &Mutex<Shared>, resource_dir: &Path, data_dir: &Path, log_dir: &Path) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_MAX);
-    let mut freezes = FreezeKills::new();
+    let mut freezes = FreezeKills::default();
     // Consecutive starts killed for hanging; a start that finished resets it.
     let mut hung_starts: u32 = 0;
     loop {
@@ -927,7 +927,7 @@ mod tests {
     fn each_freeze_kill_in_the_window_doubles_the_threshold_up_to_the_max_and_a_quiet_window_starts_over()
      {
         let start = Instant::now();
-        let mut freezes = FreezeKills::new();
+        let mut freezes = FreezeKills::default();
         let mut now = start;
         let mut thresholds = vec![freezes.frozen_after(now).as_secs()];
         for _ in 0..5 {

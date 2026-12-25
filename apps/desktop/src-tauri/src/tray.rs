@@ -1,7 +1,7 @@
 //! The menu-bar icon: show the window, see lanes, inbox and keep-awake at a glance, quit.
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 
 const TRAY_ID: &str = "main";
@@ -52,16 +52,16 @@ pub struct TrayItems {
 }
 
 impl TrayItems {
-    /// Rewrites the status rows and the title.
+    /// Rewrites the status rows.
     ///
     /// # Errors
     ///
-    /// Fails if the menu or tray can't be updated (the app is shutting down).
+    /// Fails if the menu can't be updated (the app is shutting down).
     pub fn apply(&self, counts: &TrayCounts) -> tauri::Result<()> {
         self.lanes.set_text(lanes_label(counts.lanes))?;
         self.inbox.set_text(inbox_label(counts.inbox))?;
         self.keep_awake
-            .set_text(keep_awake_label(counts.keep_awake))?;
+            .set_text(keep_awake_label(counts.keep_awake))
     }
 }
 
@@ -120,7 +120,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<TrayItems> {
             _ => {}
         });
     // A template image: macOS tints the black wordmark to match the menu bar, like its neighbours.
-    let tray = builder
+    builder
         .icon_templated(tauri::include_image!("tray-icon.png"))
         .build(app)?;
     Ok(TrayItems {

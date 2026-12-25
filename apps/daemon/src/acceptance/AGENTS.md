@@ -119,8 +119,7 @@
   the last read copied with its `reviewFollows` and `sentBack`, each owned result replaced by `ownedMeasureMet` (met,
   not met, or unread with a setup-health note when the check, its duration, its phases or the phase is missing). Any
   measurement still open then (owned and not met, or lane-measured and unproven) puts one row for the run on the project's unproven
-  card, listing every open check, and files no fix task. Unread raises nothing. `landingCredited`
-  is the one rule the night report asks.
+  card, listing every open check, and files no fix task. Unread raises nothing.
 - The build, Review and QA briefings give that record's shape for such criteria (`briefing/prompts.ts`
   `measurementSection`), and the pull request shows what was recorded (`delivery/pr-measurements.ts`). It says
   "Measured by 10db at landing" only for what a finished run's newest acceptance row left to the landing.
