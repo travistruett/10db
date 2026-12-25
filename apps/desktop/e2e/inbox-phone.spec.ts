@@ -9,7 +9,7 @@ import {
   type Page,
   type TestInfo,
 } from '@playwright/test';
-import { AccountKind } from '@10db/contracts';
+import { AccountKind, Answerer, ANSWERER_HEADER } from '@10db/contracts';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
@@ -89,7 +89,7 @@ async function resolveOwnCards(request: APIRequestContext): Promise<void> {
   for (const card of own) {
     const choice = card.options[0];
     const answered = await request.post(`${daemonUrl}/inbox/${card.id}/answer`, {
-      headers: auth,
+      headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
       // A flag closes on any word; a question needs one of its options, and records nothing.
       data: choice === undefined ? { choice: 'dismissed' } : { choice: choice.label, record: null },
     });

@@ -127,7 +127,7 @@ API.
   answer rules stay on the server. A closed card is found by reading the whole Inbox, only when the open list
   misses it.
 - A card's `outOfMoves` (`src/out-of-moves-summary.ts`) repeats the daemon's `OutOfMovesDetail` and its one
-  builder-only kind (`apps/daemon/src/inbox/service.ts`, `answer`): a change to either changes both.
+  builder-only kind (`apps/daemon/src/inbox/agent-answers.ts`): a change to either changes both.
   `apps/daemon/test/agent-skill-details.test.ts` compares them. Its `decider` is never permission to answer.
 - `task --progress` (`src/task-progress.ts`) has its own `format`: IDs, states and holds from one `GET /tasks/:id`,
   never a title or other text, and fixed words for every failure. It passes on the daemon's unmet dependencies and

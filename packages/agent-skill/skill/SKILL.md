@@ -888,10 +888,17 @@ open task waits on. No field says a task is ready, which branch it is on or that
   only when the builder asks, as for `--release-dependents`.
 - **Ship** an open batch and **abandon** one only when the user asks, as the batch's Ship and Abandon buttons do.
   Read `batches` first.
-- **Inbox cards** (`inbox` lists them, `inbox <id>` reads one whole, `answer <id> <choice> [note]` answers one) you answer for the builder are recorded as an agent's. Accepting or dropping an acceptance
-  criterion, accepting a Try it card and allowing a Read card are the builder's alone unless they turned on
-  "Let an Agent Answer for You" in Settings › Lane Permissions for that kind; otherwise the daemon refuses, and
-  you leave the card to them. A card whose `outOfMoves.decider` is `builder` is theirs even then. Never claim to be the builder.
+- **Inbox cards** (`inbox` lists them, `inbox <id>` reads one whole, `answer <id> <choice> [note]` answers one) you
+  answer for the builder are recorded as an agent's. You can answer a question, deny a call, send work back, say
+  Later, dismiss a card with no choices (`dismissed`), and settle a failed run, batch, branch, copy or start.
+  Four kinds of answer are the builder's, and the daemon refuses them from you: signing in or showing a secret,
+  letting something reach this Mac (a host, localhost, an MCP server, a repo hook), loosening what agents may do
+  (allowing a call, Docker, skipped calls, a guardrail change, a spending cap, another account), and approving work
+  (a plan, finished work, a watched change, an acceptance criterion, a rule for the project, a reviewer's notes).
+  The builder can hand some over in Settings › Lane Permissions, "Let an Agent Answer for You": plans, finished work
+  and Looks Right, one plain command at a time, plain reads, and acceptance. When you are refused, leave the card to
+  them and go on with other work. A card whose `outOfMoves.decider` is `builder` is theirs even then. Never claim to
+  be the builder.
 
 ## Import a planning effort
 
