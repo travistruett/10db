@@ -6,6 +6,7 @@ import {
   type PassViewDto,
 } from '@10db/contracts';
 import { useSyncExternalStore } from 'react';
+import { createListeners } from '../../shell/listeners';
 
 // One Open PR request per pass, shared by every control that shows the pass's pull request (the
 // actions bar and the committed page's steps), so they never disagree, and kept from the click until
@@ -27,23 +28,16 @@ export interface PrRequest {
 }
 
 const requests = new Map<PassId, PrRequest>();
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 /** Records what Open PR's answer said, for every control of the pass. */
 export function notePrRequest(passId: PassId, request: PrRequest): void {
   requests.set(passId, request);
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  listeners.notify();
 }
 
 export function usePrRequest(passId: PassId): PrRequest | null {
-  return useSyncExternalStore(subscribe, () => requests.get(passId) ?? null);
+  return useSyncExternalStore(listeners.subscribe, () => requests.get(passId) ?? null);
 }
 
 /** Where the pass's pull request stands, as its controls draw it. */

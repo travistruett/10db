@@ -8,6 +8,7 @@ import {
 import { Checkbox, Code, Collapse, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { useState, useSyncExternalStore } from 'react';
+import { createListeners } from '../../shell/listeners';
 
 /** The hooks a project's hook approval card asks about, when `item` is one, else null. */
 export function hookReview(item: InboxItemDto): HookApprovalDetail | null {
@@ -32,7 +33,7 @@ export const PICKS_CHOICES: ReadonlySet<string> = new Set([
 
 // Every hook starts ticked, so the store keeps the ones the builder unticked, per card, for the window.
 const unticked = new Map<string, ReadonlySet<string>>();
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 const NONE: ReadonlySet<string> = new Set();
 
 const hookSelection = {
@@ -42,14 +43,9 @@ const hookSelection = {
     if (ticked) next.delete(hash);
     else next.add(hash);
     unticked.set(itemId, next);
-    for (const listener of listeners) listener();
+    listeners.notify();
   },
-  subscribe: (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  },
+  subscribe: listeners.subscribe,
 };
 
 /**

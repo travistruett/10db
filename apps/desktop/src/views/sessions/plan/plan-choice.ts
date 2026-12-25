@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { createListeners } from '../../../shell/listeners';
 
 // Whether the builder opened or closed a session's Plan panel, kept for the window as Changes' choice is.
 // The panel opens by itself once, when the plan gets its first proposal row (`firstRow`); an explicit open (the
@@ -7,31 +8,22 @@ import { useSyncExternalStore } from 'react';
 // list to the rail.
 
 const chosen = new Map<string, boolean>();
-const listeners = new Set<() => void>();
-
-const changed = (): void => {
-  for (const listener of listeners) listener();
-};
+const listeners = createListeners();
 
 export const planChoice = {
   /** The builder's choice for the session, or null while they have made none. */
   get: (key: string): boolean | null => chosen.get(key) ?? null,
   set: (key: string, open: boolean): void => {
     chosen.set(key, open);
-    changed();
+    listeners.notify();
   },
   /** The plan has its first proposal row: opens the panel unless the builder already chose. */
   firstRow: (key: string): void => {
     if (chosen.has(key)) return;
     chosen.set(key, true);
-    changed();
+    listeners.notify();
   },
-  subscribe: (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  },
+  subscribe: listeners.subscribe,
 };
 
 /**

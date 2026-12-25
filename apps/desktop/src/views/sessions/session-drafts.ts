@@ -8,6 +8,7 @@ import {
   type DraftChange,
 } from '../../conversation/drafts';
 import { heldFiles } from './attached-files';
+import { createListeners } from '../../shell/listeners';
 
 // What the builder has typed in each tab and not sent: kept for the window, so a tab switch, a closed tab
 // that comes back, and a visit to another screen all find the words where they were left. A fresh tab's
@@ -42,12 +43,9 @@ function readStored(): Map<string, Draft> {
 class SessionDrafts {
   private readonly drafts = readStored();
   private readonly sends = new Map<string, SendRequest>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListeners();
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   get(key: string): Draft {
     return this.drafts.get(key) ?? EMPTY_DRAFT;
@@ -101,7 +99,7 @@ class SessionDrafts {
 
   private notify(): void {
     this.persist();
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }
 
