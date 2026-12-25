@@ -795,13 +795,16 @@ export function createReplyWatch(deps: ReplyWatchDeps): ReplyWatch {
       });
       return;
     }
-    if (findLine(r.messages, fresh.id, 'reminder', { bot }) === undefined) {
+    // One reminder per wait: Keep Waiting or a builder's reply starts a new one, which is owed its own.
+    const wait = fresh.waitStartedAt;
+    if (findLine(r.messages, fresh.id, 'reminder', { bot, key: wait }) === undefined) {
       await postLine(client, {
         channel: fresh.channelId,
         threadTs: fresh.threadTs,
         text: reminderLine(),
         sendId: fresh.id,
         line: 'reminder',
+        key: wait,
       });
     }
     state.write((ctx) => {

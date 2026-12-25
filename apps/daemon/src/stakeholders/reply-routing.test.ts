@@ -5,6 +5,7 @@ import {
   insertDraft,
   insertInboxItem,
   insertPerson,
+  keepWaiting,
   markSending,
   markSent,
   moveSend,
@@ -323,6 +324,24 @@ describe('a stakeholder reply is sorted before it answers the card', () => {
       first,
       last,
     ]);
+  });
+
+  it('reminds again once Keep Waiting has started a new wait', async () => {
+    const w = world();
+    w.sentCard();
+    const watch = w.makeWatch(offJudge, declining);
+    const hours = 3_600_000;
+    w.clock.advance(5 * hours);
+    await watch.tick();
+    expect(w.lines('reminder')).toHaveLength(1);
+    const sendId = openSends(w.state.db)[0]?.id;
+    if (sendId === undefined) throw new Error('no send');
+    w.state.write((ctx) => {
+      keepWaiting(ctx, sendId, w.clock.now().toISOString());
+    });
+    w.clock.advance(5 * hours);
+    await watch.tick();
+    expect(w.lines('reminder')).toHaveLength(2);
   });
 
   it('a bring-in sorts what was said after the move, not the mention that moved it', async () => {
