@@ -1,0 +1,110 @@
+import type { InboxItemDto } from '@10db/contracts';
+import { Box } from '@mantine/core';
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { useCardDiscussion, useChatModels, useDiscussCard } from '../../daemon/chat-queries';
+import { useConversationItemsState } from '../../daemon/conversation-queries';
+import { useAskInUse } from '../radar/ask-in-use';
+import { DiscussionAsk } from '../radar/discussion';
+import classes from './card-actions.module.css';
+import { CardAskSlot } from './card-ask-slot';
+import { cardQuestions } from './card-questions';
+import { CardThread } from './card-thread';
+import { KEYS_IGNORE_ATTRIBUTE } from './use-inbox-keys';
+
+/** What the Inbox does with the box from outside, such as its `a` key. */
+export interface AskHandle {
+  readonly focus: () => void;
+}
+
+/**
+ * Asking about the card on screen: the box stands in the card's bar, over its answers, and what is said ends the
+ * card's text. The first question makes the card's chat, on the account of the card's project.
+ */
+export function AskAboutCard({
+  item,
+  askRef,
+  children,
+}: {
+  readonly item: InboxItemDto;
+  readonly askRef: Ref<AskHandle>;
+  /** The card. */
+  readonly children: ReactNode;
+}) {
+  const [asked, setAsked] = useState(0);
+  return (
+    <CardAskSlot
+      value={{
+        thread: <CardThread item={item} asked={asked} />,
+        ask: (
+          <CardAsk
+            item={item}
+            askRef={askRef}
+            onAsk={() => {
+              setAsked((count) => count + 1);
+            }}
+          />
+        ),
+      }}
+    >
+      {children}
+    </CardAskSlot>
+  );
+}
+
+/** One line until it is used, then the questions a builder most likely has and the model it asks. */
+function CardAsk({
+  item,
+  askRef,
+  onAsk,
+}: {
+  readonly item: InboxItemDto;
+  readonly askRef: Ref<AskHandle>;
+  readonly onAsk: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const { inUse, onFocus, onBlur, leave } = useAskInUse(box, 'main');
+  const chat = useCardDiscussion(item.id);
+  const discuss = useDiscussCard(item.id);
+  const models = useChatModels(item.projectId);
+  const { items } = useConversationItemsState(chat?.conversationId ?? null);
+  const asked = items.some((entry) => entry.kind === 'message');
+  useImperativeHandle(askRef, () => ({
+    focus: () => box.current?.querySelector('textarea')?.focus(),
+  }));
+  // Esc hands the keyboard back to the card, so its digits and Enter answer it again.
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    if (!(event.target instanceof HTMLTextAreaElement)) return;
+    event.preventDefault();
+    event.target.blur();
+    leave();
+  };
+  return (
+    <Box
+      ref={box}
+      className={classes['ask']}
+      onFocus={onFocus}
+      onBlur={onBlur}
+      onKeyDown={onKeyDown}
+      {...{ [KEYS_IGNORE_ATTRIBUTE]: true }}
+    >
+      <DiscussionAsk
+        about={{ kind: 'card', id: item.id }}
+        chat={chat}
+        scope={{ projectId: item.projectId, accountId: null }}
+        start={async () => (await discuss.mutateAsync()).id}
+        onAsk={onAsk}
+        quiet={!inUse}
+        suggestions={inUse && !asked ? cardQuestions(item) : []}
+        disabledReason={models.error?.message ?? null}
+      />
+    </Box>
+  );
+}

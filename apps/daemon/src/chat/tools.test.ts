@@ -1,5 +1,12 @@
-import { ChatToolName, ChatToolResult, TaskPatch } from '@10db/contracts';
-import { createTestStore, getTask, insertTask, patchTask } from '@10db/db';
+import {
+  ChatToolName,
+  ChatToolResult,
+  InboxKind,
+  QuestionCategory,
+  TaskPatch,
+  Urgency,
+} from '@10db/contracts';
+import { createTestStore, getTask, insertInboxItem, insertTask, patchTask } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
 import { createBuilderTools } from '../builder';
@@ -56,11 +63,11 @@ describe("a chat's edit_task", () => {
   });
 });
 
-describe("a chat's get_task", () => {
-  // Value: protects=a chat reads a task whole only in its own project; fails_when=get_task or offer_task_actions
-  // takes any task's id; why_new=permissions: get_task is the one tool that hands a chat a task's reports, reviews
-  // and plan; no_claim=what the answer holds
-  it("reads its own project's task and refuses another project's", async () => {
+describe("a chat's get_task and get_inbox_card", () => {
+  // Value: protects=a chat reads a task or an Inbox card whole only in its own project; fails_when=get_task,
+  // offer_task_actions or get_inbox_card takes any id; why_new=permissions: they are the tools that hand a chat a
+  // task's reports and plan and a card's words and detail; no_claim=what the answer holds
+  it("read their own project's and refuse another project's", async () => {
     const world = createTestStore();
     close = world.close;
     const own = seedWorkstream(world.store);
@@ -87,5 +94,27 @@ describe("a chat's get_task", () => {
         actions: [{ action: 'start' }],
       }),
     );
+
+    const cardIn = (projectId: typeof own.project.id) =>
+      world.store.write((ctx) =>
+        insertInboxItem(ctx, {
+          projectId,
+          kind: InboxKind.Question,
+          title: 'Keep the old route?',
+          body: 'Two callers still use it.',
+          options: [{ label: 'Keep it', description: 'Nothing breaks' }],
+          recommendation: null,
+          category: QuestionCategory.Engineering,
+          urgency: Urgency.Normal,
+          detail: null,
+          foldKey: null,
+          targets: [],
+        }),
+      ).value;
+    const card = cardIn(own.project.id);
+    expect(await tools[ChatToolName.GetInboxCard]({ cardId: card.id })).toMatchObject({
+      card: { id: card.id, answers: [{ number: 1, label: 'Keep it' }] },
+    });
+    await refused(() => tools[ChatToolName.GetInboxCard]({ cardId: cardIn(other.project.id).id }));
   });
 });

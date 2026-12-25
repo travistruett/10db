@@ -44,6 +44,7 @@ export function ResolvedInbox({
     onMove: selection.move,
     onChoose: () => undefined,
     onNote: () => undefined,
+    onAsk: () => undefined,
     onSubmit: () => undefined,
     onDismiss: () => undefined,
     onHelp: () => undefined,
