@@ -713,7 +713,6 @@ function mayChangeDirectory(words) {
   const command = words[start] ?? '';
   return (
     DIRECTORY_CHANGERS.includes(programAt(words, start)) ||
-    DIRECTORY_CHANGERS.includes(command) ||
     /[$`]/.test(command) ||
     words.some((w) => ['cd', 'pushd', 'popd', 'chdir', 'builtin'].includes(w))
   );
@@ -1856,7 +1855,6 @@ function insteadOf(verb, rewritesRefs, inOwnWorktree) {
   }
   if (verb === 'clean') return 'Remove the untracked files you made by name: rm <path>.';
   if (verb === 'rebase') return 'Bring main in with git merge origin/main instead.';
-  if (verb === 'commit') return 'Make a new commit with the fix.';
   if (verb === 'branch') return 'Leave the branch; it can be deleted once its pull request merges.';
   return undefined;
 }
