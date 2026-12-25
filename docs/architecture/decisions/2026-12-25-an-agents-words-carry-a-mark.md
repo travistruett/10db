@@ -16,7 +16,8 @@ What takes text as the builder's word asks `isFromAgent` of each stored note fir
 - `builderAskedFor` (`mcp/builder-asked.ts`) finds no quote in an agent's answer or a marked message.
 
 A session is told when an agent, not the builder, answered its question, denied its call or answered a card. The choice
-of an answer given on the builder's behalf still counts as the builder's; its note does not.
+of an answer given on the builder's behalf still counts as the builder's; its note does not. A decision made from an
+answer names the agent that gave it, so its reason is the agent's words without the mark.
 
 ## Why
 

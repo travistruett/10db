@@ -53,18 +53,8 @@ export type InboxDelegationInput = z.infer<typeof InboxDelegationInput>;
 /** The days `answeredByAgents` counts back from now. */
 export const ANSWERED_BY_AGENTS_DAYS = 30;
 
-/**
- * `GET /settings/inbox-delegation`: the delegation in force now, or null when none is, and how many answers of each
- * kind agents gave in the last `ANSWERED_BY_AGENTS_DAYS` days, handed over or not.
- */
-export const InboxDelegationDto = z.object({
-  delegation: InboxDelegation.nullable(),
-  answeredByAgents: z.record(z.enum(DelegableCard), z.int().nonnegative()),
-});
-export type InboxDelegationDto = z.infer<typeof InboxDelegationDto>;
-
 /** `answeredByAgents` where no agent answered a card. */
-export const NONE_ANSWERED_BY_AGENTS: InboxDelegationDto['answeredByAgents'] = {
+export const NONE_ANSWERED_BY_AGENTS: Record<DelegableCard, number> = {
   [DelegableCard.Acceptance]: 0,
   [DelegableCard.TryIt]: 0,
   [DelegableCard.ReadPermission]: 0,
@@ -72,3 +62,16 @@ export const NONE_ANSWERED_BY_AGENTS: InboxDelegationDto['answeredByAgents'] = {
   [DelegableCard.Checks]: 0,
   [DelegableCard.AllowOnce]: 0,
 };
+
+/**
+ * `GET /settings/inbox-delegation`: the delegation in force now, or null when none is, and how many answers of each
+ * kind agents gave in the last `ANSWERED_BY_AGENTS_DAYS` days, handed over or not.
+ */
+export const InboxDelegationDto = z.object({
+  delegation: InboxDelegation.nullable(),
+  // A window also shows a Mac whose daemon is older and sends no counts.
+  answeredByAgents: z
+    .record(z.enum(DelegableCard), z.int().nonnegative())
+    .default(NONE_ANSWERED_BY_AGENTS),
+});
+export type InboxDelegationDto = z.infer<typeof InboxDelegationDto>;

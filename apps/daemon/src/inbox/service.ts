@@ -769,7 +769,7 @@ function applyPermissionChoice(
       projectId: item.projectId,
       question: `Allow ${rule.toolName}${rule.pattern ? ` (${rule.pattern})` : ''} in this project?`,
       choice: 'Always allow',
-      rationale: answer.note ?? 'Allowed for the project from the inbox',
+      rationale: agentWordsOf(answer.note ?? 'Allowed for the project from the inbox'),
       // An agent's delegated answer is still its own decision: the builder only let it answer.
       decidedBy: answerer === Answerer.Builder ? BUILDER_HANDLE : answerer,
       scope: 'project',

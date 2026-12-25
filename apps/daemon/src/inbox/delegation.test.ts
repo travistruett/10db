@@ -76,7 +76,7 @@ import { PRECEDENT_CONFLICT_DETAIL, PrecedentConflictChoice } from './precedent-
 import { ProposalChoice } from './proposal-task';
 import { REPEAT_FINDINGS_DETAIL, RepeatFindingsChoice } from './repeat-findings-detail';
 import { createInboxService, type InboxService } from './service';
-import { TrustChoice } from './trusted-writes';
+import { sensitiveDetail, TrustChoice } from './trusted-writes';
 
 let now = new Date('2026-12-01T09:00:00.000Z');
 let close: () => void;
@@ -427,6 +427,11 @@ const CARDS: Readonly<Record<string, CardRow>> = {
     [TrustChoice.Keep]: Yours,
     [TrustChoice.Dismiss]: May,
   }),
+  // A git hook or .env a lane left: nothing else tells the builder it is there.
+  'stray write to a sensitive path': flag(
+    { ...cardType(CardType.StrayWrite), ...sensitiveDetail },
+    { [TrustChoice.Trust]: Yours, [TrustChoice.Keep]: Yours, [TrustChoice.Dismiss]: Yours },
+  ),
   "write in another task's files": flag(cardType(CardType.ForeignClaimWrite), {
     [TrustChoice.Trust]: Yours,
     [TrustChoice.Keep]: Yours,
@@ -559,7 +564,7 @@ const CARDS: Readonly<Record<string, CardRow>> = {
     { [REPEAT_FINDINGS_DETAIL]: {} },
     { [RepeatFindingsChoice.FixThem]: May, [RepeatFindingsChoice.LeaveThem]: May },
   ),
-  hazards: flag({ hazardRemovals: [] }, { 'Remove them': May, 'Keep them': May }),
+  hazards: flag({ hazardRemovals: [] }, { 'Remove them': Yours, 'Keep them': May }),
   icebox: flag({ iceboxRetire: [] }, { 'Remove Them': May, 'Keep Them': May }),
   'sign-in setup': flag(
     { [SIGN_IN_OFFER]: 'prj_x' },
@@ -813,7 +818,7 @@ describe('an agent answering for the builder', () => {
       expect(listDecisions(state.db, { projectId: ws.project.id })).toMatchObject([
         {
           choice: 'Store it',
-          rationale: answered.note,
+          rationale: note,
           decidedBy: answerer === Answerer.Agent ? Answerer.Agent : BUILDER_HANDLE,
         },
       ]);

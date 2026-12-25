@@ -159,6 +159,11 @@ const CAUSE_ANSWERS = {
 
 /** A Flag by the detail key its card is made with. A card may carry several: each keeps its own rule. */
 const FLAG_RULES: Readonly<Record<string, CardRule>> = {
+  // A stray write to a git hook, .env or the like: its card is the only notice of it, so closing it accepts it.
+  sensitive: {
+    answers: { Dismiss: Builders },
+    refusal: 'Only the builder can leave a file like this where a task put it',
+  },
   passLocalhost: {
     answers: { 'Allow Localhost': Builders, Discard: May },
     refusal: 'Only the builder can let tasks reach localhost',
@@ -276,7 +281,10 @@ const FLAG_RULES: Readonly<Record<string, CardRule>> = {
   // Its labels name the two tasks: which one waits, or is cancelled.
   deadlock: { answers: May },
   [REPEAT_FINDINGS_DETAIL]: { answers: { 'Fix Them': May, 'Leave Them': May } },
-  hazardRemovals: { answers: { 'Remove them': May, 'Keep them': May } },
+  hazardRemovals: {
+    answers: { 'Remove them': Builders, 'Keep them': May },
+    refusal: "Only the builder can take a command off the project's hazards",
+  },
   iceboxRetire: { answers: { 'Remove Them': May, 'Keep Them': May } },
   [SIGN_IN_OFFER]: { answers: { 'Set Up Sign-In': May, 'Not Now': May } },
   linearReporter: { answers: { Retry: May, Dismiss: May } },
