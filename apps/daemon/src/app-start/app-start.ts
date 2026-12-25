@@ -256,6 +256,8 @@ export function createAppStart(deps: AppStartDeps): AppStart {
       const stoppedAnswer: AppUp = { up: false, why: 'the picture was stopped' };
       if (signal.aborted) {
         resolve(stoppedAnswer);
+        // This caller may be the only one waiting, and a rejection left unhandled ends the daemon.
+        run.catch(() => undefined);
         return;
       }
       signal.addEventListener(

@@ -109,6 +109,7 @@ import {
 } from './budget-rule';
 import { batchBusy, busyLaneCount } from './batch-busy';
 import { cutCopy, retireCut, type CutDeps } from './copy-cut';
+import { copyDocker, standingContainers, stillStanding } from './copy-docker';
 import { isKeptShare } from './share-copy';
 import { retireJournalled, shareJournals, sweepJournals } from './sweep';
 import { capturePublisher, publisherStillHeld, type PublisherProof } from './publisher-proof';
@@ -238,7 +239,9 @@ export interface AppRuntime {
    */
   stop(target: AppTarget, options?: { readonly unshown: boolean }): Promise<StopRefusal | null>;
   /** Tears a made copy down and removes it; null when none was registered or its removal was cut short. */
-  retire(target: AppTarget, options?: { readonly teardown: boolean }): Promise<RetiredCopy | null>;
+  retire(target: AppTarget): Promise<RetiredCopy | null>;
+  /** The compose stack that stood before the target's copy and runs from it now; null for none, or when unknown. */
+  takenStack(target: AppTarget): Promise<string | null>;
   /** Retires every copy a daemon that stopped part way left journalled. */
   sweep(): Promise<void>;
   stopAll(): void;
@@ -291,7 +294,7 @@ interface Entry {
   readonly owner: CopyOwner;
   readonly copy: TaskCopy;
   /** The journal of a copy the runtime made; null for a standing lane copy or a pass's. */
-  readonly journal: CopyJournal | null;
+  journal: CopyJournal | null;
   /** A pass copy's own app, which the runtime holds but never starts or stops. */
   readonly external: AppUrl | null;
   /** The pass that runs the external app: the entry is shared by its tasks, so no one target names it. */
@@ -408,6 +411,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     copyTeardown: delivery.copyTeardown,
     copyStacks: delivery.copyStacks,
     composeEngine: delivery.composeEngine,
+    copyContainers: delivery.copyContainers,
     inbox: delivery.inbox,
     dataDir: deps.dataDir,
   };
@@ -754,6 +758,26 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     });
   }
 
+  /**
+   * Notes on a proof's journal what stands, before the copy's first command and again before its app starts, so
+   * its teardown leaves that alone. The first note is written before anything runs, so a daemon that dies never
+   * leaves a copy that ran something with nothing noted.
+   */
+  async function noteStanding(entry: Entry, signal: AbortSignal): Promise<void> {
+    const { journal } = entry;
+    if (journal === null || journal.standing === null) return;
+    const standing = entry.everStarted
+      ? await stillStanding(delivery.copyContainers, journal.standing, journal.path)
+      : await standingContainers(delivery.copyContainers);
+    // A start that was stopped meanwhile may have had its copy removed, journal and all: nothing is written back.
+    if (signal.aborted) return;
+    const noted: CopyJournal = { ...journal, standing };
+    delivery.state.write((w) => {
+      setAppSetting(w, copyJournalKey(journal.copyId), noted);
+    });
+    entry.journal = noted;
+  }
+
   async function begin(entry: Entry, project: ProjectDto): Promise<AppStart> {
     const { signal } = entry.abort;
     entry.state = EntryState.Starting;
@@ -781,6 +805,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.journal?.sha ?? 'HEAD',
         entry.copy.folder,
       );
+      if (!entry.everStarted) await noteStanding(entry, signal);
       const setup = project.repoFile?.actions.setup;
       // A made copy is set up once per cut, before its app first starts in it.
       if (entry.journal !== null && setup !== undefined && !entry.setupDone) {
@@ -810,6 +835,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           };
         }
         entry.setupDone = true;
+        await noteStanding(entry, signal);
       }
       entry.onPhase?.(AppPhase.Start);
       const ledger = deps.openLedger();
@@ -913,6 +939,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       ...(target.kind === AppTargetKind.Share
         ? { share: { linkId: target.linkId, generation: target.generation } }
         : {}),
+      proof: target.kind === AppTargetKind.Onboarding,
     });
     if (!made.ok) {
       await retireCut(cutDeps, made.journal, { tearDown: false, signal: stopping.signal }).catch(
@@ -2077,7 +2104,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
   /** The entry a target is served by now, if one is registered. */
   const entryOf = (target: AppTarget): Entry | undefined => byKey.get(keyOf(target));
 
-  async function retireEntry(entry: Entry, teardown = true): Promise<RetiredCopy | null> {
+  async function retireEntry(entry: Entry): Promise<RetiredCopy | null> {
     hush(entry.copyId);
     try {
       entry.abort.abort();
@@ -2090,7 +2117,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       const { journal } = entry;
       keepShare(journal, false);
       const result = await retireCut(cutDeps, journal, {
-        tearDown: entry.everStarted && teardown,
+        tearDown: entry.everStarted,
         signal: stopping.signal,
         ...(entry.parked
           ? {
@@ -2221,9 +2248,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       await stopApp(entry, true);
       return null;
     },
-    async retire(target, options) {
+    async takenStack(target) {
+      const journal = entryOf(target)?.journal;
+      if (journal == null) return null;
+      const docker = await copyDocker(delivery.copyContainers, journal);
+      return docker.kind === 'taken' ? docker.project : null;
+    },
+    async retire(target) {
       const entry = entryOf(target);
-      if (entry !== undefined) return await retireEntry(entry, options?.teardown ?? true);
+      if (entry !== undefined) return await retireEntry(entry);
       // A share's copy may be an earlier daemon's that nothing has held since.
       if (target.kind === AppTargetKind.Share)
         for (const journal of shareJournals(delivery, target)) await retireLeft(journal);

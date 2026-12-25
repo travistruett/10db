@@ -47,6 +47,7 @@ const journalOf = (folder: string) => ({
   path: folder,
   sha: null,
   share: null,
+  standing: null,
   teardownCommand: 'true',
   port: 4100,
 });

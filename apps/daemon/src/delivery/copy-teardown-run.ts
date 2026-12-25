@@ -30,6 +30,8 @@ export interface CopyTeardown {
     readonly dotEnvReadable?: readonly string[];
     /** False when the run is not the project's own teardown (a draft's): it is not kept as its last run. */
     readonly recorded?: boolean;
+    /** Runs the command with no Docker, whatever the project's switch says; one that asks for it is not kept as its last run. */
+    readonly withoutDocker?: boolean;
     readonly signal: AbortSignal;
   }): Promise<GateResult>;
 }
@@ -60,7 +62,15 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
       );
       deps.logger.info({ batchId: input.batchId, logPath }, 'copy teardown started');
       const result = await deps.gate.run({
-        project: input.project,
+        // A run that names its project is given the project's own Docker switch, so this one names none.
+        project:
+          input.withoutDocker === true
+            ? {
+                repoPath: input.project.repoPath,
+                sandboxLoopback: input.project.sandboxLoopback,
+                sandboxDocker: false,
+              }
+            : input.project,
         command: input.command,
         copyId: input.copyId,
         ...(input.appPort == null ? {} : { appPort: input.appPort }),
@@ -74,7 +84,9 @@ export function createCopyTeardown(deps: CopyTeardownDeps): CopyTeardown {
         checkouts: deps.checkouts(),
         signal: input.signal,
       });
-      if (!result.aborted && input.recorded !== false) {
+      // A command that asked for the Docker it was denied says nothing of the project's own teardown.
+      const denied = input.withoutDocker === true && result.dockerRefused === true;
+      if (!result.aborted && input.recorded !== false && !denied) {
         const ok = result.exitCode === 0 && !result.timedOut;
         deps.ran?.(input.project.id, AppCommandIntent.Teardown, input.command, {
           ok,

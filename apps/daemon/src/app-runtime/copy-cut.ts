@@ -15,6 +15,7 @@ import {
   recordOrphanStack,
   removeScratch,
   seedAndInstall,
+  STANDING_UNKNOWN,
   TRY_PREFIX,
   worktreePathFor,
   type CopyJournal,
@@ -23,6 +24,7 @@ import {
 import { WORKTREE_LOCK_PREFIX } from '../git';
 import { forgetCopyStorageState, trackedEnvFilesAt } from '../pictures';
 import { copyAppPort, removeCopyStack } from '../sandbox';
+import { copyDocker } from './copy-docker';
 
 // A copy the runtime makes for an app no lane or pass has a copy for: a worktree cut at a commit, installed,
 // and journalled before it is made so a daemon that dies part way leaves a record the start-up sweep retires.
@@ -36,6 +38,7 @@ export type CutDeps = Pick<
   | 'worktreeRoot'
   | 'copyTeardown'
   | 'copyStacks'
+  | 'copyContainers'
   | 'composeEngine'
   | 'inbox'
 > & { readonly dataDir: string };
@@ -49,6 +52,8 @@ export interface CutInput {
   readonly teardownCommand: string | null;
   /** The review link the copy serves, for a share. */
   readonly share?: { readonly linkId: ReviewLinkId; readonly generation: number };
+  /** The copy proves a start, which may reach a stack that is not its own: its teardown is held to `standing`. */
+  readonly proof?: boolean;
   readonly signal: AbortSignal;
 }
 
@@ -80,6 +85,8 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
     teardownCommand: input.teardownCommand,
     port: copyAppPort(copyId),
     share: input.share === undefined ? null : { ...input.share, ready: false },
+    // Until the start notes what stood, nothing is known: a daemon that dies before then left a copy that ran nothing.
+    standing: input.proof === true ? STANDING_UNKNOWN : null,
   };
   deps.state.write((ctx) => {
     setAppSetting(ctx, copyJournalKey(copyId), journal);
@@ -117,7 +124,7 @@ export async function cutCopy(deps: CutDeps, input: CutInput): Promise<Cut> {
  * Tears a journalled copy down (when it ran an app) and removes it; the journal goes only once the copy has.
  * A copy profile's stack is removed first, by its labels. `aborted` when the signal ended the teardown, which
  * then runs again at the next start; `kept` when the stack could not be removed, so the journal and folder
- * stay and the sweep tries again.
+ * stay and the sweep tries again. A proof's teardown runs only as far as `copyDocker` lets it.
  */
 export async function retireCut(
   deps: CutDeps,
@@ -147,6 +154,10 @@ export async function retireCut(
     );
   }
   if (project !== null) {
+    // Read before anything of the copy goes: its containers are what the answer is read from.
+    const docker = await copyDocker(deps.copyContainers, journal);
+    if (docker.kind !== 'own')
+      deps.logger.info({ copyId: journal.copyId, docker }, 'a copy’s teardown is kept from Docker');
     if (
       options.tearDown &&
       project.repoFile?.copy != null &&
@@ -187,9 +198,16 @@ export async function retireCut(
         return 'kept';
       }
     }
-    if (options.tearDown && journal.teardownCommand !== null && existsSync(journal.path)) {
+    if (
+      options.tearDown &&
+      docker.kind !== 'taken' &&
+      journal.teardownCommand !== null &&
+      existsSync(journal.path)
+    ) {
+      const withheld = docker.kind === 'withheld';
       try {
-        await options.parked?.wake();
+        // A teardown kept from Docker reaches no container, and started ones would be left running.
+        if (!withheld) await options.parked?.wake();
         const torn = await deps.copyTeardown.run({
           project: projectAtCheckout(project, journal.path),
           batchId: null,
@@ -203,6 +221,7 @@ export async function retireCut(
             journal.path,
           ),
           ...(options.recorded === false ? { recorded: false } : {}),
+          ...(withheld ? { withoutDocker: true } : {}),
           signal: options.signal,
         });
         if (torn.aborted) return 'aborted';

@@ -41,7 +41,13 @@ function journalled(delivery: DeliveryContext): Left[] {
     const parsed = LegacyJournal.safeParse(value);
     if (projectId.success && parsed.success)
       found.push({
-        journal: { ...parsed.data, projectId: projectId.data, sha: null, share: null },
+        journal: {
+          ...parsed.data,
+          projectId: projectId.data,
+          sha: null,
+          share: null,
+          standing: null,
+        },
         legacyKey: key,
       });
     else delivery.logger.warn({ key }, 'a test copy journal could not be read and was left');

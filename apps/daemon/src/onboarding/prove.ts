@@ -27,7 +27,6 @@ import type { Clock } from '../clock';
 import { loginOutputTail, maskedProse, ShotOutcome } from '../pictures';
 import { checkConcreteHost, familiesFor, PUBLIC_DOWNLOAD_FAMILIES } from '../permissions';
 import type { RunHosts } from './run-hosts';
-import type { TakeoverWatch } from './takeover';
 
 // The proof of a draft 10db.json: the app starts in a throwaway copy the runtime cuts, signs in, loads its first
 // page and is photographed; then the copy is torn down and removed, and what it left behind is looked for. It
@@ -75,10 +74,8 @@ export interface Prover {
 }
 
 export interface ProverDeps {
-  readonly runtime: Pick<AppRuntime, 'hold' | 'retire' | 'resources'>;
+  readonly runtime: Pick<AppRuntime, 'hold' | 'retire' | 'resources' | 'takenStack'>;
   readonly leftovers: (copy: RetiredCopy) => Promise<readonly string[]>;
-  /** Watches the stacks started from the project's folder (`roots`) for a start that reaches them. */
-  readonly stacks: (roots: readonly string[]) => TakeoverWatch;
   /** Whether this daemon's browser for pictures is refused, so no first page can be proved. */
   readonly browserRefused?: () => boolean;
   readonly clock: Clock;
@@ -351,9 +348,6 @@ export function createProver(deps: ProverDeps): Prover {
 
     // No copy of an earlier try stands in for this one.
     await deps.runtime.retire(target);
-    // The builder's own stacks are read when the copy is cut, so what they did before it is not the start's.
-    const watch = deps.stacks([input.project.repoPath]);
-    let watching: Promise<void> = Promise.resolve();
 
     const placed: { copy: RetiredCopy | null } = { copy: null };
     const phases: { last: AppPhase } = { last: AppPhase.Cut };
@@ -371,7 +365,6 @@ export function createProver(deps: ProverDeps): Prover {
           answer: { choice: AppStartChoice.Wait, stops: null },
           onPhase: (phase) => {
             phases.last = phase;
-            if (phase === AppPhase.Cut) watching = watch.before();
             // The runs from here on are this step's: a step that fails before its command runs has none.
             if (placed.copy !== null) deps.runHosts.step(placed.copy.copyId, phaseStep(phase));
             if (phase === AppPhase.Wait) {
@@ -392,8 +385,7 @@ export function createProver(deps: ProverDeps): Prover {
       );
       dockerRefused = (held.ok ? held.lease.dockerRefused : held.dockerRefused) === true;
       signal.throwIfAborted();
-      await watching;
-      const took = placed.copy === null ? null : await watch.after(placed.copy.folder);
+      const took = await deps.runtime.takenStack(target);
       if (held.ok) lease = held.lease;
       if (took !== null) {
         failAt(OnboardingStep.Copy);
@@ -506,9 +498,7 @@ export function createProver(deps: ProverDeps): Prover {
         )
           say(step, OnboardingRowState.Skipped);
     say(OnboardingStep.CleanUp, OnboardingRowState.Running);
-    // A start that took over the builder's stack is not torn down: its teardown would resolve to that stack too.
-    const tookOver = result !== null && !result.ok && result.tookOver;
-    const retired = await deps.runtime.retire(target, tookOver ? { teardown: false } : undefined);
+    const retired = await deps.runtime.retire(target);
     signal.throwIfAborted();
     // A removal cut short, or an entry already gone, still leaves the copy that was placed to look for.
     const gone = retired ?? placed.copy;
