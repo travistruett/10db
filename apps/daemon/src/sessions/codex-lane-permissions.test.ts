@@ -60,17 +60,21 @@ function spec(
   };
 }
 
-function filesystem(
-  allowRead: readonly string[],
-  denyWrite: readonly string[] = [],
-  secretPatterns: readonly string[] = [],
-): Record<string, unknown> {
-  const lane = lanePermissions(spec(allowRead, denyWrite, secretPatterns))['lane'];
+function filesystemOf(sandbox: LaneSandboxSpec): Record<string, unknown> {
+  const lane = lanePermissions(sandbox)['lane'];
   if (typeof lane !== 'object' || lane === null || !('filesystem' in lane))
     throw new Error('no lane');
   const fs = lane.filesystem;
   if (typeof fs !== 'object' || fs === null) throw new Error('no filesystem');
   return { ...fs };
+}
+
+function filesystem(
+  allowRead: readonly string[],
+  denyWrite: readonly string[] = [],
+  secretPatterns: readonly string[] = [],
+): Record<string, unknown> {
+  return filesystemOf(spec(allowRead, denyWrite, secretPatterns));
 }
 
 describe('lanePermissions and the setup reads', () => {
@@ -237,13 +241,7 @@ describe('lanePermissions and an open chat', () => {
       },
       closedSettings: closed.settings,
     };
-    const entries = (sandbox: LaneSandboxSpec): Record<string, unknown> => {
-      const lane = lanePermissions(sandbox)['lane'];
-      if (typeof lane !== 'object' || lane === null || !('filesystem' in lane))
-        throw new Error('no lane');
-      return { ...(lane.filesystem as Record<string, unknown>) };
-    };
-    const fs = entries(open);
+    const fs = filesystemOf(open);
     expect(fs[':root']).toBe('read');
     expect(fs['/**/.[Ee][Nn][Vv]*']).toBe('deny');
     expect(fs['/**/.[Ee][Nn][Vv]*/*']).toBe('deny');
@@ -254,6 +252,6 @@ describe('lanePermissions and an open chat', () => {
     expect(fs[skills]).toBe('read');
     // Codex's deny glob beats a read of a template, so none is granted; a plain allow adds nothing.
     expect(fs[template]).toBeUndefined();
-    expect(entries(closed)[':root']).toBeUndefined();
+    expect(filesystemOf(closed)[':root']).toBeUndefined();
   });
 });

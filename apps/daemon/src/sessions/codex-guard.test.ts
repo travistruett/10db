@@ -221,25 +221,18 @@ describe('judgeHookCall', () => {
     });
   });
 
-  it('gives a reason of only NEL a fixed one', async () => {
-    const spec: Spec = { ...ALLOW_ALL, preToolUse: () => ({ decision: 'deny', reason: '\u0085' }) };
+  // Codex runs a deny that has no reason.
+  it.each([
+    ['only NEL', '\u0085'],
+    ['only spaces', '  '],
+  ])('gives a refusal whose reason is %s a fixed one', async (_name, reason) => {
+    const spec: Spec = { ...ALLOW_ALL, preToolUse: () => ({ decision: 'deny', reason }) };
     const answer = await judgeHookCall(
       spec,
       { tool_name: 'Bash', tool_input: { command: 'x' } },
       NEVER,
     );
     expect(answer.allow ? '' : answer.reason).toBe('10db refused this call.');
-  });
-
-  it('gives a refusal with an empty reason a fixed one, since Codex runs a deny without a reason', async () => {
-    const spec: Spec = { ...ALLOW_ALL, preToolUse: () => ({ decision: 'deny', reason: '  ' }) };
-    const answer = await judgeHookCall(
-      spec,
-      { tool_name: 'Bash', tool_input: { command: 'x' } },
-      NEVER,
-    );
-    expect(answer).toMatchObject({ allow: false });
-    expect(answer.allow ? '' : answer.reason.trim()).not.toBe('');
   });
 
   const bash = (command: string): HookInput => ({ tool_name: 'Bash', tool_input: { command } });
