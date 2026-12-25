@@ -942,21 +942,24 @@ const ACCEPTANCE_TITLE_PREFIX = 'Meet the acceptance criteria of ';
 const ACCEPTANCE_FOLLOW_UP_LEAD = 'Sent back from the acceptance check of the task ';
 const ROUND_SUFFIX = / \(round \d+\)$/;
 
+/** The task `taskId` follows: the one its skipped calls were run for, or the one it was filed to finish. */
+export function followUpParentOf(db: DbReader, taskId: TaskId): TaskId | null {
+  return skipFollowUpSourceTask(db, taskId) ?? followUpSourceTask(db, taskId);
+}
+
 /**
  * The task at the top of `taskId`'s follow-up chain (of any kind, the calls a run skipped included) and how
  * many follow-ups lie between them (0 when `taskId` follows nothing). The walk stops at a repeated task, so a
  * cycle in the links ends it.
  */
 function followUpOrigin(tx: DbReader, taskId: TaskId): { original: TaskDto; depth: number } {
-  const parentOf = (id: TaskId): TaskId | null =>
-    skipFollowUpSourceTask(tx, id) ?? followUpSourceTask(tx, id);
   const seen = new Set<TaskId>([taskId]);
   let current = taskId;
   let depth = 0;
   for (
-    let parent = parentOf(current);
+    let parent = followUpParentOf(tx, current);
     parent !== null && !seen.has(parent);
-    parent = parentOf(current)
+    parent = followUpParentOf(tx, current)
   ) {
     seen.add(parent);
     current = parent;

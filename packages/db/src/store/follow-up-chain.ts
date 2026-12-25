@@ -1,23 +1,17 @@
 import type { ProjectId, TaskId } from '@10db/contracts';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import * as schema from '../schema';
-import { skipFollowUpSourceTask } from './skip-follow-ups';
 import type { DbReader } from './store';
-import { followUpSourceTask } from './tasks';
-
-/** The task `taskId` follows: the one its skipped calls were run for, or the one it was filed to finish. */
-function parentOf(db: DbReader, taskId: TaskId): TaskId | null {
-  return skipFollowUpSourceTask(db, taskId) ?? followUpSourceTask(db, taskId);
-}
+import { followUpParentOf } from './tasks';
 
 /**
- * The task each follow-up of a project follows, by the follow-up's id: what `parentOf` answers for every task of
+ * The task each follow-up of a project follows, by the follow-up's id: what `followUpParentOf` answers for every task of
  * the project, read in three queries however many tasks there are. A list of the whole project asks this once;
- * `parentOf` per task scans every run's steps each time.
+ * `followUpParentOf` per task scans every run's steps each time.
  */
 export function projectFollowUpSources(db: DbReader, projectId: ProjectId): Map<TaskId, TaskId> {
   const sources = new Map<TaskId, TaskId>();
-  // Filled from the last source `parentOf` asks to the first, so the first one wins.
+  // Filled from the last source `followUpParentOf` asks to the first, so the first one wins.
   for (const run of db
     .select({ taskId: schema.workstreams.taskId, steps: schema.workstreams.steps })
     .from(schema.workstreams)
@@ -102,11 +96,11 @@ function childrenOf(db: DbReader, taskId: TaskId): TaskId[] {
 export function followUpChainOf(db: DbReader, taskId: TaskId): TaskId[] {
   const up = new Set<TaskId>([taskId]);
   let root = taskId;
-  let parent = parentOf(db, root);
+  let parent = followUpParentOf(db, root);
   while (parent !== null && !up.has(parent)) {
     up.add(parent);
     root = parent;
-    parent = parentOf(db, root);
+    parent = followUpParentOf(db, root);
   }
   const seen = new Set<TaskId>([root]);
   const chain: TaskId[] = [];
