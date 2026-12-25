@@ -791,6 +791,15 @@ export function createToolHandlers(
     const assume =
       input.assume !== undefined && parks(input.assume) ? PARK_TASK_OPTION.label : input.assume;
     if (
+      !input.oneWayDoor &&
+      input.category !== QuestionCategory.Access &&
+      input.assume !== undefined &&
+      parks(input.assume)
+    )
+      throw new InvalidError(
+        "Parking can't be assumed: nothing is parked while you go on. Name the option you'll go ahead with, or, if the step can't go on, ask with oneWayDoor set and then call report_blocked naming this question.",
+      );
+    if (
       named !== undefined &&
       (isParkChoice(named.option) || !options.some((o) => o.label === named.option))
     )
