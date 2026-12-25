@@ -25,7 +25,7 @@ import { accountUsedBy, harnessLine, usedByText } from './used-by';
 import { UsageByProject } from './usage-by-project';
 
 /** A badge is never cut to its first letters, as the Factory's state badges aren't. */
-const WHOLE_BADGE = {
+export const WHOLE_BADGE = {
   style: { minWidth: 'max-content' },
   styles: { label: { overflow: 'visible', textOverflow: 'clip' } },
 } as const;

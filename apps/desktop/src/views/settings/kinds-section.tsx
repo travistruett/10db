@@ -1,11 +1,12 @@
 import type { KindDto } from '@10db/contracts';
-import { Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
 import { useKinds } from '../../daemon/kind-queries';
 import { KindDrawer } from './kind-drawer';
 import { TiebreakOrder } from './kind-tiebreak-order';
 import { rigorLabel } from './rigor-labels';
+import { Pill } from './table-cells';
 import { ROLES } from './role-labels';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { ControlSize } from '../../shell/control-size';
@@ -19,23 +20,6 @@ function switchesOf(kind: KindDto): string[] {
   ].filter((word) => word !== null);
 }
 
-/** A word as a pill that keeps its full width: a table never squeezes it to "Alw…". */
-function Pill({ word }: { readonly word: string }) {
-  return (
-    <Badge
-      size="md"
-      tt="none"
-      fw={500}
-      variant="light"
-      color="gray"
-      style={{ minWidth: 'max-content' }}
-      styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}
-    >
-      {word}
-    </Badge>
-  );
-}
-
 /** A list of words as pills on one line, or a dimmed dash when there are none. */
 function Pills({ words }: { readonly words: readonly string[] }) {
   if (words.length === 0)
@@ -47,7 +31,7 @@ function Pills({ words }: { readonly words: readonly string[] }) {
   return (
     <Group gap={4} wrap="nowrap">
       {words.map((word) => (
-        <Pill key={word} word={word} />
+        <Pill key={word}>{word}</Pill>
       ))}
     </Group>
   );

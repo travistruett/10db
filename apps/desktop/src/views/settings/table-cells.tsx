@@ -39,6 +39,20 @@ export function Pill({
   );
 }
 
+/** A state's words in its color, as wide as the words. */
+export function StateBadge({ label, color }: { readonly label: string; readonly color: string }) {
+  return (
+    <Badge
+      variant="light"
+      color={color}
+      style={{ minWidth: 'max-content' }}
+      styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}
+    >
+      {label}
+    </Badge>
+  );
+}
+
 /** Patterns a table row shows before the rest fold into "+N more". */
 const SHOWN_PATHS = 3;
 
