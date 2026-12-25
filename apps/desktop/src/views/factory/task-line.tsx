@@ -7,7 +7,7 @@ import { heldWords } from '../board/task-state';
 import { ClippedText } from './clipped-text';
 import classes from './factory-overview.module.css';
 import { ModelBadge, StepProgress, stepLabel } from './stacked-bar';
-import { StatusDot } from './status-dot';
+import { StatusDot } from '../../shell/status-dot';
 import { STEP_LABEL } from '../board/step-names';
 
 const S = WorkstreamState;

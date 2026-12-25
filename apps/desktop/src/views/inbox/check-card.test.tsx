@@ -67,7 +67,7 @@ describe('CheckCard', () => {
       ...baseHandlers(),
       eventStream.addEventListener('connection', () => undefined),
     );
-    serveOpenRows(() => [card]);
+    serveOpenRows(card);
     renderApp('/inbox');
     expect(await findText('hello.txt says hello')).toBeTruthy();
     expect(getText('The tests pass')).toBeTruthy();

@@ -4,15 +4,13 @@ import type { DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
 import { KnowledgeTable } from '../../../knowledge/knowledge-table';
 import { PROPOSAL_STATE_LABELS } from './decisions-tab';
-import { SearchFilter } from './record-filters';
+import { searchFilter } from './record-filters';
 import { NOT_NARROWED, useRecordPage } from './record-paging';
 import { emptyLine, RecordListStates } from './record-states';
 import { CodeSpans } from './code-spans';
 
 // Questions: what the effort left open, the questions it asked and the decisions not yet decided, with
 // who answers, what each is about and what it holds up.
-
-const NO_SORT = { columnAccessor: 'text', direction: 'asc' } as const;
 
 const dash = (value: string | null) => value ?? '—';
 
@@ -33,15 +31,7 @@ export function QuestionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
       accessor: 'text',
       ...QUESTION_COLUMNS.text,
       resizable: true,
-      filtering: narrowing.q.trim() !== '',
-      filter: (
-        <SearchFilter
-          value={narrowing.q}
-          onChange={(q) => {
-            setNarrowing({ ...narrowing, q });
-          }}
-        />
-      ),
+      ...searchFilter(narrowing, setNarrowing),
       render: (q) => (
         <Stack gap={2}>
           <Text size="sm">
@@ -96,10 +86,8 @@ export function QuestionsTab({ shapeId }: { readonly shapeId: ShapeId }) {
         records={page?.rows ?? []}
         columns={columns}
         idOf={(q) => q.id}
-        sort={NO_SORT}
-        onSort={() => undefined}
         paging={paging}
-        empty={emptyLine(query, narrowed, 'questions', 'This Plan leaves no question open.')}
+        empty={emptyLine(query, 'questions')}
       />
     </RecordListStates>
   );

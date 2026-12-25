@@ -6,19 +6,8 @@ import {
   type DeviceDto,
   type SharingStatusDto,
 } from '@10db/contracts';
-import {
-  ActionIcon,
-  Anchor,
-  Box,
-  Button,
-  Group,
-  HoverCard,
-  Stack,
-  Switch,
-  Text,
-} from '@mantine/core';
+import { ActionIcon, Box, Button, Group, HoverCard, Stack, Switch, Text } from '@mantine/core';
 import { IconDeviceLaptop, IconDeviceMobile } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useDevices } from '../daemon/device-queries';
 import { useConnectTailscale, useSetSharing, useSharing } from '../daemon/sharing-queries';
@@ -27,6 +16,7 @@ import { PairDeviceModal } from '../views/settings/pair-device-modal';
 import { SettingsSectionKey } from '../views/settings/sections';
 import { fromNow, useNow } from './relative';
 import { restingPointerRef } from './resting-pointer';
+import { SettingsLink } from '../views/settings/settings-link';
 
 const STEP_NAME: Readonly<Record<SharingStep, string>> = {
   [SharingStep.Installed]: 'Tailscale',
@@ -267,18 +257,9 @@ function SharingCard({
         ) : (
           <span />
         )}
-        <Anchor
-          size="xs"
-          renderRoot={(props) => (
-            <Link
-              {...props}
-              to="/settings/$section"
-              params={{ section: SettingsSectionKey.RemoteAccess }}
-            />
-          )}
-        >
+        <SettingsLink section={SettingsSectionKey.RemoteAccess} size="xs">
           Settings
-        </Anchor>
+        </SettingsLink>
       </Group>
     </Stack>
   );

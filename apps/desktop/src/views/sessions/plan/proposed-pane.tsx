@@ -48,13 +48,12 @@ import {
   type RemoveDraftGoalTarget,
   type WithdrawTarget,
 } from './undo-modals';
+import { toggled } from '../../../shell/toggled';
 
 export interface ProposedPaneProps {
   readonly view: ShapeViewDto | undefined;
   readonly loading: boolean;
   readonly error: string | null;
-  /** Whether the summary line sits here; in the drawer layout the view keeps it always on screen. */
-  readonly summaryHere: boolean;
   /** The head's button after Accept that opens the Plan page; the page itself has none. */
   readonly expand?: ReactNode;
   /** The ⋯ menu's Plan section, under its Review section: Export and Undo Accept. */
@@ -84,7 +83,6 @@ export function ProposedPane({
   view,
   loading,
   error,
-  summaryHere,
   expand,
   planItems,
   onWhy,
@@ -179,7 +177,7 @@ export function ProposedPane({
         {
           label: 'Remove Draft Goal',
           onSelect: () => {
-            setGoalToRemove({ goalId, title: row.body.title, taskCount: row.body.tasks.length });
+            setGoalToRemove({ goalId, title: row.body.title });
           },
         },
       ];
@@ -267,10 +265,8 @@ export function ProposedPane({
             <Text fz={18} fw={600} c="bright">
               {PLAN_PANEL_NAME}
             </Text>
-          ) : summaryHere && summary !== null ? (
-            summary
           ) : (
-            <span />
+            (summary ?? <span />)
           )}
           <Group gap={8} wrap="nowrap">
             <Tooltip
@@ -354,7 +350,7 @@ export function ProposedPane({
             {reviewLine}
           </Text>
         )}
-        {summaryHere && titled ? summary : null}
+        {titled ? summary : null}
         {change.isError ? (
           <Alert color="red" title="Couldn't change the row">
             {change.error.message}
@@ -407,12 +403,7 @@ export function ProposedPane({
                 preview={view.preview}
                 folded={folded}
                 onFold={(key) => {
-                  setFolded((now) => {
-                    const next = new Set(now);
-                    if (next.has(key)) next.delete(key);
-                    else next.add(key);
-                    return next;
-                  });
+                  setFolded((now) => toggled(now, key));
                 }}
                 actionsFor={actionsFor}
                 reviewOf={reviewOf}

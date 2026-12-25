@@ -37,6 +37,7 @@ import { SessionRow } from './session-row';
 import classes from './session-row.module.css';
 import { SessionMenuItems } from './session-menu';
 import { sessionName } from './tab-info';
+import { toggled } from '../../shell/toggled';
 
 /** Up to this many rows the panel draws every row; past it, only the rows in view. */
 export const VIRTUAL_FROM = 200;
@@ -127,12 +128,7 @@ export function SessionsPanel(props: SessionsPanelProps): ReactNode {
     writeCollapsed(SESSIONS_COLLAPSED_KEY, collapsed);
   }, [collapsed]);
   const toggle = (projectId: ProjectId): void => {
-    setCollapsed((now) => {
-      const next = new Set(now);
-      if (next.has(projectId)) next.delete(projectId);
-      else next.add(projectId);
-      return next;
-    });
+    setCollapsed((now) => toggled(now, projectId));
   };
   const isOpen = (g: PanelGroup): boolean => !collapsed.has(g.projectId);
   // A folded group still shows the selected session, as Slack's folded sections do, so the row the content

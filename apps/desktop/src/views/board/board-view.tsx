@@ -66,7 +66,7 @@ import { BOARD_PAGE, boardLayout, columnKeyId, type LayoutColumn } from './board
 import { LoadMoreRow } from './load-more-row';
 import { menuMoves, resolveDrop, startedDependents, type DropTarget } from './drop-rules';
 import { landingLine } from './landing-draft';
-import { NewTaskForm } from './new-task-form';
+import { NEW_TASK_FORM_ID, NewTaskForm } from './new-task-form';
 import { ImportFromLinearItem } from './linear-import/import-linear-entry';
 import { ImportLinearModal } from './linear-import/import-linear-modal';
 import { InboxLink } from './inbox-link';
@@ -94,8 +94,6 @@ import { ProjectTaskDrawer } from './project-task-drawer';
 import { useBoardActions } from './use-board-actions';
 import { useLinkedTask } from './use-linked-task';
 import { boardRun } from './pass-page';
-
-const NEW_TASK_FORM_ID = 'new-task-form';
 
 /** The goal filter's option for no filter; a goal's ID never has this form. */
 const ALL_GOALS = 'all';
@@ -413,7 +411,6 @@ function BoardColumns({
                 {drawnOf(column) < column.tasks.length ? (
                   <LoadMoreRow
                     page={drawnOf(column)}
-                    label="Show More"
                     onMore={() => {
                       drawMore(column);
                     }}
@@ -914,7 +911,6 @@ export function BoardView() {
         <ImportLinearModal
           key={`linear-import-${project.id}`}
           project={project}
-          opened
           onClose={linearModal.close}
           onOpenTask={(id) => {
             void navigate({ to: '/board', search: { task: id } });
@@ -940,7 +936,6 @@ export function BoardView() {
         >
           <NewTaskForm
             key={`${project.id}:${taskTitle ?? ''}`}
-            formId={NEW_TASK_FORM_ID}
             {...(taskTitle === null ? {} : { initial: { title: taskTitle } })}
             onStatus={setTaskStatus}
             project={project}

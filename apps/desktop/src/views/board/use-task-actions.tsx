@@ -84,7 +84,7 @@ export function useTaskActions({
   /** An unfinished dependency that is parked, so a start would wait for ever. */
   readonly parkedDependency: string | null;
   readonly onStart: (() => void) | undefined;
-  readonly onCancelRun: ((run: WorkstreamSummaryDto) => void) | undefined;
+  readonly onCancelRun: (run: WorkstreamSummaryDto) => void;
   readonly onClosed: () => void;
 }): TaskActions {
   const taskId = task.id;
@@ -216,7 +216,7 @@ export function useTaskActions({
     // Where nothing else moves the task on, closing it is the thing to do now.
     (now.length === 0 || closeFinishes || closedUnmerged ? now : more).push(action);
   }
-  if (onCancelRun !== undefined && !inPass && run !== undefined && canCancelRun(task, run))
+  if (!inPass && run !== undefined && canCancelRun(task, run))
     more.push({
       key: 'cancel',
       label: 'Cancel Run',

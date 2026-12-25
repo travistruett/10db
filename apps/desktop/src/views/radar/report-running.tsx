@@ -17,7 +17,7 @@ import { toolDoing } from '../../conversation';
 import { streamingOf } from '../../conversation/live-items';
 import {
   useConversation,
-  useConversationItems,
+  useConversationItemsState,
   useConversationLive,
 } from '../../daemon/conversation-queries';
 import { SKELETON_ON_PANEL } from '../../shell/page-loading';
@@ -54,7 +54,7 @@ function sinceWords(ms: number): string {
 
 /** The step the agent is on, in the words Watch It Work's list uses ("Reading a.ts…"), or what it is streaming. */
 function useLatestStep(run: ResearchRunDto): string {
-  const items = useConversationItems(run.conversationId);
+  const { items } = useConversationItemsState(run.conversationId);
   const live = useConversationLive(run.conversationId);
   const now = streamingOf(live, new Set(items.map((item) => item.id)));
   if (now.streaming === 'reasoning') return 'Thinking…';

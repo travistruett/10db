@@ -208,13 +208,8 @@ export function useTurns(taskId: TaskId) {
   });
 }
 
-/** What one turn changed in one file, as hunks; read only while `enabled` (the file's diff is open). */
-export function useTurnFileDiff(
-  taskId: TaskId,
-  turnId: PassTurnId,
-  path: string,
-  enabled: boolean,
-) {
+/** What one turn changed in one file, as hunks; read while the file's diff is open. */
+export function useTurnFileDiff(taskId: TaskId, turnId: PassTurnId, path: string) {
   const { client } = useDaemon();
   return useQuery({
     queryKey: passKeys.fileDiff(turnId, path),
@@ -226,7 +221,6 @@ export function useTurnFileDiff(
         }),
         PassTurnFileDiffDto,
       ),
-    enabled,
     staleTime: Number.POSITIVE_INFINITY,
   });
 }

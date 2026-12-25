@@ -1,5 +1,6 @@
 import { Select, TextInput } from '@mantine/core';
 import { IconSearch } from '@tabler/icons-react';
+import type { RecordNarrowing } from './record-paging';
 
 // The filters the Record's tables hold in their headers: a search in the first column, and a choice
 // (a state, a kind, a document) in the column it narrows. The daemon applies both.
@@ -7,7 +8,7 @@ import { IconSearch } from '@tabler/icons-react';
 /** The empty choice every filter starts on. */
 export const ANY = '';
 
-export function SearchFilter({
+function SearchFilter({
   value,
   onChange,
 }: {
@@ -31,7 +32,7 @@ export function SearchFilter({
   );
 }
 
-export function ChoiceFilter({
+function ChoiceFilter({
   label,
   value,
   options,
@@ -59,3 +60,40 @@ export function ChoiceFilter({
     />
   );
 }
+
+/** The fields of the column that holds the search. */
+export const searchFilter = (
+  narrowing: RecordNarrowing,
+  onNarrow: (next: RecordNarrowing) => void,
+) => ({
+  filtering: narrowing.q.trim() !== '',
+  filter: (
+    <SearchFilter
+      value={narrowing.q}
+      onChange={(q) => {
+        onNarrow({ ...narrowing, q });
+      }}
+    />
+  ),
+});
+
+/** The fields of a column narrowed by a choice: `field` of the narrowing, one of `options`. */
+export const choiceFilter = (
+  field: 'state' | 'kind' | 'document',
+  label: string,
+  options: readonly { readonly value: string; readonly label: string }[],
+  narrowing: RecordNarrowing,
+  onNarrow: (next: RecordNarrowing) => void,
+) => ({
+  filtering: narrowing[field] !== ANY,
+  filter: (
+    <ChoiceFilter
+      label={label}
+      value={narrowing[field]}
+      options={options}
+      onChange={(value) => {
+        onNarrow({ ...narrowing, [field]: value });
+      }}
+    />
+  ),
+});

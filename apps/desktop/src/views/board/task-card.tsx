@@ -38,7 +38,7 @@ export interface TaskCardProps {
   /** A queued task's place in line, counting from 1. */
   readonly place?: number | undefined;
   /** What each of the project's tasks is called on its card, for a line that names one it waits for. */
-  readonly names?: ReadonlyMap<TaskId, string> | undefined;
+  readonly names: ReadonlyMap<TaskId, string>;
   /** The eval suites the task's change touched, with where each stands. */
   readonly evalMarkers?: readonly EvalMarkerDto[] | undefined;
   /** The project's Auto-start setting: a Ready card it leaves for the builder says so. */
@@ -63,8 +63,6 @@ const NOTE_COLOR = { starting: 'blue', refused: 'red', unanswered: 'yellow' } as
 function noteState(note: StartNote): TaskState {
   return { line: note.line, color: NOTE_COLOR[note.kind] };
 }
-
-const NO_NAMES: ReadonlyMap<TaskId, string> = new Map();
 
 /** The states in which a run is on one of its steps, so the card draws how far it has come. */
 const UNDER_WAY: ReadonlySet<WorkstreamState> = new Set([
@@ -202,7 +200,7 @@ export function TaskCard({
   gateCommand = null,
   startNote = null,
   place,
-  names = NO_NAMES,
+  names,
   evalMarkers = [],
   autoStart = false,
   selected = false,

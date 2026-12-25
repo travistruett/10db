@@ -1,5 +1,4 @@
 import { createServer as httpServer } from 'node:http';
-import { createServer } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -20,11 +19,13 @@ import { daemonUrl } from './daemon-url';
 import { expectAccessible } from './expect-accessible';
 import { FIXTURE_APP_FILES } from './fixture-app';
 import { E2E_DATA, E2E_TOKEN } from './paths';
+import { freePorts } from './ports';
 import { runSeed } from './run-seed';
 import { resizePage } from './resize-page';
 import { seedProof } from './seed-proof';
 import { auth, createProject } from './shape-project';
 import { fakeTauriWindow, type TauriCall } from './tauri-window';
+import { selectProject } from './select-project';
 
 // Runs after window-csp.spec.ts (files run in name order with one worker); it adds its own project, on its
 // own repository, and selects it. The fake adapter answers the two pages from script-book.json:
@@ -100,21 +101,6 @@ const PICTURE = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 );
-
-/** A loopback port nothing listens on: the project's app address, which this spec never opens. */
-async function unusedPort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      server.close(() => {
-        if (address === null || typeof address === 'string') reject(new Error('no TCP port'));
-        else resolve(address.port);
-      });
-    });
-  });
-}
 
 /** What the page recorded since it loaded: the announcer's messages and every queue row's lines. */
 interface Recorded {
@@ -339,7 +325,10 @@ test.describe.serial('the pass', () => {
     const patched = await request.patch(`${daemonUrl}/projects/${projectId}`, {
       headers: { ...auth, [ANSWERER_HEADER]: Answerer.Builder },
       // Allow localhost is on, as the builder turns it on at the start page: a pass's copy waits for it.
-      data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}`, sandboxLoopback: true },
+      data: {
+        appUrl: `http://127.0.0.1:${String((await freePorts(1))[0])}`,
+        sandboxLoopback: true,
+      },
     });
     expect(patched.ok()).toBe(true);
 
@@ -859,7 +848,7 @@ test.describe.serial('the pass', () => {
     );
     const failingPatch = await request.patch(`${daemonUrl}/projects/${failingId}`, {
       headers: auth,
-      data: { appUrl: `http://127.0.0.1:${String(await unusedPort())}` },
+      data: { appUrl: `http://127.0.0.1:${String((await freePorts(1))[0])}` },
     });
     expect(failingPatch.ok()).toBe(true);
     // Its app counts as worked out, so its pass starts the app and shows what went wrong.
@@ -1044,9 +1033,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await seedProof(request, projectId);
   await claudeIsInstalled(page);
   await page.addInitScript(fakeTauriWindow, { url: daemonUrl, token: E2E_TOKEN });
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/workbench');
   // Preview <base branch> runs the project at its base branch in a scratch copy and shows it in the Preview: the cost is
@@ -1091,15 +1078,17 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
     viewport: { width: 1280, height: 800, dpr: 2 },
     engine: 'WebKit',
   };
-  await page.evaluate(
-    (payload) => {
-      (window as unknown as { emitTauri: (e: string, p: unknown) => void }).emitTauri(
-        'preview-pick',
-        payload,
-      );
-    },
-    { projectId, taskId: null, pick, crop: PICTURE.toString('base64') },
-  );
+  const emitPick = (route: string, id: string) =>
+    page.evaluate(
+      (payload) => {
+        (window as unknown as { emitTauri: (e: string, p: unknown) => void }).emitTauri(
+          'preview-pick',
+          payload,
+        );
+      },
+      { projectId, taskId: null, pick: { ...pick, id, route }, crop: PICTURE.toString('base64') },
+    );
+  await emitPick('/settings', 'pk_e2e');
   const settings = page.getByRole('region', { name: 'Settings' });
   // The copy has its own command and no folder address. The pass needs the same localhost approval.
   await page.getByRole('button', { name: 'Allow Localhost', exact: true }).click();
@@ -1125,16 +1114,6 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   if (taskId === undefined) throw new Error('The pass did not open a Settings page');
   // A note on a route no page has waits on the page, asking which page it is for; dropping it takes its pick
   // out of the Preview too.
-  const emitPick = (route: string, id: string) =>
-    page.evaluate(
-      (payload) => {
-        (window as unknown as { emitTauri: (e: string, p: unknown) => void }).emitTauri(
-          'preview-pick',
-          payload,
-        );
-      },
-      { projectId, taskId: null, pick: { ...pick, id, route }, crop: PICTURE.toString('base64') },
-    );
   await emitPick('/nowhere', 'pk_held');
   await expect(page.getByText(/Which page is it for/)).toBeVisible();
   await page.getByRole('button', { name: 'Drop the Note' }).click();

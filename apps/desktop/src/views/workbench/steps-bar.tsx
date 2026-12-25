@@ -2,9 +2,7 @@ import { Box, Group, Progress, Stack, Text, type MantineColor } from '@mantine/c
 
 // A row of steps, one short bar each, under which each step names itself: done steps filled, the
 // running one striped and moving, one held in 10db's queue filled grey and still, what waits on the
-// builder yellow, a failure red, the rest empty. The
-// Workbench draws a pass's start and a committed page's way to its pull request with it, so both read
-// as the same kind of progress.
+// builder yellow, a failure red, the rest empty. The Workbench draws a pass's start with it.
 
 export const StepState = {
   Done: 'done',
@@ -30,16 +28,10 @@ const COLORS: Readonly<Record<StepState, MantineColor>> = {
   [StepState.Todo]: 'gray',
 };
 
-export function StepsBar({
-  steps,
-  label,
-}: {
-  readonly steps: readonly Step[];
-  readonly label: string;
-}) {
+export function StepsBar({ steps }: { readonly steps: readonly Step[] }) {
   const current = steps.find((step) => step.state !== StepState.Done) ?? steps.at(-1);
   return (
-    <Stack gap={6} role="group" aria-label={label}>
+    <Stack gap={6} role="group" aria-label="Starting the pass">
       <Group gap={4} wrap="nowrap" aria-hidden>
         {steps.map((step) => (
           <Progress

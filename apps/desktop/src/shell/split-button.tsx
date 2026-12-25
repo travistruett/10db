@@ -19,8 +19,6 @@ export interface SplitButtonProps {
   readonly loading?: boolean;
   readonly onClick: () => void;
   readonly leftSection?: ReactNode;
-  /** What the action does, said as its tooltip while it is on. */
-  readonly hint?: string;
   /** Names the chevron for assistive tech, which can't see the arrow, and is its tooltip. */
   readonly menuLabel: string;
   /** `Menu.Item`s: the actions that share the primary action's place. */
@@ -37,16 +35,14 @@ export function SplitButton({
   loading = false,
   onClick,
   leftSection,
-  hint,
   menuLabel,
   menu,
   menuWidth,
 }: SplitButtonProps) {
-  const label = disabledReason ?? hint ?? null;
   const [opened, setOpened] = useState(false);
   return (
     <Group wrap="nowrap" gap={0}>
-      <Tooltip label={label ?? ''} disabled={label === null}>
+      <Tooltip label={disabledReason ?? ''} disabled={disabledReason === null}>
         <Button
           size={size}
           leftSection={leftSection}

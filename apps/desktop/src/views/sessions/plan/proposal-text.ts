@@ -77,23 +77,9 @@ export function convertedLine(row: ShapeProposalDto, liveLine?: string): string 
   }
 }
 
-/**
- * The dot before a row's title: blue for what the latest round created or changed, the one color the
- * Plan draws. Every other row has none; the mark's words (`markText`) say it too.
- */
-export function rowDot(
-  row: ShapeProposalDto,
-): { readonly label: string; readonly color: string } | null {
-  if (isConverted(row)) return null;
-  switch (row.mark) {
-    case 'new':
-      return { label: 'New This Round', color: 'blue' };
-    case 'changed':
-      return { label: 'Changed This Round', color: 'blue' };
-    case 'moved':
-    case null:
-      return null;
-  }
+/** Whether the latest round created or changed the row: it gets a blue dot, the one color the Plan draws. */
+export function isFresh(row: ShapeProposalDto): boolean {
+  return !isConverted(row) && (row.mark === 'new' || row.mark === 'changed');
 }
 
 /** What the latest round did to a row, until the next round (spec §6); null when it did nothing. */

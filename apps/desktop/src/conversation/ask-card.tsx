@@ -8,7 +8,7 @@ import { Button, Divider, Group, Kbd, Paper, Stack, Text, TextInput, Tooltip } f
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox } from '../daemon/queries';
-import { CardReasonRows, hasReasonRows } from '../views/inbox/card-reason';
+import { CardReasonRows, detailLine, hasReasonRows } from '../views/inbox/card-reason';
 import { CommandBlock } from '../views/inbox/command-block';
 import { optionLabel } from '../views/inbox/permission-labels';
 import { isComposing, WAITING_CARD_ATTRIBUTE } from './escape';
@@ -22,11 +22,6 @@ function buttonLabel(item: InboxItemDto, option: InboxOption): string {
   if (option.label === PermissionChoice.AllowOnce) return 'Yes';
   if (option.label === PermissionChoice.Deny) return 'No';
   return optionLabel(item, option);
-}
-
-function detailText(item: InboxItemDto, key: string): string | null {
-  const value = item.detail?.[key];
-  return typeof value === 'string' && value !== '' ? value : null;
 }
 
 /**
@@ -97,7 +92,7 @@ export function AskCard({
     send(option.label, note);
   };
   if (answer.isSuccess) return null;
-  const call = detailText(item, 'summary');
+  const call = detailLine(item, 'summary');
   // The command is in its own block, with its hidden characters shown; the body's own copy of it is left out.
   const rest = bodyWithoutCall(item.body, call);
   return (

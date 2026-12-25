@@ -1,4 +1,5 @@
-import { Box, Group, Text } from '@mantine/core';
+import { Group, Text } from '@mantine/core';
+import { StatusDot } from '../../shell/status-dot';
 
 export const ConnectionTone = { Works: 'works', NeedsYou: 'needs-you', Off: 'off' } as const;
 export type ConnectionTone = (typeof ConnectionTone)[keyof typeof ConnectionTone];
@@ -20,20 +21,7 @@ export function ConnectionStatus({
   const color = TONE_COLOR[tone];
   return (
     <Group gap={6} wrap="nowrap">
-      <Box
-        component="span"
-        data-testid="connection-dot"
-        data-color={color}
-        aria-hidden
-        w={8}
-        h={8}
-        style={{
-          display: 'inline-block',
-          flex: 'none',
-          borderRadius: '50%',
-          background: `var(--mantine-color-${color}-filled)`,
-        }}
-      />
+      <StatusDot color={color} />
       <Text size="sm">{label}</Text>
     </Group>
   );

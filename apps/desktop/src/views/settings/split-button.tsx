@@ -61,22 +61,26 @@ export function SplitButton({
 }
 
 /**
- * The split button's place while its section loads: the real button, hidden under a placeholder, so the
+ * Add Watchpoint's place while its section loads: the real split button, hidden under a placeholder, so the
  * placeholder is exactly its size.
  */
-export function SplitButtonLoading({
-  label,
-  menuLabel,
-}: {
-  readonly label: string;
-  readonly menuLabel: string;
-}) {
+export function SplitButtonLoading() {
   const late = useLoadingDelayElapsed();
   if (!late) return null;
   return (
-    <Skeleton visible width="fit-content" radius="sm" role="status" aria-label={`Loading ${label}`}>
+    <Skeleton
+      visible
+      width="fit-content"
+      radius="sm"
+      role="status"
+      aria-label="Loading Add Watchpoint"
+    >
       <div inert>
-        <SplitButton label={label} menuLabel={menuLabel} onClick={() => undefined}>
+        <SplitButton
+          label="Add Watchpoint"
+          menuLabel="More ways to add a watchpoint"
+          onClick={() => undefined}
+        >
           {null}
         </SplitButton>
       </div>
