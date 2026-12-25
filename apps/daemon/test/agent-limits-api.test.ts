@@ -12,6 +12,7 @@ import {
   ConversationItemKind,
   DecisionRule,
   fromAgent,
+  fromTenDb,
   InboxKind,
   InboxState,
   JudgeDecision,
@@ -634,7 +635,7 @@ describe('what an open action keeps for the builder', () => {
     expect(said(task)).toEqual([
       fromAgent('Use the new form'),
       'Keep the old one',
-      'Fix the check',
+      fromAgent('Fix the check'),
     ]);
 
     // A page's first message, given or the description in its place, as the pass opens and as a page joins.
@@ -653,7 +654,7 @@ describe('what an open action keeps for the builder', () => {
     });
     expect(joined.status, joined.text).toBe(200);
     expect(pages.map(said)).toEqual([
-      [fromAgent('Tidy the form')],
+      [fromTenDb('Tidy the form')],
       [fromAgent('Start with the header')],
     ]);
     const [page] = pages;
@@ -681,9 +682,9 @@ describe('what an open action keeps for the builder', () => {
     const refused = await send(AGENT, 'POST', approve);
     expect(refused.status, refused.text).toBe(403);
     expect(refused.text).toContain('it is an approval meant for you');
-    expect(said(page)).toEqual([fromAgent('Tidy the form')]);
+    expect(said(page)).toEqual([fromTenDb('Tidy the form')]);
     expect((await send(BUILDER, 'POST', approve)).status).toBe(201);
-    expect(said(page)).toEqual([fromAgent('Tidy the form'), 'I approve this exact Bash call.']);
+    expect(said(page)).toEqual([fromTenDb('Tidy the form'), 'I approve this exact Bash call.']);
 
     // A session, until the builder gives it Full access.
     const chat = ChatDto.parse(

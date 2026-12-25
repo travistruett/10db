@@ -1,18 +1,14 @@
-import {
-  agentWordsOf,
-  isFromAgent,
-  type InboxCardContextDto,
-  type InboxItemDto,
-} from '@10db/contracts';
+import { agentWordsOf, type InboxCardContextDto, type InboxItemDto } from '@10db/contracts';
 import { Stack, Text } from '@mantine/core';
+import { senderOf } from '../../conversation/item-entries';
 import { useCardContext } from '../../daemon/inbox-queries';
 
 type SaidMessage = InboxCardContextDto['messages'][number];
 
-/** Who said it: the task's own agent, the builder, or an agent that wrote to it for them. */
+/** Who said it: the task's own agent, the builder, or an agent or 10db that wrote to it for them. */
 function authorOf(message: SaidMessage): string {
   if (message.author === 'agent') return 'Agent';
-  return isFromAgent(message.text) ? 'An agent' : 'You';
+  return senderOf(message.text) ?? 'You';
 }
 
 /**

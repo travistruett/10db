@@ -5,6 +5,7 @@ import {
   ClaimKind,
   ConflictError,
   fromAgent,
+  fromTenDb,
   InvalidError,
   mintId,
   PASS_PAGE_CAP_DEFAULT,
@@ -93,8 +94,10 @@ export interface PassOpenInput {
   };
   /**
    * Each page's first turn starts from a message, written with the pass: `firstMessage`, else the task's
-   * description. A page the open made a task for from a page name has none, so it waits for the builder's
-   * first word. Either goes under the mark when an agent opened the pass. Absent, nothing is sent.
+   * description, sent as 10db's whoever opened the pass, since nobody said it there and an agent may have
+   * written it. A page the open made a task for from a page name has none, so it waits for the builder's
+   * first word. A first message goes under the agents' mark when an agent opened the pass. Absent, nothing
+   * is sent.
    */
   readonly send?: { readonly firstMessage: string | undefined; readonly by: Answerer };
 }
@@ -370,8 +373,12 @@ function sendFirstMessages(
   send: NonNullable<PassOpenInput['send']>,
 ): void {
   for (const task of listPassTasks(w.tx, passId)) {
-    const words = send.firstMessage ?? task.description;
-    const body = send.by === Answerer.Agent ? fromAgent(words) : words;
+    const body =
+      send.firstMessage === undefined
+        ? fromTenDb(task.description)
+        : send.by === Answerer.Agent
+          ? fromAgent(send.firstMessage)
+          : send.firstMessage;
     if (body.trim() !== '') insertBuilderMessage(w, task.id, { body, files: [] });
   }
 }

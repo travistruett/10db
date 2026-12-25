@@ -349,7 +349,7 @@ export const PassPageDto = z.object({
   workstreamId: WorkstreamId.nullable(),
   state: z.enum(WorkstreamState).nullable(),
   nextActionKind: NextActionKind.nullable(),
-  /** Whether the builder has written to the page since the pass opened. */
+  /** Whether the page has been sent a message since the pass opened, by the builder, an agent or 10db. */
   spokenTo: z.boolean(),
   /** The task's conversation, which its thread reads; null while nothing was said on it. */
   conversationId: ConversationId.nullable(),

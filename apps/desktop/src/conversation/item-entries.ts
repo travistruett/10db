@@ -3,6 +3,7 @@ import {
   Answerer,
   InboxState,
   isFromAgent,
+  isFromTenDb,
   OUTPUT_TAIL_CHARS,
   PermissionChoice,
   type ConversationItemDto,
@@ -12,7 +13,7 @@ import {
 } from '@10db/contracts';
 import { createElement } from 'react';
 import { formatElapsed } from './elapsed';
-import type { ConversationEntry } from './entry';
+import { type ConversationEntry, MessageSender } from './entry';
 import type { LiveCall, LiveItems } from './live-items';
 import { MentionChips } from './mention-chips';
 
@@ -90,6 +91,12 @@ function answeredLine(card: InboxItemDto): {
   }
 }
 
+/** Who wrote a message in the builder's place, by its mark; undefined for the builder's own. */
+export function senderOf(text: string): MessageSender | undefined {
+  if (isFromTenDb(text)) return MessageSender.TenDb;
+  return isFromAgent(text) ? MessageSender.Agent : undefined;
+}
+
 function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): ConversationEntry {
   // A carry-on is 10db's line to the session, not something the builder said: the builder reads `shown`.
   if (item.purpose === 'carry_on')
@@ -111,7 +118,7 @@ function messageEntry(item: Item<'message'>, opts: ItemEntryOptions): Conversati
     kind: 'builder',
     id: item.id,
     text: agentWordsOf(item.text),
-    agents: isFromAgent(item.text),
+    sender: senderOf(item.text),
     extra,
   };
 }

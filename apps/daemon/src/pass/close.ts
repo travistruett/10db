@@ -5,6 +5,7 @@ import {
   ConflictError,
   Delivery,
   DomainError,
+  fromTenDb,
   PassClosePageChoice,
   PassLandStep,
   PassNoticeKind,
@@ -209,7 +210,10 @@ function startPageFixes(
     const run = getTask(ctx.tx, page.taskId).workstreamId;
     if (run === null || getWorkstreamRow(ctx.tx, run).state !== WorkstreamState.Done) continue;
     const message = insertBuilderMessage(ctx, page.taskId, {
-      body: `The gate failed on this page's files as the pass closed. Fix what it reports; Close Pass runs the gate again.\n\n${tail}`,
+      // Its lines are what the page's own code printed, so they never read as the builder's.
+      body: fromTenDb(
+        `The gate failed on this page's files as the pass closed. Fix what it reports; Close Pass runs the gate again.\n\n${tail}`,
+      ),
       files: [],
     });
     if (reopenSignedOffPage(ctx, page.taskId, message.id) !== null) started.push(page.title);

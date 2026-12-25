@@ -1423,8 +1423,8 @@ export function createServices(deps: {
       if (offered !== null && deps.state.write((ctx) => takeOffer(ctx, offered)) === null)
         throw new ConflictError('That notice was sent to the agent already');
       try {
-        // The notice's own words, whoever pressed for them.
-        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] }, Answerer.Builder);
+        // Sent by whoever pressed: an agent's press asks for nothing in the builder's name.
+        return await deps.thread.postTaskMessage(taskId, { text, pictures: [] }, by);
       } catch (error) {
         if (offered !== null)
           deps.state.write((ctx) => {
