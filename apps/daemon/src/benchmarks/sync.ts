@@ -16,9 +16,10 @@ import {
   setAppSetting,
 } from '@10db/db';
 import type { z } from 'zod';
-import { createSyncSchedule, type Clock } from '../clock';
+import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
+import { createSyncSchedule } from '../sync-schedule';
 import { fetchAaModels } from './aa-client';
 import { aaSlugFor } from './slugs';
 
