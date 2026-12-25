@@ -3,46 +3,26 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PlanImportResult, ProjectDto, type ProjectId } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
-import { createTempRepo, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { tempDir } from './fixtures';
 import { bundleJson } from './plan-bundle-fixture';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
 let out: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
-beforeEach(async () => {
-  data = tempDir('plan export');
-  repo = createTempRepo();
+beforeEach(() => {
   out = tempDir('plan export out');
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'debug',
-    caffeinate: () => null,
-    watch: false,
-    tickMs: 3_600_000,
-  });
 });
-afterEach(async () => {
-  await daemon.stop();
+// Registered before the daemon's hooks, so it runs after the daemon has stopped.
+afterEach(() => {
   out.cleanup();
-  repo.cleanup();
-  data.cleanup();
 });
 
-const post = (path: string, body: unknown) =>
-  apiClient(daemon.url, daemon.token).send('POST', path, body);
+const app = useApiDaemon('plan export');
+const { api, send: post } = app;
 
 async function importedPlan() {
-  const project = await apiClient(daemon.url, daemon.token).post('/projects', ProjectDto, {
+  const project = await api().post('/projects', ProjectDto, {
     name: 'demo',
-    repoPath: repo.path,
+    repoPath: app.repo.path,
     gateCommand: 'true',
     workspaceMode: 'shared',
     areas: [
@@ -80,7 +60,7 @@ describe('POST /shapes/:shapeId/export', () => {
 
   it('a checkout answers 400 and writes nothing', async () => {
     const shapeId = await importedPlan();
-    const dir = join(repo.path, 'plans');
+    const dir = join(app.repo.path, 'plans');
     const res = await post(`/shapes/${shapeId}/export`, { dir });
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toMatch(/registered checkout|git work tree/);

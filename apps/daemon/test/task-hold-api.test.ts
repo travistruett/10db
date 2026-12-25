@@ -1,44 +1,18 @@
 import { TaskDto, WorkstreamDto, WorkstreamState as S } from '@10db/contracts';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { RunningDaemon } from '../src/daemon';
-import { FakeAdapter } from '../src/sessions';
-import { apiClient, seedProject } from './api-client';
-import { createTempRepo, tempDir } from './fixtures';
-import { startDaemonWithProfiles } from './daemon-with-profiles';
+import { describe, expect, it } from 'vitest';
+import { seedProject } from './api-client';
+import { useApiDaemon } from './api-daemon';
 
-let data: { path: string; cleanup(): void };
-let repo: { path: string; cleanup(): void };
-let daemon: RunningDaemon;
 /** No lane is free until a test raises it, so a started task stays queued. */
 const caps = { global: 0 };
-beforeEach(async () => {
-  data = tempDir('task hold');
+const app = useApiDaemon('task hold', () => {
   caps.global = 0;
-  repo = createTempRepo();
-  daemon = await startDaemonWithProfiles({
-    sandbox: null,
-    dataDir: data.path,
-    port: 0,
-    adapter: new FakeAdapter({}),
-    logLevel: 'debug',
-    caffeinate: () => null,
-    watch: false,
-    caps,
-    tickMs: 3_600_000,
-  });
+  return { caps };
 });
-afterEach(async () => {
-  await daemon.stop();
-  repo.cleanup();
-  data.cleanup();
-});
-
-const api = () => apiClient(daemon.url, daemon.token);
-
-const send = (path: string) => api().send('POST', path, {});
+const { api, send } = app;
 
 async function startedTask() {
-  const project = await seedProject(api(), repo.path);
+  const project = await seedProject(api(), app.repo.path);
   const task = await api().post(`/projects/${project.id}/tasks`, TaskDto, {
     title: 'held',
     acceptanceCriteria: ['x'],
@@ -49,7 +23,7 @@ async function startedTask() {
 }
 
 const runState = (id: string) =>
-  daemon.state.db.$client.prepare('select state from workstreams where id = ?').get(id);
+  app.daemon.state.db.$client.prepare('select state from workstreams where id = ?').get(id);
 
 describe('POST /tasks/:id/hold', () => {
   it('keeps a held run out of the queue: a tick leaves it held and no lane starts', async () => {
@@ -57,7 +31,7 @@ describe('POST /tasks/:id/hold', () => {
     await send(`/tasks/${task.id}/hold`);
     caps.global = 4;
     // The first tick can be spent preparing the account, so tick a few times with a lane free.
-    for (let i = 0; i < 3; i++) await daemon.scheduler.tick();
+    for (let i = 0; i < 3; i++) await app.daemon.scheduler.tick();
     expect(runState(run.id)).toEqual({ state: S.Held });
   });
 });
