@@ -18,29 +18,25 @@ import {
   tempDir,
   waitForAsync,
   gitIn,
+  commitStep,
+  writeStep,
 } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: `${path}\n` },
-});
-const commit = (opId: string, path: string) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths: [path], message: `Add ${path}` },
-});
 const BOOK: FakeScriptBook = {
   Alpha: [
     [
-      write('src/api/alpha.txt'),
-      commit('op-alpha-0001', 'src/api/alpha.txt'),
+      writeStep('src/api/alpha.txt'),
+      commitStep('op-alpha-0001', 'src/api/alpha.txt'),
       { do: 'turn_complete' },
     ],
   ],
   Beta: [
-    [write('src/ui/beta.txt'), commit('op-beta-00001', 'src/ui/beta.txt'), { do: 'turn_complete' }],
+    [
+      writeStep('src/ui/beta.txt'),
+      commitStep('op-beta-00001', 'src/ui/beta.txt'),
+      { do: 'turn_complete' },
+    ],
   ],
 };
 

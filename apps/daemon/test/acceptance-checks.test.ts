@@ -7,32 +7,29 @@ import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter, type FakeScriptBook } from '../src/sessions';
 import { runAcceptanceChecks } from '../scripts/acceptance-checks';
 import { apiClient } from './api-client';
-import { createTempRepo, handoffArgs, tempDir, waitForAsync } from './fixtures';
+import {
+  createTempRepo,
+  handoffArgs,
+  tempDir,
+  waitForAsync,
+  commitStep,
+  writeStep,
+} from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: `${path}\n` },
-});
-const commit = (opId: string, path: string) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths: [path], message: `Add ${path}` },
-});
 const turn = { do: 'turn_complete' as const };
 
 const BOOK: FakeScriptBook = {
   Alpha: [
     [
-      write('src/a/one.txt'),
-      commit('op-a-0001', 'src/a/one.txt'),
+      writeStep('src/a/one.txt'),
+      commitStep('op-a-0001', 'src/a/one.txt'),
       { do: 'context', percentage: 72 },
       { do: 'await_message', contains: 'write_handoff' },
       { do: 'mcp', tool: 'write_handoff', args: handoffArgs('op-a-hand1', 'Add src/a/two.txt') },
       turn,
     ],
-    [write('src/a/two.txt'), commit('op-a-0002', 'src/a/two.txt'), turn],
+    [writeStep('src/a/two.txt'), commitStep('op-a-0002', 'src/a/two.txt'), turn],
   ],
   Beta: [
     [
@@ -57,8 +54,8 @@ const BOOK: FakeScriptBook = {
         toolName: 'mcp__mantine__search_mantine_docs',
         input: { query: 'Button' },
       },
-      write('src/b/one.txt'),
-      commit('op-b-0001', 'src/b/one.txt'),
+      writeStep('src/b/one.txt'),
+      commitStep('op-b-0001', 'src/b/one.txt'),
       turn,
     ],
   ],
@@ -123,23 +120,15 @@ afterAll(() => {
 /** The files the fake run commits. */
 const FAKE_OUTPUTS = ['src/a/one.txt', 'src/a/two.txt', 'src/b/one.txt'];
 
-const byName = async (
-  overrides: {
-    logText?: string;
-    minTasks?: number;
-    envKeys?: readonly string[] | null;
-    server?: string;
-    outputs?: readonly string[];
-  } = {},
-) => {
+const byName = async (outputs: readonly string[] = FAKE_OUTPUTS) => {
   const checks = await runAcceptanceChecks({
     dbPath: join(data.path, '10db.sqlite'),
     repoPath: repo.path,
-    logText: overrides.logText ?? readFileSync(join(data.path, 'logs', 'daemon.log'), 'utf8'),
-    minTasks: overrides.minTasks ?? 2,
-    mcpServer: overrides.server ?? 'mantine',
-    mcpServerEnvKeys: overrides.envKeys ?? null,
-    outputs: overrides.outputs ?? FAKE_OUTPUTS,
+    logText: readFileSync(join(data.path, 'logs', 'daemon.log'), 'utf8'),
+    minTasks: 2,
+    mcpServer: 'mantine',
+    mcpServerEnvKeys: null,
+    outputs,
   });
   return new Map(checks.map((c) => [c.name, c]));
 };
@@ -170,7 +159,7 @@ describe('runAcceptanceChecks', () => {
         ok: false,
       },
     ])('$name', async ({ outputs, ok }) => {
-      expect((await byName({ outputs })).get('task outputs')).toMatchObject({ ok });
+      expect((await byName(outputs)).get('task outputs')).toMatchObject({ ok });
     });
   });
 });

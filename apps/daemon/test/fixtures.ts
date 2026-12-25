@@ -383,6 +383,20 @@ export async function waitFor<T>(
   }
 }
 
+/** A fake script step that writes `path`, its content the path itself. */
+export const writeStep = (path: string) => ({
+  do: 'tool' as const,
+  toolName: 'Write',
+  input: { file_path: path, content: `${path}\n` },
+});
+
+/** A fake script step that commits `path` alone. */
+export const commitStep = (opId: string, path: string) => ({
+  do: 'mcp' as const,
+  tool: 'commit',
+  args: { opId, paths: [path], message: `Add ${path}` },
+});
+
 /** Arguments for the write_handoff MCP tool in fake scripts. */
 export function handoffArgs(opId: string, nextAction: string): Record<string, unknown> {
   return {
