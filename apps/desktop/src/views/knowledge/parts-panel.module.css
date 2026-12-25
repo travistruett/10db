@@ -22,6 +22,11 @@
   padding: 12px;
 }
 
+/* Mantine gives the content its longest line's width; a long name is cut here instead, and never scrolls sideways. */
+.pane .rows {
+  min-width: 0;
+}
+
 .row {
   border-radius: var(--mantine-radius-sm);
   /* The start is the tree's own: it indents each level. */

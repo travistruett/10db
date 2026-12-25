@@ -1782,6 +1782,20 @@ test('records, edits, retires and withdraws knowledge, and a reload loses nothin
   await expect(page.getByRole('button', { name: 'Suggest Tags' })).toBeHidden();
   await tree.getByText('Greeting', { exact: true }).click();
   await expect(decisions.getByRole('row', { name: /Greeting/ })).toHaveCount(1);
+
+  // The tree opens down to a file, and What Applies Here says why the decision reaches an agent working there.
+  await page.getByRole('tab', { name: 'What Applies Here' }).click();
+  const findPart = page.getByRole('textbox', { name: /^Find a part of / });
+  await findPart.fill('greeting/readme');
+  await tree.getByTitle('src/greeting/README.md').click();
+  const applies = page.getByRole('region', { name: 'Applies', exact: true });
+  await expect(applies.getByText('For src/greeting')).toBeVisible();
+  // For a task the same tab says what its briefing holds.
+  await page.getByRole('combobox', { name: 'Or a Task' }).click();
+  await page.getByRole('option').first().click();
+  await expect(page.getByText('Quoted in the briefing.')).toBeVisible();
+  await findPart.fill('');
+  await page.getByRole('tab', { name: 'Decisions' }).click();
   await tree.getByText('All Decisions', { exact: true }).click();
 
   // Reopening the window loses nothing: every record, its state and its history.
