@@ -249,6 +249,20 @@ function laneOptions(
  */
 const LANE_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' } as const;
 
+/** An agent with no model of its own runs on the session's; a call may still name one. */
+const agentsOf = (profile: Extract<ClaudeProfile, { kind: 'explore' }>) =>
+  Object.fromEntries(
+    Object.entries(profile.agents).map(([name, agent]) => [
+      name,
+      {
+        description: agent.description,
+        prompt: agent.prompt,
+        tools: [...agent.tools],
+        model: agent.model ?? 'inherit',
+      },
+    ]),
+  );
+
 /**
  * Plan's options (Shape spec §5.2): no settings file and never the harness (its skills and personas are
  * for lanes), only the setup's plugin dirs; commands in a read-only lane sandbox. On a native judge it
@@ -292,18 +306,7 @@ function exploreOptions(
     tools: [...profile.tools],
     allowedTools: [...profile.allowedTools],
     disallowedTools: [...profile.disallowedTools, ...(sandbox?.disallowedTools ?? [])],
-    // An agent with no model of its own runs on the session's; a call may still name one.
-    agents: Object.fromEntries(
-      Object.entries(profile.agents).map(([name, agent]) => [
-        name,
-        {
-          description: agent.description,
-          prompt: agent.prompt,
-          tools: [...agent.tools],
-          model: agent.model ?? 'inherit',
-        },
-      ]),
-    ),
+    agents: agentsOf(profile),
     permissionMode: mode,
     includePartialMessages: true,
     // Claude Code forces default mode while the scrub is on, so auto mode turns it off; in default mode
@@ -349,17 +352,7 @@ export function fullAccessOptions(
     enableFileCheckpointing: true,
     allowedTools: [...profile.allowedTools],
     disallowedTools: [...profile.disallowedTools],
-    agents: Object.fromEntries(
-      Object.entries(profile.agents).map(([name, agent]) => [
-        name,
-        {
-          description: agent.description,
-          prompt: agent.prompt,
-          tools: [...agent.tools],
-          model: agent.model ?? 'inherit',
-        },
-      ]),
-    ),
+    agents: agentsOf(profile),
     permissionMode: full.permissionMode,
     includePartialMessages: true,
     sandboxEnv: full.scrub ? { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' } : {},

@@ -101,20 +101,6 @@ export function createFakeSessionCore(): FakeSessionCore {
   };
 }
 
-/** A session that is only its `ended` event: the account refusals of both profiles. */
-export function fakeEndedSession(ended: Extract<SessionEvent, { type: 'ended' }>): SessionHandle {
-  const events = createChannel<SessionEvent>();
-  events.push(ended);
-  events.end();
-  return {
-    events,
-    send: () => undefined,
-    interrupt: () => Promise.resolve(null),
-    stop: () => Promise.resolve(),
-    setModel: () => Promise.resolve(),
-  };
-}
-
 /** Two handles open on one agent session: the runner or Plan has two writers on it. */
 export class FakeSessionClashError extends Error {
   override readonly name = 'FakeSessionClashError';

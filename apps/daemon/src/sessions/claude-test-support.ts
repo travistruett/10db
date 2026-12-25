@@ -198,19 +198,11 @@ export function streamEvent(
 // each is checked loosely by the session and cast here, at the fixture's boundary.
 export const messageStart = (id: string): StreamEventBody =>
   ({ type: 'message_start', message: { id } }) as unknown as StreamEventBody;
-export const blockStart = (
-  index: number,
-  type: 'text' | 'thinking' | 'tool_use',
-): StreamEventBody =>
+export const blockStart = (index: number): StreamEventBody =>
   ({
     type: 'content_block_start',
     index,
-    content_block:
-      type === 'text'
-        ? { type, text: '' }
-        : type === 'thinking'
-          ? { type, thinking: '' }
-          : { type, id: 'toolu_1', name: 'Bash', input: {} },
+    content_block: { type: 'text', text: '' },
   }) as unknown as StreamEventBody;
 /** The start of a tool use block, which names the call before its input streams. */
 export const toolUseStart = (index: number, id: string, name: string): StreamEventBody =>

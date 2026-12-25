@@ -86,7 +86,7 @@ describe('mapSdkMessage', () => {
   it('routes a stream event to the stream', () => {
     const state = mapping();
     mapSdkMessage(streamEvent(messageStart('msg_5')), state);
-    mapSdkMessage(streamEvent(blockStart(0, 'text')), state);
+    mapSdkMessage(streamEvent(blockStart(0)), state);
     expect(mapSdkMessage(streamEvent(textDelta(0, 'Hi')), state)).toEqual([
       { type: 'text_delta', itemId: 'msg_5:0', offset: 0, text: 'Hi' },
     ]);

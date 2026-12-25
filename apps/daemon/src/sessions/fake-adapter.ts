@@ -6,7 +6,6 @@ import { capabilitiesOf, type AgentCapabilities } from './capabilities';
 import { McpAuthState } from './codex-mcp-auth';
 import type { FakeInterrupt, FakeObservation, FakeScriptBook, FakeSent } from './fake-script';
 import {
-  fakeEndedSession,
   fakeProviderSessionId,
   FakeSessionClashError,
   runFakeExploreSession,
@@ -33,6 +32,7 @@ import {
   type SessionHandle,
 } from './types';
 import type { TakeoverCommand, TakeoverSpec } from './takeover-command';
+import { endedSession } from './refused-session';
 
 /** The email the fake reports for a subscription that expects none, and for an identity probe. */
 const FAKE_ACCOUNT_EMAIL = 'builder@example.com';
@@ -416,13 +416,13 @@ export class FakeAdapter implements AgentAdapter {
     const uuids: (string | null)[] = [];
     const models: string[] = [];
     const inner = refusal
-      ? fakeEndedSession({
+      ? endedSession({
           type: 'ended',
           reason: SessionEndReason.AccountRefused,
           message: `${refusal.message}. No message was sent.`,
         })
       : failure !== null
-        ? fakeEndedSession({ type: 'ended', reason: failure.reason, message: failure.message })
+        ? endedSession({ type: 'ended', reason: failure.reason, message: failure.message })
         : runFakeExploreSession(
             spec,
             (turn) => this.shapeBehaviour(turn),
@@ -484,7 +484,7 @@ export class FakeAdapter implements AgentAdapter {
     const { model: reportedModel, ...override } = this.seen(spec);
     const refusal = checkAccount(spec.account, { ...expectedSeen(spec.account), ...override });
     if (refusal)
-      return fakeEndedSession({
+      return endedSession({
         type: 'ended',
         reason: SessionEndReason.AccountRefused,
         message: `${refusal.message}. No prompt was sent.`,

@@ -15,6 +15,7 @@ import { partialStrings } from './claude-partial-input';
 import { EDIT_LINES_CAP, hunksOfTexts, unifiedPatch, type EditHunks } from './hunks';
 import { titled, type UntitledToolCall } from './tool-target';
 import { PlanStepStatus, type PlanStep, type SessionEvent } from './types';
+import { remember } from './bounded-map';
 
 // Sessions spec §5.2: a Claude Code tool use and its result, as the typed view every card reads.
 
@@ -278,30 +279,16 @@ function untitled(
       const { file_path: path, old_string: old, new_string: next } = input.data;
       const read = before(path);
       const current = read.kind === 'text' ? read.text : null;
-      if (input.data.replace_all === true && old !== '') {
-        // Every occurrence changes: the whole file is diffed when its text is known and the result fits
-        // the before-text limit; past the limit, or without the text, the one replacement shown is
-        // flagged as only part of the edit.
-        if (current?.includes(old) === true)
-          return editOf(
-            common,
-            path,
-            EditChange.Update,
-            replacedOrOne(current, old, next, BEFORE_TEXT_MAX_BYTES).part,
-            keep,
-          );
-        return editOf(
-          common,
-          path,
-          EditChange.Update,
-          {
-            ...diffed(old, next, lineOf(current, old)),
-            truncated: true,
-          },
-          keep,
-        );
-      }
-      return editOf(common, path, EditChange.Update, diffed(old, next, lineOf(current, old)), keep);
+      // Every occurrence changes under replace_all: the whole file is diffed when its text is known
+      // and the result fits the before-text limit; past the limit, or without the text, the one
+      // replacement shown is flagged as only part of the edit.
+      const part =
+        input.data.replace_all !== true || old === ''
+          ? diffed(old, next, lineOf(current, old))
+          : current?.includes(old) === true
+            ? replacedOrOne(current, old, next, BEFORE_TEXT_MAX_BYTES).part
+            : { ...diffed(old, next, lineOf(current, old)), truncated: true };
+      return editOf(common, path, EditChange.Update, part, keep);
     }
     case 'MultiEdit': {
       const input = MultiEditInput.safeParse(use.input);
@@ -331,34 +318,10 @@ function untitled(
       const input = WriteInput.safeParse(use.input);
       if (!input.success) return other;
       const read = before(input.data.file_path);
-      switch (read.kind) {
-        case 'absent':
-          return editOf(
-            common,
-            input.data.file_path,
-            EditChange.Add,
-            diffed('', input.data.content),
-            keep,
-          );
-        case 'text':
-          return editOf(
-            common,
-            input.data.file_path,
-            EditChange.Update,
-            diffed(read.text, input.data.content),
-            keep,
-          );
-        case 'unread':
-          // 10db won't read what was there, so the whole new file shows as added.
-          return editOf(
-            common,
-            input.data.file_path,
-            EditChange.Update,
-            diffed('', input.data.content),
-            keep,
-          );
-      }
-      return other;
+      const change = read.kind === 'absent' ? EditChange.Add : EditChange.Update;
+      // 10db won't read what was there for an unread file, so the whole new file shows as added.
+      const was = read.kind === 'text' ? read.text : '';
+      return editOf(common, input.data.file_path, change, diffed(was, input.data.content), keep);
     }
     case 'NotebookEdit': {
       const input = NotebookInput.safeParse(use.input);
@@ -599,11 +562,7 @@ export function createBeforeTexts(read: (cwd: string, path: string) => BeforeTex
       if (!DIFFED.has(toolName)) return;
       const parsed = FilePathInput.safeParse(input);
       if (!parsed.success) return;
-      kept.set(toolUseId, read(cwd, parsed.data.file_path));
-      if (kept.size > BEFORE_TEXTS_KEPT) {
-        const oldest = kept.keys().next();
-        if (oldest.done !== true) kept.delete(oldest.value);
-      }
+      remember(kept, toolUseId, read(cwd, parsed.data.file_path), BEFORE_TEXTS_KEPT);
     },
     take(toolUseId) {
       const text = kept.get(toolUseId) ?? UNREAD;
@@ -664,15 +623,6 @@ export interface ClaudeToolCalls {
 
 /** The denials kept for results still to come, and the final calls kept for a denial that follows. */
 const DENIALS_KEPT = 256;
-
-/** `map` with `key` set, its oldest entry dropped past `kept`. */
-function remember<V>(map: Map<string, V>, key: string, value: V, kept: number): void {
-  map.set(key, value);
-  if (map.size > kept) {
-    const oldest = map.keys().next();
-    if (oldest.done !== true) map.delete(oldest.value);
-  }
-}
 
 /**
  * A streaming tool input as a complete one, with what is known of its target and a blank for the
