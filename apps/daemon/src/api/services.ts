@@ -491,6 +491,16 @@ export interface TaskLookupServices {
   getWorkstream(id: WorkstreamId): WorkstreamDto;
 }
 
+/** A builder's message to a conversation, as its routes read it. */
+export interface BuilderMessage {
+  readonly text: string;
+  readonly mentions: readonly string[];
+  readonly fileIds: readonly ConversationFileId[];
+  readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
+  /** A chat's choice when Your folder is held; absent takes it when free, and reads only otherwise. */
+  readonly folder?: FolderWhileHeld;
+}
+
 /** What the HTTP layer needs from the daemon. Implemented in the daemon module. */
 export interface ApiServices extends PlanRecordServices {
   /** The judge's status, the account it runs on, and its call log. */
@@ -1087,14 +1097,7 @@ export interface ApiServices extends PlanRecordServices {
    */
   postConversationMessage(
     id: ConversationId,
-    message: {
-      readonly text: string;
-      readonly mentions: readonly string[];
-      readonly fileIds: readonly ConversationFileId[];
-      readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
-      /** A chat's choice when Your folder is held; absent takes it when free, and reads only otherwise. */
-      readonly folder?: FolderWhileHeld;
-    },
+    message: BuilderMessage,
   ): Promise<ConversationItemDto>;
   /** A picture sent with one of the conversation's messages; NotFoundError for any other file. */
   conversationPicture(
@@ -1187,16 +1190,7 @@ export interface ApiServices extends PlanRecordServices {
   /** Stops the turn; answers once it is stopping or settled. */
   stopConversation(id: ConversationId): Promise<ConversationDto>;
   /** Stops the turn and sends the edited message, with its pictures and files, as the next. */
-  redoConversation(
-    id: ConversationId,
-    message: {
-      readonly text: string;
-      readonly mentions: readonly string[];
-      readonly fileIds: readonly ConversationFileId[];
-      readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
-      readonly folder?: FolderWhileHeld;
-    },
-  ): Promise<ConversationItemDto>;
+  redoConversation(id: ConversationId, message: BuilderMessage): Promise<ConversationItemDto>;
   /** What an item keeps on disk past what it holds; NotFoundError when it keeps nothing. */
   conversationFull(id: ConversationId, itemId: ConversationItemId): ConversationFullDto;
   /** The system check; `recheck` probes the tools and gh's login again instead of answering from the last probe. */

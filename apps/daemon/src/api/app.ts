@@ -223,7 +223,6 @@ import {
   ConversationItemId,
   PostConversationMessage,
   FolderWhileHeldInput,
-  type FolderWhileHeld,
   ChatCreateInput,
   ChatId,
   SecondOpinionAgainInput,
@@ -303,7 +302,7 @@ import type { RadarRoutes } from './radar-routes';
 import type { UpgradeWebSocket } from 'hono/ws';
 import { z } from 'zod';
 import type { ApiServices } from './services';
-import type { SelfUpdateServices, TaskRemovalServices } from './services';
+import type { BuilderMessage, SelfUpdateServices, TaskRemovalServices } from './services';
 import { PairingRefusedError, SharingNotReadyError, type DeviceService } from '../devices';
 import { credentialMiddleware, type CredentialDeps } from './credential';
 import type { SocketRegistry, Tickets } from '../devices';
@@ -621,13 +620,7 @@ function pastedPictures(
  * A builder message as a conversation route takes it: JSON for words alone, a multipart form when
  * pictures go with them.
  */
-async function builderMessage(c: Context): Promise<{
-  readonly text: string;
-  readonly mentions: readonly string[];
-  readonly fileIds: readonly ConversationFileId[];
-  readonly pictures: readonly { readonly name: string; readonly bytes: Uint8Array }[];
-  readonly folder?: FolderWhileHeld;
-}> {
+async function builderMessage(c: Context): Promise<BuilderMessage> {
   if ((c.req.header('content-type') ?? '').startsWith('multipart/form-data')) {
     const form = ConversationMessageForm.parse(await c.req.parseBody({ all: true }));
     const { mentions, fileIds } = PostConversationMessage.parse({
@@ -1476,11 +1469,7 @@ export function createApp(deps: ApiDeps) {
         ConversationId.parse(c.req.param('conversationId')),
         ConversationFileId.parse(c.req.param('fileId')),
       );
-      return c.body(picture.bytes, 200, {
-        'content-type': picture.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      });
+      return c.body(picture.bytes, 200, { ...PICTURE_HEADERS, 'content-type': picture.mediaType });
     })
     .get(
       '/conversations/:conversationId/files',
@@ -1710,11 +1699,7 @@ export function createApp(deps: ApiDeps) {
         ShapeId.parse(c.req.param('shapeId')),
         ShapeAttachmentId.parse(c.req.param('attachmentId')),
       );
-      return c.body(image.bytes, 200, {
-        'content-type': image.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      });
+      return c.body(image.bytes, 200, { ...PICTURE_HEADERS, 'content-type': image.mediaType });
     })
     .post(
       '/shapes/:shapeId/attachments/:attachmentId/approval',
@@ -2238,9 +2223,8 @@ export function createApp(deps: ApiDeps) {
       const image = deps.screens?.image(ShapeId.parse(c.req.param('shapeId')), c.req.param('name'));
       if (!image) return c.json({ error: 'not_found', message: 'No such screenshot' }, 404);
       return c.body(image.bytes as Uint8Array<ArrayBuffer>, 200, {
+        ...PICTURE_HEADERS,
         'content-type': image.mediaType,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
       });
     })
     // A planning effort as one Plan: 201 when it makes the Plan, 200 for an update or a dry run.
