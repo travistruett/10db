@@ -42,6 +42,7 @@ import {
   hasKnownShape,
   mapCodexNotification,
   rateLimitEvents,
+  reachedLimit,
 } from './codex-mapping';
 import { CODEX_COMMANDS, codexCommandOf, type CodexCommandCall } from './codex-commands';
 import { answerCommandApproval, type EscalationAnswer } from './codex-escalation';
@@ -809,12 +810,12 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
       state.turnId = reply.turn.id;
   };
 
-  /** The limit a hard stop reports: the last window seen, else what Codex reports now. */
+  /** The limit a hard stop reports: the one last seen reached, else what Codex reports now. */
   const currentLimit = async (): Promise<typeof state.lastLimit> => {
     if (state.lastLimit !== null) return state.lastLimit;
     try {
       const read = await ask('account/rateLimits/read', undefined, RateLimitsReadResponse);
-      return rateLimitEvents(read.rateLimits).at(-1) ?? null;
+      return reachedLimit(rateLimitEvents(read.rateLimits));
     } catch {
       return null;
     }

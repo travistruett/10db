@@ -173,6 +173,19 @@ export function rateLimitEvents(snapshot: RateLimitSnapshotValue): readonly Rate
   );
 }
 
+/**
+ * The window a hard stop is on: of those at 100% or more the one that resets last, else the fullest.
+ * The secondary window comes last but is not the one reached because of it.
+ */
+export function reachedLimit(events: readonly RateLimitEvent[]): RateLimitEvent | null {
+  const used = (e: RateLimitEvent): number => e.utilization ?? 0;
+  const resets = (e: RateLimitEvent): number => e.resetsAt?.getTime() ?? 0;
+  const [first] = [...events].sort((a, b) =>
+    used(a) >= 1 && used(b) >= 1 ? resets(b) - resets(a) : used(b) - used(a),
+  );
+  return first ?? null;
+}
+
 const MessageItem = z.looseObject({
   type: z.literal('agentMessage'),
   id: z.string().min(1).optional(),
@@ -458,7 +471,7 @@ export function mapCodexNotification(
       const parsed = RateLimitsUpdated.safeParse(n.params);
       if (!parsed.success) return [];
       const events = rateLimitEvents(parsed.data.rateLimits);
-      state.lastLimit = events.at(-1) ?? state.lastLimit;
+      state.lastLimit = reachedLimit(events) ?? state.lastLimit;
       return events;
     }
   }

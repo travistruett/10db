@@ -671,7 +671,7 @@ describe('mapCodexNotification', () => {
     expect(state.turnId).toBeNull();
   });
 
-  it('remembers the reset of the last window it saw', () => {
+  it('remembers the reset of the window it saw', () => {
     const state = createTurnState();
     mapCodexNotification(
       {
@@ -750,6 +750,25 @@ describe('background commands', () => {
       ],
       [{ id: 'tail', description: 'tail -f log', kind: 'shell' }],
     ]);
+  });
+});
+
+describe('a usage limit', () => {
+  it('takes its reset from the window reached, not the weekly one listed after it', () => {
+    const state = createTurnState();
+    mapCodexNotification(
+      {
+        method: 'account/rateLimits/updated',
+        params: {
+          rateLimits: {
+            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_800_000_000 },
+            secondary: { usedPercent: 40, windowDurationMins: 10_080, resetsAt: 1_800_400_000 },
+          },
+        },
+      },
+      state,
+    );
+    expect(state.lastLimit?.limitType).toBe('five_hour');
   });
 });
 
