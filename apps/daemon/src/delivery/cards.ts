@@ -44,6 +44,7 @@ import { StartRefusalCause, startRefusedKey } from './start-refusal-key';
 import { maxCiFixes } from './ci-failure-action';
 import type { BlockedTask, UnmergedDependency } from './deps';
 import { gateTailLines, type GateStepFailure } from './gate-failures';
+import { keyWords } from './gate-failure-keys';
 import { OutOfMovesReason } from './gate-failure-action';
 import type { GateFix } from './gate-fix';
 import {
@@ -1257,6 +1258,8 @@ const NO_TEST_CHECK = /^(?:pr[-_ ]?title|semantic[-_ ]?pr|commitlint|labeler|lic
 /** How much of a gate's output its card reads lines from. */
 const GATE_TAIL_CHARS = 6000;
 
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** What failed, as a sentence opens: "3 tests fail in test and lint", or the checks by name when no test is named. */
 function checksFailSentence(steps: readonly GateStepFailure[]): string {
   const tests = steps.reduce((sum, s) => sum + s.tests.length, 0);
@@ -1519,7 +1522,8 @@ export const shipCards = {
       failure: BatchFailure.GateFailed,
       card: shipCard(batch, {
         title: `${COULDNT_SHIP}: checks failed. Try again?`,
-        happened: `${checksFailSentence(steps)}, and no fix task could be filed.`,
+        // Capitalised here: `outOfMoves` needs the sentence's lower-case form after its own lead.
+        happened: `${capitalised(checksFailSentence(steps))}, and no fix task could be filed.`,
         body: `${note === null ? '' : `${note}\n\n`}${reran ? `${RERAN}, and it failed again.\n\n` : ''}${what}\n\nStart a fix task on this work (it reopens it), or ${RETRY.charAt(0).toLowerCase()}${RETRY.slice(1)}`,
         detail: stepsDetail(batch, steps),
       }),
@@ -1946,7 +1950,7 @@ export function localBaseRedCard(input: {
     },
     title: 'Waiting tasks fail only on checks the branch already fails',
     body: [
-      `${input.branch} at ${input.commit.slice(0, 12)} fails ${keys.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}, and the checks of each waiting task fail only on those failures.`,
+      `${input.branch} at ${input.commit.slice(0, 12)} fails ${keys.map(keyWords).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}, and the checks of each waiting task fail only on those failures.`,
       `10db starts no fix for those tasks: the failure is not in their changes. When ${input.branch} changes, one waiting task at a time runs its checks again, and the rest follow once it passes. A branch that never changes holds them until you act: File Fix Task adds a task to fix ${input.branch}.`,
     ].join('\n\n'),
     foldKey: baseRedKey(input.projectId, input.branch),
