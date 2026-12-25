@@ -63,7 +63,7 @@ clock resumes only once that request has passed, since the rail's query results 
 sign-in that name the host and open nothing here, and adds a keyed account whose secret request is dropped, since
 saving one would write the login Keychain. Revoke on the main
 page brings up Pair Again. The window's screenshots are attached to the test.
-`prepare.ts` builds `dist-app/` first, then the daemon bundle (below). It stops sharing and revokes the devices when it ends.
+`prepare.ts` builds `dist-app/` first, then the daemon bundle (below).
 `run-playwright.ts` runs Playwright with the caller's arguments, then fails the run when a process still has its working directory in the run's folder (`leftover-apps.ts`): a pass's app must end with the daemon.
 
 Two specs are not flows. They stay because only a real WebKit can fail them and no cheaper test can:

@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext } from '@playwright/test';
 import { z } from 'zod';
 import { daemonUrl } from './daemon-url';
+import { toolsAreInstalled } from './claude-is-installed';
 import { expectAccessible } from './expect-accessible';
 import { E2E_DATA, E2E_DIR } from './paths';
 import { runSeed } from './run-seed';
@@ -28,29 +29,6 @@ const Notices = z.object({
 });
 const OpenCards = z.array(z.looseObject({ id: z.string(), projectId: z.string() }));
 const Batches = z.array(z.looseObject({ id: z.string(), title: z.string() }));
-
-const SystemAnswer = z.looseObject({
-  tools: z.array(
-    z.looseObject({
-      name: z.string(),
-      path: z.string().nullable(),
-      version: z.string().nullable(),
-    }),
-  ),
-});
-
-/** Every tool the system check looks for is found, so the rail's badge is the daemon's count alone. */
-async function toolsAreInstalled(page: Page): Promise<void> {
-  await page.route(`${daemonUrl}/system*`, async (route) => {
-    const response = await route.fetch({ maxRetries: 2 });
-    const body = SystemAnswer.parse(await response.json());
-    for (const tool of body.tools) {
-      tool.path ??= `/usr/local/bin/${tool.name}`;
-      tool.version ??= '1.0.0';
-    }
-    await route.fulfill({ response, json: body });
-  });
-}
 
 let projectId = '';
 

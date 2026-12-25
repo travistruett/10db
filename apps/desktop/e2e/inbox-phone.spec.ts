@@ -11,6 +11,7 @@ import {
 } from '@playwright/test';
 import { AccountKind } from '@10db/contracts';
 import { z } from 'zod';
+import { toolsAreInstalled } from './claude-is-installed';
 import { daemonUrl } from './daemon-url';
 import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
 import { openNewPlan } from './new-plan-session';
@@ -25,7 +26,7 @@ import { freeLoopbackPort, startTlsStandIn, type TlsStandIn } from './tls-standi
 // Chromium and the daemon. The flow ends with a second window, another Mac's app, that adds this Mac as its
 // host. It is one flow in stages: each stage is a test in this serial file, and what a later stage needs (the
 // share port, the phone, the window, the devices before it paired) is kept in the variables below. The
-// questions are written into a project of this spec's own and answered again when the spec ends.
+// questions are written into a project of this spec's own.
 
 const PROJECT_NAME = 'e2e-inbox-phone';
 
@@ -79,25 +80,7 @@ function made<T>(value: T | undefined, what: string): T {
   return value;
 }
 
-/** Answers every card this spec left open, so later specs read no stray cards. */
-async function resolveOwnCards(request: APIRequestContext): Promise<void> {
-  const response = await request.get(`${daemonUrl}/inbox?state=OPEN`, {
-    headers: auth,
-    maxRetries: 2,
-  });
-  const own = OpenCards.parse(await response.json()).filter((card) => card.projectId === projectId);
-  for (const card of own) {
-    const choice = card.options[0];
-    const answered = await request.post(`${daemonUrl}/inbox/${card.id}/answer`, {
-      headers: auth,
-      // A flag closes on any word; a question needs one of its options, and records nothing.
-      data: choice === undefined ? { choice: 'dismissed' } : { choice: choice.label, record: null },
-    });
-    expect(answered.ok()).toBe(true);
-  }
-}
-
-/** The accounts the laptop's window signs in and adds on its host, by label; no other spec uses these. */
+/** The accounts the laptop's window signs in and adds on its host, by label. */
 const REMOTE_ACCOUNTS = {
   claude: 'Laptop Claude',
   codex: 'Laptop ChatGPT',
@@ -116,47 +99,6 @@ async function createAccount(
   });
   expect(added.ok()).toBe(true);
   return z.object({ account: z.object({ id: z.string() }) }).parse(await added.json()).account.id;
-}
-
-/** Ends any sign-in the laptop's accounts hold and archives them, since later specs count accounts. */
-async function archiveRemoteAccounts(request: APIRequestContext): Promise<void> {
-  const labels: readonly string[] = Object.values(REMOTE_ACCOUNTS);
-  const listed = z
-    .array(z.looseObject({ id: z.string(), label: z.string(), archived: z.boolean() }))
-    .parse(
-      await (await request.get(`${daemonUrl}/accounts`, { headers: auth, maxRetries: 2 })).json(),
-    );
-  for (const account of listed.filter((a) => labels.includes(a.label) && !a.archived)) {
-    // Does nothing when no sign-in waits, the usual case here.
-    await request.delete(`${daemonUrl}/accounts/${account.id}/connect`, { headers: auth });
-    await request.post(`${daemonUrl}/accounts/${account.id}/archive`, { headers: auth });
-  }
-}
-
-const SystemAnswer = z.looseObject({
-  tools: z.array(
-    z.looseObject({
-      name: z.string(),
-      path: z.string().nullable(),
-      version: z.string().nullable(),
-    }),
-  ),
-});
-
-/**
- * The rail's badge counts 10db's own cards, one for each tool the system check does not find, and the check's
- * answer changes as it settles. With every tool found, the badge is the daemon's count.
- */
-async function toolsAreInstalled(page: Page): Promise<void> {
-  await page.route(`${daemonUrl}/system*`, async (route) => {
-    const response = await route.fetch({ maxRetries: 2 });
-    const body = SystemAnswer.parse(await response.json());
-    for (const tool of body.tools) {
-      tool.path ??= `/usr/local/bin/${tool.name}`;
-      tool.version ??= '1.0.0';
-    }
-    await route.fulfill({ response, json: body });
-  });
 }
 
 const inboxUrl = (search: string) => `/inbox?project=${projectId}${search}`;
@@ -189,20 +131,6 @@ async function deviceIds(request: APIRequestContext): Promise<string[]> {
   ).map((device) => device.id);
 }
 
-/**
- * Turns sharing off and revokes every device. It runs in afterAll whatever a stage did, so a failure
- * halfway never leaves the share listener on for the specs after it; it tolerates a reply that isn't what it
- * expects, so the cleanup never hides the failure that came first.
- */
-async function stopSharing(request: APIRequestContext): Promise<void> {
-  const list = await request.get(`${daemonUrl}/devices`, { headers: auth, maxRetries: 2 });
-  const devices = DeviceIds.safeParse(list.ok() ? await list.json().catch(() => null) : null);
-  for (const device of devices.success ? devices.data : []) {
-    await request.delete(`${daemonUrl}/devices/${device.id}`, { headers: auth });
-  }
-  await request.put(`${daemonUrl}/sharing`, { headers: auth, data: { enabled: false } });
-}
-
 /** Shown to the builder with the pull request, not asserted on. */
 async function shot(testInfo: TestInfo, name: string): Promise<void> {
   const { page: laptop } = made(laptopWindow, "the laptop's window");
@@ -220,21 +148,11 @@ test.beforeEach(async ({ page }) => {
   await toolsAreInstalled(page);
 });
 
-test.afterAll(async ({ request }) => {
-  try {
-    await resolveOwnCards(request);
-  } finally {
-    try {
-      await stopSharing(request);
-    } finally {
-      // A failure here must not hide a stage's own, nor keep the browsers open.
-      await archiveRemoteAccounts(request).catch(() => undefined);
-      await laptopBrowser?.close();
-      await laptopStandIn?.close();
-      await browser?.close();
-      await standIn?.close();
-    }
-  }
+test.afterAll(async () => {
+  await laptopBrowser?.close();
+  await laptopStandIn?.close();
+  await browser?.close();
+  await standIn?.close();
 });
 
 test("a phone pairs from the bar's Remote access card", async ({ page, request }) => {
@@ -755,7 +673,6 @@ test('a sign-in started from the window runs on the host, opens nothing here, an
 
 test('a Plan chat on the host sees a screen the window draws, and the hidden window refuses in its own words', async ({
   page,
-  request,
 }, testInfo) => {
   const { page: laptop } = made(laptopWindow, "the laptop's window");
 
@@ -799,16 +716,6 @@ test('a Plan chat on the host sees a screen the window draws, and the hidden win
     Reflect.deleteProperty(document, 'visibilityState');
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  // Later specs open Sessions on its first session, so the chat this one made is archived.
-  const chats = z
-    .array(z.looseObject({ id: z.string(), projectId: z.string() }))
-    .parse(
-      await (
-        await request.get(`${daemonUrl}/chats?open=1`, { headers: auth, maxRetries: 2 })
-      ).json(),
-    );
-  for (const chat of chats.filter((c) => c.projectId === projectId))
-    await request.post(`${daemonUrl}/chats/${chat.id}/archive`, { headers: auth });
 });
 
 test('revoking the window’s Mac brings up Pair Again there, Remove goes back to This Mac, and the phone says when the Mac is out of reach', async ({
