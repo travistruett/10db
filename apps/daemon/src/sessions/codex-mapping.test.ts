@@ -768,6 +768,12 @@ describe('a usage limit', () => {
       },
       state,
     );
+    // A later update is sparse: the window it leaves out keeps its numbers.
+    const secondary = { usedPercent: 41, windowDurationMins: 10_080, resetsAt: 1_800_400_000 };
+    mapCodexNotification(
+      { method: 'account/rateLimits/updated', params: { rateLimits: { secondary } } },
+      state,
+    );
     expect(state.lastLimit?.limitType).toBe('five_hour');
   });
 });
