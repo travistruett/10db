@@ -3,8 +3,8 @@ import { type BigIntStats, close, fstat, lstatSync, read, realpathSync, statSync
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import {
+  ANSWERED_STATES,
   InboxKind,
-  InboxState,
   PermissionChoice,
   type InboxItemDto,
   type InboxItemId,
@@ -16,13 +16,6 @@ import { LinkInPathError, openInRoot } from '../sessions';
 
 /** The tools whose permission cards name the file they write (the broker's edit family). */
 const EDIT_TOOLS: ReadonlySet<string> = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-
-/** The states of a permission card its builder has answered. */
-export const ANSWERED_STATES = [
-  InboxState.Answered,
-  InboxState.Delivering,
-  InboxState.Resolved,
-] as const;
 
 /** How many of a project's latest answered cards are read for an allowance. */
 export const ANSWERED_CARDS_READ = 500;
@@ -53,7 +46,7 @@ export interface EditAllowance {
 export function cardAllowances(items: readonly InboxItemDto[]): EditAllowance[] {
   const allowed: EditAllowance[] = [];
   for (const item of items) {
-    if (item.kind !== InboxKind.Permission || !ANSWERED_STATES.some((s) => s === item.state)) {
+    if (item.kind !== InboxKind.Permission || !ANSWERED_STATES.includes(item.state)) {
       continue;
     }
     const choice = item.answer?.choice;
