@@ -48,13 +48,12 @@ export type FigmaLinkDto = z.infer<typeof FigmaLinkDto>;
 export const FigmaVia = { Connector: 'connector', Server: 'server', None: 'none' } as const;
 export type FigmaVia = (typeof FigmaVia)[keyof typeof FigmaVia];
 
-/** One agent account's way to Figma; `note` is the line to show. */
+/** One agent account's way to Figma. */
 export const FigmaSignInRowDto = z.strictObject({
   accountId: AccountId,
   accountLabel: z.string(),
   via: z.enum(FigmaVia),
   signedIn: z.boolean().nullable(),
-  note: z.string().nullable(),
   /** True when the account's connectors were not read: `none` is then a maybe, not a no. */
   unchecked: z.boolean(),
   /** The account's Figma server once it has one, for reading its sign-in from MCP Servers' rows. */

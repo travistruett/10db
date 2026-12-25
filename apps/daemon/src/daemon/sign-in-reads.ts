@@ -19,9 +19,8 @@ export async function signInReads(
 ) {
   const remotes = Object.entries(deps.plan().remote).filter(([, remote]) => isService(remote.url));
   /** The servers an account's agent reads: Claude Code's file and plugins, or Codex's file. */
-  const readBy = (harness: Provider) =>
-    remotes.filter(([, remote]) => harnessReadsServer(harness, remote.key));
-  const serversOf = (harness: Provider): string[] => readBy(harness).map(([name]) => name);
+  const serversOf = (harness: Provider): string[] =>
+    remotes.filter(([, remote]) => harnessReadsServer(harness, remote.key)).map(([name]) => name);
   const accounts = listAccounts(deps.state.db).flatMap((account) => {
     const harness = harnessesOf(account.kind)[0];
     return harness === undefined ? [] : [{ ...account, harness }];
@@ -31,5 +30,5 @@ export async function signInReads(
   )
     ? (await deps.mcpSignIns.list()).rows
     : [];
-  return { accounts, readBy, serversOf, drivenRows };
+  return { accounts, serversOf, drivenRows };
 }
