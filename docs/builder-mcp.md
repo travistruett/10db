@@ -9,7 +9,7 @@ different tools.
 
 The installed app adds `10db-builder` to Claude Code's user settings and to Codex's, each time it opens, through
 their own `claude mcp` and `codex mcp` commands. Start a new session in either and the tools are there. Settings ›
-Agent skill shows one line for each:
+Agent Skill shows one line for each:
 
 | Shown         | Means                                                                                      |
 | ------------- | ------------------------------------------------------------------------------------------ |
