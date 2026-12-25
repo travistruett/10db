@@ -857,7 +857,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
     readonly answer: (answer: StoryAnswer) => void;
     /** The tool call's wait ran out: the result is a note for the lane instead of an answer. */
     carried: boolean;
-    settled: boolean;
     timer: NodeJS.Timeout | undefined;
     /** Resolved when the waiter is settled. */
     readonly ended: PromiseWithResolvers<undefined>;
@@ -975,8 +974,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     note: (route: string) => string,
   ): void {
     const waiter = storyWaiters.get(request);
-    if (waiter === undefined || waiter.settled) return;
-    waiter.settled = true;
+    if (waiter === undefined) return;
     clearTimeout(waiter.timer);
     storyWaiters.delete(request);
     waiter.ended.resolve(undefined);
@@ -1383,12 +1381,10 @@ export function startPictures(deps: PicturesDeps): Pictures {
         workstreamId: row.workstreamId,
         answer: resolve,
         carried: false,
-        settled: false,
         timer: undefined,
         ended: Promise.withResolvers<undefined>(),
       };
       waiter.timer = setTimeout(() => {
-        if (waiter.settled) return;
         waiter.carried = true;
         resolve({
           route: row.route,
@@ -3575,7 +3571,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
         now: deps.clock.now().toISOString(),
         ...stack,
         ledger,
-        notNowFor: ledger?.notNowFor ?? null,
         setupTaskOpen: signInSetupTaskOf(ctx.tx, projectId) !== null,
       };
       let verdict = signInRepairVerdict({ ...inputs, ruleAsking: false });

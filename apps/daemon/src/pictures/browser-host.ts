@@ -7,12 +7,7 @@ import type { LaneProcessFailure, LaneProcessSetup, LedgerSweep } from '../sandb
 import { startAppProxy, type AppProxy } from './app-proxy';
 import { BROWSER_PIN } from './browser-pin';
 import { withDeadline } from './deadline';
-import {
-  openBrowserLedger,
-  type BrowserLaunches,
-  type BrowserLedger,
-  type CommandReader,
-} from './browser-ledger';
+import { openBrowserLedger, type BrowserLaunches, type BrowserLedger } from './browser-ledger';
 import type { BrowserStatus } from './camera';
 
 /** How long the browser stays open after its last use. */
@@ -116,7 +111,6 @@ export interface BrowserHostDeps<B extends ClosableBrowser> {
   readonly ensure?: () => Promise<string>;
   /** Where `HOME` and `TMPDIR` are read from; defaults to the daemon's own environment. */
   readonly env?: Readonly<Record<string, string | undefined>>;
-  readonly commands?: CommandReader;
   /** Shared with every other browser's launches: this one's launch and its ledger's find run in one. */
   readonly launches?: BrowserLaunches;
 }
@@ -260,7 +254,6 @@ export function createBrowserHost<B extends ClosableBrowser>(
       root: ledgers.root,
       sweep: ledgers.sweep,
       processes: deps.processes,
-      ...(deps.commands === undefined ? {} : { commands: deps.commands }),
       ...(deps.launches === undefined ? {} : { launches: deps.launches }),
       onError: (failure, error) => {
         if (reported.has(failure)) return;

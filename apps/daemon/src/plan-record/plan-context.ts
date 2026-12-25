@@ -25,7 +25,7 @@ import {
 import { CHARS_PER_TOKEN } from '../knowledge';
 import { anchorCheckDto } from './check-dto';
 import { planItemLine, type PlanItem } from './plan-lines';
-import { findSection, sectionText } from './sections';
+import { sectionText } from './sections';
 
 // What a lane's brief carries of its task's Plan: the section it was made from and the shared ones,
 // whole, then the items it cites as far as their own budget goes.
@@ -99,7 +99,7 @@ export function buildPlanContext(
   const shape = getShape(db, context.shapeId);
   const docKey = document.docKey ?? document.key;
   const textOf = (slug: string) => {
-    const entry = findSection(revision.sections, slug);
+    const entry = revision.sections.find((s) => s.slug === slug);
     return { ref: `${docKey}#${slug}`, text: entry ? sectionText(revision.body, entry) : '' };
   };
 

@@ -124,16 +124,14 @@ const TOKENS = new RegExp(
 /** The live words of a text in order (numbers, dates, weekdays, meridiems, relative words, greetings), case folded. */
 const liveTokens = (text: string): string => (text.toLowerCase().match(TOKENS) ?? []).join('|');
 
-/** Two texts that differ only in live words: their forms are equal and their live words (not a wording around them) differ. */
-function liveTexts(a: string, b: string): boolean {
+/**
+ * Two texts that differ only in live words (751 tasks, 753 tasks): their forms are equal and their live words
+ * (not a wording around them) differ.
+ */
+export function liveLinePair(a: string, b: string): boolean {
   if (a === b) return false;
   const form = liveForm(a);
   return MARKED.test(form) && form === liveForm(b) && liveTokens(a) !== liveTokens(b);
-}
-
-/** Whether a removed line and an added line are one live line changing (751 tasks, 753 tasks). */
-export function liveLinePair(removed: string, added: string): boolean {
-  return liveTexts(removed, added);
 }
 
 /** The most of a page one declared or paired box may cover, as a share of its area; a larger one is dropped. */
@@ -230,7 +228,7 @@ export function liveMasks(
   const afterBoxes = candidates(after);
   for (const b of candidates(before))
     for (const a of afterBoxes)
-      if (liveTexts(b.text, a.text) && near(b, a) && similarSize(b, a)) {
+      if (liveLinePair(b.text, a.text) && near(b, a) && similarSize(b, a)) {
         masked.add(b);
         masked.add(a);
       }

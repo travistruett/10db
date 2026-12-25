@@ -39,7 +39,6 @@ const ready = {
   dockerAnswers: true as boolean | null,
   ledger: null as SignInRepairLedger | null,
   ruleAsking: false,
-  notNowFor: null as string | null,
   setupTaskOpen: false,
 };
 
@@ -53,8 +52,16 @@ it('starts a repair only when every condition holds', () => {
     ['no Docker used, app answers', { dockerAnswers: null }, V.Start],
     ['a repair task is open', { setupTaskOpen: true }, V.SetupOpen],
     ['the rule asks', { ruleAsking: true }, V.BuilderAsks],
-    ['Not Now named this command', { notNowFor: 'make dev-login' }, V.BuilderAsks],
-    ['Not Now named an older command', { notNowFor: 'make old-login' }, V.Start],
+    [
+      'Not Now named this command',
+      { ledger: ledger({ notNowFor: 'make dev-login' }) },
+      V.BuilderAsks,
+    ],
+    [
+      'Not Now named an older command',
+      { ledger: ledger({ notNowFor: 'make old-login' }) },
+      V.Start,
+    ],
     ['the first failure', { record: record({ repeats: 1 }) }, V.NotYet],
     ['a repeat under 10 minutes', { now: '2026-12-08T10:09:59.000Z' }, V.NotYet],
     [

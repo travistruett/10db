@@ -164,7 +164,7 @@
   copies too (`copyStartCommand`, every copy path's one reader). `resolveSite` uses the active local or PR worktree
   (`copyOfTask`, including befores). `runCopyApp` starts there under the gate with the copy id and a
   20-minute template rebuild allowance. It logs like dev login and reports the last line on timeout.
-  `copyAppAddress` reads that line as a loopback origin distinct from the daemon and shared app.
+  `printedAddress` reads that line as a loopback origin, refused when it is the daemon's or the shared app's.
   Passes get a free `PORT`. Other copies get `copyAppPort` from their id
   (`sandbox/command-env.ts`, `decisions/2026-12-08-every-copys-app-command-is-told-a-port.md`).
   The dev login
