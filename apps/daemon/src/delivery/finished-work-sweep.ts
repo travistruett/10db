@@ -27,7 +27,7 @@ import { queueLaneBranchSweep } from './branch-sweep';
 import { parkCancelledBatches } from './cancelled-park';
 import { batchesWithOpenCards } from './carded-batches';
 import { keptWorktreeKey, WorktreeChoice } from './cards';
-import type { DeliveryContext } from './context';
+import { stopped, type DeliveryContext } from './context';
 import { retireCopy } from './copy-retire';
 import { jobKey, JobQueue } from './jobs';
 import { countWorktreeRemoval, inFirstSweep, recordCleanup } from './cleanup-report';
@@ -37,9 +37,6 @@ import { FINISHED, retireWorktree } from './worktree-cleanup';
 const SWEEP_EVERY_MS = 6 * 60 * 60_000;
 
 const CLOSED_REASON = 'its tasks were closed';
-
-/** Read through a call so a stop that came during a run isn't narrowed away. */
-const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);

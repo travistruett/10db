@@ -26,7 +26,7 @@ import { BY_ANSWER, CardTier, decidedByBuilder } from '../inbox';
 import { copyAppPort, removeCopyStack } from '../sandbox';
 import { askBrief, worktreeOffer, type Card } from './cards';
 import { projectAtCheckout } from './checkout';
-import { post, withdraw, raise, type DeliveryContext } from './context';
+import { stopped, post, withdraw, raise, type DeliveryContext } from './context';
 import { teardownRef } from './copy-refs';
 import { forgetParked, stopCopyStack, wakeCopyStack } from './copy-stack-park';
 import { clearShipCheck } from './gate-fix';
@@ -43,9 +43,6 @@ export { teardownRef };
 
 /** The fold key of the card for a copy whose retirement failed at its teardown or after it. */
 export const teardownFoldKey = (batchId: BatchId): string => `copy-teardown:${batchId}`;
-
-/** Read through a call so a stop that came during a run isn't narrowed away. */
-const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
 /** The card for a teardown that did not succeed: what went wrong, a Retry, and Remove anyway. */
 function teardownFailed(batch: BatchDto, what: string): Card {

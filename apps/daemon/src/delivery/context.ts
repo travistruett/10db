@@ -244,3 +244,6 @@ export function withdraw(
     if (open) inbox.withdraw(open.id);
   }
 }
+
+/** Whether the daemon stopped; a function, so a check after an await is not read as the one before. */
+export const stopped = (signal: AbortSignal): boolean => signal.aborted;
