@@ -152,7 +152,7 @@ describe('install-app.sh', () => {
       '20261028T000000Z',
       'mine',
     ]) {
-      box.writeBackup(suffix, 0);
+      box.writeBackup(suffix);
     }
     const result = install();
     expect(result.status).toBe(0);
