@@ -16,7 +16,7 @@ import type { ACTIONS } from './table';
 
 // What an agent's answer leaves out, by the route that gives it. The entry's `trims` says it in words. A trim
 // names only what it hides and passes the rest on, and one that meets a shape it doesn't know throws, so an
-// answer is never sent untrimmed.
+// answer is never sent untrimmed (`UntrimmedAnswerError`).
 
 type Trim = (answer: unknown) => unknown;
 
@@ -201,17 +201,46 @@ const TRIMS: Partial<Record<keyof typeof ACTIONS, Trim>> = {
   'POST /review-links/revoke-all': reviewLink,
 };
 
+/**
+ * An answer 10db couldn't take the secrets out of, so nobody is sent it. The route has already run. `found` says what
+ * the trim met without quoting the answer: a parser's own error can hold the text it failed on.
+ */
+export class UntrimmedAnswerError extends Error {
+  override readonly name = 'UntrimmedAnswerError';
+  readonly route: string;
+  readonly found: string;
+  constructor(route: string, thrown: unknown) {
+    super(
+      route.startsWith('GET ')
+        ? "10db couldn't check this answer for secrets, so it isn't shown."
+        : "This may have run: 10db couldn't check its answer for secrets, so the answer isn't shown. Read how it stands before trying again.",
+    );
+    this.route = route;
+    this.found =
+      thrown instanceof z.ZodError
+        ? thrown.issues.map((issue) => `${issue.path.join('.')}: ${issue.code}`).join(', ')
+        : thrown instanceof Error
+          ? thrown.name
+          : 'no error';
+  }
+}
+
 /** An answer as an agent may see it. The first route matched past the global middleware is the one that gave it. */
 export async function trimmedForAgent(
   matched: readonly MatchedRoute[],
   answer: Response,
 ): Promise<Response> {
   const route = matched.find((r) => !isGlobalMiddleware(r));
+  if (route === undefined || !answer.ok) return answer;
+  const key = routeKey(route);
   const trims: Readonly<Record<string, Trim | undefined>> = TRIMS;
-  const trim = route === undefined ? undefined : trims[routeKey(route)];
-  if (trim === undefined || !answer.ok) return answer;
-  return Response.json(trim(await answer.json()), {
-    status: answer.status,
-    headers: answer.headers,
-  });
+  const trim = trims[key];
+  if (trim === undefined) return answer;
+  let trimmed: unknown;
+  try {
+    trimmed = trim(await answer.json());
+  } catch (error) {
+    throw new UntrimmedAnswerError(key, error);
+  }
+  return Response.json(trimmed, { status: answer.status, headers: answer.headers });
 }

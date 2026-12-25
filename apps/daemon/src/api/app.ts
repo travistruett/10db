@@ -283,6 +283,7 @@ import {
   radarSettingsYours,
   refuseYours,
   trimmedForAgent,
+  UntrimmedAnswerError,
 } from './actions';
 import { ProjectPatchRequest } from './project-patch-route';
 import {
@@ -4193,6 +4194,8 @@ export function createApp(deps: ApiDeps) {
     if (error instanceof SyntaxError)
       return c.json({ error: 'invalid', message: 'The body is not valid JSON' }, 400);
     deps.onUnexpectedError(error);
+    if (error instanceof UntrimmedAnswerError)
+      return c.json({ error: 'internal', message: error.message }, 500);
     return c.json({ error: 'internal' }, 500);
   });
   return app;
