@@ -1154,6 +1154,7 @@ describe('the paths a text names', () => {
       '~/Projects/agent-os',
       'src/a/..',
     ]);
+    expect([...pathsOf('As https://github.com/o/r/pull/12 says')]).toEqual([]);
   });
 });
 
