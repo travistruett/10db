@@ -378,7 +378,7 @@ export interface McpDeps {
   /** The tools of a chat's session; absent, such a session is refused. */
   readonly chatTools?: ChatToolsFor;
   /** The Linear reporter's tool, offered only to a session of its own. */
-  readonly reporter?: Pick<LinearReporter, 'reportPost' | 'uploadPicture'>;
+  readonly reporter?: Pick<LinearReporter, 'reportPost'>;
   /** A Radar run's tool, offered only to a session of its own. */
   readonly radar?: RadarSessionTools;
   /** A Plan reviewer session's `report_finding`, offered only to a reviewer conversation's session. */
