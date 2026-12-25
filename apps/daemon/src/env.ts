@@ -32,11 +32,7 @@ const DaemonEnv = z.object({
   TENDB_CLAUDE_PATH: z.string().startsWith('/').optional(),
   TENDB_WORKTREE_ROOT: z.string().startsWith('/').optional(),
   TENDB_GATE_SLOTS: z.coerce.number().int().min(1).max(GATE_SLOTS_MAX).optional(),
-  // Set by the lane-pipeline eval runner: the days Claude Code keeps each lane's transcript, set inline
-  // over the builder's own cleanupPeriodDays so a run's transcripts are still there for its report.
   TENDB_LANE_TRANSCRIPT_DAYS: z.coerce.number().int().min(1).max(3650).optional(),
-  // How a lane's brief carries its Plan and knowledge: `full` pastes them, `index` names them and points
-  // to the tools that read them. Absent is `full`; the lane-pipeline eval sets it to compare the two.
   TENDB_LANE_BRIEF: z.enum(LaneBrief).optional(),
   TENDB_PARENT_STDIN: z.enum(['0', '1']).optional(),
   TENDB_WINDOW_TOKEN_STDIN: z.enum(['0', '1']).optional(),
@@ -49,14 +45,8 @@ const DaemonEnv = z.object({
   TENDB_TAILSCALE: z.enum(['on', 'off']).optional(),
   TENDB_TAILSCALE_CLI: z.string().startsWith('/').optional(),
   TENDB_GH_PATH: z.string().startsWith('/').optional(),
-  // Dev only: the Slack Web API's address, in place of https://slack.com/api, for the fake Slack that
-  // `TENDB_FAKE_SLACK=on pnpm dev:window` starts (scripts/fake-slack.mjs).
   TENDB_SLACK_API: z.url().optional(),
-  // `off` keeps the daemon from reading free disk, so low disk on a CI runner or in a container never
-  // holds new lanes. The installed app reads it.
   TENDB_DISK: z.enum(['on', 'off']).optional(),
-  // `off` keeps the daemon from reading the machine's load average, so a busy CI runner or a builder's
-  // Mac under other work never holds a throwaway daemon's lanes and gates. The installed app reads it.
   TENDB_LOAD: z.enum(['on', 'off']).optional(),
   TENDB_MONITORS: z.enum(['on', 'off']).optional(),
   TENDB_LANE_BROWSER: z.enum(['on', 'off']).optional(),
