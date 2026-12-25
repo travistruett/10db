@@ -184,6 +184,25 @@ describe('mapSdkMessage', () => {
     ).toContainEqual({ type: 'message', itemId: 'msg_9:a1', text: 'Again' });
   });
 
+  it('keeps a background subagent’s running call past the turn, for the result that comes later', () => {
+    const state = mapping(['msg_1']);
+    const calls = (events: ReturnType<typeof mapSdkMessage>) =>
+      events.flatMap((e) => (e.type === 'tool_call' ? [e.call] : []));
+    mapSdkMessage(
+      assistantMessage([toolUseBlock('Agent', { prompt: 'look', description: 'd' }, 'agent_1')]),
+      state,
+    );
+    const inside = toolUseBlock('Bash', { command: 'pnpm test' }, 'bash_1');
+    mapSdkMessage(assistantMessage([inside], undefined, 'msg_2', 'agent_1'), state);
+    // A background agent's own call returns at once; its subagent works on.
+    mapSdkMessage(toolResultMessage('agent_1', 'launched'), state);
+    mapSdkMessage(resultMessage({ input: 1, output: 1, costUsd: 0 }), state);
+
+    expect(calls(mapSdkMessage(toolResultMessage('bash_1', 'ok'), state))).toMatchObject([
+      { id: 'bash_1', status: 'done' },
+    ]);
+  });
+
   it("a subagent's assistant text gives no message, and its tool use names its parent", () => {
     const events = mapSdkMessage(
       assistantMessage(

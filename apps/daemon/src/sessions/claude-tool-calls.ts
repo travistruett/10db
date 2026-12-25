@@ -653,9 +653,9 @@ export interface ClaudeToolCalls {
   deny(toolUseId: string, denial: ClaudeDenial): SessionEvent[];
   /**
    * A turn ended: the calls that never reported a result are forgotten, except those started in the
-   * background, whose result may come in a later turn. The calls shown while their input streamed,
-   * or while they waited for the before-text, whose result never came end failed, except a
-   * background subagent's, which may still be streaming.
+   * background and a background subagent's, whose result may come in a later turn. The calls shown
+   * while their input streamed, or while they waited for the before-text, whose result never came end
+   * failed, except a background subagent's, which still runs.
    */
   turnEnded(): SessionEvent[];
   /** The session ended: nothing is kept. */
@@ -729,6 +729,9 @@ function provisionalInput(name: string, json: string): unknown {
 }
 
 const BackgroundInput = z.looseObject({ run_in_background: z.literal(true) });
+/** An agent runs in the background unless its input says otherwise. */
+const ForegroundInput = z.looseObject({ run_in_background: z.literal(false) });
+const AGENT_CALLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
 
 /** One session's tool calls, from each use to its result. */
 export function createClaudeToolCalls(deps: {
@@ -742,6 +745,13 @@ export function createClaudeToolCalls(deps: {
   const running = new Map<string, ToolCallView>();
   /** The ids in `running` that were started in the background. */
   const background = new Set<string>();
+  /**
+   * The agent calls whose subagent runs on past the turn, and the agent calls those subagents make. Kept
+   * after the call's own result, which a background agent's gets at once.
+   */
+  const backgroundAgents = new Set<string>();
+  const ofBackgroundAgent = (parentId: string | null): boolean =>
+    parentId !== null && backgroundAgents.has(parentId);
   /** Writing calls whose use came before their before-text, with when it came. */
   const waiting = new Map<
     string,
@@ -789,6 +799,11 @@ export function createClaudeToolCalls(deps: {
     });
     remember(running, use.id, call, DENIALS_KEPT);
     if (BackgroundInput.safeParse(use.input).success) background.add(use.id);
+    if (
+      AGENT_CALLS.has(use.name) &&
+      (ofBackgroundAgent(use.parentId) || !ForegroundInput.safeParse(use.input).success)
+    )
+      backgroundAgents.add(use.id);
     return call;
   };
   const start = (use: ClaudeToolUse, startedAt: Date): SessionEvent[] => [
@@ -908,25 +923,25 @@ export function createClaudeToolCalls(deps: {
       ];
     },
     turnEnded() {
+      const ended = [...waiting].filter(([, held]) => !ofBackgroundAgent(held.use.parentId));
       const abandoned = [
         ...[...provisional.values()]
-          .filter((held) => held.start.parentId === null || !background.has(held.start.parentId))
+          .filter((held) => !ofBackgroundAgent(held.start.parentId))
           .map((held) => failedUnseen(held.sent)),
-        ...[...waiting.values()].flatMap((held) =>
-          held.shown === null ? [] : [failedUnseen(held.shown)],
-        ),
+        ...ended.flatMap(([, held]) => (held.shown === null ? [] : [failedUnseen(held.shown)])),
       ];
       for (const [id, held] of provisional)
-        if (held.start.parentId === null || !background.has(held.start.parentId))
-          provisional.delete(id);
-      for (const id of [...running.keys()]) {
-        if (background.has(id)) continue;
+        if (!ofBackgroundAgent(held.start.parentId)) provisional.delete(id);
+      for (const [id, call] of [...running]) {
+        if (background.has(id) || ofBackgroundAgent(call.parentId)) continue;
         running.delete(id);
         patches.delete(id);
         texts.discard(id);
       }
-      for (const id of waiting.keys()) texts.discard(id);
-      waiting.clear();
+      for (const [id] of ended) {
+        texts.discard(id);
+        waiting.delete(id);
+      }
       return abandoned;
     },
     clear() {
@@ -934,6 +949,7 @@ export function createClaudeToolCalls(deps: {
       running.clear();
       patches.clear();
       background.clear();
+      backgroundAgents.clear();
       waiting.clear();
       texts.clear();
     },
