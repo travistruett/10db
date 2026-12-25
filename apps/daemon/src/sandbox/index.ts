@@ -29,6 +29,7 @@ export {
   type ComposeStack,
 } from './compose-stacks';
 export { keepStacks, recordedStacks, recordStacks } from './compose-stack-marks';
+export type { ListedContainer } from './lane-containers';
 export {
   ContainerStart,
   copyContainers,

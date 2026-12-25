@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -87,10 +87,25 @@ function readOwnFile(path: string, maxBytes: number): Buffer {
   }
 }
 
+/**
+ * Puts a whole file at `path` in one step. An agent can write the folder, so the content is staged at a name it
+ * can't guess, which `wx` never opens through a link or over a file already there; the rename then replaces
+ * whatever lies at `path`, a link itself included.
+ */
 function writeAtomically(path: string, content: string): void {
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, content, { mode: 0o600 });
-  renameSync(tmp, path);
+  const staging = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+  const fd = openSync(staging, 'wx', 0o600);
+  try {
+    try {
+      writeFileSync(fd, content);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(staging, path);
+  } catch (error) {
+    rmSync(staging, { force: true });
+    throw error;
+  }
 }
 
 /**

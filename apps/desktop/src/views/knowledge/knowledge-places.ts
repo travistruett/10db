@@ -13,9 +13,9 @@ import {
 } from '@10db/contracts';
 import type { TreeNodeData } from '@mantine/core';
 
-// Where in a project Knowledge is looked at: all of it, what applies everywhere, or one part of the
-// repository. A place is a node of the tree beside the lists: a part is its path, and the two others
-// start with a slash, which no path does.
+// Where in a project Knowledge is looked at: all of it, what is for the whole project rather than a part of
+// it, or one part of the repository. A place is a node of the tree beside the lists: a part is its path, and
+// the two others start with a slash, which no path does.
 
 export const ALL_RECORDS = '/all';
 export const EVERYWHERE = '/everywhere';
@@ -36,6 +36,36 @@ export function partNodes(
       const children = partNodes(parts, p.path);
       return { value: p.path, label: p.name, ...(children.length > 0 ? { children } : {}) };
     });
+}
+
+/** Whether any record names a part; until one does, the whole project's records are all of them. */
+export const anyNamesPart = (records: readonly TaggedRecord[]): boolean =>
+  records.some((r) => partsOfRecord(r).length > 0);
+
+/**
+ * The places a list can be narrowed to: the whole project's own records, the repository's parts and the parts
+ * that are gone. The whole project is left out while it would hold the same records as no narrowing at all.
+ */
+export function placeNodes(
+  tree: ProjectPartsDto,
+  records: readonly TaggedRecord[],
+  place: string,
+): TreeNodeData[] {
+  return [
+    ...(anyNamesPart(records) || place === EVERYWHERE
+      ? [{ value: EVERYWHERE, label: 'Whole Project' }]
+      : []),
+    ...partNodes(tree.parts),
+    ...(tree.gone.length > 0
+      ? [
+          {
+            value: GONE,
+            label: 'No Longer There',
+            children: tree.gone.map((path) => ({ value: path, label: path })),
+          },
+        ]
+      : []),
+  ];
 }
 
 /** Finds a part by its name or by its path. */

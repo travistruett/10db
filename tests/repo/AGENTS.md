@@ -37,21 +37,25 @@ exceptions and judgments:
   repository the guard gives no verdict, so Codex's prefix rules prompt as in the main session.
 - One exception, in the Claude guard and in a Codex sub-agent,
   and inside a worktree in `10db-worktrees.noindex/` (or the older `10db-worktrees/`) only: discarding named tracked files
-  (`git checkout -- <file>`, `git restore <file>`) doesn't ask. It holds only where git runs: the
+  (`git checkout [<commit>] [--] <file>`, one side of a conflicted file with `--ours` or `--theirs`,
+  `git restore <file>`) doesn't ask. It holds only where git runs: the
   command's cwd, or the directory that plain `cd <dir> &&` segments right before the git call lead
   to. `git -C <worktree>`, a `cd` joined by `;` or `||`, a `cd` the guard can't read or that
   CDPATH may redirect (a relative name without `./` or `../`), another command in the line, or any
   other way of pointing git elsewhere turns it off. Directories, globs, `.`, untracked paths and
   every `stash` still ask.
+- `git checkout <word>` with no `--` changes branch or overwrites files, whichever git finds the word
+  to be, so the Claude guard looks it up: a commit is a change of branch and never asks; a tracked
+  path asks. A word it can't find (a branch only origin has, a shell variable) doesn't ask.
 - A second exception, in the Claude guard, anywhere: a lone `git branch -D <branch>...` doesn't ask
   when each local branch's pull request has merged on GitHub (checked with `gh pr list`) and the
   branch tip is that pull request's head commit, so deleting it loses nothing. PRs are
   squash-merged, so `-d` refuses a merged branch. A branch with commits added after its pull
   request's head, an open or closed pull request, none, or a state the guard can't confirm (no
   network, no `gh`) still asks. The guard asks GitHub only for a deletion that would otherwise ask
-  (never for `-d`), and all its lookups for one command wait at most 20 s together; a branch not
+  (never for a plain `-d`), and all its lookups for one command wait at most 20 s together; a branch not
   confirmed by then counts as unconfirmed. Codex has no such check; its rule always prompts.
-- A bare `git push` is judged in the directory the command runs in: the Claude guard follows a
+- A bare `git push`, or one that names `HEAD`, is judged in the directory the command runs in: the Claude guard follows a
   `cd` (and `git -C`) earlier in the same command line, so `cd ../10db-worktrees.noindex/x && git push`
   on a feature branch doesn't ask, while a `cd` to a checkout on main, or to a path it can't read
   (a variable, substitution, `~`, glob, `pushd`, `eval`, a subshell, a `cd` that may not run, any
@@ -59,7 +63,8 @@ exceptions and judgments:
   relative name without `./` or `../`, which CDPATH may redirect, or zsh's stack entries `+N` and
   `-N`),
   still asks, as does a push after a subshell, backtick substitution or `&` that follows a `cd`. This
-  is separate from the discard exception above, which follows only `cd <dir> &&` and never `-C`.
+  is separate from the discard exception above, which follows only `cd <dir> &&` and never `-C`. A
+  push that names `HEAD` asks only when the directory is known to be on main.
 - A commit with no pathspec takes the whole index, so the Claude guard denies it unless this same
   command's `git add` named everything staged. A merge that stopped on conflicts is the exception:
   git refuses a pathspec commit then, so

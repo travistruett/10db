@@ -851,7 +851,6 @@ import {
   createRepair,
   leftoversOf,
   onboardingTools,
-  watchStacks,
   type Onboarding,
 } from '../onboarding';
 import { createDataTransfer } from './data-transfer';
@@ -4904,7 +4903,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     prover: createProver({
       runtime: copyAppRuntime,
       leftovers: (copy) => leftoversOf({ lsof: runLsof, engine: delivery.copyContainers }, copy),
-      stacks: (roots) => watchStacks(delivery.copyContainers, roots),
       browserRefused: () => browserHost?.status().state === BrowserState.Refused,
       clock,
       runHosts: onboardingHosts,

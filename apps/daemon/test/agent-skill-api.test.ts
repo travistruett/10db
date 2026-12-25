@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -320,6 +321,22 @@ describe('the 10db-task skill through the mailbox when the port is blocked', () 
 
     await daemon.stop();
     expect(existsSync(dir)).toBe(false);
+  });
+
+  it('never writes an answer through a link planted beside it', async () => {
+    const dir = mailboxDir();
+    mkdirSync(scratch.path, { recursive: true });
+    const target = join(scratch.path, 'mine.txt');
+    writeFileSync(target, 'the builder wrote this');
+    const id = 'plantedlink000001';
+    symlinkSync(target, join(dir, `${id}.res.json.tmp`));
+    symlinkSync(target, join(dir, `${id}.res.json`));
+    writeFileSync(join(dir, `${id}.req.json`), 'not a request');
+    await waitFor(() => lstatSync(join(dir, `${id}.res.json`)).isFile());
+    expect(readFileSync(target, 'utf8')).toBe('the builder wrote this');
+    expect(JSON.parse(readFileSync(join(dir, `${id}.res.json`), 'utf8'))).toMatchObject({
+      status: 400,
+    });
   });
 
   // The sweep runs in the watcher's callback, where a throw would end the daemon.
