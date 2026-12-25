@@ -63,6 +63,46 @@ const BOTH = {
 const tipOnOrigin = (branch: string | null): string =>
   h.origin$('rev-parse', '--verify', '-q', `refs/heads/${branch ?? ''}`);
 
+const journal = (...tags: string[]): string =>
+  `${JSON.stringify({ entries: tags.map((tag, idx) => ({ idx, tag })) })}\n`;
+const snapshot = (id: string, ...tables: string[]): string =>
+  `${JSON.stringify({ id, prevId: 'p', tables })}\n`;
+
+/** Every generator run from here on reports that it failed. */
+const failing = (): void => {
+  vi.spyOn(h.ctx.generators, 'regenerate').mockImplementation(({ path }) =>
+    Promise.resolve({
+      kind: 'failed',
+      exitCode: 1,
+      timedOut: false,
+      tail: '',
+      logPath: join(path, 'generate.log'),
+    }),
+  );
+};
+
+/** Adds GitHub's Update branch commit to `branch` on origin, and answers it. */
+function updateBranch(branch: string): string {
+  const byHand = h.origin$(
+    '-c',
+    'user.name=Builder',
+    '-c',
+    'user.email=builder@example.com',
+    'commit-tree',
+    `refs/heads/${branch}^{tree}`,
+    '-p',
+    tipOnOrigin(branch),
+    '-m',
+    'Update branch',
+  );
+  h.origin$('update-ref', `refs/heads/${branch}`, byHand);
+  return byHand;
+}
+
+/** Every batch made to fix or resolve `batch`'s pull request. */
+const resolvesFor = (batch: BatchDto): BatchDto[] =>
+  listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
+
 /** Ships one task that wrote `path`; resolves with the SHIPPED batch. */
 async function shippedWith(
   path = 'src/index.ts',
@@ -315,18 +355,6 @@ describe('a shipped pull request that conflicts with its base', () => {
         return batch;
       }
 
-      const failing = (): void => {
-        vi.spyOn(h.ctx.generators, 'regenerate').mockImplementation(({ path }) =>
-          Promise.resolve({
-            kind: 'failed',
-            exitCode: 1,
-            timedOut: false,
-            tail: '',
-            logPath: join(path, 'generate.log'),
-          }),
-        );
-      };
-
       const installFails = (): void => {
         vi.spyOn(h.ctx.dependencies, 'refresh').mockRejectedValue(new Error('the install failed'));
       };
@@ -500,19 +528,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(h.git$('rev-parse', `refs/heads/${branch}`)).toBe(before);
 
     // The builder presses Update branch: GitHub's head gains a commit the local branch lacks.
-    const byHand = h.origin$(
-      '-c',
-      'user.name=Builder',
-      '-c',
-      'user.email=builder@example.com',
-      'commit-tree',
-      `refs/heads/${branch}^{tree}`,
-      '-p',
-      tipOnOrigin(branch),
-      '-m',
-      'Update branch',
-    );
-    h.origin$('update-ref', `refs/heads/${branch}`, byHand);
+    const byHand = updateBranch(branch);
     // The base moves again, and the builder's fix of the check is in.
     h.teammatePush('main', 'src/other.ts', 'export {};\n');
     h.state.write((c) => patchProject(c, h.project.id, { gateCommand: 'true' }));
@@ -547,19 +563,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(tipOnOrigin(branch)).toBe(head);
 
     // The builder presses Update branch, the base moves again and the check is fixed.
-    const byHand = h.origin$(
-      '-c',
-      'user.name=Builder',
-      '-c',
-      'user.email=builder@example.com',
-      'commit-tree',
-      `refs/heads/${branch}^{tree}`,
-      '-p',
-      head,
-      '-m',
-      'Update branch',
-    );
-    h.origin$('update-ref', `refs/heads/${branch}`, byHand);
+    const byHand = updateBranch(branch);
     h.teammatePush('main', 'src/other.ts', 'export {};\n');
     h.state.write((c) => patchProject(c, h.project.id, { gateCommand: 'true' }));
     h.gh.setHead(url, byHand);
@@ -873,10 +877,6 @@ describe('a shipped pull request that conflicts with its base', () => {
     );
 
     it("pushes nothing and raises the one card, naming the migration, when the branch's can't be carried over", async () => {
-      const journal = (...tags: string[]): string =>
-        `${JSON.stringify({ entries: tags.map((tag, idx) => ({ idx, tag })) })}\n`;
-      const snapshot = (id: string, table: string): string =>
-        `${JSON.stringify({ id, prevId: 'p', tables: [table] })}\n`;
       h.commit(
         'packages/db/package.json',
         `${JSON.stringify({ name: '@10db/db', scripts: { generate: 'drizzle-kit generate' } })}\n`,
@@ -895,15 +895,7 @@ describe('a shipped pull request that conflicts with its base', () => {
       h.git$('push', '-q', 'origin', `${batch.branch ?? ''}:${batch.branch ?? ''}`);
       h.teammatePush('main', `${DB}/meta/_journal.json`, journal('0000_init', '0001_theirs'));
       conflicts(batch);
-      vi.spyOn(h.ctx.generators, 'regenerate').mockImplementation(({ path }) =>
-        Promise.resolve({
-          kind: 'failed',
-          exitCode: 1,
-          timedOut: false,
-          tail: '',
-          logPath: join(path, 'generate.log'),
-        }),
-      );
+      failing();
       const pushed = h.origin$('rev-parse', tipOnOrigin(batch.branch));
 
       await catchUp(batch);
@@ -916,11 +908,6 @@ describe('a shipped pull request that conflicts with its base', () => {
     });
 
     describe('when the migration the merge dropped is never re-created', () => {
-      const journal = (...tags: string[]): string =>
-        `${JSON.stringify({ entries: tags.map((tag, idx) => ({ idx, tag })) })}\n`;
-      const snapshot = (id: string, table: string): string =>
-        `${JSON.stringify({ id, prevId: 'p', tables: [table] })}\n`;
-
       /** A shipped batch and main that each added migration 0001; the worktree is kept, and no check runs. */
       async function bothAdded(): Promise<BatchDto> {
         h.commit(
@@ -1019,11 +1006,6 @@ describe('a shipped pull request that conflicts with its base', () => {
     });
 
     describe('the notice of migrations it renumbered', () => {
-      const journal = (...tags: string[]): string =>
-        `${JSON.stringify({ entries: tags.map((tag, idx) => ({ idx, tag })) })}\n`;
-      const snapshot = (id: string, ...tables: string[]): string =>
-        `${JSON.stringify({ id, prevId: 'p', tables })}\n`;
-
       const SCHEMAS = 'schemas';
 
       /**
@@ -1319,8 +1301,6 @@ describe('a shipped pull request that conflicts with its base', () => {
   const forceBack = (branch: string, to: string): void => {
     h.origin$('update-ref', `refs/heads/${branch}`, to);
   };
-  const resolvesFor = (batch: BatchDto): BatchDto[] =>
-    listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
   const failRun = (fix: BatchDto): void => {
     h.settle(h.only(listWorkstreams(h.store.db, { batchId: fix.id })).id, 'FAILED');
   };
@@ -1441,10 +1421,8 @@ describe('a shipped pull request that conflicts with its base', () => {
     h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: row.teardown }));
     h.teammatePush('main', 'README.md', '# theirs\n');
     conflicts(batch);
-    const fixes = (): BatchDto[] =>
-      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
     await catchUp(batch);
-    const failed = h.only(fixes());
+    const failed = h.only(resolvesFor(batch));
     // Its session leaves a file uncommitted and fails; with the saving rule asking, its copy stays.
     const copy = pathOf(getBatch(h.store.db, failed.id));
     h.askBeforeSaving();
@@ -1468,7 +1446,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     for (const said of row.says) expect(card.body).toContain(said);
     expect(card.body).not.toContain(row.never);
     expect(readFileSync(join(copy, 'notes.txt'), 'utf8')).toBe('half done\n');
-    expect(fixes()).toHaveLength(1);
+    expect(resolvesFor(batch)).toHaveLength(1);
   });
 
   it("takes the branch off an earlier fix's clean kept copy for the next resolving session, keeping its files", async () => {
@@ -1477,10 +1455,8 @@ describe('a shipped pull request that conflicts with its base', () => {
     const branch = batch.branch ?? '';
     h.teammatePush('main', 'README.md', '# theirs\n');
     conflicts(batch);
-    const fixes = (): BatchDto[] =>
-      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
     await catchUp(batch);
-    const failed = h.only(fixes());
+    const failed = h.only(resolvesFor(batch));
     // Its session fails leaving only a git-ignored file, so its copy stays, clean, on the branch.
     const copy = pathOf(getBatch(h.store.db, failed.id));
     writeFileSync(join(copy, '.env'), 'SECRET=2\n');
@@ -1493,7 +1469,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     await catchUp(batch);
 
     expect(h.cards().filter((c) => c.title.includes('conflict'))).toEqual([]);
-    const next = h.only(fixes().filter((b) => b.id !== failed.id));
+    const next = h.only(resolvesFor(batch).filter((b) => b.id !== failed.id));
     expect(next).toMatchObject({ state: 'OPEN', branch });
     expect(h.git$('-C', copy, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
     expect(readFileSync(join(copy, '.env'), 'utf8')).toBe('SECRET=2\n');
@@ -1547,8 +1523,6 @@ describe('a shipped pull request that conflicts with its base', () => {
     h.teammatePush('main', 'README.md', '# theirs\n');
     const before = tipOnOrigin(branch);
     conflicts(batch);
-    const fixes = (): BatchDto[] =>
-      listBatches(h.store.db, { projectId: h.project.id }).filter((b) => b.ciFixOf === batch.id);
     const conflictCards = () => h.cards().filter((c) => c.title.includes('conflict'));
     const onBranch = (): string => h.git$('-C', kept, 'rev-parse', '--abbrev-ref', 'HEAD');
     const detachNotices = () => h.notices().filter((n) => n.body.includes('detached'));
@@ -1556,7 +1530,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     await catchUp(batch);
 
     expect(conflictCards()).toEqual([]);
-    const resolve = h.only(fixes());
+    const resolve = h.only(resolvesFor(batch));
     expect(resolve).toMatchObject({ state: 'OPEN', branch });
     expect(onBranch()).toBe('HEAD');
     expect(readFileSync(join(kept, '.env'), 'utf8')).toBe('SECRET=1\n');
@@ -1587,7 +1561,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     expect(onBranch()).toBe('HEAD');
     expect(readFileSync(join(kept, 'README.md'), 'utf8')).toBe('# half done\n');
     expect(h.only(conflictCards()).body).toContain('README.md');
-    expect(fixes()).toHaveLength(1);
+    expect(resolvesFor(batch)).toHaveLength(1);
 
     // The edit is undone and the retry time passes: the worktree goes back, and gives the branch to a
     // second session with the untracked file still in it.
@@ -1597,7 +1571,7 @@ describe('a shipped pull request that conflicts with its base', () => {
     await catchUp(batch);
 
     expect(conflictCards()).toEqual([]);
-    expect(fixes()).toHaveLength(2);
+    expect(resolvesFor(batch)).toHaveLength(2);
     expect(onBranch()).toBe('HEAD');
     expect(readFileSync(join(kept, 'README.md'), 'utf8')).toBe('# both\n');
     expect(readFileSync(join(kept, 'notes.txt'), 'utf8')).toBe('half done\n');
