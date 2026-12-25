@@ -34,7 +34,7 @@ import {
   AgentSkillNotInstallable,
   isTerminal,
   harnessRule,
-  requireProjectHarness,
+  projectHarness,
   WorkstreamId,
   HoldFor,
   WorkstreamState,
@@ -2496,7 +2496,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         const account = getAccountRow(state.db, project.accountId);
         const session = launcher.session(
           account,
-          requireProjectHarness(project, account),
+          projectHarness(project, account),
           model,
           listAccountModels(state.db, account.id),
         );
@@ -2862,7 +2862,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     const project = accountId === undefined ? found : { ...found, accountId };
     const inputs = routingInputs(db, {
       accountId: project.accountId,
-      harness: requireProjectHarness(found, getAccountRow(db, project.accountId)),
+      harness: projectHarness(found, getAccountRow(db, project.accountId)),
     });
     return {
       default: planConversationModel(db, project, null)?.model ?? null,
@@ -2881,7 +2881,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     // The builder's pick runs at the conversation's effort snapped to that model's own efforts; one the
     // account has stopped offering gives way to the Plan cell's model.
     const modelId = run.model;
-    const harness = requireProjectHarness(project, row);
+    const harness = projectHarness(project, row);
     const session = launcher.session(row, harness, modelId, listAccountModels(db, row.id));
     return {
       cwd: project.repoPath,
@@ -2986,7 +2986,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       const project = getProject(db, projectId);
       const row = getAccountRow(db, project.accountId);
       // What Full access brings across, by harness: a new harness says here what loads from its own settings.
-      const harness = requireProjectHarness(project, row);
+      const harness = projectHarness(project, row);
       switch (harness) {
         case Provider.Codex:
           return [

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Provider } from '@10db/contracts';
 import {
   Effort,
-  requireProjectHarness,
+  projectHarness,
   isModelTier,
   ModelTier,
   StepRole,
@@ -70,7 +70,7 @@ export function prepareProjectQuestion(
 ): ProjectQuestion {
   const project = getProject(deps.db, projectId);
   const account = getAccountRow(deps.db, project.accountId);
-  const harness = requireProjectHarness(project, account);
+  const harness = projectHarness(project, account);
   const refused = refusal(deps, account, harness);
   if (refused !== null) return refused;
   const choice = chooseModel({

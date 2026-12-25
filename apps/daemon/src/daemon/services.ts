@@ -76,7 +76,7 @@ import {
   type EvalSwitchBody,
   NewEvalOrigin,
   type NewEvalBody,
-  requireProjectHarness,
+  projectHarness,
   harnessesOf,
   signInHarnessOf,
   OnboardingWhy,
@@ -1995,9 +1995,7 @@ export function createServices(deps: {
             ...routingInputs(db, {
               accountId,
               harness:
-                project === null
-                  ? signInHarnessOf(account.kind)
-                  : requireProjectHarness(project, account),
+                project === null ? signInHarnessOf(account.kind) : projectHarness(project, account),
             }),
             playbook: playbookInputs(db, projectId ?? null).playbook,
           },

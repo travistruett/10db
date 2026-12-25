@@ -23,6 +23,9 @@ export type HarnessRule =
 
 const ALLOWED = { allowed: true } as const;
 
+/** A row that allows at least one harness. */
+type OneAllowed = { [P in Provider]: Record<P, typeof ALLOWED> }[Provider];
+
 /**
  * Which harness may run on which account kind. Every pair is decided here, the store and the launcher both
  * enforce it, and the first allowed harness in a kind's row is its default. The `unsupported` and `not_chosen`
@@ -71,7 +74,7 @@ export const HARNESS_RULES = {
     },
   },
 } as const satisfies Readonly<
-  Record<SupportedAccountKind, Readonly<Record<Provider, HarnessRule>>>
+  Record<SupportedAccountKind, Readonly<Record<Provider, HarnessRule> & OneAllowed>>
 >;
 
 /** The kind's allowed harnesses in table order; the first is its default. */
@@ -88,7 +91,10 @@ export function harnessRule(kind: SupportedAccountKind, harness: Provider): Harn
   return row[harness];
 }
 
-/** The harness an account's own errands run on: sign-in, identity probe, model list, MCP sign-ins. Its kind's first. */
+/**
+ * The kind's default harness, its first. An account's own errands run on it: sign-in, identity probe, model
+ * list, MCP sign-ins. `HARNESS_RULES` allows every kind one, so the throw is never reached.
+ */
 export function signInHarnessOf(kind: SupportedAccountKind): Provider {
   const first = harnessesOf(kind)[0];
   if (first === undefined) throw new InvalidError(`no harness runs ${kind} yet`);
@@ -101,30 +107,15 @@ export type ProjectHarnesses = z.infer<typeof ProjectHarnesses>;
 
 /**
  * The harness `project` runs on `account`: its entry for the account when `harnessRule` allows it, else the
- * kind's first (a stored pair a later release refuses falls back here, the same for every reader). Null when
- * the kind has none.
+ * kind's default (a stored pair a later release refuses falls back here, the same for every reader).
  */
 export function projectHarness(
   project: { readonly harnesses: ProjectHarnesses },
   account: { readonly id: AccountId; readonly kind: SupportedAccountKind },
-): Provider | null {
+): Provider {
   const chosen = project.harnesses[account.id];
   if (chosen !== undefined && harnessRule(account.kind, chosen).allowed) return chosen;
-  return harnessesOf(account.kind)[0] ?? null;
-}
-
-/** Same, or InvalidError `no harness runs <label> yet` when the kind has none. */
-export function requireProjectHarness(
-  project: { readonly harnesses: ProjectHarnesses },
-  account: {
-    readonly id: AccountId;
-    readonly kind: SupportedAccountKind;
-    readonly label: string;
-  },
-): Provider {
-  const harness = projectHarness(project, account);
-  if (harness === null) throw new InvalidError(`no harness runs ${account.label} yet`);
-  return harness;
+  return signInHarnessOf(account.kind);
 }
 
 /** What the Harness section offers: each harness, and for each account whether it can run it. */

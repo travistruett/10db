@@ -6,7 +6,7 @@ import {
   isModelTier,
   type AccountId,
   type ProjectId,
-  requireProjectHarness,
+  projectHarness,
 } from '@10db/contracts';
 import { getAccountRow, getProject, listAccountModels, type DbReader } from '@10db/db';
 import type { Launcher } from '../environment';
@@ -28,7 +28,7 @@ export function createReporterLaunch(deps: {
     const project = getProject(deps.db, projectId);
     const row = getAccountRow(deps.db, accountId);
     // The harness the project runs on the account the run goes out on.
-    const harness = requireProjectHarness(project, row);
+    const harness = projectHarness(project, row);
     const choice = chooseModel({
       // The models of the account the run goes out on, which is not the project's own when that one has no Linear.
       ...routingInputs(deps.db, { accountId, harness }),

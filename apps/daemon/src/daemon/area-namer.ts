@@ -1,12 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import {
-  isModelTier,
-  ModelTier,
-  requireProjectHarness,
-  signInHarnessOf,
-  StepRole,
-} from '@10db/contracts';
+import { isModelTier, ModelTier, projectHarness, signInHarnessOf, StepRole } from '@10db/contracts';
 import { defaultAccountId, getAccountRow, listAccountModels, type DbReader } from '@10db/db';
 import type { Launcher } from '../environment';
 import type { AreaNamer } from '../folders';
@@ -38,8 +32,7 @@ export function createAreaNamer(deps: AreaNamerDeps): AreaNamer {
     if (id === null) throw new CompletionError(NO_DEFAULT_ACCOUNT);
     const account = getAccountRow(deps.db, id);
     // A project's own pair; before a project exists, the account's default harness.
-    const harness =
-      on === undefined ? signInHarnessOf(account.kind) : requireProjectHarness(on, account);
+    const harness = on === undefined ? signInHarnessOf(account.kind) : projectHarness(on, account);
     // The tier's model on this account, by the tier's default and never by score, so naming is never refused.
     const choice = chooseModel({
       ...routingInputs(deps.db, { accountId: id, harness }),

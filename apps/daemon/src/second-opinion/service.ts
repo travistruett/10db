@@ -3,7 +3,6 @@ import {
   ConversationState,
   ShapeFindingState,
   Effort,
-  harnessesOf,
   InvalidError,
   mintId,
   projectHarness,
@@ -94,10 +93,9 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
     const own = getConversation(state.db, chat.conversationId).accountId;
     const ownRow = findAccountRow(state.db, own);
     const ownHarness = ownRow === undefined ? null : projectHarness(project, ownRow);
-    const other = listAccounts(state.db).find((account) => {
-      const harness = projectHarness(project, account);
-      return harness !== null && harness !== ownHarness;
-    });
+    const other = listAccounts(state.db).find(
+      (account) => projectHarness(project, account) !== ownHarness,
+    );
     return other?.id ?? own;
   };
 
@@ -172,8 +170,6 @@ export function createSecondOpinions(deps: SecondOpinionsDeps): SecondOpinions {
     const account = findAccountRow(state.db, body.accountId);
     if (account === undefined || account.archived)
       throw new InvalidError('That account no longer exists. Pick another.');
-    if (harnessesOf(account.kind).length === 0)
-      throw new InvalidError(`${account.label} runs no agent yet. Pick another account.`);
     const offered = deps.chat.models(chat.projectId, account.id).offered;
     if (body.model === null || !offered.some((m) => m.model === body.model))
       throw new InvalidError(`${account.label} doesn't offer that model. Pick another.`);
