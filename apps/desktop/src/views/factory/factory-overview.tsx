@@ -12,7 +12,6 @@ import { ContentWidth } from '../../shell/content-width';
 import { IconBuildingFactory2, IconPlus } from '@tabler/icons-react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
 import { useAdmission } from '../../daemon/admission-queries';
 import { goalsQueryOptions } from '../../daemon/goal-queries';
 import { livePassesOptions } from '../../daemon/pass-queries';
@@ -29,8 +28,7 @@ import { EmptyState } from '../../shell/empty-state';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { useNow } from '../../shell/relative';
 import { useSelectedProject } from '../../shell/selected-project';
-import { CancelRunModal } from '../board/cancel-run-modal';
-import { ProjectTaskDrawer } from '../board/project-task-drawer';
+import { TaskDrawerOverlay } from '../board/task-drawer-overlay';
 import { canCloseRun, canRetryRun } from '../board/task-state';
 import { useNewPlan } from '../sessions/start-fresh-tab';
 import { InboxTab, rememberSelected } from '../inbox/inbox-search';
@@ -63,8 +61,6 @@ export function FactoryOverview({
   const { select } = useSelectedProject();
   const navigate = useNavigate();
   const here = useNavigate({ from: '/factory' });
-  // The run the builder is being asked to confirm cancelling, from the open task's drawer.
-  const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
   const newPlan = useNewPlan();
   const shown = filter === null ? projects : projects.filter((p) => p.id === filter);
   const runs = useWorkstreams({ active: false });
@@ -262,27 +258,13 @@ export function FactoryOverview({
         />
       </Stack>
       {openTask && openProject ? (
-        <ProjectTaskDrawer
+        <TaskDrawerOverlay
           key={openTask.id}
           project={openProject}
           taskId={openTask.id}
-          onCancelRun={setCancelling}
-          onOpenWorkbench={() => {
-            openPass(openProject.id);
-          }}
-          onOpenBoard={() => {
-            select(openProject.id);
-            void navigate({ to: '/board', search: { task: openTask.id } });
-          }}
           onClose={closeTask}
         />
       ) : null}
-      <CancelRunModal
-        run={cancelling}
-        onClose={() => {
-          setCancelling(null);
-        }}
-      />
     </Container>
   );
 }

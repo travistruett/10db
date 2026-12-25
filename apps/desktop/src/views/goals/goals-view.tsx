@@ -19,8 +19,7 @@ import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { useSelectedProject } from '../../shell/selected-project';
 import { TitleRow } from '../../shell/title-row';
 import { BatchSheet } from '../board/batch/batch-sheet';
-import { CancelRunModal } from '../board/cancel-run-modal';
-import { ProjectTaskDrawer } from '../board/project-task-drawer';
+import { TaskDrawerOverlay } from '../board/task-drawer-overlay';
 import { saysStep } from '../factory/live-groups';
 import { latestRuns, taskRows, type TaskRow } from '../factory/task-rows';
 import { GoalPage } from './goal-page';
@@ -171,9 +170,7 @@ function ProjectGoals({
   const batches = useBatches(project.id, reach);
   const open = useOpenGoal();
   const navigate = useNavigate();
-  const { select } = useSelectedProject();
   const [starting, setStarting] = useState<GoalSummaryDto | null>(null);
-  const [cancelling, setCancelling] = useState<WorkstreamSummaryDto | null>(null);
   const list = goals.data?.goals ?? [];
   const shown = list.find((g) => g.goal.id === goalId);
   // The open goal's rows say the step of a working or failed task's latest run, which the run list leaves out.
@@ -214,19 +211,10 @@ function ProjectGoals({
 
   const drawer =
     taskId === undefined ? null : (
-      <ProjectTaskDrawer
+      <TaskDrawerOverlay
         key={taskId}
         project={project}
         taskId={taskId}
-        onCancelRun={setCancelling}
-        onOpenWorkbench={() => {
-          select(project.id);
-          void navigate({ to: '/workbench' });
-        }}
-        onOpenBoard={() => {
-          select(project.id);
-          void navigate({ to: '/board', search: { task: taskId } });
-        }}
         onClose={() => {
           void navigate({
             to: '/goals',
@@ -251,12 +239,6 @@ function ProjectGoals({
     <>
       {drawer}
       {sheet}
-      <CancelRunModal
-        run={cancelling}
-        onClose={() => {
-          setCancelling(null);
-        }}
-      />
     </>
   );
 
