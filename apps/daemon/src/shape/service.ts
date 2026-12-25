@@ -636,6 +636,51 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
     }
   };
 
+  /**
+   * Checks a dropped file, keeps it in `shapeId`'s folder and writes its row with `insert`; `held` counts
+   * the files already held. The copy goes again when the row is refused.
+   */
+  const keepFile = async (
+    shapeId: ShapeId,
+    file: DroppedFile,
+    held: (db: DbReader) => number,
+    insert: (
+      ctx: WriteContext,
+      fields: { name: string; mediaType: string; size: number; storedPath: string },
+    ) => Parameters<typeof fileDtoOf>[0],
+  ): Promise<ShapeFileDto> => {
+    const checked = await readyToKeep(
+      checkDroppedFile({ name: file.name, bytes: file.bytes, held: held(state.db) }),
+    );
+    // The session reads a text file whole, so it passes the secret check an attached file does.
+    if (checked.mediaType === ShapeFileKind.Text || checked.mediaType === ShapeFileKind.Markdown)
+      await refuseSecrets(checked.name, new TextDecoder().decode(checked.bytes));
+    const storedPath = storeFile(deps.filesDir, shapeId, checked.storedName, checked.bytes);
+    try {
+      const row = state.write((ctx) => {
+        // Counted again here: drops that overlap each passed the first count.
+        const refusal = shapeFileRefusal({
+          name: checked.name,
+          size: checked.bytes.length,
+          held: held(ctx.tx),
+        });
+        if (refusal !== null) throw new InvalidError(refusal);
+        return insert(ctx, {
+          name: checked.name,
+          mediaType: checked.mediaType,
+          size: checked.bytes.length,
+          storedPath,
+        });
+      });
+      if (checked.mediaType === ShapeFileKind.Pdf)
+        readPdfText(storedPath, checked.name, checked.bytes);
+      return fileDtoOf(row);
+    } catch (error) {
+      rmSync(storedPath, { force: true });
+      throw error;
+    }
+  };
+
   const parts = createPlanParts({
     state,
     log,
@@ -731,41 +776,12 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
 
     async addFile(shapeId, file) {
       getShape(state.db, shapeId);
-      const checked = await readyToKeep(
-        checkDroppedFile({
-          name: file.name,
-          bytes: file.bytes,
-          held: countShapeFiles(state.db, shapeId),
-        }),
+      return keepFile(
+        shapeId,
+        file,
+        (db) => countShapeFiles(db, shapeId),
+        (ctx, fields) => insertShapeFile(ctx, { shapeId, ...fields }),
       );
-      // The session reads a text file whole, so it passes the secret check an attached file does.
-      if (checked.mediaType === ShapeFileKind.Text || checked.mediaType === ShapeFileKind.Markdown)
-        await refuseSecrets(checked.name, new TextDecoder().decode(checked.bytes));
-      const storedPath = storeFile(deps.filesDir, shapeId, checked.storedName, checked.bytes);
-      try {
-        const row = state.write((ctx) => {
-          // Counted again here: drops that overlap each passed the first count.
-          const refusal = shapeFileRefusal({
-            name: checked.name,
-            size: checked.bytes.length,
-            held: countShapeFiles(ctx.tx, shapeId),
-          });
-          if (refusal !== null) throw new InvalidError(refusal);
-          return insertShapeFile(ctx, {
-            shapeId,
-            name: checked.name,
-            mediaType: checked.mediaType,
-            size: checked.bytes.length,
-            storedPath,
-          });
-        });
-        if (checked.mediaType === ShapeFileKind.Pdf)
-          readPdfText(storedPath, checked.name, checked.bytes);
-        return fileDtoOf(row);
-      } catch (error) {
-        rmSync(storedPath, { force: true });
-        throw error;
-      }
     },
 
     setPlanning(chatId, on) {
@@ -792,44 +808,18 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
       if (planId !== null) return this.addFile(planId, file);
       // No plan yet: the file goes in the folder a plan would take over, and is the plan's file if one is made.
       const chat = getChat(state.db, chatId);
-      const shapeId = planIdOfChat(chatId);
-      const planFiles = (db: DbReader): number =>
-        listFiles(db, chat.conversationId).filter((row) => row.itemId === null).length;
-      const checked = await readyToKeep(
-        checkDroppedFile({ name: file.name, bytes: file.bytes, held: planFiles(state.db) }),
-      );
-      if (checked.mediaType === ShapeFileKind.Text || checked.mediaType === ShapeFileKind.Markdown)
-        await refuseSecrets(checked.name, new TextDecoder().decode(checked.bytes));
-      const storedPath = storeFile(deps.filesDir, shapeId, checked.storedName, checked.bytes);
-      try {
-        const row = state.write((ctx) => {
-          const refusal = shapeFileRefusal({
-            name: checked.name,
-            size: checked.bytes.length,
-            held: planFiles(ctx.tx),
-          });
-          if (refusal !== null) throw new InvalidError(refusal);
-          const [made] = insertFiles(ctx, chat.conversationId, null, [
-            {
-              name: checked.name,
-              mediaType: checked.mediaType,
-              size: checked.bytes.length,
-              storedPath,
-              sha256: null,
-            },
-          ]);
+      return keepFile(
+        planIdOfChat(chatId),
+        file,
+        (db) => listFiles(db, chat.conversationId).filter((row) => row.itemId === null).length,
+        (ctx, fields) => {
+          const [made] = insertFiles(ctx, chat.conversationId, null, [{ ...fields, sha256: null }]);
           if (made === undefined) throw new Error('insertFiles wrote no row for one file');
           // The message that carries it names it, so a plan made later does not tell the agent of it again.
           markFilesTold(ctx, [made.id]);
           return made;
-        });
-        if (checked.mediaType === ShapeFileKind.Pdf)
-          readPdfText(storedPath, checked.name, checked.bytes);
-        return fileDtoOf(row);
-      } catch (error) {
-        rmSync(storedPath, { force: true });
-        throw error;
-      }
+        },
+      );
     },
 
     chatFiles(chatId) {
