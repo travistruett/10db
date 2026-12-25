@@ -1,13 +1,10 @@
-import { UpdateKind, type ProjectId, type UpdateDto } from '@10db/contracts';
+import { UpdateKind, type ProjectId, type UpdateDto, counted } from '@10db/contracts';
 import { assumedQuestionsTitle, assumptionOf } from './assumption';
-
-const count = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 export function updateTitle(update: UpdateDto): string {
   switch (update.kind) {
     case UpdateKind.Watchpoint:
-      return `${update.watchpoint.label} · ${count(update.taskCount, 'task', 'tasks')}`;
+      return `${update.watchpoint.label} · ${counted(update.taskCount, 'task', 'tasks')}`;
     case UpdateKind.Radar:
       return update.name;
     case UpdateKind.WentAhead:

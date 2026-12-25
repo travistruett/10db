@@ -18,6 +18,7 @@ import {
   type TaskDto,
   type TaskId,
   andList,
+  counted,
 } from '@10db/contracts';
 import { shortAgo } from '../factory/short-ago';
 
@@ -191,10 +192,9 @@ export function openRequest(
 
 /** What is ticked in words for beside Start Pass: "2 pages · 1 task"; empty when nothing is. */
 export function tickedWords(ticks: PickTicks): string {
-  const count = (n: number, one: string) => `${String(n)} ${one}${n === 1 ? '' : 's'}`;
   return [
-    ...(ticks.pages.length === 0 ? [] : [count(ticks.pages.length, 'page')]),
-    ...(ticks.tasks.length === 0 ? [] : [count(ticks.tasks.length, 'task')]),
+    ...(ticks.pages.length === 0 ? [] : [counted(ticks.pages.length, 'page')]),
+    ...(ticks.tasks.length === 0 ? [] : [counted(ticks.tasks.length, 'task')]),
   ].join(' \u00b7 ');
 }
 

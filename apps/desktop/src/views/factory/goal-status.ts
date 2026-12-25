@@ -4,6 +4,7 @@ import {
   type GoalStatus as Status,
   type GoalSummaryDto,
   andList,
+  counted,
 } from '@10db/contracts';
 import { GOAL_STATUS_LOOK } from '../board/goal-status';
 import { elapsedWords } from '../../shell/relative';
@@ -23,9 +24,6 @@ const ORDER: readonly Status[] = [
   G.NotStarted,
 ];
 
-const plural = (n: number, one: string, many = `${one}s`): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 export function openCards(digest: GoalDigestDto): number {
   return digest.waitingOn.recent.length + digest.waitingOn.earlier.length;
 }
@@ -33,7 +31,7 @@ export function openCards(digest: GoalDigestDto): number {
 /** "6 of 11 tasks merged · 2 in review", the progress bar's label. A task in review is not merged. */
 export function progressLine(digest: GoalDigestDto): string {
   const { merged, inReview, total } = digest.progress;
-  const line = `${String(merged)} of ${plural(total, 'task')} merged`;
+  const line = `${String(merged)} of ${counted(total, 'task')} merged`;
   return inReview > 0 ? `${line} · ${String(inReview)} in review` : line;
 }
 
@@ -63,10 +61,10 @@ export function goalDetails(digest: GoalDigestDto): string[] {
     case G.Done:
       return [progressLine(digest)];
     case G.WaitingOnYou:
-      return [plural(openCards(digest), 'card'), progressLine(digest)];
+      return [counted(openCards(digest), 'card'), progressLine(digest)];
     case G.WaitingOnSomeone: {
       const since = digest.waitingOnSomeone.map((c) => c.at).sort()[0];
-      const questions = plural(digest.waitingOnSomeone.length, 'question');
+      const questions = counted(digest.waitingOnSomeone.length, 'question');
       return [
         since === undefined ? questions : `${questions} · ${elapsedWords(since)}`,
         progressLine(digest),
@@ -75,9 +73,9 @@ export function goalDetails(digest: GoalDigestDto): string[] {
     case G.Queued:
       return [progressLine(digest), 'waiting for a lane'];
     case G.Shipping:
-      return [progressLine(digest), `${plural(digest.openPullRequests, 'pull request')} open`];
+      return [progressLine(digest), `${counted(digest.openPullRequests, 'pull request')} open`];
     case G.NotStarted:
-      return [plural(digest.progress.total, 'task')];
+      return [counted(digest.progress.total, 'task')];
   }
 }
 

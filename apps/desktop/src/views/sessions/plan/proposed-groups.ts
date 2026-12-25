@@ -1,4 +1,4 @@
-import { ShapeProposalState, type ShapeProposalDto } from '@10db/contracts';
+import { ShapeProposalState, type ShapeProposalDto, counted } from '@10db/contracts';
 
 // Shape spec §4: the Proposed list is one list in sections, each kind in its own labelled block, and
 // a summary line over it counts them.
@@ -90,9 +90,6 @@ export interface SummaryPart {
   readonly section: SectionKey;
 }
 
-const plural = (n: number, one: string, many = `${one}s`): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 const pending = (rows: readonly ShapeProposalDto[]): number =>
   rows.filter((r) => !isConverted(r)).length;
 
@@ -106,17 +103,17 @@ export function summaryParts(groups: ProposedGroups): SummaryPart[] {
     if (n > 0) parts.push({ text, section });
   };
   const goals = pending(groups.goals);
-  add(goals, plural(goals, 'goal'), SectionKey.Goals);
+  add(goals, counted(goals, 'goal'), SectionKey.Goals);
   const loose = pending(groups.looseTasks);
-  add(loose, plural(loose, 'task'), SectionKey.Tasks);
+  add(loose, counted(loose, 'task'), SectionKey.Tasks);
   const changes = pending(groups.changes);
-  add(changes, plural(changes, 'change'), SectionKey.Changes);
+  add(changes, counted(changes, 'change'), SectionKey.Changes);
   const landings = pending(groups.landings);
-  add(landings, plural(landings, 'pull request'), SectionKey.Landings);
+  add(landings, counted(landings, 'pull request'), SectionKey.Landings);
   const records = pending(groups.records);
   add(records, `${String(records)} to record`, SectionKey.Records);
   const questions = pending(groups.questions);
-  add(questions, plural(questions, 'question'), SectionKey.Questions);
+  add(questions, counted(questions, 'question'), SectionKey.Questions);
   const converted = [groups.goals, groups.looseTasks, groups.changes, groups.records].reduce(
     (sum, rows) => sum + rows.filter(isConverted).length,
     0,

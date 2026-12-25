@@ -1,8 +1,9 @@
+import { counted } from '@10db/contracts';
 import type { WorkstreamId } from '@10db/contracts';
 import { Stack } from '@mantine/core';
 import { useWatchpointHits } from '../../daemon/watchpoint-queries';
 import { BriefRow } from './brief-row';
-import { count, WatchpointFolds, WholeDiff } from './watchpoint-folds';
+import { WatchpointFolds, WholeDiff } from './watchpoint-folds';
 
 // A task's For You: the changes that touch what the builder watches, one fold per watchpoint. The hunks are kept
 // with the run, so a task that is Done still shows them. A run that touched nothing the builder watches shows
@@ -18,7 +19,7 @@ export function TaskForYou({ workstreamId }: { readonly workstreamId: Workstream
   return (
     <BriefRow
       label="For you"
-      value={`${count(reading.hits.length, 'watchpoint', 'watchpoints')}, ${count(files, 'file', 'files')}`}
+      value={`${counted(reading.hits.length, 'watchpoint', 'watchpoints')}, ${counted(files, 'file', 'files')}`}
       testId="for-you"
     >
       <Stack gap="xs">

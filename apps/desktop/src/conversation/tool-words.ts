@@ -1,3 +1,4 @@
+import { counted } from '@10db/contracts';
 import type { LimitName, ToolCallView } from '@10db/contracts';
 import type { ToolEntry } from './entry';
 
@@ -52,8 +53,6 @@ function spokenDuration(ms: number | null): string | null {
   const m = Math.max(1, Math.round(ms / 60_000));
   return `${String(m)} ${m === 1 ? 'minute' : 'minutes'}`;
 }
-
-const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
 /** The host a fetched address names, or the address as given when it doesn't parse. */
 function hostOf(url: string): string {
@@ -165,7 +164,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
         icon: ToolIcon.Search,
         verb: now ? 'Searching for' : 'Searched for',
         target: call.pattern,
-        meta: call.matchCount === null ? null : plural(call.matchCount, 'match', 'matches'),
+        meta: call.matchCount === null ? null : counted(call.matchCount, 'match', 'matches'),
         join: ' ',
       };
     case 'mcp':
@@ -177,7 +176,7 @@ function kindWords(call: ToolCallView, nested: number): KindWords {
         join: ': ',
       };
     case 'subagent': {
-      const parts = [plural(nested, 'call', 'calls'), formatDuration(call.durationMs), call.model];
+      const parts = [counted(nested, 'call', 'calls'), formatDuration(call.durationMs), call.model];
       return {
         icon: ToolIcon.Hierarchy,
         verb: 'Subagent:',
@@ -284,11 +283,11 @@ export function groupWords(entries: readonly ToolEntry[]): { text: string; name:
   }
   const reads = entries.filter((e) => e.call.kind === 'read').length;
   const searches = entries.filter((e) => e.call.kind === 'search').length;
-  const read = reads === 0 ? null : `Read ${plural(reads, 'file', 'files')}`;
+  const read = reads === 0 ? null : `Read ${counted(reads, 'file', 'files')}`;
   const searched =
     searches === 0
       ? null
-      : `${read === null ? 'Searched' : 'searched'} ${plural(searches, 'time', 'times')}`;
+      : `${read === null ? 'Searched' : 'searched'} ${counted(searches, 'time', 'times')}`;
   const text = [read, searched].filter((p) => p !== null).join(', ');
   return { text, name: text };
 }
@@ -303,7 +302,7 @@ export function editGroupWords(entries: readonly ToolEntry[]): { text: string; n
       removed += call.removedLines;
     }
   const paths = new Set(entries.flatMap(({ call }) => (call.kind === 'edit' ? [call.path] : [])));
-  const files = `Edited ${plural(paths.size, 'file', 'files')}`;
+  const files = `Edited ${counted(paths.size, 'file', 'files')}`;
   const counts = `+${String(added)} −${String(removed)}`;
   return { text: `${files} · ${counts}`, name: `${files}, ${counts}` };
 }

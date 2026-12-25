@@ -3,6 +3,7 @@ import {
   SHAPE_HOLD_WAY_OUT,
   type SelfUpdateStatusDto,
   andList,
+  counted,
 } from '@10db/contracts';
 import { clockTime } from '../../shell/relative';
 
@@ -15,9 +16,6 @@ export const INSTALL_NOW_CUTS_OFF =
 /** The most running steps named before the rest are counted. */
 const STEPS_SHOWN = 3;
 
-const count = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 const quoted = (shapes: MidSession['shapes']): string =>
   shapes.map((shape) => `“${shape.title}”`).join(', ');
 
@@ -29,13 +27,13 @@ function turnsIn(shapes: MidSession['shapes']): string {
 }
 
 /** The running steps by name; by count when the daemon names none of those it counts. */
-function stepsClause(names: MidSession['steps'], counted: number, named: boolean): string | null {
+function stepsClause(names: MidSession['steps'], atLeast: number, named: boolean): string | null {
   if (!named) {
-    const n = Math.max(names.length, counted);
-    return n > 0 ? count(n, 'running step', 'running steps') : null;
+    const n = Math.max(names.length, atLeast);
+    return n > 0 ? counted(n, 'running step', 'running steps') : null;
   }
   if (names.length === 0)
-    return counted > 0 ? count(counted, 'running step', 'running steps') : null;
+    return atLeast > 0 ? counted(atLeast, 'running step', 'running steps') : null;
   const shown = names.slice(0, STEPS_SHOWN).map((name) => `“${name}”`);
   const more = names.length - shown.length;
   const listed = more > 0 ? `${shown.join(', ')} and ${String(more)} more` : andList(shown);
@@ -52,9 +50,9 @@ function workClauses(midSession: MidSession, named = true): string[] {
   return [
     stepsClause(steps, working - batches - jobs - shapes.length, named),
     batches > 0
-      ? count(batches, 'batch being cut or shipped', 'batches being cut or shipped')
+      ? counted(batches, 'batch being cut or shipped', 'batches being cut or shipped')
       : null,
-    jobs > 0 ? count(jobs, 'delivery job', 'delivery jobs') : null,
+    jobs > 0 ? counted(jobs, 'delivery job', 'delivery jobs') : null,
     shapes.length > 0 ? turnsIn(shapes) : null,
   ].filter((part) => part !== null);
 }
@@ -81,7 +79,7 @@ export function updateWaitsFor(data: SelfUpdateStatusDto, named = true): string 
   const holding = [
     ...work,
     waitingOnCard > 0
-      ? `${count(waitingOnCard, 'lane', 'lanes')} waiting on a card (answer it, or it stops holding the update once lanes pause)`
+      ? `${counted(waitingOnCard, 'lane', 'lanes')} waiting on a card (answer it, or it stops holding the update once lanes pause)`
       : null,
   ].filter((part) => part !== null);
   return `Waiting on ${andList(holding)}.`;

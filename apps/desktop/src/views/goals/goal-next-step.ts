@@ -1,4 +1,4 @@
-import { GoalStatus, type GoalDigestDto, andList } from '@10db/contracts';
+import { GoalStatus, type GoalDigestDto, andList, counted } from '@10db/contracts';
 
 /** What the builder can do about a goal now: one button, or nothing while the goal moves on its own. */
 export const NextAction = {
@@ -16,9 +16,6 @@ export interface NextStep {
   readonly short: string;
   readonly action: NextAction | null;
 }
-
-const plural = (n: number, one: string, many = `${one}s`): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 /** How many of a goal's tasks can start, and what the rest wait on. `ready` is at least 1. */
 function readiness(ready: number, total: number): string {
@@ -44,8 +41,8 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
       };
     case GoalStatus.WaitingOnYou:
       return {
-        line: `${plural(cards, 'question')} for you hold${cards === 1 ? 's' : ''} this goal.`,
-        short: `${plural(cards, 'question')} for you`,
+        line: `${counted(cards, 'question')} for you hold${cards === 1 ? 's' : ''} this goal.`,
+        short: `${counted(cards, 'question')} for you`,
         action: 'answer',
       };
     case GoalStatus.WaitingOnSomeone: {
@@ -68,10 +65,10 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
         now === undefined
           ? 'Running.'
           : `Working on “${now.taskTitle}”, step ${String(now.stepNumber)} of ${String(now.stepCount)}.`;
-      const short = `${plural(digest.workingNow.length, 'task')} running`;
+      const short = `${counted(digest.workingNow.length, 'task')} running`;
       return ready > 0
         ? {
-            line: `${line} ${plural(ready, 'more task')} could start.`,
+            line: `${line} ${counted(ready, 'more task')} could start.`,
             short: `${short}, ${String(ready)} ready`,
             action: 'start',
           }
@@ -85,14 +82,14 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
       };
     case GoalStatus.Shipping:
       return {
-        line: `Every task is done. ${plural(digest.openPullRequests, 'pull request')} to merge.`,
-        short: `${plural(digest.openPullRequests, 'pull request')} to merge`,
+        line: `Every task is done. ${counted(digest.openPullRequests, 'pull request')} to merge.`,
+        short: `${counted(digest.openPullRequests, 'pull request')} to merge`,
         action: 'merge',
       };
     case GoalStatus.Idle:
       return ready > 0
         ? {
-            line: `Nothing runs. ${plural(ready, 'task')} ready to start.`,
+            line: `Nothing runs. ${counted(ready, 'task')} ready to start.`,
             short: `${String(ready)} ready to start`,
             action: 'start',
           }
@@ -103,7 +100,7 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
             line:
               total === 1
                 ? 'Nothing has run yet, and its one task is not ready.'
-                : `Nothing has run yet, and none of its ${plural(total, 'task')} is ready.`,
+                : `Nothing has run yet, and none of its ${counted(total, 'task')} is ready.`,
             short: 'Nothing ready',
             action: null,
           }
@@ -114,7 +111,7 @@ export function nextStep(digest: GoalDigestDto, ready: number): NextStep {
           };
     case GoalStatus.Done:
       return {
-        line: `Done. ${String(merged)} of ${plural(total, 'task')} merged.`,
+        line: `Done. ${String(merged)} of ${counted(total, 'task')} merged.`,
         short: 'Every task merged',
         action: null,
       };

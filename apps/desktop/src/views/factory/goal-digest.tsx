@@ -1,4 +1,4 @@
-import { andList } from '@10db/contracts';
+import { andList, counted } from '@10db/contracts';
 import type { GoalDigestDto, WorkstreamId } from '@10db/contracts';
 import {
   Alert,
@@ -29,9 +29,6 @@ export interface OpenedDigest {
   readonly data: GoalDigestDto | undefined;
   readonly error: string | null;
 }
-
-const plural = (n: number, one: string, many = `${one}s`): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 /** A section of the open goal: a small dimmed title over its content. */
 function Zone({ title, children }: { readonly title: string; readonly children: ReactNode }) {
@@ -308,10 +305,10 @@ export function SinceYouLooked({ opened }: { readonly opened: OpenedDigest }) {
   const counts = window
     ? [
         window.deviations.recent.length > 0
-          ? plural(window.deviations.recent.length, 'deviation')
+          ? counted(window.deviations.recent.length, 'deviation')
           : null,
         window.decisions.recent.length > 0
-          ? plural(window.decisions.recent.length, 'decision')
+          ? counted(window.decisions.recent.length, 'decision')
           : null,
       ].filter((part) => part !== null)
     : [];
@@ -353,7 +350,7 @@ export function SinceYouLooked({ opened }: { readonly opened: OpenedDigest }) {
 function costLine(cost: GoalDigestDto['cost']): string {
   const parts = [
     `${formatTokens(cost.tokens)} tokens`,
-    plural(cost.sessions, 'session'),
+    counted(cost.sessions, 'session'),
     cost.dollars === null ? null : `$${cost.dollars.toFixed(2)}`,
   ];
   return parts.filter((part) => part !== null).join(' · ');

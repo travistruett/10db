@@ -6,6 +6,7 @@ import {
   type ResearchRunDto,
   type ResearchRunId,
   type TaskId,
+  counted,
 } from '@10db/contracts';
 import { ActionIcon, Box, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -37,15 +38,12 @@ import { markReportSeen } from './seen-reports';
 import { useRunAgain } from './use-run-again';
 import { accountWords, runWhen, took, tokenWords } from './run-words';
 
-const count = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** "10db", "3 projects" or "all projects": what the run checked against. */
 function scopeWords(run: ResearchRunDto, projects: readonly ProjectViewDto[]): string {
   if (run.allProjects) return 'all projects';
   const one = onlyProject(run, projects);
   if (one !== null) return one.name;
-  return count(run.projectIds.length, 'project', 'projects');
+  return counted(run.projectIds.length, 'project', 'projects');
 }
 
 /** What the byline says: what the run checks (or checked) against, and on which account. */
@@ -68,8 +66,8 @@ function bylineOf(
 function runFacts(run: ResearchRunDto, findings: readonly ResearchFindingDto[]): string {
   const files = new Set(findings.flatMap((f) => f.evidencePaths)).size;
   const cited = [
-    run.sourcesRead > 0 ? count(run.sourcesRead, 'source', 'sources') : null,
-    files > 0 ? count(files, 'file', 'files') : null,
+    run.sourcesRead > 0 ? counted(run.sourcesRead, 'source', 'sources') : null,
+    files > 0 ? counted(files, 'file', 'files') : null,
   ].filter((part): part is string => part !== null);
   return [
     runWhen(run.endedAt ?? run.startedAt),

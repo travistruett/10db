@@ -8,6 +8,7 @@ import {
   type PlanGoal,
   type ConversationItemId,
   type TaskId,
+  counted,
 } from '@10db/contracts';
 import { checkBriefRules } from '../goals';
 
@@ -74,8 +75,6 @@ export interface PlanWorld {
   placeOf(id: TaskId): TaskPlace | null;
 }
 
-const plural = (n: number, noun: string): string => `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
-
 /** The keys of converted tasks among these removed ids: a removal names a task by id, not by key. */
 export const removedKeys = (
   convertedTasks: ReadonlyMap<string, TaskId>,
@@ -129,7 +128,7 @@ export function validatePlan(draft: PlanDraft, world: PlanWorld): string[] {
     draft.removals.length;
   if (draft.goals.length > MAX_GOALS)
     errors.push(
-      `Plan: at most ${plural(MAX_GOALS, 'goal')} (it has ${String(draft.goals.length)}); fold some together or leave them for a later plan`,
+      `Plan: at most ${counted(MAX_GOALS, 'goal')} (it has ${String(draft.goals.length)}); fold some together or leave them for a later plan`,
     );
   if (total > MAX_PROPOSALS)
     errors.push(
@@ -138,7 +137,7 @@ export function validatePlan(draft: PlanDraft, world: PlanWorld): string[] {
   for (const goal of draft.goals)
     if (goal.tasks.length > MAX_TASKS_PER_GOAL)
       errors.push(
-        `Goal ${goal.key}: at most ${plural(MAX_TASKS_PER_GOAL, 'task')} (it has ${String(goal.tasks.length)}); split it into two goals`,
+        `Goal ${goal.key}: at most ${counted(MAX_TASKS_PER_GOAL, 'task')} (it has ${String(goal.tasks.length)}); split it into two goals`,
       );
 
   // Keys: unique across the draft.

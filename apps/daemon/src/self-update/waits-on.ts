@@ -1,4 +1,4 @@
-import { andList } from '@10db/contracts';
+import { andList, counted } from '@10db/contracts';
 /** The most running steps named before the rest are counted. */
 const STEPS_SHOWN = 2;
 /** The longest a step's title is quoted. */
@@ -6,9 +6,6 @@ const TITLE_MAX = 60;
 
 const quoted = (title: string): string =>
   `“${title.length <= TITLE_MAX ? title : `${title.slice(0, TITLE_MAX - 1)}…`}”`;
-
-const counted = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
 
 /**
  * What a waiting update waits on, in words: the running steps by name, then the batches, delivery

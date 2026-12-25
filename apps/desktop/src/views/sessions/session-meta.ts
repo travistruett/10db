@@ -1,4 +1,4 @@
-import { ChatGitStep, WorkPlace, type ChatWorkStateDto } from '@10db/contracts';
+import { ChatGitStep, WorkPlace, type ChatWorkStateDto, counted } from '@10db/contracts';
 
 export interface SessionMetaInput {
   readonly projectName: string;
@@ -13,12 +13,9 @@ export interface SessionMetaInput {
   readonly inTerminal: boolean;
 }
 
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** A pull request's checks in a few words, which the title row and the Merge button share. */
 export function checksWords(checks: { passed: number; total: number; failing: number }): string {
-  if (checks.failing > 0) return `${plural(checks.failing, 'check', 'checks')} failing`;
+  if (checks.failing > 0) return `${counted(checks.failing, 'check', 'checks')} failing`;
   if (checks.total > 0 && checks.passed < checks.total)
     return `checks running · ${String(checks.passed)}/${String(checks.total)}`;
   return 'checks passing';
@@ -53,7 +50,7 @@ export function sessionMeta(input: SessionMetaInput): string {
   if (state.ahead > 0)
     // A project that merges locally has no pull request for the commits to be missing from.
     return line(
-      plural(state.ahead, 'commit', 'commits') +
+      counted(state.ahead, 'commit', 'commits') +
         (state.next === ChatGitStep.MergeLocal
           ? ` not merged into ${state.baseBranch ?? 'the base branch'}`
           : ' not in a pull request'),

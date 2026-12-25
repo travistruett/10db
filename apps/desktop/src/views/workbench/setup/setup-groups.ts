@@ -5,6 +5,7 @@ import {
   titleCase,
   type AreaDef,
   type PageRow,
+  counted,
 } from '@10db/contracts';
 
 // Workbench setup: how the new pages are grouped and described in words. Pure, so the modal only draws.
@@ -58,16 +59,13 @@ export function filesOf(page: PageRow): { folder: string; more: number } {
   return { folder: page.folders[0] ?? '', more: Math.max(0, page.folders.length - 1) };
 }
 
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /**
  * The primary button: "Add 22 Pages" for the pages ticked, "Rename 3 Pages" when a rename is what is
  * offered, "Apply" when only splits or settings change.
  */
 export function applyLabel(added: number, renamed = 0): string {
-  if (added > 0) return `Add ${plural(added, 'Page', 'Pages')}`;
-  return renamed > 0 ? `Rename ${plural(renamed, 'Page', 'Pages')}` : 'Apply';
+  if (added > 0) return `Add ${counted(added, 'Page', 'Pages')}`;
+  return renamed > 0 ? `Rename ${counted(renamed, 'Page', 'Pages')}` : 'Apply';
 }
 
 /** A page the project has whose name the rebuild changes. */
@@ -98,7 +96,7 @@ export function changeSentence(
   added: readonly string[],
 ): string {
   const parts: string[] = [];
-  if (added.length > 0) parts.push(`Adds ${plural(added.length, 'page', 'pages')}.`);
+  if (added.length > 0) parts.push(`Adds ${counted(added.length, 'page', 'pages')}.`);
   const fresh = next.filter((a) => added.includes(a.name));
   const replaced = current
     .filter(
@@ -111,19 +109,20 @@ export function changeSentence(
       );
       return into.length === 0
         ? []
-        : [`${titleCase(area.name)} becomes its ${plural(into.length, 'page', 'pages')}.`];
+        : [`${titleCase(area.name)} becomes its ${counted(into.length, 'page', 'pages')}.`];
     });
   parts.push(...replaced.slice(0, SHOWN_REPLACED));
   if (replaced.length > SHOWN_REPLACED)
     parts.push(`${String(replaced.length - SHOWN_REPLACED)} more areas are replaced the same way.`);
   const renamed = renamesOf(current, next).length;
-  if (renamed > 0) parts.push(`Renames ${plural(renamed, 'page', 'pages')}.`);
+  if (renamed > 0) parts.push(`Renames ${counted(renamed, 'page', 'pages')}.`);
   const shape = (a: AreaDef) =>
     JSON.stringify([[...a.globs].sort(), a.role, a.route, a.label, a.catchAll]);
   const updated = next.filter((a) => {
     const was = current.find((c) => c.name === a.name);
     return was !== undefined && shape(was) !== shape(a);
   }).length;
-  if (parts.length === 0 && updated > 0) parts.push(`Updates ${plural(updated, 'area', 'areas')}.`);
+  if (parts.length === 0 && updated > 0)
+    parts.push(`Updates ${counted(updated, 'area', 'areas')}.`);
   return parts.join(' ');
 }

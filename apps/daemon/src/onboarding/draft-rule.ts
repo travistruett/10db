@@ -1,4 +1,4 @@
-import { andList } from '@10db/contracts';
+import { andList, counted } from '@10db/contracts';
 import type {
   CopyProfile,
   OnboardingFact,
@@ -46,9 +46,6 @@ const fact = (line: string, paths: readonly string[] = []): OnboardingFact => ({
   line: line.slice(0, 300),
   paths: [...paths],
 });
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** Each action a source names, as an action of the file. */
 function actionsOf(commands: {
   readonly app: string | null;
@@ -214,7 +211,7 @@ function factLines(
   },
 ): OnboardingFact[] {
   const lines: OnboardingFact[] = [];
-  const pages = facts.pages.count > 0 ? `, ${plural(facts.pages.count, 'page', 'pages')}` : '';
+  const pages = facts.pages.count > 0 ? `, ${counted(facts.pages.count, 'page', 'pages')}` : '';
   for (const web of facts.web) {
     const where = web.dir === '' ? 'the repository root' : code(web.dir);
     const name = FRAMEWORK_NAMES[web.framework] ?? web.framework;
@@ -228,7 +225,7 @@ function factLines(
     const ports = [...new Set(compose.services.flatMap((s) => s.ports))];
     lines.push(
       fact(
-        `Compose stack in ${code(compose.file)}, ${plural(compose.services.length, 'service', 'services')}${
+        `Compose stack in ${code(compose.file)}, ${counted(compose.services.length, 'service', 'services')}${
           ports.length > 0 ? `, publishing ${andList(ports.map(String))}` : ''
         }`,
         [compose.file],
@@ -242,7 +239,7 @@ function factLines(
     lines.push(fact(`Makefile has ${andList(targets.map(code))}`, ['Makefile']));
   else if (facts.makeTargets.length > 0)
     lines.push(
-      fact(`Makefile has ${plural(facts.makeTargets.length, 'target', 'targets')}, none a start`, [
+      fact(`Makefile has ${counted(facts.makeTargets.length, 'target', 'targets')}, none a start`, [
         'Makefile',
       ]),
     );

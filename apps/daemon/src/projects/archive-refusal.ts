@@ -4,6 +4,7 @@ import {
   ConflictError,
   ReviewLinkState,
   type ProjectId,
+  counted,
 } from '@10db/contracts';
 import {
   chatsWithLiveSession,
@@ -28,31 +29,28 @@ const RUNNING_BATCH_STATES: readonly BatchState[] = [
   BatchState.Shipping,
 ];
 
-const plural = (n: number, one: string, many: string): string =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
 /** What is still running in the project, as phrases for the refusal; empty when it is idle. */
 function runningInProject(db: DbReader, projectId: ProjectId): string[] {
   const running: string[] = [];
   const workstreams = listWorkstreams(db, { projectId, states: ACTIVE_STATES }).length;
-  if (workstreams > 0) running.push(plural(workstreams, 'task in progress', 'tasks in progress'));
+  if (workstreams > 0) running.push(counted(workstreams, 'task in progress', 'tasks in progress'));
   if (findOpenPass(db, projectId) !== undefined) running.push('an open pass');
   const batches = listUnfinishedBatches(db, projectId).filter((b) =>
     RUNNING_BATCH_STATES.includes(b.state),
   ).length;
-  if (batches > 0) running.push(plural(batches, 'batch being shipped', 'batches being shipped'));
+  if (batches > 0) running.push(counted(batches, 'batch being shipped', 'batches being shipped'));
   const prs = listWatchedPullRequests(db).filter((b) => b.projectId === projectId).length;
-  if (prs > 0) running.push(plural(prs, 'pull request still open', 'pull requests still open'));
+  if (prs > 0) running.push(counted(prs, 'pull request still open', 'pull requests still open'));
   const chats = chatsWithLiveSession(db, projectId).length;
   if (chats > 0)
-    running.push(plural(chats, 'chat with a live session', 'chats with a live session'));
+    running.push(counted(chats, 'chat with a live session', 'chats with a live session'));
   const links = listUnendedReviewLinks(db).filter(
     (link) => link.projectId === projectId && link.state !== ReviewLinkState.Failed,
   ).length;
   if (links > 0)
     running.push(links === 1 ? 'a live review link' : `${String(links)} live review links`);
   const out = projectSlack(db, projectId).out;
-  if (out > 0) running.push(plural(out, 'Slack question out', 'Slack questions out'));
+  if (out > 0) running.push(counted(out, 'Slack question out', 'Slack questions out'));
   return running;
 }
 
