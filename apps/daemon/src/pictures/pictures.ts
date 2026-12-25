@@ -2351,7 +2351,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
       const why =
         changed === undefined
           ? 'the task names no page route that loads'
-          : 'the task changed no file, or none in a page area, it names no page and it reported none';
+          : changed === null
+            ? 'its changed files could not be read'
+            : pictureRoutes(atPictureSite(project, request.passId), task).length > 0
+              ? 'the task changed no file, or none in a page area, and it reported no page'
+              : 'the task changed no file, or none in a page area, it names no page and it reported none';
       if (request.kind === ScreenKind.After) noAfterWhy.set(task.id, why);
       return skip(why);
     }
