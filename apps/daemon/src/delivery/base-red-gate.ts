@@ -1,7 +1,20 @@
-import { BaseVerdict, VerdictSource, type EvidenceId, type ProjectId } from '@10db/contracts';
+import {
+  BaseVerdict,
+  isTerminal,
+  VerdictSource,
+  type BatchId,
+  type EvidenceId,
+  type ProjectId,
+  type TaskId,
+  type WorkstreamId,
+} from '@10db/contracts';
 import {
   getBatch,
+  getTask,
+  getWorkstreamRow,
+  listGateFailureRuns,
   recordBaseGateVerdict,
+  upsertGateFailureRun,
   type DbReader,
   type WorkstreamRow,
   type WriteContext,
@@ -9,7 +22,7 @@ import {
 import type { Git } from '../git';
 import { readBaseLine } from './base-line';
 import { classifyGateFailure, type GateFailureVerdict } from './gate-failure-class';
-import { gateFailureKeys } from './gate-failure-keys';
+import { gateFailureKeys, keyTestFile } from './gate-failure-keys';
 import { readGateFailures } from './gate-failures';
 
 /**
@@ -53,25 +66,92 @@ export async function gatedBaseOf(
 export interface JudgedFailure {
   readonly keys: readonly string[];
   readonly verdict: GateFailureVerdict;
+  /** The red record that another run's failure and this one make of the base, to write with it. */
+  readonly agreed: BaseVerdictWrite | null;
+}
+
+/** The run whose gate failed. */
+export interface FailedRun {
+  readonly workstreamId: WorkstreamId;
+  readonly taskId: TaskId;
+  readonly batchId: BatchId | null;
+  readonly head: string;
+}
+
+/** Whether `task` waits for `on`, directly or through others. */
+function waitsFor(db: DbReader, task: TaskId, on: TaskId): boolean {
+  const seen = new Set([task]);
+  for (const id of seen) {
+    if (id === on) return true;
+    for (const next of getTask(db, id).dependsOn) seen.add(next);
+  }
+  return false;
 }
 
 /**
- * Reads a failed gate's keys and sorts them against the records of its base line, before this gate writes
- * any. In a shared folder the run's own commits are `ownCommits`; a worktree's base line holds none of them.
+ * Records red what a worktree or copy's gate and an unrelated run's last failing one have in common
+ * (`specs/2026-11-26-base-red-gate-waits-for-the-base-design.md` §3 (iii)), at the older of their two
+ * bases, which both trees hold: with no run held yet, nothing else says their base is red. Only failing
+ * tests count: two runs that each break their own lint fail the same step.
  */
-export async function judgeGateFailure(input: {
+async function agreedRed(
+  input: Pick<JudgeInput, 'db' | 'git' | 'projectId' | 'gateCommand' | 'checkout' | 'base' | 'run'>,
+  keys: readonly string[],
+): Promise<BaseVerdictWrite | null> {
+  const { db, git, checkout, base, run } = input;
+  if (base.shared) return null;
+  for (const other of listGateFailureRuns(db, input.projectId, input.gateCommand, base.branch)) {
+    const shared = keys.filter((k) => keyTestFile(k) !== null && other.keys.includes(k));
+    if (
+      shared.length === 0 ||
+      other.batchId === run.batchId ||
+      isTerminal(getWorkstreamRow(db, other.workstreamId).state) ||
+      waitsFor(db, run.taskId, other.taskId) ||
+      waitsFor(db, other.taskId, run.taskId)
+    )
+      continue;
+    const commit = (await git.isAncestor(checkout, other.base, base.tip))
+      ? other.base
+      : (await git.isAncestor(checkout, base.tip, other.base))
+        ? base.tip
+        : null;
+    const committedAt = commit === null ? null : await git.commitTimeOf(checkout, commit);
+    if (commit === null || committedAt === null) continue;
+    return {
+      projectId: input.projectId,
+      gateCommand: input.gateCommand,
+      commit,
+      committedAt,
+      verdict: BaseVerdict.Red,
+      keys: shared,
+      source: VerdictSource.TwoRuns,
+    };
+  }
+  return null;
+}
+
+/** What a failed gate is sorted from. */
+export interface JudgeInput {
   readonly db: DbReader;
   readonly git: BaseGit;
   readonly projectId: ProjectId;
   readonly gateCommand: string;
   readonly checkout: string;
   readonly base: GatedBase;
+  readonly run: FailedRun;
   readonly tail: string;
   readonly exitCode: number;
   readonly ownCommits: readonly string[];
   readonly changedFiles: readonly string[];
-}): Promise<JudgedFailure> {
+}
+
+/**
+ * Reads a failed gate's keys and sorts them against the records of its base line, before this gate writes
+ * any. In a shared folder the run's own commits are `ownCommits`; a worktree's base line holds none of them.
+ */
+export async function judgeGateFailure(input: JudgeInput): Promise<JudgedFailure> {
   const keys = gateFailureKeys(await readGateFailures(input.checkout, input.tail), input.exitCode);
+  const agreed = await agreedRed(input, keys);
   const line = await readBaseLine({
     git: input.git,
     db: input.db,
@@ -80,6 +160,11 @@ export async function judgeGateFailure(input: {
     gateCommand: input.gateCommand,
     tip: input.base.tip,
     keys,
+    unsaved: agreed && {
+      commitSha: agreed.commit,
+      verdict: agreed.verdict,
+      keys: [...agreed.keys],
+    },
   });
   const verdict = classifyGateFailure({
     keys,
@@ -87,7 +172,36 @@ export async function judgeGateFailure(input: {
     ownCommits: new Set(input.base.shared ? input.ownCommits : []),
     changedFiles: input.changedFiles,
   });
-  return { keys, verdict };
+  return { keys, verdict, agreed };
+}
+
+/**
+ * Writes what a failed gate says beyond its own run, with its evidence, in the caller's write: the base
+ * record it agreed on, and, in a worktree or copy, the run's row for a later run to agree with.
+ */
+export function recordFailedGate(
+  ctx: WriteContext,
+  input: {
+    readonly projectId: ProjectId;
+    readonly gateCommand: string;
+    readonly base: GatedBase;
+    readonly run: FailedRun;
+    readonly judged: JudgedFailure;
+  },
+  evidenceId: EvidenceId,
+): void {
+  const { base, run, judged } = input;
+  recordBaseVerdict(ctx, judged.agreed, evidenceId);
+  if (!base.shared)
+    upsertGateFailureRun(ctx, {
+      ...run,
+      projectId: input.projectId,
+      gateCommand: input.gateCommand,
+      baseBranch: base.branch,
+      base: base.tip,
+      keys: judged.keys,
+      evidenceId,
+    });
 }
 
 /** A base verdict to record, once its commit's date is read. */

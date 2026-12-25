@@ -1,17 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BaseVerdict, type WorkstreamId } from '@10db/contracts';
 import {
   activeClaims,
   findOpenByFoldKey,
   getWorkstreamRow,
+  insertBatch,
   listBaseGateVerdicts,
   listTasks,
+  transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
 import { recoverOnStartup, systemProcesses } from '../recovery';
@@ -157,6 +159,67 @@ describe('runs held on a red base branch', () => {
     await e.runner.idle();
     expect(ws(second).state).toBe('DONE');
     expect([alpha, beta].map((id) => ws(id).attempt)).toEqual([1, 0]);
+  });
+
+  // Value: protects=two unrelated tasks in their own copies that fail the same test on one base are
+  // held for the base, not sent to fix it; fails_when=no record is written for a run that is not yet held,
+  // so a copy project never starts a hold; why_new=recovery of held runs, an escaped bug; no_claim=a
+  // failure with no test name, or the runs' resume.
+  it('holds the second of two unrelated runs in worktrees that fail the same test', async () => {
+    engine = await createTestEngine(
+      { Alpha: [[turn]], Beta: [[turn]] },
+      {
+        gateCommand:
+          "test ! -f BROKEN || { mkdir -p .gate; echo ' FAIL  src/base.test.ts > holds' > .gate/test.log; " +
+          "echo 'FAILED test: make test (log .gate/test.log)'; exit 1; }",
+        workspaceMode: 'worktree',
+        delivery: 'pull_request',
+        prTitlePrefix: 'feat(app)',
+      },
+    );
+    const e = engine;
+    const git = (...args: string[]): string =>
+      execFileSync('git', args, {
+        cwd: e.repoPath,
+        env: isolatedGitEnv(),
+        encoding: 'utf8',
+      }).trim();
+    writeFileSync(join(e.repoPath, 'BROKEN'), 'x');
+    git('add', 'BROKEN');
+    git('commit', '-q', '-m', 'break the base');
+    const broken = git('rev-parse', 'HEAD');
+    const worktrees = tempDir('base-red-worktrees');
+    const run = async (title: string, area: string) => {
+      const path = join(worktrees.path, title);
+      git('worktree', 'add', '-q', '-b', `batch/${title}`, path);
+      const batch = e.state.write((ctx) => {
+        const inserted = insertBatch(ctx, {
+          projectId: e.project.id,
+          title,
+          baseBranch: 'main',
+          worktreePath: realpathSync(path),
+        });
+        return transitionBatch(ctx, inserted.id, {
+          to: 'OPEN',
+          patch: { branch: `batch/${title}`, baseSha: broken },
+        });
+      });
+      const id = e.addTask(title, [area], [], undefined, batch.id).workstream.id;
+      e.launch(id);
+      await e.runner.idle();
+      return getWorkstreamRow(e.store.db, id);
+    };
+
+    expect(await run('Alpha', 'api')).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
+    expect(await run('Beta', 'ui')).toMatchObject({
+      state: 'WAITING_HUMAN',
+      attempt: 0,
+      nextAction: { kind: 'base_red', heldAt: broken },
+    });
+    expect(
+      listBaseGateVerdicts(e.store.db, e.project.id, e.project.gateCommand ?? ''),
+    ).toMatchObject([{ commitSha: broken, verdict: BaseVerdict.Red }]);
+    worktrees.cleanup();
   });
 
   // Value: protects=File Fix Task on a base-red card stands while its task is open; fails_when=the next
