@@ -286,6 +286,10 @@ import {
   PrincipleWrite,
   ProposalVerdictAccept,
   ProposalVerdictReject,
+  TagRecords,
+  TagRecordsDto,
+  TagSuggestionAsk,
+  TagSuggestionsDto,
 } from './knowledge-api';
 import { ProjectPartsDto } from './knowledge-tags';
 import { CodexFeaturesDto } from './harness-settings';
@@ -717,6 +721,10 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'provenance-dto': ProvenanceDto,
   'knowledge-list-dto': KnowledgeListDto,
   'project-parts-dto': ProjectPartsDto,
+  'tag-suggestion-ask': TagSuggestionAsk,
+  'tag-suggestions-dto': TagSuggestionsDto,
+  'tag-records': TagRecords,
+  'tag-records-dto': TagRecordsDto,
   'knowledge-item-dto': KnowledgeItemDto,
   'knowledge-dry-run-dto': KnowledgeDryRunDto,
   'knowledge-source': KnowledgeSource,

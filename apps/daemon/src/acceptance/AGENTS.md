@@ -39,9 +39,11 @@
 - The landed sweep (`landed.ts`, `settleLandedRuns`) looks at a run once its change has landed (`runLanded`: its batch
   shipped with its pull request merged or never made, or, with no batch, the run is Done; no installed-build check). It
   runs on `batch.updated`, on a run's Done, on any change to a fix task (`settleFixTaskSource` settles the run it was
-  filed for, found by `sourceRunOfFixTask`), and at daemon start and hourly
+  filed for, found by `sourceRunOfFixTask`), and at daemon start
   over `recentlyLandedRuns`: the runs of batches shipped and the runs delivered in place that finished within
-  `LANDED_WINDOW_MS`, so a sweep missed or failed when a run landed is made up. Each run is one `state.write` so a
+  `LANDED_WINDOW_MS`, so a sweep missed or failed when a run landed is made up. Hourly it looks only at
+  `landedRunsDueHourly`: runs landed in the last day or whose evidence or task changed in it, and runs a fix task was filed for. A new way for an older
+  landed run to change on its own must settle it or join that list. Each run is one `state.write` so a
   repeat finds what the last one wrote. It never reads Linear. Per run, in order:
   - It skips a run that has any Acceptance card that is not a product-call card (`builderOwnsOf`), in any state
     (`itemsForWorkstreamOfKind`): the old cards handled it. The first sweep after an upgrade therefore re-files nothing

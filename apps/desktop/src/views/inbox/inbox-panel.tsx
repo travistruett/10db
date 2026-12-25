@@ -1,4 +1,5 @@
-import { Box, Group, SegmentedControl, Text } from '@mantine/core';
+import { ActionIcon, Box, Group, SegmentedControl, Text, Tooltip } from '@mantine/core';
+import { IconArchive } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { useUpdates } from '../../daemon/updates-queries';
 import { Panel } from '../../shell/panel';
@@ -38,10 +39,37 @@ function Segment({ label, count }: { readonly label: string; readonly count: num
   );
 }
 
+/** Shows the cards that are over, and goes back to Decisions when pressed again. */
+function ResolvedToggle({
+  shown,
+  onTab,
+}: {
+  readonly shown: boolean;
+  readonly onTab: (tab: InboxTab) => void;
+}) {
+  return (
+    <Tooltip label="Resolved" withArrow>
+      <ActionIcon
+        variant={shown ? 'light' : 'subtle'}
+        color={shown ? 'blue' : 'gray'}
+        size={28}
+        aria-label="Resolved"
+        aria-pressed={shown}
+        onClick={() => {
+          onTab(shown ? InboxTab.Decisions : InboxTab.Resolved);
+        }}
+      >
+        <IconArchive size={16} stroke={1.6} />
+      </ActionIcon>
+    </Tooltip>
+  );
+}
+
 /**
- * The Inbox's panel (spec §1.3 "Head", §4.1 "The panel's head"): the section's name with the filter, then a
- * switch between Decisions, Updates and Resolved, then the search within the one chosen, then its list. Decisions
- * counts what waits on the builder, Updates what is unread. The list is drawn into `onListHost`'s element by
+ * The Inbox's panel (spec §1.3 "Head", §4.1 "The panel's head"): the section's name with Resolved and the
+ * filter, then a switch between Decisions and Updates, then the search within the one chosen, then its list.
+ * Decisions counts what waits on the builder, Updates what is unread. Resolved is an archive, so it is a button in
+ * the head and the switch holds only the two lists with news, which fit the panel at its narrowest. The list is drawn into `onListHost`'s element by
  * whichever tab has rows, so the switch stays mounted as the tab changes. 10db's log of what it did is the
  * Factory's Activity drawer, not an Inbox list.
  */
@@ -65,7 +93,12 @@ export function InboxPanel({
     <Panel
       section="inbox"
       title="Inbox"
-      controls={<InboxFilterMenu tab={tab} search={search} onChange={onSearch} />}
+      controls={
+        <>
+          <ResolvedToggle shown={tab === InboxTab.Resolved} onTab={onTab} />
+          <InboxFilterMenu tab={tab} search={search} onChange={onSearch} />
+        </>
+      }
     >
       <Box
         component="section"
@@ -88,7 +121,6 @@ export function InboxPanel({
                 label: <Segment label="Decisions" count={open} />,
               },
               { value: InboxTab.Updates, label: <Segment label="Updates" count={unread} /> },
-              { value: InboxTab.Resolved, label: 'Resolved' },
             ]}
           />
         </Box>

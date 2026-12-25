@@ -38,7 +38,13 @@ import {
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore, type StateStore } from '../events';
-import { openChecksOf, recentlyLandedRuns, settleFixTaskSource, settleLandedRuns } from './landed';
+import {
+  landedRunsDueHourly,
+  openChecksOf,
+  recentlyLandedRuns,
+  settleFixTaskSource,
+  settleLandedRuns,
+} from './landed';
 
 const LANE = 'The API answers 404 for an unknown id';
 const HANDS = 'The phone app says Tailscale is off on your phone instead of loading forever';
@@ -234,8 +240,13 @@ describe('the sweep of changes that landed', () => {
       verdict: AcceptanceVerdict.NotMet,
       found: 'not met',
     });
-    expect(recentlyLandedRuns(state.db, Date.now())).toEqual(
-      expect.arrayContaining([first, second, third]),
+    const landed = recentlyLandedRuns(state.db, Date.now());
+    expect(landed).toEqual(expect.arrayContaining([first, second, third]));
+    // Two days on, only the runs a fix was filed for can still change; one with nothing open waits for the next start.
+    const inTwoDays = Date.now() + 2 * 24 * 60 * 60_000;
+    expect(landedRunsDueHourly(state.db, landed, Date.now())).toEqual(landed);
+    expect(new Set(landedRunsDueHourly(state.db, landed, inTwoDays))).toEqual(
+      new Set([first, second]),
     );
 
     // A cancelled fix settles its checks: nothing else is filed or asked, and the task still says what is open.

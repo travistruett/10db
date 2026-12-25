@@ -1,4 +1,4 @@
-import type { HazardRemoval, ProjectId } from '@10db/contracts';
+import { HazardEntryKind, type HazardRemoval, type ProjectId } from '@10db/contracts';
 import {
   applyHazardAdditions,
   getProject,
@@ -12,7 +12,7 @@ import type { Git } from '../git';
 import type { Logger } from '../log';
 import { checkAssessment, staleAdditions, type CheckInput } from './check';
 import { assessmentPrompt } from './prompt';
-import { readRepoText } from './repo-text';
+import { readRepoText, readWholeFiles } from './repo-text';
 import { setHazardRemovalCard } from './removal-card';
 
 /** How long the model may take to answer before the look is given up and nothing changes. */
@@ -134,6 +134,15 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
     const current = getProject(deps.state.db, projectId);
     if (settings(current) !== settings(project))
       return fail('The project changed during assessment, so nothing changed.');
+    // The files that showed 10db's earlier commands, to see whether they still name them.
+    const evidenceFiles = await readWholeFiles(
+      deps.git,
+      project.repoPath,
+      text.commit,
+      recorded.additions
+        .filter((a) => a.kind === HazardEntryKind.Command)
+        .map((a) => a.evidence.file),
+    );
     if ((await deps.git.commitAt(project.repoPath, 'HEAD')) !== text.commit)
       return fail('The repository changed during assessment, so nothing changed.');
     if (hasStopped() || aborted()) return fail('Hazard assessment has stopped.');
@@ -144,7 +153,7 @@ export function createHazardAssessor(deps: AssessorDeps): HazardAssessor {
     if (checked === null) return fail("The model's answer could not be used, so nothing changed.");
     // Evidence 10db found earlier that the repository no longer shows is proposed for removal too.
     const removals = [...checked.removals];
-    for (const stale of staleAdditions(recorded.additions, input)) {
+    for (const stale of staleAdditions(recorded.additions, text.tracked, evidenceFiles)) {
       if (!removals.some((r) => same(r, stale))) removals.push(stale);
     }
     // One write: the additions apply, the read is recorded and the card says exactly what is left to ask.

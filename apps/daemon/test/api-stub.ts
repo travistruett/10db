@@ -427,6 +427,8 @@ export function stubServices(overrides: Partial<ApiServices> = {}): ApiServices 
     dismissShapeFinding: track('dismissShapeFinding'),
     listKnowledge: track('listKnowledge'),
     projectParts: track('projectParts'),
+    suggestTags: track('suggestTags'),
+    tagRecords: track('tagRecords'),
     recordDecision: track('recordDecision'),
     supersedeDecision: track('supersedeDecision'),
     withdrawDecision: track('withdrawDecision'),

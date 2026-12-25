@@ -1,4 +1,5 @@
 import {
+  KnowledgeItemKind,
   KnowledgeListShelf,
   KnowledgeScope,
   PrincipleKind,
@@ -14,6 +15,8 @@ import { insertSource } from './knowledge';
 import { pageKnowledge } from './knowledge-list';
 import type { Store } from './store';
 import { insertPrinciple, supersedePrinciple } from './principles';
+import { searchPrinciples } from './knowledge-search';
+import { suggestionsKept, tagRecords, untaggedIds } from './tagging';
 import { createTestStore, seedProject } from './test-support';
 
 let store: Store;
@@ -116,4 +119,76 @@ it('keeps a record’s tags through an edit and a restated key, and lists the re
   expect(within('apps/desktop/src/shell')).toEqual(['menus', 'whole app']);
   expect(within('apps/desktop/e2e')).toEqual(['whole app']);
   expect(list(project.id, { everywhere: { placed: [] } })).toEqual(['tables']);
+});
+
+it('tags records in place, passes over a replaced one, and asks about each only once', () => {
+  const project = seedProject(store);
+  const sourceId = store.write((ctx) => insertSource(ctx, SourceKind.Daemon, {})).value;
+  const rest = {
+    kind: PrincipleKind.Policy,
+    sourceId,
+    speaker: 'builder',
+    confirmedBy: 'builder',
+    sourceQuote: null,
+    rationale: null,
+    status: PrincipleStatus.Confirmed,
+  };
+  const here = { scope: KnowledgeScope.Project, projectId: project.id };
+  const state = (topicKey: string, target: Parameters<typeof insertPrinciple>[1]['target']) =>
+    store.write((ctx) =>
+      insertPrinciple(ctx, { ...rest, target, topicKey, statement: `${topicKey} words` }),
+    ).value.id;
+  const tables = state('ui.tables', here);
+  const always = state('work.always', { scope: KnowledgeScope.You });
+  const old = state('git.old', here);
+  const renewed = store.write((ctx) =>
+    supersedePrinciple(ctx, old, {
+      ...rest,
+      target: here,
+      topicKey: 'git.old',
+      statement: 'newer words',
+    }),
+  ).value.id;
+  const untagged = () => untaggedIds(store.db, project.id, KnowledgeItemKind.Principle);
+  expect(untagged()).toEqual([renewed, always, tables]);
+
+  const none = { parts: [], kinds: [], stages: [] };
+  const desktop = { ...none, parts: ['apps/desktop'] };
+  const tag = (id: typeof tables, tags: KnowledgeTags) =>
+    ({ kind: KnowledgeItemKind.Principle, id, tags }) as const;
+  const tagged = store.write((ctx) =>
+    tagRecords(ctx, project.id, {
+      records: [tag(tables, desktop), tag(always, none), tag(old, desktop)],
+      suggested: { sure: 3, kept: 2 },
+    }),
+  );
+  expect(tagged.value).toBe(2);
+  expect(tagged.events.map((e) => e.type)).toEqual(['knowledge.tagged']);
+  // Left everywhere on purpose is an answer too, which new words that name no tags keep.
+  store.write((ctx) =>
+    supersedePrinciple(ctx, always, {
+      ...rest,
+      target: { scope: KnowledgeScope.You },
+      topicKey: 'work.always',
+      statement: 'always, reworded',
+    }),
+  );
+  expect(untagged()).toEqual([renewed]);
+  expect(list(project.id, { within: { parts: ['apps/desktop'], areas: [] } })).toEqual([
+    'ui.tables words',
+  ]);
+  expect(searchPrinciples(store.db, project.id, 'tables', 5).map((p) => p.tags)).toEqual([desktop]);
+  expect(suggestionsKept(store.db, project.id, 5)).toEqual({ sure: 3, kept: 2 });
+
+  // The builder's own record is of no one repository, so the whole write is refused.
+  const everyProject = state('work.every', { scope: KnowledgeScope.You });
+  expect(() =>
+    store.write((ctx) =>
+      tagRecords(ctx, project.id, {
+        records: [tag(renewed, desktop), tag(everyProject, desktop)],
+        suggested: { sure: 0, kept: 0 },
+      }),
+    ),
+  ).toThrow(/names no part/);
+  expect(untagged()).toEqual([everyProject, renewed]);
 });

@@ -8,6 +8,7 @@ export {
   raiseProductCallCard,
 } from './card';
 export {
+  landedRunsDueHourly,
   openChecksOf,
   recentlyLandedRuns,
   runLanded,

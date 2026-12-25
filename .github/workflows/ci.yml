@@ -388,11 +388,13 @@ jobs:
       - run: cargo metadata --locked --format-version 1 --manifest-path apps/desktop/src-tauri/Cargo.toml > /dev/null
       - run: make deny
 
-  # Asks for the failed e2e jobs of a push to main to run once more, so a flaky browser test doesn't
-  # keep the build from installing (decisions/2026-12-07-main-reruns-failed-e2e-once.md). It asks
-  # ci-rerun.yml, because a run can't be rerun while this job is part of it. Every required job is a
-  # need, so one failing beside e2e leaves the run red. No ruleset requires it.
-  rerun-e2e:
+  # A push to main that ends red runs its failed jobs once more, whatever failed, so a flaky test doesn't keep the
+  # build from installing. After that, a desktop job no macOS runner took gets up to two more tries, and anything
+  # else starts main-failures.yml at once, since GitHub runs its schedule hours late. One job decides, so a run is
+  # never asked for twice. It asks other workflows because this job is part of the run: a run can't be rerun, and
+  # the report can't count it, until it has finished. No ruleset requires it
+  # (decisions/2026-12-24-main-reruns-any-failed-check-once-then-reports.md).
+  main-red:
     needs:
       [
         gate-static,
@@ -405,29 +407,78 @@ jobs:
         cargo-deny,
       ]
     if: >-
-      ${{ !cancelled()
+      ${{ always()
       && github.event_name == 'push'
       && github.ref == 'refs/heads/main'
-      && github.run_attempt == 1
-      && needs.gate-e2e.result == 'failure'
-      && !contains(needs.*.result, 'cancelled')
-      && needs.gate-static.result != 'failure'
-      && needs.gate-test.result != 'failure'
-      && needs.desktop-scope.result != 'failure'
-      && needs.desktop.result != 'failure'
-      && needs.policy.result != 'failure'
-      && needs.dependency-review.result != 'failure'
-      && needs.cargo-deny.result != 'failure' }}
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
+      checks: read
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-        run: gh workflow run ci-rerun.yml --ref main -f run_id="$RUN_ID"
+        run: |
+          ask() { gh workflow run "$1" --ref main -f run_id="$GITHUB_RUN_ID"; }
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
+            ask ci-rerun.yml
+            exit 0
+          fi
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.conclusion) \(.id)"')"
+          if [ "$GITHUB_RUN_ATTEMPT" -le 3 ] && ! grep -q '^failure' <<< "$jobs"; then
+            while read -r _ job; do
+              [ -n "$job" ] || continue
+              notes="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
+              if grep -q 'not acquired by Runner' <<< "$notes"; then
+                ask ci-rerun.yml
+                exit 0
+              fi
+            done <<< "$jobs"
+          fi
+          ask main-failures.yml
+
+  # As in release-dry-run.yml: a pull request's desktop job no macOS runner took within 15 minutes gets up to three
+  # more tries, when nothing else failed. On main, main-red asks. 10db reruns the pull requests of its own tasks
+  # (branches 10db/...) itself. A fork's token can't ask
+  # (decisions/2026-12-24-a-mac-check-no-runner-took-asks-again.md).
+  rerun-desktop:
+    needs: [gate-static, gate-test, gate-e2e, desktop, policy, dependency-review, cargo-deny]
+    if: >-
+      ${{ always()
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && !startsWith(github.head_ref, '10db/')
+      && github.run_attempt <= 3
+      && needs.desktop.result != 'success'
+      && needs.desktop.result != 'skipped'
+      && needs.gate-static.result == 'success'
+      && needs.gate-test.result == 'success'
+      && needs.gate-e2e.result == 'success'
+      && needs.policy.result == 'success'
+      && needs.cargo-deny.result == 'success'
+      && needs.dependency-review.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.conclusion == "cancelled") | .id')"
+          for job in $jobs; do
+            notes="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')"
+            if grep -q 'not acquired by Runner' <<< "$notes"; then
+              gh workflow run ci-rerun.yml --ref main -f run_id="$GITHUB_RUN_ID"
+              exit 0
+            fi
+          done
+          echo "No job of this run lacked a runner; nothing to rerun"
 
   # Comments on a pull request with its tests added, seconds added and test lines per code line, and
   # the e2e seconds per spec file (decisions/2026-11-06-pull-requests-report-their-test-cost.md,

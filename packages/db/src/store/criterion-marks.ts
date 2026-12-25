@@ -7,7 +7,7 @@ import {
   type ProjectId,
   type TaskId,
 } from '@10db/contracts';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader, WriteContext } from './store';
 
@@ -71,6 +71,7 @@ export function criterionMarksOf(db: DbReader, taskId: TaskId): CriterionMarkTyp
 export function criterionMarksOfProject(
   db: DbReader,
   projectId: ProjectId,
+  only?: SQL,
 ): Map<TaskId, CriterionMarkType[]> {
   const rows = db
     .select()
@@ -81,7 +82,7 @@ export function criterionMarksOfProject(
         db
           .select({ id: schema.tasks.id })
           .from(schema.tasks)
-          .where(eq(schema.tasks.projectId, projectId)),
+          .where(and(eq(schema.tasks.projectId, projectId), only)),
       ),
     )
     .orderBy(asc(sql`rowid`))

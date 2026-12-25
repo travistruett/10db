@@ -1,4 +1,5 @@
 import {
+  hasTags,
   KnowledgeItemKind,
   KnowledgeScope,
   KnowledgeState,
@@ -371,6 +372,7 @@ export function ProposalActions({
             kind: principle.kind,
             topicKey: principle.topicKey,
           }}
+          suggestAtOnce={!hasTags(tags)}
           pending={accept.isPending}
           error={accept.error?.message ?? null}
           preview={({ target, ...text }) =>

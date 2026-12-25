@@ -434,6 +434,21 @@
         display: grid;
         place-items: center;
       }
+      .ptile.site {
+        background: #41c7b9;
+        color: #103c48;
+      }
+      .ptile.org {
+        background: #af88eb;
+        color: #103c48;
+      }
+      .row .ptile {
+        flex: none;
+        width: 15px;
+        height: 15px;
+        border-radius: 4px;
+        font-size: 8.5px;
+      }
       .proj svg {
         margin-left: auto;
         width: 13px;
@@ -485,11 +500,12 @@
       }
       .glance {
         display: grid;
-        grid-template-columns: repeat(5, minmax(112px, 1fr));
+        grid-template-columns: repeat(5, minmax(max-content, 1fr));
         gap: 10px;
         margin-bottom: 20px;
       }
       .tile {
+        min-width: 112px;
         background: var(--bg1);
         border-radius: 10px;
         padding: 10px 12px;
@@ -500,6 +516,11 @@
         font-weight: 600;
         color: var(--fg1);
         line-height: 1.15;
+      }
+      .tile small {
+        font-size: 11.5px;
+        font-weight: 400;
+        color: var(--dim);
       }
       .tile span {
         display: flex;
@@ -516,6 +537,11 @@
         border-radius: 50%;
         flex: none;
         display: inline-block;
+      }
+      .tile span i.swatch {
+        width: 12px;
+        border-radius: 3px;
+        background: repeating-linear-gradient(135deg, var(--blue) 0 4px, var(--bg2) 4px 8px);
       }
       .tile.zero b,
       .tile.zero span {
@@ -541,19 +567,18 @@
       }
       .row {
         display: grid;
-        grid-template-columns: 90px minmax(0, 1fr);
-        gap: 14px;
-        padding: 11px 14px;
-        align-items: start;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 4px 14px;
+        padding: 10px 14px;
+        align-items: baseline;
         box-shadow: inset 0 -1px 0 var(--bg0);
       }
       .row:last-child {
         box-shadow: none;
       }
-      .row .k {
+      .row .ago {
         font-size: 11px;
-        font-weight: 600;
-        padding-top: 2px;
+        color: var(--dim);
       }
       .row .t {
         font-size: 13px;
@@ -564,22 +589,14 @@
         text-overflow: ellipsis;
       }
       .row .s {
+        display: flex;
+        align-items: center;
+        gap: 7px;
         font-size: 11.5px;
-        color: var(--dim);
+        color: var(--fg0);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-      }
-      .ring {
-        display: inline-block;
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--yellow);
-        box-shadow:
-          0 0 0 2px var(--bg1),
-          0 0 0 3.2px var(--yellow);
-        flex: none;
       }
       .pbar {
         display: flex;
@@ -589,6 +606,14 @@
         font-size: 13px;
         color: var(--fg1);
         font-weight: 500;
+      }
+      .pbar em {
+        flex: none;
+        width: 74px;
+        font-style: normal;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--yellow);
       }
       .pbar .bars {
         flex: 1;
@@ -2198,12 +2223,12 @@
                 </button>
                 <button class="nv" data-go="workbench">
                   <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
-                    <path d="M14.5 5.5l4 4" />
-                    <path d="M12 8l-5 -5l-4 4l5 5" />
-                    <path d="M7 8l-1.5 1.5" />
-                    <path d="M16 12l5 5l-4 4l-5 -5" />
-                    <path d="M16 17l-1.5 1.5" /></svg
+                    <path d="M3 12l3 0" />
+                    <path d="M12 3l0 3" />
+                    <path d="M7.8 7.8l-2.2 -2.2" />
+                    <path d="M16.2 7.8l2.2 -2.2" />
+                    <path d="M7.8 16.2l-2.2 2.2" />
+                    <path d="M12 12l9 3l-4 2l-2 4l-3 -9" /></svg
                   ><span class="lbl">UI Workbench</span>
                 </button>
                 <button class="nv" data-go="knowledge">
@@ -2238,43 +2263,41 @@
                   <div class="tabs"><span class="on">Live</span><span>Metrics</span></div>
                   <div class="glance">
                     <div class="tile">
-                      <b>3</b><span><i class="ring"></i>runs wait on you</span>
-                    </div>
-                    <div class="tile zero">
-                      <b>0</b><span><i style="background: var(--red)"></i>failed</span>
+                      <b>3</b><span><i style="background: var(--yellow)"></i>need you</span>
                     </div>
                     <div class="tile">
-                      <b>3</b><span><i style="background: var(--blue)"></i>running · 1 queued</span>
+                      <b>3 <small>of 4 lanes</small></b
+                      ><span><i style="background: var(--blue)"></i>running</span>
                     </div>
                     <div class="tile">
-                      <b>2</b
-                      ><span><i style="background: var(--violet)"></i>pull requests open</span>
+                      <b>2</b><span><i class="swatch"></i>pull requests open</span>
                     </div>
                     <div class="tile">
                       <b>6</b><span><i style="background: var(--green)"></i>merged today</span>
                     </div>
+                    <div class="tile zero">
+                      <b>0</b><span><i style="background: var(--dim)"></i>stopped</span>
+                    </div>
                   </div>
-                  <p class="sect">Needs you <em>3 cards</em></p>
+                  <p class="sect">Needs you</p>
                   <div class="rows">
                     <div class="row">
-                      <span class="k" style="color: var(--blue)">Plan to approve</span>
-                      <div>
-                        <div class="t">Trial teams: store trial_ends_at and show the banner</div>
-                        <div class="s">3 tasks · Careful · orgtools</div>
+                      <div class="t">A change touches “Database migrations”. Let it merge?</div>
+                      <span class="ago">4m ago</span>
+                      <div class="s">
+                        <span class="ptile org">o</span>Store trial_ends_at on teams
                       </div>
                     </div>
                     <div class="row">
-                      <span class="k" style="color: var(--yellow)">Look</span>
-                      <div>
-                        <div class="t">db/migrations/0042_trial_teams.sql</div>
-                        <div class="s">A Watchpoint you set · held for your Merge</div>
-                      </div>
+                      <div class="t">A task's plan is ready. Start building?</div>
+                      <span class="ago">12m ago</span>
+                      <div class="s"><span class="ptile site">.a</span>Add a download page</div>
                     </div>
                     <div class="row">
-                      <span class="k" style="color: var(--cyan)">Proposal</span>
-                      <div>
-                        <div class="t">Keep as a principle: money is stored as integer cents</div>
-                        <div class="s">Proposed by a lane · billing</div>
+                      <div class="t">Make this a principle? Empty states say what to do next</div>
+                      <span class="ago">1h ago</span>
+                      <div class="s">
+                        <span class="ptile org">o</span>Rewrite the empty billing page
                       </div>
                     </div>
                   </div>
@@ -2294,25 +2317,23 @@
                             );
                           "
                         ></i
-                        ><i style="flex: 2; background: var(--bg2)"></i
-                      ></span>
+                        ><i style="flex: 2; background: var(--bg2)"></i></span
+                      ><em></em>
                     </div>
                     <div class="pbar">
-                      <span class="ptile" style="background: #41c7b9; color: #103c48">.a</span
-                      >10db.app<span class="bars"
+                      <span class="ptile site">.a</span>10db.app<span class="bars"
                         ><i style="flex: 2; background: var(--green)"></i
                         ><i style="flex: 1; background: var(--blue)"></i
                         ><i style="flex: 1; background: var(--yellow)"></i
-                        ><i style="flex: 3; background: var(--bg2)"></i
-                      ></span>
+                        ><i style="flex: 3; background: var(--bg2)"></i></span
+                      ><em>1 needs you</em>
                     </div>
                     <div class="pbar">
-                      <span class="ptile" style="background: #af88eb; color: #103c48">o</span
-                      >orgtools<span class="bars"
+                      <span class="ptile org">o</span>orgtools<span class="bars"
                         ><i style="flex: 1; background: var(--green)"></i
                         ><i style="flex: 1; background: var(--yellow)"></i
-                        ><i style="flex: 4; background: var(--bg2)"></i
-                      ></span>
+                        ><i style="flex: 4; background: var(--bg2)"></i></span
+                      ><em>2 need you</em>
                     </div>
                   </div>
                 </div>
@@ -2408,12 +2429,12 @@
               ><b>Radar</b><span>Keeps up with the field, and proves what helped.</span></button
             ><button type="button" class="fr" data-k="workbench">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
-                <path d="M14.5 5.5l4 4" />
-                <path d="M12 8l-5 -5l-4 4l5 5" />
-                <path d="M7 8l-1.5 1.5" />
-                <path d="M16 12l5 5l-4 4l-5 -5" />
-                <path d="M16 17l-1.5 1.5" /></svg
+                <path d="M3 12l3 0" />
+                <path d="M12 3l0 3" />
+                <path d="M7.8 7.8l-2.2 -2.2" />
+                <path d="M16.2 7.8l2.2 -2.2" />
+                <path d="M7.8 16.2l-2.2 2.2" />
+                <path d="M12 12l9 3l-4 2l-2 4l-3 -9" /></svg
               ><b>UI Workbench</b><span>Mark it up yourself, or send someone a link.</span></button
             ><button type="button" class="fr" data-k="knowledge">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
@@ -2542,7 +2563,7 @@
                       <div class="steps">
                         <div class="step">
                           <i class="sdot" style="background: var(--green)"></i>Plan<em
-                            >Opus 5.5 · high</em
+                            >Opus 5.6 · high</em
                           >
                         </div>
                         <div class="step">
@@ -2552,7 +2573,7 @@
                         </div>
                         <div class="step">
                           <i class="sdot" style="background: var(--blue)"></i>Build<em
-                            >Opus 5.5 · high</em
+                            >Opus 5.6 · high</em
                           >
                         </div>
                         <div class="step">
@@ -2612,7 +2633,8 @@
               <p>
                 A fast <b>judge</b> answers most of what an agent would ask you and stops only at
                 what's truly risky. The rest goes to the right person in Slack, in plain words, and
-                the work picks up when they answer.
+                the work picks up when they answer. Yours wait in your Inbox, on your Mac or your
+                phone.
               </p>
               <p class="learn">
                 <a href="/guide#decide">What is a decision model? See the field guide →</a>
@@ -2691,7 +2713,7 @@
                         <span>Who a Question Goes To</span><em>Jev 1.14</em><b>80%</b>
                       </div>
                       <div class="dec">
-                        <span>Second Opinion on Harm</span><em>Sonnet 5.5</em><b>70%</b>
+                        <span>Second Opinion on Harm</span><em>Sonnet 5.6</em><b>70%</b>
                       </div>
                     </div>
                     <div class="card app">
@@ -2728,7 +2750,8 @@
               <p>
                 Radar scans each project and picks what's worth watching: release notes, security
                 bulletins, the AI labs' prompting advice. What it finds becomes changes
-                <b>specific to your project</b>, and your evals prove they worked.
+                <b>specific to your project</b>, and your evals check the ones that touch your AI
+                features.
               </p>
               <div class="stage">
                 <div class="shots two">
@@ -2800,12 +2823,12 @@
             <article class="fp" id="p-workbench" data-k="workbench">
               <div class="eyebrow">
                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M3 21h4l13 -13a1.5 1.5 0 0 0 -4 -4l-13 13v4" />
-                  <path d="M14.5 5.5l4 4" />
-                  <path d="M12 8l-5 -5l-4 4l5 5" />
-                  <path d="M7 8l-1.5 1.5" />
-                  <path d="M16 12l5 5l-4 4l-5 -5" />
-                  <path d="M16 17l-1.5 1.5" /></svg
+                  <path d="M3 12l3 0" />
+                  <path d="M12 3l0 3" />
+                  <path d="M7.8 7.8l-2.2 -2.2" />
+                  <path d="M16.2 7.8l2.2 -2.2" />
+                  <path d="M7.8 16.2l-2.2 2.2" />
+                  <path d="M12 12l9 3l-4 2l-2 4l-3 -9" /></svg
                 >UI Workbench<span class="count">05 / 07</span>
               </div>
               <h2>Click what's wrong. Or send a link to someone who knows.</h2>
@@ -2953,7 +2976,7 @@
                       <b>Document facts</b
                       ><small>Bar: the right amount and date from 95% of passages</small>
                     </div>
-                    <span class="mdl">Sonnet 5.5 · 6/6 gates</span>
+                    <span class="mdl">Sonnet 5.6 · 6/6 gates</span>
                     <span class="dots"
                       ><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i
                       ><i class="g"></i><i class="g"></i

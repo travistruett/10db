@@ -263,6 +263,10 @@ import type {
   ProjectId,
   ProjectInput,
   ProjectPartsDto,
+  TagRecords,
+  TagRecordsDto,
+  TagSuggestionAsk,
+  TagSuggestionsDto,
   ProjectPatch,
   ProjectViewDto,
   RoutingRuleDto,
@@ -1691,6 +1695,14 @@ export interface ApiServices extends PlanRecordServices {
   listKnowledge(projectId: ProjectId, query: KnowledgeListQuery): KnowledgeListDto;
   /** The parts of the project's repository, and the current records each could hold. */
   projectParts(projectId: ProjectId, signal?: AbortSignal): Promise<ProjectPartsDto>;
+  /** What records could be tagged with, asked of the project's own account; writes nothing. */
+  suggestTags(
+    projectId: ProjectId,
+    ask: TagSuggestionAsk,
+    signal?: AbortSignal,
+  ): Promise<TagSuggestionsDto>;
+  /** Tags several current records in one write, in place. */
+  tagRecords(projectId: ProjectId, body: TagRecords): TagRecordsDto;
   /** Records a decision; with `dryRun` writes nothing and says what would be written. */
   recordDecision(projectId: ProjectId, body: DecisionWrite): DecisionItem | KnowledgeDryRunDto;
   /** Replaces a current decision; a decision that isn't current is a ConflictError naming the one that is. */

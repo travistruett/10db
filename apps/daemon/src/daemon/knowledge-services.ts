@@ -1,16 +1,24 @@
 import {
   InvalidError,
+  KnowledgeItemKind,
+  KnowledgeScope,
   KnowledgeState,
+  NO_TAGS,
   ProposalKind,
   type DecisionItem,
   type KnowledgeDryRunDto,
   type KnowledgeItemDto,
-  type KnowledgeScope,
   type KnowledgeSearchState,
   type PrincipleDto,
   type PrincipleItem,
   type ProposalDto,
   type ProposalId,
+  type ProjectDto,
+  type ProjectId,
+  type TagSuggestionAsk,
+  DecisionId,
+  PrincipleId,
+  TAG_PAGE,
 } from '@10db/contracts';
 import {
   BUILDER_HANDLE,
@@ -18,7 +26,13 @@ import {
   getPrinciple,
   getProject,
   getProposalDto,
+  listDecisions,
+  listKinds,
+  listPrinciples,
   listProposals,
+  suggestionsKept,
+  tagRecords,
+  untaggedIds,
   type WriteContext,
 } from '@10db/db';
 import type { ApiServices } from '../api';
@@ -46,15 +60,24 @@ import {
   withdrawDecisionRecord,
   withdrawPrincipleRecord,
 } from '../knowledge';
+import type { TagSuggester } from '../tag-suggestions';
 
 /** How many of the latest commits say how busy a part is. */
 const RECENT_CHANGES = 200;
+
+/** Sure suggestions stop arriving ticked once the builder changed or left out more than 1 in 5 of the last ones. */
+const TRUSTED_SHARE = 0.8;
+const TRUSTED_OVER_SAVES = 5;
+/** Fewer than this many say nothing yet. */
+const TRUST_NEEDS = 10;
 
 /** The builder-facing knowledge routes' side of the services (docs/knowledge-api.md). */
 export type KnowledgeApiServices = Pick<
   ApiServices,
   | 'listKnowledge'
   | 'projectParts'
+  | 'suggestTags'
+  | 'tagRecords'
   | 'recordDecision'
   | 'supersedeDecision'
   | 'withdrawDecision'
@@ -82,6 +105,7 @@ export function createKnowledgeServices(deps: {
   /** False when a search index could not be rebuilt at start. */
   readonly searchAvailable: boolean;
   readonly git: Pick<Git, 'survey'>;
+  readonly suggestTags: TagSuggester;
 }): KnowledgeApiServices {
   const { state } = deps;
   const db = state.db;
@@ -140,6 +164,47 @@ export function createKnowledgeServices(deps: {
     return { proposal, principle: proposal.principle };
   }
 
+  /** The records a question is about, with the words it reads; the draft being written has no record. */
+  function asked(
+    projectId: ProjectId,
+    ask: TagSuggestionAsk,
+  ): {
+    readonly record: KnowledgeItemDto | null;
+    readonly text: string;
+    readonly ofProject: boolean;
+  }[] {
+    if ('text' in ask) return [{ record: null, ...ask }];
+    const ids = untaggedIds(db, projectId, ask.untagged).slice(0, TAG_PAGE);
+    const records =
+      ask.untagged === KnowledgeItemKind.Decision
+        ? listDecisions(db, { projectId, ids: ids.map((id) => DecisionId.parse(id)) }).map(
+            decisionItem,
+          )
+        : listPrinciples(db, { projectId, ids: ids.map((id) => PrincipleId.parse(id)) }).map(
+            principleItem,
+          );
+    return records.map((record) => ({
+      record,
+      text:
+        record.kind === KnowledgeItemKind.Decision
+          ? `${record.question} ${record.choice}. ${record.rationale}`
+          : `${record.statement} ${record.rationale ?? ''}`,
+      ofProject: record.scope === KnowledgeScope.Project,
+    }));
+  }
+
+  /** The parts the repository has now; none when git can't read it. */
+  async function partsNow(project: ProjectDto, signal: AbortSignal | undefined) {
+    const survey = await deps.git.survey(project.repoPath, 0, signal);
+    return 'refused' in survey ? [] : partTree(survey.files, [], project.areas);
+  }
+
+  /** Whether the builder has kept enough of the sure suggestions lately for them to arrive ticked. */
+  function sureEnough(projectId: ProjectId): boolean {
+    const { sure, kept } = suggestionsKept(db, projectId, TRUSTED_OVER_SAVES);
+    return sure < TRUST_NEEDS || kept / sure >= TRUSTED_SHARE;
+  }
+
   return {
     listKnowledge: (projectId, query) => knowledgeList(db, projectId, query, search),
 
@@ -159,6 +224,32 @@ export function createKnowledgeServices(deps: {
         records,
         gone: read === null ? [] : named.filter((path) => !known.has(path)).sort(),
       };
+    },
+
+    async suggestTags(projectId, ask, signal) {
+      const project = getProject(db, projectId);
+      const records = asked(projectId, ask);
+      const found = await deps.suggestTags(
+        projectId,
+        records,
+        { parts: await partsNow(project, signal), kinds: listKinds(db) },
+        signal,
+      );
+      if (typeof found === 'string')
+        return { suggestions: [], tickSure: false, unavailable: found };
+      return {
+        // A record the answer passed over is still shown, as one to look at.
+        suggestions: records.map(({ record }, i) => ({
+          record,
+          ...(found.get(i) ?? { tags: NO_TAGS, sure: false }),
+        })),
+        tickSure: sureEnough(projectId),
+        unavailable: null,
+      };
+    },
+    tagRecords(projectId, body) {
+      getProject(db, projectId);
+      return { tagged: state.write((ctx) => tagRecords(ctx, projectId, body)) };
     },
 
     recordDecision(projectId, { dryRun: dry, ...body }) {

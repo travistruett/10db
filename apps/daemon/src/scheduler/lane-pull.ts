@@ -301,14 +301,18 @@ export function createLanePull(deps: LanePullDeps): LanePull {
     candidates: ReturnType<typeof proposeCandidates>['candidates'],
     mayTake: (task: TaskDto) => boolean,
   ): TaskDto | typeof StartGateAnswer.Checking | null {
-    const owed = new Set(listOwedTasks(db).map((t) => t.id));
-    const held = heldFollowUps(db);
+    // Read once a task passes the picker's own rules, which on most ticks none does.
+    let owed: ReadonlySet<TaskId> | null = null;
+    let held: ReadonlySet<TaskId> | null = null;
     const tasks = new Map(candidates.map((candidate) => [candidate.task.id, candidate.task]));
     // Set from inside the callback, so held in an object the type checker does not narrow.
     const read = { checking: false };
     const next = nextToPull(candidates, (id) => {
       if (read.checking) return true;
-      if (owed.has(id) || held.has(id) || tried.get(project.id)?.has(id)) return true;
+      if (tried.get(project.id)?.has(id)) return true;
+      owed ??= new Set(listOwedTasks(db).map((t) => t.id));
+      held ??= heldFollowUps(db);
+      if (owed.has(id) || held.has(id)) return true;
       if (deps.joiningProblem(id) !== null) return true;
       const task = tasks.get(id);
       if (task === undefined) return true;

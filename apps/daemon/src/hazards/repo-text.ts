@@ -4,6 +4,8 @@ import type { Git } from '../git';
 const MAX_FILES = 60;
 const MAX_FILE_BYTES = 48 * 1024;
 const MAX_TOTAL_CHARS = 300_000;
+/** The most bytes of a file read whole, to see what it still names. */
+const MAX_WHOLE_BYTES = 4 * 1024 * 1024;
 /** The most lines of a file the model is given, and the most characters of a line. */
 const MAX_LINES = 400;
 const MAX_LINE_CHARS = 240;
@@ -54,6 +56,26 @@ function isScript(path: string): boolean {
 
 function cut(line: string): string {
   return line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS - 1)}…` : line;
+}
+
+/**
+ * Each of `paths` as `commit` holds it, whole, for a check in code: no model reads it, so no text
+ * budget or line cut applies. A path that is not a regular file of at most `MAX_WHOLE_BYTES` is absent.
+ */
+export async function readWholeFiles(
+  git: Pick<Git, 'fileAt' | 'operation'>,
+  repoPath: string,
+  commit: string,
+  paths: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  return git.operation(async () => {
+    const texts = new Map<string, string>();
+    for (const path of new Set(paths)) {
+      const found = await git.fileAt(repoPath, commit, path, MAX_WHOLE_BYTES);
+      if (found.kind === 'file') texts.set(path, found.text);
+    }
+    return texts;
+  });
 }
 
 /**

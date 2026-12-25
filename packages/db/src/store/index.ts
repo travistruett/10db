@@ -50,6 +50,7 @@ export * from './kinds';
 export * from './knowledge';
 export * from './knowledge-list';
 export * from './knowledge-search';
+export * from './tagging';
 export * from './principles';
 export * from './landing-groups';
 export * from './local-copies';

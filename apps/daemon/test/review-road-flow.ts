@@ -51,9 +51,24 @@ export const plainDoorLaunch: DoorLaunch = ({ entry, dir }) =>
     dispose: () => Promise.resolve(),
   });
 
+/**
+ * Script for a detached stand-in: it keeps the process up until the test run that started it is gone. A run
+ * ended by a signal, as `timeout` ends one, never reaches the teardown that would stop the process. Only
+ * ESRCH means gone: a sandboxed process may not signal the run, which is EPERM.
+ */
+export const UNTIL_TEST_RUN_ENDS = `
+setInterval(() => {
+  try {
+    process.kill(${String(process.pid)}, 0);
+  } catch (error) {
+    if (error.code === 'ESRCH') process.exit();
+  }
+}, 1000);
+`;
+
 /** In place of `cloudflared`: a process that idles until it is signalled. */
 export const idleCloudflared: TunnelLaunch = () =>
-  spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], {
+  spawn(process.execPath, ['-e', UNTIL_TEST_RUN_ENDS], {
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH },

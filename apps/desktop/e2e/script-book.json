@@ -1305,6 +1305,31 @@
       }
     ]
   ],
+  "Note the Codex run": [
+    [
+      {
+        "do": "tool",
+        "toolName": "Write",
+        "input": {
+          "file_path": "notes/codex.txt",
+          "content": "ran on codex\n"
+        }
+      },
+      {
+        "do": "mcp",
+        "tool": "commit",
+        "args": {
+          "opId": "op-e2e-codex-commit",
+          "paths": ["notes/codex.txt"],
+          "message": "Add notes/codex.txt"
+        }
+      },
+      {
+        "do": "turn_complete",
+        "text": "Wrote notes/codex.txt and committed it."
+      }
+    ]
+  ],
   "Chat: Suggest acceptance criteria": [
     [
       {

@@ -16,6 +16,8 @@ import {
   DecisionEdit,
   DecisionId,
   DecisionWrite,
+  TagRecords,
+  TagSuggestionAsk,
   DomainError,
   KnowledgeListQuery,
   KnowledgeReason,
@@ -1292,6 +1294,26 @@ export function createApp(deps: ApiDeps) {
           c.req.raw.signal,
         ),
       ),
+    )
+    .post(
+      '/projects/:projectId/tag-suggestions',
+      validator('json', (value): TagSuggestionAsk => TagSuggestionAsk.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.suggestTags(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('json'),
+            c.req.raw.signal,
+          ),
+        ),
+    )
+    .patch(
+      '/projects/:projectId/tags',
+      validator('json', (value): TagRecords => TagRecords.parse(value)),
+      (c) =>
+        c.json(
+          deps.services.tagRecords(ProjectId.parse(c.req.param('projectId')), c.req.valid('json')),
+        ),
     )
     .post(
       '/projects/:projectId/decisions',
