@@ -208,7 +208,6 @@ import { createReporterLaunch } from './reporter-launch';
 import { createStakeholderApiServices } from './stakeholder-services';
 import {
   boundTeam,
-  cleanUpSlackSignIns,
   createReplyWatches,
   createSlackClients,
   createSlackConnections,
@@ -3643,7 +3642,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // one. A send that was mid-post is looked for by its workspace's reply watch.
   for (const after of state.write((ctx) => sweepDrafts(ctx, draftOpts))) after();
   // Slack tokens are kept by workspace: the old single item and contacts of no signed-in workspace go.
-  if (slackClients !== null) cleanUpSlackSignIns({ state, keychain: judgeKeychain, log: logger });
   // Labels say what each item is, and items of removed accounts or workspaces are reported once.
   void tidyKeychain({ state, keychain: judgeKeychain, slack: slackClients !== null, log: logger });
   const slackConnections = createSlackConnections({ state, off: slackClients === null });

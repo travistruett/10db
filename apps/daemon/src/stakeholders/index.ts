@@ -14,7 +14,6 @@ export { stakeholderOptions } from './compose';
 export { OPTION_LETTERS } from './letters';
 export {
   boundTeam,
-  cleanUpSlackSignIns,
   projectSlack,
   readSlackWorkspaces,
   removeSlackWorkspace,
