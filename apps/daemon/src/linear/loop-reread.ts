@@ -23,7 +23,6 @@ import { linkHolderOf, queueIssueCheck } from './loop';
 
 const HOUR_MS = 60 * 60_000;
 
-/** How long after the first miss, second miss and every later miss the run is tried again. */
 const RETRY_AFTER_MS = { first: HOUR_MS, second: 6 * HOUR_MS, later: 24 * HOUR_MS } as const;
 
 /** The app setting that holds one run's tries and its next time. */
@@ -32,7 +31,6 @@ const rereadKey = (id: WorkstreamId): string => `loop-reread.${id}`;
 const RereadState = z.strictObject({ tries: z.number().int().min(1), nextAt: z.iso.datetime() });
 type RereadState = z.infer<typeof RereadState>;
 
-/** How long to wait after the `tries`th miss in a row: 1 hour after the first, 6 after the second, then a day. */
 function nextTryAfter(tries: number): number {
   if (tries <= 1) return RETRY_AFTER_MS.first;
   return tries === 2 ? RETRY_AFTER_MS.second : RETRY_AFTER_MS.later;
@@ -68,12 +66,6 @@ export interface RereadLoopDeps {
   };
   /** Called with an issue's link holder once its status check is queued, so the reporter picks it up. */
   readonly onQueued?: (holder: TaskId) => void;
-}
-
-export interface RereadLoopResult {
-  readonly read: number;
-  readonly missed: number;
-  readonly waiting: number;
 }
 
 /** Records a miss: one more try, the next time, and the notice that says why and when. */
@@ -117,15 +109,10 @@ function afterRead(deps: RereadLoopDeps, id: WorkstreamId): void {
 }
 
 /**
- * Reads again each recently landed run that has no usable acceptance read, one at a time. A run that can't be read
- * is tried less often (1 hour after the first miss, 6 after the second, then daily) and gets one notice that says
- * why and when it is tried next; a read deletes its back-off. A run is looked at only inside the sweep's window, so
- * the tries end 30 days after the landing. Never throws: a run it can't handle is logged and left for the next pass.
+ * Reads again, one run at a time, each recently landed run that has no usable acceptance read. The tries end with
+ * the sweep's 30-day window. Never throws: a run it can't handle is logged and left for the next pass.
  */
-export async function rereadLoopRuns(deps: RereadLoopDeps): Promise<RereadLoopResult> {
-  let read = 0;
-  let missed = 0;
-  let waiting = 0;
+export async function rereadLoopRuns(deps: RereadLoopDeps): Promise<void> {
   const stopping = () => deps.signal.aborted;
   for (const id of deps.ids) {
     // Most runs need no read and end without a real wait, so the loop gives the event loop its own turns.
@@ -133,16 +120,12 @@ export async function rereadLoopRuns(deps: RereadLoopDeps): Promise<RereadLoopRe
     if (stopping()) break;
     try {
       const kept = stateOf(deps.state.db, id);
-      if (kept !== null && Date.parse(kept.nextAt) > deps.nowMs) {
-        waiting += 1;
-        continue;
-      }
+      if (kept !== null && Date.parse(kept.nextAt) > deps.nowMs) continue;
       const outcome = await deps.runner.rereadAcceptance(id, deps.signal);
       // A completed read has committed evidence to settle. Stopping an unfinished read is no miss.
       if (outcome !== 'read' && stopping()) break;
       if (outcome === 'read') {
         afterRead(deps, id);
-        read += 1;
       } else if (outcome === 'not_needed') {
         if (kept !== null)
           deps.state.write((ctx) => {
@@ -150,11 +133,9 @@ export async function rereadLoopRuns(deps: RereadLoopDeps): Promise<RereadLoopRe
           });
       } else {
         recordMiss(deps, id, outcome);
-        missed += 1;
       }
     } catch (error) {
       deps.log.warn({ err: error, workstreamId: id }, 'could not read a landed run again');
     }
   }
-  return { read, missed, waiting };
 }
