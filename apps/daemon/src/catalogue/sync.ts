@@ -1,9 +1,10 @@
 import { CatalogueAttempt, CatalogueSource, type CatalogueStatusDto } from '@10db/contracts';
 import { getAppSetting, readAppSetting, setAppSetting, type DbReader } from '@10db/db';
 import { z } from 'zod';
-import { createSyncSchedule, type Clock } from '../clock';
+import type { Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
+import { createSyncSchedule } from '../sync-schedule';
 import { Catalogue, CATALOGUE_URL, CatalogueError, parseCatalogue } from './source';
 
 /** models.dev is checked daily; it updates within hours, and only a real change counts. */

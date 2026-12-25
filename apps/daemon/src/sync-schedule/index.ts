@@ -1,5 +1,5 @@
+import type { Clock, Timer } from '../clock';
 import type { Logger } from '../log';
-import type { Clock, Timer } from './index';
 
 /** The wait before the retry after one failure; each further failure in a row doubles it, up to the cap. */
 const RETRY_BASE_MS = 15 * 60 * 1000;
