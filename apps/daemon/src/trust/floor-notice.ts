@@ -57,13 +57,13 @@ export function floorNoticeText(
   const cause = floorCause(reason, context.detail ?? '');
   switch (reason) {
     case FloorReason.Setting:
-      return `10db's rules judge this session, not auto mode: ${cause}. ${CARD}`;
+      return `10db's rules judge this session, not auto mode: ${cause}. ${context.attended ? CARD : SKIP}`;
     case FloorReason.NoJudge:
       return `10db's rules judge this session: ${cause}. ${context.attended ? CARD : SKIP}`;
     case FloorReason.JudgeUnavailable:
       return `${cause}, so 10db's rules judge calls until it answers again.`;
     case FloorReason.LeftAutoMode:
-      return `${cause}, so 10db's rules judge its calls from here. ${CARD}`;
+      return `${cause}, so 10db's rules judge its calls from here. ${context.attended ? CARD : SKIP}`;
   }
 }
 

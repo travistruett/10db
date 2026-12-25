@@ -42,6 +42,18 @@ describe('floorNoticeText', () => {
         "10db's rules judge this session: 10db's judge needs an account that can power Decisions and its Limits switch on in Settings › Decisions. A call those rules can't settle is skipped, not asked about.",
       ],
       [
+        'the setting, in a lane',
+        FloorReason.Setting,
+        false,
+        `10db's rules judge this session, not auto mode: "Lanes decide routine permissions" is off in Settings. A call those rules can't settle is skipped, not asked about.`,
+      ],
+      [
+        'left auto mode, in a lane',
+        FloorReason.LeftAutoMode,
+        false,
+        "Claude Code stopped running in auto mode during this session, so 10db's rules judge its calls from here. A call those rules can't settle is skipped, not asked about.",
+      ],
+      [
         'the judge unavailable',
         FloorReason.JudgeUnavailable,
         false,
