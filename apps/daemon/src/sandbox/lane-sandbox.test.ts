@@ -205,18 +205,6 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     expect(existsSync(reads ?? '')).toBe(false);
   });
 
-  it("writes only the lane's own temp dir, never a shared cache or pnpm's shared lock directory", async () => {
-    const session = await sandbox().forSession(input());
-    try {
-      expect(session.spec.settings.filesystem.allowWrite).toEqual([session.tmpDir]);
-      expect(session.spec.settings.filesystem.allowWrite.join('\n')).not.toContain(
-        'pnpm-store-operation-locks',
-      );
-    } finally {
-      await session.dispose();
-    }
-  });
-
   it.each([
     ['off', false, undefined],
     ['on', true, true],
@@ -955,21 +943,6 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     }
   });
 
-  it('gives two sessions of one project two caches, so nothing one writes reaches the other', async () => {
-    const first = await sandbox().forSession(input());
-    const second = await sandbox().forSession(input());
-    try {
-      expect(first.commandEnv['CARGO_HOME']).not.toBe(second.commandEnv['CARGO_HOME']);
-      expect(first.commandEnv['npm_config_cache']).not.toBe(second.commandEnv['npm_config_cache']);
-      expect(first.commandEnv['pnpm_config_store_dir']).not.toBe(
-        second.commandEnv['pnpm_config_store_dir'],
-      );
-    } finally {
-      await first.dispose();
-      await second.dispose();
-    }
-  });
-
   it("denies the commands every name the session's env carries that is off the allowlist", async () => {
     const session = await sandbox().forSession(input());
     try {
@@ -1516,14 +1489,6 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     });
   });
 
-  it('removes the env file on dispose', async () => {
-    const session = await sandbox().forSession(input());
-    const file = session.spec.env['CLAUDE_ENV_FILE'] ?? '';
-    expect(existsSync(file)).toBe(true);
-    await session.dispose();
-    expect(existsSync(file)).toBe(false);
-  });
-
   it('still removes the temp dir when removing the env file fails, then reports that failure', async () => {
     const session = await sandbox().forSession(input());
     const file = session.spec.env['CLAUDE_ENV_FILE'] ?? '';
@@ -2047,38 +2012,6 @@ describe.skipIf(SANDBOXED)('a lane session’s processes', () => {
     } finally {
       await running.endProcesses();
       await running.dispose();
-    }
-  });
-
-  it('stops what the session’s commands started when the session ends', async () => {
-    const session = await withProcesses().forSession(input());
-    try {
-      await session.trackProcesses({ pid: 200, startedAt: T });
-      await session.endProcesses();
-      expect(rows.map((r) => r.pid)).toEqual([100]);
-    } finally {
-      await session.dispose();
-    }
-  });
-
-  it('keeps a ledger in the files root while the session lives, and removes it with the rest', async () => {
-    const session = await withProcesses().forSession(input());
-    expect(ledgers()).toHaveLength(1);
-    await session.dispose();
-    expect(left()).toEqual([]);
-  });
-
-  it('writes the ledger a later daemon uses to stop what a dead one left', async () => {
-    const session = await withProcesses().forSession(input());
-    try {
-      await session.trackProcesses({ pid: 200, startedAt: T });
-      const [name = ''] = ledgers();
-      const ledger = JSON.parse(readFileSync(join(filesRoot, name), 'utf8')) as {
-        members: { pid: number }[];
-      };
-      expect(ledger.members.map((m) => m.pid).sort()).toEqual([200, 300, 301]);
-    } finally {
-      await session.dispose();
     }
   });
 

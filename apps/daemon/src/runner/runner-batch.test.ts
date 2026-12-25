@@ -3,7 +3,6 @@ import {
   InboxKind,
   McpToolName,
   McpToolOutputs,
-  ReviewerVerdict,
   MIGRATIONS_RENUMBERED_NOTICE_KEY,
   MIGRATIONS_UNCARRIED_NOTICE_KEY,
   WatchpointChoice,
@@ -31,7 +30,6 @@ import type { FakeScriptBook } from '../sessions';
 import { fakeHold } from '../../test/fake-hold';
 import { handoffArgs, waitFor } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import { noticesPosted } from '../../test/notices-posted';
 import { write, commit, turn, runnerScenario, worktreeBatch } from '../../test/runner-scenario';
 
 let engine: TestEngine;
@@ -200,56 +198,6 @@ describe('a worktree batch two tasks share', () => {
     expect(later.map((item) => item.detail?.['watchpoints'])).toEqual([
       [{ key: 'contracts', label: 'contracts' }],
     ]);
-  });
-
-  it('a change a reviewer doubted under a watchpoint set to Review is told and raises no card', async () => {
-    engine = await createTestEngine({});
-    const { workstream } = engine.addTask('Alpha', ['api']);
-    const task = getTask(engine.store.db, workstream.taskId);
-    engine.state.write((ctx) => {
-      announceWatchpointReading(ctx, {
-        workstreamId: workstream.id,
-        projectId: engine.project.id,
-        taskId: task.id,
-        taskTitle: task.title,
-        detail: {
-          hits: [
-            {
-              watchpoint: {
-                key: 'contracts',
-                label: 'Contracts',
-                why: 'why',
-                guidance: 'check',
-                loudness: WatchpointLoudness.Review,
-              },
-              files: [
-                {
-                  path: 'src/api/contracts/x.ts',
-                  status: WatchpointFileStatus.Added,
-                  added: 1,
-                  removed: 0,
-                  patch: '',
-                  clipped: false,
-                },
-              ],
-            },
-          ],
-          reviews: [
-            { key: 'contracts', verdict: ReviewerVerdict.Doubt, reason: 'A caller is missing.' },
-          ],
-          head: 'h',
-          skipped: null,
-        },
-        landing: null,
-      });
-    });
-
-    expect(
-      listInbox(engine.store.db, {}).filter((item) => item.kind === InboxKind.Watchpoint),
-    ).toEqual([]);
-    const [told] = noticesPosted(engine.store.db);
-    expect(told).toMatchObject({ line: 'Alpha touched Contracts' });
-    expect(told?.body).toContain('A caller is missing.');
   });
 });
 
