@@ -366,6 +366,8 @@ export function createFolderHold(deps: FolderHoldDeps): FolderHold {
           const at = freeing.indexOf(entry);
           if (at >= 0) freeing.splice(at, 1);
           reject(new FolderWaitCancelledError());
+          // The chats this wait was keeping out may run now.
+          serveWaiters();
         };
         const entry = {
           projectId,
