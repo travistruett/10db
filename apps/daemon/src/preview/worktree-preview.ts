@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   APP_URL_VARIABLE,
   AppUrl,
@@ -9,8 +10,8 @@ import {
 import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
-import { freePort as anyFreePort } from './free-port';
-import { answers as defaultAnswers } from './probe';
+import { freePort } from './free-port';
+import { answers } from './probe';
 import { addressOnPort, commandOnPort } from './worktree-port';
 
 // A lane in a worktree has no app of its own: the project's preview serves the shared checkout. For the
@@ -51,10 +52,6 @@ export interface WorktreePreviewDeps {
   readonly logger: Logger;
   /** Where its processes are remembered for a later start to reap; null keeps no ledger. */
   readonly ledgers?: PreviewLedgers | null;
-  /** Whether anything answers at an address; a real look by default. */
-  readonly answers?: (appUrl: string) => Promise<boolean>;
-  /** A loopback port nothing listens on; the system's pick by default. */
-  readonly freePort?: () => Promise<number>;
   readonly timing?: Partial<WorktreePreviewTiming>;
 }
 
@@ -97,16 +94,8 @@ const portOf = (appUrl: string): number => {
 
 const tailOf = (output: string): string => output.trim().split('\n').slice(-TAIL_LINES).join('\n');
 
-/** A real timer on purpose: it paces a real child process, as the shared preview's do. */
-const pause = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
 export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePreviews {
   const timing = { ...DEFAULT_TIMING, ...deps.timing };
-  const answers = deps.answers ?? defaultAnswers;
-  const freePort = deps.freePort ?? (() => anyFreePort(null));
   const log = deps.logger;
   const runs = new Set<Run>();
   const life = { stopping: false };
@@ -135,7 +124,7 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
   /** A port no running worktree preview, the app address or `avoid` names; null when none came up. */
   async function pickPort(taken: ReadonlySet<number>): Promise<number | null> {
     for (let i = 0; i < PORT_TRIES; i += 1) {
-      const port = await freePort();
+      const port = await freePort(null);
       if (port > 0 && !taken.has(port) && ![...runs].some((r) => r.port === port)) return port;
     }
     return null;
@@ -245,7 +234,8 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
             : `nothing answered at ${own} in ${String(Math.round(timing.answerWithinMs / 1000))} seconds, so \`${command}\` may not take another port. ${howToMove}`,
         );
       }
-      await pause(timing.probeEveryMs);
+      // A real timer on purpose: it paces a real child process, as the shared preview's do.
+      await delay(timing.probeEveryMs);
     }
     log.info({ projectId: project.id, port }, 'a worktree preview answers');
     return {

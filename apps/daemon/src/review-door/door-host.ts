@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { ReviewLabel } from '@10db/contracts';
 import type { Logger } from '../log';
@@ -57,11 +58,6 @@ const LedgerRecord = z.strictObject({
   startedAt: z.string().min(1),
 });
 type LedgerRecord = z.infer<typeof LedgerRecord>;
-
-const delay = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 /** True while any process is in the group. */
 function groupAlive(pgid: number): boolean {
