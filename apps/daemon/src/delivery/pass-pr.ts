@@ -383,7 +383,7 @@ export function createPassPullRequests(deps: PassPullRequestDeps): PassPullReque
       // A pull request an earlier run opened before it could record it.
       const seen = await deps.gh.prView({ repo, ref: branch }, call);
       if (seen !== null && seen.state === PrState.Open) {
-        found = { url: seen.url, draft: seen.isDraft, state: null, failingChecks: [] };
+        found = { url: seen.url, draft: seen.isDraft, state: null };
         const draft = seen.isDraft ?? true;
         deps.state.write((w) => {
           setPassPullRequest(w, pass.id, { url: seen.url, draft });

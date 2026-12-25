@@ -79,7 +79,7 @@ const openPass = PassViewDto.parse({
   sharedChanges: [],
   signOffWaits: [],
   pullRequest: null,
-  checks: { gate: { state: PassGateState.NotRun, logPath: null }, review: { reviewedSha: null } },
+  checks: { gate: { state: PassGateState.NotRun } },
   closeStep: null,
   stackedOn: null,
   wholeProject: false,
