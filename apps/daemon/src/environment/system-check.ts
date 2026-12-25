@@ -3,9 +3,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { SystemCheckDto, ToolName, type AgentUpdatesDto } from '@10db/contracts';
 import { firstExecutable, installCandidates } from '../git';
-import { AgentTool, CODEX_VERIFIED_ON } from './agent-pins';
+import { AgentTool, CLAUDE_CODE_VERIFIED_ON, CODEX_VERIFIED_ON } from './agent-pins';
 import { majorOf } from './agent-updates';
-import { ACCOUNT_NAMES_VERIFIED_ON } from './launch';
 import type { LoginEnv } from './login-env';
 import type { AgentStatus } from './pinned-tools';
 
@@ -148,9 +147,9 @@ const major = (version: string | null): number | null => {
 /** A newer major Claude Code may rename the variables or fields the account checks rely on. */
 function claudeCodeWarning(version: string | null): string | null {
   const installed = major(version);
-  const verified = major(ACCOUNT_NAMES_VERIFIED_ON);
+  const verified = major(CLAUDE_CODE_VERIFIED_ON);
   if (installed === null || verified === null || installed <= verified) return null;
-  return `Claude Code ${version ?? ''} is a newer major version than ${ACCOUNT_NAMES_VERIFIED_ON}, the version 10db's account checks were verified on. Sessions that report unexpected credentials are refused until the live check is rerun on it.`;
+  return `Claude Code ${version ?? ''} is a newer major version than ${CLAUDE_CODE_VERIFIED_ON}, the version 10db's account checks were verified on. Sessions that report unexpected credentials are refused until the live check is rerun on it.`;
 }
 
 /**
@@ -218,7 +217,7 @@ export async function systemCheck(
   return SystemCheckDto.parse({
     loginEnv: { source: login.source, warning: login.warning },
     claudeCode: {
-      verifiedOn: ACCOUNT_NAMES_VERIFIED_ON,
+      verifiedOn: CLAUDE_CODE_VERIFIED_ON,
       warning: claudeCodeWarning(tools.find((t) => t.name === ToolName.Claude)?.version ?? null),
     },
     codex: {

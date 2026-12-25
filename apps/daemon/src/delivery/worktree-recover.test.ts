@@ -107,14 +107,16 @@ function branchExists(branch: string): boolean {
   return h.git$('branch', '--list', branch) !== '';
 }
 
+/** Jobs that never run, so a cut stays as its batch's first write left it. */
+const noJobs: DeliveryJobs = {
+  run: () => undefined,
+  idle: () => Promise.resolve(),
+  pending: () => 0,
+  stop: () => Promise.resolve(),
+};
+
 /** A start whose cut never ran: the CUTTING row and its QUEUED workstreams, nothing in git. */
 function cuttingRow(): { batch: BatchDto; path: string; branch: string } {
-  const noJobs: DeliveryJobs = {
-    run: () => undefined,
-    idle: () => Promise.resolve(),
-    pending: () => 0,
-    stop: () => Promise.resolve(),
-  };
   const started = createBatchStarter({ ...h.ctx, jobs: noJobs }).startTask(h.addTask('Alpha').id);
   const batch = getBatch(h.store.db, started.id);
   expect(batch.state).toBe('CUTTING');
@@ -204,12 +206,6 @@ async function expectCutAgain(batch: BatchDto, path: string, branch: string): Pr
 describe('recoverBatches with worktrees', () => {
   it('says the branch is unused on every copy of one start whose cuts a restart repeats', async () => {
     h.teammatePush('feature/x', 'src/api/feature.txt');
-    const noJobs: DeliveryJobs = {
-      run: () => undefined,
-      idle: () => Promise.resolve(),
-      pending: () => 0,
-      stop: () => Promise.resolve(),
-    };
     const landing = { landing: { kind: 'branch', branch: 'feature/x' } } as const;
     const started = createBatchStarter({ ...h.ctx, jobs: noJobs }).startBatch(h.project.id, {
       title: 'Together',
@@ -294,12 +290,6 @@ describe('recoverBatches with worktrees', () => {
 
   it('still counts a batch of another start as use of the branch when a restart repeats a cut', async () => {
     h.teammatePush('feature/x', 'src/api/feature.txt');
-    const noJobs: DeliveryJobs = {
-      run: () => undefined,
-      idle: () => Promise.resolve(),
-      pending: () => 0,
-      stop: () => Promise.resolve(),
-    };
     const landing = { landing: { kind: 'branch', branch: 'feature/x' } } as const;
     const starter = createBatchStarter({ ...h.ctx, jobs: noJobs });
     const first = starter.startBatch(h.project.id, {

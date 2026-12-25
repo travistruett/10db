@@ -391,7 +391,7 @@ import { createProjectFileProposer } from './project-file-proposal';
 import type { LogLevel } from '../env';
 import {
   AccountLaunchError,
-  ACCOUNT_NAMES_VERIFIED_ON,
+  CLAUDE_CODE_VERIFIED_ON,
   type AgentTool,
   CODEX_VERIFIED_ON,
   ModelNotLaunchableError,
@@ -1148,7 +1148,7 @@ function servedPickerFile(): string | null {
 function noSystemCheck(): Promise<SystemCheckDto> {
   return Promise.resolve({
     loginEnv: { source: 'inherited', warning: 'The login environment was not captured' },
-    claudeCode: { verifiedOn: ACCOUNT_NAMES_VERIFIED_ON, warning: null },
+    claudeCode: { verifiedOn: CLAUDE_CODE_VERIFIED_ON, warning: null },
     codex: { verifiedOn: CODEX_VERIFIED_ON, warning: null },
     tools: REQUIRED_TOOLS.map((t) => ({
       name: t.name,
@@ -3982,10 +3982,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     start: (projectId, why, options) => {
       if (onboardingOfFiles === null) throw new Error('Onboarding has not started yet');
       return onboardingOfFiles.start(projectId, why, options);
-    },
-    retry: (projectId) => {
-      if (onboardingOfFiles === null) throw new Error('Onboarding has not started yet');
-      return onboardingOfFiles.retry(projectId);
     },
     isWorkedOut: (projectId) => onboardingOfFiles?.isWorkedOut(projectId) ?? true,
     passDraft: (projectId) => onboardingOfFiles?.passDraft(projectId) ?? null,

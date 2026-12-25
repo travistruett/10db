@@ -89,20 +89,15 @@ function findBatch(state: StateStore, id: BatchId): BatchDto | undefined {
   }
 }
 
-/**
- * A worktree under `root` locked `10db <batch id>` whose batch is gone, or whose `worktree_path` is
- * cleared or names another place; null for anything else.
- */
-function orphanOf(state: StateStore, entry: WorktreeEntry, root: string): Orphan | null {
-  const verdict = orphanVerdict(state, entry, root);
-  return 'why' in verdict ? null : verdict;
-}
-
 /** Why a worktree is not an orphan, in words the builder can read after "10db removed nothing: ". */
 interface NotOrphan {
   readonly why: string;
 }
 
+/**
+ * A worktree under `root` locked `10db <batch id>` whose batch is gone, or whose `worktree_path` is
+ * cleared or names another place; null for anything else.
+ */
 function orphanVerdict(state: StateStore, entry: WorktreeEntry, root: string): Orphan | NotOrphan {
   if (entry.bare) return { why: 'it is a bare repository entry' };
   // The lock reason is git's output: the owner it names must be a batch.
@@ -329,8 +324,8 @@ async function sweepProject(deps: SweepDeps, project: ProjectDto): Promise<strin
       continue;
     }
     if (!batches) continue;
-    const orphan = orphanOf(deps.state, entry, deps.root);
-    if (orphan === null) continue;
+    const orphan = orphanVerdict(deps.state, entry, deps.root);
+    if ('why' in orphan) continue;
     try {
       // A worktree on a scratch branch name (a pass's gate, a copy's teardown) is a checkout made for one
       // command: whatever the command wrote in it is not the builder's work, so it goes with no card.

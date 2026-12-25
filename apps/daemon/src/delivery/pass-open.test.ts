@@ -406,9 +406,6 @@ describe('a pass opens in its own copy', () => {
       start: () => {
         throw new Error('not worked out here');
       },
-      retry: () => {
-        throw new Error('not worked out here');
-      },
       isWorkedOut: () => true,
       passDraft: () => null,
     },

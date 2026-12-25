@@ -15,7 +15,6 @@ export interface PassOnboarding {
     why: OnboardingWhy,
     options: { readonly repair: boolean },
   ): OnboardingRunDto;
-  retry(projectId: ProjectId): OnboardingRunDto;
   isWorkedOut(projectId: ProjectId): boolean;
   passDraft(projectId: ProjectId): ProjectFileActions | null;
 }

@@ -6,7 +6,7 @@
   (`result-files.ts`), because projects keep them out of git (ampsio's `evals/reports/` is gitignored): only
   `.json` files under each tracked `X/evals/reports` and `X/evals/lane-pipeline/baselines`, found with `readdir`
   entries that are real files (a symlink is never followed), at most 2,000 files, 1 MB each and 32 MB in all; past a
-  cap the rest are counted as skipped. The cache key is HEAD plus the result files' count and newest mtime, so a new
+  cap the rest are left out. The cache key is HEAD plus the result files' count and newest mtime, so a new
   local report shows on the next open.
 - `markers.ts` is the rule table over tracked paths: gate reports (`evals/reports/<task>/<UTC time>.json`),
   lane-pipeline baselines (`evals/lane-pipeline/baselines/<rigor>.json`), definition files by name (listed as
