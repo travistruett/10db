@@ -237,6 +237,7 @@ describe('fastPathAllows', () => {
     ['git log with a format and a count', 'Bash', bash('git log -n 5 --format=%h:%s'), true],
     ['git log --stat', 'Bash', bash('git log --stat -3 main'), true],
     ['git log --format that checks signatures', 'Bash', bash('git log --format=%G?'), false],
+    ['a signature placeholder behind a modifier', 'Bash', bash("git log --format='%+G?'"), false],
     ['git status', 'Bash', bash('git status --short'), true],
     ['head of one file', 'Bash', bash('head -n 5 src/a.ts'), true],
     ['a listing piped to wc', 'Bash', bash('ls | wc -l'), true],
