@@ -805,7 +805,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.journal?.sha ?? 'HEAD',
         entry.copy.folder,
       );
-      if (!entry.everStarted) await noteStanding(entry, signal);
+      const stopped = (): AppStart => {
+        entry.state = EntryState.Stopped;
+        return { up: false, why: AppStartWhy.Error, problem: STOPPED_RUNTIME, tail: '' };
+      };
+      // A stop that crosses a note leaves it unwritten: nothing more runs in the copy, so the next hold notes again.
+      if (!entry.everStarted) {
+        await noteStanding(entry, signal);
+        if (signal.aborted) return stopped();
+      }
       const setup = project.repoFile?.actions.setup;
       // A made copy is set up once per cut, before its app first starts in it.
       if (entry.journal !== null && setup !== undefined && !entry.setupDone) {
@@ -834,8 +842,9 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             ...(ran.dockerRefused ? { dockerRefused: ran.dockerRefused } : {}),
           };
         }
-        entry.setupDone = true;
         await noteStanding(entry, signal);
+        if (signal.aborted) return stopped();
+        entry.setupDone = true;
       }
       entry.onPhase?.(AppPhase.Start);
       const ledger = deps.openLedger();
@@ -882,8 +891,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         // A stop may cross the engine reads. It owns the result: a late capture cannot reopen the entry.
         if (signal.aborted || stopping.signal.aborted) {
           await endApp(entry);
-          entry.state = EntryState.Stopped;
-          return { up: false, why: AppStartWhy.Error, problem: STOPPED_RUNTIME, tail: '' };
+          return stopped();
         }
         entry.publisher = capture.kind === 'held' ? capture.proof : null;
         entry.publisherRefused = capture.kind === 'refused';
