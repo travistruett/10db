@@ -1,9 +1,8 @@
 import type { ProjectDto } from '@10db/contracts';
-import { Alert, Button, Input, SegmentedControl, Stack, Textarea, TextInput } from '@mantine/core';
-import { useEffect, useRef, useState } from 'react';
-import { SurfaceDrawer } from '../../shell/surface-drawer';
-import { EMPTY_HAZARD, hazardDraft, hazardOf, lines, type HazardDraft } from './list-drafts';
-import { ChangedAlert, PathMeanings } from './table-cells';
+import { Input, SegmentedControl, Stack, Textarea, TextInput } from '@mantine/core';
+import { EMPTY_HAZARD, hazardDraft, hazardOf, lines } from './list-drafts';
+import { RowDraftAlerts, RowDrawer, useRowDraft } from './row-draft';
+import { PathMeanings } from './table-cells';
 import { useListPatch } from './use-list-patch';
 
 type StoredHazard = ProjectDto['hazards'][number];
@@ -24,42 +23,20 @@ export function HazardDrawer({
   /** Told whether the draft differs from the row as it was opened. */
   readonly onDirty: (dirty: boolean) => void;
 }) {
-  const [draft, setDraft] = useState<HazardDraft>(() =>
-    hazard === null ? EMPTY_HAZARD : hazardDraft(hazard),
-  );
   const { save, saving, problem, clear } = useListPatch(project);
-  const [gone, setGone] = useState(false);
-  // The row as it was when the drawer opened (or last showed the latest); a save is refused when it differs.
-  const [base, setBase] = useState(hazard);
-  const [changed, setChanged] = useState(false);
-  const dirty =
-    JSON.stringify(draft) !== JSON.stringify(base === null ? EMPTY_HAZARD : hazardDraft(base));
-  useEffect(() => {
-    onDirty(dirty);
-  }, [dirty, onDirty]);
-  // Save is in the pinned footer: a refusal or a changed row comes into view, wherever the body scrolled.
-  const alerts = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (problem !== null || gone || changed) alerts.current?.scrollIntoView({ block: 'nearest' });
-  }, [problem, gone, changed]);
-  const change = (next: Partial<HazardDraft>) => {
-    clear();
-    setDraft((d) => ({ ...d, ...next }));
-  };
+  const { draft, change, place, showLatest, alerts, gone, changed } = useRowDraft({
+    rows: project.hazards,
+    row: hazard,
+    empty: EMPTY_HAZARD,
+    toDraft: hazardDraft,
+    problem,
+    clear,
+    onDirty,
+  });
   const submit = () => {
     const next = hazardOf(draft);
-    const index = base === null ? -1 : project.hazards.findIndex((x) => x.name === base.name);
-    if (base !== null && index < 0) {
-      setGone(true);
-      return;
-    }
-    const current = project.hazards[index];
-    if (base !== null && JSON.stringify(current) !== JSON.stringify(base)) {
-      setChanged(true);
-      return;
-    }
-    setGone(false);
-    setChanged(false);
+    const index = place();
+    if (index === null) return;
     save(
       {
         hazards:
@@ -71,107 +48,83 @@ export function HazardDrawer({
       next.name,
     );
   };
-  const showLatest = () => {
-    const current = project.hazards.find((x) => x.name === base?.name);
-    if (current === undefined) return;
-    clear();
-    setBase(current);
-    setDraft(hazardDraft(current));
-    setChanged(false);
-  };
   return (
-    <SurfaceDrawer
-      opened
+    <RowDrawer
+      noun="Hazard"
+      name={hazard === null ? null : hazard.name}
+      saving={saving}
+      onSave={submit}
       onClose={onClose}
-      label={hazard === null ? 'Add Hazard' : `Hazard ${hazard.name}`}
-      title={hazard === null ? 'Add Hazard' : hazard.name}
-      closeOnClickOutside
-      footer={
-        <>
-          <Button variant="default" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button loading={saving} onClick={submit}>
-            {hazard === null ? 'Add Hazard' : 'Save Hazard'}
-          </Button>
-        </>
-      }
     >
-      <Stack gap="lg">
-        <TextInput
-          label="Name"
-          description="What tasks take turns on."
-          aria-label="Hazard name"
-          placeholder="schema"
-          data-autofocus
-          value={draft.name}
-          onChange={(e) => {
-            change({ name: e.currentTarget.value });
-          }}
-        />
-        <Stack gap={6}>
-          <Textarea
-            label="Paths"
-            aria-label="Hazard paths"
-            placeholder={'**/package.json\npnpm-lock.yaml'}
-            description="Files only one task changes at a time, one pattern per line."
-            autosize
-            minRows={3}
-            styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-            value={draft.paths}
-            onChange={(e) => {
-              change({ paths: e.currentTarget.value });
-            }}
-          />
-          <PathMeanings paths={lines(draft.paths)} />
-        </Stack>
+      <TextInput
+        label="Name"
+        description="What tasks take turns on."
+        aria-label="Hazard name"
+        placeholder="schema"
+        data-autofocus
+        value={draft.name}
+        onChange={(e) => {
+          change({ name: e.currentTarget.value });
+        }}
+      />
+      <Stack gap={6}>
         <Textarea
-          label="Commands"
-          aria-label="Hazard commands"
-          placeholder={'pnpm add\npnpm install'}
-          description="Commands that change those files, one per line, matched from the start."
+          label="Paths"
+          aria-label="Hazard paths"
+          placeholder={'**/package.json\npnpm-lock.yaml'}
+          description="Files only one task changes at a time, one pattern per line."
           autosize
           minRows={3}
           styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
-          value={draft.commands}
+          value={draft.paths}
           onChange={(e) => {
-            change({ commands: e.currentTarget.value });
+            change({ paths: e.currentTarget.value });
           }}
         />
-        <Input.Wrapper
-          label="Scope"
-          description={
-            draft.perCopy
-              ? 'Tasks in separate copies (worktrees) change these files at the same time; their pull requests settle a clash.'
-              : 'One task at a time across the project. Right for something every copy shares, such as a database or a port.'
-          }
-        >
-          <SegmentedControl
-            mt={6}
-            aria-label="Hazard scope"
-            data={[
-              { value: 'project', label: 'Project' },
-              { value: 'copy', label: 'Per Copy' },
-            ]}
-            value={draft.perCopy ? 'copy' : 'project'}
-            onChange={(value) => {
-              change({ perCopy: value === 'copy' });
-            }}
-          />
-        </Input.Wrapper>
-        <div ref={alerts} />
-        {changed ? <ChangedAlert noun="hazard" onShowLatest={showLatest} /> : null}
-        {gone ? (
-          <Alert color="yellow" title="This hazard changed">
-            It was renamed or removed while this was open. Close this and open it again.
-          </Alert>
-        ) : null}
-        {problem ? (
-          <Alert color="red" title="Couldn't save the hazard">
-            {problem}
-          </Alert>
-        ) : null}
+        <PathMeanings paths={lines(draft.paths)} />
       </Stack>
-    </SurfaceDrawer>
+      <Textarea
+        label="Commands"
+        aria-label="Hazard commands"
+        placeholder={'pnpm add\npnpm install'}
+        description="Commands that change those files, one per line, matched from the start."
+        autosize
+        minRows={3}
+        styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
+        value={draft.commands}
+        onChange={(e) => {
+          change({ commands: e.currentTarget.value });
+        }}
+      />
+      <Input.Wrapper
+        label="Scope"
+        description={
+          draft.perCopy
+            ? 'Tasks in separate copies (worktrees) change these files at the same time; their pull requests settle a clash.'
+            : 'One task at a time across the project. Right for something every copy shares, such as a database or a port.'
+        }
+      >
+        <SegmentedControl
+          mt={6}
+          aria-label="Hazard scope"
+          data={[
+            { value: 'project', label: 'Project' },
+            { value: 'copy', label: 'Per Copy' },
+          ]}
+          value={draft.perCopy ? 'copy' : 'project'}
+          onChange={(value) => {
+            change({ perCopy: value === 'copy' });
+          }}
+        />
+      </Input.Wrapper>
+      <RowDraftAlerts
+        ref={alerts}
+        noun="hazard"
+        changed={changed}
+        gone={gone}
+        problem={problem}
+        onShowLatest={showLatest}
+      />
+    </RowDrawer>
   );
 }
