@@ -41,16 +41,13 @@ export const RAIL_ITEMS: Readonly<Record<RailSection, RailItem>> = {
   settings: { section: 'settings', label: 'Settings', route: '/settings' },
 };
 
-/** One slot in the rail, top to bottom. */
+/** One slot in the rail above its foot, top to bottom. */
 export type RailEntry =
-  | { readonly kind: 'item'; readonly section: RailSection }
+  | { readonly kind: 'item'; readonly section: Exclude<RailSection, 'settings'> }
   | { readonly kind: 'divider' }
-  | { readonly kind: 'project-tile' }
-  | { readonly kind: 'spacer' }
-  /** The agent download's status at the rail's foot, shown only while it downloads. */
-  | { readonly kind: 'download-status' };
+  | { readonly kind: 'project-tile' };
 
-const item = (section: RailSection): RailEntry => ({ kind: 'item', section });
+const item = (section: Exclude<RailSection, 'settings'>): RailEntry => ({ kind: 'item', section });
 
 export const RAIL_ORDER: readonly RailEntry[] = [
   item(RailSection.Inbox),
@@ -64,9 +61,6 @@ export const RAIL_ORDER: readonly RailEntry[] = [
   item(RailSection.Workbench),
   item(RailSection.Knowledge),
   item(RailSection.Evals),
-  { kind: 'spacer' },
-  { kind: 'download-status' },
-  item(RailSection.Settings),
 ];
 
 /** The section a pathname belongs to, or null for a path no rail item owns. */

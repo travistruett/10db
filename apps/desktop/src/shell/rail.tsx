@@ -166,17 +166,10 @@ function RailEntryView({
   switch (entry.kind) {
     case 'divider':
       return <div className={classes['divider']} role="separator" />;
-    case 'spacer':
-      return <div className={classes['spacer']} />;
     case 'project-tile':
       return <ProjectSwitcher />;
-    case 'download-status':
-      return <AgentDownloadStatus />;
-    case 'item': {
-      const active = entry.section === current;
-      if (entry.section === RailSection.Settings) return <SettingsLink active={active} />;
-      return <SectionLink section={entry.section} active={active} />;
-    }
+    case 'item':
+      return <SectionLink section={entry.section} active={entry.section === current} />;
   }
 }
 
@@ -209,15 +202,6 @@ export function Rail({ labels }: { readonly labels: boolean }) {
   }, [projectId, prefetchBoard]);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const current = railSectionForPath(pathname);
-  const foot = RAIL_ORDER.findIndex((entry) => entry.kind === 'spacer');
-  const body = RAIL_ORDER.slice(0, foot);
-  const rest = RAIL_ORDER.slice(foot);
-  const settings = rest.filter((entry) => entry.kind === 'item');
-  const controls = rest.filter((entry) => entry.kind === 'download-status');
-  const entries = (list: readonly RailEntry[]) =>
-    list.map((entry, index) => (
-      <RailEntryView key={`${entry.kind}-${String(index)}`} entry={entry} current={current} />
-    ));
   return (
     <RailModeContext value={{ labels }}>
       {/* The group shares one delay, so scanning down the icons does not wait at each. */}
@@ -230,16 +214,16 @@ export function Rail({ labels }: { readonly labels: boolean }) {
           data-labelled={labels ? '' : undefined}
           onKeyDown={moveWithArrows}
         >
-          {body.map((entry, index) => (
+          {RAIL_ORDER.map((entry, index) => (
             <RailEntryView key={`${entry.kind}-${String(index)}`} entry={entry} current={current} />
           ))}
           <div className={classes['spacer']} />
           {/* The host switcher sits right above Settings in both modes. */}
           <div className={classes['foot']}>
-            {labels ? null : entries(controls)}
+            {labels ? null : <AgentDownloadStatus />}
             <HostSwitcher place="rail" />
-            {entries(settings)}
-            {labels ? entries(controls) : null}
+            <SettingsLink active={current === RailSection.Settings} />
+            {labels ? <AgentDownloadStatus /> : null}
           </div>
         </nav>
       </Tooltip.Group>
