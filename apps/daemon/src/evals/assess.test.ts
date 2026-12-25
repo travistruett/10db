@@ -78,4 +78,57 @@ describe('evals assessor', () => {
     expect(replaced?.manifest.suites[0]?.label).toBe('auto');
     assessor.stop();
   });
+
+  it('assesses again a commit made while it was asking', async () => {
+    repo = createTempRepo();
+    const env = isolatedGitEnv();
+    const repoPath = repo.path;
+    mkdirSync(join(repoPath, 'evals/chat'), { recursive: true });
+    const commit = (text: string): string => {
+      writeFileSync(join(repoPath, 'evals/chat/answer.py'), text);
+      for (const args of [
+        ['add', 'evals/chat/answer.py'],
+        ['commit', '-q', '-m', 'evals'],
+      ])
+        execFileSync('git', ['-C', repoPath, ...args], { env, stdio: 'pipe' });
+      return execFileSync('git', ['-C', repoPath, 'rev-parse', 'HEAD'], { env }).toString().trim();
+    };
+    commit('# eval\n');
+
+    const { store, close } = createTestStore();
+    closeStore = close;
+    const project = seedProject(store, { name: 'p', repoPath });
+    const state = createStateStore(store, createEventBus());
+    const git = createGit({ worktreeRoot: join(repoPath, '..', 'unused') });
+    const evals = createEvalsService({ state, git, logger: silentLogger });
+    let asks = 0;
+    let later = '';
+    const assessor = createEvalsAssessor({
+      state,
+      git,
+      evals,
+      logger: silentLogger,
+      scheduleMs: 0,
+      // A commit lands, and schedules a look, while the first question is being answered.
+      asker: async () => {
+        asks += 1;
+        if (asks === 1) {
+          later = commit('# eval, changed\n');
+          assessor.schedule(project.id);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        return JSON.stringify(manifest('auto'));
+      },
+    });
+
+    assessor.schedule(project.id);
+    await vi.waitFor(
+      () => {
+        expect(readEvalManifest(store.db, project.id)?.commit).toBe(later);
+        expect(asks).toBe(2);
+      },
+      { timeout: 10_000 },
+    );
+    assessor.stop();
+  });
 });
