@@ -55,6 +55,7 @@ export function ProjectMcpServersSection({ project }: { readonly project: Projec
     <>
       {header}
       <Stack gap="lg">
+        {set.isError ? <Alert color="red">{set.error.message}</Alert> : null}
         <SettingsCard>
           <SettingRow
             label={MCP_ROW.label}
