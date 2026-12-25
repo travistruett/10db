@@ -14,6 +14,7 @@ import { pagerProps, type TablePage } from '../../shell/table-pager';
 import { PAGE_SIZES } from './knowledge-paging';
 import './knowledge-table.css';
 import { RaisedPanel } from '../../shell/raised-panel';
+import { PageLoading, PageLoadingShape, SKELETON_ON_PANEL } from '../../shell/page-loading';
 
 /** The accessor of a list's last column, the row's menu, whose header holds the Columns menu. */
 export const ACTIONS_COLUMN = 'actions';
@@ -66,12 +67,12 @@ export function ActionsCell({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * A Knowledge list as a table. Columns resize and sort, the first column's and Scope's filters narrow it
+ * A Knowledge list as a table. Columns resize and sort, the first column's and Type's filters narrow it
  * (`withColumnHeader` draws the headers that sort or filter),
  * the Columns menu in the corner hides and shows columns, and the layout is kept per list in the window's
  * storage under `storeKey`. Clicking a row opens it. The list sorts and pages it, in the daemon or in the view: `records` is one
  * page and the pager below asks for another. An empty list still draws its header, so its filters stay in
- * reach, and says `empty` in its body.
+ * reach, and says `empty` in its body; one still loading draws placeholders there, so nothing moves.
  */
 export function KnowledgeTable<T>({
   label,
@@ -84,6 +85,8 @@ export function KnowledgeTable<T>({
   onSort,
   paging,
   empty,
+  loading = null,
+  flush = false,
   openId,
 }: {
   readonly label: string;
@@ -97,6 +100,10 @@ export function KnowledgeTable<T>({
   /** The page shown, the daemon's or the list's own; without one the table lists every record it is given. */
   readonly paging?: TablePage;
   readonly empty: ReactNode;
+  /** What assistive tech hears while the list has nothing to show yet, such as "Loading decisions". */
+  readonly loading?: string | null;
+  /** Drawn flat, for a caller that holds the table in a card of its own. */
+  readonly flush?: boolean;
   /** The record open in the drawer, whose row stays marked. */
   readonly openId?: string | null;
 }) {
@@ -134,43 +141,52 @@ export function KnowledgeTable<T>({
         }
       : drawn;
   });
-  return (
-    <RaisedPanel>
-      <DataTable<T>
-        aria-label={label}
-        storeColumnsKey={storeKey}
-        records={[...records]}
-        columns={shown}
-        idAccessor={idOf}
-        backgroundColor="transparent"
-        verticalSpacing="sm"
-        horizontalSpacing="md"
-        highlightOnHover
-        {...(records.length === 0 ? { minHeight: 160 } : {})}
-        emptyState={
+  const table = (
+    <DataTable<T>
+      aria-label={label}
+      storeColumnsKey={storeKey}
+      records={[...records]}
+      columns={shown}
+      idAccessor={idOf}
+      backgroundColor="transparent"
+      verticalSpacing="sm"
+      horizontalSpacing="md"
+      highlightOnHover
+      {...(records.length === 0 ? { minHeight: 160 } : {})}
+      emptyState={
+        loading === null ? (
           <Text c="dimmed" size="sm" ta="center" maw={420}>
             {empty}
           </Text>
-        }
-        {...(onOpen
-          ? {
-              onRowClick: ({ record }: { record: T }) => {
-                onOpen(record);
-              },
-              // A press on another row opens that record instead of closing the open one's drawer.
-              customRowAttributes: () => ({ 'data-keeps-drawer': '' }),
-            }
-          : {})}
-        {...(openId === undefined
-          ? {}
-          : {
-              rowStyle: (record: T) =>
-                idOf(record) === openId
-                  ? { background: 'var(--mantine-color-default-hover)' }
-                  : undefined,
-            })}
-        {...pagerProps(paging, PAGE_SIZES)}
-      />
-    </RaisedPanel>
+        ) : (
+          <Box
+            w="100%"
+            px="md"
+            {...(SKELETON_ON_PANEL === undefined ? {} : { className: SKELETON_ON_PANEL })}
+          >
+            <PageLoading shape={PageLoadingShape.Lines} label={loading} />
+          </Box>
+        )
+      }
+      {...(onOpen
+        ? {
+            onRowClick: ({ record }: { record: T }) => {
+              onOpen(record);
+            },
+            // A press on another row opens that record instead of closing the open one's drawer.
+            customRowAttributes: () => ({ 'data-keeps-drawer': '' }),
+          }
+        : {})}
+      {...(openId === undefined
+        ? {}
+        : {
+            rowStyle: (record: T) =>
+              idOf(record) === openId
+                ? { background: 'var(--mantine-color-default-hover)' }
+                : undefined,
+          })}
+      {...pagerProps(paging, PAGE_SIZES)}
+    />
   );
+  return flush ? table : <RaisedPanel>{table}</RaisedPanel>;
 }

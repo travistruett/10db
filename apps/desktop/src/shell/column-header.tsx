@@ -1,5 +1,5 @@
 import { ActionIcon, Group, Popover, Text, UnstyledButton } from '@mantine/core';
-import { useDisclosure } from '@mantine/hooks';
+import { useUncontrolled } from '@mantine/hooks';
 import {
   IconArrowDown,
   IconArrowUp,
@@ -25,6 +25,7 @@ function ColumnHeader<T>({
   onSort,
   filter,
   filtering,
+  popover,
   alignEnd,
 }: {
   readonly title: string;
@@ -34,10 +35,19 @@ function ColumnHeader<T>({
   readonly onSort: (next: DataTableSortStatus<T>) => void;
   readonly filter: DataTableColumn<T>['filter'];
   readonly filtering: boolean;
+  /** The filter's popover when its list holds it open, so that swapping the list's table keeps it. */
+  readonly popover: DataTableColumn<T>['filterPopoverProps'];
   /** A right-aligned column, such as a number, keeps its title over its values. */
   readonly alignEnd: boolean;
 }) {
-  const [opened, { close, toggle }] = useDisclosure(false);
+  const [opened, setOpened] = useUncontrolled({
+    defaultValue: false,
+    ...(popover?.opened === undefined ? {} : { value: popover.opened }),
+    ...(popover?.onChange === undefined ? {} : { onChange: popover.onChange }),
+  });
+  const close = (): void => {
+    setOpened(false);
+  };
   const sorted = sort.columnAccessor === accessor ? sort.direction : null;
   const SortIcon =
     sorted === 'asc' ? IconArrowUp : sorted === 'desc' ? IconArrowDown : IconSelector;
@@ -90,7 +100,9 @@ function ColumnHeader<T>({
               size="sm"
               aria-label={`Filter ${title}`}
               data-active={filtering || undefined}
-              onClick={toggle}
+              onClick={() => {
+                setOpened(!opened);
+              }}
             >
               <FilterIcon size={14} stroke={1.5} />
             </ActionIcon>
@@ -125,6 +137,7 @@ export function withColumnHeader<T>(
       onSort={onSort}
       filter={column.filter}
       filtering={column.filtering === true}
+      popover={column.filterPopoverProps}
       alignEnd={column.textAlign === 'right'}
     />
   );

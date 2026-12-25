@@ -2,15 +2,12 @@ import {
   KnowledgeItemKind,
   KnowledgeState,
   type PrincipleId,
-  type ProjectPart,
   type ProjectViewDto,
   type TaggedRecord,
 } from '@10db/contracts';
 import {
   Anchor,
   Badge,
-  Box,
-  Breadcrumbs,
   Button,
   Container,
   Group,
@@ -19,7 +16,7 @@ import {
   Text,
   VisuallyHidden,
 } from '@mantine/core';
-import { useDebouncedValue } from '@mantine/hooks';
+import { useDebouncedValue, useElementSize } from '@mantine/hooks';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import {
@@ -47,13 +44,24 @@ import {
   ProposalActions,
 } from './record-actions';
 import { itemOf, ProvenanceDrawer } from './provenance-drawer';
-import { ALL_RECORDS, countAt, EVERYWHERE, partAt, partName, trailTo } from './knowledge-places';
-import { PartsPanel } from './parts-panel';
+import {
+  ALL_RECORDS,
+  anyNamesPart,
+  countAt,
+  EVERYWHERE,
+  partAt,
+  partName,
+  placeNodes,
+} from './knowledge-places';
+import { PartsCard, PartsLoading, PartsPanel } from './parts-panel';
 import { SuggestTagsButton } from './suggest-tags-dialog';
 import { ContentWidth } from '../../shell/content-width';
 
 /** Long enough to skip a request per keystroke, short enough to feel live. */
 const SEARCH_DEBOUNCE_MS = 250;
+
+/** The width at which the tree fits beside the list and leaves its words room; under it the list's filter holds the tree. */
+const TREE_FROM_PX = 900;
 
 const KnowledgeTab = { Principles: 'principles', Decisions: 'decisions' } as const;
 type KnowledgeTab = (typeof KnowledgeTab)[keyof typeof KnowledgeTab];
@@ -71,130 +79,68 @@ function PendingCount({ pending }: { readonly pending: number }) {
 }
 
 /**
- * One slim line above a list: proposals waiting on the builder while another shelf is shown, or which
- * shelf is shown when it is not Current, since the shelf itself sits in the first column's filter.
+ * One slim line above the lists while proposals wait on the builder. It stands on every shelf, so choosing
+ * one moves nothing.
  */
-function ShelfNote({
-  what,
-  shelf,
+function PendingBanner({
   pending,
+  shelf,
   onShelf,
 }: {
-  readonly what: string;
-  readonly shelf: KnowledgeShelf;
   readonly pending: number;
+  readonly shelf: KnowledgeShelf;
   readonly onShelf: (next: KnowledgeShelf) => void;
 }) {
-  if (shelf !== KnowledgeShelf.Current)
-    return (
-      <Group gap="xs">
-        <Text size="sm" c="dimmed">
-          {shelf === KnowledgeShelf.Pending
-            ? `Showing proposed ${what}, waiting for your verdict.`
-            : `Showing past ${what}: replaced, retired or withdrawn.`}
-        </Text>
-        <Button
-          size="compact-sm"
-          variant="subtle"
-          onClick={() => {
-            onShelf(KnowledgeShelf.Current);
-          }}
-        >
-          Show Current
-        </Button>
-      </Group>
-    );
   if (pending === 0) return null;
+  const reviewing = shelf === KnowledgeShelf.Pending;
   return (
     <Paper role="status" withBorder px="sm" py={6} bg="var(--mantine-color-yellow-light)">
       <Group gap="xs" justify="space-between" wrap="nowrap">
         <Text size="sm">
           {pending === 1
-            ? `1 proposed ${what.replace(/s$/, '')} waits for your verdict.`
-            : `${String(pending)} proposed ${what} wait for your verdict.`}
+            ? '1 proposed principle waits for your verdict.'
+            : `${String(pending)} proposed principles wait for your verdict.`}
         </Text>
         <Button
           size="compact-sm"
           variant="light"
           color="yellow"
           onClick={() => {
-            onShelf(KnowledgeShelf.Pending);
+            onShelf(reviewing ? KnowledgeShelf.Current : KnowledgeShelf.Pending);
           }}
         >
-          Review
+          {reviewing ? 'Show Current' : 'Review'}
         </Button>
       </Group>
     </Paper>
   );
 }
 
-/** Where the lists are narrowed to, as the parts that hold it, with the way back to everything. */
-function PlaceTrail({
-  projectName,
-  place,
-  parts,
-  onPlace,
-}: {
-  readonly projectName: string;
-  readonly place: string;
-  readonly parts: readonly ProjectPart[];
-  readonly onPlace: (place: string) => void;
-}) {
-  if (place === ALL_RECORDS) return null;
-  const part = partAt(place);
-  const holders = part === null ? [] : trailTo(part, parts).filter((p) => p.path !== part);
-  const step = (to: string, name: string) => (
-    <Anchor
-      key={to}
-      component="button"
-      size="sm"
-      c="dimmed"
-      onClick={() => {
-        onPlace(to);
-      }}
-    >
-      {name}
-    </Anchor>
-  );
-  return (
-    <Breadcrumbs separator="›" separatorMargin={6}>
-      {step(ALL_RECORDS, projectName)}
-      {...holders.map((p) => step(p.path, p.name))}
-      <Text size="sm" fw={600} {...(part === null ? {} : { title: part })}>
-        {part === null ? 'Applies Everywhere' : partName(part, parts)}
-      </Text>
-    </Breadcrumbs>
-  );
-}
-
-/** At one part, how many records reach work there though they name no part: they are not in its list. */
+/** At one part, how many records reach work there because they are for the whole project: its list leaves them out. */
 function AlsoReaches({
   what,
-  place,
+  count,
   records,
   onPlace,
 }: {
   readonly what: string;
-  readonly place: string;
+  readonly count: number;
   readonly records: readonly TaggedRecord[];
   readonly onPlace: (place: string) => void;
 }) {
-  const count = countAt(EVERYWHERE, records);
-  if (partAt(place) === null || count === 0) return null;
   return (
-    <Text size="xs" c="dimmed">
+    // A span, as an empty list says it inside its own line of text.
+    <Text component="span" display="block" size="xs" c="dimmed" style={{ pointerEvents: 'auto' }}>
       Work here also gets{' '}
       <Anchor
         component="button"
         size="xs"
         onClick={() => {
-          onPlace(EVERYWHERE);
+          onPlace(anyNamesPart(records) ? EVERYWHERE : ALL_RECORDS);
         }}
       >
-        {count === 1
-          ? `1 ${what.replace(/s$/, '')} that applies`
-          : `${String(count)} ${what} that apply`}{' '}
-        everywhere
+        {count === 1 ? `1 ${what.replace(/s$/, '')}` : `${String(count)} ${what}`} for the whole
+        project
       </Anchor>
       .
     </Text>
@@ -243,6 +189,8 @@ function ProjectKnowledge({
   const [chosenShelf, setChosenShelf] = useState<KnowledgeShelf | null>(null);
   const [decisionShelf, setDecisionShelf] = useState<KnowledgeShelf>(KnowledgeShelf.Current);
   const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
+  const [filterOpened, setFilterOpened] = useState(false);
+  const { ref, width } = useElementSize();
   const [q] = useDebouncedValue(filters.q, SEARCH_DEBOUNCE_MS);
   const [traced, setTraced] = useState<TracedRecord | RecordRef | null>(linked);
   const pending = pendingPrinciples(useProposals(project.id).data ?? []).length;
@@ -273,7 +221,34 @@ function ProjectKnowledge({
     q,
     shelf: listShelf(shelf),
   });
+  // Not measured yet is wide, as most windows are; parts that can't be read leave the card to the list.
+  const treeBeside = !tree.isError && (width === 0 || width >= TREE_FROM_PX);
+  const forAll = countAt(EVERYWHERE, records);
+  // Only what is current reaches work.
+  const alsoFor = (shelf: KnowledgeShelf): ReactNode =>
+    part === null || forAll === 0 || shelf !== KnowledgeShelf.Current ? null : (
+      <AlsoReaches what={what} count={forAll} records={records} onPlace={setPlace} />
+    );
+  const placing = {
+    placeName:
+      part !== null
+        ? partName(part, tree.data?.parts ?? [])
+        : filters.place === EVERYWHERE
+          ? 'the whole project'
+          : null,
+    places:
+      treeBeside || tree.data === undefined
+        ? null
+        : {
+            projectName: project.name,
+            nodes: placeNodes(tree.data, records, filters.place),
+          },
+    filterOpened,
+    onFilterOpened: setFilterOpened,
+  };
   const principleControls: ListControls = {
+    ...placing,
+    also: alsoFor(principleShelf),
     shelves: [
       { shelf: KnowledgeShelf.Pending, count: pending },
       { shelf: KnowledgeShelf.Current, count: null },
@@ -285,6 +260,8 @@ function ProjectKnowledge({
     onFilters: setFilters,
   };
   const decisionControls: ListControls = {
+    ...placing,
+    also: alsoFor(decisionShelf),
     shelves: [
       { shelf: KnowledgeShelf.Current, count: null },
       { shelf: KnowledgeShelf.Past, count: null },
@@ -330,78 +307,55 @@ function ProjectKnowledge({
           </>
         }
       />
-      <Group align="flex-start" wrap="nowrap" gap="lg">
-        {tree.data === undefined ? null : (
-          <PartsPanel
-            projectName={project.name}
-            tree={tree.data}
-            records={records}
-            what={what}
-            place={filters.place}
-            onPlace={setPlace}
-          />
-        )}
-        <Box flex={1} miw={0}>
-          <Stack gap="sm">
-            <PlaceTrail
-              projectName={project.name}
-              place={filters.place}
-              parts={tree.data?.parts ?? []}
-              onPlace={setPlace}
-            />
-            {tab === KnowledgeTab.Principles ? (
-              <Stack gap="sm">
-                <ShelfNote
-                  what="principles"
-                  shelf={principleShelf}
-                  pending={pending}
-                  onShelf={setChosenShelf}
-                />
-                {principleShelf === KnowledgeShelf.Pending ? (
-                  <ProposalList
-                    project={project}
-                    filter={{ ...filters, q }}
-                    controls={principleControls}
-                    onTrace={setTraced}
-                    actions={(proposal) => (
-                      <ProposalActions project={project} proposal={proposal} />
-                    )}
-                  />
-                ) : (
-                  <PrincipleList
-                    project={project}
-                    filter={filterFor(principleShelf)}
-                    controls={principleControls}
-                    onTrace={setTraced}
-                    openId={traced?.id ?? null}
-                    actions={(principle) => (
-                      <PrincipleActions project={project} principle={principle} />
-                    )}
-                  />
-                )}
-              </Stack>
+      <Stack gap="sm" ref={ref}>
+        {tab === KnowledgeTab.Principles ? (
+          <PendingBanner pending={pending} shelf={principleShelf} onShelf={setChosenShelf} />
+        ) : null}
+        <PartsCard
+          tree={
+            !treeBeside ? null : tree.data === undefined ? (
+              <PartsLoading />
             ) : (
-              <Stack gap="sm">
-                <ShelfNote
-                  what="decisions"
-                  shelf={decisionShelf}
-                  pending={0}
-                  onShelf={setDecisionShelf}
-                />
-                <DecisionList
-                  project={project}
-                  filter={filterFor(decisionShelf)}
-                  controls={decisionControls}
-                  onTrace={setTraced}
-                  openId={traced?.id ?? null}
-                  actions={(decision) => <DecisionActions project={project} decision={decision} />}
-                />
-              </Stack>
-            )}
-            <AlsoReaches what={what} place={filters.place} records={records} onPlace={setPlace} />
-          </Stack>
-        </Box>
-      </Group>
+              <PartsPanel
+                projectName={project.name}
+                tree={tree.data}
+                records={records}
+                what={what}
+                place={filters.place}
+                onPlace={setPlace}
+              />
+            )
+          }
+        >
+          {tab === KnowledgeTab.Decisions ? (
+            <DecisionList
+              project={project}
+              filter={filterFor(decisionShelf)}
+              controls={decisionControls}
+              onTrace={setTraced}
+              openId={traced?.id ?? null}
+              actions={(decision) => <DecisionActions project={project} decision={decision} />}
+            />
+          ) : principleShelf === KnowledgeShelf.Pending ? (
+            <ProposalList
+              project={project}
+              filter={{ ...filters, q }}
+              controls={principleControls}
+              onTrace={setTraced}
+              actions={(proposal) => <ProposalActions project={project} proposal={proposal} />}
+            />
+          ) : (
+            <PrincipleList
+              project={project}
+              filter={filterFor(principleShelf)}
+              controls={principleControls}
+              onTrace={setTraced}
+              openId={traced?.id ?? null}
+              actions={(principle) => <PrincipleActions project={project} principle={principle} />}
+            />
+          )}
+        </PartsCard>
+      </Stack>
       <ProvenanceDrawer
         project={project}
         record={traced}

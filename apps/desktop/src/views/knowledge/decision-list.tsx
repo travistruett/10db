@@ -14,14 +14,18 @@ import {
   type TracedRecord,
 } from '../../daemon/knowledge-queries';
 import { AppliesTo } from './applies-to';
-import { firstColumnFiltering, ShelfSearchFilter, type ListControls } from './knowledge-filters';
+import {
+  emptyAtPlace,
+  firstColumnFilter,
+  firstColumnTitle,
+  type ListControls,
+} from './knowledge-filters';
 import { dateText, shortDateText } from './knowledge-labels';
 import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
-import { ALL_RECORDS } from './knowledge-places';
 import { KnowledgeShelf } from './knowledge-shelf';
 import { ACTIONS_COLUMN, ActionsCell, KnowledgeTable, OpenRecordText } from './knowledge-table';
-import { emptyText, ListStates, StateBadge } from './record-cells';
+import { emptyText, isLoadingList, ListStates, PastState } from './record-cells';
 
 /** The daemon's own order: newest first. */
 const NEWEST: DataTableSortStatus<DecisionItem> = {
@@ -32,7 +36,6 @@ const NEWEST: DataTableSortStatus<DecisionItem> = {
 const SORTS: SortColumns = {
   scope: KnowledgeSort.Scope,
   createdAt: KnowledgeSort.CreatedAt,
-  state: KnowledgeSort.State,
 };
 
 /**
@@ -76,26 +79,28 @@ export function DecisionList({
   const columns: DataTableColumn<DecisionItem>[] = [
     {
       accessor: 'question',
-      title: 'Decision',
+      title: firstColumnTitle('Decision', controls.shelf),
       resizable: true,
-      filtering: firstColumnFiltering(controls),
-      filter: <ShelfSearchFilter controls={controls} />,
+      ...firstColumnFilter(controls),
       render: (d) => (
-        <OpenRecordText
-          label={`${d.question} → ${d.choice}`}
-          onOpen={() => {
-            open(d);
-          }}
-        >
-          <Stack component="span" gap={2}>
-            <Text component="span" size="sm" lineClamp={1}>
-              {d.question}
-            </Text>
-            <Text component="span" size="xs" c="dimmed" lineClamp={1}>
-              {d.choice}
-            </Text>
-          </Stack>
-        </OpenRecordText>
+        <Stack gap={4} align="flex-start">
+          <OpenRecordText
+            label={`${d.question} → ${d.choice}`}
+            onOpen={() => {
+              open(d);
+            }}
+          >
+            <Stack component="span" gap={2}>
+              <Text component="span" size="sm" lineClamp={1}>
+                {d.question}
+              </Text>
+              <Text component="span" size="xs" c="dimmed" lineClamp={1}>
+                {d.choice}
+              </Text>
+            </Stack>
+          </OpenRecordText>
+          {past ? <PastState state={d.state} /> : null}
+        </Stack>
       ),
     },
     {
@@ -117,19 +122,6 @@ export function DecisionList({
       toggleable: true,
       render: (d) => <span title={dateText(d.createdAt)}>{shortDateText(d.createdAt)}</span>,
     },
-    ...(past
-      ? [
-          {
-            accessor: 'state',
-            title: 'State',
-            width: 130,
-            sortable: true,
-            resizable: true,
-            toggleable: true,
-            render: (d: DecisionItem) => <StateBadge state={d.state} />,
-          },
-        ]
-      : []),
     {
       accessor: ACTIONS_COLUMN,
       title: '',
@@ -138,10 +130,12 @@ export function DecisionList({
     },
   ];
   return (
-    <ListStates query={decisions} what="decisions">
+    <ListStates query={decisions} what="decisions" also={controls.also}>
       <KnowledgeTable
         label="Decisions"
         storeKey="knowledge-decisions"
+        flush
+        loading={isLoadingList(decisions) ? 'Loading decisions' : null}
         records={rows}
         columns={columns}
         idOf={(d) => d.id}
@@ -150,16 +144,20 @@ export function DecisionList({
         sort={sort ?? NEWEST}
         onSort={setSort}
         paging={{ ...paging, total: answer?.total ?? 0, page: answer?.page ?? paging.page }}
-        empty={emptyText(
-          decisions.data,
-          'decisions',
-          controls.filters.place !== ALL_RECORDS
-            ? 'No decisions here yet.'
-            : past
-              ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
-              : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.',
-          false,
-        )}
+        empty={
+          <>
+            {emptyText(
+              decisions.data,
+              'decisions',
+              emptyAtPlace('decisions', controls) ??
+                (past
+                  ? 'Nothing here yet. A decision moves here once it is replaced or withdrawn.'
+                  : 'No decisions yet. Answers in the Inbox and the choices agents make on their own are recorded here.'),
+              false,
+            )}
+            {controls.also}
+          </>
+        }
       />
     </ListStates>
   );

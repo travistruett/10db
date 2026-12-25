@@ -7,15 +7,14 @@ import {
   type ProjectViewDto,
   type ProposalDto,
 } from '@10db/contracts';
-import { Alert, Stack, Text } from '@mantine/core';
+import { Alert, Box, Stack, Text } from '@mantine/core';
 import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
-import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { useProposals, type TracedRecord } from '../../daemon/knowledge-queries';
 import { AppliesTo } from './applies-to';
 import {
-  firstColumnFiltering,
-  ShelfSearchFilter,
+  firstColumnFilter,
+  firstColumnTitle,
   type FilterState,
   type ListControls,
 } from './knowledge-filters';
@@ -60,13 +59,16 @@ function matches(
 const NEWEST: DataTableSortStatus<PendingRow> = { columnAccessor: 'createdAt', direction: 'desc' };
 
 const COMPARATORS: Comparators<PendingRow> = {
-  kind: (a, b) =>
+  principleKind: (a, b) =>
     PRINCIPLE_KIND_ORDER.indexOf(a.principle.kind) - PRINCIPLE_KIND_ORDER.indexOf(b.principle.kind),
   scope: (a, b) => scopeText(a.principle).localeCompare(scopeText(b.principle)),
   createdAt: (a, b) => a.proposal.createdAt.localeCompare(b.proposal.createdAt),
 };
 
-/** Principles agents and answers proposed, waiting on the builder. Their text is shown as text only. */
+/**
+ * Principles agents and answers proposed, waiting on the builder. Their text is shown as text only. The
+ * columns are the principles list's, under its stored layout, so changing the shelf moves none of them.
+ */
 export function ProposalList({
   project,
   filter,
@@ -86,13 +88,13 @@ export function ProposalList({
   const [sort, setSort] = useState<DataTableSortStatus<PendingRow> | null>(null);
   if (proposals.isError)
     return (
-      <Alert color="red" title="Couldn't load the proposals">
-        {proposals.error.message}
-      </Alert>
+      <Box p="md">
+        <Alert color="red" title="Couldn't load the proposals">
+          {proposals.error.message}
+        </Alert>
+      </Box>
     );
-  if (proposals.isPending)
-    return <PageLoading shape={PageLoadingShape.List} label="Loading proposals" />;
-  const pending = pendingPrinciples(proposals.data);
+  const pending = pendingPrinciples(proposals.data ?? []);
   const rows = sortRows(
     pending.filter((row) => matches(row, filter, project.areas)),
     sort,
@@ -104,12 +106,11 @@ export function ProposalList({
   const columns: DataTableColumn<PendingRow>[] = [
     {
       accessor: 'statement',
-      title: 'Proposal',
+      title: firstColumnTitle('Principle', controls.shelf),
       resizable: true,
-      filtering: firstColumnFiltering(controls),
-      filter: <ShelfSearchFilter controls={controls} />,
+      ...firstColumnFilter(controls),
       render: (row) => (
-        <Stack gap={4}>
+        <Stack gap={4} align="flex-start">
           <OpenRecordText
             label={row.principle.statement}
             onOpen={() => {
@@ -123,11 +124,14 @@ export function ProposalList({
           <Text size="xs" c="dimmed" lineClamp={1}>
             {row.proposal.body}
           </Text>
+          <Box pt={4}>
+            <ActionsCell>{actions(row.proposal)}</ActionsCell>
+          </Box>
         </Stack>
       ),
     },
     {
-      accessor: 'kind',
+      accessor: 'principleKind',
       title: 'Type',
       width: 140,
       sortable: true,
@@ -163,14 +167,16 @@ export function ProposalList({
     {
       accessor: ACTIONS_COLUMN,
       title: '',
-      width: 190,
-      render: (row) => <ActionsCell>{actions(row.proposal)}</ActionsCell>,
+      width: 56,
+      render: () => null,
     },
   ];
   return (
     <KnowledgeTable
       label="Proposals"
-      storeKey="knowledge-proposals"
+      storeKey="knowledge-principles"
+      flush
+      loading={proposals.isPending ? 'Loading proposals' : null}
       records={rows}
       columns={columns}
       idOf={(row) => row.proposal.id}
