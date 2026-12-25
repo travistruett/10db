@@ -75,8 +75,9 @@ API.
 - `actions`, `action` (`src/actions-command.ts`) and `do` (`src/do-command.ts`) read the app's own table (`GET
   /actions`), so a route added to the app needs no change here. The daemon judges every field and who may send it:
   `do` only puts each where it goes, by the names in the action's schemas, and refuses a field with no place, so
-  `--dry-run` is never dropped from a call that would then run. `tendb_read` holds it to actions that read through
-  `CommandDeps.beforeChange`, from the table's `reads`, never from the method. Same on every provider.
+  `--dry-run` is never dropped from a call that would then run. `tendb_read` holds it to actions that read, by
+  the table's `reads` and never the method, through `CommandDeps.beforeChange`. It refuses `--out` too: a client may run
+  a read-only tool unasked, and that file is written outside the client's sandbox. Same on every provider.
 - `do` calls `deps.exchange`, not `deps.api`: its answer may be a picture or an action that asks first. The mailbox
   passes no headers back, so whether an answer is JSON is told from its bytes alone, never its content type.
 - `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s

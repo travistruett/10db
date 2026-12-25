@@ -192,14 +192,15 @@ describe('do', () => {
     expect(codes).toEqual(['old', 'c0de']);
   });
 
-  it('is refused by tendb_read for an action that changes something, before it is sent', async () => {
+  it('is refused by tendb_read for what changes something or writes a file, before it is sent', async () => {
     const asked: string[] = [];
+    let reads = true;
     const exchange = httpExchange(
       { base: 'http://127.0.0.1:1', token: 't' },
       null,
       (_url, init) => {
         asked.push(init?.method ?? '');
-        return Promise.resolve(json(setPlaces));
+        return Promise.resolve(json({ ...setPlaces, reads }));
       },
     );
     const call = {
@@ -211,6 +212,12 @@ describe('do', () => {
       exchange,
       version: { version: null, state: SkillVersionState.Missing },
     };
+    // A client may let a read-only tool run unasked, and `--out` writes outside that client's sandbox.
+    const saving = { ...call, args: [...call.args, '--out', '/no-such-file'] };
+    expect(await callSkillTool('tendb_read', saving, context)).toMatchObject({ isError: true });
+    expect(asked).not.toContain('PATCH');
+    asked.length = 0;
+    reads = false;
     const refused = await callSkillTool('tendb_read', call, context);
     expect(refused).toMatchObject({ isError: true });
     expect(refused.text).toContain('tendb_run');

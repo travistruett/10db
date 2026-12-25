@@ -88,7 +88,7 @@ export interface CommandDeps {
   exchange: Exchange;
   /** The JSON text that comes beside the command line: standard input, or a tool call's `input`. */
   readInput(): string;
-  /** Called with an action that can change something, before it is sent; throws where only reads may run. */
+  /** Called with what is about to change something, a file `--out` writes included; throws where only reads may run. */
   beforeChange?(name: string): void;
   out(line: string): void;
   cwd: string;

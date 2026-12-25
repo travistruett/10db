@@ -301,6 +301,7 @@ function printAnswer(deps: CommandDeps, action: ActionView, bytes: Uint8Array): 
 /** Runs one of the app's actions. It changes something when the action does. */
 export async function doCommand(args: readonly string[], deps: CommandDeps): Promise<void> {
   const line = lineOf(args);
+  if (line.out !== undefined) deps.beforeChange?.('do --out');
   const action = await actionNamed(deps, line.name);
   if (!action.reads) deps.beforeChange?.(action.name);
   if (line.dryRun && !action.dryRun)

@@ -139,7 +139,7 @@ Three commands reach the app's own actions, for what no command or tool above co
 3. `do` with a name runs it. Both tools take `input` for it, one object with the action's ids and fields, so a client
    that can't write files (Claude Desktop) can pass one: `{"command": "do", "args": ["knowledge.set-places"], "input": {…}}`.
 
-`tendb_read` runs `do` only for an action that reads, and names `tendb_run` otherwise. An action that deletes for good or
+`tendb_read` runs `do` only for an action that reads, and names `tendb_run` otherwise, and for `--out`, which writes a file. An action that deletes for good or
 can't be picked up again answers first with what would go and a code; the same call with `--confirm <code>` goes ahead.
 
 ## Decisions and principles
