@@ -1,5 +1,5 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { useOpenChats } from '../daemon/chat-queries';
 import { startFreshTab } from '../views/sessions/start-fresh-tab';
 import { sessionKey } from '../views/sessions/session-keys';
@@ -16,37 +16,35 @@ export function useNewSessionKey(): void {
   const onSessions = useRouterState({
     select: (state) => state.location.pathname === '/sessions',
   });
-  const latest = useRef({ onSessions, projects: projects.data ?? [], project, chats: open.data });
-  useEffect(() => {
-    latest.current = { onSessions, projects: projects.data ?? [], project, chats: open.data };
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const key = sessionKey(
+      {
+        key: event.key,
+        meta: event.metaKey,
+        shift: event.shiftKey,
+        ctrl: event.ctrlKey,
+        alt: event.altKey,
+      },
+      { onSessions, escapeTaken: false },
+    );
+    if ((key?.kind !== 'new' && key?.kind !== 'new_plan') || onSessions) return;
+    event.preventDefault();
+    const id = startFreshTab(
+      projects.data ?? [],
+      project?.id ?? null,
+      open.data?.length ?? 0,
+      key.kind === 'new_plan',
+    );
+    if (id === null) return;
+    void navigate({ to: '/sessions', search: { fresh: id } });
   });
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const now = latest.current;
-      const key = sessionKey(
-        {
-          key: event.key,
-          meta: event.metaKey,
-          shift: event.shiftKey,
-          ctrl: event.ctrlKey,
-          alt: event.altKey,
-        },
-        { onSessions: now.onSessions, escapeTaken: false },
-      );
-      if ((key?.kind !== 'new' && key?.kind !== 'new_plan') || now.onSessions) return;
-      event.preventDefault();
-      const id = startFreshTab(
-        now.projects,
-        now.project?.id ?? null,
-        now.chats?.length ?? 0,
-        key.kind === 'new_plan',
-      );
-      if (id === null) return;
-      void navigate({ to: '/sessions', search: { fresh: id } });
+    const listener = (event: KeyboardEvent): void => {
+      onKeyDown(event);
     };
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', listener);
     return () => {
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', listener);
     };
-  }, [navigate]);
+  }, []);
 }

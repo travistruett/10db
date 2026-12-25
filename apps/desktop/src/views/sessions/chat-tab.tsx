@@ -16,7 +16,7 @@ import {
 } from '@10db/contracts';
 import { Alert, Box, Button, Group, Text } from '@mantine/core';
 import { useClipboard, useElementSize } from '@mantine/hooks';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { clockTime } from '../../shell/relative';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
@@ -369,10 +369,6 @@ export function ChatTab({
   const offered = models.data?.offered ?? [];
   const named = conversation.model ?? models.data?.default ?? null;
   const input = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
-  const asked = useRef(asking);
-  useEffect(() => {
-    asked.current = asking;
-  });
   const caps = conversation.capabilities;
   const working = WORKING_STATES.has(conversation.state);
   const removed = project === undefined;
@@ -439,7 +435,7 @@ export function ChatTab({
     const field = input.current;
     // A chat in the terminal puts the focus on Hand Back, the likely next act; a bar asking where the work
     // happens takes it, so 1, 2 and Esc work at once.
-    if (field === null || inTerminal || asked.current) return;
+    if (field === null || inTerminal || asking) return;
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
     // The focus moves when the tab is shown, not each time the chat changes state.
@@ -475,42 +471,34 @@ export function ChatTab({
   const clearWhy = (): void => {
     setWhy(null);
   };
-  const latest = useRef({ working, stopNow, changesOpen, closeChanges, highlighted, clearWhy });
-  useEffect(() => {
-    latest.current = { working, stopNow, changesOpen, closeChanges, highlighted, clearWhy };
+  const onEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    if (highlighted && !event.defaultPrevented && !escapeIsTaken(event) && !escapeHasOwner(event)) {
+      event.preventDefault();
+      clearWhy();
+      return;
+    }
+    // The Changes drawer is a dialog that is not modal: Esc closes it wherever focus is, before it can
+    // read as a layer that owns the key or as a Stop.
+    if (changesOpen && !event.defaultPrevented && !escapeHasOwner(event)) {
+      const others = [...document.querySelectorAll('[role="dialog"]')].some(
+        (d) => d.getAttribute('aria-modal') !== 'false',
+      );
+      const popup = document.querySelector('[role="menu"], [aria-expanded="true"][aria-haspopup]');
+      if (!others && popup === null) {
+        event.preventDefault();
+        closeChanges();
+        return;
+      }
+    }
+    if (!working) return;
+    if (escapeIsTaken(event) || escapeHasOwner(event)) return;
+    event.preventDefault();
+    stopNow();
   });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
-      if (
-        latest.current.highlighted &&
-        !event.defaultPrevented &&
-        !escapeIsTaken(event) &&
-        !escapeHasOwner(event)
-      ) {
-        event.preventDefault();
-        latest.current.clearWhy();
-        return;
-      }
-      // The Changes drawer is a dialog that is not modal: Esc closes it wherever focus is, before it can
-      // read as a layer that owns the key or as a Stop.
-      if (latest.current.changesOpen && !event.defaultPrevented && !escapeHasOwner(event)) {
-        const others = [...document.querySelectorAll('[role="dialog"]')].some(
-          (d) => d.getAttribute('aria-modal') !== 'false',
-        );
-        const popup = document.querySelector(
-          '[role="menu"], [aria-expanded="true"][aria-haspopup]',
-        );
-        if (!others && popup === null) {
-          event.preventDefault();
-          latest.current.closeChanges();
-          return;
-        }
-      }
-      if (!latest.current.working) return;
-      if (escapeIsTaken(event) || escapeHasOwner(event)) return;
-      event.preventDefault();
-      latest.current.stopNow();
+      onEscape(event);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
