@@ -3,7 +3,7 @@
 The 10db.app website: static pages served by a Cloudflare Worker with static assets and no script
 (`wrangler.jsonc`). Everything served is in `public/`.
 
-- **`public/index.html` is the home page**, hand-written HTML with its CSS and script inline: no build
+- **`public/index.html` is the home page**, hand-written HTML with its script and its own CSS inline: no build
   step, no framework. It commits to Selenized light; the product views inside it are Selenized dark, as
   the app ships. Its Factory, Inbox, Radar and other views are illustrative, not live data.
 - **`public/guide.html` is `/guide`**, the Field Guide: a vendor-neutral explainer of the AI coding
