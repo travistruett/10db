@@ -1,7 +1,6 @@
 import {
   cardType,
   CardType,
-  isCardType,
   BuilderOwns,
   CardDecider,
   DecisionRule,
@@ -14,7 +13,6 @@ import {
   WorkstreamId,
   WorkstreamState,
   type ClaimKind,
-  type InboxItemDto,
   type InboxItemId,
   type Notice,
   type ProjectId,
@@ -495,29 +493,19 @@ export function forgetEndedYields(bus: EventBus, waits: ClaimWaits): () => void 
 
 /**
  * Clears the waits a stopped daemon left showing on its tasks. Their waits ended with it, and a notice
- * that outlived its wait would name a holder nobody waits for. Also closes the wait cards an earlier
- * build raised, which a task's card shows instead now, and each pass's shared-area question, whose
- * asking call ended with the daemon: the agent asks again.
+ * that outlived its wait would name a holder nobody waits for. Also closes each deadlock card, which
+ * belongs to a wait (an answer to it would free nothing, or cancel a task for a deadlock that is gone),
+ * and each pass's shared-area question, whose asking call ended with the daemon: the agent asks again.
  */
 export function withdrawStaleClaimWaits(state: StateStore, inbox: InboxService): void {
   state.write((ctx) => clearWorkstreamNotices(ctx));
   for (const item of listInbox(state.db, { states: [InboxState.Open] }))
     if (
-      (item.kind === InboxKind.Flag && (isWaitCard(item) || isDeadlockCard(item))) ||
+      (item.kind === InboxKind.Flag && item.detail?.[DEADLOCK_DETAIL] !== undefined) ||
       (item.kind === InboxKind.Question && SharedAskDetail.safeParse(item.detail).success)
     )
       inbox.withdraw(item.id);
 }
-
-const isWaitCard = (item: InboxItemDto): boolean => item.detail?.['waitingFor'] !== undefined;
-
-/**
- * A deadlock card belongs to a wait, and every wait ended with the daemon: an answer to it would free
- * nothing, or cancel a task for a deadlock that is gone. An earlier build's card carries only `heldBy`.
- */
-const isDeadlockCard = (item: InboxItemDto): boolean =>
-  item.detail?.[DEADLOCK_DETAIL] !== undefined ||
-  (item.detail?.['heldBy'] !== undefined && isCardType(item, CardType.ClaimDeadlock));
 
 const taskTitleOf = (db: DbReader, workstreamId: WorkstreamId): string =>
   getTask(db, getWorkstream(db, workstreamId).taskId).title;

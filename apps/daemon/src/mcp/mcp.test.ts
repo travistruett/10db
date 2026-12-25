@@ -886,7 +886,7 @@ describe('claim records after a task ends or the daemon stops', () => {
       transitionWorkstream(ctx, id, { to: WorkstreamState.Cancelled, fence: null }),
     );
 
-  it('withdraws the wait and deadlock cards a stopped daemon left and clears its notices, keeping other cards', () => {
+  it('withdraws the deadlock cards a stopped daemon left and clears its notices, keeping other cards', () => {
     const waiter = seedWorkstream(base, { repoPath: repo.path, title: 'Waiter' });
     const card = (title: string, detail: Record<string, Json>) =>
       state.write((ctx) =>
@@ -904,7 +904,6 @@ describe('claim records after a task ends or the daemon stops', () => {
           targets: [],
         }),
       );
-    const waitCard = card('Waiting for api', { waitingFor: 'api' });
     const deadlock = card(DEADLOCK_TITLE, {
       [DEADLOCK_DETAIL]: { choices: [] },
     });
@@ -921,8 +920,7 @@ describe('claim records after a task ends or the daemon stops', () => {
     withdrawStaleClaimWaits(state, inbox);
 
     expect(getWorkstreamRow(state.db, waiter.workstream.id).notice).toBeNull();
-    const stateOf = (id: typeof waitCard.id) => getInboxItem(state.db, id).state;
-    expect(stateOf(waitCard.id)).toBe(InboxState.Cancelled);
+    const stateOf = (id: typeof deadlock.id) => getInboxItem(state.db, id).state;
     expect(stateOf(deadlock.id)).toBe(InboxState.Cancelled);
     expect(stateOf(unrelated.id)).toBe(InboxState.Open);
   });
