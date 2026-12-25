@@ -85,6 +85,10 @@ export function createAgentChanges(deps: {
     { body, answer }: { readonly body: unknown; readonly answer: unknown },
   ): NoticeInput {
     const isProject = (each: NamedThing) => each.id === each.projectId;
+    const shown = ({ id, name }: NamedThing): string => {
+      const now = namedThing(db, id)?.name ?? name;
+      return now === name ? oneLine(name) : `${oneLine(name)} → ${oneLine(now)}`;
+    };
     const made = Made.safeParse(answer);
     let things = [...named, ...(made.success ? thing(made.data.id) : [])];
     // Only a project so far: what the change touched may be in the body.
@@ -92,8 +96,8 @@ export function createAgentChanges(deps: {
     const place = placeOf(things);
     const names = things
       .filter((each) => !isProject(each) || each.projectId !== place.projectId)
-      .map((each) => oneLine(each.name));
-    const told = [...new Set(names.length > 0 ? names : things.map((each) => oneLine(each.name)))];
+      .map(shown);
+    const told = [...new Set(names.length > 0 ? names : things.map(shown))];
     return {
       ...place,
       key: `agent:${client ?? ''}:${action}`,

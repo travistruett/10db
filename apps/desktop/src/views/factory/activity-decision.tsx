@@ -10,15 +10,17 @@ import { useAskNextTime, useUndoActivity } from '../../daemon/activity-queries';
 
 /** The tool an agent says it runs in: its own word, which nothing checks, so it is never told as a fact. */
 const SAYS_IT_IS: Readonly<Record<AgentClient, string>> = {
-  [AgentClient.ClaudeCode]: 'says it is Claude Code',
-  [AgentClient.Codex]: 'says it is Codex',
-  [AgentClient.Other]: 'says it is another tool',
+  [AgentClient.ClaudeCode]: 'Claude Code',
+  [AgentClient.Codex]: 'Codex',
+  [AgentClient.Other]: 'another tool',
 };
 
 /** Who did it, as a row says it: the rule's name, the judge and how sure it was, or an agent. */
 export function decidedByText(decision: NoticeDecision): string {
   if (decision.by === NoticeDecider.Agent)
-    return decision.client === null ? 'An agent' : `An agent, ${SAYS_IT_IS[decision.client]}`;
+    return decision.client === null
+      ? 'An agent'
+      : `An agent that says it is ${SAYS_IT_IS[decision.client]}`;
   if (decision.by === NoticeDecider.Judge) {
     return `The judge, ${String(Math.round((decision.confidence ?? 0) * 100))}% sure`;
   }
@@ -38,12 +40,13 @@ export function underLine(row: ActivityRow): string {
   const { decision } = row;
   if (decision === undefined) return firstLine(row.body);
   const undo = undoText({ ...row, decision }) ?? 'Can be undone';
-  // Most of what an agent does has no Undo here, so its row says what it touched instead.
-  const says =
-    decision.by === NoticeDecider.Agent && decision.undo.state === 'final'
-      ? firstLine(row.body)
-      : undo;
-  return [decidedByText(decision), says].filter((part) => part !== '').join(' · ');
+  if (decision.by !== NoticeDecider.Agent) return `${decidedByText(decision)} · ${undo}`;
+  // The line has said that an agent did it. Most of what one does has no Undo here, so what it touched stands there.
+  const { client } = decision;
+  const says = client === null ? '' : `Says it is ${SAYS_IT_IS[client]}`;
+  return [says, decision.undo.state === 'final' ? firstLine(row.body) : undo]
+    .filter((part) => part !== '')
+    .join(' · ');
 }
 
 /**

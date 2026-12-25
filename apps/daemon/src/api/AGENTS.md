@@ -8,7 +8,8 @@
 - `actions/` is the one table of what each route does and who may call it
   (`decisions/2026-12-25-agents-reach-every-action-but-four-groups.md`). A new route gets its entry in the same change:
   its area's file, with the schema it parses its body and query with. A schema only a route reads lives in
-  `request-schemas.ts`, since the table can't import `app.ts`. A caller without the builder's answerer header is an
+  `request-schemas.ts`, since the table can't import `app.ts`. An agent's change leaves a line in Activity
+  (`agent-changes.ts`), so an action that leaves one of its own, or changes nothing that lasts, says `quiet`. A caller without the builder's answerer header is an
   agent, the window's own token included, so a test that stands for the window sends it (`test/api-client.ts`).
 - A project patch that changes the account, backup or a harness needs both `expectedAccountId` and
   `expectedFallbackAccountId` (`project-patch-route.ts`).
