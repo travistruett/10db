@@ -172,6 +172,41 @@ async function pulling(
       await engine.runner.idle();
     },
     runs: () => listWorkstreams(engine.store.db, { projectId }),
+    /** A shipped batch named for `task`, holding its finished run, as delivery leaves them. */
+    ship: (task: TaskDto) =>
+      engine.state.write((ctx) => {
+        const batch = insertBatch(ctx, { projectId, title: task.title, baseBranch: 'main' });
+        ctx.tx
+          .update(schema.batches)
+          .set({ state: 'SHIPPED', repo: 'o/r', prUrl: 'https://github.com/o/r/pull/1' })
+          .where(eq(schema.batches.id, batch.id))
+          .run();
+        const run = insertWorkstream(ctx, task.id, {
+          batchId: batch.id,
+          first: { model: 'claude-sonnet-5-5', effort: 'medium' },
+        });
+        ctx.tx
+          .update(schema.workstreams)
+          .set({ state: 'DONE' })
+          .where(eq(schema.workstreams.id, run.id))
+          .run();
+        setTaskStatus(ctx, task.id, TaskStatus.Done);
+        return { batchId: batch.id, runId: run.id };
+      }),
+    /** Ends the run started for the task with this title. */
+    finishRun: (title: string): void => {
+      const run = listWorkstreams(engine.store.db, { projectId }).find(
+        (r) => r.taskTitle === title,
+      );
+      if (!run) throw new Error(`${title} was not started`);
+      engine.state.write((ctx) =>
+        ctx.tx
+          .update(schema.workstreams)
+          .set({ state: 'DONE' })
+          .where(eq(schema.workstreams.id, run.id))
+          .run(),
+      );
+    },
     turn: (autoStart: boolean, autoStartPerDay = 2) =>
       engine.state.write((ctx) => patchProject(ctx, projectId, { autoStart, autoStartPerDay })),
   };
@@ -395,7 +430,10 @@ describe('the lane pull', () => {
   });
 
   it('passes over a task whose dependency’s pull request is not merged until it merges', async () => {
-    const { tried, file, tick, turn, runs } = await pulling({}, { delivery: Delivery.PullRequest });
+    const { tried, file, tick, turn, ship, finishRun } = await pulling(
+      {},
+      { delivery: Delivery.PullRequest },
+    );
     const landed = file('Landed');
     const status = (state: PullRequestState) => ({
       state,
@@ -404,30 +442,10 @@ describe('the lane pull', () => {
       checkedAt: engine.clock.now().toISOString(),
       unknownReason: null,
     });
-    const batchId = engine.state.write((ctx) => {
-      const batch = insertBatch(ctx, {
-        projectId: engine.project.id,
-        title: 'Landed',
-        baseBranch: 'main',
-      });
-      ctx.tx
-        .update(schema.batches)
-        .set({ state: 'SHIPPED', repo: 'o/r', prUrl: 'https://github.com/o/r/pull/1' })
-        .where(eq(schema.batches.id, batch.id))
-        .run();
-      const run = insertWorkstream(ctx, landed.id, {
-        batchId: batch.id,
-        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-      });
-      ctx.tx
-        .update(schema.workstreams)
-        .set({ state: 'DONE' })
-        .where(eq(schema.workstreams.id, run.id))
-        .run();
-      setTaskStatus(ctx, landed.id, TaskStatus.Done);
-      recordPullRequestStatus(ctx, batch.id, status(PullRequestState.Open));
-      return batch.id;
-    });
+    const { batchId } = ship(landed);
+    engine.state.write((ctx) =>
+      recordPullRequestStatus(ctx, batchId, status(PullRequestState.Open)),
+    );
     file('Dependent', [landed.id]);
     file('Other');
 
@@ -437,15 +455,7 @@ describe('the lane pull', () => {
     expect(tried).toEqual(['Other']);
 
     // Other ends; Dependent still waits while the pull request is open.
-    const other = runs().find((r) => r.taskTitle === 'Other');
-    if (!other) throw new Error('Other was not started');
-    engine.state.write((ctx) =>
-      ctx.tx
-        .update(schema.workstreams)
-        .set({ state: 'DONE' })
-        .where(eq(schema.workstreams.id, other.id))
-        .run(),
-    );
+    finishRun('Other');
     await tick();
     expect(tried).toEqual(['Other']);
 
@@ -457,51 +467,26 @@ describe('the lane pull', () => {
   });
 
   it('leaves a follow-up of an unmerged source and pulls other work past it', async () => {
-    const { tried, file, tick, turn, runs } = await pulling({}, { delivery: Delivery.PullRequest });
+    const { tried, file, tick, turn, ship, finishRun } = await pulling(
+      {},
+      { delivery: Delivery.PullRequest },
+    );
     const source = file('Source');
     const follow = file('Follow-up');
-    const batchId = engine.state.write((ctx) => {
-      const batch = insertBatch(ctx, {
-        projectId: engine.project.id,
-        title: 'Source',
-        baseBranch: 'main',
-      });
-      ctx.tx
-        .update(schema.batches)
-        .set({ state: 'SHIPPED', repo: 'o/r', prUrl: 'https://github.com/o/r/pull/1' })
-        .where(eq(schema.batches.id, batch.id))
-        .run();
-      const run = insertWorkstream(ctx, source.id, {
-        batchId: batch.id,
-        first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-      });
-      ctx.tx
-        .update(schema.workstreams)
-        .set({ state: 'DONE' })
-        .where(eq(schema.workstreams.id, run.id))
-        .run();
-      setTaskStatus(ctx, source.id, TaskStatus.Done);
+    const { batchId, runId } = ship(source);
+    engine.state.write((ctx) => {
       insertSkipFollowUp(ctx, {
         taskId: follow.id,
-        sourceWorkstreamId: run.id,
-        sourceBatchId: batch.id,
+        sourceWorkstreamId: runId,
+        sourceBatchId: batchId,
       });
-      return batch.id;
     });
     file('Other');
     turn(true, 10);
     await tick();
     expect(tried).toEqual(['Other']);
     // Other ends and the first read finds the pull request open: the follow-up is still not pulled.
-    const other = runs().find((r) => r.taskTitle === 'Other');
-    if (!other) throw new Error('Other was not started');
-    engine.state.write((ctx) =>
-      ctx.tx
-        .update(schema.workstreams)
-        .set({ state: 'DONE' })
-        .where(eq(schema.workstreams.id, other.id))
-        .run(),
-    );
+    finishRun('Other');
     engine.state.write((ctx) =>
       recordPullRequestStatus(ctx, batchId, {
         state: PullRequestState.Open,
