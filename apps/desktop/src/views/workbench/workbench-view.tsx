@@ -23,7 +23,6 @@ import { closePreview, previewShownFor } from '../../desktop/preview';
 import { tryItTasks } from '../board/try-it-tasks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  setupKeys,
   useAbandonPass,
   useAddPages,
   useRetryPassCopy,
@@ -33,7 +32,7 @@ import {
   usePassStart,
   useWorkbenchSetup,
 } from '../../daemon/pass-queries';
-import { useInbox, usePatchProject, useTasks } from '../../daemon/queries';
+import { queryKeys, useInbox, usePatchProject, useTasks } from '../../daemon/queries';
 import { PageIntro } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
 import { TitleRow } from '../../shell/title-row';
@@ -518,7 +517,8 @@ function ProjectWorkbench({ project }: { readonly project: ProjectViewDto }) {
     retryCopy: (answer) =>
       retrying.mutateAsync({ passId: passId(), ...(answer === undefined ? {} : { answer }) }),
     allowLocalhost: () => patching.mutateAsync({ sandboxLoopback: true }),
-    findPages: () => queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) }),
+    findPages: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.workbenchSetup(project.id) }),
   };
   // A read that failed with nothing read before says why; a refetch that fails keeps what was read, so
   // a daemon blip never takes the pass, and its drafts, off the screen. The picker needs what Start Pass
