@@ -88,6 +88,17 @@ function waitsFor(db: DbReader, task: TaskId, on: TaskId): boolean {
   return false;
 }
 
+/** The one of two commits the other holds; null when neither does. */
+async function olderBase(
+  git: BaseGit,
+  checkout: string,
+  a: string,
+  b: string,
+): Promise<string | null> {
+  if (await git.isAncestor(checkout, a, b)) return a;
+  return (await git.isAncestor(checkout, b, a)) ? b : null;
+}
+
 /**
  * Records red what a worktree or copy's gate and an unrelated run's last failing one have in common
  * (`specs/2026-11-26-base-red-gate-waits-for-the-base-design.md` §3 (iii)), at the older of their two
@@ -110,11 +121,8 @@ async function agreedRed(
       waitsFor(db, other.taskId, run.taskId)
     )
       continue;
-    const commit = (await git.isAncestor(checkout, other.base, base.tip))
-      ? other.base
-      : (await git.isAncestor(checkout, base.tip, other.base))
-        ? base.tip
-        : null;
+    // A base this checkout does not hold says nothing of it, and must not keep the gate from being sorted.
+    const commit = await olderBase(git, checkout, other.base, base.tip).catch(() => null);
     const committedAt = commit === null ? null : await git.commitTimeOf(checkout, commit);
     if (commit === null || committedAt === null) continue;
     return {
