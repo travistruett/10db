@@ -968,17 +968,21 @@ export function createPrWatch(input: {
   }
 
   /**
-   * Takes off the batch the notices that say 10db ran a cancelled check again, except the one for
-   * `keepHead`. They are the stored record of a rerun, read back after a restart.
+   * Takes off the batch the notices `headOf` names a head for, except `keepHead`'s. A new commit starts
+   * over. They are a stored record, read back after a restart.
    */
-  function clearRerunNotices(rootId: BatchId, keepHead: string | null): void {
-    const stale = getBatch(ctx.state.db, rootId).notices.filter((n) => {
-      const head = rerunNoticeHead(n.key);
+  function clearOtherHeads(
+    root: BatchDto,
+    headOf: (key: string) => string | null,
+    keepHead: string | null,
+  ): void {
+    const stale = root.notices.filter((n) => {
+      const head = headOf(n.key);
       return head !== null && head !== keepHead;
     });
     if (stale.length === 0) return;
     ctx.state.write((write) => {
-      for (const n of stale) clearBatchNotice(write, rootId, n.key);
+      for (const n of stale) clearBatchNotice(write, root.id, n.key);
     });
   }
 
@@ -1035,7 +1039,7 @@ export function createPrWatch(input: {
     ) {
       cancelledRuns.delete(root.id);
       clearCancelledNotice(root.id);
-      clearRerunNotices(root.id, null);
+      clearOtherHeads(getBatch(ctx.state.db, root.id), rerunNoticeHead, null);
       return;
     }
     // A pull request in the merge queue (or one whose queue read gave no answer) is left as it is: a
@@ -1058,7 +1062,7 @@ export function createPrWatch(input: {
     if (storedFor !== null && storedFor !== read.headSha) clearCancelledNotice(root.id);
     const storedNotices = getBatch(ctx.state.db, root.id).notices;
     // The rerun is stored on the batch, so a daemon that restarted after it reads the head as asked.
-    clearRerunNotices(root.id, read.headSha);
+    clearOtherHeads(getBatch(ctx.state.db, root.id), rerunNoticeHead, read.headSha);
     let seen = cancelledRuns.get(root.id);
     const storedRerun =
       seen === undefined && read.headSha !== null
@@ -1462,18 +1466,6 @@ export function createPrWatch(input: {
     if (step.kind === 'flaked') storeFlaked(root, head, record, step.names);
   }
 
-  /** Takes off the failed-check rerun notices for any head but `keepHead`: a new commit starts over. */
-  function clearFailedRerun(rootId: BatchId, keepHead: string): void {
-    const stale = getBatch(ctx.state.db, rootId).notices.filter((n) => {
-      const head = failedRerunHead(n.key);
-      return head !== null && head !== keepHead;
-    });
-    if (stale.length === 0) return;
-    ctx.state.write((write) => {
-      for (const n of stale) clearBatchNotice(write, rootId, n.key);
-    });
-  }
-
   /**
    * Runs a head's failing required checks again once, before a fix starts or the checks card is
    * raised, when the base does not fail them the same way: a flaky test fails one run and passes the next. A check
@@ -1508,7 +1500,7 @@ export function createPrWatch(input: {
     const head = read.headSha;
     const branch = read.baseRef;
     if (head === null || branch == null) return held;
-    clearFailedRerun(root.id, head);
+    clearOtherHeads(getBatch(ctx.state.db, root.id), failedRerunHead, head);
     const notices = getBatch(ctx.state.db, root.id).notices;
     const stored = notices.find((n) => failedRerunHead(n.key) === head);
     const record = stored === undefined ? null : failedRerunRecord(stored);
@@ -1672,7 +1664,7 @@ export function createPrWatch(input: {
     // The fix of the base never waits on it: the checks it fails are its own to fix.
     if (repo === null || branch === null || head === '' || isBaseFix(ctx.state.db, root))
       return required;
-    clearWaitingNotices(root, head);
+    clearOtherHeads(root, waitingOnBaseHead, head);
     const stored = getBatch(ctx.state.db, root.id).notices.find(
       (n) => waitingOnBaseHead(n.key) === head,
     );
@@ -1756,7 +1748,7 @@ export function createPrWatch(input: {
     }
     // The base fails a check this head waited on another way: merging the base in would not help it.
     if (names.length === 0 && was?.checks.some((name) => differs.has(name)) === true) {
-      clearWaitingNotices(getBatch(ctx.state.db, root.id), null);
+      clearOtherHeads(getBatch(ctx.state.db, root.id), waitingOnBaseHead, null);
       return own();
     }
     // A wait that outlived the bound with no fix of the base is over.
@@ -1788,18 +1780,6 @@ export function createPrWatch(input: {
       return null;
     }
     return own();
-  }
-
-  /** Takes the waiting-on-base notices off the batch, except the one for `keepHead`. */
-  function clearWaitingNotices(root: BatchDto, keepHead: string | null): void {
-    const stale = root.notices.filter((n) => {
-      const head = waitingOnBaseHead(n.key);
-      return head !== null && head !== keepHead;
-    });
-    if (stale.length === 0) return;
-    ctx.state.write((write) => {
-      for (const n of stale) clearBatchNotice(write, root.id, n.key);
-    });
   }
 
   /**
@@ -2366,7 +2346,7 @@ export function createPrWatch(input: {
         }
       } else {
         waitingOnBase.delete(root.id);
-        clearWaitingNotices(root, null);
+        clearOtherHeads(root, waitingOnBaseHead, null);
         // Pending checks keep a wait on a shared fix: they may be the run with the base in it.
         if ((read !== null && read.state !== PrState.Open) || required?.state === 'passing')
           endSharedFixWaits(ctx, root);
