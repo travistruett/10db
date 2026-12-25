@@ -1,4 +1,4 @@
-import type { ConversationOwnerKind, JudgeKind } from '@10db/contracts';
+import type { JudgeKind } from '@10db/contracts';
 import {
   ConversationState,
   type AccountId,
@@ -224,7 +224,6 @@ export function newRuntime(id: ConversationId, state: ConversationState): Runtim
 export interface EngineCore {
   readonly deps: ExploreEngineDeps;
   readonly stopGraceMs: number;
-  readonly owners: ReadonlyMap<ConversationOwnerKind, ExploreOwnerHooks>;
   /** The engine has closed: nothing starts. */
   isClosed(): boolean;
   conversation(id: ConversationId): ConversationRow;
