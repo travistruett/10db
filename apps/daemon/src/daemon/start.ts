@@ -144,12 +144,7 @@ import {
 import { createPushService, createVapidKeyStore, startPushSender } from '../push';
 import { createApp, type SelfUpdateServices } from '../api';
 import { IDLE_SOCKETS_STAY_OPEN, Listener } from '../listeners';
-import {
-  createBenchmarkSync,
-  createOpenRouterSync,
-  type BenchmarkSync,
-  type OpenRouterSync,
-} from '../benchmarks';
+import { createBenchmarkSync, createOpenRouterSync, type OpenRouterSync } from '../benchmarks';
 import {
   createAccountLists,
   createCatalogueSync,
@@ -164,7 +159,6 @@ import {
   createCreditsWatch,
   createJudgeOutageWatch,
   type JudgeCallHealth,
-  type JudgeService,
   type SessionAsker,
   type SessionScope,
 } from '../judge';
@@ -1062,21 +1056,9 @@ export interface DaemonOptions {
 
 export interface RunningDaemon {
   readonly url: string;
-  readonly port: number;
-  readonly mcpUrl: string;
   readonly token: string;
   readonly state: StateStore;
-  readonly runner: Runner;
   readonly scheduler: Scheduler;
-  readonly benchmarks: BenchmarkSync;
-  /**
-   * Fetches the catalogue, reads every account's list again, rebuilds the model profiles and then updates scores. A
-   * call during a run joins it. With `force` every account is read even when the fetch failed; without it a failed
-   * fetch leaves alone the accounts read in the last day. Does nothing when `catalogueSync` is off.
-   */
-  refreshModels(opts: { readonly force: boolean }): Promise<void>;
-  /** What routine decisions ask; reads the OpenRouter key from `keychain` for each call. */
-  readonly judge: JudgeService;
   stop(): Promise<void>;
 }
 
@@ -2790,10 +2772,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     await benchmarks.syncForCatalogue({ force: builderAsked });
   }
   // One path for the daily timer, the start-up catch-up and the Models page: a call during a run joins it.
-  // Off, nothing is fetched and no account is probed.
+  // Off (`catalogueSync`), nothing is fetched and no account is probed.
   const modelRefreshOn = opts.catalogueSync === true;
   /** A forced refresh is waiting for the run in flight to read the accounts. */
   let forced = false;
+  /**
+   * Fetches the catalogue, reads every account's list again, rebuilds the model profiles and then updates
+   * scores. With `force` every account is read even when the fetch failed; without it a failed fetch leaves
+   * alone the accounts read in the last day.
+   */
   const refreshModels = async ({ force }: { readonly force: boolean }): Promise<void> => {
     if (!modelRefreshOn) return;
     forced ||= force;
@@ -6287,15 +6274,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
 
   return {
     url,
-    port,
-    mcpUrl,
     token,
     state,
-    runner: createdRunner,
     scheduler: createdScheduler,
-    benchmarks,
-    refreshModels,
-    judge,
     stop() {
       stopping ??= shutdown();
       return stopping;
