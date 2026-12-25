@@ -1,15 +1,11 @@
+export { whatApplies } from './applies';
 export { principlesBrief } from './brief';
 export { proposeStandingRules, recordAnswerDecision } from './capture';
 export { decisionHit, principleHit } from './hits';
 export { repairKnowledgeIndex } from './index-health';
 export { decisionItem, draftOf, principleItem } from './items';
 export { principlesFor, UNKNOWN_WORK, type Work } from './matching';
-export {
-  CHARS_PER_TOKEN,
-  CONTEXT_PACK_BUDGET_TOKENS,
-  PACK_SEARCH_LIMIT,
-  packKnowledge,
-} from './pack';
+export { CHARS_PER_TOKEN, CONTEXT_PACK_BUDGET_TOKENS } from './pack';
 export {
   acceptProposal,
   applyPrincipleCard,
@@ -38,5 +34,6 @@ export {
   renderRules,
   ruleWords,
 } from './render';
-export { taggedRecords } from './tags';
+export { areasWithin, taggedRecords } from './tags';
+export { packForTask } from './task-pack';
 export { workOf } from './work';

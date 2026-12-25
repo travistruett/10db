@@ -137,7 +137,17 @@ test('answering a question with a digit and Enter selects the next row and lower
   expect(before).toBeGreaterThanOrEqual(3);
   await expect(rowsOf(page).first()).toHaveAttribute('aria-selected', 'true');
   // A card with answers and no brief keeps its whole body above them: nothing else says what they do.
-  await expect(page.getByRole('main').getByText('Seeded for the answer check.')).toBeVisible();
+  const main = page.getByRole('main');
+  await expect(main.getByText('Seeded for the answer check.')).toBeVisible();
+  // What the card leaves open is asked under it: the answer ends the card's own text, and the card is still the
+  // one the keys answer.
+  await page.keyboard.press('a');
+  await expect(main.getByRole('textbox', { name: 'Ask about this card' })).toBeFocused();
+  await main.getByRole('button', { name: 'Which would you pick, and why?' }).click();
+  const exchange = main.getByRole('region', { name: 'Questions about this card' });
+  await expect(exchange).toContainText('I would pick 1, Yes');
+  await expect(exchange.getByRole('button', { name: 'Open in Sessions' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('1');
   await page.keyboard.press('Enter');
   await expect(rowsOf(page)).toHaveCount(2);

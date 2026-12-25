@@ -18,6 +18,8 @@ import {
   DecisionWrite,
   TagRecords,
   TagSuggestionAsk,
+  RepoPathsQuery,
+  AppliesQuery,
   DomainError,
   KnowledgeListQuery,
   KnowledgeReason,
@@ -1272,6 +1274,30 @@ export function createApp(deps: ApiDeps) {
           c.req.raw.signal,
         ),
       ),
+    )
+    .get(
+      '/projects/:projectId/paths',
+      validator('query', (value): RepoPathsQuery => RepoPathsQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.repoPaths(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query'),
+            c.req.raw.signal,
+          ),
+        ),
+    )
+    .get(
+      '/projects/:projectId/applies',
+      validator('query', (value): AppliesQuery => AppliesQuery.parse(value)),
+      async (c) =>
+        c.json(
+          await deps.services.knowledgeApplying(
+            ProjectId.parse(c.req.param('projectId')),
+            c.req.valid('query'),
+            c.req.raw.signal,
+          ),
+        ),
     )
     .post(
       '/projects/:projectId/tag-suggestions',
@@ -3929,6 +3955,12 @@ export function createApp(deps: ApiDeps) {
     })
     .get('/inbox/:id/context', (c) =>
       c.json(deps.services.inboxCardContext(InboxItemId.parse(c.req.param('id')))),
+    )
+    .get('/inbox/:id/discussion', (c) =>
+      c.json(deps.services.cardDiscussion(InboxItemId.parse(c.req.param('id')))),
+    )
+    .post('/inbox/:id/discuss', (c) =>
+      c.json(deps.services.discussCard(InboxItemId.parse(c.req.param('id')))),
     )
     .post(
       '/inbox/:id/answer',

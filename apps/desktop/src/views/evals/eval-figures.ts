@@ -1,4 +1,7 @@
-import type { EvalGateDto, EvalModelResultDto } from '@10db/contracts';
+import type { EvalGateDto, EvalModelResultDto, EvalSuiteDto } from '@10db/contracts';
+
+/** How many runs a suite's trend holds when it is full. */
+const TREND_RUNS = 8;
 
 /** A cost as the view says it: a report with none says "unknown", never $0. */
 export function costText(usd: number | null): string {
@@ -9,13 +12,9 @@ export function costText(usd: number | null): string {
   return `$${usd.toPrecision(2)}`;
 }
 
-/** The costs of a run's models, side by side, in the order the run lists them. */
-export function modelCostsText(models: readonly EvalModelResultDto[]): string {
-  return models.length === 0 ? '—' : models.map((m) => costText(m.costUsd)).join(' · ');
-}
-
 export function latencyText(ms: number | null): string {
   if (ms === null) return '—';
+  if (ms < 1) return '<1 ms';
   if (ms < 1000) return `${String(Math.round(ms))} ms`;
   const seconds = ms / 1000;
   // Two figures under 10 seconds; past 100 that would be exponent notation, so whole seconds from 10.
@@ -46,6 +45,20 @@ export function worstGate(model: EvalModelResultDto): EvalGateDto | null {
   return worst;
 }
 
+/** What a failing model missed, and the gate furthest under its minimum with the rate it reached. */
+export function missedText(model: EvalModelResultDto): string {
+  const missed = model.gates.filter((g) => !g.passed).length;
+  const worst = worstGate(model);
+  if (worst === null) return 'Failed by its report';
+  const total = model.gates.length;
+  const count =
+    total === 1 ? '1 gate missed' : `${String(missed)} of ${String(total)} gates missed`;
+  // A gate that must always hold is the usual one, so only a lower bar is said.
+  const needs =
+    worst.minimum === null || worst.minimum === 1 ? '' : `, needs ${rateText(worst.minimum)}`;
+  return `${count} · ${worst.name} ${rateText(worst.rate)}${needs}`;
+}
+
 export function gatesPassed(model: EvalModelResultDto): string {
   const passed = model.gates.filter((g) => g.passed).length;
   return `${String(passed)}/${String(model.gates.length)}`;
@@ -71,9 +84,50 @@ export function unansweredText(unanswered: Readonly<Record<string, number>>): st
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
-/** A rate as the report gives it, to at most three places. */
+/** A rate as a percentage, cut (never rounded up) to one place, so 99.96% never reads as a gate's 100%. */
 export function rateText(rate: number): string {
-  return String(Math.round(rate * 1000) / 1000);
+  // The nudge undoes binary fractions such as 0.285 * 1000 = 284.99….
+  return `${String(Math.floor(rate * 1000 + 1e-6) / 10)}%`;
+}
+
+/** How a failing suite got there, from its recent runs of the same eval. */
+export const FailureKind = {
+  /** Its last run failed and the one before passed. */
+  JustBroke: 'just_broke',
+  /** Every recent run failed, so the eval itself may be wrong. */
+  NeverPasses: 'never_passes',
+  /** It passes some runs and fails others. */
+  OnAndOff: 'on_and_off',
+} as const;
+export type FailureKind = (typeof FailureKind)[keyof typeof FailureKind];
+
+/** The fewest failures in a row that say a suite fails every time rather than once. */
+const RUNS_TO_SAY_EVERY = 3;
+
+/** The recent runs that graded the eval as the newest one did, oldest first. */
+function sameEvalRuns(trend: EvalSuiteDto['trend']): EvalSuiteDto['trend'] {
+  const changed = trend.findLastIndex((run) => run.evalChanged);
+  return changed === -1 ? trend : trend.slice(changed);
+}
+
+/** Null when the suite passes, has not run, or has failed too few runs of this eval to say. */
+export function failureKind(suite: EvalSuiteDto): FailureKind | null {
+  if (suite.latest === null || suite.latest.passed) return null;
+  const runs = sameEvalRuns(suite.trend);
+  if (runs.length >= RUNS_TO_SAY_EVERY && runs.every((run) => !run.passed))
+    return FailureKind.NeverPasses;
+  if (runs.at(-2)?.passed === true) return FailureKind.JustBroke;
+  return runs.some((run) => run.passed) ? FailureKind.OnAndOff : null;
+}
+
+/** What a suite's recent runs say to do next, for its drawer; null when they say nothing. */
+export function nextStepText(suite: EvalSuiteDto): string | null {
+  const runs = sameEvalRuns(suite.trend);
+  if (failureKind(suite) === FailureKind.NeverPasses)
+    return `All ${String(runs.length)} recent runs failed. Read a few failed answers before you blame the model: when nothing passes, a wrong expected answer or a check that is too strict is often the cause.`;
+  if (runs.length === TREND_RUNS && runs.every((run) => run.passed))
+    return `All ${String(runs.length)} recent runs passed. That guards against a regression, but it can't tell two good models apart. Harder cases can.`;
+  return null;
 }
 
 /** A model's name in a run: the model, and its slot only when two bindings share the model. */
@@ -143,7 +197,7 @@ export function runVerdict(models: readonly EvalModelResultDto[]): {
         ? ''
         : w.minimum === null
           ? `; furthest under: ${w.name} failed`
-          : `; furthest under: ${w.name} ${rateText(w.rate)} < ${rateText(w.minimum)}`;
+          : `; furthest under: ${w.name} at ${rateText(w.rate)}, needs ${rateText(w.minimum)}`;
     return {
       verdict: `Misses ${String(only.missed)} of ${String(only.total)} gates${under}.`,
       cheapest: null,

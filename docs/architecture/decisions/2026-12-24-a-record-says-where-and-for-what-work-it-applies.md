@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-24
 - **Amended by:** `decisions/2026-12-24-a-filter-moves-only-a-knowledge-lists-rows.md`, where the tree sits
+- **Amended by:** `decisions/2026-12-25-knowledge-opens-down-to-a-file-and-says-what-applies-there.md`, what the tree offers
 - **Amends:** `decisions/2026-11-03-the-context-pack-is-budgeted-in-tokens-by-shelf.md`, what is in scope;
   `decisions/2026-12-24-a-briefing-orders-rules-by-the-task-and-names-what-it-left-out.md`, the order and holding
   tokens for decisions; `decisions/2026-11-08-knowledge-is-two-tabs-with-shelves.md`, the Scope column and its filter

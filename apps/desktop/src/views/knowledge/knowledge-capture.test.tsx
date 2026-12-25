@@ -11,8 +11,8 @@ const project = projectViewDto();
 
 const parts: ProjectPartsDto = {
   parts: [
-    { path: 'src/api', name: 'Api', parent: null, changes: [0, 1] },
-    { path: 'src/web', name: 'Web', parent: null, changes: [2] },
+    { path: 'src/api', name: 'Api', parent: null, file: false, changes: [0, 1] },
+    { path: 'src/web', name: 'Web', parent: null, file: false, changes: [2] },
   ],
   recentChanges: 3,
   records: [],

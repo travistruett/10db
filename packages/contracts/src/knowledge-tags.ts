@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AreaDef } from './entities';
 
 // What a record applies to within its scope: three optional questions. Several answers to one question
 // widen it, and answering more than one narrows it. No answer to a question is any.
@@ -18,6 +19,8 @@ const PART_PATH_MAX = 300;
 export const PartPath = z
   .string()
   .trim()
+  // Written as a shell or an editor gives it, `./apps/desktop/` is the same place.
+  .overwrite((path) => path.replace(/^(?:\.\/+)+/, '').replace(/\/+$/, ''))
   .min(1)
   .max(PART_PATH_MAX)
   .refine(
@@ -91,11 +94,26 @@ export function partsOfArea(area: {
   );
 }
 
+/**
+ * An area's folders as a record's parts: `partsOfArea`, each kept only when `PartPath` takes it, tidied. None when it
+ * holds the whole repository, or more parts than a record can name.
+ */
+export function partsForArea(area: Pick<AreaDef, 'globs' | 'catchAll'>): PartPath[] {
+  const valid = partsOfArea(area).flatMap((path) => {
+    const part = PartPath.safeParse(path);
+    return part.success ? [part.data] : [];
+  });
+  const { parts } = tidyTags({ parts: valid, kinds: [], stages: [] });
+  return parts.length > MAX_TAGS ? [] : parts;
+}
+
 export const ProjectPart = z.object({
   path: z.string(),
   name: z.string(),
   /** The path of the part it is listed under; null at the top. */
   parent: z.string().nullable(),
+  /** Whether it is one file, with nothing to open. */
+  file: z.boolean(),
   /** Which of the recent changes touched it, by index, so several parts can be counted together. */
   changes: z.array(z.int()),
 });
@@ -109,6 +127,8 @@ export const TaggedRecord = z.object({
   areaParts: z.array(z.string()),
   /** Whether nobody has said yet what it applies to: no tags, no area, and no one who left it that way. */
   untagged: z.boolean(),
+  /** Whether its area is one the project no longer has, so that no session gets it. */
+  lost: z.boolean(),
 });
 export type TaggedRecord = z.infer<typeof TaggedRecord>;
 
@@ -122,6 +142,27 @@ export const ProjectPartsDto = z.object({
   gone: z.array(z.string()),
 });
 export type ProjectPartsDto = z.infer<typeof ProjectPartsDto>;
+
+/** A folder or file of the repository below the tree's parts, or one a search found. */
+export const RepoPath = z.object({ path: z.string(), file: z.boolean() });
+export type RepoPath = z.infer<typeof RepoPath>;
+
+/**
+ * The query of `GET /projects/:projectId/paths`: what a folder holds that the tree has no part for, or the
+ * folders and files whose path holds `q`, the ones named for it first.
+ */
+export const RepoPathsQuery = z.union([
+  z.strictObject({ within: PartPath }),
+  z.strictObject({ q: z.string().trim().min(1).max(PART_PATH_MAX) }),
+]);
+export type RepoPathsQuery = z.infer<typeof RepoPathsQuery>;
+
+export const RepoPathsDto = z.object({
+  paths: z.array(RepoPath),
+  /** How many more there are than the answer holds. */
+  more: z.int().nonnegative(),
+});
+export type RepoPathsDto = z.infer<typeof RepoPathsDto>;
 
 /** The parts a record names, by its own tags or by its area; none is everywhere in the project. */
 export const partsOfRecord = (r: Pick<TaggedRecord, 'tags' | 'areaParts'>): readonly string[] =>

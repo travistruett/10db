@@ -39,6 +39,7 @@ import {
   type ConversationFileId,
   type ConversationId,
   type ConversationItemId,
+  type InboxItemId,
   type ProjectId,
   type ShapeModelOption,
   type TaskId,
@@ -50,6 +51,7 @@ import {
   deleteAppSetting,
   findOpenByFoldKey,
   chatOrigins,
+  cardDiscussion,
   taskDiscussion,
   chatView,
   getChat,
@@ -99,7 +101,7 @@ import type { Logger } from '../log';
 import { chatFolder } from './hooks';
 import { forgetAskedFor } from './last-choice';
 import type { ChatWorkService } from './work-service';
-import { discussTask } from './task-discussion';
+import { discussCard, discussTask } from './discussion';
 import { chatWorkCardKey } from './work-card';
 
 // Sessions spec §7.1, §10: a chat's life on the daemon. It is made with its conversation on the
@@ -205,6 +207,10 @@ export interface ChatService {
   taskDiscussion(taskId: TaskId): ChatDto | null;
   /** The same chat, made when there is none. It starts no turn and opens no tab. */
   discussTask(taskId: TaskId): ChatDto;
+  /** The chat the builder asks about the Inbox card in; null while there is none open. */
+  cardDiscussion(cardId: InboxItemId): ChatDto | null;
+  /** The same chat, made when there is none, on the account of the card's project. */
+  discussCard(cardId: InboxItemId): ChatDto;
   get(id: ChatId): ChatDto;
   open(): ChatDto[];
   /** The chats nested in this one, oldest first, closed and archived ones included. */
@@ -504,6 +510,13 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     },
 
     discussTask: (taskId) => dtoOf(discussTask(state, taskId)),
+
+    cardDiscussion(cardId) {
+      const id = cardDiscussion(state.db, cardId);
+      return id === null ? null : dtoOf(id);
+    },
+
+    discussCard: (cardId) => dtoOf(discussCard(state, cardId)),
 
     get: dtoOf,
 

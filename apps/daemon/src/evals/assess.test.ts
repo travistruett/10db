@@ -129,6 +129,40 @@ describe('evals assessor', () => {
       },
       { timeout: 10_000 },
     );
+  });
+
+  it('assesses a project whose eval files hold more than it may read, from the ones that fit', async () => {
+    repo = createTempRepo();
+    mkdirSync(join(repo.path, 'evals/chat'), { recursive: true });
+    const names = Array.from({ length: 10 }, (_, i) => `evals/chat/case_${String(i)}.py`);
+    for (const name of names) writeFileSync(join(repo.path, name), '# case\n'.repeat(6000));
+    const env = isolatedGitEnv();
+    execFileSync('git', ['-C', repo.path, 'add', ...names], { env, stdio: 'pipe' });
+    execFileSync('git', ['-C', repo.path, 'commit', '-q', '-m', 'evals'], { env, stdio: 'pipe' });
+
+    const { store, close } = createTestStore();
+    closeStore = close;
+    const project = seedProject(store, { name: 'p', repoPath: repo.path });
+    const state = createStateStore(store, createEventBus());
+    const git = createGit({ worktreeRoot: join(repo.path, '..', 'unused') });
+    const asked: string[] = [];
+    const assessor = createEvalsAssessor({
+      state,
+      git,
+      evals: createEvalsService({ state, git, logger: silentLogger }),
+      logger: silentLogger,
+      asker: (prompt) => {
+        asked.push(prompt);
+        return Promise.resolve(
+          JSON.stringify({
+            suites: [{ key: 'chat', definitionPaths: ['evals/chat/case_0.py'] }],
+            gaps: [],
+          }),
+        );
+      },
+    });
+    expect(await assessor.assess(project.id)).toEqual({ ok: true });
+    expect(asked.join('')).toContain('evals/chat/case_0.py');
     assessor.stop();
   });
 });

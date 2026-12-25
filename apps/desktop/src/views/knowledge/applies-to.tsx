@@ -1,5 +1,6 @@
 import {
   KnowledgeScope,
+  KnowledgeState,
   WorkStage,
   type AreaDef,
   type KindDto,
@@ -16,6 +17,7 @@ interface Applying {
   readonly scope: KnowledgeScope;
   readonly area: string | null;
   readonly tags: KnowledgeTags;
+  readonly state?: KnowledgeState;
 }
 
 export const STAGE_LABELS: Readonly<Record<WorkStage, string>> = {
@@ -51,11 +53,13 @@ function workText(tags: KnowledgeTags, kinds: readonly KindDto[]): string {
   ].join(', ');
 }
 
-/** Every tag as a badge on one line, or that there are none. */
+/** Every tag as a badge on one line, or how far a record with none reaches. */
 export function TagBadges({
+  scope,
   tags,
   projectId,
 }: {
+  readonly scope: KnowledgeScope;
   readonly tags: KnowledgeTags;
   readonly projectId: ProjectId;
 }) {
@@ -69,7 +73,7 @@ export function TagBadges({
   if (names.length === 0)
     return (
       <Text size="xs" c="dimmed">
-        Everywhere
+        {scope === KnowledgeScope.You ? SCOPE_ALL_PROJECTS : SCOPE_THIS_PROJECT}
       </Text>
     );
   return (
@@ -101,14 +105,21 @@ export function AppliesTo({
 }) {
   const parts = useProjectParts(projectId).data?.parts ?? [];
   const kinds = useKinds().data ?? [];
-  const places = placesOf(record, parts, areas);
+  const gone =
+    record.scope === KnowledgeScope.Area && !areas.some(({ name }) => name === record.area);
+  // A proposal whose area is gone is accepted at the project, so it doesn't name that area as where it applies.
+  const landsElsewhere = gone && record.state === KnowledgeState.Proposed;
+  const shownAt = landsElsewhere
+    ? { ...record, scope: KnowledgeScope.Project, area: null }
+    : record;
+  const places = placesOf(shownAt, parts, areas);
   const shown = all ? places : places.slice(0, PARTS_SHOWN);
   const work = workText(record.tags, kinds);
   return (
     <Stack gap={4}>
       {places.length === 0 ? (
         <Text size="sm">
-          {record.scope === KnowledgeScope.You ? SCOPE_ALL_PROJECTS : SCOPE_THIS_PROJECT}
+          {shownAt.scope === KnowledgeScope.You ? SCOPE_ALL_PROJECTS : SCOPE_THIS_PROJECT}
         </Text>
       ) : (
         <Group gap={4} title={record.tags.parts.join('\n') || undefined}>
@@ -124,6 +135,11 @@ export function AppliesTo({
           ) : null}
         </Group>
       )}
+      {gone ? (
+        <Text size="xs" c="dimmed">
+          {landsElsewhere ? 'its area is gone' : 'gone'}
+        </Text>
+      ) : null}
       {work === '' ? null : (
         <Text size="xs" c="dimmed">
           {work}
