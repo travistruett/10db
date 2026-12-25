@@ -15,8 +15,10 @@ Installs the `10db-task` skill the app ships into `<builderHome>/.10db/skills/10
   - Both files are read, never written. `claude mcp get` starts the server to check on it, `codex mcp get` leaves out part
     of an entry, and `codex mcp add` replaces one of the same name without a word.
   - A tool with no settings on this Mac counts as not installed: 10db makes no `~/.codex` for a builder without Codex.
-  - No session of 10db's own loads the server, and two places hold that: `refusalOf` in `session-setup` leaves it out of
-    what 10db relays, and `fullAccessOptions` in `sessions` denies it where Claude Code reads the builder's settings.
+  - No session of 10db's own loads the server. `refusalOf` in `session-setup` leaves it out of what 10db relays, and
+    `fullAccessOptions` in `sessions` denies it where Claude Code reads the builder's settings. Codex adds a home's
+    servers to a thread's own, so there it rests on the home: an account's folder, never the terminal's, whose
+    `config.toml` `prepare` (`sessions/codex-home.ts`) writes afresh before each session.
   - Only `main.ts` of the installed app passes the bridge and the CLIs, and only on its own data folder is it used. A
     test gives it a temp home and fake CLIs; by hand it runs with `CLAUDE_CONFIG_DIR` and `CODEX_HOME` on throwaway
     folders.
