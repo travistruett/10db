@@ -152,23 +152,11 @@ fn valid_copy_id(id: &str) -> bool {
 /// The project's UUID as the 16 bytes of the window's own `WebKit` data store; a pass copy's window
 /// takes the copy's 6 bytes for its last ones, so the project's app cookies never reach it.
 fn data_store_id(project_id: &str, copy_id: Option<&str>) -> [u8; 16] {
-    let hex: Vec<u8> = project_id
-        .trim_start_matches("prj_")
-        .bytes()
-        .filter(u8::is_ascii_hexdigit)
-        .collect();
-    let mut bytes = [0u8; 16];
-    for (i, pair) in hex.chunks(2).take(16).enumerate() {
-        let text = std::str::from_utf8(pair).unwrap_or("0");
-        bytes[i] = u8::from_str_radix(text, 16).unwrap_or(0);
-    }
+    let mut hex = project_id.trim_start_matches("prj_").replace('-', "");
     if let Some(copy) = copy_id {
-        for (i, pair) in copy.as_bytes().chunks(2).take(6).enumerate() {
-            let text = std::str::from_utf8(pair).unwrap_or("0");
-            bytes[10 + i] = u8::from_str_radix(text, 16).unwrap_or(0);
-        }
+        hex.replace_range(20.., copy);
     }
-    bytes
+    u128::from_str_radix(&hex, 16).unwrap_or(0).to_be_bytes()
 }
 
 /// The picker as the window's initialization script: it does nothing outside the app's origin or in

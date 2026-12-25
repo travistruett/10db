@@ -1,6 +1,5 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
-import { FACTORY_CONNECTION_PATH } from './factory-vite.ts';
+import { connectionRoute } from './factory-connection-route.ts';
 
 /** The e2e runner's own daemon, named in the environment of each worker's `vite preview`. */
 const PreviewDaemon = z.object({
@@ -18,32 +17,12 @@ export function previewConnectionRoute(
   env: Readonly<Record<string, string | undefined>>,
   /** The preview server's own host and port, which the page's request must name. */
   host: string,
-): ((req: IncomingMessage, res: ServerResponse, next: () => void) => void) | null {
+): ReturnType<typeof connectionRoute> | null {
   const daemon = PreviewDaemon.safeParse(env);
   if (!daemon.success) return null;
-  const body = JSON.stringify({
+  const body = {
     url: daemon.data.TENDB_E2E_DAEMON_URL,
     token: daemon.data.TENDB_E2E_DAEMON_TOKEN,
-  });
-  return (req, res, next) => {
-    if (req.url?.split('?')[0] !== FACTORY_CONNECTION_PATH) {
-      next();
-      return;
-    }
-    // As the dev server's route: only the page this server serves, from its own origin, reads the token.
-    if (
-      req.method !== 'GET' ||
-      req.headers.host !== host ||
-      req.headers['sec-fetch-site'] !== 'same-origin'
-    ) {
-      res.statusCode = 403;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ error: 'forbidden' }));
-      return;
-    }
-    res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Cache-Control', 'no-store');
-    res.end(body);
   };
+  return connectionRoute(host, () => ({ status: 200, body }));
 }
