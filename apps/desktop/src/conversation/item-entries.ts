@@ -8,6 +8,7 @@ import {
   type ToolCallView,
 } from '@10db/contracts';
 import { createElement } from 'react';
+import { formatElapsed } from './elapsed';
 import type { ConversationEntry } from './entry';
 import type { LiveCall, LiveItems } from './live-items';
 import { MentionChips } from './mention-chips';
@@ -206,13 +207,6 @@ export function liveEntries(live: LiveItems, stored: ReadonlySet<string>): Conve
   });
 }
 
-/** "1m 12s", "45s": a turn's length. */
-function turnLength(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  const minutes = Math.floor(seconds / 60);
-  return minutes === 0 ? `${String(seconds)}s` : `${String(minutes)}m ${String(seconds % 60)}s`;
-}
-
 /** A turn shorter than this has no "Worked for" line. */
 const TURN_LENGTH_MIN_MS = 2_000;
 
@@ -232,7 +226,7 @@ function turnLengths(items: readonly ConversationItemDto[], working: boolean): M
   const settle = (): void => {
     if (began !== null && last !== null) {
       const ms = Date.parse(last.createdAt) - began;
-      if (ms >= TURN_LENGTH_MIN_MS) out.set(last.id, turnLength(ms));
+      if (ms >= TURN_LENGTH_MIN_MS) out.set(last.id, formatElapsed(ms));
     }
     if (last !== null) earlierEnd = Date.parse(last.createdAt);
     began = null;
