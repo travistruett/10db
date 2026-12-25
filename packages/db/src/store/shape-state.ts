@@ -32,7 +32,7 @@ import {
   listUntoldFiles,
   type ConversationFileRow,
 } from './conversation-files';
-import { getItem, insertItem, listItems, type ConversationItemRow } from './conversation-items';
+import { insertItem, listItems, type ConversationItemRow } from './conversation-items';
 import { patchConversation } from './conversations';
 import { emitShapeChanged, getShape, planOfConversation, shapeConversation } from './shapes';
 import type { DbReader, WriteContext } from './store';
@@ -123,17 +123,9 @@ export function insertShapeMessage(
   return { id: row.id, shapeId, ...message, createdAt: row.createdAt };
 }
 
-/** The conversation's transcript, oldest first; `after` skips up to and including that message. */
-export function listShapeMessages(
-  db: DbReader,
-  shapeId: ShapeId,
-  after?: ConversationItemId,
-): ShapeMessageDto[] {
-  const conversation = shapeConversation(db, shapeId).id;
-  if (after === undefined) return toMessageDtos(shapeId, listItems(db, conversation));
-  const from = getItem(db, after);
-  if (from.conversationId !== conversation) throw new NotFoundError('shape message', after);
-  return toMessageDtos(shapeId, listItems(db, conversation, { afterSeq: from.seq }));
+/** The conversation's transcript, oldest first. */
+export function listShapeMessages(db: DbReader, shapeId: ShapeId): ShapeMessageDto[] {
+  return toMessageDtos(shapeId, listItems(db, shapeConversation(db, shapeId).id));
 }
 
 // --- Proposals ----------------------------------------------------------------------------------

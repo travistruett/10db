@@ -40,6 +40,7 @@ import {
   type CriterionMark,
   type BatchFailure,
   type NextAction,
+  type OpenTaskMove,
   type WorkstreamFailure,
   type ClaimKind,
   type UnmetDependency,
@@ -240,8 +241,6 @@ export function insertTask(
   rigorSource?: RigorSource,
   /** The human column to park the task in, where Auto-start and Start leave it; absent, it is planned. */
   boardColumnId?: BoardColumnId | null,
-  /** The door it came in by when 10db filed it with nobody asked. */
-  filedBy?: TaskFiledBy,
 ): TaskDto {
   const project = getProject(ctx.tx, projectId);
   const config = TaskInput.parse(input);
@@ -272,7 +271,6 @@ export function insertTask(
     proposalId: null,
     rigorSource: rigorSource ?? RigorSource.Builder,
     boardColumnId: boardColumnId ?? null,
-    filedBy,
   });
 }
 
@@ -840,24 +838,24 @@ const LIMIT_TITLE_PREFIX = 'Resolve the open findings of ';
 const TITLE_MAX = 200;
 
 /**
- * Files the findings of a rejection that used up the retry limit, for a task that shipped with them
- * open: a task in the project's Ready column (planned, no human column), landing where the
- * project's tasks land now and touching the same areas, with one acceptance criterion per finding. Its description
- * names the source. It depends on nothing, so it never holds the source up.
+ * Files the findings still open after a follow-up also shipped at the limit, as one task for `sourceId`
+ * (the task the findings started from), and records it as that task's retry-limit follow-up in place of
+ * the earlier one. Its own run, if it ships at the limit, then raises a repeat card instead of filing an
+ * ordinary follow-up (`retryLimitSourceOf` finds `sourceId` again).
+ * The task lands in the Ready column with one acceptance criterion per finding.
  */
-function limitFindingsTask(
+export function insertRepeatFindingsTask(
   ctx: WriteContext,
   sourceId: TaskId,
   found: RetryLimitFindings,
-  /** The round the findings are on, in the title, for a task filed after the first follow-up also shipped open. */
-  round?: number,
+  round: number,
 ): TaskDto {
   const source = getTask(ctx.tx, sourceId);
   const findings = parseFindings(found.notes);
   const quoted = `"${source.title}"`;
-  const title = `${LIMIT_TITLE_PREFIX}${quoted}${round === undefined ? '' : ` (round ${String(round)})`}`;
+  const title = `${LIMIT_TITLE_PREFIX}${quoted} (round ${String(round)})`;
   const project = getProject(ctx.tx, source.projectId);
-  return writeTask(ctx, source.projectId, {
+  const filed = writeTask(ctx, source.projectId, {
     landing: taskLandingFor(project),
     workspaceMode: placementFor(project, undefined),
     reason: null,
@@ -877,21 +875,6 @@ function limitFindingsTask(
     boardColumnId: null,
     followUpOfTaskId: source.id,
   });
-}
-
-/**
- * Files the findings still open after a follow-up also shipped at the limit, as one task for `sourceId`
- * (the task the findings started from), and records it as that task's retry-limit follow-up in place of
- * the earlier one. Its own run, if it ships at the limit, then raises a repeat card instead of filing an
- * ordinary follow-up (`retryLimitSourceOf` finds `sourceId` again).
- */
-export function insertRepeatFindingsTask(
-  ctx: WriteContext,
-  sourceId: TaskId,
-  found: RetryLimitFindings,
-  round: number,
-): TaskDto {
-  const filed = limitFindingsTask(ctx, sourceId, found, round);
   const runs = ctx.tx
     .select({ id: schema.workstreams.id, steps: schema.workstreams.steps })
     .from(schema.workstreams)
@@ -2231,19 +2214,12 @@ export function cancelTask(ctx: WriteContext, id: TaskId): TaskDto {
  * With `releaseDependents` the open tasks waiting on it are released as `closeTask` releases them,
  * instead of refusing; the answer then names them.
  */
-export function removeTaskFromBoard(ctx: WriteContext, id: TaskId): TaskDto;
-export function removeTaskFromBoard(ctx: WriteContext, id: TaskId, opts: ReleaseOption): ClosedTask;
 export function removeTaskFromBoard(
   ctx: WriteContext,
   id: TaskId,
-  opts?: ReleaseOption,
-): TaskDto | ClosedTask {
-  const release = opts?.releaseDependents === true;
-  const closed = removeFromBoard(ctx, id, release);
-  return opts === undefined ? closed.task : closed;
-}
-
-function removeFromBoard(ctx: WriteContext, id: TaskId, release: boolean): ClosedTask {
+  opts: ReleaseOption = {},
+): ClosedTask {
+  const release = opts.releaseDependents === true;
   const task = getTask(ctx.tx, id);
   if (task.status === TaskStatus.Cancelled)
     return { task, released: release ? releaseDependents(ctx, id) : [] };
@@ -2338,7 +2314,7 @@ export function cancelNeverStartedTask(ctx: WriteContext, id: TaskId): TaskDto {
 export function cancelRefusedStartTask(ctx: WriteContext, id: TaskId): TaskDto {
   const task = getTask(ctx.tx, id);
   const run = task.status === TaskStatus.Open ? latestRun(ctx.tx, id) : undefined;
-  if (run?.state === WorkstreamState.Failed) return closeTask(ctx, id);
+  if (run?.state === WorkstreamState.Failed) return closeTask(ctx, id).task;
   const finished = run?.state === WorkstreamState.Done;
   const cancelledAfterSession =
     run?.state === WorkstreamState.Cancelled && hadSession(ctx.tx, run.id);
@@ -2438,18 +2414,8 @@ function removeUnstarted(
  * emits nothing, except that with `releaseDependents` any edges it still has are deleted, so a
  * half-done close can be repaired.
  */
-export function closeTask(ctx: WriteContext, id: TaskId): TaskDto;
-export function closeTask(ctx: WriteContext, id: TaskId, opts: ReleaseOption): ClosedTask;
-export function closeTask(
-  ctx: WriteContext,
-  id: TaskId,
-  opts?: ReleaseOption,
-): TaskDto | ClosedTask {
-  const closed = closeChecked(ctx, id, opts?.releaseDependents === true);
-  return opts === undefined ? closed.task : closed;
-}
-
-function closeChecked(ctx: WriteContext, id: TaskId, release: boolean): ClosedTask {
+export function closeTask(ctx: WriteContext, id: TaskId, opts: ReleaseOption = {}): ClosedTask {
+  const release = opts.releaseDependents === true;
   const task = getTask(ctx.tx, id);
   if (task.status === TaskStatus.Cancelled)
     return { task, released: release ? releaseDependents(ctx, id) : [] };
@@ -2932,12 +2898,6 @@ export function placeTaskByRule(ctx: WriteContext, id: TaskId, proposed: Placeme
     .run();
   ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
   return getTask(ctx.tx, id);
-}
-
-/** What Move Open Tasks moved, and the open tasks that stayed with the reason each one did. */
-export interface OpenTaskMove {
-  moved: TaskId[];
-  stayed: { taskId: TaskId; reason: string }[];
 }
 
 /** The latest run's facts that decide whether a task's work is somewhere a move would leave behind. */

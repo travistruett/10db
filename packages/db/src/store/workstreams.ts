@@ -796,13 +796,7 @@ export function runNext(
   taskId: TaskId,
 ): { readonly workstream: WorkstreamDto; readonly waitingOn: string[] } {
   const task = getTask(ctx.tx, taskId);
-  const latest = ctx.tx
-    .select()
-    .from(schema.workstreams)
-    .where(eq(schema.workstreams.taskId, taskId))
-    .orderBy(desc(schema.workstreams.createdAt), desc(schema.workstreams.id))
-    .limit(1)
-    .get();
+  const latest = latestWorkstreamOf(ctx.tx, taskId);
   if (latest?.state !== WorkstreamState.Queued)
     throw new ConflictError(`Task ${task.title} isn't waiting for a lane`);
   // A pass's page starts a turn when the builder writes to it, whatever its place in the line.

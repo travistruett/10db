@@ -10,6 +10,7 @@ import {
   type OutboundHit,
   type PersonId,
   type ProjectId,
+  type SendPersonDto,
   type StakeholderSendDto,
   type StakeholderSendId,
   type TaskId,
@@ -19,6 +20,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from 'drizzle-or
 import * as schema from '../schema';
 import { cardRunIds } from './card-runs';
 import { chunks } from './id-chunks';
+import { LIVE_SEND_STATES } from './inbox-sql';
 import type { DbReader, WriteContext } from './store';
 
 /** Stands in `text_sha256` of a draft the builder edited, until a post replaces it with the text's hash. */
@@ -27,19 +29,11 @@ const BUILDER_EDITED = 'builder-edited';
 type SendRow = typeof schema.stakeholderSends.$inferSelect;
 type HeldBy = Exclude<NonNullable<SendRow['heldBy']>, 'first_send'>;
 
-/** A person in a send's conversation. A recipient can answer; anyone else only talks. */
-export interface SendPersonInput {
-  readonly userId: string;
-  readonly personId: PersonId | null;
-  readonly name: string;
-  readonly recipient: boolean;
-}
-
 export interface OpenSendRow {
   readonly id: StakeholderSendId;
   readonly inboxItemId: InboxItemId;
   readonly teamId: string | null;
-  readonly people: readonly SendPersonInput[];
+  readonly people: readonly SendPersonDto[];
   readonly channelId: string;
   readonly threadTs: string;
   readonly messageTs: string;
@@ -66,11 +60,11 @@ export interface OpenSendRow {
   readonly loneReplyPendingSince: string | null;
 }
 
-function personInput(p: typeof schema.stakeholderSendPeople.$inferSelect): SendPersonInput {
+function personInput(p: typeof schema.stakeholderSendPeople.$inferSelect): SendPersonDto {
   return { userId: p.userId, personId: p.personId, name: p.name, recipient: p.recipient };
 }
 
-function peopleOf(db: DbReader, sendId: StakeholderSendId): SendPersonInput[] {
+function peopleOf(db: DbReader, sendId: StakeholderSendId): SendPersonDto[] {
   return db
     .select()
     .from(schema.stakeholderSendPeople)
@@ -80,7 +74,7 @@ function peopleOf(db: DbReader, sendId: StakeholderSendId): SendPersonInput[] {
     .map(personInput);
 }
 
-function toDto(row: SendRow, people: readonly SendPersonInput[]): StakeholderSendDto {
+function toDto(row: SendRow, people: readonly SendPersonDto[]): StakeholderSendDto {
   return {
     id: row.id,
     inboxItemId: row.inboxItemId,
@@ -347,7 +341,7 @@ export function markLoneReplyPending(
 function addPeople(
   ctx: WriteContext,
   id: StakeholderSendId,
-  added: readonly SendPersonInput[],
+  added: readonly SendPersonDto[],
 ): void {
   const have = new Set(peopleOf(ctx.tx, id).map((p) => p.userId));
   let position = have.size;
@@ -370,7 +364,7 @@ export function moveSend(
     readonly threadTs: string;
     readonly messageTs: string;
     readonly permalink: string | null;
-    readonly added: readonly SendPersonInput[];
+    readonly added: readonly SendPersonDto[];
   },
 ): void {
   const row = guarded(ctx, id, 'move', [SendState.Sent]);
@@ -609,7 +603,7 @@ export function sendsForCards(
     // Rows come best first, so the first of a card is the one `sendForCard` would pick.
     for (const row of rows) if (!chosen.has(row.inboxItemId)) chosen.set(row.inboxItemId, row);
   }
-  const people = new Map<StakeholderSendId, SendPersonInput[]>();
+  const people = new Map<StakeholderSendId, SendPersonDto[]>();
   const sendIds = [...chosen.values()].map((row) => row.id);
   for (const ids of chunks(sendIds)) {
     const rows = db
@@ -800,16 +794,7 @@ export function liveSendsWhere(
     })
     .from(schema.stakeholderSends)
     .innerJoin(schema.inboxItems, eq(schema.inboxItems.id, schema.stakeholderSends.inboxItemId))
-    .where(
-      and(
-        inArray(schema.stakeholderSends.state, [
-          SendState.Draft,
-          SendState.Sending,
-          SendState.Sent,
-        ]),
-        scope,
-      ),
-    )
+    .where(and(inArray(schema.stakeholderSends.state, LIVE_SEND_STATES), scope))
     .all();
 }
 
