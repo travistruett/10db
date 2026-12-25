@@ -107,7 +107,6 @@ export const DEV_UI_READS: readonly string[] = [
   '/settings/band-trial',
   '/settings/offsite-backup',
   // A folder path, and how many principles one file in it names.
-  '/settings/agent-os',
   // Project names and folder paths, which the project list already answers.
   '/settings/missing-repos',
   '/settings/watchpoints',

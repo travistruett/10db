@@ -34,7 +34,6 @@ describe('evalDaemonEnv', () => {
       HOME: '/Users/me',
       TENDB_DATA_DIR: '/tmp/eval-run/data',
       TENDB_WORKTREE_ROOT: '/tmp/eval-run/worktrees',
-      TENDB_AGENT_OS_FOLDER: '/tmp/eval-run/agent-os',
       TENDB_PORT: '0',
       TENDB_BENCHMARKS: 'off',
       TENDB_CATALOGUE: 'off',

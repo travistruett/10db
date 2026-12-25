@@ -24,9 +24,6 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'POST /proposals/:id/accept',
   'POST /proposals/:id/reject',
   // Where the builder's own principles are read from, and taking their words into Knowledge.
-  'GET /settings/agent-os',
-  'PUT /settings/agent-os',
-  'POST /agent-os/apply',
 
   // Credentials, and who can reach this Mac.
   // This Mac's sharing state and address; turning sharing on or off; whether it stays awake.

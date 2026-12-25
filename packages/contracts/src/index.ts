@@ -2,7 +2,6 @@ export * from './accounts';
 export * from './harnesses';
 export * from './acceptance';
 export * from './activity';
-export * from './agent-os';
 export * from './allowed-commands';
 export * from './app-commands';
 export * from './app-verdict';
