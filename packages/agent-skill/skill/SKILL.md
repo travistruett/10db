@@ -718,8 +718,8 @@ null on every other card, and for a detail this skill doesn't know: null tells y
 
 - `stopped`: what ran out of moves when the card was raised: `gate` (a batch's ship gate), `run` (a run's
   retries), `recovery` (bringing a run back after restarts), `ci` (a pull request's checks), `stall`,
-  `nothing_built` (a run that changed nothing) or `unproven` (checks on a landed change). It is history; `state`
-  says what holds now.
+  `nothing_built` (a run that changed nothing) or `unproven` (checks on a landed change, which 10db no longer raises
+  a card for: the task's drawer shows them). It is history; `state` says what holds now.
 - `changeLanded`: `true` for `unproven`; null means the card doesn't say.
 - `outstanding`: `"proof"` on an open `unproven` card: the change has landed, and what is left is proving it.
   Otherwise null, which means not said.

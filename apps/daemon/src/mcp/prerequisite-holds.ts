@@ -72,6 +72,11 @@ export function hasHolds(db: DbReader): boolean {
   return readHolds(db).length > 0;
 }
 
+/** Whether a prerequisite waits for this card's answer, so closing the card would start it without one. */
+export function isHeldOn(db: DbReader, inboxId: InboxItemId): boolean {
+  return readHolds(db).some((hold) => hold.inboxId === inboxId);
+}
+
 function isOpen(db: DbReader, id: InboxItemId): boolean {
   try {
     return getInboxItem(db, id).state === InboxState.Open;

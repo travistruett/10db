@@ -31,17 +31,7 @@ import {
 } from '@10db/db';
 import { z } from 'zod';
 import { PRODUCT_CALL_OPTIONS } from '../src/acceptance';
-import {
-  answerFromRecord,
-  BY_ANSWER,
-  CardTier,
-  decidedByBuilder,
-  flagCard,
-  OutOfMovesKind,
-  outOfMovesFields,
-  stampFile,
-  UnprovenWhy,
-} from '../src/inbox';
+import { answerFromRecord, stampFile } from '../src/inbox';
 
 /**
  * Seeds one open question card for the stakeholder-questions end-to-end check. A lane would raise it
@@ -55,7 +45,7 @@ const Seed = z.object({
   projectId: ProjectId,
   title: z.string().min(1),
   body: z.string(),
-  /** The card's answers; an `unproven` card takes its own and a `productCall` card the daemon's. */
+  /** The card's answers; a `productCall` card takes the daemon's. */
   options: z.array(InboxOption).default([]),
   /** The brief an acceptance card opens with, as the builders write it. */
   brief: CardBrief.nullable().default(null),
@@ -64,11 +54,6 @@ const Seed = z.object({
   acceptance: AcceptanceDetail.nullable().default(null),
   /** With `acceptance`: the card asks for the builder's product call, as the one raised at the gate does. */
   productCall: z.boolean().default(false),
-  /** Writes the card of a landed run's unmet checks, with its own answers, instead of the rest. */
-  unproven: z
-    .object({ criteria: z.array(z.string().min(1)).min(1), attempts: z.number().int().positive() })
-    .nullable()
-    .default(null),
   /** A lane's write to a guardrail file, as the watcher raises its card: the file's stamp is read from disk here. */
   stray: z
     .object({ root: z.string().min(1), path: z.string().min(1), diff: GuardrailDiffDetail })
@@ -137,7 +122,6 @@ const cardOf = (): { kind: InboxKind; detail: Record<string, Json> | null } => {
     return { kind: InboxKind.Acceptance, detail: acceptanceDetail(seed.acceptance) };
   return { kind: InboxKind.Question, detail: null };
 };
-const { unproven } = seed;
 if (seed.repeated) {
   // A run's `ask_human` of a question the builder has answered. The run is only named on the card.
   const answered = store.write((ctx) => {
@@ -162,36 +146,6 @@ if (seed.repeated) {
     });
   }).value;
   if (answered === null) throw new Error('no record answered the repeated question');
-} else if (unproven !== null) {
-  // The card of a landed run's checks that fix tasks could not prove, as `raiseUnprovenOutOfMoves` raises it. It
-  // names no run, so its answers act on nothing.
-  const { options, detail, brief } = outOfMovesFields({
-    kind: OutOfMovesKind.Unproven,
-    more: 1,
-    batchId: null,
-    workstreamId: null,
-    unproven: { why: UnprovenWhy.RoundsSpent, attempts: unproven.attempts },
-  });
-  const attempts = String(unproven.attempts);
-  store.write((ctx) =>
-    flagCard(ctx, {
-      projectId: seed.projectId,
-      workstreamId: null,
-      tier: CardTier.Ask,
-      urgency: Urgency.High,
-      closesWhen: BY_ANSWER,
-      decision: decidedByBuilder(BuilderOwns.OutOfMoves),
-      title: seed.title,
-      brief,
-      body: [
-        `The change is merged. 10db filed fix tasks for these checks, and they are still not met after ${attempts} attempts:`,
-        ...unproven.criteria.map((c) => `- ${c}`),
-      ].join('\n'),
-      options,
-      detail,
-      foldKey: `e2e-unproven:${seed.title}`,
-    }),
-  );
 } else {
   if (seed.options.length === 0) throw new Error('a seeded card needs options');
   store.write((ctx) =>

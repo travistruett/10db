@@ -81,7 +81,7 @@ function whatHappened(kind: string | null, step: string | null): string {
     case WorkstreamFailure.NoResult:
       return `The ${step ? `${step} ` : ''}session stopped without reporting a result.`;
     case WorkstreamFailure.GateFailed:
-      return `The checks kept failing and the ${step ?? 'run'}${step ? ' step' : ''} ran out of fix attempts.`;
+      return `The checks kept failing${step ? ` in the ${step} step` : ''}.`;
     case WorkstreamFailure.SessionFailed:
       return `The ${step ? `${step} ` : ''}session kept crashing or could not start.`;
     case WorkstreamFailure.Blocked:
@@ -89,9 +89,9 @@ function whatHappened(kind: string | null, step: string | null): string {
     case WorkstreamFailure.HandoffLoop:
       return `The ${step ? `${step} ` : ''}sessions kept handing off without changing anything.`;
     case WorkstreamFailure.RetryLimit:
-      return `The ${step ? `${step} step` : 'run'} ran out of fix attempts.`;
+      return `The ${step ? `${step} step` : 'run'} kept failing after each try.`;
     case WorkstreamFailure.RejectedAtLimit:
-      return `The ${step ? `${step} step` : 'review'} rejected the work with no fix attempts left.`;
+      return `The ${step ? `${step} step` : 'review'} still rejects the work after each fix.`;
     case WorkstreamFailure.NothingBuilt:
       return `The ${step ? `${step} step` : 'review'} rejected the work, and the run made no changes to ship.`;
     case WorkstreamFailure.InstallBroken:

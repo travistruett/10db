@@ -1,7 +1,6 @@
 import {
   BatchId,
   BuilderOwns,
-  clipText,
   InboxAnswerRefused,
   isTerminal,
   withBrief,
@@ -15,7 +14,7 @@ import {
 import { getWorkstreamRow, listWorkstreamPlaces, type DbReader, type Json } from '@10db/db';
 import { z } from 'zod';
 import type { Logger } from '../log';
-import { fitSentence, fitTitle } from './card-words';
+import { fitSentence } from './card-words';
 import type { StatusEscalation } from './status-escalation';
 
 /** The `detail` key of an out-of-moves card: what stopped, which its answers act on. */
@@ -29,9 +28,9 @@ export const OutOfMovesChoice = {
 export type OutOfMovesChoice = (typeof OutOfMovesChoice)[keyof typeof OutOfMovesChoice];
 
 /**
- * What ran out of moves: a batch's ship gate, a run's retries, a run's recovery, a pull request's CI fixes,
- * a run that stalled again after its one restart, a run
- * that made no changes at all, or a landed run whose checks fix tasks could not prove.
+ * What stopped: a batch's ship gate, a run's retries, a run's recovery, a pull request's CI fixes,
+ * a run that stalled again after its one restart, or a run that made no changes at all. `unproven` is kept to read the
+ * closed cards of an earlier 10db: checks a landed run left open show on its task, and are never a card.
  */
 export const OutOfMovesKind = {
   Gate: 'gate',
@@ -44,45 +43,16 @@ export const OutOfMovesKind = {
 } as const;
 export type OutOfMovesKind = (typeof OutOfMovesKind)[keyof typeof OutOfMovesKind];
 
-/**
- * Why a landed run's checks are still open: the fix tasks are spent, the fix task was cancelled or its row is
- * gone, every open check is a measurement 10db timed at landing and found not met, or a measurement is open
- * among other checks once the change has landed.
- */
-export const UnprovenWhy = {
-  RoundsSpent: 'rounds_spent',
-  FixCancelled: 'fix_cancelled',
-  FixMissing: 'fix_missing',
-  Measured: 'measured',
-  OpenAtLanding: 'open_at_landing',
-} as const;
-export type UnprovenWhy = (typeof UnprovenWhy)[keyof typeof UnprovenWhy];
+/** The kinds a card is still raised for. */
+type RaisedKind = Exclude<OutOfMovesKind, 'unproven'>;
 
-/**
- * One landed run's open checks on the project's unproven card, with the words its reason needs. The row's own
- * answers act on `workstreamId`; `note` is what 10db found for the check, ready to print.
- */
-export const UnprovenRow = z.object({
-  workstreamId: WorkstreamId,
-  taskTitle: z.string(),
-  why: z.enum(UnprovenWhy),
-  /** The count of a spent budget; null for every other reason. */
-  attempts: z.number().int().nonnegative().nullable(),
-  criteria: z.array(z.object({ criterion: z.string(), note: z.string() })),
-});
-export type UnprovenRow = z.infer<typeof UnprovenRow>;
-
-/**
- * `outside` is set on a gate card raised because the gate failed twice outside the batch. `rows` is set on an
- * unproven card, one row per landed run; a card with none names its one run in `workstreamId`.
- */
+/** `outside` is set on a gate card raised because the gate failed twice outside the batch. */
 export const OutOfMovesDetail = z.object({
   kind: z.enum(OutOfMovesKind),
   more: z.number().int().positive(),
   batchId: BatchId.nullable(),
   workstreamId: WorkstreamId.nullable(),
   outside: z.boolean().optional(),
-  rows: z.array(UnprovenRow).optional(),
 });
 export type OutOfMovesDetail = z.infer<typeof OutOfMovesDetail>;
 
@@ -91,7 +61,7 @@ function count(n: number, one: string, many: string): string {
 }
 
 function options(input: {
-  readonly kind: OutOfMovesKind;
+  readonly kind: RaisedKind;
   readonly more: number;
   readonly batchId: BatchId | null;
 }): InboxOption[] {
@@ -143,23 +113,6 @@ function options(input: {
               : 'Leaves this task on the Board and ships the finished tasks. With none finished, the work ends. Close Task removes it.',
         },
       ];
-    case OutOfMovesKind.Unproven:
-      return [
-        {
-          label: OutOfMovesChoice.More,
-          description:
-            'Starts one new fix task for the open checks of each change. The merged change stays.',
-        },
-        {
-          label: OutOfMovesChoice.Change,
-          description: 'The same, and each fix task gets your note.',
-        },
-        {
-          label: OutOfMovesChoice.Drop,
-          description:
-            'Stops checking these on the task and its fix tasks. The merged change stays.',
-        },
-      ];
     case OutOfMovesKind.Run:
     case OutOfMovesKind.Recovery:
       return [
@@ -186,7 +139,7 @@ function options(input: {
  * Change the Task is refused without a note, and Drop It cannot be taken back; the card says both before the
  * click. On a card whose Drop It only leaves the task on the Board, nothing is lost, so it carries no such mark.
  */
-function marked(kind: OutOfMovesKind): (option: InboxOption) => InboxOption {
+function marked(kind: RaisedKind): (option: InboxOption) => InboxOption {
   return (option) => {
     if (option.label === OutOfMovesChoice.Change) return { ...option, needsNote: true };
     if (option.label === OutOfMovesChoice.Drop && kind !== OutOfMovesKind.NothingBuilt)
@@ -202,87 +155,55 @@ interface Words {
   readonly ifLeft: string;
 }
 
-const SPEND_OR_DROP =
-  'More tries cost money and time, and dropping the work loses it, so only you can say which. 10db will not spend more on its own.';
+/** What the builder is choosing between, never that 10db is done trying: that is no reason to them. */
+const TRY_OR_STOP =
+  'Another try costs time and money, and stopping leaves this unfinished. Which one is your call.';
 
-const WORDS: Readonly<Record<Exclude<OutOfMovesKind, 'unproven'>, Words>> = {
+const WORDS: Readonly<Record<RaisedKind, Words>> = {
   [OutOfMovesKind.Gate]: {
-    happened: "The checks before shipping still fail after 10db's fix tries.",
+    happened: 'The checks before shipping are still failing.',
     did: 'Started fix tasks and ran the checks again after each one.',
-    yours: SPEND_OR_DROP,
+    yours: TRY_OR_STOP,
     ifLeft: 'Stays here. Nothing in this batch ships until you answer.',
   },
   [OutOfMovesKind.Run]: {
-    happened: 'A task kept failing, and 10db used up its tries.',
-    did: 'Ran the task again as often as its limits allow.',
-    yours: SPEND_OR_DROP,
+    happened: 'A task kept failing.',
+    did: 'Ran the task again after each failure.',
+    yours: TRY_OR_STOP,
     ifLeft: 'Stays here. The task goes no further until you answer.',
   },
   [OutOfMovesKind.Recovery]: {
     happened: '10db could not get a task going again after restarts.',
-    did: 'Tried to bring the task back after each restart.',
-    yours: SPEND_OR_DROP,
+    did: 'Started the task again after each restart.',
+    yours: TRY_OR_STOP,
     ifLeft: 'Stays here. The task goes no further until you answer.',
   },
   [OutOfMovesKind.Ci]: {
     happened: "A pull request's checks still fail after 10db's fixes.",
-    did: 'Started fixes and ran the checks again as often as its limits allow.',
-    yours: SPEND_OR_DROP,
+    did: 'Started fixes and ran the checks again after each one.',
+    yours: TRY_OR_STOP,
     ifLeft: 'Stays here. The pull request stays open and unmerged until you answer.',
   },
   [OutOfMovesKind.Stall]: {
     happened: 'A task stalled again after its one restart.',
     did: 'Restarted it once from where it left off.',
-    yours: SPEND_OR_DROP,
+    yours: TRY_OR_STOP,
     ifLeft: 'Closes itself if the task moves again. Until then it waits on you.',
   },
   [OutOfMovesKind.NothingBuilt]: {
     happened: 'A task ended with no changes at all.',
     did: 'Ran the task, and it changed nothing.',
-    yours: SPEND_OR_DROP,
+    yours: TRY_OR_STOP,
     ifLeft: 'Stays here. The task goes no further until you answer.',
   },
 };
-
-/** What a landed run's card says: only a spent budget names a count, since no other reason has one. */
-function unprovenWords(why: UnprovenWhy, attempts: number | null): Words {
-  const after = attempts === null ? '' : ` after ${count(attempts, 'attempt', 'attempts')}`;
-  const reason: Readonly<Record<UnprovenWhy, Pick<Words, 'happened' | 'did'>>> = {
-    [UnprovenWhy.RoundsSpent]: {
-      happened: `Merged, but its checks still aren't met${after}.`,
-      did: `Started fix tasks. The checks still aren't met${after}.`,
-    },
-    [UnprovenWhy.FixCancelled]: {
-      happened: 'Merged, but the fix task for its unmet checks was cancelled.',
-      did: 'Started a fix task. It was cancelled.',
-    },
-    [UnprovenWhy.FixMissing]: {
-      happened: 'Merged, but the fix task for its unmet checks is gone.',
-      did: 'Started a fix task, which is no longer on the Board.',
-    },
-    [UnprovenWhy.Measured]: {
-      happened: 'Merged, but a measured check is not met.',
-      did: 'Measured the change after it merged and started no fix task.',
-    },
-    [UnprovenWhy.OpenAtLanding]: {
-      happened: 'Merged, but some of its checks are not met.',
-      did: 'Checked the change after it merged and started no fix task.',
-    },
-  };
-  return {
-    ...reason[why],
-    yours:
-      'The change stays merged. Only you can say whether to start a fix task for these checks or stop checking them.',
-    ifLeft: 'The change stays merged and these checks stay unmet. Nothing waits on this card.',
-  };
-}
 
 /**
  * The card's options, the detail its answers read, and the brief it opens with. `subject` names the work it is
  * about (a batch's or task's title), when the caller has one.
  */
 export function outOfMovesFields(input: {
-  readonly kind: OutOfMovesKind;
+  readonly kind: RaisedKind;
   /** N in "up to N more". */
   readonly more: number;
   readonly batchId: BatchId | null;
@@ -290,8 +211,6 @@ export function outOfMovesFields(input: {
   readonly outside?: boolean;
   /** The card's one sentence when the writer knows more than the kind's own words say. */
   readonly happened?: string;
-  /** Why an unproven card's checks are open; `attempts` is the count of a spent budget. */
-  readonly unproven?: { readonly why: UnprovenWhy; readonly attempts: number | null };
 }): { options: InboxOption[]; detail: Record<string, Json>; brief: CardBrief } {
   const detail: Record<string, Json> = {
     kind: input.kind,
@@ -300,13 +219,7 @@ export function outOfMovesFields(input: {
     workstreamId: input.workstreamId,
     ...(input.outside === undefined ? {} : { outside: input.outside }),
   };
-  const words =
-    input.kind === OutOfMovesKind.Unproven
-      ? unprovenWords(
-          input.unproven?.why ?? UnprovenWhy.OpenAtLanding,
-          input.unproven?.attempts ?? null,
-        )
-      : WORDS[input.kind];
+  const words = WORDS[input.kind];
   return {
     options: options(input).map(marked(input.kind)),
     detail: { [OUT_OF_MOVES_DETAIL]: detail },
@@ -317,124 +230,6 @@ export function outOfMovesFields(input: {
       ifLeft: words.ifLeft,
     },
   };
-}
-
-/** The first line of a row's body, above its open checks. */
-function unprovenLead(why: UnprovenWhy, attempts: number | null): string {
-  switch (why) {
-    case UnprovenWhy.RoundsSpent:
-      return `The change is merged. 10db filed fix tasks for these checks, and they are still not met${attempts === null ? '' : ` after ${String(attempts)} attempts`}:`;
-    case UnprovenWhy.FixCancelled:
-      return 'The change is merged. The fix task for these checks was cancelled, so they are still not met:';
-    case UnprovenWhy.FixMissing:
-      return 'The change is merged. The fix task for these checks is no longer on the Board, so they are still not met:';
-    case UnprovenWhy.Measured:
-      return 'The change is merged. These measurements are not met by the numbers 10db took when it merged:';
-    case UnprovenWhy.OpenAtLanding:
-      return 'The change is merged. These checks are not met, or 10db could not time a measurement among them:';
-  }
-}
-
-/** The longest a task title runs in a row's heading. */
-const ROW_TITLE_ROOM = 80;
-
-/** The question the unproven card asks, counting the open checks; their words are in the body. */
-function unprovenTitle(checks: number): string {
-  return fitTitle(
-    `${count(checks, 'check', 'checks')} on merged work ${checks === 1 ? "isn't" : "aren't"} met. Fix ${checks === 1 ? 'it' : 'them'}?`,
-  );
-}
-
-/**
- * The project's unproven card, written from its rows: the title counts the open checks, the body lists each
- * run with its checks, and the detail carries the rows its answers act on. A card re-written after a row is
- * answered or added says only what stands now.
- */
-export function unprovenCardFields(rows: readonly UnprovenRow[]): {
-  title: string;
-  body: string;
-  options: InboxOption[];
-  detail: Record<string, Json>;
-  brief: CardBrief;
-} {
-  const checks = rows.reduce((n, row) => n + row.criteria.length, 0);
-  const fields = outOfMovesFields({
-    kind: OutOfMovesKind.Unproven,
-    more: 1,
-    batchId: null,
-    workstreamId: null,
-  });
-  const words = rows.map((row) => unprovenWords(row.why, row.attempts));
-  const first = words[0] ?? unprovenWords(UnprovenWhy.OpenAtLanding, null);
-  const stored: Record<string, Json> = {
-    kind: OutOfMovesKind.Unproven,
-    more: 1,
-    batchId: null,
-    workstreamId: null,
-    rows: rows.map((row) => ({
-      workstreamId: row.workstreamId,
-      taskTitle: row.taskTitle,
-      why: row.why,
-      attempts: row.attempts,
-      criteria: row.criteria.map((c) => ({ criterion: c.criterion, note: c.note })),
-    })),
-  };
-  return {
-    title: unprovenTitle(checks),
-    body: rows
-      .map((row) =>
-        [
-          clipText(row.taskTitle, ROW_TITLE_ROOM),
-          unprovenLead(row.why, row.attempts),
-          ...row.criteria.map((c) => `- ${c.criterion}: ${c.note}`),
-        ].join('\n'),
-      )
-      .join('\n\n'),
-    options: fields.options,
-    detail: { [OUT_OF_MOVES_DETAIL]: stored },
-    brief: {
-      happened: fitSentence(
-        `${count(checks, 'check is', 'checks are')} still not met on merged work, across ${count(rows.length, 'change', 'changes')}.`,
-      ),
-      yours: first.yours,
-      did: [...new Set(words.map((w) => w.did))].slice(0, 3).map((line) => clipText(line, 200)),
-      ifLeft: first.ifLeft,
-    },
-  };
-}
-
-/**
- * What an open unproven card becomes once `picks` are answered: the same card without those rows, as the fields
- * `updateInboxItem` takes. Null when the answer settles the whole card (no picks, or every row picked), or
- * the card is not an unproven card with rows.
- */
-export function unprovenCardAfter(
-  card: Pick<InboxItemDto, 'detail'>,
-  picks: readonly string[] | undefined,
-): { title: string; body: string; detail: Record<string, Json> } | null {
-  const parsed = OutOfMovesDetail.safeParse(card.detail?.[OUT_OF_MOVES_DETAIL]);
-  if (
-    !parsed.success ||
-    parsed.data.kind !== OutOfMovesKind.Unproven ||
-    parsed.data.rows === undefined ||
-    picks === undefined ||
-    picks.length === 0
-  )
-    return null;
-  const remaining = parsed.data.rows.filter((row) => !picks.includes(row.workstreamId));
-  if (remaining.length === 0 || remaining.length === parsed.data.rows.length) return null;
-  const fields = unprovenCardFields(remaining);
-  return {
-    title: fields.title,
-    body: fields.body,
-    detail: { ...card.detail, ...withBrief(fields.detail, fields.brief, fields.options) },
-  };
-}
-
-/** The runs an unproven card's answers act on: its rows, or the one run a card with none names. */
-export function unprovenRunsOf(card: OutOfMovesDetail): readonly WorkstreamId[] {
-  if (card.rows !== undefined) return card.rows.map((row) => row.workstreamId);
-  return card.workstreamId === null ? [] : [card.workstreamId];
 }
 
 /**
@@ -477,13 +272,6 @@ export interface OutOfMovesMoves {
   stopHung(id: WorkstreamId): void;
   /** An answer started a stop that has not finished: the run keeps a status card until it does. */
   restarting(id: WorkstreamId): void;
-  /**
-   * Files one fix task for the landed run's open checks, with `note` or the attempt line, and counts it as the
-   * next round. It refuses when no check is open, so the card stays.
-   */
-  fixUnproven(id: WorkstreamId, note: string | null): void;
-  /** Takes the landed run's open checks off every task of its fix chain. */
-  dropUnproven(id: WorkstreamId): void;
   readonly log: Logger;
 }
 
@@ -573,30 +361,9 @@ export function createOutOfMovesAnswers(
         else cancel(card.workstreamId);
         return;
       }
-      case OutOfMovesKind.Unproven: {
-        // An answer with picks acts on those rows; one without acts on every row.
-        const runs = unprovenRunsOf(card);
-        const picks = answer.picks ?? [];
-        const unknown = picks.find((pick) => !runs.some((id) => id === pick));
-        if (unknown !== undefined)
-          throw new InboxAnswerRefused('That change is no longer on this card');
-        const chosen = picks.length === 0 ? runs : runs.filter((id) => picks.includes(id));
-        const refusals: InboxAnswerRefused[] = [];
-        for (const id of chosen) {
-          try {
-            if (choice === OutOfMovesChoice.More) deps.fixUnproven(id, null);
-            else if (choice === OutOfMovesChoice.Change) deps.fixUnproven(id, note);
-            else deps.dropUnproven(id);
-          } catch (error) {
-            // A row with nothing left to prove is moot beside the others; the answer fails only when every row is.
-            if (!(error instanceof InboxAnswerRefused)) throw error;
-            refusals.push(error);
-          }
-        }
-        const [refused] = refusals;
-        if (refused !== undefined && refusals.length === chosen.length) throw refused;
+      case OutOfMovesKind.Unproven:
+        // An earlier 10db's card, closed at start: nothing is left for an answer to act on.
         return;
-      }
       case OutOfMovesKind.Ci:
         // The pull request's card answers through the CI stop's own moves.
         return;

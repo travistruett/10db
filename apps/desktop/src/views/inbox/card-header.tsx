@@ -54,7 +54,7 @@ export function CardHeader({
   readonly extra?: ReactNode;
 }) {
   const inTask = useContext(CardInTask);
-  // Every builder card names which of the seven things only the builder owns.
+  // A builder card names which of the things only the builder owns it is, where that has a name to show.
   const owns =
     kind === undefined
       ? null
@@ -62,6 +62,7 @@ export function CardHeader({
           detail: item.detail ?? null,
           ...(item.kind ? { kind: item.kind } : {}),
         });
+  const tier = owns === null ? null : BUILDER_OWNS_LABELS[owns];
   return (
     <div className={classes['head']}>
       <Text
@@ -110,10 +111,10 @@ export function CardHeader({
         <span title={absoluteTime(item.createdAt)} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
           {shortAgo(item.createdAt)}
         </span>
-        {owns === null ? null : (
+        {tier === null ? null : (
           <>
             <span className={classes['dot']} aria-hidden />
-            <span data-testid="card-owns">{`Yours: ${BUILDER_OWNS_LABELS[owns]}`}</span>
+            <span data-testid="card-owns">{`Yours: ${tier}`}</span>
           </>
         )}
         {extra}

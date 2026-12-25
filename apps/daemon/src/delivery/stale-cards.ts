@@ -8,8 +8,10 @@ import {
   NotFoundError,
   PullRequestState,
   TaskStatus,
+  WorkstreamState,
   type BatchDto,
   type InboxItemDto,
+  type InboxItemId,
   type ProjectId,
   type TaskId,
   type WorkstreamId,
@@ -27,6 +29,7 @@ import {
 import {
   FAILED_CARD_KEY_PREFIX,
   failedCardTaskId,
+  READ_CARD_PREFIXES,
   REPEAT_FINDINGS_DETAIL,
   RepeatFindingsDetail,
   resolveStaleCards,
@@ -334,4 +337,53 @@ export function resolveFinishedAssumptionCards(
     closed += 1;
   }
   return closed;
+}
+
+/** Whether the run can use no answer any more: it is done or cancelled, or its task is. A failed one can be retried. */
+function runFinished(db: DbReader, workstreamId: WorkstreamId): boolean {
+  try {
+    const run = getWorkstreamRow(db, workstreamId);
+    return (
+      run.state === WorkstreamState.Done ||
+      run.state === WorkstreamState.Cancelled ||
+      getTask(db, run.taskId).status !== TaskStatus.Open
+    );
+  } catch (error) {
+    if (error instanceof NotFoundError) return true;
+    throw error;
+  }
+}
+
+/**
+ * Closes every open Read card once each run that asked is finished: the work went on without the file, and a later run
+ * that needs it asks again. A failed run whose task is open can be retried with the answer, so it keeps the card, and
+ * so does a task held until the card is answered (`isHeld`). A chat's card names no run and is never touched.
+ * Returns how many it closed.
+ */
+export function resolveFinishedReadCards(
+  db: DbReader,
+  inbox: Pick<InboxService, 'resolve'>,
+  isHeld: (id: InboxItemId) => boolean,
+): number {
+  let closed = 0;
+  for (const { id } of READ_CARD_PREFIXES.flatMap((prefix) =>
+    listOpenByFoldKeyPrefix(db, prefix),
+  )) {
+    const { targets } = getInboxItem(db, id);
+    if (targets.length === 0 || !targets.every((t) => runFinished(db, t.workstreamId))) continue;
+    if (isHeld(id)) continue;
+    inbox.resolve(id, 'The task that asked is finished');
+    closed += 1;
+  }
+  return closed;
+}
+
+/** The fold-key prefixes of the cards an earlier 10db raised for checks a merged change left open. */
+const OPEN_CHECK_PREFIXES = ['unproven:', 'unproven-measured:'] as const;
+
+/** Closes the cards an earlier 10db raised for checks a merged change left open: the task shows them. */
+export function closeOpenCheckCards(db: DbReader, inbox: Pick<InboxService, 'resolve'>): number {
+  const cards = OPEN_CHECK_PREFIXES.flatMap((prefix) => listOpenByFoldKeyPrefix(db, prefix));
+  for (const { id } of cards) inbox.resolve(id, 'The task shows the checks that are not met');
+  return cards.length;
 }

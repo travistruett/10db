@@ -147,12 +147,7 @@ import {
 import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
 import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
-import {
-  OUT_OF_MOVES_DETAIL,
-  OutOfMovesDetail,
-  OutOfMovesKind,
-  unprovenCardAfter,
-} from './out-of-moves-card';
+import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
 import { applyMcpApproval } from './mcp-approval';
 import { applyHookApproval } from './hook-approval';
 import {
@@ -1335,7 +1330,7 @@ export function createInboxService(deps: {
         // Throwing keeps the flag open, as it does for any flag whose answer cannot be acted on.
         const stuck = current.detail?.[REDELIVER_KEY];
         if (typeof stuck === 'string') service.redeliver(stuck as InboxItemId);
-        // Spending more fix tasks, or taking checks off a task, is the builder's own call, never delegated.
+        // An earlier 10db's card about checks on merged work is the builder's own call, never delegated.
         // The detail is JSON read back from the database: a boundary, so parse it.
         const outOfMoves = OutOfMovesDetail.safeParse(current.detail?.[OUT_OF_MOVES_DETAIL]);
         if (
@@ -1413,9 +1408,6 @@ export function createInboxService(deps: {
           throw new ConflictError(`Inbox item ${id} is already ${item.state}`);
         }
         assertKnownChoice(item, answer);
-        // One row of the unproven card answered: its moves ran, and the card stays open for the other rows.
-        const rest = flagActed ? unprovenCardAfter(item, answer.picks) : null;
-        if (rest !== null) return updateInboxItem(ctx, id, rest);
         if (item.kind === InboxKind.Check) afterCommit = deps.onCheckAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Plan) afterCommit = deps.onPlanAnswer?.(ctx, item, answer);
         if (item.kind === InboxKind.Acceptance)

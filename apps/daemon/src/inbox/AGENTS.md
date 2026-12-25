@@ -105,7 +105,9 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   project or this task on a folder closes the open Read cards beneath it without storing a rule of its own. A read
   that reaches the checkout's secret (`reachesSecretOnCard`) folds only with asks for the same path, so no folder's
   card joins it or closes it, and no rule for a folder above it answers it. A conversation's, escalated, once-only or
-  limit-noted Read card never folds. It answers at once and never waits or withdraws: the card outlives the session.
+  limit-noted Read card never folds. It answers at once and never waits. `resolveFinishedReadCards`
+  (`delivery/stale-cards.ts`) closes a Read card once every run that asked is done, cancelled or of a closed task, never
+  while a failed one can be retried or a prerequisite is held on it (`mcp/prerequisite-holds.ts`: closing would start it).
   Fold keys and closing rules: `docs/architecture/module-notes/inbox.md`.
 - `repo-mcp-servers.ts` (`createRepoMcpServers`) is the view of the repo's `.mcp.json` servers on Settings › MCP Servers (This Project): `list`
   raises no card, and `set` answers the server's open approval card through `InboxService` (so `applyMcpApproval`
@@ -204,10 +206,8 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   written the folder), the stall sweep a stalled run's (`stalls/card.ts`), and the runner and recovery a run's. A
   run's card keeps `BATCH_CARD_DETAIL` beside it, so `left-out-settle.ts` and the shipper's withdrawals still find it.
   Change the Task requires a note (`InboxAnswerRefused`). In `delivery/ci-stop.ts`, More and Change reset
-  the CI attempt count. The landed sweep keeps one Unproven card per project (`acceptance/unproven-card.ts`), a row in
-  `detail.outOfMoves.rows` per landed run, and `InboxService.answer` refuses any answer to it that is not the
-  builder's. An answer with `picks` (run ids) acts on those rows and keeps the card open without them
-  (`unprovenCardAfter`); the last row's answer resolves it.
+  the CI attempt count. No card says 10db is out of moves: `BUILDER_OWNS_LABELS` and the desktop's `WHY_YOU` are null for
+  it. The `unproven` kind is read only for closed cards.
 - A flag answer whose own move closes the card (a retry cancels its run's cards, an abandon its batch's) is still
   recorded on it: `InboxService.answer` writes the answer to a flag `onFlagAnswer` closed instead of refusing it.
 - A lane's stray write onto a guardrail path is a flag card (`guardrail-card.ts`) with the options Keep and Revert.
