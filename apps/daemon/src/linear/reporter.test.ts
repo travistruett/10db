@@ -29,6 +29,8 @@ import {
   type TaskDto,
 } from '@10db/contracts';
 import {
+  attachLinearCommentId,
+  attachLinearStatusSet,
   createTestStore,
   enqueueLinearPost,
   findOpenByFoldKey,
@@ -636,10 +638,10 @@ describe('the Linear reporter', () => {
     store.write((ctx) => {
       recordLinearPosts(ctx, [started], {
         state: 'recorded',
-        commentIds: ['comment-0'],
-        statusSet: 'In Progress',
         attachmentUrl: null,
       });
+      attachLinearCommentId(ctx, started, 'comment-0');
+      attachLinearStatusSet(ctx, started, 'In Progress');
     });
     clock.advance(60_000);
     const check = oweOne('reconcile:task:2026-11-30', LinearEventKind.Reconcile, {

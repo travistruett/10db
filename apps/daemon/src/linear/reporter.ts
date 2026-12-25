@@ -1889,8 +1889,6 @@ export function createLinearReporter(
         state.write((ctx) => {
           recordLinearPosts(ctx, [post.id], {
             state: 'recorded',
-            commentIds: [],
-            statusSet: null,
             attachmentUrl: null,
           });
         });
@@ -1981,8 +1979,6 @@ export function createLinearReporter(
       state.write((ctx) => {
         recordLinearPosts(ctx, [post.id], {
           state: 'recorded',
-          commentIds: [],
-          statusSet: null,
           attachmentUrl: pictures.attachmentUrl,
         });
       });
@@ -2117,8 +2113,6 @@ export function createLinearReporter(
           state.write((ctx) => {
             recordLinearPosts(ctx, [wrote], {
               state: 'recorded',
-              commentIds: [],
-              statusSet: null,
               attachmentUrl: flight.attachments.get(wrote) ?? null,
             });
           });

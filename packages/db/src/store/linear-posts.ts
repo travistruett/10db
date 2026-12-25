@@ -179,8 +179,8 @@ export function recordLinearPosts(
     outcome.state === 'recorded'
       ? {
           state: LinearPostState.Recorded,
-          commentIds: [...outcome.commentIds],
-          statusSet: outcome.statusSet,
+          commentIds: [],
+          statusSet: null,
           attachmentUrl: outcome.attachmentUrl,
         }
       : { state: LinearPostState.Withheld, withheldPattern: outcome.pattern };
