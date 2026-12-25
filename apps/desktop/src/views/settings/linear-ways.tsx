@@ -1,6 +1,6 @@
-import { Anchor, Stack, Table, Text } from '@mantine/core';
-import { Link } from '@tanstack/react-router';
+import { Stack, Table, Text } from '@mantine/core';
 import { SettingsSectionKey } from './sections';
+import { SettingsLink } from './settings-link';
 
 /** The two ways a project reaches Linear, by the names the whole page uses for them. */
 export const LinearWay = { Key: 'API key', SignIn: 'MCP sign-in' } as const;
@@ -48,20 +48,14 @@ export function LinearWays() {
       </Table>
       <Text size="xs" c="dimmed">
         MCP signs in your Claude or Codex account. Set it up in{' '}
-        <Anchor
+        <SettingsLink
+          section={SettingsSectionKey.McpServers}
+          focus="linear"
           inherit
           underline="always"
-          renderRoot={(props) => (
-            <Link
-              {...props}
-              to="/settings/$section"
-              params={{ section: SettingsSectionKey.McpServers }}
-              search={{ focus: 'linear' }}
-            />
-          )}
         >
           MCP Servers
-        </Anchor>
+        </SettingsLink>
         .
       </Text>
     </Stack>

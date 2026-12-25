@@ -713,7 +713,6 @@ describe('Finish', () => {
             aborted: true,
             logPath: '',
             tail: '',
-            dirtyNamed: [],
           });
         },
       },

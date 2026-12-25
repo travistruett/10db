@@ -65,7 +65,6 @@ interface Run {
 }
 
 interface Facts {
-  readonly tasks: TaskRow[];
   /** Every workstream of the tasks, oldest first. */
   readonly workstreams: WorkstreamRow[];
   /** The newest run of each task that has one. */
@@ -101,11 +100,11 @@ function gatherFacts(db: DbReader, tasks: TaskRow[]): Facts {
           .where(inArray(schema.workstreams.taskId, ids))
           .orderBy(schema.workstreams.createdAt, schema.workstreams.id)
           .all();
-  return factsOf(tasks, rows);
+  return factsOf(rows);
 }
 
-/** The facts of `tasks` from `rows`, their workstreams oldest first. */
-function factsOf(tasks: TaskRow[], rows: readonly RunRow[]): Facts {
+/** The facts of some tasks from `rows`, their workstreams oldest first. */
+function factsOf(rows: readonly RunRow[]): Facts {
   const latest = new Map<TaskId, Run>();
   const taskOfWorkstream = new Map<WorkstreamId, TaskId>();
   for (const row of rows) {
@@ -119,7 +118,7 @@ function factsOf(tasks: TaskRow[], rows: readonly RunRow[]): Facts {
           : { state: row.batchState, prUrl: row.prUrl, prState: row.prState },
     });
   }
-  return { tasks, workstreams: rows.map((r) => r.workstream), latest, taskOfWorkstream };
+  return { workstreams: rows.map((r) => r.workstream), latest, taskOfWorkstream };
 }
 
 /**
@@ -528,7 +527,7 @@ function goalDigests(
     const all = read.tasks.get(goalId) ?? [];
     return digestOf(db, project, goalId, sinceOf(goalId), {
       all,
-      facts: factsOf(all, read.runs.get(goalId) ?? []),
+      facts: factsOf(read.runs.get(goalId) ?? []),
       reads,
       deviations: read.deviations.get(goalId) ?? [],
       decisions: read.decisions.get(goalId) ?? [],

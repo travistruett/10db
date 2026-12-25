@@ -53,7 +53,6 @@ export function PlanPanel({
         view={view}
         loading={shapeId !== null && query.isLoading}
         error={error}
-        summaryHere
         titled={!full}
         onWhy={onWhy}
         onAskForChanges={onAskForChanges}

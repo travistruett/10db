@@ -287,6 +287,11 @@ function canonical(value: unknown): unknown {
   );
 }
 
+/** JSON with every object's keys sorted and undefined fields dropped. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonical(value));
+}
+
 /** The content a version snapshots: everything but the ids and timestamps. */
 const contentOf = (e: {
   readonly kind: PlanEntryKind;

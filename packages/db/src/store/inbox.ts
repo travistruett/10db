@@ -1,4 +1,5 @@
 import {
+  ANSWERED_STATES,
   type Answerer,
   type CardDecider,
   clipText,
@@ -372,40 +373,34 @@ export function findOpenProposalCard(
   return row ? toInboxItemDto(db, row) : undefined;
 }
 
-/** The states of a card the builder answered, whether or not the answer has been delivered. */
-const ANSWERED_STATES: InboxState[] = [
-  InboxState.Answered,
-  InboxState.Delivering,
-  InboxState.Resolved,
-];
+/** Whether the project has a card with this fold key that also meets `also`, when given. */
+function hasFoldKeyCard(db: DbReader, projectId: ProjectId, foldKey: string, also?: SQL): boolean {
+  const row = db
+    .select({ id: schema.inboxItems.id })
+    .from(schema.inboxItems)
+    .where(
+      and(eq(schema.inboxItems.projectId, projectId), eq(schema.inboxItems.foldKey, foldKey), also),
+    )
+    .get();
+  return row !== undefined;
+}
 
 /**
  * Whether the builder ever answered a card of the project with this fold key. A card that is still
  * open, or that was withdrawn or expired unanswered, doesn't count.
  */
 export function hasAnsweredByFoldKey(db: DbReader, projectId: ProjectId, foldKey: string): boolean {
-  const row = db
-    .select({ id: schema.inboxItems.id })
-    .from(schema.inboxItems)
-    .where(
-      and(
-        eq(schema.inboxItems.projectId, projectId),
-        eq(schema.inboxItems.foldKey, foldKey),
-        inArray(schema.inboxItems.state, ANSWERED_STATES),
-      ),
-    )
-    .get();
-  return row !== undefined;
+  return hasFoldKeyCard(
+    db,
+    projectId,
+    foldKey,
+    inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
+  );
 }
 
 /** Whether the project ever had a card with this fold key, in any state: for a card that is raised once. */
 export function hasCardByFoldKey(db: DbReader, projectId: ProjectId, foldKey: string): boolean {
-  const row = db
-    .select({ id: schema.inboxItems.id })
-    .from(schema.inboxItems)
-    .where(and(eq(schema.inboxItems.projectId, projectId), eq(schema.inboxItems.foldKey, foldKey)))
-    .get();
-  return row !== undefined;
+  return hasFoldKeyCard(db, projectId, foldKey);
 }
 
 /**
@@ -418,18 +413,7 @@ export function hasRecentCardByFoldKey(
   foldKey: string,
   since: string,
 ): boolean {
-  const row = db
-    .select({ id: schema.inboxItems.id })
-    .from(schema.inboxItems)
-    .where(
-      and(
-        eq(schema.inboxItems.projectId, projectId),
-        eq(schema.inboxItems.foldKey, foldKey),
-        gte(schema.inboxItems.updatedAt, since),
-      ),
-    )
-    .get();
-  return row !== undefined;
+  return hasFoldKeyCard(db, projectId, foldKey, gte(schema.inboxItems.updatedAt, since));
 }
 
 /**
@@ -450,7 +434,7 @@ export function listAnsweredByFoldKey(
         and(
           eq(schema.inboxItems.projectId, projectId),
           eq(schema.inboxItems.foldKey, foldKey),
-          inArray(schema.inboxItems.state, ANSWERED_STATES),
+          inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
         ),
       )
       .orderBy(desc(schema.inboxItems.createdAt), desc(schema.inboxItems.id))
@@ -617,7 +601,7 @@ export function answeredItemsForWorkstream(
       .from(schema.inboxItems)
       .where(
         and(
-          inArray(schema.inboxItems.state, ANSWERED_STATES),
+          inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
           eq(schema.inboxItems.kind, kind),
           sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
         ),
@@ -674,7 +658,7 @@ export function answeredCardsForTask(db: DbReader, taskId: TaskId): AnsweredCard
     .from(schema.inboxItems)
     .where(
       and(
-        inArray(schema.inboxItems.state, ANSWERED_STATES),
+        inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
         notInArray(schema.inboxItems.kind, ['permission', 'proposal']),
         sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) AS t JOIN ${schema.workstreams} AS w ON w.id = json_extract(t.value, '$.workstreamId') WHERE w.task_id = ${taskId})`,
       ),
@@ -724,7 +708,7 @@ export function deniedPermissionsForWorkstream(
     .where(
       and(
         eq(schema.inboxItems.kind, 'permission'),
-        inArray(schema.inboxItems.state, ANSWERED_STATES),
+        inArray(schema.inboxItems.state, [...ANSWERED_STATES]),
         sql`json_extract(${schema.inboxItems.answer}, '$.choice') = 'deny'`,
         sql`EXISTS (SELECT 1 FROM json_each(${schema.inboxItems.targets}) WHERE json_extract(value, '$.workstreamId') = ${workstreamId})`,
       ),

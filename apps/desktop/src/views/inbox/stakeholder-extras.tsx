@@ -68,50 +68,45 @@ export function ComposedMessage({
   const compose = useCompose(
     item.id,
     recipients.map((p) => p.id),
-    recipients.length > 0,
   );
+  const message = compose.isSuccess ? plainMessage(compose.data.text) : undefined;
   const slack = useProjectIntegrations(item.projectId).data?.slack;
   const why = joinNames(recipients.map((p) => `${p.name} ${copyReason(p, slack)}`));
   return (
     <Stack gap="xs">
       <Group justify="space-between" wrap="nowrap" gap="md">
         <Text size="sm">{`${why}. Copy this to them, then pick their answer below.`}</Text>
-        <CopyForPeople item={item} recipients={recipients} />
+        <CopyForPeople message={message} recipients={recipients} />
       </Group>
-      {compose.isSuccess ? (
+      {message === undefined ? null : (
         <Paper bg="var(--mantine-color-default-hover)" p="sm" radius="md">
           <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {plainMessage(compose.data.text)}
+            {message}
           </Text>
         </Paper>
-      ) : null}
+      )}
     </Stack>
   );
 }
 
 /** Copies the composed message for someone who is not in Slack; the card stays open for their answer. */
 function CopyForPeople({
-  item,
+  message,
   recipients,
 }: {
-  readonly item: InboxItemDto;
+  readonly message: string | undefined;
   readonly recipients: readonly PersonDto[];
 }) {
-  const compose = useCompose(
-    item.id,
-    recipients.map((p) => p.id),
-    true,
-  );
   const [copied, setCopied] = useState(false);
   return (
     <Button
       size="xs"
       variant="default"
       style={{ flex: 'none' }}
-      disabled={!compose.isSuccess}
+      disabled={message === undefined}
       onClick={() => {
-        if (compose.isSuccess)
-          void navigator.clipboard.writeText(plainMessage(compose.data.text)).then(() => {
+        if (message !== undefined)
+          void navigator.clipboard.writeText(message).then(() => {
             setCopied(true);
           });
       }}
@@ -310,6 +305,15 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
       </Button>
     </Tooltip>
   );
+  const takeBack = (
+    <TakeBackModal
+      item={item}
+      opened={takingBack}
+      onClose={() => {
+        setTakingBack(false);
+      }}
+    />
+  );
   const actions = (
     <>
       {send.asked === null ? (
@@ -342,13 +346,7 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
               {notice}
             </Alert>
           )}
-          <TakeBackModal
-            item={item}
-            opened={takingBack}
-            onClose={() => {
-              setTakingBack(false);
-            }}
-          />
+          {takeBack}
         </Stack>
       );
     const title =
@@ -366,13 +364,7 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
             </Text>
           ) : null}
         </Stack>
-        <TakeBackModal
-          item={item}
-          opened={takingBack}
-          onClose={() => {
-            setTakingBack(false);
-          }}
-        />
+        {takeBack}
       </Alert>
     );
   }
@@ -382,13 +374,7 @@ export function SentNotice({ item }: { readonly item: InboxItemDto }) {
         {notice}
         <Group>{withdraw}</Group>
       </Stack>
-      <TakeBackModal
-        item={item}
-        opened={takingBack}
-        onClose={() => {
-          setTakingBack(false);
-        }}
-      />
+      {takeBack}
     </Alert>
   );
 }

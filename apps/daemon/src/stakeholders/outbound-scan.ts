@@ -110,3 +110,10 @@ export function scanOutbound(text: string): OutboundHit[] {
   });
   return hits;
 }
+
+/** `a` with every hit of `b` for a pattern it does not already name. */
+export function mergeHits(a: readonly OutboundHit[], b: readonly OutboundHit[]): OutboundHit[] {
+  const merged = [...a];
+  for (const hit of b) if (!merged.some((h) => h.pattern === hit.pattern)) merged.push(hit);
+  return merged;
+}

@@ -7,6 +7,7 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DATA } from './paths';
 import { runSeed } from './run-seed';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 // Each rigor's process through the real daemon and the fake agent (script-book.json, keyed by task
 // title): the row drawer on Settings › Playbook, then a Critical task that waits for the builder's
@@ -18,11 +19,24 @@ test.describe.configure({ mode: 'serial' });
 
 async function openPage(page: Page, path: string, projectId?: string): Promise<void> {
   await claudeIsInstalled(page);
-  if (projectId !== undefined)
-    await page.addInitScript((id: string) => {
-      window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    }, projectId);
+  if (projectId !== undefined) await selectProject(page, projectId);
   await page.goto(path);
+}
+
+/** A task in a project of its own, not started. */
+async function createTask(
+  request: APIRequestContext,
+  project: string,
+  title: string,
+  rigor: 'standard' | 'critical',
+): Promise<{ projectId: string; taskId: string }> {
+  const projectId = await createProject(request, project);
+  const created = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
+    headers: auth,
+    data: { title, acceptanceCriteria: ['the file is written'], areas: ['repo'], rigor },
+  });
+  expect(created.ok()).toBe(true);
+  return { projectId, taskId: Id.parse(await created.json()).id };
 }
 
 /** A project with one Critical task, started; its steps are the Critical row's, the global default. */
@@ -31,23 +45,8 @@ async function startCritical(
   project: string,
   title: string,
 ): Promise<string> {
-  const projectId = await createProject(request, project);
-  const created = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: auth,
-    data: {
-      title,
-      acceptanceCriteria: ['the file is written'],
-      areas: ['repo'],
-      rigor: 'critical',
-    },
-  });
-  expect(created.ok()).toBe(true);
-  const started = await request.post(
-    `${daemonUrl}/tasks/${Id.parse(await created.json()).id}/start`,
-    {
-      headers: auth,
-    },
-  );
+  const { projectId, taskId } = await createTask(request, project, title, 'critical');
+  const started = await request.post(`${daemonUrl}/tasks/${taskId}/start`, { headers: auth });
   expect(started.ok()).toBe(true);
   return projectId;
 }
@@ -195,32 +194,12 @@ test('Send Back needs a note, and with one plans again', async ({ page, request 
   ).toBeVisible();
 });
 
-/** A Standard task in a project of its own, not started. */
-async function createStandard(
-  request: APIRequestContext,
-  project: string,
-  title: string,
-): Promise<{ projectId: string; taskId: string }> {
-  const projectId = await createProject(request, project);
-  const created = await request.post(`${daemonUrl}/projects/${projectId}/tasks`, {
-    headers: auth,
-    data: {
-      title,
-      acceptanceCriteria: ['the file is written'],
-      areas: ['repo'],
-      rigor: 'standard',
-    },
-  });
-  expect(created.ok()).toBe(true);
-  return { projectId, taskId: Id.parse(await created.json()).id };
-}
-
 test('a Standard task its review stopped is finished by 10db; a check it left unmet shows on the task, with nothing in the Inbox', async ({
   page,
   request,
 }) => {
   const title = 'Finish the stopped task';
-  const { projectId, taskId } = await createStandard(request, 'prr-finished', title);
+  const { projectId, taskId } = await createTask(request, 'prr-finished', title, 'standard');
   // Its next failure would be the builder's at once, so an empty Inbox is not the thirty-minute wait.
   runSeed('seed-failed-history', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ taskId }));
   const started = await request.post(`${daemonUrl}/tasks/${taskId}/start`, { headers: auth });
@@ -252,7 +231,7 @@ test('a Standard task 10db cannot finish reaches the builder as one card with th
   request,
 }) => {
   const title = 'Reject the standard task';
-  const { projectId, taskId } = await createStandard(request, 'prr-rejected', title);
+  const { projectId, taskId } = await createTask(request, 'prr-rejected', title, 'standard');
   // A first failure waits thirty minutes for 10db before it is the builder's; this journey is the builder
   // answering, so the task has an earlier failure that closed a moment ago, and its next one is theirs at once.
   runSeed('seed-failed-history', resolve(E2E_DATA, '10db.sqlite'), JSON.stringify({ taskId }));

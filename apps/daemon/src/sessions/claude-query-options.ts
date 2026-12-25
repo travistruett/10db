@@ -1,5 +1,6 @@
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import {
+  isPlainObject,
   TENDB_CLAUDE_ENV_NAMES,
   TENDB_CLAUDE_LANE_DEFAULTS,
   TENDB_CLAUDE_HOOK_EVENTS,
@@ -117,9 +118,6 @@ const localPlugins = (paths: readonly string[]) =>
 const OWNED_KEYS: ReadonlySet<string> = new Set(TENDB_CLAUDE_KEYS);
 const OWNED_HOOKS: ReadonlySet<string> = new Set(TENDB_CLAUDE_HOOK_EVENTS);
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const without = (
   record: Readonly<Record<string, unknown>>,
   drop: (key: string) => boolean,
@@ -137,8 +135,8 @@ function builderPart(
 ): Record<string, unknown> {
   const kept = without(settings, (key) => OWNED_KEYS.has(key));
   const { env, hooks } = settings;
-  if (isRecord(env)) kept['env'] = without(env, (name) => ownedEnv.has(name));
-  if (isRecord(hooks)) kept['hooks'] = without(hooks, (event) => OWNED_HOOKS.has(event));
+  if (isPlainObject(env)) kept['env'] = without(env, (name) => ownedEnv.has(name));
+  if (isPlainObject(hooks)) kept['hooks'] = without(hooks, (event) => OWNED_HOOKS.has(event));
   return kept;
 }
 
@@ -150,9 +148,9 @@ function withProjectHooks(
   builderHooks: unknown,
   projectHooks: Readonly<Record<string, unknown>> | null | undefined,
 ): Record<string, unknown> | undefined {
-  const base = isRecord(builderHooks) ? builderHooks : {};
+  const base = isPlainObject(builderHooks) ? builderHooks : {};
   if (projectHooks === null || projectHooks === undefined)
-    return isRecord(builderHooks) ? { ...base } : undefined;
+    return isPlainObject(builderHooks) ? { ...base } : undefined;
   const merged: Record<string, unknown> = { ...base };
   for (const [event, groups] of Object.entries(projectHooks)) {
     if (OWNED_HOOKS.has(event) || !Array.isArray(groups)) continue;
@@ -196,7 +194,8 @@ function laneOptions(
         );
   // The builder's listing of a skill wins for that skill; every other skill keeps the setup's listing.
   const listed = builder['skillOverrides'];
-  if (isRecord(listed)) builder['skillOverrides'] = { ...profile.setup.skillOverrides, ...listed };
+  if (isPlainObject(listed))
+    builder['skillOverrides'] = { ...profile.setup.skillOverrides, ...listed };
   // An unsandboxed lane loads the repo's settings file itself, hooks included, so only a sandboxed one adds them.
   if (sandbox) {
     const hooks = withProjectHooks(builder['hooks'], profile.projectHooks);
@@ -249,6 +248,20 @@ function laneOptions(
  */
 const LANE_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' } as const;
 
+/** An agent with no model of its own runs on the session's; a call may still name one. */
+const agentsOf = (profile: Extract<ClaudeProfile, { kind: 'explore' }>) =>
+  Object.fromEntries(
+    Object.entries(profile.agents).map(([name, agent]) => [
+      name,
+      {
+        description: agent.description,
+        prompt: agent.prompt,
+        tools: [...agent.tools],
+        model: agent.model ?? 'inherit',
+      },
+    ]),
+  );
+
 /**
  * Plan's options (Shape spec §5.2): no settings file and never the harness (its skills and personas are
  * for lanes), only the setup's plugin dirs; commands in a read-only lane sandbox. On a native judge it
@@ -292,18 +305,7 @@ function exploreOptions(
     tools: [...profile.tools],
     allowedTools: [...profile.allowedTools],
     disallowedTools: [...profile.disallowedTools, ...(sandbox?.disallowedTools ?? [])],
-    // An agent with no model of its own runs on the session's; a call may still name one.
-    agents: Object.fromEntries(
-      Object.entries(profile.agents).map(([name, agent]) => [
-        name,
-        {
-          description: agent.description,
-          prompt: agent.prompt,
-          tools: [...agent.tools],
-          model: agent.model ?? 'inherit',
-        },
-      ]),
-    ),
+    agents: agentsOf(profile),
     permissionMode: mode,
     includePartialMessages: true,
     // Claude Code forces default mode while the scrub is on, so auto mode turns it off; in default mode
@@ -349,17 +351,7 @@ export function fullAccessOptions(
     enableFileCheckpointing: true,
     allowedTools: [...profile.allowedTools],
     disallowedTools: [...profile.disallowedTools],
-    agents: Object.fromEntries(
-      Object.entries(profile.agents).map(([name, agent]) => [
-        name,
-        {
-          description: agent.description,
-          prompt: agent.prompt,
-          tools: [...agent.tools],
-          model: agent.model ?? 'inherit',
-        },
-      ]),
-    ),
+    agents: agentsOf(profile),
     permissionMode: full.permissionMode,
     includePartialMessages: true,
     sandboxEnv: full.scrub ? { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' } : {},

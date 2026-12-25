@@ -2,14 +2,13 @@ import { moveSend, sendSummary, type OpenSendRow } from '@10db/db';
 import { ConflictError } from '@10db/contracts';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
-import { SlackError, type SlackClient, type SlackMessage } from '../slack';
+import { SlackError, SLACK_TRANSPORT_FAILURE, type SlackClient, type SlackMessage } from '../slack';
 import { findLine, postLine } from './bot-lines';
 import { mentionsToAdd, newMessages } from './conversation';
 import { broughtInLine, couldntAddLine, fullLine, movedLine } from './lines';
 
 /** Slack's limit for a group DM, besides the bot. */
 const GROUP_MAX = 8;
-const TRANSPORT = /^(?:unreachable|timeout|ratelimited|bad_reply|http_5\d\d)$/;
 
 export interface BringInDeps {
   readonly client: SlackClient;
@@ -51,14 +50,14 @@ export async function bringIn(
   // Mentions an earlier tick answered with a refusal or a full line are passed over; a later one is still tried.
   const keyOf = (m: { ts: string }): string => `${open.id}/${m.ts}`;
   const fresh = counted.filter(
-    (m) => !deps.handled.has(keyOf(m)) && mentionsToAdd([toSlack(m)], participants, bot).length > 0,
+    (m) => !deps.handled.has(keyOf(m)) && mentionsToAdd([m], participants, bot).length > 0,
   );
   const mention = fresh[0];
   if (!mention) return false;
   const markHandled = (): void => {
     for (const m of fresh) deps.handled.add(keyOf(m));
   };
-  const newIds = mentionsToAdd(fresh.map(toSlack), participants, bot);
+  const newIds = mentionsToAdd(fresh, participants, bot);
   const names = new Map<string, string>();
   for (const id of newIds) names.set(id, await client.userInfo(id).catch(() => id));
   const newNames = newIds.map((id) => names.get(id) ?? id);
@@ -76,7 +75,11 @@ export async function bringIn(
   try {
     channel = await client.openGroup([...participants, ...newIds]);
   } catch (error) {
-    if (!(error instanceof SlackError) || TRANSPORT.test(error.code) || error.code === 'no_token')
+    if (
+      !(error instanceof SlackError) ||
+      SLACK_TRANSPORT_FAILURE.test(error.code) ||
+      error.code === 'no_token'
+    )
       throw error;
     for (const id of newIds) {
       if (!findLine(input.thread, open.id, 'couldnt_add', { bot, key: id }))
@@ -134,15 +137,4 @@ export async function bringIn(
     return false;
   }
   return true;
-}
-
-function toSlack(m: { ts: string; userId: string; text: string }): SlackMessage {
-  return {
-    ts: m.ts,
-    user: m.userId,
-    botId: null,
-    subtype: null,
-    text: m.text,
-    metadata: null,
-  };
 }

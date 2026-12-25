@@ -1,4 +1,4 @@
-import { YourMcpSource, yourMcpServerKey } from '@10db/contracts';
+import { isPlainObject, YourMcpSource, yourMcpServerKey } from '@10db/contracts';
 import { isEqualOrUnder, realOrSelf } from '../sandbox';
 import { McpServerName, readRepoConfigFileIn, RepoConfigFileError } from '../sessions';
 import {
@@ -50,15 +50,12 @@ function readJson(installPath: string, relative: string): unknown {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** A `.mcp.json` holds `{ mcpServers: {...} }`, or the servers bare. */
 function serversOf(json: unknown): Record<string, unknown> | null {
-  if (!isRecord(json)) return null;
+  if (!isPlainObject(json)) return null;
   if (!Object.hasOwn(json, 'mcpServers')) return json;
   const wrapped: unknown = Object.getOwnPropertyDescriptor(json, 'mcpServers')?.value;
-  return isRecord(wrapped) ? wrapped : null;
+  return isPlainObject(wrapped) ? wrapped : null;
 }
 
 /** The servers a plugin declares: its `.mcp.json`, and `mcpServers` in its manifest (an object or a path). */
@@ -66,7 +63,7 @@ function declaredServers(installPath: string): Record<string, unknown> {
   const servers: Record<string, unknown> = {};
   const fromFile = serversOf(readJson(installPath, '.mcp.json'));
   const manifest = readJson(installPath, MANIFEST);
-  const inline: unknown = isRecord(manifest)
+  const inline: unknown = isPlainObject(manifest)
     ? Object.getOwnPropertyDescriptor(manifest, 'mcpServers')?.value
     : undefined;
   const fromManifest =

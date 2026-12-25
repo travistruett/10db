@@ -2,6 +2,7 @@ import type { EvalSuiteDto } from '@10db/contracts';
 import { Box, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { FailureKind, failureKind } from './eval-figures';
+import { StatusDot } from '../../shell/status-dot';
 import classes from './evals-summary.module.css';
 import { EvalFilter, suiteFilter } from './evals-table';
 
@@ -76,15 +77,7 @@ function FilterButton({
         onFilter(active === filter ? null : filter);
       }}
     >
-      {color === null ? null : (
-        <Box
-          component="span"
-          aria-hidden
-          w={8}
-          h={8}
-          style={{ borderRadius: '50%', flex: 'none', background: filled(color) }}
-        />
-      )}
+      {color === null ? null : <StatusDot color={color} />}
       <span>
         <Text span inherit fw={600} c={n === 0 || n === null ? 'dimmed' : 'bright'}>
           {n ?? '—'}

@@ -6,7 +6,6 @@ import { capabilitiesOf, type AgentCapabilities } from './capabilities';
 import { McpAuthState } from './codex-mcp-auth';
 import type { FakeInterrupt, FakeObservation, FakeScriptBook, FakeSent } from './fake-script';
 import {
-  fakeEndedSession,
   fakeProviderSessionId,
   FakeSessionClashError,
   runFakeExploreSession,
@@ -33,6 +32,7 @@ import {
   type SessionHandle,
 } from './types';
 import type { TakeoverCommand, TakeoverSpec } from './takeover-command';
+import { endedSession } from './refused-session';
 
 /** The email the fake reports for a subscription that expects none, and for an identity probe. */
 const FAKE_ACCOUNT_EMAIL = 'builder@example.com';
@@ -131,15 +131,15 @@ export class FakeAdapter implements AgentAdapter {
   readBack: (spec: ConversationReadSpec) => Promise<readonly string[]> = (spec) =>
     Promise.resolve([...(this.taken.get(spec.providerSessionId) ?? [])]);
   /**
-   * What a lane session's interrupt answers, from the uuids of the messages no turn has taken yet: by
-   * default all of them as still queued, as a Claude Code that advertises `interrupt_receipt_v1` does;
-   * null stands for one that answers nothing.
-   */
-  /**
    * Whether a lane session's interrupt ends the session after its receipt, as a Codex session does
    * when Codex never reports the interrupted turn ended.
    */
   interruptEndsSession = false;
+  /**
+   * What a lane session's interrupt answers, from the uuids of the messages no turn has taken yet: by
+   * default all of them as still queued, as a Claude Code that advertises `interrupt_receipt_v1` does;
+   * null stands for one that answers nothing.
+   */
   interruptReceipt: (untaken: readonly string[]) => InterruptReceipt = (untaken) => ({
     stillQueued: [...untaken],
   });
@@ -154,34 +154,15 @@ export class FakeAdapter implements AgentAdapter {
     apiProvider: 'firstParty',
     apiKeySource: 'none',
   };
-  readonly probes: AccountProbeSpec[] = [];
-  /** Every browser sign-in started here, with a way to end it as the agent would. */
-  readonly logins: {
-    readonly spec: AccountProbeSpec;
-    readonly end: (outcome: AccountLoginOutcome) => void;
-    cancelled: boolean;
-  }[] = [];
   /** Every MCP sign-in started here, with a way to end it as the agent would. */
   readonly mcpSignIns: {
     readonly spec: McpSignInSpec;
     readonly end: (outcome: AccountLoginOutcome) => void;
-    reopened: number;
-    cancelled: boolean;
   }[] = [];
   /** What `mcpAuthStatus` answers for a server by name; a name not set reads as not signed in. */
   readonly mcpAuth: Record<string, McpAuthState> = {};
-  /** When true, `mcpAuthStatus` never answers, as a Codex that doesn't. */
-  mcpAuthHangs = false;
-  /** When set, `mcpAuthStatus` rejects with it, as a Codex that can't start. */
-  mcpAuthError: Error | null = null;
   /** When set, `mcpAuthStatus` answers what the servers read as it was called, once this settles. */
   mcpAuthGate: Promise<void> | null = null;
-  /** When set, `startMcpSignIn` answers once this settles. */
-  mcpSignInGate: Promise<void> | null = null;
-  /** Every `mcpAuthStatus` call. */
-  readonly mcpAuthReads: McpAuthSpec[] = [];
-  /** Every question put to the model by `complete`. */
-  readonly completions: CompletionSpec[] = [];
   /** What the model answers; the default has none, so a caller falls back to what it can do without. */
   answer: (ask: CompletionSpec) => Promise<string> = () =>
     Promise.reject(new CompletionError('The fake adapter has no model to ask.'));
@@ -242,12 +223,8 @@ export class FakeAdapter implements AgentAdapter {
     });
   }
 
-  /** Every takeover command asked for, in order. */
-  readonly takeovers: Omit<TakeoverSpec, 'binary'>[] = [];
-
   /** A command that runs `/usr/bin/true` in the folder, so a terminal that opens it finishes at once. */
   takeoverCommand(spec: Omit<TakeoverSpec, 'binary'>): TakeoverCommand {
-    this.takeovers.push(spec);
     return {
       cwd: spec.cwd,
       unset: spec.launch.unset,
@@ -265,7 +242,6 @@ export class FakeAdapter implements AgentAdapter {
   }
 
   complete(ask: CompletionSpec): Promise<string> {
-    this.completions.push(ask);
     return this.answer(ask);
   }
 
@@ -274,8 +250,7 @@ export class FakeAdapter implements AgentAdapter {
     return this.readBack(spec);
   }
 
-  probeAccount(probe: AccountProbeSpec): Promise<SeenAccount> {
-    this.probes.push(probe);
+  probeAccount(): Promise<SeenAccount> {
     return Promise.resolve(this.probeSeen);
   }
 
@@ -284,39 +259,32 @@ export class FakeAdapter implements AgentAdapter {
     const outcome = new Promise<AccountLoginOutcome>((resolve) => {
       end = resolve;
     });
-    const record = { spec, end, cancelled: false };
-    this.logins.push(record);
     return Promise.resolve({
       authUrl: fakeAuthUrl(spec.harness),
       outcome,
       cancel() {
-        record.cancelled = true;
         end({ ok: false, message: 'The sign-in was cancelled.' });
         return Promise.resolve();
       },
     });
   }
 
-  async startMcpSignIn(spec: McpSignInSpec): Promise<McpSignIn> {
-    await this.mcpSignInGate;
+  startMcpSignIn(spec: McpSignInSpec): Promise<McpSignIn> {
     let end: (outcome: AccountLoginOutcome) => void = () => undefined;
     const outcome = new Promise<AccountLoginOutcome>((resolve) => {
       end = resolve;
     });
-    const record = { spec, end, reopened: 0, cancelled: false };
-    this.mcpSignIns.push(record);
-    return {
+    this.mcpSignIns.push({ spec, end });
+    return Promise.resolve({
       outcome,
       reopen() {
-        record.reopened += 1;
         return Promise.resolve();
       },
       cancel() {
-        record.cancelled = true;
         end({ ok: false, message: 'The sign-in was cancelled.' });
         return Promise.resolve();
       },
-    };
+    });
   }
 
   /** Ends the latest sign-in of `name` as the browser would: a success also reads as signed in from then on. */
@@ -330,9 +298,6 @@ export class FakeAdapter implements AgentAdapter {
   }
 
   async mcpAuthStatus(spec: McpAuthSpec): Promise<Readonly<Record<string, McpAuthState>>> {
-    this.mcpAuthReads.push(spec);
-    if (this.mcpAuthError !== null) throw this.mcpAuthError;
-    if (this.mcpAuthHangs) return new Promise(() => undefined);
     const read = Object.fromEntries(
       Object.keys(spec.servers).map((name) => [
         name,
@@ -343,35 +308,14 @@ export class FakeAdapter implements AgentAdapter {
     return read;
   }
 
-  /** What each Shape session started here ran with, and what it was sent after its first message. */
-  readonly shapeSessions: {
-    readonly spec: ExploreSessionSpec;
-    readonly sent: string[];
-    /** The client uuid each message after the first went under, null for none. */
-    readonly uuids: (string | null)[];
-    /** Every model the session was switched to, in order. */
-    readonly models: string[];
-    readonly handle: SessionHandle;
-  }[] = [];
+  /** What each Shape session started here ran with. */
+  readonly shapeSessions: { readonly spec: ExploreSessionSpec }[] = [];
   /** How a Shape session answers a message; the default writes a short reply. */
   shapeBehaviour: FakeShapeBehaviour = () => Promise.resolve({ text: 'Understood.' });
   /**
-   * When set, a Shape session's stop waits for it before the session ends, as a real process can
-   * take seconds to close after it is asked to.
+   * When set, a lane session's stop waits for it before the session ends, as a real process can take
+   * seconds to close after it is asked to.
    */
-  shapeStopGate: Promise<void> | null = null;
-  /** When set, a Shape session reports `started` only once it resolves. */
-  shapeStartGate: Promise<void> | null = null;
-  /** What switching a Shape session's model answers; it switches by default. */
-  shapeModelSwitch: (model: string) => Promise<void> = () => Promise.resolve();
-  /**
-   * What a Shape session's interrupt answers, from the uuids of the messages it holds that no turn has
-   * begun: by default none, as a Claude Code without `interrupt_receipt_v1`.
-   */
-  shapeInterruptReceipt: (
-    queued: readonly string[],
-  ) => InterruptReceipt | Promise<InterruptReceipt> = () => null;
-  /** The same for a lane session: its stop waits for it before the session ends. */
   laneStopGate: Promise<void> | null = null;
 
   /**
@@ -412,45 +356,21 @@ export class FakeAdapter implements AgentAdapter {
     if (chat !== null) return this.openScriptedChat(spec, providerSessionId, chat);
     const refusal = checkAccount(spec.account, expectedSeen(spec.account));
     const failure = refusal === null ? this.shapeStartFailure(spec) : null;
-    const sent: string[] = [];
-    const uuids: (string | null)[] = [];
-    const models: string[] = [];
-    const inner = refusal
-      ? fakeEndedSession({
-          type: 'ended',
-          reason: SessionEndReason.AccountRefused,
-          message: `${refusal.message}. No message was sent.`,
-        })
-      : failure !== null
-        ? fakeEndedSession({ type: 'ended', reason: failure.reason, message: failure.message })
-        : runFakeExploreSession(
-            spec,
-            (turn) => this.shapeBehaviour(turn),
-            providerSessionId,
-            this.claim(providerSessionId),
-            (queued) => this.shapeInterruptReceipt(queued),
-            () => this.shapeStartGate,
-          );
-    const handle: SessionHandle = {
-      events: inner.events,
-      send: (text, images, uuid) => {
-        sent.push(text);
-        uuids.push(uuid ?? null);
-        inner.send(text, images, uuid);
-      },
-      interrupt: () => inner.interrupt(),
-      stop: async () => {
-        if (this.shapeStopGate !== null) await this.shapeStopGate;
-        await inner.stop();
-      },
-      setModel: async (model) => {
-        await this.shapeModelSwitch(model);
-        models.push(model);
-        await inner.setModel(model);
-      },
-    };
-    this.shapeSessions.push({ spec, sent, uuids, models, handle });
-    return handle;
+    this.shapeSessions.push({ spec });
+    if (refusal)
+      return endedSession({
+        type: 'ended',
+        reason: SessionEndReason.AccountRefused,
+        message: `${refusal.message}. No message was sent.`,
+      });
+    if (failure !== null)
+      return endedSession({ type: 'ended', reason: failure.reason, message: failure.message });
+    return runFakeExploreSession(
+      spec,
+      (turn) => this.shapeBehaviour(turn),
+      providerSessionId,
+      this.claim(providerSessionId),
+    );
   }
 
   /** A chat whose prompt the book scripts runs its steps as a lane's do, one script per session. */
@@ -462,29 +382,18 @@ export class FakeAdapter implements AgentAdapter {
     const sequence = (this.chatSessions.get(key) ?? 0) + 1;
     this.chatSessions.set(key, sequence);
     this.chatKeyOfSession.set(providerSessionId, key);
-    const sent: string[] = [];
-    const uuids: (string | null)[] = [];
-    const inner = runFakeLaneSession(
+    this.shapeSessions.push({ spec });
+    return runFakeLaneSession(
       { ...spec, profile: { sequence, allowedTools: spec.profile.allowedTools } },
       this.scriptContext(providerSessionId, key, this.book[key]?.[sequence - 1], undefined),
     );
-    const handle: SessionHandle = {
-      ...inner,
-      send: (text, images, uuid) => {
-        sent.push(text);
-        uuids.push(uuid ?? null);
-        inner.send(text, images, uuid);
-      },
-    };
-    this.shapeSessions.push({ spec, sent, uuids, models: [], handle });
-    return handle;
   }
 
   private openLane(spec: LaneSessionSpec, providerSessionId: string): SessionHandle {
     const { model: reportedModel, ...override } = this.seen(spec);
     const refusal = checkAccount(spec.account, { ...expectedSeen(spec.account), ...override });
     if (refusal)
-      return fakeEndedSession({
+      return endedSession({
         type: 'ended',
         reason: SessionEndReason.AccountRefused,
         message: `${refusal.message}. No prompt was sent.`,

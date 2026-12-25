@@ -145,7 +145,7 @@ async function refuseLink(probeRoot: string): Promise<void> {
  * and the managed file: a non-strict start reads those and would run their servers outside any sandbox
  * before the list is read.
  */
-async function prepareProbeRoot(probeRoot: string, managedMcpPath: string): Promise<void> {
+async function prepareProbeRoot(probeRoot: string): Promise<void> {
   await refuseLink(probeRoot);
   await mkdir(probeRoot, { recursive: true, mode: 0o700 });
   // `mkdir` leaves a folder that already exists as it was.
@@ -158,10 +158,10 @@ async function prepareProbeRoot(probeRoot: string, managedMcpPath: string): Prom
       );
     if (dirname(dir) === dir) break;
   }
-  if (await exists(managedMcpPath))
+  if (await exists(MANAGED_MCP_PATH))
     throw new ConnectorProbeRefusedError(
       'Managed MCP servers are set on this Mac.',
-      managedMcpPath,
+      MANAGED_MCP_PATH,
     );
 }
 
@@ -195,8 +195,6 @@ export function createConnectorDirectory(deps: {
   readonly query: QueryFn;
   readonly claudePath: string;
   readonly probeRoot: string;
-  /** Claude Code's managed MCP file; a probe never starts where it exists. Tests pass a path of their own. */
-  readonly managedMcpPath?: string;
   readonly clock?: Clock;
   readonly logger: Logger;
 }): ConnectorDirectory {
@@ -210,7 +208,7 @@ export function createConnectorDirectory(deps: {
   const nowMs = (): number => clock.now().getTime();
 
   async function probe(env: Readonly<Record<string, string>>): Promise<ClaudeConnector[] | null> {
-    await prepareProbeRoot(deps.probeRoot, deps.managedMcpPath ?? MANAGED_MCP_PATH);
+    await prepareProbeRoot(deps.probeRoot);
     const base = await mkdtemp(join(deps.probeRoot, 'probe-'));
     const cwd = join(base, 'cwd');
     const config = join(base, 'config');

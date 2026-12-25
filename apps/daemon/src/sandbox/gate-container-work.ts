@@ -1,5 +1,6 @@
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { ContainerEngineError, engineCall } from './engine-call';
 import {
@@ -268,11 +269,6 @@ export interface GateContainerSweepOptions {
   readonly wait?: (ms: number) => Promise<void>;
 }
 
-const realWait = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
 const nameOf = (container: ListedContainer): string =>
   (container.names[0] ?? container.id).replace(/^\//, '');
 
@@ -343,7 +339,7 @@ export async function stopGateContainerWork(
   };
   const termed = await signalIn(execd, ContainerSignal.Term);
   if (termed.length > 0) {
-    await (options.wait ?? realWait)(options.graceMs ?? CONTAINER_GRACE_MS);
+    await (options.wait ?? delay)(options.graceMs ?? CONTAINER_GRACE_MS);
     await signalIn(termed, ContainerSignal.Kill);
   }
   return done(stoppedContainers, signalled);

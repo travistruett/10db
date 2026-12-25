@@ -328,12 +328,7 @@ export async function recoverBatches(deps: {
         const prCopy = getPullRequestCopy(db, batch.id);
         if (isLocalCopy(db, batch.id) || (prCopy?.retiredAt === null && tearsDown(prCopy)))
           continue;
-        if (
-          batch.state === BatchState.Shipped ||
-          batch.state === BatchState.Closed ||
-          batch.state === BatchState.Abandoned
-        )
-          await retireWorktree(deps.worktrees.ctx, batch.id);
+        if (FINISHED.includes(batch.state)) await retireWorktree(deps.worktrees.ctx, batch.id);
         else continue;
       } catch (error) {
         deps.logger.warn(
@@ -361,12 +356,7 @@ export async function recoverBatches(deps: {
     try {
       for (const copy of listOpenLocalCopies(db)) {
         const batch = getBatch(db, copy.batchId);
-        if (
-          batch.state !== BatchState.Shipped &&
-          batch.state !== BatchState.Closed &&
-          batch.state !== BatchState.Abandoned
-        )
-          continue;
+        if (!FINISHED.includes(batch.state)) continue;
         try {
           const landing =
             batch.state === BatchState.Shipped &&

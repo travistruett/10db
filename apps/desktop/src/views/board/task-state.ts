@@ -19,10 +19,8 @@ import {
   WorkstreamState,
   type BatchDto,
   type WorkstreamStep,
-  type ShippedAtLimit,
   type Notice,
   type QueueWait,
-  type RunStop,
   type TaskDto,
   type WorkstreamSummaryDto,
 } from '@10db/contracts';
@@ -170,15 +168,7 @@ function whatRetryDoes(
  * whether `retryWorkstream` would accept a retry (`canRetryRun`): when it would refuse, the line says
  * only what happened and never promises a Retry.
  */
-export function failureLine(
-  workstream: Pick<RunWithSteps, 'steps' | 'stepIndex'> & {
-    readonly failureKind: string | null;
-    readonly notice?: Notice | null;
-    readonly revertTold?: boolean;
-    readonly stopped?: RunStop | null;
-  },
-  retryable: boolean,
-): string {
+export function failureLine(workstream: RunWithSteps, retryable: boolean): string {
   if (workstream.stopped?.state === RunStopState.Working)
     return 'It stopped. 10db is working out why, and goes on by itself.';
   const failed = workstream.steps[workstream.stepIndex];
@@ -187,7 +177,7 @@ export function failureLine(
   const happened =
     why === null ? whatHappened(workstream.failureKind, step) : `10db couldn't finish it: ${why}`;
   if (!retryable) return happened;
-  return `${happened} ${whatRetryDoes(workstream.failureKind, workstream.steps, workstream.stepIndex, step, workstream.notice ?? null, workstream.revertTold ?? false)}`;
+  return `${happened} ${whatRetryDoes(workstream.failureKind, workstream.steps, workstream.stepIndex, step, workstream.notice, workstream.revertTold)}`;
 }
 
 /** What Retry Turn does on a failed Workbench turn: it answers the turn's flag. */
@@ -298,12 +288,12 @@ export type RetryTask = Pick<
  * (`refuseMovedRetry`); it is started over instead. A batch works in a copy when it has a worktree.
  */
 function batchAllowsRetry(
-  task: Pick<TaskDto, 'workspaceMode'> | undefined,
+  task: Pick<TaskDto, 'workspaceMode'>,
   workstream: WorkstreamSummaryDto,
   batch: BatchDto | undefined,
 ): boolean {
   if (!batch) return workstream.batchId === null;
-  if (task && (batch.worktreePath !== null) !== (task.workspaceMode === WorkspaceMode.Worktree))
+  if ((batch.worktreePath !== null) !== (task.workspaceMode === WorkspaceMode.Worktree))
     return false;
   return batch.state === BatchState.Open || batch.state === BatchState.Failed;
 }
@@ -392,22 +382,14 @@ export function reviewSentBackLine(
   return lines.length > 0 ? lines.join('; ') : null;
 }
 
-/**
- * The follow-up tasks filed when the work shipped with its review rounds used up and findings still open, in
- * step order: one per step that rejected past the limit (a review, then the QA after it). Empty
- * otherwise.
- */
-export function shippedAtLimit(
-  workstream: Pick<RunWithSteps, 'steps'> | undefined,
-): ShippedAtLimit[] {
-  return (workstream?.steps ?? []).flatMap((s) => (s.shippedAtLimit ? [s.shippedAtLimit] : []));
-}
-
 /** The sentence a card and the drawer say of work that shipped when its review rounds ran out; null when it did not. */
 export function shippedAtLimitLine(
   workstream: Pick<RunWithSteps, 'steps'> | undefined,
 ): string | null {
-  const shipped = shippedAtLimit(workstream);
+  // One per step that rejected past the limit: a review, then the QA after it.
+  const shipped = (workstream?.steps ?? []).flatMap((s) =>
+    s.shippedAtLimit ? [s.shippedAtLimit] : [],
+  );
   if (shipped.length === 0) return null;
   const titles = shipped.map((s) => s.followUpTitle).join('; ');
   return `Shipped when its review rounds ran out with open findings. ${shipped.length === 1 ? 'Follow-up task' : 'Follow-up tasks'}: ${titles}`;
@@ -513,16 +495,15 @@ function withPassChecks(
  * What a task is doing right now, from its latest workstream and the batch it ships in, with the
  * notices that stand beside it. Null when there is nothing to say: no run, a cancelled one, or finished
  * work that is not being shipped and has no notice. A failed run says what Retry will do only when
- * `retryWorkstream` would accept it; pass `task` so a closed, parked or replaced run is judged too
- * (without it only the batch is).
+ * `retryWorkstream` would accept it.
  */
 export function taskState(
   workstream: RunWithSteps | undefined,
   batch: BatchDto | undefined,
   gateCommand: string | null,
-  place?: number,
-  batches?: readonly BatchDto[],
-  task?: RetryTask & Pick<TaskDto, 'blocked'>,
+  place: number | undefined,
+  batches: readonly BatchDto[] | undefined,
+  task: RetryTask & Pick<TaskDto, 'blocked'>,
 ): TaskState | null {
   const state = withPassChecks(
     blockedState(
@@ -557,11 +538,11 @@ function blockedState(
   state: TaskState | null,
   workstream: RunWithSteps | undefined,
   batch: BatchDto | undefined,
-  task: (RetryTask & Pick<TaskDto, 'blocked'>) | undefined,
+  task: RetryTask & Pick<TaskDto, 'blocked'>,
   batches: readonly BatchDto[] = batch ? [batch] : [],
 ): TaskState | null {
-  const blocked = task?.blocked;
-  if (!task || !blocked) return state;
+  const blocked = task.blocked;
+  if (!blocked) return state;
   const next =
     blocked.until === undefined ? blocked.next : `${blocked.next}, at ${clockTime(blocked.until)}`;
   const said = `${blocked.why}. ${next}`;
@@ -594,9 +575,9 @@ function stateOf(
   workstream: RunWithSteps | undefined,
   batch: BatchDto | undefined,
   gateCommand: string | null,
-  place?: number,
-  batches?: readonly BatchDto[],
-  task?: RetryTask,
+  place: number | undefined,
+  batches: readonly BatchDto[] | undefined,
+  task: RetryTask,
 ): TaskState | null {
   if (!workstream) return null;
   switch (workstream.state) {
@@ -656,12 +637,7 @@ function stateOf(
       if (batch?.state === BatchState.Shipped && batch.prUrl)
         return pullRequestState(batch, batches);
       return {
-        line: failureLine(
-          workstream,
-          task
-            ? canRetryRun(task, workstream, batch)
-            : batchAllowsRetry(undefined, workstream, batch),
-        ),
+        line: failureLine(workstream, canRetryRun(task, workstream, batch)),
         color:
           workstream.stopped === null
             ? 'red'

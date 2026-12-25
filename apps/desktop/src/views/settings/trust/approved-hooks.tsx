@@ -4,7 +4,7 @@ import { useRevokeHook } from '../../../daemon/trust-queries';
 import { SettingRow, SettingsCard } from '../setting-row';
 
 /** A hook as its approval card named it: its event, then its matcher when it has one. */
-function hookLabel(hook: ApprovedHookDto): string {
+export function hookLabel(hook: Pick<ApprovedHookDto, 'event' | 'matcher'>): string {
   return hook.matcher === '' ? hook.event : `${hook.event} · ${hook.matcher}`;
 }
 

@@ -1,30 +1,13 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { migrateDatabase, openDatabase, type TendbDatabase } from './index';
-import { migrationsBefore } from './migrations-test-support';
+import { migrateDatabase } from './index';
+import { migrationDatabase, migrationsBefore } from './migrations-test-support';
 
 const AT = '2026-11-20T12:00:00.000Z';
 const MIGRATION = '0106_slack_workspaces';
 
-let dir: string;
-let db: TendbDatabase;
-
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), '10db slack workspaces '));
-  db = openDatabase(join(dir, '10db.sqlite'));
-});
-
-afterEach(() => {
-  db.$client.close();
-  rmSync(dir, { recursive: true, force: true });
-});
-
-const sql = (text: string, ...values: unknown[]) => db.$client.prepare(text).run(...values);
-const rows = <S extends z.ZodType>(schema: S, text: string, ...values: unknown[]): z.infer<S>[] =>
-  z.array(schema).parse(db.$client.prepare(text).all(...values));
+const database = migrationDatabase('slack workspaces');
+const { sql, rows } = database;
 
 function insertCard(id: string): void {
   sql(
@@ -119,9 +102,9 @@ const slackSettings = () =>
   rows(Setting, `SELECT key, value FROM app_settings WHERE key LIKE 'slack.prj_%' ORDER BY key`);
 
 function migrate(withWorkspace: boolean): void {
-  migrateDatabase(db, migrationsBefore(dir, MIGRATION));
+  migrateDatabase(database.db, migrationsBefore(database.dir, MIGRATION));
   seed(withWorkspace);
-  migrateDatabase(db);
+  migrateDatabase(database.db);
 }
 
 describe('the migrations that bind Slack to a workspace', () => {

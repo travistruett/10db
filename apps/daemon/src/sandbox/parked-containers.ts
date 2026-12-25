@@ -1,6 +1,6 @@
 import {
+  readAppSetting,
   deleteAppSetting,
-  getAppSetting,
   setAppSetting,
   type DbReader,
   type WriteContext,
@@ -65,8 +65,7 @@ const parkedContainersKey = (owner: string): string => `parked_containers.${owne
  * started since, newest first as the engine listed them; what is stored and does not parse counts as none.
  */
 export function parkedContainers(db: DbReader, owner: string): ParkedContainer[] {
-  const parsed = ParkedSchema.safeParse(getAppSetting(db, parkedContainersKey(owner)));
-  return parsed.success ? parsed.data : [];
+  return readAppSetting(db, parkedContainersKey(owner), ParkedSchema, []);
 }
 
 /** Keeps only `left` in the owner's record; none left drops it. */

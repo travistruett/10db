@@ -14,12 +14,15 @@ import {
 /** A handler per chat tool, each taking its tool's parsed input. */
 export type ChatToolHandlers = Readonly<Record<ChatToolName, (input: unknown) => Promise<unknown>>>;
 
-export type ChatToolsFor = (session: {
+/** The chat session a set of tools serves: the tools are held to it. */
+export interface ChatSessionIds {
   readonly sessionId: SessionId;
   readonly conversationId: ConversationId;
   readonly chatId: ChatId;
   readonly projectId: ProjectId;
-}) => ChatToolHandlers;
+}
+
+export type ChatToolsFor = (session: ChatSessionIds) => ChatToolHandlers;
 
 const BUILDER_DESCRIPTIONS = new Map<string, string>(
   builderToolList().map((tool) => [tool.name, tool.description]),

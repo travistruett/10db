@@ -77,12 +77,10 @@ import { planCancelledKept } from './cancelled-kept';
 import {
   forTasks as cardForTasks,
   startCards,
-  wrongBranchCard,
   type CardText,
   type StartRequest,
   refusalReason,
 } from './cards';
-import { StartRefusalCause } from './start-refusal-key';
 import { withdrawWaitCards } from './copy-landing-cards';
 import { resetCopyJournal } from './copy-reset';
 import { batchCheckout, lanesInProjectCheckout } from './checkout';
@@ -1453,11 +1451,7 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
         const current = await ctx.git.currentBranch(checkout);
         if (current !== batch.branch) {
           if (goal) return JoinOutcome.StartFresh;
-          refuse({
-            ...wrongBranchCard(batch, current, checkout, 'not_joined'),
-            cause: StartRefusalCause.NotJoined,
-            happened: `The project's folder is on ${current ?? 'a detached HEAD'}, and the work's branch is ${batch.branch ?? 'not cut yet'}.`,
-          });
+          refuse(startCards.folderElsewhere(batch, current, checkout));
           return JoinOutcome.Done;
         }
       }

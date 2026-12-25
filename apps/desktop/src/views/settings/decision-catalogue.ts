@@ -9,14 +9,6 @@ export const DecisionGroup = {
 } as const;
 export type DecisionGroup = (typeof DecisionGroup)[keyof typeof DecisionGroup];
 
-export const DECISION_GROUP_ORDER: readonly DecisionGroup[] = [
-  DecisionGroup.Delivery,
-  DecisionGroup.Trust,
-  DecisionGroup.Sizing,
-  DecisionGroup.Plan,
-  DecisionGroup.Stakeholders,
-];
-
 export const DECISION_GROUP_LABEL: Readonly<Record<DecisionGroup, string>> = {
   [DecisionGroup.Delivery]: 'Delivery',
   [DecisionGroup.Trust]: 'Trust',
@@ -329,10 +321,8 @@ export const DECISIONS: Readonly<Record<JudgeDecision, DecisionEntry>> = {
 export function groupedDecisions<D extends JudgeDecision>(
   configured: readonly D[],
 ): readonly { readonly group: DecisionGroup; readonly decisions: readonly D[] }[] {
-  const order: readonly JudgeDecision[] = Object.values(JudgeDecision);
-  const inOrder = [...configured].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  return DECISION_GROUP_ORDER.flatMap((group) => {
-    const decisions = inOrder.filter((d) => DECISIONS[d].group === group);
+  return Object.values(DecisionGroup).flatMap((group) => {
+    const decisions = configured.filter((d) => DECISIONS[d].group === group);
     return decisions.length > 0 ? [{ group, decisions }] : [];
   });
 }

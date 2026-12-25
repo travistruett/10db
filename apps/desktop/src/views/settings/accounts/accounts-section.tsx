@@ -27,7 +27,7 @@ import { useJudgeStatus } from '../../../daemon/judge-queries';
 import { useProjects } from '../../../daemon/queries';
 import { CountBadge } from '../../../shell/count-badge';
 import { ACCOUNT_KIND_LABEL } from '../account-kind-label';
-import { AccountDrawer } from './account-drawer';
+import { AccountDrawer, WHOLE_BADGE } from './account-drawer';
 import { AccountPause, REASON_LABEL } from './account-pause';
 import { AddAccountModal } from './add-account-modal';
 import { ConnectionStatus, ConnectionTone } from '../connection-status';
@@ -60,12 +60,6 @@ function shownIdentity(identity: string): string {
     .filter((part) => !UUID.test(part.trim()))
     .join(' · ');
 }
-/** A badge is never cut to its first letters, as the Factory's state badges aren't. */
-const WHOLE_BADGE = {
-  style: { minWidth: 'max-content' },
-  styles: { label: { overflow: 'visible', textOverflow: 'clip' } },
-} as const;
-
 function UsageCell({ account }: { readonly account: AccountDto }) {
   const usage = useAccountUsage(account.id);
   if (usage.isPending) return <Skeleton h={20} w={96} role="status" aria-label="Loading usage" />;

@@ -8,6 +8,7 @@ import {
 import {
   applyAaMeasurement,
   getAppSetting,
+  readAppSetting,
   listAaModels,
   listModelProfiles,
   patchModelProfile,
@@ -136,8 +137,7 @@ export function createBenchmarkSync(deps: BenchmarkSyncDeps): BenchmarkSync {
 
   const stored = (): StoredStatus => {
     try {
-      const parsed = StoredStatus.safeParse(getAppSetting(state.db, STATUS_KEY));
-      return parsed.success ? parsed.data : remembered;
+      return readAppSetting(state.db, STATUS_KEY, StoredStatus, remembered);
     } catch {
       return remembered;
     }

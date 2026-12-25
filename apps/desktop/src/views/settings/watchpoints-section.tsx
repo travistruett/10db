@@ -1,4 +1,4 @@
-import { hasChangeClassifier, WatchpointLoudness } from '@10db/contracts';
+import { hasChangeClassifier, WatchpointLoudness, withWatchpointEntry } from '@10db/contracts';
 import type { ProjectDto, ProjectWatchpointEntry, Watchpoint } from '@10db/contracts';
 import { Alert, Button, Stack, Text } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
@@ -31,7 +31,6 @@ import {
   keysInUse,
   projectRows,
   withChoice,
-  withItem,
   withoutKey,
   type ProjectRow,
 } from './watchpoint-lists';
@@ -78,13 +77,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
   if (yours.data === undefined || here.data === undefined)
     return (
       <Stack gap="sm" component="section" aria-label="Watchpoints">
-        <SettingsPageHeader
-          {...header}
-          guide={guide.opener}
-          actions={
-            <SplitButtonLoading label="Add Watchpoint" menuLabel="More ways to add a watchpoint" />
-          }
-        />
+        <SettingsPageHeader {...header} guide={guide.opener} actions={<SplitButtonLoading />} />
         {yours.isError || here.isError ? (
           <Alert color="red" title="Couldn't read the watchpoints">
             {(yours.error ?? here.error)?.message}
@@ -149,14 +142,14 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
     if (row === undefined) return;
     if (row.yours === null) {
       if (level !== FaderLevel.Off)
-        void save(withItem(entries, { ...row.shown, loudness: level }), () => undefined);
+        void save(withWatchpointEntry(entries, { ...row.shown, loudness: level }), () => undefined);
       return;
     }
     void save(withChoice(entries, row, pickedChoice(row, level)), () => undefined);
   };
   const opened = edit.editing;
   const saveFromDrawer = (next: Watchpoint) => {
-    void save(withItem(entries, next), edit.close);
+    void save(withWatchpointEntry(entries, next), edit.close);
   };
   const add = () => {
     edit.request(null);
@@ -169,7 +162,7 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
         coverage={countFor}
         where="This Project"
         onAdd={(starter) => {
-          void save(withItem(entries, starter), () => {
+          void save(withWatchpointEntry(entries, starter), () => {
             added.mark(starter);
           });
         }}
@@ -209,7 +202,6 @@ export function WatchpointsSection({ project }: { readonly project: ProjectDto }
             addedKey={added.key}
             pending={set.isPending}
             offWhere={project.name}
-            cardsTitle="Cards, 14 Days"
             onOpen={(key) => {
               const row = rows.find((r) => r.key === key);
               if (row !== undefined) edit.request(row);

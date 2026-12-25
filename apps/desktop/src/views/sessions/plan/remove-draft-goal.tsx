@@ -43,7 +43,6 @@ export function useRemoveDraftGoalAction(summary: GoalSummaryDto): RemoveDraftGo
       setTarget({
         goalId: summary.goal.id,
         title: summary.goal.title,
-        taskCount: summary.digest.progress.total,
       });
     },
     modal: (

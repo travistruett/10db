@@ -25,7 +25,7 @@ import * as schema from '../schema';
 import { getProject } from './projects';
 import type { DbReader, WriteContext } from './store';
 import { getTasks, insertGoalTask, type Placement } from './tasks';
-import { BUILDER_HANDLE, getPerson } from './team';
+import { BUILDER_HANDLE, findPersonByHandle, getPerson } from './team';
 
 // Goals spec ~/Agents/notes/10db/specs/2026-10-29-10db-goals-design.md §4, §5, §8 (phase 1).
 
@@ -201,11 +201,7 @@ function outsideDependencies(
 }
 
 function builderId(db: DbReader): PersonId {
-  const builder = db
-    .select({ id: schema.people.id })
-    .from(schema.people)
-    .where(eq(schema.people.handle, BUILDER_HANDLE))
-    .get();
+  const builder = findPersonByHandle(db, BUILDER_HANDLE);
   if (!builder) throw new InvalidError('No owner was given and there is no builder to default to');
   return builder.id;
 }

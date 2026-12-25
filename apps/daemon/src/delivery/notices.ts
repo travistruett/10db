@@ -17,6 +17,7 @@ import { revertCommitLine } from '../team';
 import { detailOf, inSteps, listPaths, RERAN, testLines, type DeliveryNotice } from './cards';
 import { flakeNote, type FlakyTest } from './flaky-tests';
 import type { GateStepFailure } from './gate-failures';
+import type { ResolvedConflict } from '../git';
 import type { TakenNumber } from './migration-numbers';
 
 /**
@@ -117,6 +118,12 @@ export const NOTICE_KEY = {
   /** A merge of the base lost migrations of the batch's that 10db could not re-create. */
   migrationsUncarried: MIGRATIONS_UNCARRIED_NOTICE_KEY,
 } as const;
+
+/** Reads the head out of a notice key `<prefix>:<head>`; null for any other key. */
+function headIn(prefix: string): (key: string) => string | null {
+  const lead = `${prefix}:`;
+  return (key) => (key.startsWith(lead) ? key.slice(lead.length) : null);
+}
 
 /** A migration of the batch's that moved: its tag before the base came in, and now. */
 const RenumberedMigration = z.object({ from: z.string().min(1), to: z.string().min(1) });
@@ -468,9 +475,10 @@ function regenerateSteps(batch: BatchDto, worktree: string, taken: readonly Take
 /** A few paths for a card's one line. */
 const LINE_PATHS = 3;
 
-function shortPaths(paths: readonly string[]): string {
-  const more = paths.length - LINE_PATHS;
-  return `${paths.slice(0, LINE_PATHS).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
+/** The first `limit` of `paths`, and how many more there are. */
+export function shortPaths(paths: readonly string[], limit: number = LINE_PATHS): string {
+  const more = paths.length - limit;
+  return `${paths.slice(0, limit).join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`;
 }
 
 /** What delivery shows on a worktree batch's tasks when its branch can't take its base before a gate. */
@@ -653,14 +661,18 @@ export const gateNotices = {
   }),
 };
 
+/** "pull request #12" for a pull request's URL, "the pull request" for none or one with no number. */
+function namedPr(prUrl: string | null): string {
+  const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
+  return number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+}
+
 /** What delivery shows on a shipped batch's tasks about its pull request's required checks. */
 export const ciNotices = {
   /** The head has no check at all while GitHub waits for a required one, and starting CI again did not help or is not 10db's to do. */
   neverStarted: (batch: BatchDto): Notice => {
     const prUrl = batch.prUrl;
-    const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
-    const named =
-      number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+    const named = namedPr(prUrl);
     return {
       key: NOTICE_KEY.checksNeverStarted,
       tone: 'warning',
@@ -679,9 +691,7 @@ export const ciNotices = {
     head: string,
   ): Notice => {
     const prUrl = batch.prUrl;
-    const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
-    const named =
-      number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+    const named = namedPr(prUrl);
     const list = missing.map((name) => `"${name}"`).join(', ');
     const one = missing.length === 1;
     return {
@@ -727,9 +737,7 @@ export const cancelledNotices = {
     head: string | null = null,
   ): Notice => {
     const prUrl = batch.prUrl;
-    const number = prUrl === null ? null : /\/pull\/(\d+)$/.exec(prUrl)?.[1];
-    const named =
-      number === undefined || number === null ? 'the pull request' : `pull request #${number}`;
+    const named = namedPr(prUrl);
     const names = checks.map((c) => `"${c.name}"`).join(', ');
     const one = checks.length === 1;
     const list = checks.map((c) => `- ${c.name}${c.link === null ? '' : `: ${c.link}`}`).join('\n');
@@ -797,35 +805,23 @@ export function cancelledNoticeKind(notice: Notice): 'again' | 'stopped' | null 
 export const rerunNoticeKey = (head: string): string => `${NOTICE_KEY.checksRerun}:${head}`;
 
 /** The head a stored notice key says 10db ran a cancelled check for; null for any other key. */
-export function rerunNoticeHead(key: string): string | null {
-  const prefix = `${NOTICE_KEY.checksRerun}:`;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-}
+export const rerunNoticeHead = headIn(NOTICE_KEY.checksRerun);
 
 /** The Actions runs GitHub took a rerun of for one head, each with the checks it reran. */
 export type RerunRuns = ReadonlyMap<string, readonly { readonly name: string }[]>;
 
-/** Where an older daemon put the record: at the end of the notice's displayed body. */
-const LEGACY_RUNS_MARK = 'Runs 10db started (run id: its checks, then whether it is done): ';
-
 /**
  * What a stored rerun notice records of the head: the runs GitHub took, and whether 10db is done
  * asking (a run GitHub refused as still running is asked again, also by a daemon that restarted).
- * The record is `Notice.record`, never part of the displayed body; a notice an older daemon stored
- * carries it at the end of the body instead. Null when the notice carries no record (the head
- * counts as fully asked).
+ * The record is `Notice.record`, never part of the displayed body. Null when the notice carries no
+ * record (the head counts as fully asked).
  */
 export function rerunRecord(
   notice: Notice,
 ): { runs: Map<string, { name: string }[]>; done: boolean } | null {
-  let json = notice.record;
-  if (json === undefined) {
-    const at = notice.body.lastIndexOf(LEGACY_RUNS_MARK);
-    if (at < 0) return null;
-    json = notice.body.slice(at + LEGACY_RUNS_MARK.length);
-  }
+  if (notice.record === undefined) return null;
   try {
-    const parsed: unknown = JSON.parse(json);
+    const parsed: unknown = JSON.parse(notice.record);
     if (typeof parsed !== 'object' || parsed === null) return null;
     const { runs, done } = parsed as { runs?: unknown; done?: unknown };
     if (typeof runs !== 'object' || runs === null || typeof done !== 'boolean') return null;
@@ -893,19 +889,13 @@ export const rerunNotices = {
 export const noRunnerNoticeKey = (head: string): string => `${NOTICE_KEY.checksNoRunner}:${head}`;
 
 /** The head a stored notice key counts runner-shortage reruns for; null for any other key. */
-export function noRunnerNoticeHead(key: string): string | null {
-  const prefix = `${NOTICE_KEY.checksNoRunner}:`;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-}
+export const noRunnerNoticeHead = headIn(NOTICE_KEY.checksNoRunner);
 
 export const waitingOnBaseKey = (head: string): string =>
   `${NOTICE_KEY.checksWaitingOnBase}:${head}`;
 
 /** The head a stored waiting-on-base notice is about; null for any other notice. */
-export function waitingOnBaseHead(key: string): string | null {
-  const prefix = `${NOTICE_KEY.checksWaitingOnBase}:`;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-}
+export const waitingOnBaseHead = headIn(NOTICE_KEY.checksWaitingOnBase);
 
 /** A job the base fails as the pull request does, and what its log there says is wrong, if it says. */
 const BaseMatchedJob = z.object({ job: z.string(), cause: z.string().nullable() });
@@ -1095,10 +1085,7 @@ export const noRunnerNotices = {
 export const failedRerunKey = (head: string): string => `${NOTICE_KEY.checksFailedRerun}:${head}`;
 
 /** The head a stored notice key records a failed-check rerun for; null for any other key. */
-export function failedRerunHead(key: string): string | null {
-  const prefix = `${NOTICE_KEY.checksFailedRerun}:`;
-  return key.startsWith(prefix) ? key.slice(prefix.length) : null;
-}
+export const failedRerunHead = headIn(NOTICE_KEY.checksFailedRerun);
 
 /**
  * How a failed-check rerun on one head came out. `rerun`: GitHub took it and it is still to settle.
@@ -1114,30 +1101,18 @@ export const FailedRerunOutcome = {
 export type FailedRerunOutcome = (typeof FailedRerunOutcome)[keyof typeof FailedRerunOutcome];
 
 /** What 10db ran again of a head's failing required checks, and how it came out. */
-export interface FailedRerunRecord {
-  /** The Actions runs GitHub took a rerun of. */
-  readonly runs: readonly string[];
-  /** The failing jobs (by job id) at the rerun: GitHub lists them for a while after it, and a new id is the rerun's. */
-  readonly jobs: readonly string[];
-  /** The names of the checks that were run again. */
-  readonly names: readonly string[];
-  /** Epoch milliseconds of the rerun. */
-  readonly at: number;
-  readonly outcome: FailedRerunOutcome;
-}
-
 const FailedRerunRecordSchema = z.object({
+  /** The Actions runs GitHub took a rerun of. */
   runs: z.array(z.string()),
+  /** The failing jobs (by job id) at the rerun: GitHub lists them for a while after it, and a new id is the rerun's. */
   jobs: z.array(z.string()),
+  /** The names of the checks that were run again. */
   names: z.array(z.string()),
+  /** Epoch milliseconds of the rerun. */
   at: z.number(),
-  outcome: z.enum([
-    FailedRerunOutcome.Rerun,
-    FailedRerunOutcome.Failed,
-    FailedRerunOutcome.Flaked,
-    FailedRerunOutcome.Refused,
-  ]),
+  outcome: z.enum(FailedRerunOutcome),
 });
+export type FailedRerunRecord = z.infer<typeof FailedRerunRecordSchema>;
 
 /** Reads a stored failed-check rerun notice's record; null when it has none or cannot be read. */
 export function failedRerunRecord(notice: Notice): FailedRerunRecord | null {
@@ -1278,6 +1253,12 @@ export function repairNotice(
   };
 }
 
+/** The conflicts a merge of the base settled by itself, as a closing paragraph; empty for none. */
+const settledNote = (resolved: readonly ResolvedConflict[]): string =>
+  resolved.length === 0
+    ? ''
+    : `\n\nThe merge settled these conflicts itself:\n${listPaths(resolved.map((r) => r.path))}`;
+
 /** What delivery shows on a shipped batch's tasks once 10db brought its base into the pull request. */
 export const updateNotices = {
   /** The pull request conflicts, and a CI fix still running holds its branch, so the merge waits for it. */
@@ -1302,15 +1283,9 @@ export const updateNotices = {
     body: `The pull request${batch.prUrl === null ? '' : ` (${batch.prUrl})`} conflicted with ${batch.baseBranch} in files git could not merge. A session resolved them, and 10db pushed the merge onto the pull request:\n${listPaths(paths)}\n\nThe pull request merges once GitHub has checked the new head.`,
   }),
   /** 10db merged the base into the pull request because its head got none of the checks GitHub requires. */
-  restarted: (
-    batch: BatchDto,
-    resolved: readonly { readonly path: string; readonly how: 'kept_both' | 'regenerated' }[],
-  ): Notice => {
+  restarted: (batch: BatchDto, resolved: readonly ResolvedConflict[]): Notice => {
     const base = batch.baseBranch;
-    const settled =
-      resolved.length === 0
-        ? ''
-        : `\n\nThe merge settled these conflicts itself:\n${listPaths(resolved.map((r) => r.path))}`;
+    const settled = settledNote(resolved);
     return {
       key: NOTICE_KEY.update,
       tone: 'info',
@@ -1319,15 +1294,9 @@ export const updateNotices = {
     };
   },
   /** 10db merged the base into a pull request whose failing checks were the base's, once the base passed them. */
-  baseRecovered: (
-    batch: BatchDto,
-    resolved: readonly { readonly path: string; readonly how: 'kept_both' | 'regenerated' }[],
-  ): Notice => {
+  baseRecovered: (batch: BatchDto, resolved: readonly ResolvedConflict[]): Notice => {
     const base = batch.baseBranch;
-    const settled =
-      resolved.length === 0
-        ? ''
-        : `\n\nThe merge settled these conflicts itself:\n${listPaths(resolved.map((r) => r.path))}`;
+    const settled = settledNote(resolved);
     // The wait this merge ends is still on the batch, with the jobs it matched on the base.
     const matched = batch.notices.flatMap((notice) =>
       waitingOnBaseHead(notice.key) === null ? [] : (waitingOnBaseRecord(notice)?.matched ?? []),
@@ -1342,10 +1311,7 @@ export const updateNotices = {
     };
   },
   /** `resolved` are the conflicts 10db settled in the merge, by path and how. */
-  merged: (
-    batch: BatchDto,
-    resolved: readonly { readonly path: string; readonly how: 'kept_both' | 'regenerated' }[],
-  ): Notice => {
+  merged: (batch: BatchDto, resolved: readonly ResolvedConflict[]): Notice => {
     const base = batch.baseBranch;
     const files =
       resolved.length === 0

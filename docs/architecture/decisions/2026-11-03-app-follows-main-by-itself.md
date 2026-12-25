@@ -54,7 +54,7 @@ one quit instead of two. While lanes are busy and the head has not moved, it doe
 `WAITING_HUMAN` workstream with a live session), no workstream with a gate process, no batch `CUTTING` or
 `SHIPPING` (`countMidSession`, `packages/db`), and no delivery job queued or running (`DeliveryJobs.pending()`: a
 ship, checkout return or cleanup is a job before it is a row), and no shaping conversation with a turn running or
-queued (`ShapeService.turnsInProgress()`, counted once per conversation). A shape session is no workstream, and a
+queued (`ShapeService.turnSnapshot().inProgress`, counted once per conversation). A shape session is no workstream, and a
 quit mid-turn would cut off the answer the builder is waiting on. A turn running finishes. A turn that has not
 started waits at the drain, or at a hold of its own from the moment an install takes over, since an install at an
 idle moment has no drain and a shape turn does not go through the scheduler. Waiting there it has begun nothing, so

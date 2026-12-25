@@ -128,23 +128,13 @@ function commitResolvedMarkers(result: unknown): boolean {
   return storedMark(result, RESOLVED_MARKERS_KEY);
 }
 
-/** Whether a stored commit result was made fixing a failed gate (`commitResultAsStored`). */
-function commitGotThroughGate(result: unknown): boolean {
-  return storedMark(result, THROUGH_GATE_KEY);
-}
-
-/** Whether a stored commit result was made after a resolution, before a gate run (`afterMarkersResolved`). */
-function commitAfterResolution(result: unknown): boolean {
-  return storedMark(result, AFTER_RESOLUTION_KEY);
-}
-
 /**
  * Whether a stored commit result brings no reverted work back: it resolved conflict markers, was made
  * fixing a failed gate, or was made in the merge work after a resolution.
  */
 export function commitAdaptsMerge(result: unknown): boolean {
-  return (
-    commitResolvedMarkers(result) || commitGotThroughGate(result) || commitAfterResolution(result)
+  return [RESOLVED_MARKERS_KEY, THROUGH_GATE_KEY, AFTER_RESOLUTION_KEY].some((key) =>
+    storedMark(result, key),
   );
 }
 

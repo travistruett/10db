@@ -9,7 +9,7 @@ import {
   type ProjectDto,
 } from '@10db/contracts';
 import { comparablePath, equalOrUnder, samePath, type Git } from '../git';
-import { githubRepoOf } from '../github';
+import { githubOf } from '../github';
 import { gateCandidates, type FolderFiles } from './gate-candidates';
 
 /** A file bigger than this counts as absent: a gate is named by a small file. */
@@ -103,22 +103,8 @@ export async function readFolderFiles(root: string): Promise<FolderFiles> {
   };
 }
 
-/** `owner/name` of a github.com origin; a URL the parser can't read is not one. */
-function githubOf(url: string | null): string | null {
-  if (url === null) return null;
-  try {
-    return githubRepoOf(url);
-  } catch {
-    return null;
-  }
-}
-
 /** The refusal a registered project gives `root`, if any. */
-function projectRefusal(
-  root: string,
-  projects: readonly ProjectDto[],
-  containing: boolean,
-): FolderInspectResult | null {
+function projectRefusal(root: string, projects: readonly ProjectDto[]): FolderInspectResult | null {
   for (const project of projects) {
     const checkout = comparablePath(project.repoPath);
     if (samePath(root, checkout))
@@ -133,7 +119,7 @@ function projectRefusal(
         FolderRefusalReason.InsideAProject,
         `This folder is inside ${project.name}, which is already a project.`,
       );
-    if (containing && equalOrUnder(checkout, root))
+    if (equalOrUnder(checkout, root))
       return refuse(
         FolderRefusalReason.InsideAProject,
         `This folder contains ${project.name}, which is already a project.`,
@@ -168,7 +154,7 @@ export async function inspectFolder(
   const given = comparablePath(path);
   if (deps.protectedRoots.some((p) => equalOrUnder(given, comparablePath(p))))
     return refuse(FolderRefusalReason.ProtectedPath, PROTECTED_MESSAGE);
-  const insideProject = projectRefusal(given, deps.projects, true);
+  const insideProject = projectRefusal(given, deps.projects);
   if (insideProject) return insideProject;
 
   const facts = await deps.git.inspect(given);
@@ -180,7 +166,7 @@ export async function inspectFolder(
   const root = facts.root;
   if (deps.protectedRoots.some((p) => equalOrUnder(root, comparablePath(p))))
     return refuse(FolderRefusalReason.ProtectedPath, PROTECTED_MESSAGE);
-  const projectRefused = projectRefusal(root, deps.projects, true);
+  const projectRefused = projectRefusal(root, deps.projects);
   if (projectRefused) return projectRefused;
 
   const inspection: FolderInspection = {

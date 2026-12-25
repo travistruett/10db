@@ -24,15 +24,6 @@ export interface FoundHost {
   readonly file: string;
 }
 
-/**
- * What a reading finds: the hosts a project may be given at add time, and the hosts its scripts
- * download from (a Dockerfile's `curl`), which are shown to the builder and never allowed.
- */
-export interface HostReading {
-  readonly found: FoundHost[];
-  readonly downloads: FoundHost[];
-}
-
 /** Folders are read this deep from the root: the root and three levels below it, as in `apps/desktop/src-tauri`. */
 const MAX_DEPTH = 3;
 const MAX_FOLDERS = 400;
@@ -89,14 +80,13 @@ async function readFormats(
   return found;
 }
 
-/** The hosts the folder's files found by name name, and those their scripts download from. */
+/** The hosts the folder's files found by name name. */
 async function readNamedFiles(
   files: ProjectFiles,
   folder: string,
   context: FolderContext,
-): Promise<{ named: Named[]; downloads: Named[] }> {
+): Promise<Named[]> {
   const named: Named[] = [];
-  const downloads: Named[] = [];
   let read = 0;
   for (const name of await files.fileNames(folder)) {
     const formats = NAMED_FORMATS.filter((format) => format.matches(name));
@@ -106,12 +96,10 @@ async function readNamedFiles(
     const text = await files.read(join(folder, name));
     if (text === null || text.length > MAX_NAMED_BYTES) continue;
     const file = folder === '' ? name : `${folder}/${name}`;
-    for (const format of formats) {
+    for (const format of formats)
       for (const host of format.hosts(text, context)) named.push({ host, file });
-      for (const host of format.downloads(text)) downloads.push({ host, file });
-    }
   }
-  return { named, downloads };
+  return named;
 }
 
 /** True when the folder's `package.json` depends on `next`. */
@@ -129,9 +117,8 @@ async function registryNamed(files: ProjectFiles, folder: string): Promise<boole
   return false;
 }
 
-async function readHosts(files: ProjectFiles): Promise<HostReading> {
+async function readHosts(files: ProjectFiles): Promise<FoundHost[]> {
   const hosts = new Map<string, string>();
-  const downloads = new Map<string, string>();
   let folders = 0;
   // The root's settings hold for every folder, so they are read once, not once per folder.
   const rootNamed = await registryNamed(files, '');
@@ -145,16 +132,11 @@ async function readHosts(files: ProjectFiles): Promise<HostReading> {
         rootNamed || (next.folder !== '' && (await registryNamed(files, next.folder))),
       usesNext: rootNext || (next.folder !== '' && (await namesNext(files, next.folder))),
     };
-    const byName = await readNamedFiles(files, next.folder, context);
     const named = [
       ...(await readFormats(files, next.folder, CONFIG_FORMATS, context)),
       ...(await readFormats(files, next.folder, LOCK_FORMATS, context)),
-      ...byName.named,
+      ...(await readNamedFiles(files, next.folder, context)),
     ];
-    for (const { host, file } of byName.downloads) {
-      const allowed = allowable(host);
-      if (allowed !== null && !downloads.has(allowed)) downloads.set(allowed, file);
-    }
     for (const { host, file } of named) {
       if (hosts.size >= MAX_HOSTS) break;
       const allowed = allowable(host);
@@ -169,11 +151,7 @@ async function readHosts(files: ProjectFiles): Promise<HostReading> {
       });
     }
   }
-  const listed = (map: ReadonlyMap<string, string>): FoundHost[] =>
-    [...map].map(([host, file]) => ({ host, file }));
-  // A host the project's own settings name is allowed, so it is not shown again as a download.
-  for (const host of hosts.keys()) downloads.delete(host);
-  return { found: listed(hosts), downloads: listed(downloads) };
+  return [...hosts].map(([host, file]) => ({ host, file }));
 }
 
 /**
@@ -184,12 +162,7 @@ async function readHosts(files: ProjectFiles): Promise<HostReading> {
  * isn't one, a whole top-level domain) is left out. Each host is reported with the first file that
  * names it, root first.
  */
-export async function findRegistryHosts(root: string): Promise<FoundHost[]> {
-  return (await readHostsOn(root)).found;
-}
-
-/** What `findRegistryHosts` finds, and the hosts the project's scripts download from. */
-export function readHostsOn(root: string): Promise<HostReading> {
+export function findRegistryHosts(root: string): Promise<FoundHost[]> {
   return readHosts({
     read: (file) => readRegularFile(root, file),
     subfolders: (folder) => realSubfolders(root, folder),
@@ -210,15 +183,6 @@ export async function findRegistryHostsAt(
   repo: string,
   rev: string,
 ): Promise<FoundHost[]> {
-  return (await readHostsAtRev(git, repo, rev)).found;
-}
-
-/** What `findRegistryHostsAt` finds, and the hosts the scripts committed at `rev` download from. */
-export async function readHostsAtRev(
-  git: Pick<Git, 'commitAt' | 'folderAt' | 'fileAt'>,
-  repo: string,
-  rev: string,
-): Promise<HostReading> {
   const commit = await git.commitAt(repo, rev);
   // Each folder is listed once, when the walk first reaches it, so the work stays within the walk's
   // depth and folder limits however big the tree is.

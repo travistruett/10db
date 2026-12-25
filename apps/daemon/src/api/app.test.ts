@@ -483,7 +483,6 @@ describe('shape routes', () => {
       ['GET', `/projects/${projectId}/shapes`],
       ['GET', `/shapes/${shapeId}`],
       ['POST', `/shapes/${shapeId}/convert`],
-      ['POST', `/shapes/${shapeId}/files`],
       ['PATCH', `/shapes/${shapeId}/proposals/${mintId('ShapeProposal')}`],
     ] as const)
       expect((await app().request(path, { method })).status).toBe(401);

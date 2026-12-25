@@ -5,9 +5,10 @@ import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { daemonUrl } from './daemon-url';
 import { test } from './routed-test';
-import { E2E_DATA, E2E_DIR, E2E_TOKEN } from './paths';
+import { E2E_DATA, E2E_DIR } from './paths';
 import { runSeed } from './run-seed';
-import { createProject } from './shape-project';
+import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 /** A gate report as ampsio commits one: one model passes, the other misses a gate. */
 const GATE_REPORT = {
@@ -100,9 +101,7 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
   mkdirSync(reports, { recursive: true });
   writeFileSync(join(reports, '20261013T140758276231Z.json'), JSON.stringify(GATE_REPORT));
   await claudeIsInstalled(page);
-  await page.addInitScript((id: string) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.goto('/settings/project-trust');
 
   // Each switch lists what it brings under it.
@@ -227,7 +226,6 @@ test('a builder sees what a lane gets, adds a Production proposal and turns on a
 
   // New Eval: a No Eval row files a task whose brief carries the rationale, the project's eval skill and the ban on
   // the live arm, and the task shows on the Board.
-  const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
   const recorded = await request.put(`${daemonUrl}/projects/${projectId}/evals/manifest`, {
     headers: auth,
     data: {
@@ -392,7 +390,6 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   page,
   request,
 }) => {
-  const auth = { Authorization: `Bearer ${E2E_TOKEN}` };
   const checkout = join(E2E_DIR, 'hook-card-repo');
   const projectId = await createProject(request, 'hook-card', undefined, {
     '.claude/settings.json': JSON.stringify({
@@ -456,9 +453,7 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
   await expect(review).toHaveCount(0);
 
   // This Project › Trust lists the approved hook with what it runs, and Remove takes the approval back.
-  await page.addInitScript((id: string) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.goto('/settings/project-trust');
   const main = page.getByRole('main');
   const remove = main.getByRole('button', { name: 'Remove Stop' });

@@ -202,7 +202,7 @@ export function judgePreview(deps: PreviewMarksDeps, input: JudgedLoad): void {
     const step = previewStep(
       {
         preview: getPassPreview(ctx.tx, pass.id),
-        mark: mark === undefined ? null : { turns: mark.turns },
+        mark: mark !== undefined,
         otherMarks: marks.some((m) => m.taskId !== task.id),
         unnamed,
       },
@@ -220,7 +220,6 @@ export function judgePreview(deps: PreviewMarksDeps, input: JudgedLoad): void {
         countPreviewTurn(ctx, mark.id);
         const project = getProject(ctx.tx, pass.projectId);
         if (
-          step.offerMove &&
           mark.cardId === null &&
           project.delivery === Delivery.PullRequest &&
           !isWholeProjectPass(ctx.tx, pass.id) &&
@@ -233,7 +232,7 @@ export function judgePreview(deps: PreviewMarksDeps, input: JudgedLoad): void {
             cause: { route: mark.route },
           });
           // Only a card raised for the broken preview is the mark's, for its mend to withdraw.
-          if (!asked.notNow && !asked.hazardCard) setPreviewMarkCard(ctx, mark.id, asked.inboxId);
+          if (!asked.notNow) setPreviewMarkCard(ctx, mark.id, asked.inboxId);
         }
         break;
       }

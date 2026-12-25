@@ -23,50 +23,19 @@ import {
 } from '@10db/contracts';
 
 /**
- * The seed names trimmed and without blanks, or the contract's message for the first rule they
- * break (a name that is not one directory, or more names than a project may seed).
+ * The names trimmed and without blanks, or the contract's message for the first rule they break as the
+ * project's `key`, else `fallback`.
  */
-export function checkSeedNames(names: readonly string[]): {
-  readonly names: string[];
-  readonly error: string | null;
-} {
+function checkNames(
+  key: 'worktreeSeed' | 'isolate' | 'generatedPaths',
+  names: readonly string[],
+  fallback: string,
+): { readonly names: string[]; readonly error: string | null } {
   const trimmed = names.map((name) => name.trim()).filter((name) => name !== '');
-  const checked = ProjectPatch.safeParse({ worktreeSeed: trimmed });
+  const checked = ProjectPatch.safeParse({ [key]: trimmed });
   return {
     names: trimmed,
-    error: checked.success ? null : (checked.error.issues[0]?.message ?? 'Check the seed names'),
-  };
-}
-
-/**
- * The isolate names trimmed and without blanks, or the contract's message for the first rule they
- * break (a name that is not an area or hazard name, or more names than a project may list).
- */
-export function checkIsolateNames(names: readonly string[]): {
-  readonly names: string[];
-  readonly error: string | null;
-} {
-  const trimmed = names.map((name) => name.trim()).filter((name) => name !== '');
-  const checked = ProjectPatch.safeParse({ isolate: trimmed });
-  return {
-    names: trimmed,
-    error: checked.success ? null : (checked.error.issues[0]?.message ?? 'Check the area names'),
-  };
-}
-
-/**
- * The generated paths trimmed and without blanks, or the contract's message for the first rule they
- * break (a path that is not relative or names a pattern, or more paths than a project may list).
- */
-export function checkGeneratedPaths(names: readonly string[]): {
-  readonly names: string[];
-  readonly error: string | null;
-} {
-  const trimmed = names.map((name) => name.trim()).filter((name) => name !== '');
-  const checked = ProjectPatch.safeParse({ generatedPaths: trimmed });
-  return {
-    names: trimmed,
-    error: checked.success ? null : (checked.error.issues[0]?.message ?? 'Check the paths'),
+    error: checked.success ? null : (checked.error.issues[0]?.message ?? fallback),
   };
 }
 
@@ -295,7 +264,7 @@ export function checkGeneral(
   // The daemon refuses a pre-check without a gate command, and a gate command cleared under one.
   if (precheckCommand !== '' && gateCommand === '') errors.precheckCommand = PRECHECK_NEEDS_GATE;
   const regenerateCommand = values.regenerateCommand.trim();
-  const checkedGenerated = checkGeneratedPaths(values.generatedPaths);
+  const checkedGenerated = checkNames('generatedPaths', values.generatedPaths, 'Check the paths');
   if (checkedGenerated.error !== null) errors.generatedPaths = checkedGenerated.error;
   else if (checkedGenerated.names.length > 0 && regenerateCommand === '')
     errors.regenerateCommand = GENERATED_PATHS_NEED_COMMAND;
@@ -339,10 +308,10 @@ export function checkGeneral(
   if (prefix !== '' && !PrTitlePrefix.safeParse(prefix).success)
     errors.prTitlePrefix = 'Enter a PR title prefix such as feat(app)';
   const teardown = values.copyTeardownCommand.trim();
-  const checkedSeed = checkSeedNames(values.worktreeSeed);
+  const checkedSeed = checkNames('worktreeSeed', values.worktreeSeed, 'Check the seed names');
   if (checkedSeed.error !== null) errors.worktreeSeed = checkedSeed.error;
   const seed = checkedSeed.names;
-  const checkedIsolate = checkIsolateNames(values.isolate);
+  const checkedIsolate = checkNames('isolate', values.isolate, 'Check the area names');
   if (checkedIsolate.error !== null) errors.isolate = checkedIsolate.error;
   const appUrlText = values.appUrl.trim();
   const appUrl = appUrlText === '' ? null : AppUrl.safeParse(appUrlText);

@@ -1,10 +1,10 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { envWithoutGitVariables, isolatedGitEnvironment } from './fixtures';
+import { createThrowawayRepo, envWithoutGitVariables } from './fixtures';
 import { repoRoot } from './workspace';
 
 const cleanup: string[] = [];
@@ -14,16 +14,13 @@ afterEach(() => {
 
 const KnipConfig = z.object({ lefthook: z.unknown().optional() });
 
-function git(cwd: string, ...args: string[]): void {
-  execFileSync('git', args, { cwd, env: isolatedGitEnvironment(), stdio: 'pipe' });
-}
-
 /** A repository with a lefthook config and a linked worktree of it, as 10db cuts for a task. */
 function linkedWorktree(): string {
   const root = mkdtempSync(join(tmpdir(), '10db-knip-'));
   cleanup.push(root);
   const main = join(root, 'main');
-  mkdirSync(join(main, 'src'), { recursive: true });
+  const repo = createThrowawayRepo('10db-knip', main);
+  mkdirSync(join(main, 'src'));
   writeFileSync(
     join(main, 'package.json'),
     JSON.stringify({
@@ -44,31 +41,10 @@ function linkedWorktree(): string {
     join(main, 'knip.json'),
     JSON.stringify({ entry: ['src/index.ts'], lefthook: real.lefthook }),
   );
-  git(main, 'init', '-q', '-b', 'main');
-  for (const [key, value] of [
-    ['maintenance.auto', 'false'],
-    ['gc.auto', '0'],
-    ['receive.autogc', 'false'],
-    ['user.name', 'test'],
-    ['user.email', 'test@example.com'],
-    ['commit.gpgsign', 'false'],
-  ] as const)
-    git(main, 'config', key, value);
-  git(main, 'add', 'package.json', 'lefthook.yml', 'src/index.ts', 'knip.json');
-  git(
-    main,
-    'commit',
-    '-q',
-    '-m',
-    'init',
-    '--',
-    'package.json',
-    'lefthook.yml',
-    'src/index.ts',
-    'knip.json',
-  );
+  repo.git('add', 'package.json', 'lefthook.yml', 'src/index.ts', 'knip.json');
+  repo.commit('init');
   const linked = join(root, 'linked');
-  git(main, 'worktree', 'add', '-q', linked, '-b', 'task');
+  repo.git('worktree', 'add', '-q', linked, '-b', 'task');
   return linked;
 }
 

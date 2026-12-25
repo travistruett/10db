@@ -26,7 +26,8 @@ import { PageLoading, PageLoadingShape } from '../../../shell/page-loading';
 import { useCandidates } from '../../../daemon/queries';
 import { namesAPage } from '../../workbench/start-pass-rules';
 import { BatchCandidate } from './batch-candidate';
-import { initialSelection, orderedSelection, startBlockers, toggle } from './batch-selection';
+import { initialSelection, orderedSelection, startBlockers } from './batch-selection';
+import { toggled } from '../../../shell/toggled';
 import { sheetMode, submitLabel, type SheetMode } from './sheet-mode';
 import { useStartWork } from './use-start-work';
 
@@ -142,7 +143,7 @@ function Choices({ project, proposal, onStarted }: ChoicesProps) {
           placementEditable={placementEditable}
           ticked={selection.has(c.task.id)}
           onToggle={() => {
-            setSelection((s) => toggle(s, c.task.id));
+            setSelection((s) => toggled(s, c.task.id));
           }}
         />
       ))}

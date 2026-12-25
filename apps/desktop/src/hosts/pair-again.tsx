@@ -1,9 +1,10 @@
-import { Alert, Button, Group, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Group, Stack, Text, Title } from '@mantine/core';
 import { useState, type SyntheticEvent } from 'react';
 import type { HostRef } from '../daemon/connection';
 import { HostScreen } from './host-screen';
 import { readHostState, removeHost } from './host-store';
 import { hostPairingFailureText, pairWithHost } from './pair-host';
+import { PairCodeInput } from './pair-code-input';
 import { UseThisMac } from './use-this-mac';
 
 /**
@@ -141,17 +142,7 @@ function CodeForm({ host, rejected }: { readonly host: HostRef; readonly rejecte
           {reason}
         </Alert>
       )}
-      <TextInput
-        label="Code"
-        value={code}
-        onChange={(event) => {
-          setCode(event.currentTarget.value);
-        }}
-        autoCapitalize="characters"
-        autoComplete="off"
-        spellCheck={false}
-        styles={{ input: { letterSpacing: '0.2em', fontVariantNumeric: 'tabular-nums' } }}
-      />
+      <PairCodeInput value={code} onChange={setCode} />
       <Group>
         <Button type="submit" loading={pairing} disabled={code.trim() === ''}>
           Pair

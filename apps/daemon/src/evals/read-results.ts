@@ -96,18 +96,18 @@ export async function readEvals(
     const key = gateReportTask(parsed.data) ?? report.folder;
     add(key, EvalResultFormat.GateReport, parseGateReport(parsed.data, report.path, report.at));
   }
-  for (const baseline of markers.baselines) {
-    const parsed = LanePipelineReport.safeParse(parseJson(texts.get(baseline.path) ?? ''));
-    const run = parsed.success ? parseLanePipeline(parsed.data, baseline.path) : null;
-    if (run === null) {
-      skip(baseline.path, parsed.success ? 'no finish time' : parsed.error.message.slice(0, 200));
+  for (const path of markers.baselines) {
+    const parsed = LanePipelineReport.safeParse(parseJson(texts.get(path) ?? ''));
+    if (!parsed.success) {
+      skip(path, parsed.error.message.slice(0, 200));
       continue;
     }
-    add(
-      `lane-pipeline:${parsed.success ? parsed.data.rigor : baseline.rigor}`,
-      EvalResultFormat.LanePipeline,
-      run,
-    );
+    const run = parseLanePipeline(parsed.data, path);
+    if (run === null) {
+      skip(path, 'no finish time');
+      continue;
+    }
+    add(`lane-pipeline:${parsed.data.rigor}`, EvalResultFormat.LanePipeline, run);
   }
   const suites = [...runs].map(([key, suite]) => ({
     key,

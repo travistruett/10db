@@ -1,48 +1,10 @@
-import {
-  AppPreviewHealthState,
-  OnboardingRowState,
-  OnboardingState,
-  type ProjectAppStatusDto,
-  type ProjectId,
-} from '@10db/contracts';
+import { OnboardingRowState, type ProjectId } from '@10db/contracts';
 import { Box, RingProgress, Tooltip } from '@mantine/core';
 import { isRunning, useAppStatuses, useOnboarding } from '../daemon/onboarding-queries';
 
 const SIZE = 14;
 
-export type AppStatusKind = 'running' | 'working' | 'failing' | 'no_app';
-
-/**
- * The sidebar draws only a setup under way. A failed setup shows on the Workbench's start page and nowhere else, so a
- * builder who never uses the Workbench is not told their app is broken.
- */
-const DRAWN: ReadonlySet<AppStatusKind> = new Set(['running']);
-
-/**
- * What a project's app is, for its sidebar row: being set up, working, failing or no app. The row draws only a
- * ring while it is set up (`DRAWN`). Null when unknown.
- */
-export function appStatusKind(status: ProjectAppStatusDto | undefined): AppStatusKind | null {
-  if (status === undefined) return null;
-  if (isRunning(status.state)) return 'running';
-  if (status.state === OnboardingState.Failed || status.health === AppPreviewHealthState.Failing)
-    return 'failing';
-  if (status.state === OnboardingState.NoApp) return 'no_app';
-  if (
-    status.state === OnboardingState.Proved ||
-    status.state === OnboardingState.Committed ||
-    status.health === AppPreviewHealthState.Working
-  )
-    return 'working';
-  return null;
-}
-
-const WORDS: Readonly<Record<AppStatusKind, string>> = {
-  running: 'Setting up the app',
-  working: 'The app works',
-  failing: "App setup didn't finish",
-  no_app: 'No app found',
-};
+const WORDS = 'Setting up the app';
 
 /** The ring, filled by how many of the run's steps are done. */
 function Ring({ projectId }: { readonly projectId: ProjectId }) {
@@ -63,16 +25,19 @@ function Ring({ projectId }: { readonly projectId: ProjectId }) {
   );
 }
 
-/** A project's app mark in the sidebar while its setup runs, with its words on hover. */
+/**
+ * A project's app mark in the sidebar while its setup runs, with its words on hover. A failed setup shows on the
+ * Workbench's start page and nowhere else, so a builder who never uses the Workbench is not told their app is broken.
+ */
 export function AppStatusMark({ projectId }: { readonly projectId: ProjectId }) {
   const statuses = useAppStatuses();
-  const kind = appStatusKind(statuses.data?.find((status) => status.projectId === projectId));
-  if (kind === null || !DRAWN.has(kind)) return null;
+  const status = statuses.data?.find((each) => each.projectId === projectId);
+  if (status === undefined || !isRunning(status.state)) return null;
   return (
-    <Tooltip label={WORDS[kind]} withArrow>
+    <Tooltip label={WORDS} withArrow>
       <Box
         role="img"
-        aria-label={WORDS[kind]}
+        aria-label={WORDS}
         w={SIZE}
         h={SIZE}
         style={{

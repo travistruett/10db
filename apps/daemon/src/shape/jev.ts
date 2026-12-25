@@ -123,7 +123,7 @@ export function createShapeJev(deps: ShapeJevDeps): ShapeJev {
 /** What happened: true, false, or null while it is not known yet. */
 type Truth = boolean | null;
 
-/** A conversation's rows and transcript, read once for every answer about it. */
+/** A conversation's rows, read once for every answer about it. */
 interface Conversation {
   readonly closed: boolean;
   readonly proposals: ReturnType<typeof listShapeProposals>;

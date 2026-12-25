@@ -24,7 +24,7 @@ import type { InboxService } from '../inbox';
 import { looseWork } from './build-output';
 import { detailOf, keptWorktreeKey, WorktreeChoice } from './cards';
 import { haveCommit } from './branch-sweep';
-import { ghCall, post, raise, withdraw, type DeliveryContext } from './context';
+import { stopped, ghCall, post, raise, withdraw, type DeliveryContext } from './context';
 import {
   handMadeCards,
   handMadeKey,
@@ -40,9 +40,6 @@ import { processesIn } from './processes-in';
 
 /** How long after a look the next one waits: each look asks GitHub about every worktree. */
 const LOOK_EVERY_MS = 6 * 60 * 60_000;
-
-/** Whether the daemon stopped; a function, so a check after an await is not read as the one before. */
-const stopped = (signal: AbortSignal): boolean => signal.aborted;
 
 /**
  * The folders of the project's hand-made worktrees that exist, the `.noindex` one first and the

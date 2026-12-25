@@ -201,24 +201,35 @@ export interface RetryMergeOptions {
 
 /** What the watch asks of the shipper for a pull request that merges by itself (`Shipper`). */
 export interface PullRequestLanding {
-  /** The open pull request conflicts with its base. */
+  /**
+   * The open pull request of a shipped batch that merges by itself conflicts with its base: merges the
+   * base into its branch in a worktree made for it, checks the result as shipping does, pushes it onto
+   * the pull request and retires the worktree. A conflict 10db can't settle, or a check that fails,
+   * is one card that names the files. Queued in the ship queue; a call for a pull request already
+   * queued, or not one 10db lands, does nothing.
+   */
   catchUp(batchId: BatchId): void;
   /**
    * The open pull request's head has had minutes to get its required checks and has none at all:
    * merges the base into the pull request and pushes it, so GitHub starts its workflows on a new head.
-   * Pushes nothing when checks have appeared since. Returns false when the shipper holds the ask (a
-   * drain for an update is on) and did nothing: the watch counts it as not asked and asks again.
+   * Pushes nothing when the head has any check by the time the job runs, when the branch already holds
+   * the base, or when the merge or its check fails; none of those raises a card, since the watch's
+   * notice says the checks never started. Returns false when the shipper holds the ask (a drain for an
+   * update is on) and did nothing: the watch counts it as not asked and asks again.
    */
   restartCi(batchId: BatchId): boolean;
   /**
    * The open pull request failed required checks the base failed too, and the base passes them
-   * again: merges the base into it and pushes it, so its checks run on a new head. Returns false
-   * when the shipper holds the ask (a drain is on): the watch asks again next round.
+   * again: merges the base into it and pushes it, so its checks run on a head that holds the base's
+   * fix. Pushes nothing when the branch already holds the base, and, as for a conflict, when the pull
+   * request is in the merge queue, a running CI fix holds the branch, or it does not merge by itself.
+   * Returns false when the shipper holds the ask (a drain is on): the watch asks again next round.
    */
   catchUpToBase(batchId: BatchId): boolean;
   /**
-   * The open pull request is clean: a merge GitHub refused, or one 10db just pushed to, is asked again.
-   * `catchUpCardWasOpen`: this round withdrew the card for a catch-up that stopped, so a merge is due.
+   * The open pull request merges cleanly: merges it again, or turns auto-merge on again, when GitHub
+   * refused that earlier, 10db just pushed to it, or the watch just withdrew the card of a catch-up
+   * that stopped (`catchUpCardWasOpen`). Does nothing when no merge is due.
    */
   retryMerge(batchId: BatchId, opts?: RetryMergeOptions): void;
   /**
@@ -1327,6 +1338,12 @@ export function createPrWatch(input: {
     };
     for (const runId of runs) {
       const ofRun = fresh.filter((job) => job.runId === runId);
+      const next = {
+        ...done,
+        attempts: record.attempts + 1,
+        jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
+        names,
+      };
       try {
         await rerun(repo, runId, signal);
       } catch (error) {
@@ -1338,21 +1355,11 @@ export function createPrWatch(input: {
           'could not rerun a job with no runner',
         );
         // Counted and never asked for again: a refusal that repeated would otherwise ask every round.
-        done = {
-          ...done,
-          attempts: record.attempts + 1,
-          jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
-          names,
-        };
+        done = next;
         store('refused', detailOf(error));
         continue;
       }
-      done = {
-        ...done,
-        attempts: record.attempts + 1,
-        jobs: [...done.jobs, ...ofRun.flatMap((job) => (job.jobId === null ? [] : [job.jobId]))],
-        names,
-      };
+      done = next;
       store('ran');
     }
     noRunnerSince.set(root.id, { head, at: nowMs });

@@ -18,7 +18,6 @@ import { sectionByKey, SettingsScope, type SettingsSectionKey } from './sections
 export function SettingsPageHeader({
   sectionKey,
   project,
-  byline,
   guide,
   tabs,
   actions,
@@ -26,8 +25,6 @@ export function SettingsPageHeader({
   readonly sectionKey: SettingsSectionKey;
   /** The project a This Project page shows, for its badge. */
   readonly project?: ProjectDto | null;
-  /** A line other than the page's own in `SECTION_BYLINES`. */
-  readonly byline?: ReactNode;
   readonly guide?: GuideOpener;
   /** The page's `PageTabs`. */
   readonly tabs?: ReactNode;
@@ -37,7 +34,6 @@ export function SettingsPageHeader({
   const section = sectionByKey(sectionKey);
   const host = useRemoteHost();
   const line =
-    byline ??
     (host === null ? undefined : HOST_BYLINES[sectionKey]?.(host.name)) ??
     SECTION_BYLINES[sectionKey];
   return (

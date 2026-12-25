@@ -24,6 +24,7 @@ import {
   openPassTurn,
   type DbReader,
 } from '@10db/db';
+import { signedOffTasks } from '../delivery';
 import type { PassWorkDeps } from './kept-work';
 import { sharedNeeded } from './shared-chain';
 import { sharedUnlanded } from './shared-drop';
@@ -58,11 +59,7 @@ const plural = (n: number, one: string): string => `${String(n)} ${one}${n === 1
 async function summaryOf(deps: CloseListDeps, pass: PassDto): Promise<string> {
   const db = deps.state.db;
   const project = getProject(db, pass.projectId);
-  const signed = listPassTasks(db, pass.id).filter(
-    (t) =>
-      t.workstreamId !== null &&
-      getWorkstreamRow(db, t.workstreamId).state === WorkstreamState.Done,
-  ).length;
+  const signed = signedOffTasks(db, pass.id).length;
   const shared = listSharedChanges(db, pass.id).filter(
     (c) => c.dropOf === null && c.droppedBy === null && c.landedSha === null && c.paths.length > 0,
   ).length;

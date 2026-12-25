@@ -1,6 +1,6 @@
 import { Delivery, type FolderInspection } from '@10db/contracts';
 import { Badge, Box, Group, Radio, Select, Stack, Text } from '@mantine/core';
-import { MONO_INPUT } from './folder-field';
+import { MONO_INPUT } from '../settings/project-fields-state';
 
 const PULL_REQUEST_LINE =
   '10db works on a separate branch and opens a pull request on GitHub for you to review and merge.';

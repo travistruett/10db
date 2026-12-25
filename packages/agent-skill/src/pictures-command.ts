@@ -1,35 +1,20 @@
 import { TaskId, TaskPictureSummary } from '@10db/contracts';
 import { usageOf } from './command-specs';
 import type { CommandDeps } from './commands';
-import { AppUnreachableError, TendbError } from './errors';
+import { fixedRefusal, TendbError } from './errors';
 
 const USAGE = `usage: ${usageOf('pictures')}`;
 const UNREADABLE = 'The 10db app answered pictures in a form this skill does not read.';
 
-/**
- * Fixed words for each way the app can turn the read down. A server's body or message is never shown, nor the
- * ID asked for: only what the skill read on this Mac when the app could not be reached at all.
- */
-function refusalOf(e: TendbError): TendbError {
-  if (e instanceof AppUnreachableError) return e;
-  switch (e.status) {
-    case 401:
-      return new TendbError('10db refused the token (401). Restart the app or rerun.', 401);
-    case 404:
-      return new TendbError('No task has that ID.', 404);
-    case 403:
-      return new TendbError('This 10db app refuses the pictures read; update the app.', 403);
-    case 409:
-      return new TendbError(
-        "This 10db-task skill isn't the one this 10db app ships. Restart 10db to update it.",
-        409,
-      );
-    case null:
-      return new TendbError(UNREADABLE);
-    default:
-      return new TendbError('The 10db app could not answer the pictures read.', e.status);
-  }
-}
+/** The ID asked for is never shown either. */
+const REFUSALS = {
+  unreadable: UNREADABLE,
+  failed: 'The 10db app could not answer the pictures read.',
+  byStatus: {
+    404: 'No task has that ID.',
+    403: 'This 10db app refuses the pictures read; update the app.',
+  },
+};
 
 /**
  * Prints one task's picture summary as JSON: its recorded counts, the verdict stored for its newest after, its
@@ -43,7 +28,7 @@ export async function picturesCommand(args: readonly string[], deps: CommandDeps
   try {
     raw = await deps.api('GET', `/tasks/${taskId.data}/picture-summary`);
   } catch (e) {
-    if (e instanceof TendbError) throw refusalOf(e);
+    if (e instanceof TendbError) throw fixedRefusal(e, REFUSALS);
     throw e;
   }
   const summary = TaskPictureSummary.safeParse(raw);

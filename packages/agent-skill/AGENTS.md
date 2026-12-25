@@ -1,6 +1,6 @@
 # packages/agent-skill
 
-The `10db-task` agent skill 10db ships: `skill/SKILL.md` and `skill/README.md` are what Claude Code and Codex
+The `10db-task` agent skill 10db ships: `skill/SKILL.md` is what Claude Code and Codex
 follow, and `src/` is its command line (`main.ts` is the bundle's entry), which talks to the running app's local
 API.
 
@@ -17,8 +17,8 @@ API.
   (`src/sent-action.ts`), which returns nothing when the JSON answer's shape is wrong; the command then prints
   `Sent: ...` with the check to run, never an error or advice to retry. Reads and dry runs throw on a wrong
   shape. `report --save` is a GET and counts as a read here.
-- `src/build.ts` bundles `main.ts` with esbuild into `tendb.mjs` beside the two skill files and a `VERSION`
-  (a digest of all three). The daemon's build script calls it; the daemon itself never imports this package.
+- `src/build.ts` bundles `main.ts` with esbuild into `tendb.mjs` beside `SKILL.md` and a `VERSION`
+  (a digest of both). The daemon's build script calls it; the daemon itself never imports this package.
 - The builder's MCP bridge does: `src/mcp-tools.ts` runs a command as the `tendb_read` or `tendb_run` tool, in a
   process whose stdout is the protocol and whose folder is not the caller's. So a command prints and reaches files
   only through `CommandDeps` (no `console`, `process.cwd()` or `fs`), and a relative path resolves against

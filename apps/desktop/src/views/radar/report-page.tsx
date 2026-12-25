@@ -7,34 +7,19 @@ import {
   type ResearchRunId,
   type TaskId,
 } from '@10db/contracts';
-import {
-  ActionIcon,
-  Alert,
-  Box,
-  Button,
-  Container,
-  Group,
-  Menu,
-  Stack,
-  Text,
-  Tooltip,
-} from '@mantine/core';
+import { ActionIcon, Box, Button, Group, Menu, Stack, Text, Tooltip } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconDots, IconRadar2 } from '@tabler/icons-react';
+import { IconDots } from '@tabler/icons-react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
-import { DaemonRequestError } from '../../daemon/client';
 import type { RecordRef, TracedRecord } from '../../daemon/knowledge-queries';
 import { useArchiveRun, useResearchRun } from '../../daemon/radar-queries';
 import { useTopicNames } from '../../daemon/radar-topic-queries';
 import { ARCHIVE_HINT } from './radar-row-menu';
 import { runLabel } from './run-label';
-import { ContentWidth } from '../../shell/content-width';
 import { HINTED_MENU_WIDTH, MenuItemText } from '../../shell/menu-item-text';
-import { EmptyState } from '../../shell/empty-state';
 import { PageIntro } from '../../shell/page-intro';
-import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
 import { TitleRow } from '../../shell/title-row';
 import { ProvenanceDrawer } from '../knowledge/provenance-drawer';
 import { useDiscussionHidden } from './discussion-hidden';
@@ -42,6 +27,7 @@ import { DiscussionAsk, DiscussionThread, useDiscussionChat } from './discussion
 import { useDiscussReport } from '../../daemon/radar-queries';
 import { PinnedBarPage } from './pinned-bar-page';
 import { RenameRunModal } from './rename-run-modal';
+import { RadarPageState } from './radar-page-state';
 import { ReportBody } from './report-body';
 import { ReportFailed } from './report-failed';
 import { ReportRunning } from './report-running';
@@ -95,25 +81,6 @@ function runFacts(run: ResearchRunDto, findings: readonly ResearchFindingDto[]):
     .join(' · ');
 }
 
-function Gone() {
-  const navigate = useNavigate();
-  return (
-    <Container size={ContentWidth.Reading} w="100%">
-      <TitleRow title="Report" />
-      <EmptyState
-        icon={IconRadar2}
-        title="This report is gone."
-        action={{
-          label: 'All Reports',
-          onClick: () => {
-            void navigate({ to: '/radar' });
-          },
-        }}
-      />
-    </Container>
-  );
-}
-
 /** The ask box under a filed report: its first question makes the report's discussion. */
 function ReportAsk({ run, chat }: { readonly run: ResearchRunDto; readonly chat: ChatDto | null }) {
   const discuss = useDiscussReport(run.id);
@@ -138,24 +105,8 @@ export function ReportPage({
   readonly projects: readonly ProjectViewDto[];
 }): ReactNode {
   const detail = useResearchRun(runId);
-  if (detail.isError)
-    return detail.error instanceof DaemonRequestError && detail.error.status === 404 ? (
-      <Gone />
-    ) : (
-      <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Report" />
-        <Alert color="red" title="Couldn't load the report">
-          {detail.error.message}
-        </Alert>
-      </Container>
-    );
-  if (detail.data === undefined || detail.data === null)
-    return (
-      <Container size={ContentWidth.Reading} w="100%">
-        <TitleRow title="Report" />
-        <PageLoading shape={PageLoadingShape.Cards} rows={3} label="Loading the report" />
-      </Container>
-    );
+  if (detail.isError || detail.data === undefined || detail.data === null)
+    return <RadarPageState noun="Report" error={detail.error} />;
   return <LoadedReport run={detail.data.run} findings={detail.data.findings} projects={projects} />;
 }
 

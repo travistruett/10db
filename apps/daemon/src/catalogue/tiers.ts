@@ -72,9 +72,9 @@ export function deriveTiers(
       continue;
     }
     const lines = MAKER_LINES[m.maker];
-    const line = m.family === null ? undefined : lines?.[m.family];
-    if (line !== undefined) {
-      result.set(m.id, { tier: line.tier, status: ModelStatus.Current });
+    const tier = m.family === null ? undefined : lines?.[m.family];
+    if (tier !== undefined) {
+      result.set(m.id, { tier, status: ModelStatus.Current });
       continue;
     }
     const anchor = named.get(m.maker);

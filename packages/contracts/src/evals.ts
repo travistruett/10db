@@ -88,7 +88,7 @@ export const EvalSuiteDto = z.object({
   /** The cases, goldens and gates that define it. */
   definitionPaths: z.array(RepoPath),
   /** Where its results are read from; null when no result file was found. */
-  format: z.enum([EvalResultFormat.GateReport, EvalResultFormat.LanePipeline]).nullable(),
+  format: z.enum(EvalResultFormat).nullable(),
   runCount: z.int().min(0),
   latest: z
     .object({
@@ -125,12 +125,7 @@ export type EvalGap = z.infer<typeof EvalGap>;
 export const EvalGapSource = { Assessed: 'assessed', Found: 'found' } as const;
 export type EvalGapSource = (typeof EvalGapSource)[keyof typeof EvalGapSource];
 
-export const EvalGapDto = z.object({
-  label: z.string().min(1).max(200),
-  where: z.string().min(1).max(300),
-  why: z.string().max(500),
-  source: z.enum([EvalGapSource.Assessed, EvalGapSource.Found]),
-});
+export const EvalGapDto = EvalGap.extend({ source: z.enum(EvalGapSource) });
 export type EvalGapDto = z.infer<typeof EvalGapDto>;
 
 /** The most matches one read of a project's call sites keeps, across all its patterns. */
@@ -171,12 +166,7 @@ export const EvalAssessmentState = {
 export type EvalAssessmentState = (typeof EvalAssessmentState)[keyof typeof EvalAssessmentState];
 
 export const EvalAssessmentDto = z.object({
-  state: z.enum([
-    EvalAssessmentState.Idle,
-    EvalAssessmentState.Assessing,
-    EvalAssessmentState.Failed,
-    EvalAssessmentState.Unavailable,
-  ]),
+  state: z.enum(EvalAssessmentState),
   /** Why the last assessment gave nothing, in a sentence for the builder; null otherwise. */
   reason: z.string().nullable(),
 });
@@ -442,7 +432,7 @@ export const EvalManifestSuite = z.strictObject({
   coveredPaths: z.array(PathPattern).max(50).default([]),
   /** The free arm that runs in the project's own gate, such as a replay. */
   freeCommand: z.string().min(1).max(300).optional(),
-  /** The paid arm. 10db shows it and never runs it. */
+  /** The paid arm. 10db runs it only when the builder presses Run. */
   liveCommand: z.string().min(1).max(300).optional(),
   /** What the live arm needs, so the builder can run it from 10db; none means no Run. */
   live: EvalLiveRun.optional(),
@@ -543,9 +533,7 @@ export type EvalManifestSource = (typeof EvalManifestSource)[keyof typeof EvalMa
 export const StoredEvalManifest = z.object({
   manifest: EvalManifest,
   /** Who recorded it: a builder's agent, or 10db's own assessment, which only an agent's later one replaces. */
-  source: z
-    .enum([EvalManifestSource.Agent, EvalManifestSource.Auto])
-    .default(EvalManifestSource.Agent),
+  source: z.enum(EvalManifestSource).default(EvalManifestSource.Agent),
   commit: z.string().nullable(),
   assessedAt: z.iso.datetime(),
 });

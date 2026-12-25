@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
 
 const SOURCE_DIR = resolve(import.meta.dirname, '..');
+// The build writes all of these but `README.md`, which it only removes from an output folder that has one.
 const OWN_NAMES = ['SKILL.md', 'README.md', 'tendb.mjs', 'VERSION'] as const;
 
 /**
@@ -19,9 +20,8 @@ function skillDigest(files: readonly { path: string; bytes: Uint8Array }[]): str
 }
 
 /**
- * Writes the skill into `outDir`: `tendb.mjs` (the CLI bundled for plain node), `SKILL.md`, `README.md` and a
- * `VERSION` that digests those three. Only those four names are removed and rewritten; anything else in
- * `outDir` stays.
+ * Writes the skill into `outDir`: `tendb.mjs` (the CLI bundled for plain node), `SKILL.md` and a `VERSION`
+ * that digests those two. Only `OWN_NAMES` are removed; anything else in `outDir` stays.
  */
 export async function buildAgentSkill(outDir: string): Promise<{ version: string }> {
   for (const name of OWN_NAMES) rmSync(join(outDir, name), { recursive: true, force: true });
@@ -37,11 +37,9 @@ export async function buildAgentSkill(outDir: string): Promise<{ version: string
     sourcemap: false,
     banner: { js: '#!/usr/bin/env node' },
   });
-  for (const name of ['SKILL.md', 'README.md']) {
-    copyFileSync(join(SOURCE_DIR, 'skill', name), join(outDir, name));
-  }
+  copyFileSync(join(SOURCE_DIR, 'skill/SKILL.md'), join(outDir, 'SKILL.md'));
   const version = skillDigest(
-    (['SKILL.md', 'README.md', 'tendb.mjs'] as const).map((path) => ({
+    (['SKILL.md', 'tendb.mjs'] as const).map((path) => ({
       path,
       bytes: readFileSync(join(outDir, path)),
     })),

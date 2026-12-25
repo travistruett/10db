@@ -22,7 +22,7 @@ import {
 } from '@10db/db';
 import type { ApiServices } from '../api';
 import type { Clock } from '../clock';
-import { KeychainError, slackBotAccount, slackBotLabel, type Keychain } from '../environment';
+import { slackBotAccount, slackBotLabel, type Keychain } from '../environment';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { createSlackClient, SlackError, slackLacksScope, type SlackClient } from '../slack';
@@ -48,6 +48,7 @@ import {
   type LinearIssueImport,
   type LinearReporter,
 } from '../linear';
+import { keychainConflict } from './keychain-conflict';
 
 /** The stakeholder side of the HTTP API: the Slack connection, people, timers, routes and sends. */
 export type StakeholderApiServices = Pick<
@@ -97,15 +98,6 @@ function refusalWords(error: SlackError): string {
       return "Slack does not accept that token. Copy the Bot User OAuth Token (it starts with xoxb-) from the app's OAuth & Permissions page.";
     default:
       return `Slack answered "${error.code}" when the token was checked`;
-  }
-}
-
-async function keychainConflict<T>(fn: () => T | Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (error instanceof KeychainError) throw new ConflictError(error.message);
-    throw error;
   }
 }
 

@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { request } from 'node:http';
+import { errorCode } from '../error-code';
 
 /**
  * One call to a Docker engine over its unix socket, with `node:http`: no docker CLI runs, so nothing
@@ -14,11 +15,6 @@ export class ContainerEngineError extends Error {
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 /** Codes for a socket with no engine behind it, which is no failure: nothing can have started there. */
 const NO_ENGINE: ReadonlySet<string> = new Set(['ENOENT', 'ECONNREFUSED']);
-
-const errorCode = (error: unknown): string | undefined =>
-  error instanceof Error && 'code' in error && typeof error.code === 'string'
-    ? error.code
-    : undefined;
 
 /** True when `error` says no engine listens on the socket. */
 export function isNoEngine(error: unknown): boolean {

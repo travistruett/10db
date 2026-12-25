@@ -1,7 +1,6 @@
 import type { SelfUpdateStatusDto } from '@10db/contracts';
-import { Anchor, Badge, Button, Group, HoverCard, Stack, Text } from '@mantine/core';
+import { Badge, Button, Group, HoverCard, Stack, Text } from '@mantine/core';
 import { IconAlertCircle, IconDownload } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import { useInstallNow, useSelfUpdate } from '../daemon/self-update-queries';
 import { useRemoteHost } from '../hosts/remote-host';
 import { SettingsSectionKey } from '../views/settings/sections';
@@ -13,6 +12,7 @@ import {
 import { ControlSize, TOOLBAR_CONTROL_PX } from './control-size';
 import { clockTime } from './relative';
 import { restingPointerRef } from './resting-pointer';
+import { SettingsLink } from '../views/settings/settings-link';
 
 const SHORT = 7;
 
@@ -201,18 +201,9 @@ export function UpdateButton() {
               </Text>
             ) : null}
             <Group justify="space-between" wrap="nowrap">
-              <Anchor
-                size="xs"
-                renderRoot={(props) => (
-                  <Link
-                    {...props}
-                    to="/settings/$section"
-                    params={{ section: SettingsSectionKey.Updates }}
-                  />
-                )}
-              >
+              <SettingsLink section={SettingsSectionKey.Updates} size="xs">
                 Update Settings
-              </Anchor>
+              </SettingsLink>
               {note.press === Press.Card ? (
                 <Button
                   variant="default"

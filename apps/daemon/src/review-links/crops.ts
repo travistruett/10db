@@ -16,7 +16,7 @@ import {
   setReviewNoteCrop,
   type ReviewNoteRow,
 } from '@10db/db';
-import type { Clock, Timer } from '../clock';
+import { pause, type Clock } from '../clock';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { cookieOf, type SharedApps } from '../review-preview';
@@ -92,25 +92,16 @@ export function createReviewCrops(deps: {
     }
     if (status.state === 'ready') return true;
     if (status.state !== 'fetching') return false;
-    const timers: Timer[] = [];
-    let release: () => void = () => undefined;
-    const waited = await Promise.race([
-      status.ready,
-      new Promise<boolean>((resolve) => {
-        timers.push(
-          deps.clock.setTimeout(() => {
-            resolve(false);
-          }, FETCH_WAIT_MS),
-        );
-        release = () => {
-          resolve(false);
-        };
-        signal.addEventListener('abort', release, { once: true });
-      }),
-    ]);
-    for (const timer of timers) timer.cancel();
-    signal.removeEventListener('abort', release);
-    return waited && deps.camera.status().state === 'ready';
+    const done = new AbortController();
+    try {
+      const waited = await Promise.race([
+        status.ready,
+        pause(deps.clock, FETCH_WAIT_MS, AbortSignal.any([signal, done.signal])).then(() => false),
+      ]);
+      return waited && deps.camera.status().state === 'ready';
+    } finally {
+      done.abort();
+    }
   }
 
   /** One Pending note's crop; true when the load was cut short and the note is left as it was. */

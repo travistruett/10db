@@ -8,7 +8,6 @@ import {
   type PlanDocumentRevisionDto,
   type PlanEvidenceRow,
   type PlanQuestionRow,
-  type PlanRecordDocument,
   type PlanRecordDto,
   type PlanRecordList,
   type PlanRecordPage,
@@ -40,6 +39,7 @@ import {
   type ShapeAttachmentRow,
   type ShapeProposalRow,
 } from '@10db/db';
+import { documentKind } from './lookup';
 import { approvedMockupsOf } from './approved-mockups';
 import { anchorCheckDto } from './check-dto';
 
@@ -85,23 +85,6 @@ const proposalShown = (row: ShapeProposalRow, state: string | undefined): boolea
 
 function documentKeys(db: DbReader, shapeId: ShapeId): Map<string, string> {
   return new Map(listDocuments(db, shapeId).map((d) => [d.id, d.documentKey]));
-}
-
-/** A record document's kind; `listDocuments` answers only these and evals. */
-function recordKind(kind: ShapeAttachmentRow['kind']): PlanRecordDocument['kind'] {
-  switch (kind) {
-    case 'research':
-    case 'spec':
-    case 'plan':
-    case 'guide':
-    case 'eval':
-      return kind;
-    case 'mermaid':
-    case 'chart':
-    case 'mockup':
-    case 'image':
-      return 'guide';
-  }
 }
 
 /** The goal key a spec or an eval is the spec of; null for a record document that names none. */
@@ -402,7 +385,7 @@ export function readPlanRecord(db: DbReader, shapeId: ShapeId): PlanRecordDto {
     documents: listDocuments(db, shapeId).map((doc) => ({
       id: doc.id,
       key: doc.documentKey,
-      kind: recordKind(doc.kind),
+      kind: documentKind(doc.kind),
       title: doc.title ?? doc.documentKey,
       effortKey: effortKeyOf(doc),
       revisions: listAttachmentRevisions(db, doc.id).map((r) => ({

@@ -14,6 +14,7 @@ import {
 import { Alert, Box, Code, Paper, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useAnswerPrecedents, usePrecedents } from '../../daemon/trust-queries';
+import { CallLines } from '../settings/standing-approvals';
 import { GRANT_LIMIT_LABELS, PRECEDENT_SCOPE_LABELS } from '../settings/trust-rows';
 import { ShowAllFold } from '../../shell/show-all-fold';
 import { CardActions } from './card-actions';
@@ -171,17 +172,7 @@ function KindEntry({
         </Fact>
         {candidate.examples.length === 0 ? null : (
           <Fact label="Calls">
-            <Stack gap={4}>
-              {candidate.examples.map((call, index) => (
-                <Code
-                  key={index}
-                  block
-                  style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-                >
-                  {call}
-                </Code>
-              ))}
-            </Stack>
+            <CallLines calls={candidate.examples} />
           </Fact>
         )}
         <Text size="sm" c="dimmed">

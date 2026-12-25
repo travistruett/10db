@@ -67,17 +67,14 @@ export interface ScriptInstallerOptions {
   readonly logger: Logger;
   readonly clock?: Clock;
   readonly stageTimeoutMs?: number;
-  /**
-   * The processes that are the running 10db, which the install waits to see gone before it touches
-   * /Applications: this daemon, and the window that supervises it. Default: this process, and its
-   * parent when the shell holds its stdin (`TENDB_PARENT_STDIN`). Handed over by pid as a second
-   * check beside the script's process listing, whose failure to see its own ancestors once let an
-   * install go on over the running app.
-   */
-  readonly quitPids?: () => readonly number[];
 }
 
-/** The pids of this daemon and, when the app's window started it, of that window. */
+/**
+ * The processes that are the running 10db, which the install waits to see gone before it touches
+ * /Applications: this daemon and, when the app's window started it (`TENDB_PARENT_STDIN`), that
+ * window. Handed over by pid as a second check beside the script's process listing, whose failure to
+ * see its own ancestors once let an install go on over the running app.
+ */
 function ownQuitPids(): number[] {
   return process.env['TENDB_PARENT_STDIN'] === '1' ? [process.pid, process.ppid] : [process.pid];
 }
@@ -422,7 +419,7 @@ export function createScriptInstaller(options: ScriptInstallerOptions): ScriptIn
               staged.dir,
               '--quit-first',
               '--relaunch',
-              ...(options.quitPids ?? ownQuitPids)()
+              ...ownQuitPids()
                 .filter((pid) => Number.isInteger(pid) && pid > 1)
                 .flatMap((pid) => ['--quit-pid', String(pid)]),
               '--status-file',
