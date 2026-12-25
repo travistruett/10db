@@ -1183,9 +1183,12 @@ export function createToolHandlers(
         const parsed = PrincipleDraft.safeParse(input.principle ?? { statement: input.body });
         if (!parsed.success)
           throw new InvalidError(
-            'A principle proposal needs the principle field, or a body of at most 500 characters to use as its statement.',
+            input.principle === undefined
+              ? 'A principle proposal needs the principle field, or a body of at most 500 characters to use as its statement.'
+              : parsed.error.issues.map((issue) => issue.message).join('; '),
           );
         draft = parsed.data;
+        requireParts(draft.parts);
       }
       // A prerequisite that asks for a review by another model, the full gate or the builder's answer is
       // refused first: no lane or task can do it, so nothing else about it is worth judging.

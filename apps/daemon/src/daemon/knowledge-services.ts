@@ -5,6 +5,7 @@ import {
   KnowledgeState,
   NO_TAGS,
   ProposalKind,
+  LOST_PAGE,
   type DecisionItem,
   type KnowledgeDryRunDto,
   type KnowledgeItemDto,
@@ -16,6 +17,7 @@ import {
   type ProjectDto,
   type ProjectId,
   type TagSuggestionAsk,
+  type TagSuggestionsDto,
   DecisionId,
   PrincipleId,
   TAG_PAGE,
@@ -30,6 +32,7 @@ import {
   listKinds,
   listPrinciples,
   listProposals,
+  lostIds,
   suggestionsKept,
   tagRecords,
   untaggedIds,
@@ -60,7 +63,7 @@ import {
   withdrawDecisionRecord,
   withdrawPrincipleRecord,
 } from '../knowledge';
-import type { TagSuggester } from '../tag-suggestions';
+import type { TagChoices, TagSuggester } from '../tag-suggestions';
 
 /** How many of the latest commits say how busy a part is. */
 const RECENT_CHANGES = 200;
@@ -174,23 +177,71 @@ export function createKnowledgeServices(deps: {
     readonly ofProject: boolean;
   }[] {
     if ('text' in ask) return [{ record: null, ...ask }];
-    const ids = untaggedIds(db, projectId, ask.untagged).slice(0, TAG_PAGE);
+    const lost = 'lost' in ask;
+    const kind = lost ? ask.lost : ask.untagged;
+    const ids = (lost ? lostIds : untaggedIds)(db, projectId, kind).slice(
+      0,
+      lost ? LOST_PAGE : TAG_PAGE,
+    );
     const records =
-      ask.untagged === KnowledgeItemKind.Decision
+      kind === KnowledgeItemKind.Decision
         ? listDecisions(db, { projectId, ids: ids.map((id) => DecisionId.parse(id)) }).map(
             decisionItem,
           )
         : listPrinciples(db, { projectId, ids: ids.map((id) => PrincipleId.parse(id)) }).map(
             principleItem,
           );
-    return records.map((record) => ({
-      record,
-      text:
+    return records.map((record) => {
+      const words =
         record.kind === KnowledgeItemKind.Decision
           ? `${record.question} ${record.choice}. ${record.rationale}`
-          : `${record.statement} ${record.rationale ?? ''}`,
-      ofProject: record.scope === KnowledgeScope.Project,
-    }));
+          : `${record.statement} ${record.rationale ?? ''}`;
+      // A lost record is the project's own, so it can be given its parts, though its scope still says area.
+      return lost
+        ? {
+            record,
+            text: `${words} (It was filed under an area named "${record.area ?? ''}", which is gone.)`,
+            ofProject: true,
+          }
+        : { record, text: words, ofProject: record.scope === KnowledgeScope.Project };
+    });
+  }
+
+  /**
+   * Suggestions for lost records, asked in pages at once. A record keeps the kinds and stages it has, and one the
+   * answers have nothing for, its question having failed or passed it over, is listed unsure with those alone.
+   */
+  async function lostSuggestions(
+    projectId: ProjectId,
+    records: ReturnType<typeof asked>,
+    choices: TagChoices,
+    signal: AbortSignal | undefined,
+  ): Promise<TagSuggestionsDto> {
+    const pages = Array.from({ length: Math.ceil(records.length / TAG_PAGE) }, (_, i) =>
+      records.slice(i * TAG_PAGE, (i + 1) * TAG_PAGE),
+    );
+    const answers = await Promise.all(
+      pages.map(async (page) => ({
+        page,
+        found: await deps.suggestTags(projectId, page, choices, signal),
+      })),
+    );
+    let unavailable: string | null = null;
+    const suggestions = answers.flatMap(({ page, found }) => {
+      if (typeof found === 'string') unavailable = found;
+      return page.map(({ record }, i) => {
+        const said = typeof found === 'string' ? undefined : found.get(i);
+        const own = record?.tags ?? NO_TAGS;
+        const suggested = said?.tags ?? NO_TAGS;
+        const { kinds, stages } = own.kinds.length + own.stages.length > 0 ? own : suggested;
+        return {
+          record,
+          tags: { parts: suggested.parts, kinds, stages },
+          sure: said?.sure ?? false,
+        };
+      });
+    });
+    return { suggestions, tickSure: sureEnough(projectId), unavailable };
   }
 
   /** The parts the repository has now; none when git can't read it. */
@@ -229,12 +280,9 @@ export function createKnowledgeServices(deps: {
     async suggestTags(projectId, ask, signal) {
       const project = getProject(db, projectId);
       const records = asked(projectId, ask);
-      const found = await deps.suggestTags(
-        projectId,
-        records,
-        { parts: await partsNow(project, signal), kinds: listKinds(db) },
-        signal,
-      );
+      const choices = { parts: await partsNow(project, signal), kinds: listKinds(db) };
+      if ('lost' in ask) return lostSuggestions(projectId, records, choices, signal);
+      const found = await deps.suggestTags(projectId, records, choices, signal);
       if (typeof found === 'string')
         return { suggestions: [], tickSure: false, unavailable: found };
       return {

@@ -400,6 +400,13 @@ export function convertProposals(
       const problem =
         record.supersedes === undefined ? null : world.decisionProblem(record.supersedes);
       if (problem !== null) errors.push(`${row.key} supersedes ${problem}`);
+      // Only a lasting one is written to Knowledge, where an area the project lacks would leave it lost.
+      if (
+        record.lasting &&
+        record.scope === KnowledgeScope.Area &&
+        !project.areas.some((a) => a.name === record.area)
+      )
+        errors.push(`${row.key}: ${project.name} has no area named ${record.area ?? ''}`);
       if (!record.lasting && record.supersedes !== undefined)
         errors.push(
           `${row.key} is for this effort only, so it cannot supersede a decision in Knowledge; make it lasting or drop supersedes`,
