@@ -39,7 +39,7 @@ function endsPath(output: string, end: number): boolean {
  * Whether `output` holds `path` whole: after it nothing of a path (a sentence's full stop may
  * follow), and before it nothing of a path, `./`, or one of the folder's own absolute paths.
  */
-function names(output: string, path: string, roots: readonly string[]): boolean {
+export function namesWhole(output: string, path: string, roots: readonly string[]): boolean {
   const prefixes = ['', './', ...roots.map((root) => `${root.replace(/\/+$/, '')}/`)];
   for (let at = output.indexOf(path); at !== -1; at = output.indexOf(path, at + 1)) {
     if (!endsPath(output, at + path.length)) continue;
@@ -71,7 +71,7 @@ export function checkTargets(input: {
   /** The tasks whose turns ran the check. */
   readonly ran: readonly TaskId[];
 }): { named: string[]; threads: CheckTarget[] } {
-  const named = input.changed.filter((path) => names(input.output, path, input.roots));
+  const named = input.changed.filter((path) => namesWhole(input.output, path, input.roots));
   const live = input.pages.filter((page) => !page.signedOff);
   const owned = new Map<TaskId, string[]>();
   for (const path of named) {
