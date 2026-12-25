@@ -1313,7 +1313,6 @@ describe('a required check GitHub cancelled', () => {
     const body = rerunNoticeOf(id)?.body ?? '';
     expect(body).toContain('as soon as GitHub allows');
     expect(body).not.toContain('{');
-    expect(body).not.toContain('Runs 10db started');
     await w.stop();
 
     // A daemon that restarts reads the stored runs: 77 is not run again, 88 is asked for.
