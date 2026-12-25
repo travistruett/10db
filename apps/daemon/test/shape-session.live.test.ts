@@ -13,7 +13,7 @@ import {
 import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ChatToolName, JudgeKind, mintId, Provider, signInHarnessOf } from '@10db/contracts';
+import { ChatToolName, mintId, Provider, signInHarnessOf } from '@10db/contracts';
 import {
   createTestStore,
   insertSession,
@@ -41,15 +41,9 @@ import { createInboxService } from '../src/inbox';
 import { offJudge } from './engine';
 import { createLogger, silentLogger } from '../src/log';
 import { judgeChatCall } from '../src/chat';
+import { chatProfile } from '../src/chat/hooks';
 import { createMcpHandler, mintSessionToken, ToolImages, type ChatToolHandlers } from '../src/mcp';
-import {
-  SHAPE_AGENTS,
-  SHAPE_ALLOWED_TOOLS,
-  SHAPE_BUILT_IN_TOOLS,
-  SHAPE_DISALLOWED_TOOLS,
-  shapeAgentModels,
-  shapeSystemPrompt,
-} from '../src/shape';
+import { shapeAgentModels, shapeSystemPrompt } from '../src/shape';
 import { handOverEdits } from '../src/runner';
 import { createClaudeAdapter, type SessionEvent, type ShapeToolRequest } from '../src/sessions';
 import { createTempRepo, testPolicy } from './fixtures';
@@ -87,130 +81,6 @@ interface Judged {
 }
 
 describe.skipIf(!live)('a Shape session, live', () => {
-  it('lets the researcher search and fetch, and refuses its reads, on the real SDK', async () => {
-    const login = await captureLoginEnv({ inherited: process.env });
-    const claudePath = await ensureAgent(AgentTool.Claude);
-    const repo = createTempRepo();
-    const checkout = realpathSync(repo.path);
-    const filesDir = realpathSync(mkdtempSync(join(tmpdir(), '10db-shape-live-files-')));
-    writeFileSync(join(checkout, 'notes.txt'), 'original\n');
-    const adapter = createClaudeAdapter({
-      claudePath,
-      pluginDir: HARNESS_PLUGIN_DIR,
-      logger: createLogger({ level: 'info', destination: { write: () => undefined } }),
-    });
-    const launcher = createLauncher({
-      base: login.vars,
-      clientApp: '10db/live-test',
-      keychain: devKeychain,
-    });
-    const account: AccountRow = {
-      id: mintId('Account'),
-      kind: 'claude_subscription',
-      label: 'Claude plan',
-      payer: '',
-      expectedIdentity: null,
-      configDir: launcher.loginConfigDir(),
-      secretRef: null,
-      secretFingerprint: null,
-      settings: {},
-      laneCap: 4,
-      monthlyCapUsd: null,
-      archived: false,
-      createdAt: new Date(0).toISOString(),
-      updatedAt: new Date(0).toISOString(),
-    };
-    const seen = await adapter.probeAccount({
-      ...signInAgentOf(account),
-      cwd: checkout,
-      env: launcher.probe(account).env,
-    });
-    const launch = launcher.session(
-      { ...account, expectedIdentity: seen.email ?? null },
-      signInHarnessOf(account.kind),
-      'claude-haiku-5-5',
-      [],
-    );
-    const access = {
-      checkout,
-      home: homedir(),
-      protectedReads: [],
-      filesDir,
-      sandboxRoots: [realpathSync(tmpdir())],
-      // A Claude-plan session in auto mode is judged natively, and only then does the hook pass a web call on.
-      judge: JudgeKind.Native,
-    };
-
-    const judged: Judged[] = [];
-    const handle = adapter.open({
-      sessionId: mintId('Session'),
-      conversationId: null,
-      policy: testPolicy('plan'),
-      profile: {
-        kind: 'explore',
-        systemPrompt: SHAPE_SYSTEM_PROMPT,
-        tools: [...SHAPE_BUILT_IN_TOOLS],
-        allowedTools: SHAPE_ALLOWED_TOOLS,
-        disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-        agents: SHAPE_AGENTS,
-      },
-      cwd: checkout,
-      prompt:
-        'Launch the tendb-researcher agent to find out what Vega-Lite is, and report its answer and its URLs. Call the tool even if you expect it to fail.',
-      model: launch.model,
-      effort: 'low',
-      resumeProviderSessionId: null,
-      env: launch.env,
-      account: launch.expect,
-      mcp: { url: 'http://127.0.0.1:9/mcp', token: 'unused', toolTimeoutMs: 5_000 },
-      sandbox: null,
-      projectMcpServers: {},
-      yourMcpServers: {},
-      canUseTool: () =>
-        Promise.resolve({ behavior: 'deny', message: 'no broker here', by: '10db' }),
-      preToolUse: (req) => {
-        const verdict = judgeChatCall(
-          {
-            toolName: req.toolName,
-            input: req.input,
-            agentId: req.agentId,
-            agentType: req.agentType,
-          },
-          access,
-        );
-        judged.push({ req, decision: verdict.decision });
-        return verdict;
-      },
-    });
-    const events: SessionEvent[] = [];
-    for await (const event of handle.events) {
-      events.push(event);
-      if (event.type === 'turn_complete') await handle.stop();
-    }
-
-    try {
-      const web = judged.filter((c) => ['WebSearch', 'WebFetch'].includes(c.req.toolName));
-      // The researcher's agent type reaches the hook, and its web calls pass. The session's own go on to
-      // auto mode on a native judge, so their verdict is not 10db's to check here.
-      for (const call of web)
-        if (call.req.agentType === 'tendb-researcher')
-          expect(call.decision, `${call.req.toolName} by ${call.req.agentType}`).toBe('allow');
-      expect(
-        web.some((c) => c.req.agentType === 'tendb-researcher' && c.decision === 'allow'),
-      ).toBe(true);
-      for (const call of judged)
-        if (
-          call.req.agentType === 'tendb-researcher' &&
-          ['Read', 'Grep', 'Glob'].includes(call.req.toolName)
-        )
-          expect(call.decision).toBe('deny');
-      expect(judged.every((call) => call.decision !== 'ask')).toBe(true);
-    } finally {
-      repo.cleanup();
-      rmSync(filesDir, { recursive: true, force: true });
-    }
-  }, 240_000);
-
   it('hands the picture see_screen answers to the model, which alone can say what is on it', async () => {
     const login = await captureLoginEnv({ inherited: process.env });
     const claudePath = await ensureAgent(AgentTool.Claude);
@@ -327,10 +197,7 @@ describe.skipIf(!live)('a Shape session, live', () => {
       profile: {
         kind: 'explore',
         systemPrompt: SHAPE_SYSTEM_PROMPT,
-        tools: [...SHAPE_BUILT_IN_TOOLS],
-        allowedTools: SHAPE_ALLOWED_TOOLS,
-        disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-        agents: {},
+        ...chatProfile(false),
       },
       cwd: checkout,
       prompt:
@@ -451,10 +318,7 @@ describe.skipIf(!live)('a Shape session, live', () => {
       profile: {
         kind: 'explore',
         systemPrompt: SHAPE_SYSTEM_PROMPT,
-        tools: [...SHAPE_BUILT_IN_TOOLS],
-        allowedTools: SHAPE_ALLOWED_TOOLS,
-        disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-        agents: {},
+        ...chatProfile(false),
       },
       cwd: checkout,
       prompt: [
@@ -679,10 +543,7 @@ async function readInSession(
     profile: {
       kind: 'explore',
       systemPrompt: SHAPE_SYSTEM_PROMPT,
-      tools: [...SHAPE_BUILT_IN_TOOLS],
-      allowedTools: SHAPE_ALLOWED_TOOLS,
-      disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-      agents: {},
+      ...chatProfile(false),
     },
     cwd: checkout,
     prompt,
