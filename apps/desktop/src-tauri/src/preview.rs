@@ -35,6 +35,8 @@ const TARGETS_MAX: usize = 64;
 const SHOW_EVERY: Duration = Duration::from_secs(1);
 /// The least time between two `preview_dictation` calls a window makes, so a page can't keep restarting it.
 const DICTATE_EVERY: Duration = Duration::from_secs(3);
+/// How long a replaced preview window has to close before opening gives up.
+const CLOSE_WITHIN: Duration = Duration::from_secs(5);
 
 struct Preview {
     project_id: String,
@@ -168,6 +170,32 @@ fn init_script(origin: &Url, repo_path: &str, picker: &str) -> String {
     )
 }
 
+/// Waits for a destroyed window to be gone: its label free for a new window, and its `Destroyed` event,
+/// which forgets the label's entry, handled. `destroy` only queues both on the main thread.
+async fn gone(app: &AppHandle, label: &str) -> Result<(), String> {
+    let (app, label) = (app.clone(), label.to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        let deadline = Instant::now() + CLOSE_WITHIN;
+        while app.get_webview_window(&label).is_some() {
+            if Instant::now() > deadline {
+                return Err("the old preview window didn't close".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // The label leaves just before the event's handlers run, so wait for the main thread's next turn.
+        let (done, handled) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let _ = done.send(());
+        })
+        .map_err(|e| e.to_string())?;
+        handled
+            .recv_timeout(CLOSE_WITHIN)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Opens, or reuses, the project's preview on `route`, making `task_id`'s page the window's target (none
 /// for an app opened with no task).
 /// Called by the main window, which passes the picker script it bundles.
@@ -204,31 +232,31 @@ pub async fn open_preview(
     let title = format!("{page_label} · Mark Up");
 
     allow_channel(&app, &previews, &label, &origin)?;
-    let same_origin_window = {
-        let mut map = previews.windows.lock().map_err(|e| e.to_string())?;
-        let reuse = map
+    let entry = Preview {
+        project_id: project_id.clone(),
+        origin: origin.clone(),
+        copy_id: copy_id.clone(),
+        task_id,
+        page_label,
+        rate: PickRate::default(),
+        targets: HashMap::new(),
+        made: VecDeque::new(),
+        last_show: None,
+        last_dictation: None,
+    };
+    if let Some(window) = app.get_webview_window(&label) {
+        let same_origin_window = previews
+            .windows
+            .lock()
+            .map_err(|e| e.to_string())?
             .get(&label)
             .is_some_and(|p| pick_rules::same_origin(&p.origin, &origin) && p.copy_id == copy_id);
-        map.insert(
-            label.clone(),
-            Preview {
-                project_id: project_id.clone(),
-                origin: origin.clone(),
-                copy_id: copy_id.clone(),
-                task_id,
-                page_label,
-                rate: PickRate::default(),
-                targets: HashMap::new(),
-                made: VecDeque::new(),
-                last_show: None,
-                last_dictation: None,
-            },
-        );
-        reuse
-    };
-
-    if let Some(window) = app.get_webview_window(&label) {
         if same_origin_window {
+            previews
+                .windows
+                .lock()
+                .map_err(|e| e.to_string())?
+                .insert(label.clone(), entry);
             window.set_title(&title).map_err(|e| e.to_string())?;
             window.navigate(address).map_err(|e| e.to_string())?;
             window.show().map_err(|e| e.to_string())?;
@@ -237,7 +265,14 @@ pub async fn open_preview(
         }
         // The app's address changed: the script and the navigation rule hold the old origin.
         window.destroy().map_err(|e| e.to_string())?;
+        gone(&app, &label).await?;
     }
+    // Only now: the old window's end forgets whatever its label holds.
+    previews
+        .windows
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(label.clone(), entry);
 
     let popup_app = app.clone();
     let popup_label = label.clone();
