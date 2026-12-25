@@ -24,6 +24,7 @@ import { resolveSandboxRuntime } from '../src/paths';
 import { createGateSandbox, createLaneSandbox } from '../src/sandbox';
 import { createGateRunner, type GateResult, type GateRunner } from '../src/verify';
 import { createTempRepo, waitFor, type TempDir } from './fixtures';
+import { probeResults, probeScript } from './gate-probe';
 
 /**
  * The toolchains a gate resolves under the real sandbox: mise's installs and Apple's xcrun shims
@@ -164,17 +165,7 @@ describe.skipIf(!SEATBELT)('toolchains under the gate sandbox (Seatbelt)', () =>
     env: Record<string, string>,
     prelude = '',
   ): Promise<Record<string, 'ok' | 'denied'>> {
-    const script = `${prelude}\n${Object.entries(probes)
-      .map(
-        ([name, command]) =>
-          `if ( ${command} ) >/dev/null 2>&1; then echo "probe ${name} ok"; else echo "probe ${name} denied"; fi`,
-      )
-      .join('\n')}`;
-    const result = await run(script, home, env);
-    expect(result.exitCode, result.tail).toBe(0);
-    return Object.fromEntries(
-      [...result.tail.matchAll(/^probe (\S+) (ok|denied)$/gm)].map((m) => [m[1], m[2]]),
-    ) as Record<string, 'ok' | 'denied'>;
+    return probeResults(await run(`${prelude}\n${probeScript(probes)}`, home, env));
   }
 
   beforeAll(() => {
