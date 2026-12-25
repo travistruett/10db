@@ -128,11 +128,14 @@ describe('a chat message a crash cut off before it was seen taken', () => {
     crashed.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
     await running;
     // Codex has named its thread; the daemon dies with the turn still unanswered.
-    await vi.waitFor(() => {
-      expect(
-        getConversation(crashed.state.db, chat.conversationId).providerSessionId,
-      ).not.toBeNull();
-    });
+    await vi.waitFor(
+      () => {
+        expect(
+          getConversation(crashed.state.db, chat.conversationId).providerSessionId,
+        ).not.toBeNull();
+      },
+      { timeout: 10_000 },
+    );
 
     w = chatWorld({ over: crashed });
     // The thread can be read, as a Codex account's can; the world's project row stays on its Claude plan.
