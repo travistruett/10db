@@ -136,7 +136,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { z } from 'zod';
-import { placeAttachments } from '../attachments';
+import { placedAttachments } from '../attachments';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
   baseConflictFilingRefusal,
@@ -914,13 +914,10 @@ export function createToolHandlers(
     ...createPlanToolHandlers(db, workstreamId),
     get_context: async () => {
       const pack = buildContextPack(db, getWorkstream(db, workstreamId));
-      // The lane's own paths for the pictures, as placing the task's files leaves them.
+      // Read only: the daemon writes a lane's copy when a session starts, never at the agent's call.
       const row = getWorkstreamRow(db, workstreamId);
       const files = listTaskAttachments(db, row.taskId);
-      const placed = await placeAttachments(
-        checkoutOf(db, row),
-        files.filter((file) => existsSync(file.storedPath)),
-      ).catch(() => []);
+      const placed = await placedAttachments(checkoutOf(db, row), files).catch(() => []);
       return {
         ...pack,
         mockups: withPlacedPaths(pack.mockups, files, placed),
