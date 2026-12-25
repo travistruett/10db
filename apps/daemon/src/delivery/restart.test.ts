@@ -88,6 +88,18 @@ function failedCard(ws: { id: WorkstreamId }) {
 
 const cardState = (card: ReturnType<typeof failedCard>) => getInboxItem(h.store.db, card.id).state;
 
+/** Retries the run, which must be refused; answers the refusal's text. */
+function refusedRetry(id: WorkstreamId): string {
+  let refused: unknown;
+  try {
+    h.starter.retry(id);
+  } catch (error) {
+    refused = error;
+  }
+  expect(refused).toBeInstanceOf(ConflictError);
+  return String(refused);
+}
+
 describe('a task whose latest run failed in an open batch', () => {
   it('is not moved while it keeps its placement, and continues in the batch: the same workstream is queued again, the commits stay and its failed card closes', async () => {
     const { alpha, batchId, ws, commit } = await failedAlone();
@@ -302,15 +314,9 @@ describe('a task whose placement no longer matches the batch its failed run is i
     expect(getWorkstream(h.store.db, ws.id).state).toBe('FAILED');
     expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
 
-    let refused: unknown;
-    try {
-      h.starter.retry(ws.id);
-    } catch (error) {
-      refused = error;
-    }
+    const refused = refusedRetry(ws.id);
 
-    expect(refused).toBeInstanceOf(ConflictError);
-    expect(String(refused)).toMatch(/Alpha.*a separate copy.*Your folder.*Start over/);
+    expect(refused).toMatch(/Alpha.*a separate copy.*Your folder.*Start over/);
     expect(getWorkstream(h.store.db, ws.id).state).toBe('FAILED');
     expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
     expect(getTask(h.store.db, alpha.id).workspaceMode).toBe('worktree');
@@ -325,16 +331,10 @@ describe('a task whose placement no longer matches the batch its failed run is i
     h.state.write((w) => patchTask(w, alpha.id, { workspaceMode: WorkspaceMode.Worktree }));
     h.state.write((w) => closeTask(w, alpha.id));
 
-    let refused: unknown;
-    try {
-      h.starter.retry(ws.id);
-    } catch (error) {
-      refused = error;
-    }
+    const refused = refusedRetry(ws.id);
 
-    expect(refused).toBeInstanceOf(ConflictError);
-    expect(String(refused)).toMatch(/Alpha was closed/);
-    expect(String(refused)).not.toMatch(/Start over/);
+    expect(refused).toMatch(/Alpha was closed/);
+    expect(refused).not.toMatch(/Start over/);
     expect(getWorkstream(h.store.db, ws.id).state).toBe('FAILED');
     expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
   });
@@ -347,16 +347,10 @@ describe('a task whose placement no longer matches the batch its failed run is i
     // Alpha is the project's only task, so the update needs no filter.
     h.store.db.update(schema.tasks).set({ boardColumnId: column.id }).run();
 
-    let refused: unknown;
-    try {
-      h.starter.retry(ws.id);
-    } catch (error) {
-      refused = error;
-    }
+    const refused = refusedRetry(ws.id);
 
-    expect(refused).toBeInstanceOf(ConflictError);
-    expect(String(refused)).toMatch(/Alpha is parked; move it to Backlog or Ready/);
-    expect(String(refused)).not.toMatch(/Start over/);
+    expect(refused).toMatch(/Alpha is parked; move it to Backlog or Ready/);
+    expect(refused).not.toMatch(/Start over/);
     expect(getWorkstream(h.store.db, ws.id).state).toBe('FAILED');
     expect(getBatch(h.store.db, batchId).state).toBe('OPEN');
   });

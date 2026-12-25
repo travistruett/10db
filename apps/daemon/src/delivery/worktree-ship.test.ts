@@ -109,6 +109,14 @@ function worktreePaths(): string[] {
   );
 }
 
+/** Closes the batch the way a shipped one ends, so the next `retireWorktree` finds it finished. */
+function close(batch: BatchDto): void {
+  h.state.write((c) => {
+    transitionBatch(c, batch.id, { to: 'SHIPPING' });
+    transitionBatch(c, batch.id, { to: 'CLOSED' });
+  });
+}
+
 /**
  * A batch whose work finished and whose gate failed: what Retry starts from. `content` tells apart
  * the commits of several such batches in one test.
@@ -643,10 +651,7 @@ describe('shipping a worktree batch', () => {
   it('runs one teardown of a copy at a time, and none for a caller stopped while it waited', async () => {
     h.state.write((c) => patchProject(c, h.project.id, { copyTeardownCommand: 'true' }));
     const { batch } = await opened(h);
-    h.state.write((c) => {
-      transitionBatch(c, batch.id, { to: 'SHIPPING' });
-      transitionBatch(c, batch.id, { to: 'CLOSED' });
-    });
+    close(batch);
     const run = h.ctx.copyTeardown.run.bind(h.ctx.copyTeardown);
     const entered = Promise.withResolvers<undefined>();
     const gate = Promise.withResolvers<undefined>();
@@ -805,10 +810,7 @@ describe('shipping a worktree batch', () => {
   it("keeps a CLOSED batch's branch that moved", async () => {
     const { batch } = await opened(h);
     const moved = await commitIn(h, batch, 'src/api/late.txt');
-    h.state.write((c) => {
-      transitionBatch(c, batch.id, { to: 'SHIPPING' });
-      transitionBatch(c, batch.id, { to: 'CLOSED' });
-    });
+    close(batch);
     await retireWorktree(h.ctx, batch.id);
     expect(getBatch(h.store.db, batch.id).worktreePath).toBeNull();
     expect(worktreePaths()).toEqual([realpathSync(h.repo)]);
@@ -1646,10 +1648,7 @@ describe('a finished worktree with git-ignored files', () => {
       .replace(/^gitdir: /, '')
       .trim();
     writeFileSync(join(wt, '.git'), `gitdir: ${relative(wt, gitDir)}\n`);
-    h.state.write((c) => {
-      transitionBatch(c, batch.id, { to: 'SHIPPING' });
-      transitionBatch(c, batch.id, { to: 'CLOSED' });
-    });
+    close(batch);
 
     expect(await retireWorktree(h.ctx, batch.id)).toEqual({
       kind: 'kept',
@@ -1727,14 +1726,6 @@ describe('a finished worktree whose own files are saved first', () => {
         .map((e) => relative(dir, join(e.parentPath, e.name)))
         .sort(),
     };
-  };
-
-  /** Closes the batch the way a shipped one ends, so the next `retireWorktree` finds it finished. */
-  const close = (batch: BatchDto): void => {
-    h.state.write((c) => {
-      transitionBatch(c, batch.id, { to: 'SHIPPING' });
-      transitionBatch(c, batch.id, { to: 'CLOSED' });
-    });
   };
 
   const savedNotices = () => h.notices().filter((n) => n.key.startsWith('worktree-saved:'));

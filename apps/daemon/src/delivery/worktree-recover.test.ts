@@ -40,7 +40,13 @@ import {
   type DeliveryHarness,
   recoverOn,
 } from '../../test/delivery-harness';
-import { commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
+import {
+  commitIn,
+  onOrigin,
+  opened,
+  pathOf,
+  starterWatchingSiblings,
+} from '../../test/delivery-worlds';
 import { tempDir, type TempDir, gitIn } from '../../test/fixtures';
 import { createGit, parseWorktreeList, type Git } from '../git';
 import { silentLogger } from '../log';
@@ -211,39 +217,8 @@ describe('recoverBatches with worktrees', () => {
       expect(getAppSetting(h.store.db, `start_siblings.${id}`)).toBeUndefined();
   });
 
-  /**
-   * A starter whose state notes, after every write, each of the ids that has left CUTTING while its
-   * start_siblings record is still set. A crash right after that write would leave the record for good.
-   */
-  function startersWatchingSiblings(): {
-    starter: ReturnType<typeof createBatchStarter>;
-    watch: (batches: readonly BatchDto[]) => void;
-    leaked: BatchId[];
-  } {
-    const leaked: BatchId[] = [];
-    const watched: BatchId[] = [];
-    const state: typeof h.state = {
-      db: h.state.db,
-      now: () => h.state.now(),
-      write: (fn) => {
-        const value = h.state.write(fn);
-        for (const id of watched) {
-          const row = listBatches(h.store.db).find((b) => b.id === id);
-          if (row?.state !== 'CUTTING' && getAppSetting(h.store.db, `start_siblings.${id}`))
-            leaked.push(id);
-        }
-        return value;
-      },
-    };
-    return {
-      starter: createBatchStarter({ ...h.ctx, state }),
-      watch: (batches) => watched.push(...batches.map((b) => b.id)),
-      leaked,
-    };
-  }
-
   it('drops the record of a start in the write that opens its batch', async () => {
-    const { starter, watch, leaked } = startersWatchingSiblings();
+    const { starter, watch, leaked } = starterWatchingSiblings(h);
     const started = starter.startBatch(h.project.id, {
       title: 'Together',
       taskIds: [addAlone('Alpha'), addAlone('Beta')],
@@ -257,7 +232,7 @@ describe('recoverBatches with worktrees', () => {
   });
 
   it('drops the record of a start in the write that deletes a refused batch', async () => {
-    const { starter, watch, leaked } = startersWatchingSiblings();
+    const { starter, watch, leaked } = starterWatchingSiblings(h);
     // The landing branch is nowhere on origin, so each cut is refused.
     const landing = { landing: { kind: 'branch', branch: 'feature/missing' } } as const;
     const started = starter.startBatch(h.project.id, {

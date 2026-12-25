@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { BatchDto, TaskId, WorkstreamDto } from '@10db/contracts';
-import { getBatch, listWorkstreams, patchWorkstream } from '@10db/db';
+import type { BatchDto, BatchId, TaskId, WorkstreamDto } from '@10db/contracts';
+import { getAppSetting, getBatch, listBatches, listWorkstreams, patchWorkstream } from '@10db/db';
+import { createBatchStarter } from '../src/delivery';
 import type { DeliveryHarness } from './delivery-harness';
 
 /**
@@ -200,4 +201,36 @@ function holds(h: DeliveryHarness, tip: string, commit: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * A starter whose state notes, after every write, each watched batch that has left CUTTING (opened
+ * or deleted) while its start_siblings record is still set. A crash right after that write would
+ * leave the record for good.
+ */
+export function starterWatchingSiblings(h: DeliveryHarness): {
+  starter: ReturnType<typeof createBatchStarter>;
+  watch: (batches: readonly BatchDto[]) => void;
+  leaked: BatchId[];
+} {
+  const leaked: BatchId[] = [];
+  const watched: BatchId[] = [];
+  const state: typeof h.state = {
+    db: h.state.db,
+    now: () => h.state.now(),
+    write: (fn) => {
+      const value = h.state.write(fn);
+      for (const id of watched) {
+        const row = listBatches(h.store.db).find((b) => b.id === id);
+        if (row?.state !== 'CUTTING' && getAppSetting(h.store.db, `start_siblings.${id}`))
+          leaked.push(id);
+      }
+      return value;
+    },
+  };
+  return {
+    starter: createBatchStarter({ ...h.ctx, state }),
+    watch: (batches) => watched.push(...batches.map((b) => b.id)),
+    leaked,
+  };
 }
