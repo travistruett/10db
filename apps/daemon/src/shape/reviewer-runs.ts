@@ -183,9 +183,12 @@ export function createReviewerRuns(deps: ReviewerRunsDeps): ReviewerRuns {
     lanes.get(reviewerOwnerId(run.shapeId, run.job.slot));
 
   const timeOut = (run: Run): void => {
+    const reason = 'it did not finish within 15 minutes';
     const done = (): void => {
-      settle(run, 'it did not finish within 15 minutes');
+      settle(run, reason);
     };
+    // Set before the stop, which can settle the run from its state change first.
+    run.error ??= reason;
     // The conversation is stopped first, so what it still sends reaches a run that is over.
     engine.stop(run.conversationId).then(done, (error: unknown) => {
       log.warn({ err: error, shapeId: run.shapeId }, 'a timed-out reviewer did not stop');

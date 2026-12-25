@@ -912,14 +912,15 @@ export function createLinearReporter(
   };
 
   const timeOut = (flight: Flight): void => {
+    const reason =
+      flight.snapshot === null
+        ? 'the run did not finish within 15 minutes'
+        : 'reading the issue took too long';
     const done = (): void => {
-      settle(
-        flight,
-        flight.snapshot === null
-          ? 'the run did not finish within 15 minutes'
-          : 'reading the issue took too long',
-      );
+      settle(flight, reason);
     };
+    // Set before the stop, which can settle the run from its state change first.
+    flight.error ??= reason;
     // The conversation is stopped first, so what it still sends reaches a run that is over.
     engine.stop(flight.conversationId).then(done, (error: unknown) => {
       log.warn({ err: error, taskId: flight.taskId }, 'a timed-out reporter run did not stop');
