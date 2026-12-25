@@ -220,7 +220,10 @@ export function useTask(taskId: TaskId | null) {
 export function useTasksOfProjects(projectIds: readonly ProjectId[]) {
   const { client } = useDaemon();
   return useQueries({
-    queries: projectIds.map((projectId) => projectTasksQuery(client, projectId)),
+    queries: projectIds.map((projectId) => ({
+      queryKey: queryKeys.tasks(projectId),
+      queryFn: () => readTaskList(client, projectId),
+    })),
   });
 }
 
@@ -228,7 +231,14 @@ export function useTasksOfProjects(projectIds: readonly ProjectId[]) {
 export function useBatchesOfProjects(projectIds: readonly ProjectId[]) {
   const { client } = useDaemon();
   return useQueries({
-    queries: projectIds.map((projectId) => projectBatchesQuery(client, projectId)),
+    queries: projectIds.map((projectId) => ({
+      queryKey: queryKeys.batches(projectId),
+      queryFn: async () =>
+        readJson(
+          await client.projects[':projectId'].batches.$get({ param: { projectId }, query: {} }),
+          BatchList,
+        ),
+    })),
   });
 }
 
