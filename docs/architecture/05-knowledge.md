@@ -25,6 +25,8 @@ A decision or a principle has a **target**: `you` (no project; it applies in eve
 
 Within its target a record can carry **tags**: `parts` of the repository, `kinds` of work and `stages` (planning, building, reviewing, or outside tasks). None is any, several answers to one question widen it and several questions narrow it; they are not part of what one principle replaces. The parts offered are read from the tracked files each time and never stored (`folders/part-tree.ts`). One question to the project's account suggests them, for a record being written or up to 40 that nobody has said the place of (`tag-suggestions/`), and the builder's save changes them in place, with no new version. (`decisions/2026-12-24-a-record-says-where-and-for-what-work-it-applies.md`, `decisions/2026-12-24-tags-are-suggested-by-one-question-and-changed-in-place.md`)
 
+Below the parts, any tracked folder or file can be a record's place; they are read as a folder is opened or searched (`folders/repo-paths.ts`). What Applies Here answers for a place, or for a task at a step, which records an agent gets and why (`knowledge/applies.ts`). A task's answer and its briefing come from one read, `knowledge/task-pack.ts`. (`decisions/2026-12-25-knowledge-opens-down-to-a-file-and-says-what-applies-there.md`)
+
 ## The context pack
 
 `buildContextPack` fills `CONTEXT_PACK_BUDGET_TOKENS` = 1500 estimated tokens (`ceil(characters / 4)` of the rendered line), one constant with no project setting, in this order: the confirmed current **policies** in scope, then the **heuristics**, then the **decisions** relevant to the task.

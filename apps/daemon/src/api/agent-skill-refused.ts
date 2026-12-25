@@ -15,6 +15,9 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /projects/:projectId/proposals',
   // The tree the Knowledge view picks from; the skill writes a part's path.
   'GET /projects/:projectId/parts',
+  'GET /projects/:projectId/paths',
+  // What Applies Here is the builder's look at what agents get; an agent has its briefing.
+  'GET /projects/:projectId/applies',
   // Suggestions are asked for, and taken, in the Knowledge view.
   'POST /projects/:projectId/tag-suggestions',
   'PATCH /projects/:projectId/tags',
