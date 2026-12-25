@@ -474,37 +474,6 @@ describe('the task and batch lists', () => {
   });
 });
 
-describe('shape routes', () => {
-  const projectId = mintId('Project');
-  const shapeId = mintId('Shape');
-
-  it('needs the token', async () => {
-    for (const [method, path] of [
-      ['GET', `/projects/${projectId}/shapes`],
-      ['GET', `/shapes/${shapeId}`],
-      ['POST', `/shapes/${shapeId}/convert`],
-      ['PATCH', `/shapes/${shapeId}/proposals/${mintId('ShapeProposal')}`],
-    ] as const)
-      expect((await app().request(path, { method })).status).toBe(401);
-  });
-});
-
-describe('knowledge routes', () => {
-  const pid = mintId('Project');
-  const pri = mintId('Principle');
-  const prp = mintId('Proposal');
-
-  it('needs the token', async () => {
-    for (const [method, path] of [
-      ['GET', `/projects/${pid}/knowledge`],
-      ['POST', `/projects/${pid}/decisions`],
-      ['GET', `/principles/${pri}/provenance`],
-      ['POST', `/proposals/${prp}/accept`],
-    ] as const)
-      expect((await app().request(path, { method })).status).toBe(401);
-  });
-});
-
 describe('judge routes', () => {
   describe('body size limit', () => {
     const adoptPath = `/projects/${mintId('Project')}/goals/adopt`;

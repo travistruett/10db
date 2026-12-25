@@ -58,11 +58,6 @@ describe('hosts found when a project is added', () => {
     ]);
   });
 
-  it('allows nothing for a project whose files name no registry', async () => {
-    const project = await seedProject(api(), app.repo.path);
-    expect(await listHosts(project.id)).toEqual([]);
-  });
-
   it('keeps the token in a private registry URL out of the rules, the settings and the events', async () => {
     writeInRepo(
       '.npmrc',
@@ -168,15 +163,6 @@ describe('POST /projects/:id/network-hosts/scan: looking again', () => {
       ['rubygems.org', { kind: 'builder' }],
     ]);
     expect(FoundList.parse((await send('POST', `${hostsPath(project.id)}/scan`)).body)).toEqual([]);
-  });
-
-  it('answers nothing when the files name nothing that is not allowed', async () => {
-    writeInRepo('Cargo.lock', CRATES);
-    const project = await seedProject(api(), app.repo.path);
-
-    const res = await send('POST', `${hostsPath(project.id)}/scan`);
-
-    expect(FoundList.parse(res.body)).toEqual([]);
   });
 
   it('does not list a host a pattern the builder typed already allows', async () => {

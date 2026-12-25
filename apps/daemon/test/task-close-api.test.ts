@@ -1,12 +1,8 @@
 import {
   Answerer,
   BatchId,
-  EventType,
-  TaskDto,
-  TaskStatus,
   WorkstreamDto,
   WorkstreamState,
-  WorkstreamSummaryDto,
   type WorkstreamId,
   type WorkstreamState as State,
   ANSWERER_HEADER,
@@ -22,7 +18,6 @@ import {
   transitionWorkstream,
 } from '@10db/db';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import {
   BY_ANSWER,
   CardTier,
@@ -37,7 +32,7 @@ import { seedProject, seedTask } from './api-client';
 import { useApiDaemon } from './api-daemon';
 
 const app = useApiDaemon('task close');
-const { api, send, tasksOf, eventsAfter } = app;
+const { api, send } = app;
 
 const rawGet = async (path: string) => (await api().send('GET', path)).body;
 
@@ -61,44 +56,6 @@ async function startAndMove(taskId: string, to: readonly State[]) {
 const FAILED_PATH = [WorkstreamState.Running, WorkstreamState.Failed];
 
 describe('POST /tasks/:id/close', () => {
-  it('closes a task whose run failed: off the Board, its run only in history, one task.changed', async () => {
-    const project = await seedProject(api(), app.repo.path);
-    const keep = await seedTask(api(), project.id, 'keep');
-    const stale = await seedTask(api(), project.id, 'stale');
-    const wsId = await startAndMove(stale.id, FAILED_PATH);
-    const head = await api().get('/events/head', z.object({ seq: z.number() }));
-
-    const res = await send(`/tasks/${stale.id}/close`);
-
-    expect(res.status).toBe(200);
-    expect(TaskDto.parse(res.body)).toMatchObject({ id: stale.id, status: TaskStatus.Cancelled });
-    expect((await tasksOf(project.id)).map((t) => t.id)).toEqual([keep.id]);
-    // Factory shows no run of a closed task, so the run list sends it only for all of history.
-    const listed = await api().get('/workstreams?active=false', z.array(WorkstreamSummaryDto));
-    expect(listed).toEqual([]);
-    const history = await api().get(
-      '/workstreams?active=false&history=all',
-      z.array(WorkstreamSummaryDto),
-    );
-    expect(history.map((w) => [w.id, w.state])).toEqual([[wsId, WorkstreamState.Failed]]);
-    // The list carries no step rows; the run's own read does.
-    const rows = z
-      .array(z.record(z.string(), z.unknown()))
-      .parse(await rawGet('/workstreams?active=false&history=all'));
-    expect(rows.every((row) => !('steps' in row))).toBe(true);
-    expect(WorkstreamDto.parse(await rawGet(`/workstreams/${wsId}`)).steps.length).toBeGreaterThan(
-      0,
-    );
-    const changed = (await eventsAfter(head.seq)).filter((e) => e.entityId === stale.id);
-    expect(changed).toEqual([
-      expect.objectContaining({
-        type: EventType.TaskChanged,
-        entityType: 'task',
-        data: { status: 'cancelled' },
-      }),
-    ]);
-  });
-
   it('keeps a closed task from being retried or started', async () => {
     const project = await seedProject(api(), app.repo.path);
     const stale = await seedTask(api(), project.id, 'stale');

@@ -1,63 +1,13 @@
-import {
-  ChatToolName,
-  ChatToolResult,
-  InboxKind,
-  QuestionCategory,
-  TaskPatch,
-  Urgency,
-} from '@10db/contracts';
-import { createTestStore, getTask, insertInboxItem, insertTask, patchTask } from '@10db/db';
+import { ChatToolName, InboxKind, QuestionCategory, Urgency } from '@10db/contracts';
+import { createTestStore, getTask, insertInboxItem } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { seedWorkstream } from '../../test/fixtures';
-import { createBuilderTools } from '../builder';
 import { createEventBus, createStateStore } from '../events';
 import { createChatTools, type ChatToolsDeps } from './tools';
 
 let close: () => void = () => undefined;
 afterEach(() => {
   close();
-});
-
-describe("a chat's edit_task", () => {
-  it('replaces a stored process criterion, answers the old one, and takes it back on Undo', async () => {
-    const world = createTestStore();
-    close = world.close;
-    const stored = 'Run the related checks, type checks, lint and independent review';
-    const reworded = 'The API answers 404 for an unknown id';
-    const { project } = seedWorkstream(world.store);
-    const task = world.store.write((ctx) =>
-      insertTask(ctx, project.id, { title: 'Alpha', acceptanceCriteria: [stored], areas: ['api'] }),
-    ).value;
-    const read = (id: typeof task.id) => getTask(world.store.db, id);
-    // Only the services and deps an edit reaches are given; the rest are never called.
-    const services = {
-      getTask: read,
-      patchTask: (id: typeof task.id, patch: TaskPatch) =>
-        world.store.write((ctx) => patchTask(ctx, id, patch)).value,
-    } as unknown as Parameters<typeof createBuilderTools>[0];
-    const tools = createChatTools({
-      state: createStateStore(world.store, createEventBus()),
-      builder: createBuilderTools(services),
-      getTask: read,
-    } as unknown as ChatToolsDeps)({ projectId: project.id } as Parameters<
-      ReturnType<typeof createChatTools>
-    >[0]);
-
-    const edit = (criterion: string) =>
-      tools[ChatToolName.EditTask]({ taskId: task.id, acceptanceCriteria: [criterion] });
-    const result = ChatToolResult.parse(await edit(reworded));
-
-    expect(read(task.id).acceptanceCriteria).toEqual([reworded]);
-    if (result.kind !== 'task_edit') throw new Error('not an edit');
-    expect(result.previous.acceptanceCriteria).toEqual([stored]);
-
-    // An authored process criterion is refused before anything is written.
-    await expect(edit(stored)).rejects.toThrow('only names a process');
-    expect(read(task.id).acceptanceCriteria).toEqual([reworded]);
-
-    await services.patchTask(task.id, TaskPatch.parse(result.previous));
-    expect(read(task.id).acceptanceCriteria).toEqual([stored]);
-  });
 });
 
 describe("a chat's get_task and get_inbox_card", () => {

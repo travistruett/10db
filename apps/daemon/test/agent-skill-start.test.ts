@@ -70,6 +70,7 @@ describe('a started daemon and the agent skill', () => {
       enabled: true,
       installable: true,
       version: VERSION,
+      installedVersion: VERSION,
       error: null,
     });
     const info = AgentSkillInfo.parse(await (await get('/agent-skill')).json());

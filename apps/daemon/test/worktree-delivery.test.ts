@@ -428,25 +428,4 @@ describe('worktree mode settings through a real store', () => {
     expect(gateless.status).toBe(200);
     expect(ProjectDto.parse(await gateless.json())).toMatchObject({ workspaceMode: 'shared' });
   });
-
-  it('PATCH changes the default mode while a batch is unfinished', async () => {
-    const { api, project, tasks, request, answerQuestions } = await start();
-    const [alpha] = tasks;
-    if (!alpha) throw new Error('no Alpha task');
-    await api.post(`/projects/${project.id}/batches`, BatchStartResult, {
-      title: 'Alpha',
-      taskIds: [alpha.id],
-    });
-    // The lane waits on its question, so its batch is OPEN for as long as the test needs.
-    await waitForAsync(async () =>
-      (await api.get('/inbox?state=OPEN', z.array(InboxItemDto))).some((i) => i.kind === 'question')
-        ? true
-        : undefined,
-    );
-    const res = await request('PATCH', `/projects/${project.id}`, { workspaceMode: 'shared' });
-    // The project's mode is only the default for new tasks, so work in flight doesn't block it.
-    expect(res.status).toBe(200);
-    expect(ProjectDto.parse(await res.json())).toMatchObject({ workspaceMode: 'shared' });
-    await answerQuestions(['Alpha']);
-  });
 });

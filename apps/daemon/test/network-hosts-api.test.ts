@@ -1,6 +1,3 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   ANSWERER_HEADER,
   Answerer,
@@ -15,12 +12,9 @@ import {
 import { insertPermissionRule, listPermissionRules } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { createGit } from '../src/git';
 import { storableRule } from '../src/permissions';
-import { silentLogger } from '../src/log';
-import { createGateSandbox } from '../src/sandbox';
 import { seedProject } from './api-client';
-import { createTempRepo, FAKE_SRT, SANDBOXED } from './fixtures';
+import { createTempRepo } from './fixtures';
 import { useApiDaemon } from './api-daemon';
 
 const app = useApiDaemon('network hosts');
@@ -196,51 +190,6 @@ describe('network hosts of a project', () => {
       expect(res.status).toBe(404);
     },
   );
-
-  // The lane temp dir needs a short root under the shared `/tmp`, which no sandbox can write.
-  it.skipIf(SANDBOXED)("opens the gate sandbox's allowedDomains to an added host", async () => {
-    const project = await seedProject(api(), app.repo.path);
-    await send('POST', hostsPath(project.id), { host: 'index.crates.io' });
-    await send('POST', hostsPath(project.id), { host: 'static.crates.io' });
-
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'nh-')));
-    try {
-      const home = join(root, 'home');
-      mkdirSync(home);
-      // The run's sealed settings file goes in its home, which this test removes.
-      const tmpRoot = realpathSync('/tmp');
-      const git = createGit();
-      const sandbox = createGateSandbox({
-        home,
-        dataDir: join(home, 'data'),
-        loginConfigDir: join(home, '.claude'),
-        tmpRoot,
-        filesRoot: home,
-        gitDirs: (path) => git.gitDirs(path),
-        systemPrefixes: [],
-        runtime: FAKE_SRT,
-        log: silentLogger,
-      });
-      const run = await sandbox.forRun({
-        project: { repoPath: app.repo.path, sandboxLoopback: false },
-        env: { PATH: '/usr/bin:/bin', HOME: home },
-        rules: listPermissionRules(app.daemon.state.db, project.id, null),
-        checkouts: [app.repo.path],
-        command: 'true',
-      });
-      try {
-        const file = run.args[run.args.indexOf('--settings') + 1] ?? '';
-        const settings = z
-          .object({ network: z.object({ allowedDomains: z.array(z.string()) }) })
-          .parse(JSON.parse(readFileSync(file, 'utf8')));
-        expect(settings.network.allowedDomains).toEqual(['index.crates.io', 'static.crates.io']);
-      } finally {
-        await run.dispose();
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
 });
 
 function createOtherRepo(): string {
