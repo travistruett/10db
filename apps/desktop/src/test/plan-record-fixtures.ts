@@ -36,6 +36,7 @@ const P1_REVISION_2 = [
 
 function planRecordDto(): PlanRecordDto {
   return PlanRecordDto.parse({
+    shapeId: RECORD_SHAPE_ID,
     projectId: RECORD_PROJECT_ID,
     title: 'Remote host',
     importedAt: AT,
@@ -46,17 +47,24 @@ function planRecordDto(): PlanRecordDto {
         key: 'p1',
         kind: 'plan',
         title: 'P1: pairing',
+        effortKey: null,
         revisions: [
           {
             number: 1,
+            bundleNumber: 1,
+            sha256: 'a'.repeat(64),
             note: 'first draft',
+            author: 'opus',
             authoredAt: '2026-11-10T08:00:00.000Z',
             createdAt: AT,
             sections: [],
           },
           {
             number: 2,
+            bundleNumber: 2,
+            sha256: 'b'.repeat(64),
             note: 'after review',
+            author: 'opus',
             authoredAt: '2026-11-12T08:00:00.000Z',
             createdAt: AT,
             sections: [],
@@ -68,10 +76,14 @@ function planRecordDto(): PlanRecordDto {
         key: 's1',
         kind: 'spec',
         title: 'Remote host spec',
+        effortKey: 'g1',
         revisions: [
           {
             number: 1,
+            bundleNumber: 1,
+            sha256: 'c'.repeat(64),
             note: '',
+            author: '',
             authoredAt: AT,
             createdAt: AT,
             sections: [],
@@ -100,10 +112,19 @@ export function planRecordHandlers() {
       ({ params }) => {
         const documentId = String(params['documentId']);
         const number = Number(params['number']);
+        const doc = record.documents.find((d) => d.id === documentId);
         const body = REVISION_BODIES[`${documentId}#${String(number)}`];
-        if (body === undefined)
+        if (doc === undefined || body === undefined)
           return HttpResponse.json({ error: 'not_found', message: 'no revision' }, { status: 404 });
-        return HttpResponse.json(PlanDocumentRevisionDto.parse({ body }));
+        return HttpResponse.json(
+          PlanDocumentRevisionDto.parse({
+            documentId,
+            key: doc.key,
+            number,
+            title: doc.title,
+            body,
+          }),
+        );
       },
     ),
     http.get(daemonUrl('/shapes/:shapeId/record/:list'), ({ params }) => {
