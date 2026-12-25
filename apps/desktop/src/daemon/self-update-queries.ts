@@ -1,7 +1,8 @@
 import { SelfUpdateStatusDto } from '@10db/contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { readJson } from './client';
 import { useDaemon } from './provider';
+import { useSettingMutation } from './queries';
 
 const selfUpdateKey = ['self-update'] as const;
 
@@ -31,34 +32,19 @@ export function useSelfUpdate() {
 
 /** Turns it on or off; null goes back to the default, which is off. */
 export function useSetSelfUpdate() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (enabled: boolean | null) =>
-      readJson(
-        await client.settings['self-update'].$put({ json: { enabled } }),
-        SelfUpdateStatusDto,
-      ),
-    onSuccess: (status) => {
-      queryClient.setQueryData(selfUpdateKey, status);
-    },
-  });
+  return useSettingMutation(selfUpdateKey, async (client, enabled: boolean | null) =>
+    readJson(await client.settings['self-update'].$put({ json: { enabled } }), SelfUpdateStatusDto),
+  );
 }
 
 /** Sets the minutes a waiting update waits before lanes pause for it; null is the default. */
 export function useSetSelfUpdateWait() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (minutes: number | null) =>
-      readJson(
-        await client.settings['self-update'].wait.$put({ json: { minutes } }),
-        SelfUpdateStatusDto,
-      ),
-    onSuccess: (status) => {
-      queryClient.setQueryData(selfUpdateKey, status);
-    },
-  });
+  return useSettingMutation(selfUpdateKey, async (client, minutes: number | null) =>
+    readJson(
+      await client.settings['self-update'].wait.$put({ json: { minutes } }),
+      SelfUpdateStatusDto,
+    ),
+  );
 }
 
 /**
@@ -67,15 +53,11 @@ export function useSetSelfUpdateWait() {
  * A failed update is tried again.
  */
 export function useInstallNow() {
-  const { client } = useDaemon();
-  const queryClient = useQueryClient();
-  return useMutation({
-    // An action, not a saved setting: a settings page's bar does not say Saved for it.
-    meta: { quiet: true },
-    mutationFn: async () =>
+  return useSettingMutation(
+    selfUpdateKey,
+    async (client) =>
       readJson(await client.settings['self-update']['install-now'].$post(), SelfUpdateStatusDto),
-    onSuccess: (status) => {
-      queryClient.setQueryData(selfUpdateKey, status);
-    },
-  });
+    // An action, not a saved setting: a settings page's bar does not say Saved for it.
+    { quiet: true },
+  );
 }
