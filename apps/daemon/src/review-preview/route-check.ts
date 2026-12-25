@@ -109,6 +109,8 @@ function admits(source: string, origin: string): boolean {
   const wanted = new URL(origin);
   const token = source.toLowerCase().replace(/\/$/, '');
   if (token === '*' || token === wanted.protocol) return true;
+  // A browser lets an `http:` source match https too.
+  if (token === 'http:' && wanted.protocol === 'https:') return true;
   // A host source needs no scheme.
   if (token === origin.toLowerCase() || token === wanted.host) return true;
   const wild = /^(https?:\/\/)?\*\.([a-z0-9.-]+)$/.exec(token);
