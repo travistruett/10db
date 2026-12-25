@@ -108,7 +108,6 @@ async function watchInLine(
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: true,
     landing: {
       catchUp: () => undefined,
       restartCi: () => true,
@@ -258,7 +257,6 @@ describe('the landing line in the pull request watch', () => {
       ctx: h.ctx,
       clock,
       intervalMs: INTERVAL,
-      ciFix: true,
       landing: {
         catchUp: () => undefined,
         restartCi: () => true,

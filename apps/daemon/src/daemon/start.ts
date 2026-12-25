@@ -4281,7 +4281,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const prWatch = createPrWatch({
     ctx: delivery,
     clock,
-    ciFix: true,
     startTask: (taskId) => {
       startBaseFix(taskId);
     },

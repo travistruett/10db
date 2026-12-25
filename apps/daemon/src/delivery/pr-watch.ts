@@ -358,11 +358,6 @@ export function createPrWatch(input: {
    */
   readonly afterRound?: (signal: AbortSignal) => Promise<void>;
   /**
-   * Starts a fix when a pull request's required check fails, putting the failing job's full log in
-   * the fix batch's copy for its lane to read. Without it the watch only reads and records.
-   */
-  readonly ciFix?: true;
-  /**
    * Starts the fix task of a base branch that stays red (`fileBaseFix`). Without it no such task is
    * filed, and a failure that outlives the wait on the base is each pull request's own.
    */
@@ -394,8 +389,7 @@ export function createPrWatch(input: {
    */
   readonly atCeiling?: AtCeiling;
 }): PrWatch {
-  const { ctx, clock, budget, afterRound, ciFix, startTask, endFixes, landing, landingLine } =
-    input;
+  const { ctx, clock, budget, afterRound, startTask, endFixes, landing, landingLine } = input;
   const queueStalled: QueueStalled = input.queueStalled ?? (() => false);
   const atCeiling: AtCeiling = input.atCeiling ?? (() => false);
   /**
@@ -1502,7 +1496,6 @@ export function createPrWatch(input: {
     const held = byName([]);
     const repo = root.repo;
     if (
-      ciFix === undefined ||
       read?.state !== PrState.Open ||
       root.ciFixOf !== null ||
       required === null ||
@@ -2195,9 +2188,8 @@ export function createPrWatch(input: {
             const { failingChecks } = read.report ?? read;
             const own = failingChecks.filter((c) => !base.has(c.name));
             // The base's card covers a failure all the base's only when 10db follows the base for this
-            // pull request: a fix-capable watch, a required check, no queue, no conflict.
+            // pull request: a required check, no queue, no conflict.
             const covered =
-              ciFix !== undefined &&
               root.ciFixOf === null &&
               queue === false &&
               read.mergeBlocked !== MergeBlocked.Conflicts &&
@@ -2215,7 +2207,6 @@ export function createPrWatch(input: {
       // Whether this round may start a correction of the failing checks, or wait on another's. A pull
       // request that conflicts runs no workflow, so its failing checks are stale.
       const mayCorrect =
-        ciFix !== undefined &&
         root.ciFixOf === null &&
         read?.state === PrState.Open &&
         queue === false &&

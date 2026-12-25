@@ -47,7 +47,6 @@ function watcher(
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: true,
     ...extra,
   });
   watches.push(w);

@@ -35,7 +35,6 @@ function watching(): { asked: string[]; w: PrWatch } {
     ctx: h.ctx,
     clock,
     intervalMs: INTERVAL,
-    ciFix: true,
     landing: {
       catchUp: (id) => asked.push(`catch-up ${id}`),
       lineBusyNow: () => null,
