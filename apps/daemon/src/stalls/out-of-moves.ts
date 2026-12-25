@@ -1,4 +1,4 @@
-import { ClaimKind, NotFoundError, WorkstreamState, type TaskId } from '@10db/contracts';
+import { ClaimKind, WorkstreamState, type TaskId, orNull } from '@10db/contracts';
 import {
   activeClaims,
   getProject,
@@ -91,13 +91,7 @@ function holdsOf(
 }
 
 function titleOf(db: DbReader, taskId: TaskId | null): string | null {
-  if (taskId === null) return null;
-  try {
-    return getTask(db, taskId).title;
-  } catch (error) {
-    if (error instanceof NotFoundError) return null;
-    throw error;
-  }
+  return taskId === null ? null : orNull(() => getTask(db, taskId).title);
 }
 
 /**

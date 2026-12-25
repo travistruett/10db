@@ -11,7 +11,6 @@ import {
   InvalidError,
   isTerminal,
   mintId,
-  NotFoundError,
   TaskStatus,
   StepRole,
   UNFINISHED_BATCH_STATES,
@@ -62,6 +61,7 @@ import {
   releaseMergeWait,
   type WriteContext,
 } from '@10db/db';
+import { findBatch } from './shared-ci-fix';
 import { githubRepoOf, PrState } from '../github';
 import {
   insertJoinedWorkstream,
@@ -794,14 +794,9 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
     const [taskId] = input.taskIds;
     if (input.batchId === undefined || taskId === undefined || input.taskIds.length !== 1)
       return false;
-    let batch: BatchDto;
-    try {
-      batch = getBatch(db, input.batchId);
-    } catch (error) {
-      if (error instanceof NotFoundError) return false;
-      throw error;
-    }
+    const batch = findBatch(db, input.batchId);
     if (
+      batch === undefined ||
       batch.projectId !== project.id ||
       (batch.state !== BatchState.Open && batch.state !== BatchState.Failed) ||
       getLocalCopy(db, batch.id) === null
@@ -971,13 +966,8 @@ export function createBatchStarter(ctx: DeliveryContext): BatchStarter {
    * has finished, is refused here saying so, since the shared join can't tell what is wrong with it.
    */
   function copyBatchOf(project: ProjectDto, batchId: BatchId): BatchDto | undefined {
-    let batch: BatchDto;
-    try {
-      batch = getBatch(db, batchId);
-    } catch (error) {
-      if (error instanceof NotFoundError) return undefined;
-      throw error;
-    }
+    const batch = findBatch(db, batchId);
+    if (batch === undefined) return undefined;
     if (batch.projectId !== project.id)
       throw new ConflictError(`Batch "${batch.title}" is not a batch of ${project.name}`);
     // A finished copy may keep its worktree path (retiring keeps a worktree holding unseeded

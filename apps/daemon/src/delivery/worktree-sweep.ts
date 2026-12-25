@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { BatchId, ChatId, NotFoundError, WorkPlace, type ProjectDto } from '@10db/contracts';
+import { BatchId, ChatId, WorkPlace, type ProjectDto, orNull } from '@10db/contracts';
 import { deleteAppSetting, getChat, listActiveProjects, setChatWork, type ChatRow } from '@10db/db';
 import { findBatch } from './shared-ci-fix';
 import type { StateStore } from '../events';
@@ -175,12 +175,7 @@ export async function removeOrphanedWorktree(
 
 /** The chat with `id`, or undefined when no row has it. */
 function findChat(state: StateStore, id: ChatId): ChatRow | undefined {
-  try {
-    return getChat(state.db, id);
-  } catch (error) {
-    if (error instanceof NotFoundError) return undefined;
-    throw error;
-  }
+  return orNull(() => getChat(state.db, id)) ?? undefined;
 }
 
 /**
