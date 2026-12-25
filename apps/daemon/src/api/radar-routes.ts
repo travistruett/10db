@@ -39,10 +39,12 @@ export interface RadarRoutes {
   task(id: ResearchFindingId, body: FindingTaskBody): Promise<ResearchFindingDto>;
   notDoing(id: ResearchFindingId, body: FindingNotDoingBody): ResearchFindingDto;
   principle(id: ResearchFindingId, body: FindingPrincipleBody): ResearchFindingDto;
+  /** Records a decision the run proposed for the finding. */
   decision(id: ResearchFindingId, body: FindingDecisionBody): ResearchFindingDto;
   discuss(id: ResearchFindingId, body: FindingDiscussBody): ResearchFindingDto;
+  /** A chat about the whole report; changes no finding. */
   discussReport(id: ResearchRunId, body: ReportDiscussBody): ReportDiscussDto;
-  /** Archives a settled one-off check, or brings it back; a 409 names why not. */
+  /** Archives a settled one-off check or brings it back; a 409 names why not. An archived report's open card closes. */
   archiveRun(id: ResearchRunId, archived: boolean): ResearchRunDto;
   /** Names a report; the builder's name replaces the one the run filed. */
   renameRun(id: ResearchRunId, name: string): ResearchRunDto;
