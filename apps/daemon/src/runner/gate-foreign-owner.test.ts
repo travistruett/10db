@@ -15,10 +15,14 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTempRepo, isolatedGitEnv, waitFor, type TempDir } from '../../test/fixtures';
+import {
+  createTempRepo,
+  isolatedGitEnv,
+  waitFor,
+  type TempDir,
+  writeIn,
+} from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { createEventBus, createStateStore } from '../events';
 import { createGit } from '../git';
@@ -196,10 +200,7 @@ describe('foreignOwner', () => {
     const holdOf = (id: WorkstreamId) => (id === beta.id ? ['src/api/a.py'] : null);
     const checkout = (repo = createTempRepo()).path;
     const [x, y] = ['src/ui/x.py', 'src/web/y.py'] as const;
-    const write = (path: string, text: string) => {
-      mkdirSync(dirname(join(checkout, path)), { recursive: true });
-      writeFileSync(join(checkout, path), text);
-    };
+    const write = (path: string, text: string) => writeIn(checkout, path, text);
     const commit = (path: string) => {
       for (const args of [
         ['add', path],

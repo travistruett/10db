@@ -155,11 +155,6 @@ const stranded = (source: string) => ({
 const noTeardown = { configured: false, source: null };
 
 describe('10db-task project --app, bundled, against the real daemon', () => {
-  // Value: protects=a harness reads which app and sign-in each place really uses, from configuration alone;
-  // fails_when=a copy-only, profile or switched-off setting reads as the folder's, a sign-in with no copy app
-  // reads as usable, a command or path is printed, or the guide or help disagrees with the read;
-  // why_new=core pure rule table over the app's command helpers; no_claim=no command, app, sign-in or capture
-  // is run, so nothing here says any of them works.
   it('tells the folder settings and the copy settings apart and runs nothing', async () => {
     const created = await createProject('widgets');
     const patch = (body: Record<string, unknown>) =>

@@ -1,5 +1,3 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import {
   Effort,
   mintId,
@@ -18,7 +16,7 @@ import {
 import { getPassProgress, listTaskThread, offeredText, patchProject, patchTask } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { tempDir } from '../../test/fixtures';
+import { tempDir, writeIn } from '../../test/fixtures';
 import type { AgentAdapter } from '../sessions';
 import { resolveStepPlan } from '../team';
 import type { PutBackKeptWork } from './index';
@@ -138,11 +136,7 @@ async function openedPass(): Promise<{ passId: PassId; settings: TaskDto; people
   return { passId: opened.pass.id, settings, people };
 }
 
-function write(path: string, content: string): void {
-  const file = join(h.repo, path);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content);
-}
+const write = (rel: string, text: string) => writeIn(h.repo, rel, text);
 
 const review = (deps: Parameters<typeof reviewPassTip>[0], passId: PassId, sha: string) =>
   reviewPassTip(deps, {

@@ -140,6 +140,25 @@ function incident(): number[] {
   return loops;
 }
 
+/** Timers that only fire when the test says so. */
+function manualTimers(): {
+  readonly ticks: (() => void)[];
+  readonly timers: NonNullable<LaneProcessWatchDeps['timers']>;
+} {
+  const ticks: (() => void)[] = [];
+  return {
+    ticks,
+    timers: {
+      setTimeout(fn) {
+        ticks.push(fn);
+        return { cancel: () => undefined };
+      },
+    },
+  };
+}
+/** Lets the round a timer started finish: everything it awaits is already settled. */
+const settle = () => new Promise((r) => setImmediate(r));
+
 describe('a lane process watch', () => {
   it('stops everything the session started when it ends: subshells, loops whose parents died, what they started later, what ignores SIGTERM; never a reused pid', async () => {
     const loops = incident();
@@ -184,24 +203,19 @@ describe('a lane process watch', () => {
 
   it('keeps a started app whose command returned before a sample saw it: the root’s group outlives the root', async () => {
     world.add(200, DAEMON, 200); // the command's shell, a group leader
-    let tick: (() => void) | undefined;
+    const { ticks, timers } = manualTimers();
     const watch = createLaneProcessWatch({
       ...deps(),
       ledger: null,
       keepRootGroup: true,
-      timers: {
-        setTimeout(fn) {
-          tick = fn;
-          return { cancel: () => undefined };
-        },
-      },
+      timers,
     });
     await watch.track({ pid: 200, startedAt: null });
     // The command backgrounds a server and returns; the next sample finds only the server.
     world.add(600, 200, 200, 'Thu Oct 30 12:00:06 2026');
     world.die(200);
-    tick?.();
-    await new Promise((r) => setImmediate(r));
+    ticks.shift()?.();
+    await settle();
     expect(watch.members().map((m) => m.pid)).toEqual([600]);
     await watch.end();
     expect(world.has(600)).toBe(false);
@@ -209,27 +223,22 @@ describe('a lane process watch', () => {
 
   it('forgets the root’s group once it is empty, so a group that reuses its id is never signalled', async () => {
     world.add(200, DAEMON, 200);
-    let tick: (() => void) | undefined;
+    const { ticks, timers } = manualTimers();
     const watch = createLaneProcessWatch({
       ...deps(),
       ledger: null,
       keepRootGroup: true,
-      timers: {
-        setTimeout(fn) {
-          tick = fn;
-          return { cancel: () => undefined };
-        },
-      },
+      timers,
     });
     await watch.track({ pid: 200, startedAt: null });
     world.die(200);
-    tick?.();
-    await new Promise((r) => setImmediate(r));
+    ticks.shift()?.();
+    await settle();
     // Another program's group leader takes the id, with a child of its own.
     world.add(200, DAEMON, 200, 'Thu Oct 30 12:00:09 2026');
     world.add(201, 200, 200, 'Thu Oct 30 12:00:09 2026');
-    tick?.();
-    await new Promise((r) => setImmediate(r));
+    ticks.shift()?.();
+    await settle();
     expect(watch.members()).toEqual([]);
     await watch.end();
     expect(world.has(200)).toBe(true);
@@ -237,23 +246,6 @@ describe('a lane process watch', () => {
   });
 
   describe('when the session’s start time could not be read as it started', () => {
-    /** Timers that only fire when the test says so. */
-    function manualTimers(): {
-      readonly ticks: (() => void)[];
-      readonly timers: NonNullable<LaneProcessWatchDeps['timers']>;
-    } {
-      const ticks: (() => void)[] = [];
-      return {
-        ticks,
-        timers: {
-          setTimeout(fn) {
-            ticks.push(fn);
-            return { cancel: () => undefined };
-          },
-        },
-      };
-    }
-    const settle = () => new Promise((r) => setImmediate(r));
     const failingPs = (): Promise<readonly ProcessRow[]> =>
       Promise.reject(new Error('ps: fork failed'));
 
@@ -341,7 +333,7 @@ describe('a lane process watch', () => {
       world.add(300, 200, 300);
       world.add(400, 300, 300);
       clock.advance(1_000);
-      await new Promise((r) => setImmediate(r));
+      await settle();
       // The file a reader opened is still the whole ledger it was; the name holds the next one.
       expect(readFileSync(held, 'utf8')).toBe(before);
       const after = JSON.parse(readFileSync(ledger, 'utf8')) as { members: { pid: number }[] };
@@ -400,22 +392,17 @@ describe('a lane process watch', () => {
     it('stops it by a file it holds open or its working dir in the lane’s temp dir, reading each orphan once, and never takes a job for working in the checkout alone', async () => {
       setup();
       const ledger = createProcessLedger(dir);
-      const ticks: (() => void)[] = [];
+      const { ticks, timers } = manualTimers();
       const watch = createLaneProcessWatch({
         ...watchDeps(ledger),
-        timers: {
-          setTimeout(fn) {
-            ticks.push(fn);
-            return { cancel: () => undefined };
-          },
-        },
+        timers,
       });
       await watch.track(ROOT);
       // Each new orphan's open files are read once, not on every sample.
       const reads = world.pathReads;
       for (let n = 0; n < 3; n += 1) {
         ticks.shift()?.();
-        await new Promise((r) => setImmediate(r));
+        await settle();
       }
       expect(world.pathReads).toBe(reads);
       // Another lane in the same checkout runs `pnpm dev > dev.log 2>&1 &`, and the builder runs
@@ -429,7 +416,7 @@ describe('a lane process watch', () => {
       world.files.set(810, [`${CHECKOUT}/apps/web/nohup.out`]);
       // A sample runs while they do.
       ticks.shift()?.();
-      await new Promise((r) => setImmediate(r));
+      await settle();
       const seen = JSON.parse(readFileSync(ledger, 'utf8')) as { members: { pid: number }[] };
       expect(seen.members.map((m) => m.pid)).toEqual(expect.arrayContaining([600, 610]));
       expect(seen.members.filter((m) => [800, 801, 810].includes(m.pid))).toEqual([]);
@@ -524,7 +511,7 @@ describe('a lane process watch', () => {
     await watch.track(ROOT);
     failing.table = true;
     clock.advance(1_000);
-    await new Promise((r) => setImmediate(r));
+    await settle();
     expect([...new Set(failures)].sort()).toEqual(['ledger', 'open_paths', 'table']);
   });
 });
@@ -594,7 +581,7 @@ describe('the jobs a session leaves at the end of a turn', () => {
     // A sample sees the shell and its job; then the shell exits, so the job goes to launchd and keeps
     // the shell's group, and the job forks once more into that group after the last sample.
     ticks.shift()?.();
-    await new Promise((r) => setImmediate(r));
+    await settle();
     world.die(300);
     world.add(403, 1, 300, T1, '/usr/bin/node');
     expect(world.has(300)).toBe(false);
@@ -821,8 +808,6 @@ describe('processes left by a daemon that died', () => {
 });
 
 describe('a sweep of the ledgers while the daemon runs', () => {
-  /** Lets the round a timer started finish: everything it awaits is already settled. */
-  const settle = () => new Promise((r) => setImmediate(r));
   const SWEEP_PAUSE = 30_000;
 
   it('stops what a kept ledger names once the machine can be read, and never touches a held one', async () => {
@@ -890,15 +875,10 @@ describe('a sweep of the ledgers while the daemon runs', () => {
       JSON.stringify({ version: 1, members: [{ pid: 400, pgid: 400, startedAt: T1 }] }),
     );
     // Timers whose cancel does nothing, fired by hand.
-    const armed: (() => void)[] = [];
+    const { ticks: armed, timers } = manualTimers();
     const sweep = createLedgerSweep(dir, {
       ...deps(),
-      timers: {
-        setTimeout(fn) {
-          armed.push(fn);
-          return { cancel: () => undefined };
-        },
-      },
+      timers,
     });
     sweep.later();
     sweep.stop();

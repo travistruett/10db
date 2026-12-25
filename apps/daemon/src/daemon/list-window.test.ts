@@ -79,9 +79,6 @@ describe('windowTaskIds', () => {
   });
 
   it('ranks fifty visible tasks without spending a history place on a live setup task', () => {
-    // Value: protects=the Board keeps its promised visible history while setup work runs;
-    //   fails_when=a hidden setup row consumes one of fifty settled places;
-    //   why_new=escaped bug; no_claim=the setup run is safe to start
     const { store, close } = createTestStore();
     try {
       const project = seedProject(store);

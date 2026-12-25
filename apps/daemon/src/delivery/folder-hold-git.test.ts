@@ -1,15 +1,9 @@
-import {
-  ConversationOwnerKind,
-  ConversationProfile,
-  ConversationState,
-  EventType,
-  mintId,
-  type ChatId,
-} from '@10db/contracts';
-import { getBatch, getBatchRow, getChat, insertChat, insertConversation, schema } from '@10db/db';
+import { ConversationState, EventType, type ChatId } from '@10db/contracts';
+import { getBatch, getBatchRow, getChat, schema } from '@10db/db';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import { seedChat } from '../../test/fixtures';
 
 // Sessions spec §7.3: 10db's own git work (a batch's cut and its switch back) never moves Your
 // folder's branch under a chat's turn: it is refused or waits, naming the chat, and holds the folder itself
@@ -21,22 +15,9 @@ afterEach(() => {
 });
 
 function chat(title: string): ChatId {
-  return h.state.write((ctx) => {
-    const id = mintId('Chat');
-    const conv = insertConversation(ctx, {
-      projectId: h.project.id,
-      owner: { kind: ConversationOwnerKind.Chat, id },
-      profile: ConversationProfile.Explore,
-      state: ConversationState.IdleCold,
-    });
-    return insertChat(ctx, {
-      id,
-      projectId: h.project.id,
-      conversationId: conv.id,
-      title,
-      tabPosition: 0,
-    }).id;
-  });
+  return h.state.write(
+    (ctx) => seedChat(ctx, h.project.id, { title, state: ConversationState.IdleCold }).id,
+  );
 }
 
 /** Lets queued jobs and git subprocess starts run, so a job that was going to act has acted. */

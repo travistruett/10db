@@ -13,8 +13,6 @@ const pkg = (
   manager: PackageManager = PackageManager.Pnpm,
 ): WebPackage => ({ dir, scripts, manager });
 
-// Value: protects=the port-taking form of each framework's dev command; fails_when=a framework's
-// flags or the package chosen change; why_new=pure rule table; no_claim=the framework honours the flags
 describe('inferServeCommand', () => {
   const cases: readonly {
     name: string;

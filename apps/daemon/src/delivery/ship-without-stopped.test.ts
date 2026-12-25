@@ -48,9 +48,6 @@ function recordCommit(workstreamId: WorkstreamId, path: string, sha: string): vo
 }
 
 describe('a batch whose last run was stopped by its review', () => {
-  // Value: protects=a batch never ships around a run 10db is about to try again, and ships without one it parked;
-  // fails_when=it ships or reverts the run while 10db decides, or waits for ever on a parked run;
-  // why_new=core recovery and git: what a pull request holds; no_claim=how 10db decides.
   it('ships without that run on its own: the copy lands the finished work, and the stopped run keeps a card with no Ship anyway', async () => {
     const alpha = inCopy('Alpha');
     const started = h.starter.startTask(alpha.id);

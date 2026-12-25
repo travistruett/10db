@@ -5,9 +5,6 @@ import { join } from 'node:path';
 import { grepGlobRefused, linkRefusal, refusedRead, targetRefused } from './read-paths';
 import { refusedShell } from './shell-reads';
 
-// Value: protects=secrets stay out of a research run's prompt; fails_when=a topic read names .env, a path outside
-// the project or git's files and is read; why_new=the reading-secrets limit at a new boundary; no_claim=every
-// sensitive file name, which is the sandbox's own list
 describe('refusedRead', () => {
   it('refuses secrets, git files and paths outside the project, and allows ordinary files and templates', () => {
     const rows: [string, boolean][] = [

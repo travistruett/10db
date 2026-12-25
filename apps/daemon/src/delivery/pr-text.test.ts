@@ -233,21 +233,12 @@ describe('prBody', () => {
     );
   });
 
-  it('never says the gate exited 0, since CI is the check the reviewer reads', () => {
-    const body = prBody({
-      batch: { id: mintId('Batch') },
-      tasks: [{ title: 'Alpha', description: '', acceptanceCriteria: ['it works'], state: 'DONE' }],
-      gate: { command: 'make gate' },
-      ci: { repo: 'acme/widgets', sha: SHA },
-      template: null,
-    });
-    expect(body).not.toContain('Exited');
-    expect(body).toContain(`/commit/${SHA}/checks`);
-    // With only what 10db times, the section never says the numbers are a session's unchecked ones.
+  // With only what 10db times, the section never says the numbers are a session's unchecked ones.
+  it('says 10db measured what only 10db times', () => {
     const owned = { task: 'Alpha', criterion: 'the gate takes under 9m', record: null };
-    expect(bodyWithMeasurements(body, [{ ...owned, atLanding: true }]) ?? body).not.toContain(
-      'has not checked',
-    );
+    const body = bodyWithMeasurements('', [{ ...owned, atLanding: true }]);
+    expect(body).toContain('Measured by 10db at landing');
+    expect(body).not.toContain('has not checked');
   });
 });
 

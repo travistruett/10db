@@ -1,5 +1,12 @@
-import { mintId, TaskDto, type BatchState, type LandingTarget, type TaskId } from '@10db/contracts';
+import {
+  mintId,
+  type TaskDto,
+  type BatchState,
+  type LandingTarget,
+  type TaskId,
+} from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
+import { taskDto } from '../../test/fixtures';
 import { goalJoin, startPairs, type GoalShipping } from './goal-batches';
 
 const GOAL_A = mintId('Goal');
@@ -22,44 +29,18 @@ function setup(specs: Record<string, Spec>): {
   task: (name: string) => TaskDto;
   shipping: GoalShipping;
 } {
-  const now = new Date(0).toISOString();
   const groupId = mintId('LandingGroup');
   const made = new Map<string, { task: TaskDto; spec: Spec }>();
   for (const [name, spec] of Object.entries(specs)) {
     const id: TaskId = mintId('Task');
     made.set(name, {
       spec,
-      task: TaskDto.parse({
+      task: taskDto({
         id,
-        projectId: mintId('Project'),
         title: name,
-        why: '',
-        description: '',
-        acceptanceCriteria: ['it works'],
-        areas: ['api'],
-        landing: { kind: 'base' },
-        workspaceMode: 'worktree',
-        placementReason: null,
-        status: 'open',
-        boardOrder: 0,
-        boardColumnId: null,
         dependsOn: (spec.dependsOn ?? []).map((on) => made.get(on)?.task.id),
-        boardStatus: 'backlog',
-        workstreamId: null,
-        modelSetting: null,
-        rigor: null,
-        rigorSource: null,
-        effectiveRigorSource: 'default',
-        effectiveRigorReason: null,
-        kindsOff: [],
-        sizedByRules: true,
-        kinds: [],
-        effortPin: null,
-        effectiveRigor: 'standard',
         goalId: spec.goal === undefined ? GOAL_A : spec.goal,
         ...(spec.landingGroup ? { landingGroupId: groupId } : {}),
-        createdAt: now,
-        updatedAt: now,
       }),
     });
   }

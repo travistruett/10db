@@ -1,8 +1,7 @@
-import { readAppPreviewHealth } from '../app-preview-health';
 import { createHash } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import {
   EventType,
   EvidenceKind,
@@ -49,12 +48,16 @@ import {
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { copyAppRuntime } from '../../test/copy-app-runtime';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  recoverOn,
+} from '../../test/delivery-harness';
 import { noisePng, pngImage } from '../../test/png';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { fakeSlack } from '../../test/fake-slack';
-import { createSignInReporter, startPictures, writePicture, type Pictures } from '../pictures';
+import { writePicture, type Pictures } from '../pictures';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import type { Git } from '../git';
@@ -63,9 +66,9 @@ import { createGateRunner } from '../verify';
 import { createSlackClient } from '../slack';
 import { ManualClock } from '../clock';
 import { pageScreensOf, picturePlan, postedImages } from './pr-pictures';
-import { SANDBOXED, waitFor } from '../../test/fixtures';
+import { SANDBOXED, waitFor, writeIn } from '../../test/fixtures';
 import { alive, orphanGateGroup } from '../../test/orphan-gate';
-import { recoverBatches, type PutBackKeptWork } from './index';
+import type { PutBackKeptWork } from './index';
 import { createPassChecks } from './pass-checks';
 import { createPassPullRequests, type PassPullRequests } from './pass-pr';
 import {
@@ -148,11 +151,7 @@ function setup(
 /** The folder of the open pass's copy, where its pages are worked and signed off. */
 let copy = '';
 
-function write(path: string, content: string): void {
-  const file = join(copy, path);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content);
-}
+const write = (rel: string, text: string) => writeIn(copy, rel, text);
 
 async function openedPass(): Promise<{ passId: PassId; settings: TaskDto; people: TaskDto }> {
   const settings = h.addTask('Settings page', { areas: ['settings'] });
@@ -936,9 +935,6 @@ describe('Pictures to Slack', () => {
   });
 });
 
-// Value: protects=a replayed story is posted as its GIF once, and a failed one falls back with its step;
-// fails_when=the replay, its keep or the plan drops the GIF or posts it twice; why_new=core: what leaves the
-// Mac, through the verdict's wiring; no_claim=Playwright plays it (the live case).
 describe('a task whose page looks the same', () => {
   /** Slack, the project's channel, and the pictures service over the fake camera, as the daemon wires them. */
   function slackOver(options?: {
@@ -978,38 +974,40 @@ describe('a task whose page looks the same', () => {
 
   /** The pictures service over a fake camera: its start-up catch-up judges, composes and replays what is owed. */
   function startPicturesOver(cam: FakeCamera, need: PicturesNeed | null = null): Pictures {
-    return startPictures({
-      state: h.ctx.state,
-      bus: h.bus,
-      camera: cam,
-      appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-      daemonPort: Promise.resolve(8800),
-      prepareBrowser: () => undefined,
-      git: h.git,
-      signIn: {
-        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-        dataDir: h.dataDir,
-        now: () => Date.now(),
-        sessionEnv: () => ({}),
-        rules: () => [],
-        checkouts: () => [],
-        answers: () => Promise.resolve(true),
-        stacks: {
-          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-          stackOnPort: () => Promise.resolve([]),
-        },
-        copyName: () => null,
-        statusAt: () => Promise.resolve(200),
-      },
-      signInReporter: createSignInReporter({ state: h.ctx.state }),
-      appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
-      dataDir: h.dataDir,
-      clock: new ManualClock(),
-      logger: silentLogger,
-      devUi: null,
+    return picturesOver(h, cam, {
       picturesNeed: () => need,
       onAfterCapture: (taskId) => poster?.announceTask(taskId),
     });
+  }
+
+  /** Stores a picture of `route` for the task, with the text the page showed if given. */
+  function stored(
+    task: TaskDto,
+    kind: ScreenKind,
+    route: string,
+    bytes: Uint8Array,
+    ariaText: string | null = null,
+  ): void {
+    const file = writePicture(h.dataDir, bytes);
+    h.state.write((w) =>
+      insertTaskScreen(w, {
+        taskId: task.id,
+        turnId: null,
+        kind,
+        route,
+        viewport: { width: 1440, height: 900 },
+        theme: 'default',
+        sha256: file.sha256,
+        size: bytes.length,
+        width: 1440,
+        height: 900,
+        storedPath: file.storedPath,
+        keptSha: null,
+        settled: true,
+        pageTime: '2000-01-01T00:00:00.000Z',
+        ariaText,
+      }),
+    );
   }
 
   /**
@@ -1032,32 +1030,11 @@ describe('a task whose page looks the same', () => {
             const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
             return insertWorkstream(w, task.id, { first }).id;
           });
-    const stored = (kind: ScreenKind, route: string, bytes: Uint8Array): void => {
-      const file = writePicture(h.dataDir, bytes);
-      h.state.write((w) =>
-        insertTaskScreen(w, {
-          taskId: task.id,
-          turnId: null,
-          kind,
-          route,
-          viewport: { width: 1440, height: 900 },
-          theme: 'default',
-          sha256: file.sha256,
-          size: bytes.length,
-          width: 1440,
-          height: 900,
-          storedPath: file.storedPath,
-          keptSha: null,
-          settled: true,
-          pageTime: '2000-01-01T00:00:00.000Z',
-          ariaText: (kind === 'after' ? texts[route] : undefined) ?? null,
-        }),
-      );
-    };
     for (const [route, look] of Object.entries(routes)) {
-      if (look !== 'new') stored('before', route, pngImage(64, 64));
+      if (look !== 'new') stored(task, 'before', route, pngImage(64, 64));
       // The same pixels in other bytes, or another picture.
-      stored('after', route, look === 'same' ? pngImage(64, 64, 9) : noisePng(64, 64));
+      const after = look === 'same' ? pngImage(64, 64, 9) : noisePng(64, 64);
+      stored(task, 'after', route, after, texts[route]);
     }
     h.state.write((w) => {
       if (run !== null && pageAnswer !== undefined) {
@@ -1183,26 +1160,7 @@ describe('a task whose page looks the same', () => {
     const task = finished('Page', {}, '/people');
     poster?.announceTask(task.id);
     await waitFor(() => slack.posts.length > 0 || undefined);
-    const bytes = noisePng(64, 64);
-    const file = writePicture(h.dataDir, bytes);
-    h.state.write((w) =>
-      insertTaskScreen(w, {
-        taskId: task.id,
-        turnId: null,
-        kind: 'after',
-        route: '/people',
-        viewport: { width: 1440, height: 900 },
-        theme: 'default',
-        sha256: file.sha256,
-        size: bytes.length,
-        width: 1440,
-        height: 900,
-        storedPath: file.storedPath,
-        keptSha: null,
-        settled: true,
-        pageTime: '2000-01-01T00:00:00.000Z',
-      }),
-    );
+    stored(task, 'after', '/people', noisePng(64, 64));
     const pictures = startPicturesOver(new FakeCamera(), PicturesNeed.Pictures);
     try {
       await waitFor(() => getPictureVerdict(h.ctx.state.db, task.id) ?? undefined);
@@ -1540,18 +1498,7 @@ async function reapsTheGate(name: string, abandoned: boolean): Promise<void> {
         abandonPassAndBatch(w, passId);
       });
 
-    await recoverBatches({
-      folderHold: h.ctx.folderHold,
-      jobs: h.jobs,
-      state: h.state,
-      git: h.git,
-      inbox: h.inbox,
-      processes: systemProcesses,
-      shipper: h.shipper,
-      starter: h.starter,
-      logger: silentLogger,
-      worktrees: { ctx: h.ctx, root: h.worktreeRoot },
-    });
+    await recoverOn(h);
 
     await gate.exited;
     await waitFor(() => !alive(gate.grandchildPid));

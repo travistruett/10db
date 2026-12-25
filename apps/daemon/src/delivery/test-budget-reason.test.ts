@@ -48,11 +48,6 @@ function ciSays(base: string, tip: string, body: string): boolean {
   return checkTestBudget({ diff, codeLines: 0, body }).ok;
 }
 
-// Value: protects=a pull request over the unit-test budget gets the Test-budget line only when every
-// commit that added tests names a core area or an escaped bug, and the line clears CI's check;
-// fails_when=the line is written for a commit with no such card, or CI still fails with it;
-// why_new=the budget check's escape is a rule of 10db's own pull requests; no_claim=the daemon's
-// count equals CI's for every diff.
 it('writes the Test-budget line when every commit adding tests has a core or escaped-bug card, and not when one has none', async () => {
   const base = await git.head(repo.path);
   const bug = await commitTests(

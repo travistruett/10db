@@ -1,10 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getBatch, listWorkstreams } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
-import { isolatedGitEnv, tempDir, type TempDir } from '../../test/fixtures';
+import { tempDir, type TempDir, gitIn } from '../../test/fixtures';
 
 const SECRET = 'NOT FOR THE PULL REQUEST 7f3a';
 
@@ -14,13 +13,6 @@ afterEach(() => {
   h.close();
   outside.cleanup();
 });
-
-/** git in the checkout the batch is built in, as a lane's commits would land there. */
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' })
-    .toString()
-    .trim();
-}
 
 /** A file outside every checkout, as a lane would point a link at it. */
 function secretFile(): string {

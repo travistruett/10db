@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ShotOutcome } from './camera';
 import { shotOutcome, type PageLoad } from './shot-outcome';
 
-// Value: protects=a picture of a page whose own data requests fail on the server is never a clean shot;
-// fails_when=the app's error card (its API answering 500) is paired and posted as the task's change;
-// why_new=escaped bug (an Ampsio landing's Slack post showed "Accounts did not load" as its /accounts
-// change while the shared backend failed); no_claim=the camera sees each response, or the post's words.
+// A landing once posted "Accounts did not load" as its change while the shared backend failed.
 
 const APP = 'http://127.0.0.1:8800';
 const LOADED: PageLoad = {

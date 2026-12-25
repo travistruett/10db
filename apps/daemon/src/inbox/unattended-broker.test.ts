@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DEFAULT_HAZARDS, mintId } from '@10db/contracts';
 import { createTestStore, insertPermissionRule, listInbox, listSkipsForWorkstream } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { seedWorkstream } from '../../test/fixtures';
+import { seedWorkstream, NO_GIT } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
 import { protectedReads, SYSTEM_DOC_ROOTS, type FileAccessContext } from '../sandbox';
@@ -13,12 +13,6 @@ import { createInboxService, createPermissionBroker, type InboxService } from '.
 
 // T4 Task 4 (trust line §5, Review Focus 1): a lane nobody watches never waits on the broker. Every
 // branch that would raise a card skips the call, records it, and opens nothing.
-
-const NO_GIT = {
-  commitAt: () => Promise.reject(new Error('no repository')),
-  folderAt: () => Promise.reject(new Error('no repository')),
-  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
-};
 
 let close: () => void;
 let state: StateStore;

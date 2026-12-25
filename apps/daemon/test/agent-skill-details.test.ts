@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import type { ProjectDto } from '@10db/contracts';
 import {
   AcceptanceChoice,
   BatchState,
@@ -9,7 +9,6 @@ import {
   InboxState,
   LIST_SETTLED_WINDOW,
   mintId,
-  ProjectDto,
   QuestionCategory,
   TaskDto,
   TaskStatus,
@@ -34,7 +33,6 @@ import { OutOfMovesChoice, outOfMovesFields, OutOfMovesKind } from '../src/inbox
 import { setDelegation } from '../src/inbox/delegation';
 import type { apiClient } from './api-client';
 import { createSkillFixture, type SkillFixture } from './agent-skill-daemon';
-import { createTempRepo } from './fixtures';
 
 // Stands for whatever a card's detail holds that the skill has no business printing.
 const UNNAMED_DETAIL = 'SENTINEL-CARD-DETAIL';
@@ -63,18 +61,6 @@ async function refused(...args: string[]): Promise<string> {
   expect(ran.code).toBe(1);
   expect(ran.stdout).toBe('');
   return ran.stderr;
-}
-
-async function createProject(name: string): Promise<ProjectDto> {
-  const repo = createTempRepo();
-  skill.repos.push(repo);
-  return api.post('/projects', ProjectDto, {
-    name,
-    repoPath: realpathSync(repo.path),
-    gateCommand: 'make gate',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
 }
 
 function createTask(project: ProjectDto, extra: Record<string, unknown>) {
@@ -132,8 +118,8 @@ const finish = (taskId: TaskId) => {
 
 describe('10db-task task and inbox detail, bundled, against the real daemon', () => {
   it('reads one task and one project’s cards whole, and nothing it was not asked for', async () => {
-    const alpha = await createProject('alpha');
-    const beta = await createProject('beta');
+    const alpha = await skill.createProject('alpha');
+    const beta = await skill.createProject('beta');
     const first = await createTask(alpha, { title: 'Alpha groundwork' });
     const external = {
       kind: 'linear',
@@ -264,7 +250,7 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
   });
 
   it('says what an out-of-moves card stopped on, and when only the builder answers it', async () => {
-    const alpha = await createProject('alpha');
+    const alpha = await skill.createProject('alpha');
     const task = await createTask(alpha, { title: 'Alpha importer' });
     const run = endedRun(task.id);
     // The card an earlier 10db raised for checks on merged work, as it stored it.
@@ -369,7 +355,7 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
   });
 
   it('says why a task waits and names its latest run, in IDs, holds and states alone', async () => {
-    const alpha = await createProject('alpha');
+    const alpha = await skill.createProject('alpha');
     const landed = await createTask(alpha, { title: `${UNNAMED_DETAIL} landed` });
     finish(landed.id);
     const unlanded = await createTask(alpha, { title: `${UNNAMED_DETAIL} unlanded` });
@@ -453,8 +439,8 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
   });
 
   it('finds each Linear key’s task in the named project, however long ago it finished', async () => {
-    const alpha = await createProject('alpha');
-    const beta = await createProject('beta');
+    const alpha = await skill.createProject('alpha');
+    const beta = await skill.createProject('beta');
 
     const done = await createTask(alpha, {
       title: 'Finished long ago',
@@ -540,7 +526,7 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
     const tooMany = Array.from({ length: 101 }, (_, i) => `AMP-${String(i + 1)}`);
     expect(await refused('linked', 'alpha', ...tooMany)).toContain('at most 100');
     expect(await refused('linked', 'gamma', 'AMP-56')).toContain('No project gamma');
-    const twin = await createProject('alpha');
+    const twin = await skill.createProject('alpha');
     const ambiguous = await refused('linked', 'alpha', 'AMP-56');
     expect(ambiguous).toContain(alpha.id);
     expect(ambiguous).toContain(twin.id);

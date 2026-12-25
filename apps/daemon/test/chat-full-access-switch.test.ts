@@ -13,17 +13,7 @@ describe('Full access switched during a turn', () => {
   it('leaves the running turn as it was and opens the next turn with the last choice', async () => {
     w = chatWorld();
     const chat = w.open();
-    let release: () => void = () => undefined;
-    const started = new Promise<void>((resolve) => {
-      w.adapter.shapeBehaviour = async () => {
-        resolve();
-        await new Promise<void>((r) => {
-          release = r;
-        });
-        w.adapter.shapeBehaviour = () => Promise.resolve({ text: 'Done.' });
-        return { text: 'Understood.' };
-      };
-    });
+    const { started, release } = w.holdNextTurn();
     w.chat.send(chat.conversationId, { text: 'one', mentions: [], pictures: [] });
     await started;
     expect(w.engine.openLaunch(chat.conversationId)?.fullAccess ?? false).toBe(false);

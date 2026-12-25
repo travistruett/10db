@@ -2,7 +2,6 @@ import {
   Effort,
   isModelTier,
   mintId,
-  ModelStatus,
   ModelTier,
   type AccountModelDto,
   type ModelProfileDto,
@@ -12,47 +11,12 @@ import {
 import { describe, expect, it } from 'vitest';
 import { offeredProfiles } from './index';
 import { resolveStep, type StepContext } from './resolve-step';
+import { label, unscoredCatalogue } from './test-catalogue';
 
 const NOW = '2026-11-07T12:00:00.000Z';
 
-/** Invented models, each with a tier and an output price: never a real model's. */
-const MODELS = [
-  { model: 'small', tier: ModelTier.Efficient, price: 1 },
-  { model: 'mid', tier: ModelTier.Balanced, price: 5 },
-  { model: 'big', tier: ModelTier.Capable, price: 25 },
-  { model: 'peak', tier: ModelTier.Capable, price: 50 },
-] as const;
-
 /** Every model at every effort, ranked and priced but not yet scored: what an account sees before a sync. */
-const everything: ModelProfileDto[] = MODELS.flatMap(({ model, tier, price }) =>
-  Object.values(Effort).map((effort) => ({
-    id: mintId('ModelProfile'),
-    provider: 'claude' as const,
-    model,
-    effort,
-    aaSlug: null,
-    source: 'aa',
-    enabled: true,
-    maker: 'test',
-    family: `test-${model}`,
-    tier,
-    status: ModelStatus.Current,
-    inputPrice: price / 5,
-    outputPrice: price,
-    releaseDate: '2026-09-01',
-    scores: { intelligence: null },
-    costPerTaskUsd: null,
-    outputTokensPerSecond: null,
-    indexVersion: null,
-    measuredAt: null,
-    stepsRun: 0,
-    firstPassSteps: 0,
-    escalations: 0,
-    createdAt: NOW,
-    updatedAt: NOW,
-  })),
-);
-const label = (p: Pick<ModelProfileDto, 'model' | 'effort'>) => `${p.model}@${p.effort}`;
+const everything = unscoredCatalogue(['small', 'mid', 'big', 'peak']);
 const row = (model: string, over: Partial<AccountModelDto> = {}): AccountModelDto => ({
   accountId: mintId('Account'),
   model,

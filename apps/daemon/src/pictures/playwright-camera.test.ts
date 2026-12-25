@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BrowserContextOptions, Page } from 'playwright-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { alive } from '../../test/orphan-gate';
 import { tempDir, waitForAsync, type TempDir } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import { silentLogger } from '../log';
@@ -20,15 +21,6 @@ type CameraContext = Awaited<ReturnType<CameraBrowser['newContext']>>;
 
 interface StandIn extends CameraBrowser {
   readonly pid: number;
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 describe('the camera, on a page that will not close', () => {

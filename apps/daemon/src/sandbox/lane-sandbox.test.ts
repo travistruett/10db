@@ -72,13 +72,15 @@ function sandbox(
     codexLaneTempRoot?: string;
     containerWork?: LaneSandboxDeps['containerWork'];
     copyName?: LaneSandboxDeps['copyName'];
+    dataDir?: string;
+    worktreeRoot?: string;
   } = {},
 ): LaneSandbox {
   return createLaneSandbox({
     ...(overrides.containerWork === undefined ? {} : { containerWork: overrides.containerWork }),
     ...(overrides.copyName === undefined ? {} : { copyName: overrides.copyName }),
     home,
-    dataDir,
+    dataDir: overrides.dataDir ?? dataDir,
     loginConfigDir: overrides.loginConfigDir ?? null,
     ...(overrides.loginCodexHome === undefined ? {} : { loginCodexHome: overrides.loginCodexHome }),
     ...(overrides.log === undefined ? {} : { log: overrides.log }),
@@ -92,7 +94,7 @@ function sandbox(
     // Hermetic: the machine's own install prefixes add no deny.
     systemPrefixes: [],
     runtime: FAKE_SRT,
-    worktreeRoot: join(dataDir, 'worktrees'),
+    worktreeRoot: overrides.worktreeRoot ?? join(dataDir, 'worktrees'),
   });
 }
 
@@ -221,13 +223,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
   ])("opens localhost when the project's switch is %s", async (_name, sandboxLoopback, binding) => {
     const session = await sandbox().forSession(
       input({
-        project: {
-          id: projectId,
-          repoPath: repo.path,
-          sandboxLoopback,
-          sandboxDocker: false,
-          gateCommand: 'make gate',
-        },
+        project: { ...input().project, sandboxLoopback, sandboxDocker: false },
       }),
     );
     try {
@@ -240,13 +236,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
   it("opens the Docker socket and passes the names that find the engine only when the project's switch is on", async () => {
     const withDocker = (sandboxDocker: boolean): LaneSessionInput =>
       input({
-        project: {
-          id: projectId,
-          repoPath: repo.path,
-          sandboxLoopback: false,
-          sandboxDocker,
-          gateCommand: 'make gate',
-        },
+        project: { ...input().project, sandboxDocker },
         env: {
           PATH: '/usr/bin:/bin',
           HOME: home,
@@ -279,21 +269,13 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     }
   });
 
-  // Value: protects a read-only Plan session from the engine socket; fails_when Docker opens on the
-  // project switch alone (a container can then write the checkout or mount any host folder from a
-  // session that changes nothing); why_new: the switch row above covered only write lanes;
-  // no_claim: how Claude Code itself enforces the read-only checkout.
+  // The switch alone must not hand Docker to a session that changes nothing: a container can write any
+  // host folder.
   it("gives a read-only session no Docker socket and no Docker names, with the project's switch on", async () => {
     const session = await sandbox().forSession(
       input({
         readOnly: true,
-        project: {
-          id: projectId,
-          repoPath: repo.path,
-          sandboxLoopback: false,
-          sandboxDocker: true,
-          gateCommand: 'make gate',
-        },
+        project: { ...input().project, sandboxDocker: true },
         env: {
           PATH: '/usr/bin:/bin',
           HOME: home,
@@ -317,11 +299,8 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     }
   });
 
-  // Value: protects the project's dev containers from a stray `docker compose exec` a lane session
-  // started and left writing into the checkout; fails_when the session's shell runs the real docker
-  // unmarked, or its end signals nothing in the container; why_new: killing the exec client leaves
-  // the exec running in the engine (escaped bug: a write into the builder's folder after the lane
-  // ended); no_claim: that a real engine finds and stops the process, which the sweep's own test holds.
+  // Killing the exec client leaves the exec running in the engine, where it once wrote into the
+  // builder's folder after the lane ended.
   it("marks the `docker compose exec` its shell runs and stops that exec in the container when the session ends, for Claude's shell and Codex's alike", async () => {
     const real = join(root, 'real-docker');
     mkdirSync(real);
@@ -348,13 +327,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     });
     const session = await sandbox({ containerWork }).forSession(
       input({
-        project: {
-          id: projectId,
-          repoPath: repo.path,
-          sandboxLoopback: false,
-          sandboxDocker: true,
-          gateCommand: 'make gate',
-        },
+        project: { ...input().project, sandboxDocker: true },
         env: { PATH: `${real}:/usr/bin:/bin`, HOME: home },
       }),
     );
@@ -501,12 +474,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
       const commonDir = join(checkout, '.git');
       const session = await sandbox().forSession(
         input({
-          project: {
-            id: projectId,
-            repoPath: worktree,
-            sandboxLoopback: false,
-            gateCommand: 'make gate',
-          },
+          project: { ...input().project, repoPath: worktree },
         }),
       );
       try {
@@ -600,16 +568,8 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
   it('keeps the pinned agent copies read-only to a lane whose checkout holds the data dir', async () => {
     const nestedData = join(checkout, 'data');
     mkdirSync(join(nestedData, 'tools'), { recursive: true });
-    const session = await createLaneSandbox({
-      home,
+    const session = await sandbox({
       dataDir: nestedData,
-      loginConfigDir: null,
-      tmpRoot,
-      filesRoot,
-      codexLaneTempRoot: lanesRoot,
-      gitDirs: (path) => git.gitDirs(path),
-      systemPrefixes: [],
-      runtime: FAKE_SRT,
       worktreeRoot: join(nestedData, 'worktrees'),
     }).forSession(input());
     try {
@@ -640,12 +600,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     writeIn(folder, 'brief.md');
     const own = (extra: Partial<LaneSessionInput>): LaneSessionInput =>
       input({
-        project: {
-          id: projectId,
-          repoPath: folder,
-          sandboxLoopback: false,
-          gateCommand: 'make gate',
-        },
+        project: { ...input().project, repoPath: folder },
         repository: false,
         planFiles: folder,
         ...extra,
@@ -737,12 +692,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
         gitDirs: () => Promise.resolve({ gitDir: inner, commonDir: inner }),
       }).forSession(
         input({
-          project: {
-            id: projectId,
-            repoPath: work,
-            sandboxLoopback: false,
-            gateCommand: 'make gate',
-          },
+          project: { ...input().project, repoPath: work },
           checkouts: [work],
         }),
       );
@@ -766,12 +716,7 @@ describe.skipIf(SANDBOXED)('createLaneSandbox', () => {
     const env = writeIn(checkout, '.env');
     const session = await sandbox().forSession(
       input({
-        project: {
-          id: projectId,
-          repoPath: link,
-          sandboxLoopback: false,
-          gateCommand: 'make gate',
-        },
+        project: { ...input().project, repoPath: link },
       }),
     );
     try {

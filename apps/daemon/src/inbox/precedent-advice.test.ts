@@ -17,11 +17,6 @@ const candidate = (over: Partial<PrecedentCandidateDto>): PrecedentCandidateDto 
   ...over,
 });
 
-// Value: protects=which answer 10db recommends for a standing approval, and the sentence saying what the command
-// does; fails_when=a kind that runs in the project folder or reaches a container is recommended Approve, or the
-// reason drops the skips or the judge's worry; why_new=core: permissions, a pure rule table, and Approve writes
-// an active precedent in one click; no_claim=that a kind recommended Approve is safe, which the judge decides call
-// by call.
 describe('the advice on a kind of command offered as a standing approval', () => {
   it('says what a command does and where', () => {
     expect(precedentAdvice(candidate({ programKey: 'make test-frontend-e2e' })).does).toBe(

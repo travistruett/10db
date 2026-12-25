@@ -9,6 +9,7 @@ import {
   homeOutsideTemp,
   SANDBOXED,
   type TempDir,
+  NO_GIT,
 } from '../../test/fixtures';
 import { SECRET_VARIABLES } from '../environment';
 import { createEventBus, createStateStore, type StateStore } from '../events';
@@ -21,11 +22,6 @@ import { createShapePreparer } from './shape-session-tools';
 // Shape spec §5.2: a Plan conversation's session gets a read-only lane sandbox, which keeps the
 // account's credentials from the commands it runs.
 
-const NO_GIT = {
-  commitAt: () => Promise.reject(new Error('no repository')),
-  folderAt: () => Promise.reject(new Error('no repository')),
-  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
-};
 const SECRET = 'sk-ant-api03-the-accounts-own-key';
 
 let root: string;

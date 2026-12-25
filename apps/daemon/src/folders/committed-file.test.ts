@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createTempRepoWithOrigin, isolatedGitEnv } from '../../test/fixtures';
+import { createTempRepoWithOrigin, isolatedGitEnv, writeIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { callRuns } from '../trust';
 import { readCommitted, type CommittedFile } from './committed-file';
@@ -14,10 +14,7 @@ describe('readCommitted', () => {
     try {
       const git = (...args: string[]) =>
         execFileSync('git', ['-C', repo.path, ...args], { env: isolatedGitEnv(), stdio: 'pipe' });
-      const write = (path: string, text: string) => {
-        mkdirSync(join(repo.path, path, '..'), { recursive: true });
-        writeFileSync(join(repo.path, path), text);
-      };
+      const write = (rel: string, text: string) => writeIn(repo.path, rel, text);
       write('same.sh', 'echo same\n');
       write('edited.sh', 'echo base\n');
       write('linked.sh', 'echo same\n');

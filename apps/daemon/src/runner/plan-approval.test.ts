@@ -1,11 +1,8 @@
 import { mintId } from '@10db/contracts';
-import { createDeliveryJobs } from '../delivery';
-import { createGit } from '../git';
-import { silentLogger } from '../log';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import { activeClaims, updateInboxItem, getWorkstreamRow, listInbox, pageActivity } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
+import { approve, turn } from '../../test/runner-scenario';
 
 // A rigor whose row asks the builder to approve the plan parks the task on a `plan` card between the
 // planning steps and Build, and only the builder's answer to that card moves it.
@@ -20,12 +17,6 @@ const planResult = (opId: string, text: string) => ({
   tool: 'complete_step',
   args: { opId, summary: text, verdict: null },
 });
-const approve = (opId: string) => ({
-  do: 'mcp' as const,
-  tool: 'complete_step',
-  args: { opId, summary: 'Looks right.', verdict: 'approve' },
-});
-const turn = { do: 'turn_complete' as const };
 /** A plan whose brief needs nothing from the builder. */
 const needsNothing = (opId: string) => ({
   ...planResult(opId, 'PLAN: edit src/api/a.txt.'),
@@ -62,7 +53,7 @@ async function runWhileQueued(id: Parameters<typeof ws>[0]): Promise<void> {
 
 /** A Critical task, as its row runs it, with Plan Review before Build. */
 const critical = (approvesPlan: boolean, riskTags: string[] = ['security']) =>
-  engine.addTask('Alpha', ['api'], [], { flow: 'full', criteria: 4, riskTags, approvesPlan });
+  engine.addTask('Alpha', ['api'], [], { rigor: 'critical', criteria: 4, riskTags, approvesPlan });
 
 describe('parking a task for the builder to approve its plan', () => {
   it('parks after Plan Review on one plan card holding the plan, with no lane and the claims kept, and Approve runs Build, then the rest, and closes the card', async () => {
@@ -158,7 +149,7 @@ describe('a plan whose brief needs nothing from the builder', () => {
     expect(ahead[0]?.decision).toMatchObject({ by: 'rule', rule: 'plan-goes-ahead' });
 
     const beta = engine.addTask('Beta', ['ui'], [], {
-      flow: 'full',
+      rigor: 'critical',
       criteria: 4,
       riskTags: ['security'],
       approvesPlan: true,
@@ -242,17 +233,7 @@ describe('a row with Plan and no Plan Review', () => {
 });
 
 describe('Approve after a restart', () => {
-  const restart = () =>
-    recoverOnStartup({
-      state: engine.state,
-      inbox: engine.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: engine.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-    });
+  const restart = () => recoverEngine(engine);
 
   it('starts Build when the card is still there, or was lost and is raised again', async () => {
     // Each row restarts its own lane, so each boots its own.

@@ -24,7 +24,7 @@ import {
   shapeConversation,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { seedWorkstream } from '../../test/fixtures';
+import { seedWorkstream, NO_GIT } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
 import { protectedReads, SYSTEM_DOC_ROOTS, type FileAccessContext } from '../sandbox';
@@ -33,12 +33,6 @@ import { createInboxService, createPermissionBroker, type InboxService } from '.
 
 // A Plan conversation's session asks through the lanes' broker (Shape spec §5.2): a card with no lane
 // to wait on, offering no workstream rule, withdrawn when the conversation stops waiting on it.
-
-const NO_GIT = {
-  commitAt: () => Promise.reject(new Error('no repository')),
-  folderAt: () => Promise.reject(new Error('no repository')),
-  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
-};
 
 let close: () => void;
 let base: ReturnType<typeof createTestStore>['store'];

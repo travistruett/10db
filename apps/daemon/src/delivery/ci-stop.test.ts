@@ -7,7 +7,11 @@ import {
 } from '@10db/contracts';
 import { findOpenByFoldKey, getBatch, listBatches, listTasks, listWorkstreams } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
+import {
+  createDeliveryHarness,
+  type DeliveryHarness,
+  quietLanding,
+} from '../../test/delivery-harness';
 import { shipped } from '../../test/delivery-worlds';
 import { ManualClock } from '../clock';
 import { GhError } from '../github';
@@ -46,12 +50,8 @@ function watcher(withLanding = false): PrWatch {
     ...(withLanding
       ? {
           landing: {
-            catchUp: () => undefined,
-            restartCi: () => true,
+            ...quietLanding,
             catchUpToBase: (id: BatchDto['id']) => broughtIn.push(id) > 0,
-            retryMerge: () => undefined,
-            lineBusyNow: () => null,
-            lineBusy: () => Promise.resolve({ kind: 'free' as const }),
           },
         }
       : {}),
@@ -263,10 +263,7 @@ describe('stopping after fixes that did not help', () => {
     expect(hasPendingNotice(root)).toBe(true);
   });
 
-  // Value: protects=a pull request red only for a merge of the base that has since been fixed goes
-  // green without the builder; fails_when=a fix that changed nothing stops the pull request at once,
-  // though its branch lacks the base; why_new=escaped bug (#1745 stayed red until the builder pressed
-  // Update branch); no_claim=GitHub's own run on the merged head
+  // A pull request once stayed red until the builder pressed Update branch.
   it('brings the base in after a fix that changed nothing, and stops only if the checks still fail', async () => {
     const { batch: root } = await shipped(h);
     const prUrl = root.prUrl ?? '';
@@ -368,24 +365,21 @@ describe('clearing a stop', () => {
     return { root, w };
   }
 
-  it.each([['passing', { state: 'passing', failing: [], pending: [], cancelled: [] }]] as const)(
-    'clears the stop and the card, and returns the task to In review, when the checks are %s',
-    async (_name, required) => {
-      const { root, w } = await stopped();
-      h.gh.setRequiredChecks(root.prUrl ?? '', {
-        ...required,
-        failing: [...required.failing],
-        pending: [...required.pending],
-        cancelled: [...required.cancelled],
-      });
+  it('clears the stop and the card, and returns the task to In review, when the checks are passing', async () => {
+    const { root, w } = await stopped();
+    h.gh.setRequiredChecks(root.prUrl ?? '', {
+      state: 'passing',
+      failing: [],
+      pending: [],
+      cancelled: [],
+    });
 
-      await round(w);
+    await round(w);
 
-      expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
-      expect(stopCards()).toEqual([]);
-      expect(alphaStatus()).toBe(BoardStatus.InReview);
-    },
-  );
+    expect(getBatch(h.store.db, root.id).ciStopped).toBeNull();
+    expect(stopCards()).toEqual([]);
+    expect(alphaStatus()).toBe(BoardStatus.InReview);
+  });
 });
 
 describe('a pull request that merges or closes while a fix runs', () => {

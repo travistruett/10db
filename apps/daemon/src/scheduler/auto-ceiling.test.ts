@@ -8,23 +8,13 @@ import { silentLogger } from '../log';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { handoffArgs } from '../../test/fixtures';
+import { write, commit, turn } from '../../test/runner-scenario';
 
 let engine: TestEngine;
 afterEach(async () => {
   await engine.close();
 });
 
-const turn = { do: 'turn_complete' as const };
-const write = (path: string) => ({
-  do: 'tool' as const,
-  toolName: 'Write',
-  input: { file_path: path, content: 'x' },
-});
-const commit = (opId: string, paths: string[]) => ({
-  do: 'mcp' as const,
-  tool: 'commit',
-  args: { opId, paths, message: `Commit ${opId}` },
-});
 /** A session that does one commit and ends. */
 const finish = (name: string) => [
   write(`src/api/${name}.txt`),

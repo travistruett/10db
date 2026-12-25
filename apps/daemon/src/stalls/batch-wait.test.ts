@@ -63,6 +63,39 @@ afterEach(() => {
   close();
 });
 
+/** A stall sweep over the test's store that reads each run's wait from `get`. */
+function sweepWith(get: Parameters<typeof createStallSweep>[0]['waits']['get']) {
+  return createStallSweep({
+    state,
+    inbox,
+    waits: { get },
+    held: () => false,
+    dataDir: '/nonexistent',
+    gateTimeoutFloorMs: 30 * 60_000,
+    clock,
+    logger: silentLogger,
+    restart: () => Promise.resolve('not_active' as const),
+    isRestarting: () => false,
+    isRunning: () => true,
+    maxRecoveryAttempts: 3,
+  });
+}
+
+/** Stall card answers that do nothing but what `over` says. */
+function answersWith(over: Partial<Parameters<typeof createStallCardAnswers>[0]>) {
+  return createStallCardAnswers({
+    state,
+    cancel: () => Promise.resolve(),
+    retry: () => undefined,
+    dropPrerequisite: () => undefined,
+    dropDependency: () => undefined,
+    startPrerequisite: () => undefined,
+    abandon: () => undefined,
+    log: silentLogger,
+    ...over,
+  });
+}
+
 /** A copy batch that has been shipping since the clock's start, and a sweep over it. */
 function shippingBatch() {
   const project = seedProject(store);
@@ -77,20 +110,7 @@ function shippingBatch() {
     transitionBatch(ctx, b.id, { to: 'SHIPPING' });
     return b;
   });
-  const sweep = createStallSweep({
-    state,
-    inbox,
-    waits: { get: () => undefined },
-    held: () => false,
-    dataDir: '/nonexistent',
-    gateTimeoutFloorMs: 30 * 60_000,
-    clock,
-    logger: silentLogger,
-    restart: () => Promise.resolve('not_active' as const),
-    isRestarting: () => false,
-    isRunning: () => true,
-    maxRecoveryAttempts: 3,
-  });
+  const sweep = sweepWith(() => undefined);
   const open = (keep: (c: InboxItemDto) => boolean) =>
     listInbox(store.db, { states: ['OPEN'] }).filter(keep);
   return {
@@ -138,20 +158,7 @@ function behindFailedTask(own: readonly InboxOption[] = []) {
     since: clock.now().toISOString(),
     on: { taskId: failed.task.id, workstreamId: failed.run.id },
   };
-  const sweep = createStallSweep({
-    state,
-    inbox,
-    waits: { get: (id) => (id === waiting.run.id ? wait : undefined) },
-    held: () => false,
-    dataDir: '/nonexistent',
-    gateTimeoutFloorMs: 30 * 60_000,
-    clock,
-    logger: silentLogger,
-    restart: () => Promise.resolve('not_active' as const),
-    isRestarting: () => false,
-    isRunning: () => true,
-    maxRecoveryAttempts: 3,
-  });
+  const sweep = sweepWith((id) => (id === waiting.run.id ? wait : undefined));
   const open = () => listInbox(store.db, { states: ['OPEN'] });
   const failure = () => open().find((c) => isCardType(c, CardType.TaskFailed));
   const notices = () =>
@@ -179,16 +186,7 @@ describe('a task queued behind a failed one', () => {
 
     // Retry Dependency retries the failed run, whose cards close with it.
     const retried: WorkstreamId[] = [];
-    const answer = createStallCardAnswers({
-      state,
-      cancel: () => Promise.resolve(),
-      retry: (id) => retried.push(id),
-      dropPrerequisite: () => undefined,
-      dropDependency: () => undefined,
-      startPrerequisite: () => undefined,
-      abandon: () => undefined,
-      log: silentLogger,
-    });
+    const answer = answersWith({ retry: (id) => retried.push(id) });
     if (card === undefined) throw new Error('no failure card was raised');
     answer(card, { choice: 'Retry Dependency' });
     expect(retried).toEqual([failed.run.id]);
@@ -274,20 +272,7 @@ describe('a cycle of waits through a batch', () => {
       since,
       on: null,
     });
-    const sweep = createStallSweep({
-      state,
-      inbox,
-      waits: { get: (id) => wait(id === waiting) },
-      held: () => false,
-      dataDir: '/nonexistent',
-      gateTimeoutFloorMs: 30 * 60_000,
-      clock,
-      logger: silentLogger,
-      restart: () => Promise.resolve('not_active' as const),
-      isRestarting: () => false,
-      isRunning: () => true,
-      maxRecoveryAttempts: 3,
-    });
+    const sweep = sweepWith((id) => wait(id === waiting));
     sweep.sweep();
     const statuses = createStatusSweep({ state, clock, logger: silentLogger });
     statuses.start();
@@ -307,19 +292,13 @@ describe('a cycle of waits through a batch', () => {
     const [card] = cards;
     if (card === undefined) throw new Error('no Stuck card was raised');
     const cancelled: WorkstreamId[] = [];
-    const answer = createStallCardAnswers({
-      state,
+    const answer = answersWith({
       cancel: (id) => Promise.resolve(void cancelled.push(id)),
-      retry: () => undefined,
-      dropPrerequisite: () => undefined,
       dropDependency: (taskId, dependsOnId) => {
         state.write((ctx) => {
           dropDependency(ctx, taskId, dependsOnId);
         });
       },
-      startPrerequisite: () => undefined,
-      abandon: () => undefined,
-      log: silentLogger,
     });
     answer(card, { choice: 'Cancel Blocking Run' });
     expect(cancelled).toEqual([blocker]);
@@ -378,16 +357,7 @@ describe('a shipping batch past the stall threshold', () => {
     sweep.sweep();
     const [card] = stuck();
     expect(card && stallCardOf(card)).not.toBeNull();
-    const answer = createStallCardAnswers({
-      state,
-      cancel: () => Promise.resolve(),
-      retry: () => undefined,
-      dropPrerequisite: () => undefined,
-      dropDependency: () => undefined,
-      startPrerequisite: () => undefined,
-      abandon: () => undefined,
-      log: silentLogger,
-    });
+    const answer = answersWith({});
     if (card === undefined) throw new Error('no Stuck card was raised');
     answer(card, { choice: 'Keep Waiting' });
     inbox.resolve(card.id, 'Keep Waiting');
