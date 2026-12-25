@@ -37,7 +37,6 @@ function resetSlot(dir: string): void {
     'data',
     'worktrees',
     'repo',
-    'agent-os',
     'fake-tailscale-serve.json',
     'fake-gh.json',
     'gitconfig',

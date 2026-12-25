@@ -45,9 +45,8 @@ export class SchemaMismatchError extends Error {
 }
 
 /**
- * The database was migrated under a schema baseline that has since been regenerated. Until the
- * first published release the baseline is rewritten instead of extended, so the fix is to delete
- * the data directory.
+ * The database holds a migration this build does not ship: another build made it. It is the only copy of the
+ * builder's projects and tasks, so the message never sends them to delete it.
  */
 export class StaleSchemaBaselineError extends SchemaMismatchError {
   override readonly name = 'StaleSchemaBaselineError';
@@ -55,7 +54,7 @@ export class StaleSchemaBaselineError extends SchemaMismatchError {
   constructor(path: string) {
     super(
       path,
-      `${path} was created under an older schema baseline. Stop 10db and delete its data directory; pre-release databases are not migrated.`,
+      `${path} was made by a different build of 10db, which this one can't read. Nothing was changed. Keep the file: it holds your projects and tasks. Open the build of 10db you last used.`,
     );
   }
 }

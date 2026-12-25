@@ -1,6 +1,7 @@
 # A record says where, for what work and when it applies
 
 - **Date:** 2026-12-24
+- **Amended by:** `decisions/2026-12-24-a-filter-moves-only-a-knowledge-lists-rows.md`, where the tree sits
 - **Amends:** `decisions/2026-11-03-the-context-pack-is-budgeted-in-tokens-by-shelf.md`, what is in scope;
   `decisions/2026-12-24-a-briefing-orders-rules-by-the-task-and-names-what-it-left-out.md`, the order and holding
   tokens for decisions; `decisions/2026-11-08-knowledge-is-two-tabs-with-shelves.md`, the Scope column and its filter
