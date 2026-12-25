@@ -1781,24 +1781,14 @@ export function createShipper(deps: ShipperDeps): Shipper {
         }),
       );
       if (gate === null) {
-        if (before.update?.kind === 'not_merged' && afterBase !== undefined && !stopped())
-          fail(
-            batch,
-            shipCards.baseConflict(batch, before.update.held?.paths ?? [], before.update.note),
-          );
-        if (before.update?.kind === 'conflicted' && !stopped()) sendToMerge(batch, before.update);
-        if (before.update?.kind === 'install_broken' && !stopped())
-          fail(
-            batch,
-            shipCards.installBroken(
-              batch,
-              before.update.note,
-              before.update.noPnpm === true,
-              before.update.noNode === true,
-            ),
-          );
-        if (before.update?.kind === 'uncarried' && !stopped())
-          fail(batch, shipCards.migrationsLost(batch, before.update));
+        // Without `afterBase`, a base that did not merge in is not what stopped this gate.
+        const { update } = before;
+        if (
+          update !== null &&
+          !stopped() &&
+          (update.kind !== 'not_merged' || afterBase !== undefined)
+        )
+          stopForBase(batch, update);
         return null;
       }
       return {
@@ -2021,6 +2011,22 @@ export function createShipper(deps: ShipperDeps): Shipper {
   }
 
   /**
+   * Sends the batch to its merge or fails it with its card when bringing the base in left a branch
+   * that cannot ship. True when it did.
+   */
+  function stopForBase(batch: BatchDto, update: BaseUpdate): boolean {
+    if (update.kind === 'conflicted') sendToMerge(batch, update);
+    else if (update.kind === 'uncarried') fail(batch, shipCards.migrationsLost(batch, update));
+    else if (update.kind === 'install_broken') {
+      const { note, noPnpm, noNode } = update;
+      fail(batch, shipCards.installBroken(batch, note, noPnpm === true, noNode === true));
+    } else if (update.kind === 'not_merged')
+      fail(batch, shipCards.baseConflict(batch, update.held?.paths ?? [], update.note));
+    else return false;
+    return true;
+  }
+
+  /**
    * Batch delivery spec §6, steps 0–5, in the batch's worktree when it has one (made whole first) and
    * in the project's checkout otherwise; the push always runs in the project's checkout, whose pin
    * holds the origin the builder trusted. Each step is safe to repeat, so a restart runs them all again.
@@ -2148,31 +2154,7 @@ export function createShipper(deps: ShipperDeps): Shipper {
         const brought = await deps.baseUpdates.gate(batchId, signal, () =>
           deps.baseUpdates.beforeGate(batchId, signal, { inSession: true, raisesUncarried: true }),
         );
-        if (brought === null || brought.kind === 'aborted') return;
-        if (brought.kind === 'conflicted') {
-          sendToMerge(batch, brought);
-          return;
-        }
-        if (brought.kind === 'uncarried') {
-          fail(batch, shipCards.migrationsLost(batch, brought));
-          return;
-        }
-        if (brought.kind === 'install_broken') {
-          fail(
-            batch,
-            shipCards.installBroken(
-              batch,
-              brought.note,
-              brought.noPnpm === true,
-              brought.noNode === true,
-            ),
-          );
-          return;
-        }
-        if (brought.kind === 'not_merged') {
-          fail(batch, shipCards.baseConflict(batch, brought.held?.paths ?? [], brought.note));
-          return;
-        }
+        if (brought === null || brought.kind === 'aborted' || stopForBase(batch, brought)) return;
       } else {
         // No gate brings the base in here, but a lane's launch may have, and lost a migration.
         const standing = await deps.baseUpdates.beforeGate(batchId, signal, {
