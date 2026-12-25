@@ -574,6 +574,20 @@ describe('keepSetup and createSetupDir', () => {
     ]);
   });
 
+  it('keeps a good skill that shares its name with one left out as unreadable', () => {
+    const unreadable = builderSkill('review');
+    writeFileSync(
+      join(unreadable.path, 'SKILL.md'),
+      '---\nname: s\n"\\x6dcpServers": [\n---\nBody\n',
+    );
+    const good = {
+      ...builderSkill('review', skillAt(join(outside, 'review'))),
+      path: join(outside, 'review'),
+    };
+    const kept = keepSetup(input({ skills: [unreadable, good] }), judge, home);
+    expect(kept.keptSkills).toEqual([good]);
+  });
+
   it('writes the project’s copies under project/', () => {
     const made = createSetupDir(
       filesRoot,
