@@ -554,3 +554,18 @@ export function taskDto(over: Readonly<Record<string, unknown>>): TaskDto {
     ...over,
   });
 }
+
+/** A git that reads no repository: a project with no reading gets none from it. */
+export const NO_GIT = {
+  commitAt: () => Promise.reject(new Error('no repository')),
+  folderAt: () => Promise.reject(new Error('no repository')),
+  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
+};
+
+/** A fetch that never answers: it rejects as `fetch` does once `signal` aborts. */
+export const hang = (signal: AbortSignal | null | undefined): Promise<Response> =>
+  new Promise<Response>((_resolve, reject) => {
+    signal?.addEventListener('abort', () => {
+      reject(new DOMException('aborted', 'AbortError'));
+    });
+  });

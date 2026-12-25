@@ -48,6 +48,7 @@ import {
   FAKE_SRT,
   isolatedGitEnv,
   seedWorkstream,
+  NO_GIT,
 } from '../../test/fixtures';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { createGit, resolveGit, runPassGit, type Git } from '../git';
@@ -79,13 +80,6 @@ import {
 } from './index';
 import { GateHostChoice } from './gate-host-card';
 import { secretReadCardFoldKey } from './read-card-fold';
-
-/** A git that reads no repository: a project with no reading gets none from it. */
-const NO_GIT = {
-  commitAt: () => Promise.reject(new Error('no repository')),
-  folderAt: () => Promise.reject(new Error('no repository')),
-  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
-};
 
 let close: () => void;
 let state: StateStore;

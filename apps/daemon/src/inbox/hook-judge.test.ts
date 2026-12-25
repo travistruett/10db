@@ -42,6 +42,7 @@ import {
   type SkipRecorder,
 } from '../trust';
 import { createHookJudge, createLimitNotes, type LimitNotes } from './hook-judge';
+import { hang } from '../../test/fixtures';
 
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -139,12 +140,7 @@ function judge() {
         questions?: Record<string, unknown>;
       };
       sent.push(JSON.stringify(body.state ?? ''));
-      if (model === 'timeout')
-        return new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => {
-            reject(new DOMException('aborted', 'AbortError'));
-          });
-        });
+      if (model === 'timeout') return hang(init?.signal);
       if (model === null || model === 'no_key') throw new Error('no request was expected');
       return Promise.resolve(
         json(answering(model.choice, model.p, Object.keys(body.questions ?? {}))),

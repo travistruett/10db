@@ -24,6 +24,7 @@ import {
 import type { LimitCall, PatchHunk } from './fast-path';
 import { buildTrustPolicy } from './policy';
 import type { ShownPrecedent } from './precedents';
+import { hang } from '../../test/fixtures';
 
 interface Seen {
   readonly url: string;
@@ -348,11 +349,7 @@ describe('crossesLimit', () => {
       if (calls === 1)
         return Promise.resolve(json(answering({ ...ALL_LOW, writes_live: 0.5 }, asked)));
       // The second call is under way when the session is stopped.
-      const pending = new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => {
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
+      const pending = hang(signal);
       queueMicrotask(() => {
         controller.abort();
       });
@@ -370,12 +367,7 @@ describe('crossesLimit', () => {
   });
 
   it('a timeout is the floor, with reason timeout', async () => {
-    reply = (signal) =>
-      new Promise<Response>((_resolve, reject) => {
-        signal?.addEventListener('abort', () => {
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
+    reply = (signal) => hang(signal);
     // A lane's first judge waits 12 s a try and tries once more before the floor.
     const pending = ask();
     await vi.waitFor(

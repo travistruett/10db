@@ -14,7 +14,7 @@ import { EMPTY_SETUP, type FileAccessContext } from '../src/sandbox';
 import type { ToolDecision } from '../src/sessions';
 import type { ShapePrepareInput, ShapePrepared } from '../src/shape';
 import { chatWorld, type ChatWorld } from './chat-world';
-import { waitFor } from './fixtures';
+import { waitFor, NO_GIT } from './fixtures';
 
 // Sessions spec §7.3: a chat holds Your folder exactly while its turn runs, takes it only when nothing of
 // 10db's holds it, and says so in its thread, on a real store, the explore engine and the fake adapter.
@@ -66,12 +66,7 @@ describe('a chat’s turn and Your folder', () => {
   });
 });
 
-/** The NO_GIT and file access a broker that reads no package files and no real checkout needs. */
-const NO_GIT = {
-  commitAt: () => Promise.reject(new Error('no repository')),
-  folderAt: () => Promise.reject(new Error('no repository')),
-  fileAt: () => Promise.resolve({ kind: 'missing' as const }),
-};
+/** The file access a broker that reads no real checkout needs. */
 const FILE_ACCESS: FileAccessContext = {
   checkout: '/repo',
   home: '/home',
