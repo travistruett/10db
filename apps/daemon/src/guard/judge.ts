@@ -476,7 +476,9 @@ const OPTION_WITH_VALUE = /^[-+][a-zA-Z]*[oO]$/;
  * skipped, as bash and zsh read them (`bash -c -e 'cmd'`, `sh -c -- 'cmd'`, `bash -c -o x 'cmd'`).
  */
 function commandString(words: readonly string[], flagAt: number): string | undefined {
-  for (let at = flagAt + 1; at < words.length; at += 1) {
+  // Each `o` or `O` in the `-c` cluster itself takes a word first (`bash -ceuo pipefail 'cmd'`).
+  const taken = (words[flagAt] ?? '').match(/[oO]/g)?.length ?? 0;
+  for (let at = flagAt + 1 + taken; at < words.length; at += 1) {
     const word = words[at] ?? '';
     const span = redirectionSpan(words, at);
     if (span > 0) {

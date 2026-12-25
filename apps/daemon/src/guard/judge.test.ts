@@ -588,6 +588,11 @@ describe('shell commands', () => {
         decision: 'deny',
       },
       {
+        name: 'reset inside bash -c whose cluster takes a value',
+        command: "bash -ceuo pipefail 'git push --force origin main'",
+        decision: 'deny',
+      },
+      {
         name: 'push in bash -c after a lone dash',
         command: "bash -c - 'git push --force origin main'",
         decision: 'deny',
