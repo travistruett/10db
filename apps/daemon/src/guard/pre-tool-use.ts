@@ -102,18 +102,25 @@ function isTooDeep(cause: unknown): boolean {
   return cause instanceof Error && cause.name === 'RangeError';
 }
 
+/** What may run a hazard: a part of the command, and why 10db can't read it when only that is known. */
+interface HazardDoubt {
+  readonly part: string;
+  readonly why: string | null;
+}
+
 /** The part of the command that may run a hazard in `hazards`, or null when it can run none. */
-function mayRunHazard(command: string, hazards: readonly HazardDef[]): string | null {
+function mayRunHazard(command: string, hazards: readonly HazardDef[]): HazardDoubt | null {
   try {
     const hit = hazardHit(command, hazards);
-    if (hit !== null) return hit.words.join(' ');
+    if (hit !== null) return { part: hit.words.join(' '), why: null };
     const unread = firstUnread(command, hazards)?.text;
-    if (unread !== undefined) return unread;
+    if (unread !== undefined) return { part: unread, why: null };
     // The checks `firstUnread` lacks: a word the shell fills in after a program with hazard forms,
     // a wrapper or feeder in front of one, a parse that is uncertain, and eval's text.
-    return unreadableHazard(command, hazards);
+    const why = unreadableHazard(command, hazards);
+    return why === null ? null : { part: command, why };
   } catch (cause) {
-    if (isTooDeep(cause)) return command;
+    if (isTooDeep(cause)) return { part: command, why: null };
     throw cause;
   }
 }
@@ -265,12 +272,13 @@ function brokerAsk(input: GuardInput, onlyReads: boolean): BrokerAsk | null {
   // A line made only of read-only commands names no program outside that closed set, so none of
   // them is a hazard, however a word such as `"[v]itest"` looks to the scanner.
   if (unclaimed.length === 0 || onlyReads) return null;
-  const part = mayRunHazard(command, unclaimed);
-  if (part === null) return null;
+  const doubt = mayRunHazard(command, unclaimed);
+  if (doubt === null) return null;
+  const { part, why } = doubt;
   const names = unclaimed.map((hazard) => `"${hazard.name}"`).join(', ');
   return {
     kind: AskKind.UnreadHazard,
-    reason: `10db can't read whether "${part}" runs a hazard this task hasn't claimed (${names}), so the builder is asked. Spell the command out in plain words, or claim the hazard first.`,
+    reason: `10db can't read whether "${part}" runs a hazard this task hasn't claimed (${names}), so the builder is asked.${why === null ? '' : ` ${why}`} Spell the command out in plain words, or claim the hazard first.`,
   };
 }
 
