@@ -166,6 +166,11 @@ class FormWork {
     return field in this.newest;
   }
 
+  /** `value` was saved or spent: a blur has nothing left to send, unless a newer value was remembered since. */
+  settle(field: BriefField, value: Partial<BriefValues>[BriefField]): void {
+    if (this.newest[field] === value) Reflect.deleteProperty(this.newest, field);
+  }
+
   forget(): void {
     for (const key of Object.keys(this.newest)) Reflect.deleteProperty(this.newest, key);
   }
@@ -274,10 +279,12 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
   const send = (next: ResearchTopicPatch): Promise<unknown> => {
     const fields = Object.keys(next);
     const sentFields = FIELDS.filter((f) => fields.includes(f));
+    const held = sentFields.map((field) => [field, work.recall(field)] as const);
     return work.queue(async () => {
       try {
         await patch.mutateAsync(next);
         work.saved(sentFields);
+        for (const [field, value] of held) work.settle(field, value);
         setProblems((now) =>
           Object.fromEntries(Object.entries(now).filter(([k]) => !fields.includes(k))),
         );
@@ -303,6 +310,7 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     // later write to the field shows and Save Topic never writes the old text back.
     if (same(clean, server[field])) {
       setEdits((now) => without(now, [field]));
+      work.settle(field, value);
       return;
     }
     const next = patchBetween(server, { ...server, [field]: clean });
