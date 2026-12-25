@@ -66,7 +66,8 @@ function apiMethod(args: readonly string[]): string {
   let method: string | null = null;
   let fields = false;
   for (let i = 0; i < args.length; i += 1) {
-    const a = args[i] ?? '';
+    // gh reads `-iX` as `-i -X`: `-i` is the one short flag of `gh api` that takes no value.
+    const a = (args[i] ?? '').replace(/^-i+(?=[XfF])/, '-');
     if (a === '-X' || a === '--method') {
       method = (args[i + 1] ?? '').toUpperCase();
       i += 1;

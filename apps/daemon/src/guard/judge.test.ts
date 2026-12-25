@@ -2215,6 +2215,24 @@ describe('delivery and gh', () => {
         pullRequest: 'deny',
       },
       {
+        name: 'api -X bundled behind -i',
+        command: 'gh api -iXDELETE repos/acme/widgets/git/refs/heads/x',
+        local: 'deny',
+        pullRequest: 'deny',
+      },
+      {
+        name: 'api -X bundled behind -i, value apart',
+        command: 'gh api -iX DELETE repos/acme/widgets/git/refs/heads/x',
+        local: 'deny',
+        pullRequest: 'deny',
+      },
+      {
+        name: 'api field bundled behind -i',
+        command: 'gh api -if title=x repos/acme/widgets/issues',
+        local: 'deny',
+        pullRequest: 'deny',
+      },
+      {
         name: 'api with a field (an implicit POST)',
         command: 'gh api repos/acme/widgets/issues -f title=x',
         local: 'deny',
