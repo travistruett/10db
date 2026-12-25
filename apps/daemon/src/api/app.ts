@@ -76,6 +76,7 @@ import {
   ProjectWatchpoints,
   YourWatchpoints,
   SKILL_VERSION_HEADER,
+  type Answerer,
   ANSWERER_HEADER,
   InboxDelegationInput,
   KindId,
@@ -464,8 +465,8 @@ export interface ApiDeps {
   readonly upgradeWebSocket: UpgradeWebSocket;
   /** The MCP endpoint; it authenticates sessions itself. */
   mcp(req: Request): Promise<Response>;
-  /** The builder's MCP endpoint, for the builder's own clients; the UI token guards it. */
-  builderMcp?(req: Request): Promise<Response>;
+  /** The builder's MCP endpoint, for the agents the builder runs; `by` is who the call acts as. */
+  builderMcp?(req: Request, by: Answerer): Promise<Response>;
   /** Draws Shape's `see_screen` pictures in the window (§5.5); the routes answer 501 without it. */
   readonly screens?: ScreenRoutes;
   /** Called with every error the API answers as a 500, so the daemon can log it. */
@@ -814,10 +815,13 @@ export function createApp(deps: ApiDeps) {
   base.get('/app/*', served);
   const routes = base
     .all('/mcp', (c) => deps.mcp(c.req.raw))
-    // Behind the UI-token middleware above: a managed session's token fails it.
+    // Behind the credential middleware above: a managed session's token fails it.
     .all('/builder/mcp', async (c) =>
       deps.builderMcp
-        ? await deps.builderMcp(c.req.raw)
+        ? await deps.builderMcp(
+            c.req.raw,
+            answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
+          )
         : c.json({ error: 'not_implemented', message: 'This daemon has no builder endpoint' }, 501),
     )
     .get('/health', (c) =>
