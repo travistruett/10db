@@ -14,7 +14,7 @@ import {
 import { ActionIcon, Button, Group, Menu } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconDots } from '@tabler/icons-react';
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import {
   useAcceptProposal,
   usePrincipleReplacePreview,
@@ -40,24 +40,6 @@ const Open = {
   Reject: 'reject',
 } as const;
 type Open = (typeof Open)[keyof typeof Open];
-
-/**
- * The row's “⋯” menu; the record's own words name it, since a list holds many. It leaves the page the
- * moment it closes: a menu that fades out stays mounted for a moment, and the next one opens beside it,
- * so two Remove items can be in the page at once.
- */
-function RowMenu({ label, children }: { readonly label: string; readonly children: ReactNode }) {
-  return (
-    <Menu position="bottom-end" transitionProps={{ duration: 0 }}>
-      <Menu.Target>
-        <ActionIcon variant="subtle" size="sm" aria-label={`Actions for ${label}`}>
-          <IconDots size={16} stroke={1.5} />
-        </ActionIcon>
-      </Menu.Target>
-      <Menu.Dropdown>{children}</Menu.Dropdown>
-    </Menu>
-  );
-}
 
 /** A write that names a project (not You) keeps the record in the project the builder is looking at. */
 const inProject = (
@@ -155,9 +137,63 @@ export function NewPrincipleButton({
 }
 
 /**
- * A decision row's menu. Edit writes a successor and moves this one to Past; Remove is offered on
- * an older version too, where its dialog says which record to remove instead.
+ * A current or superseded record's row “⋯” menu; the record's own words name it, since a list holds many. It
+ * leaves the page the moment it closes: a menu that fades out stays mounted for a moment, and the next one
+ * opens beside it, so two Remove items can be in the page at once. Edit, offered on the current version,
+ * writes a successor and moves this one to Past; Remove is offered on an older version too, where its dialog
+ * says which record to remove instead.
  */
+function RowActions({
+  record,
+  reset,
+  editDialog,
+}: {
+  readonly record: ComponentProps<typeof RemoveDialog>['record'];
+  /** Clears what the last save said. */
+  readonly reset: () => void;
+  readonly editDialog: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState<Open>(Open.None);
+  const current = record.state === KnowledgeState.Current;
+  if (!current && record.state !== KnowledgeState.Superseded) return null;
+  const close = () => {
+    reset();
+    setOpen(Open.None);
+  };
+  return (
+    <>
+      <Menu position="bottom-end" transitionProps={{ duration: 0 }}>
+        <Menu.Target>
+          <ActionIcon variant="subtle" size="sm" aria-label={`Actions for "${record.label}"`}>
+            <IconDots size={16} stroke={1.5} />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          {current ? (
+            <Menu.Item
+              onClick={() => {
+                setOpen(Open.Edit);
+              }}
+            >
+              Edit
+            </Menu.Item>
+          ) : null}
+          <Menu.Item
+            color="red"
+            onClick={() => {
+              setOpen(Open.Remove);
+            }}
+          >
+            Remove
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      {open === Open.Edit ? editDialog(close) : null}
+      {open === Open.Remove ? <RemoveDialog record={record} onClose={close} /> : null}
+    </>
+  );
+}
+
 export function DecisionActions({
   project,
   decision,
@@ -165,36 +201,17 @@ export function DecisionActions({
   readonly project: ProjectViewDto;
   readonly decision: DecisionItem;
 }) {
-  const [open, setOpen] = useState<Open>(Open.None);
   const supersede = useSupersedeDecision();
-  const current = decision.state === KnowledgeState.Current;
-  if (!current && decision.state !== KnowledgeState.Superseded) return null;
-  const close = () => {
-    supersede.reset();
-    setOpen(Open.None);
-  };
   return (
-    <>
-      <RowMenu label={`"${decision.question}"`}>
-        {current ? (
-          <Menu.Item
-            onClick={() => {
-              setOpen(Open.Edit);
-            }}
-          >
-            Edit
-          </Menu.Item>
-        ) : null}
-        <Menu.Item
-          color="red"
-          onClick={() => {
-            setOpen(Open.Remove);
-          }}
-        >
-          Remove
-        </Menu.Item>
-      </RowMenu>
-      {open === Open.Edit ? (
+    <RowActions
+      record={{
+        kind: KnowledgeItemKind.Decision,
+        id: decision.id,
+        label: decision.question,
+        state: decision.state,
+      }}
+      reset={supersede.reset}
+      editDialog={(close) => (
         <DecisionDialog
           project={project}
           title="Edit Decision"
@@ -219,23 +236,12 @@ export function DecisionActions({
           }}
           onClose={close}
         />
-      ) : null}
-      {open === Open.Remove ? (
-        <RemoveDialog
-          record={{
-            kind: KnowledgeItemKind.Decision,
-            id: decision.id,
-            label: decision.question,
-            state: decision.state,
-          }}
-          onClose={close}
-        />
-      ) : null}
-    </>
+      )}
+    />
   );
 }
 
-/** A principle row's menu: Edit (a successor that keeps the key) and Remove, which asks why. */
+/** A principle row's menu: Edit's successor keeps the key, and Remove asks why. */
 export function PrincipleActions({
   project,
   principle,
@@ -243,38 +249,17 @@ export function PrincipleActions({
   readonly project: ProjectViewDto;
   readonly principle: PrincipleItem;
 }) {
-  const [open, setOpen] = useState<Open>(Open.None);
   const supersede = useSupersedePrinciple();
-  const current = principle.state === KnowledgeState.Current;
-  if (!current && principle.state !== KnowledgeState.Superseded) return null;
-  const close = () => {
-    supersede.reset();
-    setOpen(Open.None);
-  };
   return (
-    <>
-      <RowMenu label={`"${principle.statement}"`}>
-        {current ? (
-          <>
-            <Menu.Item
-              onClick={() => {
-                setOpen(Open.Edit);
-              }}
-            >
-              Edit
-            </Menu.Item>
-          </>
-        ) : null}
-        <Menu.Item
-          color="red"
-          onClick={() => {
-            setOpen(Open.Remove);
-          }}
-        >
-          Remove
-        </Menu.Item>
-      </RowMenu>
-      {open === Open.Edit ? (
+    <RowActions
+      record={{
+        kind: KnowledgeItemKind.Principle,
+        id: principle.id,
+        label: principle.statement,
+        state: principle.state,
+      }}
+      reset={supersede.reset}
+      editDialog={(close) => (
         <PrincipleDialog
           project={project}
           title="Edit Principle"
@@ -299,19 +284,8 @@ export function PrincipleActions({
           }}
           onClose={close}
         />
-      ) : null}
-      {open === Open.Remove ? (
-        <RemoveDialog
-          record={{
-            kind: KnowledgeItemKind.Principle,
-            id: principle.id,
-            label: principle.statement,
-            state: principle.state,
-          }}
-          onClose={close}
-        />
-      ) : null}
-    </>
+      )}
+    />
   );
 }
 

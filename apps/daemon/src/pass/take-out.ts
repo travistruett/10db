@@ -40,7 +40,7 @@ import {
   type TaskKeptWork,
   type WriteContext,
 } from '@10db/db';
-import { jobKey, JobQueue, passCheckout, refuseBeforeReady, wentBackRef } from '../delivery';
+import { passCheckout, refuseBeforeReady, wentBackRef, runCutJob } from '../delivery';
 import { foldHandEdits } from './hand-edits';
 import { keepOrLetGo, letGoHold } from './shared-chain';
 import { dropShared } from './shared-drop';
@@ -375,14 +375,7 @@ export async function takeOutSteps(
               `The page's files kept changing while it was being taken out, so it stays in the pass:\n${listed(changing)}`,
             );
           });
-          return {
-            taskId: task.id,
-            passId: pass.id,
-            tookOut: false,
-            keptSha: kept.keptSha,
-            stillChanging: changing,
-            left: [],
-          };
+          return { tookOut: false, stillChanging: changing };
         }
         row = advance({ step: TakeOutStep.Checked, left: stillChanging });
         break;
@@ -519,14 +512,7 @@ export async function takeOutSteps(
     });
     row = { ...row, step: TakeOutStep.Done };
   }
-  return {
-    taskId: task.id,
-    passId: pass.id,
-    tookOut: true,
-    keptSha: row.keptSha,
-    stillChanging,
-    left: [...row.left],
-  };
+  return { tookOut: true, stillChanging };
 }
 
 /**
@@ -536,16 +522,5 @@ export async function takeOutSteps(
  */
 export function takeOut(deps: TakeOutDeps, input: TakeOutInput): Promise<TakeOutResultDto> {
   const task = getTask(deps.state.db, input.taskId);
-  return new Promise<TakeOutResultDto>((resolve, reject) => {
-    deps.jobs.run(
-      jobKey({ projectId: task.projectId, worktreePath: null }, JobQueue.Cut),
-      async () => {
-        try {
-          resolve(await takeOutSteps(deps, input));
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      },
-    );
-  });
+  return runCutJob(deps.jobs, task.projectId, () => takeOutSteps(deps, input));
 }

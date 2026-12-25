@@ -86,6 +86,7 @@ import {
   type AgentSessionSpec,
   type ShapeImage,
 } from './types';
+import { expiresAfter } from './login-stop';
 
 export interface CodexSessionDeps extends CodexAdapterOptions {
   /** The home for an account's `CODEX_HOME`. */
@@ -413,23 +414,17 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     if (rpc === null || done) throw new SessionOver();
     lastAsked = method;
     const call = rpc.call(method, params, schema);
-    let timer: { cancel(): void } = { cancel: () => undefined };
-    const deadline = new Promise<never>((_, reject) => {
-      timer = clock.setTimeout(() => {
-        reject(
-          new CallTimeout(
-            `Codex did not answer ${method} within ${String(START_CALL_MS / 1_000)} s`,
-          ),
-        );
-      }, START_CALL_MS);
-    });
+    const deadline = expiresAfter(
+      clock,
+      START_CALL_MS,
+      new CallTimeout(`Codex did not answer ${method} within ${String(START_CALL_MS / 1_000)} s`),
+    );
     try {
-      return await Promise.race([call, deadline, over]);
+      return await Promise.race([call, deadline.expired, over]);
     } finally {
-      timer.cancel();
-      // Whichever lost the race must not become an unhandled rejection.
+      deadline.done();
+      // A call that lost the race must not become an unhandled rejection.
       call.catch(() => undefined);
-      deadline.catch(() => undefined);
     }
   };
 
@@ -1078,20 +1073,28 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
     }
   };
 
-  /** Asks the active turn to stop, waiting `STOP_GRACE_MS` for the acknowledgement. */
-  const interruptTurn = async (thread: string, turnId: string): Promise<void> => {
-    if (rpc === null) return;
-    const interrupt = rpc.call('turn/interrupt', { threadId: thread, turnId }, Acknowledged);
+  /** Waits for `work`, up to `STOP_GRACE_MS`; a session that ends meanwhile ends the wait. */
+  const withinGrace = async (work: Promise<unknown>): Promise<void> => {
     let timer: { cancel(): void } = { cancel: () => undefined };
     const grace = new Promise<void>((resolve) => {
       timer = clock.setTimeout(resolve, STOP_GRACE_MS);
     });
     try {
-      await Promise.race([interrupt, grace, over]);
-    } catch {
-      // A refused interrupt, or a session that ended meanwhile, is the end of the wait.
+      await Promise.race([work, grace, over.catch(() => undefined)]);
     } finally {
       timer.cancel();
+    }
+  };
+
+  /** Asks the active turn to stop, waiting `STOP_GRACE_MS` for the acknowledgement. */
+  const interruptTurn = async (thread: string, turnId: string): Promise<void> => {
+    if (rpc === null) return;
+    const interrupt = rpc.call('turn/interrupt', { threadId: thread, turnId }, Acknowledged);
+    try {
+      await withinGrace(interrupt);
+    } catch {
+      // A refused interrupt is the end of the wait.
+    } finally {
       interrupt.catch(() => undefined);
     }
   };
@@ -1109,18 +1112,9 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
         resolve();
       });
     });
-    let timer: { cancel(): void } = { cancel: () => undefined };
-    const grace = new Promise<void>((resolve) => {
-      timer = clock.setTimeout(resolve, STOP_GRACE_MS);
-    });
     try {
-      await Promise.race([
-        Promise.all([interruptTurn(thread, turnId), ended]),
-        grace,
-        over.catch(() => undefined),
-      ]);
+      await withinGrace(Promise.all([interruptTurn(thread, turnId), ended]));
     } finally {
-      timer.cancel();
       turnEnds.delete(turnId);
     }
     if (!turn.ended && !done) {
@@ -1135,15 +1129,7 @@ export function startCodexSession(spec: AgentSessionSpec, deps: CodexSessionDeps
   /** The turn a `turn/start` in flight begins, waited for up to `STOP_GRACE_MS`; null when none is named. */
   const turnStarting = async (): Promise<string | null> => {
     if (startInFlight === null) return state.turnId;
-    let timer: { cancel(): void } = { cancel: () => undefined };
-    const grace = new Promise<void>((resolve) => {
-      timer = clock.setTimeout(resolve, STOP_GRACE_MS);
-    });
-    try {
-      await Promise.race([startInFlight, grace, over.catch(() => undefined)]);
-    } finally {
-      timer.cancel();
-    }
+    await withinGrace(startInFlight);
     return state.turnId;
   };
 

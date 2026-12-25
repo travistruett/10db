@@ -119,8 +119,6 @@ export const ChatDto = z.object({
   archivedAt: Timestamp.nullable(),
   /** When the agent's latest reply was stored. */
   lastReplyAt: Timestamp.nullable(),
-  /** The tasks this chat filed that are not cancelled. */
-  tasksFiled: z.int().nonnegative(),
   /** Where the session works; null while it is only reading. */
   work: ChatWork.nullable(),
   /** The session's Plan; null while it has none. */

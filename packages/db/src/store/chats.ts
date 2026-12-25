@@ -11,7 +11,6 @@ import {
   EventType,
   mintId,
   NotFoundError,
-  TaskStatus,
   WorkPlace,
   type ChatId,
   type ChatOrigin,
@@ -50,7 +49,6 @@ export interface ChatRowView {
   readonly lastActivityAt: string | null;
   readonly archivedAt: string | null;
   readonly lastReplyAt: string | null;
-  readonly tasksFiled: number;
   readonly work: ChatWork | null;
   readonly fullAccess: boolean;
   readonly parent: ChatParent | null;
@@ -610,12 +608,6 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     .orderBy(desc(schema.conversationItems.seq))
     .limit(1)
     .get();
-  const filed = db
-    .select({ n: sql<number>`count(*)` })
-    .from(schema.chatTasks)
-    .innerJoin(schema.tasks, eq(schema.tasks.id, schema.chatTasks.taskId))
-    .where(and(eq(schema.chatTasks.chatId, chatId), ne(schema.tasks.status, TaskStatus.Cancelled)))
-    .get();
   return {
     id: row.id,
     projectId: row.projectId,
@@ -630,7 +622,6 @@ export function chatView(db: DbReader, chatId: ChatId): ChatRowView {
     lastActivityAt: row.lastActivityAt,
     archivedAt: row.archivedAt,
     lastReplyAt: reply?.at ?? null,
-    tasksFiled: filed?.n ?? 0,
     work: workOf(row),
     fullAccess: row.fullAccess,
     parent: parentOf(db, row),

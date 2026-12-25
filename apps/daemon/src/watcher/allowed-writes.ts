@@ -149,22 +149,15 @@ function deletionStamp(root: string, path: string): string | null {
 }
 
 /**
- * Whether a directory between `root` and `path` (`root` itself excluded: the checkout may be reached by a
- * link) is a symlink. O_NOFOLLOW only checks the last component, so without this a lane that makes `sub` a
- * link to another directory gets 'sub/file' stamped by the content it reaches through the link. An ancestor
- * that is missing, or not a directory, is not a link: the open then fails as before.
- */
-function throughSymlink(root: string, path: string): boolean {
-  return lookAtAncestors(root, path) === 'link';
-}
-
-/**
- * One look at every directory between `root` (excluded, see `throughSymlink`) and `path`: 'link' when one is
- * a symlink, otherwise a string naming each one's device, inode and change time to the nanosecond (empty
- * when there is none), or null when one is missing. The change time moves when the directory is renamed,
- * swapped with a link, recreated, or has an entry added or removed, and no process can set it back, so two
- * equal strings mean none of those happened to these directories between the two looks. That was checked on
- * APFS only (macOS, the data volume, `renamex_np(RENAME_SWAP)` with a symlink included), and the daemon does
+ * One look at every directory between `root` and `path` (`root` itself excluded: the checkout may be reached
+ * by a link): 'link' when one is a symlink. O_NOFOLLOW only checks the last component, so without this a
+ * lane that makes `sub` a link to another directory gets 'sub/file' stamped by the content it reaches through
+ * the link. An ancestor that is missing, or not a directory, is not a link. Otherwise a string naming each
+ * one's device, inode and change time to the nanosecond (empty when there is none), or null when one is
+ * missing. The change time moves when the directory is renamed, swapped with a link, recreated, or has an
+ * entry added or removed, and no process can set it back, so two equal strings mean none of those happened to
+ * these directories between the two looks. That was checked on APFS only (macOS, the data volume,
+ * `renamex_np(RENAME_SWAP)` with a symlink included), and the daemon does
  * not check which filesystem a checkout is on. A directory that can't be looked at throws: two refused looks
  * prove nothing about what was there, so they must not read as two equal looks.
  */
@@ -402,7 +395,6 @@ export async function stampOrReason(
   const deadline = performance.now() + budgetMs;
   for (let attempt = 0; attempt < STAMP_ATTEMPTS; attempt++) {
     try {
-      if (throughSymlink(root, path)) return { reason: 'not-a-file' };
       const read = await readStamp(root, path, deadline);
       if ('stamp' in read) return read;
       if (read.skip !== 'changing') return { reason: read.skip };

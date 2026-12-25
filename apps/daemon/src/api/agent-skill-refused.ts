@@ -7,12 +7,10 @@
 // own reads and writes, which no command of the skill calls.
 
 export const AGENT_SKILL_REFUSED: readonly string[] = [
-  // The builder's verdicts on knowledge. Retiring or withdrawing a record, reading where it came
-  // from, and deciding a proposal are the builder's: the Knowledge view, the Inbox, or the
-  // 10db-builder MCP. The skill lists, records and supersedes.
+  // Reading where a record came from, and deciding a proposal, are the builder's: the Knowledge view
+  // or the Inbox. An agent lists, records, supersedes, retires and withdraws.
   'GET /decisions/:id/provenance',
   'GET /principles/:id/provenance',
-  'GET /projects/:projectId/proposals',
   // The tree the Knowledge view picks from; the skill writes a part's path.
   'GET /projects/:projectId/parts',
   'GET /projects/:projectId/paths',
@@ -21,9 +19,6 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   // Suggestions are asked for, and taken, in the Knowledge view.
   'POST /projects/:projectId/tag-suggestions',
   'PATCH /projects/:projectId/tags',
-  'POST /decisions/:id/withdraw',
-  'POST /principles/:id/retire',
-  'POST /principles/:id/withdraw',
   'POST /proposals/:id/accept',
   'POST /proposals/:id/reject',
 
@@ -70,10 +65,9 @@ export const AGENT_SKILL_REFUSED: readonly string[] = [
   'GET /review-router/setup',
   'POST /review-router/setup',
   'DELETE /review-router/setup',
-  // A stream ticket, the event stream and the MCP endpoints, each answering its own credential.
+  // A stream ticket, the event stream and the sessions' MCP endpoint, each answering its own credential.
   'POST /events/ticket',
   'ALL /mcp',
-  'ALL /builder/mcp',
   // The served app, which only the share listener reaches.
   'GET /app',
   'GET /app/*',

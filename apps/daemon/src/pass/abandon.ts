@@ -32,13 +32,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import {
-  jobKey,
-  JobQueue,
-  PassCopyMissingError,
-  passCheckout,
-  withdrawWaitCards,
-} from '../delivery';
+import { PassCopyMissingError, passCheckout, withdrawWaitCards, runCutJob } from '../delivery';
 import type { Git } from '../git';
 import { postNotice } from '../inbox';
 import { switchRefusal, withdrawFolderCard } from './folder';
@@ -107,12 +101,12 @@ function takenOut(db: DbReader, pass: PassDto) {
 }
 
 /**
- * The shared changes this Abandon dropped: the drop rows whose commits the chain did not hold when
- * its step 4 began (`abandonMarkRef`), and each of their files not back on disk: one an Abandon's
+ * The files of the shared changes this Abandon dropped (the drop rows whose commits the chain did not
+ * hold when its step 4 began, `abandonMarkRef`) that are not back on disk: one an Abandon's
  * drop left because it changed since it was checked. A file is compared with the last of those drops
  * that names it, since drops go newest first and the last puts it back furthest.
  */
-async function droppedShared(deps: TakeOutDeps, pass: PassDto) {
+async function leftBySharedDrops(deps: TakeOutDeps, pass: PassDto) {
   const db = deps.state.db;
   const repo = getProject(db, pass.projectId).repoPath;
   // A pass whose copy is already gone (a restart after the retire) has no files left to compare.
@@ -140,10 +134,7 @@ async function droppedShared(deps: TakeOutDeps, pass: PassDto) {
     if (drop && file.blob !== (drop.blobs[file.path] ?? null))
       left.push({ path: file.path, page: `a shared change of ${getTask(db, drop.taskId).title}` });
   }
-  return {
-    drops: drops.map((d) => ({ seq: d.dropOf ?? d.seq, paths: [...d.paths] })),
-    left,
-  };
+  return left;
 }
 
 /**
@@ -277,7 +268,6 @@ export async function abandonPassSteps(
       reverted: [],
       stays: [],
       left: [],
-      droppedShared: [],
       pullRequestLeftOpen: null,
     };
   }
@@ -345,8 +335,8 @@ export async function abandonPassSteps(
   const { git } = deps;
   const repo = getProject(db, pass.projectId).repoPath;
   const taken = takenOut(db, pass);
-  const dropped = await droppedShared(deps, pass);
-  const done = { ...taken, left: [...dropped.left, ...taken.left] };
+  const sharedLeft = await leftBySharedDrops(deps, pass);
+  const done = { ...taken, left: [...sharedLeft, ...taken.left] };
   const pullRequest = getBatch(db, pass.batchId).prUrl;
   if (before(AbandonStep.IndexRefreshed)) {
     // A pass opened before copies lived in Your folder, on its branch: nothing landed when the branch
@@ -390,7 +380,6 @@ export async function abandonPassSteps(
       .filter((task) => signedOff(db, task))
       .map((task) => task.id),
     left: done.left,
-    droppedShared: dropped.drops,
     pullRequestLeftOpen: pullRequest,
   };
 }
@@ -416,16 +405,5 @@ export async function startAbandon(deps: AbandonDeps, passId: PassId): Promise<P
  */
 export function abandonPass(deps: AbandonDeps, passId: PassId): Promise<PassAbandonedDto> {
   const pass = getPass(deps.state.db, passId);
-  return new Promise<PassAbandonedDto>((resolve, reject) => {
-    deps.jobs.run(
-      jobKey({ projectId: pass.projectId, worktreePath: null }, JobQueue.Cut),
-      async () => {
-        try {
-          resolve(await abandonPassSteps(deps, passId));
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      },
-    );
-  });
+  return runCutJob(deps.jobs, pass.projectId, () => abandonPassSteps(deps, passId));
 }

@@ -51,4 +51,15 @@ describe('the chat tool policy', () => {
         .sort(),
     ).toEqual([...JUDGED].sort());
   });
+
+  it('never gives a chat Monitor, and without a sandbox neither Bash nor a file tool', () => {
+    expect(chatProfile(false).disallowedTools).toEqual([
+      'Monitor',
+      'Bash',
+      'Edit',
+      'Write',
+      'NotebookEdit',
+    ]);
+    expect(chatProfile(true).disallowedTools).toEqual(['Monitor']);
+  });
 });

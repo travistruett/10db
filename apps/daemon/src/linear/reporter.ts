@@ -30,7 +30,6 @@ import {
   type SessionId,
   type TaskId,
   type ToolCallView,
-  type UploadLinearPictureInput,
 } from '@10db/contracts';
 import {
   attachLinearCommentId,
@@ -280,8 +279,6 @@ export interface LinearReporter {
    * 10db picks the move from them and answers the `save_issue` that sets it, the only one the guard lets through.
    */
   reportPost(sessionId: SessionId, input: ReportLinearPostInput): Promise<ReportedPost>;
-  /** `upload_linear_picture`: refused, 10db uploads the pictures itself. */
-  uploadPicture(sessionId: SessionId, input: UploadLinearPictureInput): Promise<{ ok: true }>;
   /**
    * Reads the task's linked Linear issue, its comments and its named relations through the account's own Linear
    * sign-in, in a read-only run, for a lane's brief. Null for a task with no link; a run that can't read says why.
@@ -2027,12 +2024,6 @@ export function createLinearReporter(
         refreshCard(flight.projectId);
         return { ok: true, written: 'unknown', why, ...withMove };
       }
-    },
-
-    uploadPicture() {
-      return Promise.reject(
-        new ConflictError('10db uploads the pictures itself; the reporter uploads none.'),
-      );
     },
 
     toolResult(sessionId, result) {

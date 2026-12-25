@@ -1,18 +1,12 @@
 import {
-  KindDto,
-  mintId,
-  PersonaDto,
   PlaybookDto,
   RIGORS,
   StepRole,
-  type KindId,
   type PlaybookCellDto,
   type PlaybookRowDto,
   type PlaybookSource,
   type Rigor,
 } from '@10db/contracts';
-
-const AT = '2026-10-01T10:00:00.000Z';
 
 /** The steps each rigor runs before any scope changes them. */
 const DEFAULT_STEPS: Readonly<Record<Rigor, readonly StepRole[]>> = {
@@ -87,39 +81,4 @@ export function playbookDto(
     ),
   );
   return PlaybookDto.parse({ rows, cells });
-}
-
-/** A kind with the neutral defaults of a new one; a test names only what it is about. */
-export function kindDto(over: Partial<KindDto> & { key: string }): KindDto {
-  return KindDto.parse({
-    id: mintId('Kind') satisfies KindId,
-    label: over.key,
-    description: '',
-    minimumRigor: null,
-    alwaysReviewed: false,
-    ownCopy: false,
-    toInbox: false,
-    addsSteps: [],
-    overrides: {},
-    impliedBy: [],
-    skills: [],
-    position: 0,
-    ...over,
-  });
-}
-
-export function personaDto(
-  over: Partial<PersonaDto> & { key: string; role: StepRole },
-): PersonaDto {
-  return PersonaDto.parse({
-    id: mintId('Persona'),
-    name: over.key,
-    tools: 'read_only',
-    instructions: '',
-    skills: [],
-    archived: false,
-    createdAt: AT,
-    updatedAt: AT,
-    ...over,
-  });
 }

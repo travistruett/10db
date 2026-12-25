@@ -7,6 +7,9 @@ import { projectScopedHazards } from '../copy-setup';
 import {
   isUnshownFile,
   pageAreaRoutes,
+  agentAnswererOf,
+  agentWordsOf,
+  isFromAgent,
   TrustSurface,
   BuilderOwns,
   phasesOf,
@@ -587,6 +590,7 @@ import {
   actionEntering,
   advanceSteps,
   builderNotesOf,
+  planCheckNote,
   countSendBack,
   failStep,
   isOursToFinish,
@@ -1285,9 +1289,12 @@ function needsOneTimeAllowance(choice: string, toolName: string, summary: string
   return stored && storableRule(toolName, summary) === undefined;
 }
 
+/** Who sent work back with a note, as the failure card says. */
+const senderOf = (note: string): string => (isFromAgent(note) ? 'An agent' : 'The builder');
+
 /** A permission card answered while the workstream was parked, as prompt text plus any one-time allowance. */
 function permissionAnswer(item: InboxItemDto): {
-  prompt: { question: string; answer: string; note: string | null };
+  prompt: { question: string; answer: string; note: string | null; answeredBy: string | null };
   allowOnce: { toolName: string; summary: string; cardId: InboxItemId } | null;
 } | null {
   const toolName = item.detail?.['toolName'];
@@ -1298,6 +1305,7 @@ function permissionAnswer(item: InboxItemDto): {
       question: `${item.title} ${summary}`,
       answer: PERMISSION_ANSWER_TEXT[item.answer.choice] ?? item.answer.choice,
       note: item.answer.note ?? null,
+      answeredBy: agentAnswererOf(item.answer),
     },
     allowOnce: needsOneTimeAllowance(item.answer.choice, toolName, summary)
       ? { toolName, summary, cardId: item.id }
@@ -3353,11 +3361,7 @@ export function createRunner(opts: RunnerOptions): Runner {
     planStep: WorkstreamStep,
     reason: string,
   ): void {
-    const evidence = insertBuilderNote(
-      ctx,
-      id,
-      `10db's plan check, not the builder, found this: ${reason}. Plan it again, and say in your result which calls are the builder's, or that there are none.`,
-    );
+    const evidence = insertBuilderNote(ctx, id, planCheckNote(reason));
     patchWorkstream(ctx, id, ctl.fence, {
       steps: sendBackSteps(
         stepsAdvanced(ctx, row, -1),
@@ -4883,7 +4887,6 @@ export function createRunner(opts: RunnerOptions): Runner {
               k.kind === SkipKind.SafetyCheck ||
               k.source === SkipSource.AutoMode ||
               k.source === SkipSource.SafetyCheck ||
-              k.source === SkipSource.HostJudge ||
               k.source === SkipSource.TendbJudge,
             reason: k.reason,
             command: k.summary,
@@ -8001,6 +8004,50 @@ export function createRunner(opts: RunnerOptions): Runner {
   }
 
   /**
+   * The row of an acceptance read, the criteria it leaves to a later step, and the card that asks the builder its
+   * product calls; answers the row's id. A read that sends the run back asks nothing.
+   */
+  function recordAcceptance(
+    ctx: WriteContext,
+    row: WorkstreamRow,
+    task: TaskDto,
+    read: AcceptanceRead,
+    criteria: ReturnType<typeof readCriteria>,
+    commitShas: readonly string[],
+    outcome: { readonly sentBack: boolean; readonly reviewFollows: boolean },
+  ): EvidenceId {
+    const detail: AcceptanceDetail = { criteria, unasked: read.unasked, ...outcome, tryIt: false };
+    const record = insertEvidence(ctx, {
+      workstreamId: row.id,
+      kind: EvidenceKind.Acceptance,
+      command: null,
+      exitCode: null,
+      summary: acceptanceSummary(criteria),
+      logPath: null,
+      commitShas: [...commitShas],
+      detail,
+    });
+    noteDeferredCriteria(ctx, {
+      projectId: row.projectId,
+      taskId: row.taskId,
+      taskTitle: task.title,
+      results: criteria,
+    });
+    // No card for what stayed unproven: the landed sweep files it, and the acceptance row records it. Only a
+    // product call is asked, at once, and the run goes on. A run with no commits asks none: nothing was built to
+    // decide on, and its `nothing_built` card says why.
+    const calls = productCalls(criteria);
+    if (!outcome.sentBack && commitShas.length > 0 && calls.length > 0)
+      raiseProductCallCard(ctx, {
+        workstreamId: row.id,
+        projectId: row.projectId,
+        taskTitle: task.title,
+        calls,
+      });
+    return record.id;
+  }
+
+  /**
    * Records what the acceptance check read and decides the run's move, inside the write that ends the step. A
    * criterion not met sends the run back to the implement step that just ended while the rigor's rounds last
    * (true: the caller does no more); otherwise the run goes on (false), with a card only for a product call.
@@ -8030,40 +8077,10 @@ export function createRunner(opts: RunnerOptions): Runner {
       atLimit: atRoundLimit(step.acceptanceSentBack ?? 0, reviewRounds),
     });
     const sentBack = move === AcceptanceMove.SendBack;
-    const detail: AcceptanceDetail = {
-      criteria,
-      unasked: read.unasked,
+    const evidenceId = recordAcceptance(ctx, row, task, read, criteria, commitShas, {
       sentBack,
       reviewFollows: reviewFollows(plan, current.stepIndex),
-      tryIt: false,
-    };
-    const record = insertEvidence(ctx, {
-      workstreamId: id,
-      kind: EvidenceKind.Acceptance,
-      command: null,
-      exitCode: null,
-      summary: acceptanceSummary(criteria),
-      logPath: null,
-      commitShas: [...commitShas],
-      detail,
     });
-    noteDeferredCriteria(ctx, {
-      projectId: row.projectId,
-      taskId: row.taskId,
-      taskTitle: task.title,
-      results: criteria,
-    });
-    // No card for what stayed unproven: the landed sweep files it, and the acceptance row records it. Only a
-    // product call is asked, at once, and the run goes on. A run with no commits asks none: nothing was built to
-    // decide on, and its `nothing_built` card says why.
-    const calls = productCalls(criteria);
-    if (!sentBack && commitShas.length > 0 && calls.length > 0)
-      raiseProductCallCard(ctx, {
-        workstreamId: id,
-        projectId: row.projectId,
-        taskTitle: task.title,
-        calls,
-      });
     if (!sentBack) return false;
     // The fix resumes the step's own session when the rigor fixes in it; otherwise it runs fresh, a rung up.
     const resumes = fixBy === FixBy.Resumed && step.providerSessionId !== undefined;
@@ -8090,7 +8107,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       patch: {
         nextAction: {
           kind: 'fix',
-          evidenceId: record.id,
+          evidenceId,
           providerSessionId: resumes ? (step.providerSessionId ?? null) : null,
         },
         steps: sendBackSteps(
@@ -8261,36 +8278,10 @@ export function createRunner(opts: RunnerOptions): Runner {
           }).length > 0
         )
           return 'not_ready';
-        insertEvidence(ctx, {
-          workstreamId: id,
-          kind: EvidenceKind.Acceptance,
-          command: null,
-          exitCode: null,
-          summary: acceptanceSummary(criteria),
-          logPath: null,
-          commitShas: [...commitShas],
-          detail: {
-            criteria,
-            unasked: read.unasked,
-            sentBack: false,
-            reviewFollows: false,
-            tryIt: false,
-          },
+        recordAcceptance(ctx, row, task, read, criteria, commitShas, {
+          sentBack: false,
+          reviewFollows: false,
         });
-        noteDeferredCriteria(ctx, {
-          projectId: row.projectId,
-          taskId: row.taskId,
-          taskTitle: task.title,
-          results: criteria,
-        });
-        const calls = productCalls(criteria);
-        if (commitShas.length > 0 && calls.length > 0)
-          raiseProductCallCard(ctx, {
-            workstreamId: id,
-            projectId: row.projectId,
-            taskTitle: task.title,
-            calls,
-          });
         return 'read';
       });
     } finally {
@@ -10321,7 +10312,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       const target = row.steps[targetIndex];
       if (!target) throw new ConflictError(`Workstream ${id} has no plan step to run again`);
       if (attempt > opts.limits.maxFixAttempts) {
-        const reason = `The builder sent the plan back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
+        const reason = `${senderOf(note)} sent the plan back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${agentWordsOf(note)}`;
         failIn(
           ctx,
           id,
@@ -10435,7 +10426,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       if (attempt > opts.limits.maxFixAttempts) {
         // The builder keeps sending the same run back with nothing changing: the failure card takes over.
         // `attempt` counts gate and merge send-backs too, so no count is put to the builder's name.
-        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${how.note}`;
+        const reason = `${senderOf(how.note)} sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${agentWordsOf(how.note)}`;
         failIn(
           ctx,
           id,
@@ -10475,7 +10466,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       // last step, which may be a read-only review.
       const targetIndex = row.steps.length > 0 ? sendBackTarget(row.steps, row.stepIndex) : null;
       if (attempt > opts.limits.maxFixAttempts) {
-        const reason = `The builder sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${note}`;
+        const reason = `${senderOf(note)} sent the work back, and the retry limit (${String(opts.limits.maxFixAttempts)}) is used up. The last note: ${agentWordsOf(note)}`;
         // The failure sits on the step the work was sent back to, so a retry restarts it with the note
         // on that step's own model and effort.
         const failedTarget = targetIndex === null ? undefined : row.steps[targetIndex];

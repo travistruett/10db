@@ -1,4 +1,5 @@
 import {
+  agentAnswererOf,
   ClaimKind,
   EventType,
   implementationReportFor,
@@ -94,7 +95,7 @@ export function buildContextPack(
           question: askedQuestionOf(answered),
           answer: answered.answer.choice,
           note: answered.answer.note ?? null,
-          answeredBy: answerer(db, answered.answer.answeredBy),
+          answeredBy: agentAnswererOf(answered.answer) ?? answerer(db, answered.answer.answeredBy),
           via: answered.answer.via ?? 'inbox',
           words: answered.answer.words ?? null,
           conversation: answered.answer.conversation ?? [],

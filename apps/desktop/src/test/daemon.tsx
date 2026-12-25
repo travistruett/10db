@@ -6,6 +6,7 @@ import {
   KeepAwakeStatus,
   LanePermissionsDto,
   InboxDelegationDto,
+  NONE_ANSWERED_BY_AGENTS,
   OffsiteBackupStatus,
   PicturesStatusDto,
   ProjectId,
@@ -108,9 +109,7 @@ export function baseHandlers(
     http.get(daemonUrl('/projects/:projectId/tasks', base), () => HttpResponse.json([])),
     // A principle proposal's Inbox card reads its proposal; none pending.
     http.get(daemonUrl('/projects/:projectId/proposals', base), () => HttpResponse.json([])),
-    http.get(daemonUrl('/projects/:projectId/goals', base), () =>
-      HttpResponse.json({ goals: [], ungrouped: null }),
-    ),
+    http.get(daemonUrl('/projects/:projectId/goals', base), () => HttpResponse.json({ goals: [] })),
     http.get(daemonUrl('/projects/:projectId/human-touch', base), () =>
       HttpResponse.json({ days: [] }),
     ),
@@ -273,7 +272,9 @@ export function baseHandlers(
       HttpResponse.json(LanePermissionsDto.parse({ autoMode: true })),
     ),
     http.get(daemonUrl('/settings/inbox-delegation', base), () =>
-      HttpResponse.json(InboxDelegationDto.parse({ delegation: null })),
+      HttpResponse.json(
+        InboxDelegationDto.parse({ delegation: null, answeredByAgents: NONE_ANSWERED_BY_AGENTS }),
+      ),
     ),
     http.get(daemonUrl('/system', base), () =>
       HttpResponse.json(

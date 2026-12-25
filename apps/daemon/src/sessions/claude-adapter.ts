@@ -30,9 +30,9 @@ import {
   McpSignInUnsupportedError,
   type AccountProbeSpec,
   type CompletionSpec,
-  type LanePermissionMode,
   type AgentAdapter,
 } from './types';
+import { expiresAfter } from './login-stop';
 
 /** How long an identity probe waits for `accountInfo()`. */
 const IDENTITY_PROBE_MS = 15_000;
@@ -40,11 +40,6 @@ const IDENTITY_PROBE_MS = 15_000;
 export interface ClaudeAdapterOptions extends ClaudeSessionDeps {
   /** The injected harness plugin directory. */
   readonly pluginDir: string;
-  /**
-   * The permission mode a sandboxed session runs in, over the one its spec carries. Only the live
-   * test sets it, to pin a mode whatever the app-wide setting says.
-   */
-  readonly lanePermissionMode?: LanePermissionMode;
   /** Days Claude Code keeps each lane's transcript (`TENDB_LANE_TRANSCRIPT_DAYS`); absent leaves the builder's setting. */
   readonly transcriptDays?: number;
   /**
@@ -154,12 +149,11 @@ async function complete(
       abortController,
     },
   });
-  let timer: { cancel(): void } = { cancel: () => undefined };
-  const timeout = new Promise<never>((_, reject) => {
-    timer = clock.setTimeout(() => {
-      reject(new CompletionError('The model did not answer in time.'));
-    }, ask.timeoutMs ?? COMPLETION_MS);
-  });
+  const timeout = expiresAfter(
+    clock,
+    ask.timeoutMs ?? COMPLETION_MS,
+    new CompletionError('The model did not answer in time.'),
+  );
   // A caller that gives up ends the question now, not when the model would have answered.
   let withdrawn: () => void = () => undefined;
   const withdrawal = new Promise<never>((_, reject) => {
@@ -184,21 +178,19 @@ async function complete(
     throw new CompletionError('The model ended without an answer.');
   })();
   try {
-    return await Promise.race([answer, timeout, withdrawal]);
+    return await Promise.race([answer, timeout.expired, withdrawal]);
   } catch (error) {
     throw error instanceof CompletionError
       ? error
       : new CompletionError(error instanceof Error ? error.message : 'The model failed.');
   } finally {
-    timer.cancel();
+    timeout.done();
     ask.signal?.removeEventListener('abort', withdrawn);
     input.end();
     abortController.abort();
     void drain(q);
-    // Whichever of the answer, the timeout and the withdrawal lost the race must not become an
-    // unhandled rejection.
+    // An answer or a withdrawal that lost the race must not become an unhandled rejection.
     answer.catch(() => undefined);
-    timeout.catch(() => undefined);
     withdrawal.catch(() => undefined);
   }
 }
@@ -245,9 +237,6 @@ export function createClaudeAdapter(opts: ClaudeAdapterOptions): AgentAdapter {
                   profile: 'lane',
                   spec: lane,
                   pluginDir: opts.pluginDir,
-                  ...(opts.lanePermissionMode === undefined
-                    ? {}
-                    : { lanePermissionMode: opts.lanePermissionMode }),
                   ...(opts.transcriptDays === undefined
                     ? {}
                     : { transcriptDays: opts.transcriptDays }),

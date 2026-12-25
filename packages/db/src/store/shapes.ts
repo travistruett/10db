@@ -289,25 +289,6 @@ export function getShape(db: DbReader, id: ShapeId): ShapeDto {
   return toShapeDto(row);
 }
 
-/**
- * The tokens a conversation has used so far (§4): input and output summed over every session it has
- * run, the same rows per-project usage reads. Cache reads are left out although they are not part of the
- * input (the daemon stores them apart, so adding them would be valid): Settings usage and the goal digest
- * leave them out too, and repeated cache reads across turns would swamp the number.
- */
-export function shapeTokens(db: DbReader, id: ShapeId): number {
-  const row = db
-    .select({
-      total: sql<number>`coalesce(sum(${schema.sessions.inputTokens} + ${schema.sessions.outputTokens}), 0)`,
-    })
-    .from(schema.sessions)
-    .innerJoin(schema.chats, eq(schema.chats.conversationId, schema.sessions.conversationId))
-    .innerJoin(schema.shapes, eq(schema.shapes.chatId, schema.chats.id))
-    .where(eq(schema.shapes.id, id))
-    .get();
-  return row?.total ?? 0;
-}
-
 /** The project's conversations, oldest first. */
 export function listShapes(db: DbReader, projectId: ProjectId): ShapeDto[] {
   return selectShapes(db)

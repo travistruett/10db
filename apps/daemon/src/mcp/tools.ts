@@ -1,5 +1,6 @@
 import type { InboxItemId } from '@10db/contracts';
 import {
+  agentAnswererOf,
   ASSUMED_OPTION_DETAIL,
   AreaRole,
   cardTitleFor,
@@ -378,7 +379,7 @@ export interface McpDeps {
   /** The tools of a chat's session; absent, such a session is refused. */
   readonly chatTools?: ChatToolsFor;
   /** The Linear reporter's tool, offered only to a session of its own. */
-  readonly reporter?: Pick<LinearReporter, 'reportPost' | 'uploadPicture'>;
+  readonly reporter?: Pick<LinearReporter, 'reportPost'>;
   /** A Radar run's tool, offered only to a session of its own. */
   readonly radar?: RadarSessionTools;
   /** A Plan reviewer session's `report_finding`, offered only to a reviewer conversation's session. */
@@ -618,12 +619,17 @@ export function createToolHandlers(
       );
   };
 
-  /** Returns the recorded result for a repeated opId; throws if the opId belonged to another tool. */
-  function prior(opId: string, tool: McpToolName): Json | undefined {
+  /** The call already recorded under the opId; throws if the opId belonged to another tool. */
+  function priorOp(opId: string, tool: McpToolName): ReturnType<typeof findToolOp> {
     const op = findToolOp(db, workstreamId, opId);
     if (op && op.tool !== tool)
       throw new InvalidError(`opId ${opId} was already used for ${op.tool}; use a new opId`);
-    return op?.result;
+    return op;
+  }
+
+  /** Returns the recorded result for a repeated opId. */
+  function prior(opId: string, tool: McpToolName): Json | undefined {
+    return priorOp(opId, tool)?.result;
   }
 
   const record = <K extends McpToolName>(
@@ -633,6 +639,19 @@ export function createToolHandlers(
     ctx: Parameters<typeof insertToolOp>[0],
   ): Out<K> => {
     insertToolOp(ctx, { workstreamId, sessionId, opId, tool, result });
+    return result;
+  };
+
+  /** Records a call whose opId an earlier session may have used: its row is taken over. */
+  const recordOver = <K extends McpToolName>(
+    earlier: ReturnType<typeof findToolOp>,
+    tool: K,
+    opId: string,
+    result: Out<K>,
+    ctx: Parameters<typeof insertToolOp>[0],
+  ): Out<K> => {
+    if (!earlier) return record(tool, opId, result, ctx);
+    replaceToolOp(ctx, { workstreamId, sessionId, opId, tool, result });
     return result;
   };
 
@@ -1139,6 +1158,7 @@ export function createToolHandlers(
       observer?.onWaitStart(item);
       const result = await answer;
       observer?.onWaitEnd(item);
+      const agent = agentAnswererOf(result);
       return deps.state.write((ctx) =>
         record(
           'ask_human',
@@ -1146,7 +1166,10 @@ export function createToolHandlers(
           {
             inboxId: item.id,
             answer: result.choice,
-            note: result.note ?? null,
+            note:
+              agent === null
+                ? (result.note ?? null)
+                : [`${agent} answered this.`, result.note].filter(Boolean).join('\n'),
             assumed: false,
           },
           ctx,
@@ -1262,7 +1285,7 @@ export function createToolHandlers(
         let afterCommit: () => void = () => undefined;
         const out = deps.state.write((ctx) => {
           const sourceId = insertSource(ctx, 'agent', { sessionId, workstreamId });
-          const declared = [...new Set([...(input.kinds ?? []), ...(input.riskTags ?? [])])];
+          const declared = [...new Set(input.kinds ?? [])];
           const known = listKinds(ctx.tx);
           const taskKinds = withKindsNamed(declared, known);
           if (input.watchpoint) {
@@ -2333,11 +2356,7 @@ export function createToolHandlers(
       };
       // A reply is replayed only to the session it was given to: that is a retry of a lost answer. An opId
       // an earlier session used asks again, so a later session never takes a wait that has ended.
-      const earlier = findToolOp(db, workstreamId, input.opId);
-      if (earlier && earlier.tool !== McpToolName.WaitOnPrerequisite)
-        throw new InvalidError(
-          `opId ${input.opId} was already used for ${earlier.tool}; use a new opId`,
-        );
+      const earlier = priorOp(input.opId, McpToolName.WaitOnPrerequisite);
       if (earlier?.sessionId === sessionId)
         return answered(McpToolOutputs.wait_on_prerequisite.parse(earlier.result));
       const refused = (message: string) => ({ waiting: false, message });
@@ -2419,15 +2438,7 @@ export function createToolHandlers(
               }
             }
           }
-          if (!earlier)
-            return { reply: record('wait_on_prerequisite', input.opId, reply, ctx), start };
-          replaceToolOp(ctx, {
-            workstreamId,
-            sessionId,
-            opId: input.opId,
-            tool: McpToolName.WaitOnPrerequisite,
-            result: reply,
-          });
+          recordOver(earlier, 'wait_on_prerequisite', input.opId, reply, ctx);
           return { reply, start };
         });
       } catch (error) {
@@ -2444,11 +2455,7 @@ export function createToolHandlers(
       // A reply is replayed only to the session it was given to: that is a retry of a lost answer.
       // An opId an earlier session of the task used is a new verdict, which must be recorded; replaying
       // the old "Recorded" for it left a rerun review with no result, and the task failed for it.
-      const earlier = findToolOp(db, workstreamId, input.opId);
-      if (earlier && earlier.tool !== McpToolName.CompleteStep)
-        throw new InvalidError(
-          `opId ${input.opId} was already used for ${earlier.tool}; use a new opId`,
-        );
+      const earlier = priorOp(input.opId, McpToolName.CompleteStep);
       if (earlier?.sessionId === sessionId)
         return McpToolOutputs.complete_step.parse(earlier.result);
       const qaStep = currentStep(getWorkstreamRow(db, workstreamId)).role === StepRole.Qa;
@@ -2504,15 +2511,7 @@ export function createToolHandlers(
             data: { stepIndex: row.stepIndex, role: step.role, verdict: null, followUps: [] },
           });
           const reply = { instruction: PLAN_RECORDED, followUps: [] };
-          if (!earlier) return record('complete_step', input.opId, reply, ctx);
-          replaceToolOp(ctx, {
-            workstreamId,
-            sessionId,
-            opId: input.opId,
-            tool: McpToolName.CompleteStep,
-            result: reply,
-          });
-          return reply;
+          return recordOver(earlier, 'complete_step', input.opId, reply, ctx);
         }
         if (step.role === StepRole.Implement)
           throw new InvalidError('An implement step ends by ending your turn; 10db runs the gate.');
@@ -2609,15 +2608,7 @@ export function createToolHandlers(
           },
         });
         const reply = { instruction: 'Recorded. End your turn now.', followUps: [] };
-        if (!earlier) return record('complete_step', input.opId, reply, ctx);
-        replaceToolOp(ctx, {
-          workstreamId,
-          sessionId,
-          opId: input.opId,
-          tool: McpToolName.CompleteStep,
-          result: reply,
-        });
-        return reply;
+        return recordOver(earlier, 'complete_step', input.opId, reply, ctx);
       });
       // Only a build step's own plan ends a unit of work its session goes on from: any other call records
       // a finished step, which a fresh session would have to do again.

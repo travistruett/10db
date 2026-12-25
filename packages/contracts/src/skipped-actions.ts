@@ -13,7 +13,6 @@ export const SkipSource = {
   SafetyCheck: 'safety_check',
   Guard: 'guard',
   Broker: 'broker',
-  HostJudge: 'host_judge',
   Question: 'question',
   /** 10db's own judge; reserved, and judged as `rules` until it has values. */
   TendbJudge: 'tendb_judge',

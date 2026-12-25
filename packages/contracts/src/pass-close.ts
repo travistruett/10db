@@ -7,15 +7,6 @@ import { PassDto, SharedChoice } from './passes';
 // Workbench spec ~/Agents/notes/10db/specs/2026-11-09-10db-workbench-design.md §5.4, §7.2, §8.3, §9.2:
 // what the routes of a pass's sign-off, pull request, take-out and close answer and take.
 
-/** `POST /passes/:passId/tasks/:taskId/sign-off` answers 202: landing now, or waiting for a hold. */
-export const PassSignOffDto = z.object({
-  taskId: TaskId,
-  state: z.enum(['signing_off', 'waiting']),
-  /** The page whose turn holds what this page needs; null unless waiting. */
-  waitsFor: z.object({ taskId: TaskId, title: z.string() }).nullable(),
-});
-export type PassSignOffDto = z.infer<typeof PassSignOffDto>;
-
 /** Where the gate of a pass's pull request runs: a scratch worktree, the pass's copy at close, or nowhere. */
 export const PassPullRequestGate = {
   Scratch: 'scratch',

@@ -10,7 +10,6 @@ import {
   PersonId,
   ProjectId,
   TaskId,
-  WorkstreamId,
 } from './ids';
 import { CriterionCheck, CriterionState, Effort, GoalState, GoalStatus } from './states';
 
@@ -213,18 +212,11 @@ export const GoalProgress = z.object({
   inReview: z.int().min(0),
   /** Tasks that are not cancelled. */
   total: z.int().min(0),
-  /** Cancelled tasks, listed in the goal's drawer. */
-  cancelled: z.array(z.object({ taskId: TaskId, title: z.string() })),
 });
 export type GoalProgress = z.infer<typeof GoalProgress>;
 
 export const DigestWorkingNow = z.object({
-  workstreamId: WorkstreamId,
-  taskId: TaskId,
   taskTitle: z.string(),
-  persona: z.string(),
-  model: z.string(),
-  effort: z.enum(Effort),
   stepNumber: z.int().min(1),
   stepCount: z.int().min(1),
 });
@@ -242,9 +234,6 @@ export const DigestWaitingOn = z.object({
   inboxItemId: InboxItemId,
   taskId: TaskId,
   title: z.string(),
-  /** Null when the card has no assignee of its own: it is the owner's. */
-  assigneeId: PersonId.nullable(),
-  assigneeName: z.string(),
   at: Timestamp,
 });
 export type DigestWaitingOn = z.infer<typeof DigestWaitingOn>;
@@ -293,29 +282,9 @@ export const DigestCost = z.object({
 });
 export type DigestCost = z.infer<typeof DigestCost>;
 
-/** The workstream of a task with no goal that is running or failed. */
-export const UngroupedWorkstream = z.object({
-  workstreamId: WorkstreamId,
-  taskId: TaskId,
-  taskTitle: z.string(),
-  state: z.string(),
-});
-export type UngroupedWorkstream = z.infer<typeof UngroupedWorkstream>;
-
-/** Tasks with no goal that are running or failed ("2 running · 1 failed"). `goalId` is always null. */
-export const UngroupedDigestDto = z.object({
-  goalId: z.null(),
-  status: z.enum(GoalStatus),
-  running: z.int().min(0),
-  failed: z.int().min(0),
-  workstreams: z.array(UngroupedWorkstream),
-});
-export type UngroupedDigestDto = z.infer<typeof UngroupedDigestDto>;
-
 /**
  * `GET /goals/:goalId/digest`: the status, progress and every row of the digest table, in one
- * response, and the Ungrouped group beside it (null when no task without a goal is running or
- * failed). Δ rows hold what changed since `since`, the previous time the owner opened the goal;
+ * response. Δ rows hold what changed since `since`, the previous time the owner opened the goal;
  * `since` is null on the first visit, and then every item counts as recent.
  */
 export const GoalDigestDto = z.object({
@@ -334,22 +303,20 @@ export const GoalDigestDto = z.object({
   deviations: deltaRow(DigestDeviation),
   decisions: deltaRow(DigestDecision),
   cost: DigestCost,
-  ungrouped: UngroupedDigestDto.nullable(),
 });
 export type GoalDigestDto = z.infer<typeof GoalDigestDto>;
 
 /** One row of the goal list: the goal, its digest and how many items its Δ rows hold ("3 new since 3h ago"). */
 export const GoalSummaryDto = z.object({
   goal: GoalDto,
-  /** Computed against the previous view without advancing it; its `ungrouped` is null (the list carries it). */
+  /** Computed against the previous view without advancing it. */
   digest: GoalDigestDto,
   newItems: z.int().min(0),
 });
 export type GoalSummaryDto = z.infer<typeof GoalSummaryDto>;
 
-/** `GET /projects/:projectId/goals`: the project's goals, oldest first, and the Ungrouped group beside them. */
+/** `GET /projects/:projectId/goals`: the project's goals, oldest first. */
 export const GoalListDto = z.object({
   goals: z.array(GoalSummaryDto),
-  ungrouped: UngroupedDigestDto.nullable(),
 });
 export type GoalListDto = z.infer<typeof GoalListDto>;

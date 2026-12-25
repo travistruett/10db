@@ -309,7 +309,6 @@ async function drive(spec: RowSpec, checkout: string, dataDir: string): Promise<
     claudePath,
     pluginDir: HARNESS_PLUGIN_DIR,
     logger: logs.logger,
-    lanePermissionMode: 'auto',
     query: teeingQuery(tee, spec.tweak ?? {}),
   });
   const launcher = createLauncher({
@@ -406,6 +405,7 @@ async function drive(spec: RowSpec, checkout: string, dataDir: string): Promise<
       policy: spec.policy ? spec.policy(basePolicy) : basePolicy,
       profile: {
         kind: 'lane',
+        lanePermissionMode: 'auto',
         workstreamId: workstream.id,
         sequence: 1,
         allowedTools: [

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { ChatDto, ProjectDto, SHAPE_FILES_MAX, ShapeFileDto } from '@10db/contracts';
+import { getFile } from '@10db/db';
 import { describe, expect, it } from 'vitest';
 import { apiClient } from './api-client';
 import { useApiDaemon } from './api-daemon';
@@ -46,12 +47,15 @@ describe('DELETE /chats/:chatId/files/:fileId', () => {
     const left = await added('left-out.txt');
     for (let n = 2; n < SHAPE_FILES_MAX; n += 1) await added(`more-${String(n)}.txt`);
     expect((await add('over.txt')).status).toBe(400);
+    const storedAt = (file: ShapeFileDto) => getFile(app.daemon.state.db, file.id).storedPath;
+    const leftPath = storedAt(left);
+    const sentPath = storedAt(sent);
 
     expect((await send('DELETE', `${files}/${left.id}`)).status).toBe(204);
-    expect(existsSync(left.storedPath)).toBe(false);
+    expect(existsSync(leftPath)).toBe(false);
     expect((await add('over.txt')).status).toBe(201);
 
     expect((await send('DELETE', `${files}/${sent.id}`)).status).toBe(409);
-    expect(existsSync(sent.storedPath)).toBe(true);
+    expect(existsSync(sentPath)).toBe(true);
   });
 });

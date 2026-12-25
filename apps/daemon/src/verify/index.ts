@@ -20,4 +20,4 @@ export {
   type Hold,
   type HoldReason,
 } from './gate-slots';
-export { GATE_TIMEOUT_CAP_MS, gateTimeoutFor } from './gate-timeout';
+export { gateTimeoutFor } from './gate-timeout';

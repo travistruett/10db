@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConflictError,
   FindingSize,
   FindingState,
@@ -47,10 +48,6 @@ export interface RadarTriageDeps {
   readonly state: StateStore;
   readonly services: Pick<ApiServices, 'createTask' | 'recordDecision' | 'createPrinciple'>;
   readonly chat: Pick<ChatService, 'create' | 'get' | 'open'>;
-  /** Told after a triage or a reopen, so a report with nothing open can close its card. */
-  readonly changed: (run: ResearchRunDto) => void;
-  /** Told after a report is archived, so its open card closes whatever is still open in it. */
-  readonly archived: (run: ResearchRunDto) => void;
 }
 
 export type RadarTriage = Pick<
@@ -117,7 +114,6 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
   const settle = (id: ResearchFindingId, triage: FindingTriage): ResearchFindingDto => {
     const row = state.write((ctx) => triageResearchFinding(ctx, id, triage));
-    deps.changed(runOf(row.runId));
     return toResearchFindingDto(row);
   };
 
@@ -179,13 +175,17 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
     notDoing(id, body) {
       const { finding, run } = actionable(id);
-      const written = deps.services.recordDecision(placeOf(finding, run), {
-        scope: run.targetScope,
-        question: finding.title,
-        choice: 'Not doing this',
-        rationale: body.reason,
-        source: source(finding),
-      });
+      const written = deps.services.recordDecision(
+        placeOf(finding, run),
+        {
+          scope: run.targetScope,
+          question: finding.title,
+          choice: 'Not doing this',
+          rationale: body.reason,
+          source: source(finding),
+        },
+        Answerer.Builder,
+      );
       if ('dryRun' in written) throw new InvalidError('The decision was not written.');
       return settle(id, {
         state: FindingState.NotDoing,
@@ -196,26 +196,36 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
     principle(id, body) {
       const { finding, run } = actionable(id);
-      const written = deps.services.createPrinciple(placeOf(finding, run), {
-        scope:
-          run.targetScope === KnowledgeScope.Project ? KnowledgeScope.Project : KnowledgeScope.You,
-        statement: body.statement,
-        kind: body.kind,
-        source: source(finding),
-      });
+      const written = deps.services.createPrinciple(
+        placeOf(finding, run),
+        {
+          scope:
+            run.targetScope === KnowledgeScope.Project
+              ? KnowledgeScope.Project
+              : KnowledgeScope.You,
+          statement: body.statement,
+          kind: body.kind,
+          source: source(finding),
+        },
+        Answerer.Builder,
+      );
       if ('dryRun' in written) throw new InvalidError('The principle was not written.');
       return settle(id, { state: FindingState.Principled, principleId: written.id });
     },
 
     decision(id, body) {
       const { finding, run } = actionable(id);
-      const written = deps.services.recordDecision(placeOf(finding, run), {
-        scope: run.targetScope,
-        question: body.question,
-        choice: body.choice,
-        rationale: body.rationale,
-        source: source(finding),
-      });
+      const written = deps.services.recordDecision(
+        placeOf(finding, run),
+        {
+          scope: run.targetScope,
+          question: body.question,
+          choice: body.choice,
+          rationale: body.rationale,
+          source: source(finding),
+        },
+        Answerer.Builder,
+      );
       if ('dryRun' in written) throw new InvalidError('The decision was not written.');
       return settle(id, { state: FindingState.Decided, decisionId: written.id, reopenWhen: null });
     },
@@ -272,9 +282,7 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
     archiveRun(id, archived) {
       state.write((ctx) => setResearchRunArchived(ctx, id, archived));
-      const run = runOf(id);
-      if (archived) deps.archived(run);
-      return run;
+      return runOf(id);
     },
 
     renameRun(id, name) {
@@ -284,7 +292,6 @@ export function createRadarTriage(deps: RadarTriageDeps): RadarTriage {
 
     reopen(id) {
       const row = state.write((ctx) => reopenResearchFinding(ctx, id));
-      deps.changed(runOf(row.runId));
       return toResearchFindingDto(row);
     },
 

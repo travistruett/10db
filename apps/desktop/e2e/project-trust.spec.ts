@@ -570,22 +570,4 @@ test("a chat shows the project's hook card, Allow All closes it, Trust revokes i
       'None on an Anthropic API key: claude.ai connectors belong to a claude.ai login',
     ),
   ).toBeVisible();
-  // Later specs count the accounts and their projects, so this one is moved back and the key archived.
-  const back = await request.patch(`${daemonUrl}/projects/${projectId}`, {
-    headers: auth,
-    data: {
-      accountId: own.accountId,
-      expectedAccountId: keyed.id,
-      expectedFallbackAccountId: own.fallbackAccountId,
-    },
-  });
-  expect(back.ok()).toBe(true);
-  expect(
-    (await request.post(`${daemonUrl}/accounts/${keyed.id}/archive`, { headers: auth })).ok(),
-  ).toBe(true);
-
-  // Later specs open Sessions on its first session, so the chat this one made is archived.
-  expect((await request.post(`${daemonUrl}/chats/${chatId}/archive`, { headers: auth })).ok()).toBe(
-    true,
-  );
 });

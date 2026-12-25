@@ -12,6 +12,7 @@ import type { EventBus, StateStore } from '../events';
 import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
+import { exitedWithin, NO_TIMEOUT_MS } from './preview-process';
 import { answers as defaultAnswers } from './probe';
 import { RESTART_WINDOW_MS, RESTARTS_IN_WINDOW, restartsLeft } from './restart-budget';
 
@@ -20,8 +21,6 @@ import { RESTART_WINDOW_MS, RESTARTS_IN_WINDOW, restartsLeft } from './restart-b
 // under the gate's sandbox at the project's app address, unless something answers there already, and
 // restarts it a few times; what a pass's header would say goes to the hold's `say`.
 
-/** The longest a timer can wait: the preview runs until it is stopped, with no timeout of its own. */
-const NO_TIMEOUT_MS = 2 ** 31 - 1;
 /** The output lines a stopped preview's notice keeps. */
 const TAIL_LINES = 20;
 
@@ -152,17 +151,7 @@ export function startPreview(deps: PreviewDeps): Preview {
     if (run === undefined) return;
     runs.delete(projectId);
     run.abort.abort();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const exited = await Promise.race([
-      run.done.then(() => true),
-      new Promise<boolean>((resolve) => {
-        // A real timer on purpose: it bounds a real child process.
-        timer = setTimeout(() => {
-          resolve(false);
-        }, timing.stopWithinMs);
-      }),
-    ]);
-    clearTimeout(timer);
+    const exited = await exitedWithin(run.done, timing.stopWithinMs);
     if (!exited) {
       // A descendant in a group of its own can hold the command's output open, so its exit never
       // comes: the ledger ends the whole tree it saw instead, and nothing waits on it any longer.

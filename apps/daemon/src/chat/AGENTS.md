@@ -25,7 +25,8 @@
   `remove_task` on a task the chat did not file, and retire, withdraw and supersede every time, raise a
   permission card owned by the conversation; a Stop or archive withdraws it, and so does the project's human
   wait passing, inside the call's own timeout of that wait plus 5 minutes, so a late Allow finds it closed. A
-  conversation's card never folds with another. A knowledge card quotes the record and its id, and a record
+  conversation's card never folds with another. What the builder allows on a knowledge card is recorded as theirs, and a
+  record the chat saves with no card as an agent's. A knowledge card quotes the record and its id, and a record
   of another project is refused before any card. `create_task` records the task in
   `chat_tasks`; `edit_task` answers the old values for Undo; `set_title` is cut at a word to 28 characters and
   never replaces the builder's name.

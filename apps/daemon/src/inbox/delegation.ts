@@ -1,9 +1,10 @@
 import {
-  AcceptanceDetail,
+  ANSWERED_BY_AGENTS_DAYS,
   DelegableCard,
   InboxDelegation,
-  InboxKind,
+  NONE_ANSWERED_BY_AGENTS,
   type DelegationHours,
+  type InboxDelegationDto,
   type InboxDelegationInput,
   type InboxItemDto,
 } from '@10db/contracts';
@@ -11,12 +12,12 @@ import {
   deleteAppSetting,
   getAppSetting,
   getProject,
+  listAnsweredByAgentsSince,
   setAppSetting,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { ESCALATED_KEY, isReadTool, SECRET_READ_KEY, storableRule } from '../permissions';
-import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
+import { agentAnswerOf } from './agent-answers';
 import { postNotice } from './notice';
 
 /** The app setting that holds the builder's delegation; unset is none. */
@@ -31,6 +32,11 @@ export const DELEGATION_CANT_UNDO: Record<DelegableCard, string> = {
     'Try It: Works closes the check you were asked to try, untried; Skip stops asking.',
   [DelegableCard.ReadPermission]:
     'Read Access: Allow for Project opens the folder to every later session of the project.',
+  [DelegableCard.Plan]: 'Plans: Approve starts the build on a plan you asked to see first.',
+  [DelegableCard.Checks]:
+    'Checks and Looks: Approve and Looks Right pass work you asked to look at, and it can ship. A held merge stays yours.',
+  [DelegableCard.AllowOnce]:
+    "Allow a Command Once: the command or edit runs, and what it changes isn't put back. A call at a limit stays yours.",
 };
 
 /**
@@ -63,7 +69,7 @@ export function setDelegation(
         key: `inbox-delegation:off:${ctx.now}`,
         tone: 'info',
         line: 'You stopped letting an agent answer cards for you',
-        body: 'A coordinating agent is refused your acceptance, Try it and Read cards again.',
+        body: 'A coordinating agent is refused the answers that are yours again.',
       });
     return null;
   }
@@ -94,33 +100,30 @@ function untilOf(now: string, hours: DelegationHours | null): string | null {
   return hours === null ? null : new Date(Date.parse(now) + hours * HOUR_MS).toISOString();
 }
 
-/** The detail keys that mark a Read card as judged, a limit's or the checkout's secret: never delegated. */
-const NOT_PLAIN_KEYS = [ESCALATED_KEY, LIMIT_DETAIL, GRANT_CALL_DETAIL, SECRET_READ_KEY] as const;
-
-/**
- * The delegable kind a card is, or null when no delegation covers it. A Read card is delegable only when it is
- * plain: a read tool's card for an absolute path, with no judge, limit or secret behind it. One from a session
- * with no sandbox names the call, not a path, and its Allow for project would answer every later read.
- */
-export function delegableKindOf(item: InboxItemDto): DelegableCard | null {
-  if (item.kind === InboxKind.Acceptance) {
-    const detail = AcceptanceDetail.safeParse(item.detail);
-    return detail.success && detail.data.tryIt ? DelegableCard.TryIt : DelegableCard.Acceptance;
+/** How many answers of each kind agents gave in the days up to `now`, by the rule that decides who gives them. */
+export function answeredByAgents(
+  db: DbReader,
+  now: string,
+): InboxDelegationDto['answeredByAgents'] {
+  const since = new Date(Date.parse(now) - ANSWERED_BY_AGENTS_DAYS * 24 * HOUR_MS).toISOString();
+  const counts = { ...NONE_ANSWERED_BY_AGENTS };
+  for (const item of listAnsweredByAgentsSince(db, since)) {
+    if (item.answer === null) continue;
+    const verdict = agentAnswerOf(item, item.answer.choice);
+    if (!verdict.may && verdict.delegable !== null) counts[verdict.delegable] += 1;
   }
-  if (item.kind !== InboxKind.Permission) return null;
-  const toolName = item.detail?.['toolName'];
-  const summary = item.detail?.['summary'];
-  if (typeof toolName !== 'string' || typeof summary !== 'string' || !isReadTool(toolName))
-    return null;
-  if (NOT_PLAIN_KEYS.some((key) => item.detail?.[key] !== undefined)) return null;
-  const rule = storableRule(toolName, summary);
-  return rule?.pattern == null ? null : DelegableCard.ReadPermission;
+  return counts;
 }
 
-/** Whether `delegation` lets an agent answer `item` for the builder. */
-export function delegationCovers(delegation: InboxDelegation | null, item: InboxItemDto): boolean {
+/** Whether `delegation` lets an agent give `item` this answer for the builder. */
+export function delegationCovers(
+  delegation: InboxDelegation | null,
+  item: InboxItemDto,
+  choice: string,
+): boolean {
   if (delegation === null) return false;
-  const kind = delegableKindOf(item);
-  if (kind === null || !delegation.kinds.includes(kind)) return false;
+  const verdict = agentAnswerOf(item, choice);
+  if (verdict.may || verdict.delegable === null || !delegation.kinds.includes(verdict.delegable))
+    return false;
   return delegation.projectId === null || delegation.projectId === item.projectId;
 }

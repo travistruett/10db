@@ -1,8 +1,6 @@
 import {
-  ConversationItemKind,
   DeniedBy,
   JudgeKind,
-  parseItemBody,
   SecondOpinionId,
   SecondOpinionInclude,
   SecondOpinionToolName,
@@ -12,7 +10,13 @@ import {
   type ProjectId,
 } from '@10db/contracts';
 import { getProject, type ConversationRow } from '@10db/db';
-import { pictureLimitsFor, type ExploreOwnerHooks, type ExploreStart } from '../conversation';
+import {
+  pictureLimitsFor,
+  type ExploreOwnerHooks,
+  type ExploreStart,
+  releaseOnce,
+  runOwnerHooks,
+} from '../conversation';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { trustSwitchesFor, warnInvalidTrust } from '../permissions';
@@ -147,14 +151,7 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
             signal: ending.signal,
             observer: start.observer,
           });
-    let released: Promise<void> | null = null;
-    const release = (): Promise<void> => {
-      released ??= (async () => {
-        ending.abort();
-        await prepared?.release();
-      })();
-      return released;
-    };
+    const release = releaseOnce(ending, prepared);
     try {
       const commands = prepared?.commands;
       const setup = reviewerSetup(
@@ -250,43 +247,12 @@ export function secondOpinionHooks(deps: SecondOpinionHooksDeps): ExploreOwnerHo
   return {
     freshAtContextPct: FRESH_AT_CONTEXT_PCT,
 
-    async spec(conv, start) {
-      try {
-        return await build(conv, start);
-      } catch (error) {
-        deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
-        throw error;
-      }
-    },
-
-    describeModel(conv) {
-      try {
-        return describe(conv).view;
-      } catch (error) {
-        deps.runs.startFailed(conv.id, error instanceof Error ? error.message : String(error));
-        throw error;
-      }
-    },
+    ...runOwnerHooks({ runs: deps.runs, describe, build }),
 
     // The reviewer's session is the picked account's, not the project's: its row, limits and capabilities follow.
     account: (conv) => opinionOf(conv).body.accountId,
 
     digest: () => '',
     keepsResume: () => true,
-
-    outgoing(_conv, item) {
-      const text =
-        item.kind === ConversationItemKind.Message ? parseItemBody(item.kind, item.body).text : '';
-      return { text, images: [], blocks: [], sent: () => undefined };
-    },
-
-    onTurnEnded(conv, end) {
-      deps.runs.turnEnded(conv, end);
-      return Promise.resolve();
-    },
-
-    onState(conv, to) {
-      deps.runs.stateChanged(conv, to);
-    },
   };
 }

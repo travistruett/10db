@@ -63,6 +63,7 @@ import { composeFilesOf, composeHoldsWeb } from './compose-web';
 import { freePort as anyFreePort } from './free-port';
 import { maskedLogTail, maskedTail } from './log-tail';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
+import { exitedWithin, NO_TIMEOUT_MS } from './preview-process';
 import { statusAt as defaultStatusAt } from './probe';
 import { RESTART_WINDOW_MS, RESTARTS_IN_WINDOW, restartsLeft } from './restart-budget';
 import { Framework, inferServeCommand, webPackageOf } from './serve-command';
@@ -78,8 +79,6 @@ import { readServePackages } from './serve-inputs';
 const NOTICE_ID = 'preview-server';
 /** The pass's notice while 10db restarts for an update; the app's start clears it once it answers. */
 const UPDATING = "10db is updating, which restarts the pass's app; it is back in about a minute.";
-/** The longest a timer can wait: the app runs until it is stopped, with no timeout of its own. */
-const NO_TIMEOUT_MS = 2 ** 31 - 1;
 /** The output lines a stopped app's notice keeps. */
 const TAIL_LINES = 20;
 /** How many looks at a 500 make a served app a stack that needs its setup. */
@@ -444,17 +443,7 @@ export function createPassApps(deps: PassAppsDeps): RunningPassApps {
   async function end(served: Served | null): Promise<void> {
     if (served === null) return;
     served.abort.abort();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const exited = await Promise.race([
-      served.done.then(() => true),
-      new Promise<boolean>((resolve) => {
-        // A real timer on purpose: it bounds a real child process.
-        timer = setTimeout(() => {
-          resolve(false);
-        }, timing.stopWithinMs);
-      }),
-    ]);
-    clearTimeout(timer);
+    const exited = await exitedWithin(served.done, timing.stopWithinMs);
     // A descendant in a group of its own can hold the output open: the ledger ends the tree it saw.
     if (!exited || served.kept === true) await served.ledger?.end();
     // The run's temp dir goes only once nothing it started is left running.

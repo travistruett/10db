@@ -13,7 +13,7 @@ import {
 import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ChatToolName, JudgeKind, mintId, Provider, signInHarnessOf } from '@10db/contracts';
+import { ChatToolName, mintId, Provider, signInHarnessOf } from '@10db/contracts';
 import {
   createTestStore,
   insertSession,
@@ -41,15 +41,9 @@ import { createInboxService } from '../src/inbox';
 import { offJudge } from './engine';
 import { createLogger, silentLogger } from '../src/log';
 import { judgeChatCall } from '../src/chat';
+import { chatProfile } from '../src/chat/hooks';
 import { createMcpHandler, mintSessionToken, ToolImages, type ChatToolHandlers } from '../src/mcp';
-import {
-  SHAPE_AGENTS,
-  SHAPE_ALLOWED_TOOLS,
-  SHAPE_BUILT_IN_TOOLS,
-  SHAPE_DISALLOWED_TOOLS,
-  shapeAgentModels,
-  shapeSystemPrompt,
-} from '../src/shape';
+import { shapeAgentModels, shapeSystemPrompt } from '../src/shape';
 import { handOverEdits } from '../src/runner';
 import { createClaudeAdapter, type SessionEvent, type ShapeToolRequest } from '../src/sessions';
 import { createTempRepo, testPolicy } from './fixtures';
@@ -87,47 +81,6 @@ interface Judged {
 }
 
 describe.skipIf(!live)('a Shape session, live', () => {
-  it('lets the researcher search and fetch, and refuses its reads, on the real SDK', async () => {
-    const repo = createTempRepo();
-    const checkout = realpathSync(repo.path);
-    const filesDir = realpathSync(mkdtempSync(join(tmpdir(), '10db-shape-live-files-')));
-    writeFileSync(join(checkout, 'notes.txt'), 'original\n');
-    const { judged } = await runSession({
-      checkout,
-      filesDir,
-      prompt:
-        'Launch the tendb-researcher agent to find out what Vega-Lite is, and report its answer and its URLs. Call the tool even if you expect it to fail.',
-      agents: SHAPE_AGENTS,
-      access: {
-        sandboxRoots: [realpathSync(tmpdir())],
-        // A Claude-plan session in auto mode is judged natively, and only then does the hook pass a web call on.
-        judge: JudgeKind.Native,
-      },
-    });
-
-    try {
-      const web = judged.filter((c) => ['WebSearch', 'WebFetch'].includes(c.req.toolName));
-      // The researcher's agent type reaches the hook, and its web calls pass. The session's own go on to
-      // auto mode on a native judge, so their verdict is not 10db's to check here.
-      for (const call of web)
-        if (call.req.agentType === 'tendb-researcher')
-          expect(call.decision, `${call.req.toolName} by ${call.req.agentType}`).toBe('allow');
-      expect(
-        web.some((c) => c.req.agentType === 'tendb-researcher' && c.decision === 'allow'),
-      ).toBe(true);
-      for (const call of judged)
-        if (
-          call.req.agentType === 'tendb-researcher' &&
-          ['Read', 'Grep', 'Glob'].includes(call.req.toolName)
-        )
-          expect(call.decision).toBe('deny');
-      expect(judged.every((call) => call.decision !== 'ask')).toBe(true);
-    } finally {
-      repo.cleanup();
-      rmSync(filesDir, { recursive: true, force: true });
-    }
-  }, 240_000);
-
   it('hands the picture see_screen answers to the model, which alone can say what is on it', async () => {
     const repo = createTempRepo();
     const checkout = realpathSync(repo.path);
@@ -362,7 +315,6 @@ interface SessionRun {
   readonly checkout: string;
   readonly filesDir: string;
   readonly prompt: string;
-  readonly agents?: Record<string, (typeof SHAPE_AGENTS)[keyof typeof SHAPE_AGENTS]>;
   /** Nothing listens at the default address: the session then runs without 10db's tools. */
   readonly mcp?: { url: string; token: string; toolTimeoutMs: number };
   readonly access?: Partial<Parameters<typeof judgeChatCall>[1]>;
@@ -373,7 +325,6 @@ async function runSession({
   checkout,
   filesDir,
   prompt,
-  agents = {},
   mcp = { url: 'http://127.0.0.1:9/mcp', token: 'unused', toolTimeoutMs: 5_000 },
   access: overrides = {},
 }: SessionRun) {
@@ -436,10 +387,7 @@ async function runSession({
     profile: {
       kind: 'explore',
       systemPrompt: SHAPE_SYSTEM_PROMPT,
-      tools: [...SHAPE_BUILT_IN_TOOLS],
-      allowedTools: SHAPE_ALLOWED_TOOLS,
-      disallowedTools: [...SHAPE_DISALLOWED_TOOLS],
-      agents,
+      ...chatProfile(false),
     },
     cwd: checkout,
     prompt,

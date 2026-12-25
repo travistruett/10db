@@ -7,8 +7,7 @@ import {
   type AccountIdentityDto,
 } from '@10db/contracts';
 import { Alert, Button, Stack, Text } from '@mantine/core';
-import { useEffect } from 'react';
-import { useCheckAccountIdentity, usePatchAccount } from '../../../daemon/account-queries';
+import { usePatchAccount, type useCheckAccountIdentity } from '../../../daemon/account-queries';
 
 interface Offer {
   readonly label: 'Confirm' | 'Require';
@@ -77,26 +76,21 @@ function refusalColor(problem: AccountProblem): 'yellow' | 'red' {
  */
 export function IdentityCheck({
   account,
-  checkRequests = 0,
+  check,
   withButton = true,
 }: {
   readonly account: AccountDto;
-  /** Counts the requests to check (a finished sign-in, a click elsewhere); each increase runs the check. */
-  readonly checkRequests?: number;
+  /** The identity check, which the drawer also runs after a finished sign-in and from the steps' button. */
+  readonly check: ReturnType<typeof useCheckAccountIdentity>;
   /** Whether it draws its own Check button; off where the sign-in steps carry one. */
   readonly withButton?: boolean;
 }) {
-  const check = useCheckAccountIdentity();
   const patch = usePatchAccount(account.id);
   const isSubscription = signsInWithLogin(account.kind);
   // The result belongs to the account it was read for.
   const result = check.data?.accountId === account.id ? check.data : null;
   const offer = result === null ? null : identityOffer(account, result);
   const refusal = result?.refusal ?? null;
-  const { mutate: runCheck } = check;
-  useEffect(() => {
-    if (checkRequests > 0) runCheck(account.id);
-  }, [checkRequests, account.id, runCheck]);
 
   return (
     <Stack gap="xs">

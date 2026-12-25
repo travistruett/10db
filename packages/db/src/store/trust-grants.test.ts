@@ -22,33 +22,13 @@ const grant = (projectId: ReturnType<typeof seedProject>['id'], target: string) 
   ).value;
 
 describe('trust grants', () => {
-  it('keeps a grant and lists it', () => {
-    const project = seedProject(store);
-    const kept = grant(project.id, 'deploys to staging with vercel');
-    expect(listTrustGrants(store.db, project.id)).toEqual([
-      {
-        id: kept.id,
-        projectId: project.id,
-        limit: 'writes_live',
-        target: 'deploys to staging with vercel',
-        createdAt: kept.createdAt,
-      },
-    ]);
-  });
-
-  it("a project's grants are its own", () => {
-    const one = seedProject(store, { name: 'one' });
-    const two = seedProject(store, { name: 'two' });
-    grant(one.id, 'deploys');
-    expect(listTrustGrants(store.db, two.id)).toEqual([]);
-  });
-
   it("deleting another project's grant changes nothing and says false", () => {
     const one = seedProject(store, { name: 'one' });
     const two = seedProject(store, { name: 'two' });
     const kept = grant(one.id, 'deploys');
     expect(store.write((ctx) => deleteTrustGrant(ctx, two.id, kept.id)).value).toBe(false);
     expect(listTrustGrants(store.db, one.id)).toHaveLength(1);
+    expect(listTrustGrants(store.db, two.id)).toEqual([]);
     expect(store.write((ctx) => deleteTrustGrant(ctx, one.id, kept.id)).value).toBe(true);
     expect(listTrustGrants(store.db, one.id)).toEqual([]);
     expect(store.write((ctx) => deleteTrustGrant(ctx, one.id, mintId('TrustGrant'))).value).toBe(

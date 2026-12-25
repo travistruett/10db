@@ -17,74 +17,58 @@ const UNTRUSTED_CERTIFICATE: ReadonlySet<string> = new Set([
   'ERR_TLS_CERT_ALTNAME_INVALID',
 ]);
 
-/**
- * Whether anything answers at the app address: any HTTP response counts, an error page included,
- * since a dev server that answers 500 is running. An https dev server with a certificate of its own
- * answers too: certificates are still checked, and a handshake refused only for the certificate
- * means a TLS server is there. A refused or silent address does not.
- */
-export function answers(appUrl: string): Promise<boolean> {
+/** How one GET ended: with a response, or without one and, for an error, Node's code. */
+type Looked = { readonly status: number | null } | { readonly errorCode: string | undefined };
+
+function look(url: URL, timeoutMs: number, signal?: AbortSignal): Promise<Looked> {
   return new Promise((resolve) => {
-    let url: URL;
-    try {
-      url = new URL(appUrl);
-    } catch {
-      resolve(false);
-      return;
-    }
-    const options = { method: 'GET', timeout: PROBE_TIMEOUT_MS };
+    const options = {
+      method: 'GET',
+      timeout: timeoutMs,
+      ...(signal === undefined ? {} : { signal }),
+    };
     const req = url.protocol === 'https:' ? httpsRequest(url, options) : httpRequest(url, options);
     req.on('response', (res) => {
       res.resume();
-      resolve(true);
+      resolve({ status: res.statusCode ?? null });
       req.destroy();
     });
     req.on('timeout', () => {
       req.destroy();
-      resolve(false);
+      resolve({ errorCode: undefined });
     });
     req.on('error', (error: NodeJS.ErrnoException) => {
-      resolve(error.code !== undefined && UNTRUSTED_CERTIFICATE.has(error.code));
+      resolve({ errorCode: error.code });
     });
     req.end();
   });
 }
 
 /**
+ * Whether anything answers at the app address: any HTTP response counts, an error page included,
+ * since a dev server that answers 500 is running. An https dev server with a certificate of its own
+ * answers too: certificates are still checked, and a handshake refused only for the certificate
+ * means a TLS server is there. A refused or silent address does not.
+ */
+export async function answers(appUrl: string): Promise<boolean> {
+  const url = URL.parse(appUrl);
+  if (url === null) return false;
+  const looked = await look(url, PROBE_TIMEOUT_MS);
+  if ('status' in looked) return true;
+  return looked.errorCode !== undefined && UNTRUSTED_CERTIFICATE.has(looked.errorCode);
+}
+
+/**
  * The status the app address answers a GET of `route` with, as the probe looks at it; null when nothing
  * answers (refused, silent, or an untrusted certificate with no page).
  */
-export function statusAt(
+export async function statusAt(
   appUrl: string,
   route: string,
   signal?: AbortSignal,
 ): Promise<number | null> {
-  return new Promise((resolve) => {
-    let url: URL;
-    try {
-      url = new URL(route, appUrl);
-    } catch {
-      resolve(null);
-      return;
-    }
-    const options = {
-      method: 'GET',
-      timeout: STATUS_TIMEOUT_MS,
-      ...(signal === undefined ? {} : { signal }),
-    };
-    const req = url.protocol === 'https:' ? httpsRequest(url, options) : httpRequest(url, options);
-    req.on('response', (res) => {
-      res.resume();
-      resolve(res.statusCode ?? null);
-      req.destroy();
-    });
-    req.on('timeout', () => {
-      req.destroy();
-      resolve(null);
-    });
-    req.on('error', () => {
-      resolve(null);
-    });
-    req.end();
-  });
+  const url = URL.parse(route, appUrl);
+  if (url === null) return null;
+  const looked = await look(url, STATUS_TIMEOUT_MS, signal);
+  return 'status' in looked ? looked.status : null;
 }

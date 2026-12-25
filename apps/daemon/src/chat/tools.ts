@@ -1,4 +1,5 @@
 import {
+  Answerer,
   BoardStatus,
   BuilderToolName,
   ChatToolInputs,
@@ -52,8 +53,8 @@ import { CHAT_TOOL_POLICY, ChatToolPolicy } from './tool-policy';
 // Removing a task the chat didn't file, and retiring, withdrawing or superseding a record, ask the
 // builder on a card first; a filed task, an edit, a start and a rename answer a row the tab draws.
 
-/** What the builder's MCP tools answer, by name, over the daemon's services. */
-export type BuilderTools = Record<BuilderToolName, (args: unknown) => unknown>;
+/** What the builder's MCP tools answer, by name, over the daemon's services, for who the call acts as. */
+export type BuilderTools = Record<BuilderToolName, (args: unknown, by: Answerer) => unknown>;
 
 export interface ChatToolsDeps {
   readonly state: StateStore;
@@ -168,8 +169,12 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
       const text = 'statement' in record ? record.statement : `${record.question} ${record.choice}`;
       return `“${text}” (${id}).`;
     };
-    const run = (name: BuilderToolName, args: unknown): Promise<unknown> =>
-      Promise.resolve(builder[name](args));
+    /** Runs a tool as the chat's agent; `by` is the builder only for what they allowed on a card. */
+    const run = (
+      name: BuilderToolName,
+      args: unknown,
+      by: Answerer = Answerer.Agent,
+    ): Promise<unknown> => Promise.resolve(builder[name](args, by));
 
     /**
      * Asks the builder on a card owned by the conversation; answers whether they allowed it. The card
@@ -338,21 +343,21 @@ export function createChatTools(deps: ChatToolsDeps): ChatToolsFor {
           'Change a recorded decision or principle?',
           `${named(ChatToolInputs.supersede_knowledge.parse(args).id)} The chat asks to supersede this record. The old one stays in history.`,
           BUILDER_KEPT_RECORD,
-          () => run(BuilderToolName.SupersedeKnowledge, args),
+          () => run(BuilderToolName.SupersedeKnowledge, args, Answerer.Builder),
         ),
       [ChatToolName.RetireKnowledge]: async (args) =>
         asked(
           'Retire a principle?',
           `${named(ChatToolInputs.retire_knowledge.parse(args).id)} The chat asks to retire this principle, which then stops applying anywhere.`,
           BUILDER_KEPT_RECORD,
-          () => run(BuilderToolName.RetireKnowledge, args),
+          () => run(BuilderToolName.RetireKnowledge, args, Answerer.Builder),
         ),
       [ChatToolName.WithdrawKnowledge]: async (args) =>
         asked(
           'Withdraw a recorded decision or principle?',
           `${named(ChatToolInputs.withdraw_knowledge.parse(args).id)} The chat asks to withdraw this record as a mistake.`,
           BUILDER_KEPT_RECORD,
-          () => run(BuilderToolName.WithdrawKnowledge, args),
+          () => run(BuilderToolName.WithdrawKnowledge, args, Answerer.Builder),
         ),
       [ChatToolName.ListProposals]: (args) =>
         run(BuilderToolName.ListProposals, inProject(args, projectId)),

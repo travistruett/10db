@@ -1,10 +1,13 @@
 import { Badge, Box, Group, Text } from '@mantine/core';
 import { IconSearchOff } from '@tabler/icons-react';
-import type { KnowledgeState } from '@10db/contracts';
+import type { KnowledgeState, ProjectViewDto } from '@10db/contracts';
 import type { UseQueryResult } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import type { DataTableColumn } from 'mantine-datatable';
+import type { ComponentProps, ReactNode } from 'react';
 import type { KnowledgeAnswer } from '../../daemon/knowledge-queries';
-import { STATE_COLORS, STATE_LABELS } from './knowledge-labels';
+import { AppliesTo } from './applies-to';
+import { dateText, shortDateText, STATE_COLORS, STATE_LABELS } from './knowledge-labels';
+import { ACTIONS_COLUMN, ActionsCell } from './knowledge-table';
 
 /** Every state is said, Current too: a decision has no kind, so this badge is all a row says about it. */
 export function StateBadge({ state }: { readonly state: KnowledgeState }) {
@@ -13,6 +16,39 @@ export function StateBadge({ state }: { readonly state: KnowledgeState }) {
       {STATE_LABELS[state]}
     </Badge>
   );
+}
+
+/** The columns after a list's first: where each record applies, when it was made and its row's menu. */
+export function recordColumns<
+  T extends ComponentProps<typeof AppliesTo>['record'] & { readonly createdAt: string },
+>(project: ProjectViewDto, actions: (record: T) => ReactNode): DataTableColumn<T>[] {
+  return [
+    {
+      accessor: 'scope',
+      title: 'Applies To',
+      width: 190,
+      sortable: true,
+      resizable: true,
+      toggleable: true,
+      render: (r) => <AppliesTo record={r} projectId={project.id} areas={project.areas} />,
+    },
+    {
+      accessor: 'createdAt',
+      title: 'Date',
+      width: 110,
+      noWrap: true,
+      sortable: true,
+      resizable: true,
+      toggleable: true,
+      render: (r) => <span title={dateText(r.createdAt)}>{shortDateText(r.createdAt)}</span>,
+    },
+    {
+      accessor: ACTIONS_COLUMN,
+      title: '',
+      width: 56,
+      render: (r) => <ActionsCell>{actions(r)}</ActionsCell>,
+    },
+  ];
 }
 
 /**

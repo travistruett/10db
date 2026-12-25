@@ -18,6 +18,7 @@ import {
   DeniedBy,
   DelegableCard,
   type HazardDef,
+  InboxAnswerRefused,
   InvalidError,
   McpToolGrant,
   mintId,
@@ -30,7 +31,6 @@ import {
   addStockHazardCommands,
   createTestStore,
   findOpenByFoldKey,
-  getDecision,
   getInboxItem,
   getProject,
   insertPermissionRule,
@@ -173,7 +173,7 @@ describe('permission broker', () => {
     inbox.answer(card.id, { choice: 'Yes' }, Answerer.Agent);
     const decision = await pending;
     expect(decision.behavior === 'allow' && decision.updatedInput?.['answers']).toEqual({
-      'Ship it?': 'Yes',
+      'Ship it?': 'Yes\nAn agent (not the builder) answered this.',
     });
     expect(events).toEqual(['start', 'end']);
     expect(getInboxItem(state.db, card.id).answer?.answerer).toBe(Answerer.Agent);
@@ -303,14 +303,22 @@ describe('permission broker', () => {
       });
     });
 
-    it('records an agent’s answer for the whole server as the agent’s', () => {
+    it('never lets an agent allow the whole server, whatever the builder handed over', () => {
       const ws = seedWorkstream(base);
       void mcpBroker(ws)(call(COST)).catch(() => undefined);
       const card = openCards()[0];
       if (card === undefined) throw new Error('expected a card');
-      inbox.answer(card.id, { choice: SERVER_OPTION }, Answerer.Agent);
-      const [found] = searchDecisions(state.db, ws.project.id, 'aws-billing', 5);
-      expect(found && getDecision(state.db, found.id).decidedBy).toBe(Answerer.Agent);
+      state.write((ctx) =>
+        setDelegation(ctx, {
+          kinds: Object.values(DelegableCard),
+          projectId: null,
+          hours: null,
+        }),
+      );
+      expect(() => inbox.answer(card.id, { choice: SERVER_OPTION }, Answerer.Agent)).toThrow(
+        /Only the builder can allow this call/,
+      );
+      expect(searchDecisions(state.db, ws.project.id, 'aws-billing', 5)).toEqual([]);
     });
 
     it.each<
@@ -565,6 +573,50 @@ describe('permission broker in a sandboxed lane', () => {
     expect(card.body).toBe('npm install zod');
     inbox.answer(card.id, { choice: 'allow_once' });
     expect(await pending).toEqual({ behavior: 'allow' });
+  });
+
+  it('lets a handed-over Allow once reach only a sandboxed command or an edit in the copy', async () => {
+    state.write((ctx) =>
+      setDelegation(ctx, { kinds: [DelegableCard.AllowOnce], projectId: null, hours: null }),
+    );
+    const inCopy = (path: string) => join(fileAccess.checkout, path);
+    const agentAllows = async (
+      toolName: string,
+      input: Record<string, unknown>,
+      opts: { readonly sandbox?: boolean; readonly escalated?: boolean } = {},
+    ): Promise<boolean> => {
+      const ws = seedWorkstream(base);
+      const pending = sandboxed(ws, opts.sandbox)(request(toolName, input, opts.escalated));
+      await settle();
+      const card = onlyOpenCard();
+      try {
+        inbox.answer(card.id, { choice: 'allow_once' }, Answerer.Agent);
+      } catch (error) {
+        expect(error).toBeInstanceOf(InboxAnswerRefused);
+        inbox.answer(card.id, { choice: 'deny' });
+        await pending;
+        return false;
+      }
+      expect((await pending).behavior).toBe('allow');
+      return true;
+    };
+    const unread = { command: 'SUB=add; pnpm $SUB x' };
+    expect(await agentAllows('Bash', unread)).toBe(true);
+    const edit = (path: string) => ({ file_path: path, content: 'x' });
+    expect(await agentAllows('Write', edit(inCopy('src/a.ts')))).toBe(true);
+
+    expect(await agentAllows('Bash', unread, { escalated: true })).toBe(false);
+    expect(await agentAllows('Bash', unread, { sandbox: false })).toBe(false);
+    expect(await agentAllows('Bash', { command: 'npm install zod' })).toBe(false);
+    expect(
+      await agentAllows('Bash', { command: 'while :; do :; done', run_in_background: true }),
+    ).toBe(false);
+    expect(await agentAllows('Monitor', { command: 'ls', ws: 'wss://example.com' })).toBe(false);
+    expect(await agentAllows('SandboxNetworkAccess', { host: 'example.com' })).toBe(false);
+    expect(await agentAllows('mcp__x__y', {})).toBe(false);
+    expect(await agentAllows('Write', edit(join(fileAccess.home, '.zshrc')))).toBe(false);
+    expect(await agentAllows('Write', edit(inCopy('.vscode/tasks.json')))).toBe(false);
+    expect(await agentAllows('Write', edit(inCopy('.claude/settings.json')))).toBe(false);
   });
 
   it("explains pnpm's shared store lock on a pnpm hazard card", () => {

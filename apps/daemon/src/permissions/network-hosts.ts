@@ -230,7 +230,7 @@ export function allowFoundHosts(
 }
 
 /**
- * The hosts a reading of the project's files found that the project may be given and is not given
+ * The hosts a reading of the project's files (`findRegistryHosts`) found that the project is not given
  * now, each with the file that names it, in the reading's order. Allows nothing and keeps nothing:
  * the files may have been written by a lane since the project was added, so a host from them is
  * allowed only when the builder allows it by name.
@@ -242,18 +242,7 @@ export function unallowedFoundHosts(
 ): FoundHostDto[] {
   getProject(db, projectId);
   const rules = listPermissionRules(db, projectId, null);
-  const listed = new Map<string, FoundHostDto>();
-  for (const { host: named, file } of found) {
-    let host: string;
-    try {
-      host = checkConcreteHost(named);
-    } catch {
-      continue;
-    }
-    if (listed.has(host) || isHostAllowed(rules, host)) continue;
-    listed.set(host, { host, file });
-  }
-  return [...listed.values()];
+  return found.filter(({ host }) => !isHostAllowed(rules, host));
 }
 
 /** True when a project-wide rule covers the host: its own name, or a `*.` pattern over it. */

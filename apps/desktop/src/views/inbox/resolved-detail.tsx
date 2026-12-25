@@ -18,7 +18,7 @@ import { Link } from '@tanstack/react-router';
 import { useProvenance, useWithdrawDecision } from '../../daemon/knowledge-queries';
 import { usePeople } from '../../daemon/people';
 import { useSelectedProject } from '../../shell/selected-project';
-import { elapsedWords } from '../board/task-state';
+import { elapsedWords } from '../../shell/relative';
 import { optionLabel } from './permission-labels';
 import { sendFailureWords } from './send-failure';
 import { ThreadLink } from './thread-link';

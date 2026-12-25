@@ -257,16 +257,6 @@ function reporterTools(deps: McpDeps, session: SessionRow): RegisteredTool[] | n
           ),
         ),
     },
-    {
-      name: ReporterToolName.UploadLinearPicture,
-      description: REPORTER_TOOL_DESCRIPTIONS[ReporterToolName.UploadLinearPicture],
-      schema: ReporterToolInputs[ReporterToolName.UploadLinearPicture],
-      run: (input) =>
-        reporter.uploadPicture(
-          sessionId,
-          ReporterToolInputs[ReporterToolName.UploadLinearPicture].parse(input),
-        ),
-    },
   ];
 }
 

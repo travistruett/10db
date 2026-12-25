@@ -138,7 +138,6 @@ describe('the review door', () => {
     generations: [
       {
         number: 1,
-        state: 'live',
         address: '127.0.0.1',
         port,
         host: `app-${label}.10db.page`,

@@ -509,7 +509,7 @@ export const CriterionState = { Unproven: 'unproven', Proven: 'proven' } as cons
 export type CriterionState = ValueOf<typeof CriterionState>;
 
 /**
- * What Factory's one line says about a goal or the Ungrouped group (goals spec §8). The daemon
+ * What Factory's one line says about a goal (goals spec §8). The daemon
  * derives it from the first match in this order.
  */
 export const GoalStatus = {

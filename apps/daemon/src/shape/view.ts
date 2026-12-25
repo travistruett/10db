@@ -14,7 +14,6 @@ import {
   type ShapeFileDto,
   type ShapeFindingDto,
   type ShapeId,
-  type ShapeModelsDto,
   type ShapeTaskSizeDto,
   type ShapeTurnDto,
   type ShapeViewDto,
@@ -35,7 +34,6 @@ import {
   listShapeMessages,
   listShapeProposals,
   shapeConversation,
-  shapeTokens,
   type DbReader,
   type ShapeFileRow,
   type ShapeFindingRow,
@@ -54,15 +52,11 @@ import { acceptPreview } from './undo';
 // typed body, and what Convert made of the accepted ones.
 
 /** A dropped file as the screen sees it; whether Claude has been told of it stays in the daemon. */
-export function fileDtoOf(row: ShapeFileRow): ShapeFileDto {
+export function fileDtoOf(row: Pick<ShapeFileRow, 'id' | 'name' | 'size'>): ShapeFileDto {
   return {
     id: row.id,
-    shapeId: row.shapeId,
     name: row.name,
-    mediaType: row.mediaType,
     size: row.size,
-    storedPath: row.storedPath,
-    createdAt: row.createdAt,
   };
 }
 
@@ -91,7 +85,6 @@ function convertedOf(
   const mine = links.filter((l) => l.proposalId === row.id);
   const decisionId = mine.find((l) => l.decisionId !== null)?.decisionId ?? null;
   const principleId = mine.find((l) => l.principleId !== null)?.principleId ?? null;
-  const questionId = mine.find((l) => l.questionId !== null)?.questionId ?? null;
   const principle = principleId === null ? null : getPrinciple(db, principleId);
   const taskIds = [...new Set(mine.flatMap((l) => (l.taskId === null ? [] : [l.taskId])))];
   const merged = row.kind === 'goal' ? mergedTasks(db, taskIds) : [];
@@ -119,7 +112,6 @@ function convertedOf(
     ...(merged.length === 0 ? {} : { merged }),
     decisionId,
     ...(principleId === null ? {} : { principleId }),
-    ...(questionId === null ? {} : { questionId }),
     ...(decisionId === null
       ? {}
       : {
@@ -175,14 +167,11 @@ function proposalOf(
 export interface ViewWorld {
   /** The areas and hazards that hold a tracked file matching a one-way path (§7). */
   readonly oneWayNames: ReadonlySet<string>;
-  /** The models the conversation's picker offers (§5.1); none when no account is known. */
-  readonly models?: ShapeModelsDto;
   /** The Figma press waiting on a mock-up, if any. */
   readonly figmaPending?: (id: ShapeAttachmentId) => FigmaAction | null;
 }
 
 const NO_WORLD: ViewWorld = { oneWayNames: new Set() };
-const NO_MODELS: ShapeModelsDto = { default: null, offered: [] };
 
 /** Each pending goal's, loose task's and addition's ceremony: what the rule forces, and what applies. */
 export function ceremonies(
@@ -233,7 +222,6 @@ export function ceremonies(
         reasons: verdict.reasons,
         skippedByYou: verdict.skippedByYou,
         specWritten: spec !== null,
-        spec,
       },
     ];
   });
@@ -241,25 +229,13 @@ export function ceremonies(
 
 const findingOf = (row: ShapeFindingRow): ShapeFindingDto => ({
   id: row.id,
-  shapeId: row.shapeId,
   effortKey: row.effortKey,
   taskKey: row.taskKey,
   reviewer: row.reviewer,
-  reviewerName: null,
-  revisionId: null,
-  section: null,
-  severityText: null,
-  outcomeText: null,
-  howDetail: null,
   kind: row.kind,
   severity: row.severity,
   text: row.text,
   state: row.state,
-  how: row.how,
-  round: row.round,
-  taskHash: row.taskHash,
-  createdAt: row.createdAt,
-  updatedAt: row.updatedAt,
 });
 
 function lastAcceptOf(db: DbReader, shapeId: ShapeId): ShapeViewDto['lastAccept'] {
@@ -283,7 +259,6 @@ export function buildShapeView(
   const marked = new Set(listRehearsals(db, shapeId).map((m) => `${m.taskKey}\0${m.hash}`));
   return {
     shape,
-    models: world.models ?? NO_MODELS,
     conversationId,
     chatId: chatOfShape(db, shapeId),
     proposals: listShapeProposals(db, shapeId).map((row) =>
@@ -298,12 +273,10 @@ export function buildShapeView(
     rehearsals: rehearsalTasks(db, shapeId).map((t) => ({
       proposalId: t.proposalId,
       key: t.taskKey,
-      hash: t.hash,
       rehearsed: marked.has(`${t.taskKey}\0${t.hash}`),
     })),
     preview: buildPreview(db, shapeId, now),
     attachments: attachmentsOf(db, shapeId, world.figmaPending),
-    tokens: shapeTokens(db, shapeId),
     lastAccept: lastAcceptOf(db, shapeId),
   };
 }

@@ -1,18 +1,19 @@
 import {
-  BatchId,
   BuilderOwns,
   InboxAnswerRefused,
   isTerminal,
+  OutOfMovesDetail,
+  OutOfMovesKind,
   withBrief,
-  WorkstreamId,
   WorkstreamState,
+  type BatchId,
+  type WorkstreamId,
   type CardBrief,
   type InboxAnswer,
   type InboxItemDto,
   type InboxOption,
 } from '@10db/contracts';
 import { getWorkstreamRow, listWorkstreamPlaces, type DbReader, type Json } from '@10db/db';
-import { z } from 'zod';
 import type { Logger } from '../log';
 import { fitSentence } from './card-words';
 import type { StatusEscalation } from './status-escalation';
@@ -27,34 +28,10 @@ export const OutOfMovesChoice = {
 } as const;
 export type OutOfMovesChoice = (typeof OutOfMovesChoice)[keyof typeof OutOfMovesChoice];
 
-/**
- * What stopped: a batch's ship gate, a run's retries, a run's recovery, a pull request's CI fixes,
- * a run that stalled again after its one restart, or a run that made no changes at all. `unproven` is kept to read the
- * closed cards of an earlier 10db: checks a landed run left open show on its task, and are never a card.
- */
-export const OutOfMovesKind = {
-  Gate: 'gate',
-  Run: 'run',
-  Recovery: 'recovery',
-  Ci: 'ci',
-  Stall: 'stall',
-  NothingBuilt: 'nothing_built',
-  Unproven: 'unproven',
-} as const;
-export type OutOfMovesKind = (typeof OutOfMovesKind)[keyof typeof OutOfMovesKind];
+export { OutOfMovesDetail, OutOfMovesKind };
 
 /** The kinds a card is still raised for. */
 type RaisedKind = Exclude<OutOfMovesKind, 'unproven'>;
-
-/** `outside` is set on a gate card raised because the gate failed twice outside the batch. */
-export const OutOfMovesDetail = z.object({
-  kind: z.enum(OutOfMovesKind),
-  more: z.number().int().positive(),
-  batchId: BatchId.nullable(),
-  workstreamId: WorkstreamId.nullable(),
-  outside: z.boolean().optional(),
-});
-export type OutOfMovesDetail = z.infer<typeof OutOfMovesDetail>;
 
 function count(n: number, one: string, many: string): string {
   return `${String(n)} ${n === 1 ? one : many}`;

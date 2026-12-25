@@ -20,7 +20,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import { z } from 'zod';
-import { jobKey, JobQueue, passCheckout } from '../delivery';
+import { passCheckout, runCutJob } from '../delivery';
 import { PassFolderOffBranchError, type KeepReviewInput } from '../git';
 import {
   foldHandEdits,
@@ -169,16 +169,5 @@ export function makeReviewCommit(
   input: { linkId: ReviewLinkId; generation: number; taskId: TaskId },
 ): Promise<ReviewCommit> {
   const task = getTask(deps.state.db, input.taskId);
-  return new Promise<ReviewCommit>((resolve, reject) => {
-    deps.jobs.run(
-      jobKey({ projectId: task.projectId, worktreePath: null }, JobQueue.Cut),
-      async () => {
-        try {
-          resolve(await reviewCommitSteps(deps, input));
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      },
-    );
-  });
+  return runCutJob(deps.jobs, task.projectId, () => reviewCommitSteps(deps, input));
 }

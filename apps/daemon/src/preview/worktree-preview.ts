@@ -11,6 +11,7 @@ import {
 import type { Logger } from '../log';
 import type { GateResult, GateRunner } from '../verify';
 import { openPreviewLedger, type PreviewLedger, type PreviewLedgers } from './preview-ledger';
+import { exitedWithin, NO_TIMEOUT_MS } from './preview-process';
 import { freePort } from './free-port';
 import { answers } from './probe';
 import { addressOnPort, commandOnPort } from './worktree-port';
@@ -19,8 +20,6 @@ import { addressOnPort, commandOnPort } from './worktree-port';
 // length of one check, 10db runs the project's preview command in the worktree, under the gate's sandbox,
 // on a loopback port no other preview uses, and stops it when the check is done or the lane ends.
 
-/** The longest a timer can wait: the preview runs until it is stopped, with no timeout of its own. */
-const NO_TIMEOUT_MS = 2 ** 31 - 1;
 /** The output lines a failed start's answer keeps. */
 const TAIL_LINES = 12;
 /** How many free ports are asked for before giving up on one no other preview holds. */
@@ -101,17 +100,7 @@ export function createWorktreePreviews(deps: WorktreePreviewDeps): WorktreePrevi
   async function end(run: Run): Promise<void> {
     if (!runs.delete(run)) return;
     run.abort.abort();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const exited = await Promise.race([
-      run.done.then(() => true),
-      new Promise<boolean>((resolve) => {
-        // A real timer on purpose: it bounds a real child process.
-        timer = setTimeout(() => {
-          resolve(false);
-        }, timing.stopWithinMs);
-      }),
-    ]);
-    clearTimeout(timer);
+    const exited = await exitedWithin(run.done, timing.stopWithinMs);
     // A descendant in a group of its own can hold the output open: the ledger ends the tree it saw.
     if (!exited) await run.ledger?.end();
     log.info({ port: run.port, exited }, 'a worktree preview was stopped');

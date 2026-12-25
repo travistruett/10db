@@ -4,7 +4,7 @@ import {
   type DecisionRecording,
   type InboxItemDto,
 } from '@10db/contracts';
-import { Box, Button, Group, Stack } from '@mantine/core';
+import { Box, Button, Group, Stack, type BoxProps } from '@mantine/core';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { DaemonRequestError } from '../daemon/client';
 import { useAnswerInbox, useInbox } from '../daemon/queries';
@@ -54,7 +54,18 @@ const DIGIT = /^[1-5]$/;
 const isField = (target: EventTarget): boolean =>
   target instanceof HTMLElement && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT');
 
-function Request({ item }: { readonly item: InboxItemDto }) {
+/**
+ * One permission or question card with its draft, answered through `POST /inbox/:id/answer`; it goes once
+ * answered. With `shortcuts` its keys answer it and it is marked as waiting. `px` and `py` pad it.
+ */
+export function QuestionCard({
+  item,
+  shortcuts,
+  ...padding
+}: {
+  readonly item: InboxItemDto;
+  readonly shortcuts: boolean;
+} & Pick<BoxProps, 'px' | 'py'>) {
   const answer = useAnswerInbox();
   const noteRef = useRef<NoteHandle>(null);
   const [draft, setDraft] = useState<CardDraft>(EMPTY);
@@ -100,7 +111,7 @@ function Request({ item }: { readonly item: InboxItemDto }) {
   };
   if (answer.isSuccess) return null;
   return (
-    <Box {...{ [WAITING_CARD_ATTRIBUTE]: true }} onKeyDown={onKeyDown}>
+    <Box {...padding} {...(shortcuts ? { [WAITING_CARD_ATTRIBUTE]: true, onKeyDown } : {})}>
       <InboxCard
         item={item}
         count={1}
@@ -126,7 +137,7 @@ function Request({ item }: { readonly item: InboxItemDto }) {
         onSubmit={submit}
         // A permission or question always has options, so it is never dismissed.
         onDismiss={() => undefined}
-        shortcuts
+        shortcuts={shortcuts}
       />
     </Box>
   );
@@ -153,7 +164,7 @@ export function PermissionRequest({ items }: { readonly items: readonly InboxIte
       style={{ flex: 'none', maxHeight: '50%', overflowY: 'auto' }}
     >
       {questions.map((item) => (
-        <Request key={item.id} item={item} />
+        <QuestionCard key={item.id} item={item} shortcuts />
       ))}
     </Stack>
   );

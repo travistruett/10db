@@ -1501,25 +1501,6 @@ export function startPictures(deps: PicturesDeps): Pictures {
   ): r is CaptureRequest & { readonly kind: ScreenKind } =>
     r.kind !== StoryRun.Rehearsal && r.kind !== StoryRun.Replay;
 
-  /**
-   * A story run that ended without its own answer (it threw, or stopped early) still ends its waiter,
-   * so a verdict never waits on a run that is gone: a replay falls back to every route's composite, a
-   * rehearsal says it was not rehearsed.
-   */
-  function endStoryWaiter(request: CaptureRequest): void {
-    const replay = replayWaiters.get(request);
-    if (replay !== undefined) {
-      replayWaiters.delete(request);
-      replay.end({ kind: 'failed', why: StoryFailure.BrowserOff });
-      return;
-    }
-    const waiter = storyWaiters.get(request);
-    if (waiter === undefined) return;
-    settleStory(request, notRehearsed(waiter.route, 'the rehearsal could not run'), (route) =>
-      notRehearsedNote(route),
-    );
-  }
-
   function pump(): void {
     if (current !== null) return;
     const s = captureStep(queue, { kind: 'start' });
@@ -1555,7 +1536,11 @@ export function startPictures(deps: PicturesDeps): Pictures {
           'a capture ended',
         );
         current = null;
-        if (!abort.signal.aborted) endStoryWaiter(request);
+        // A story run that ended without its own answer (it threw, or stopped early) still ends its waiter,
+        // so a verdict never waits on a run that is gone: a replay falls back to every route's composite, a
+        // rehearsal says it was not rehearsed.
+        if (!abort.signal.aborted)
+          settleDropped(request, 'the rehearsal could not run', StoryFailure.BrowserOff);
         apply({ kind: 'done' });
         let askedAgain = false;
         if (request.kind === ScreenKind.After) {
@@ -4326,7 +4311,7 @@ export function startPictures(deps: PicturesDeps): Pictures {
     },
     designCheck(taskId) {
       getTask(db, taskId);
-      return { taskId, checks: latestTaskDesignChecks(db, taskId) };
+      return { checks: latestTaskDesignChecks(db, taskId) };
     },
     designCheckFile(checkId, part) {
       const check = getDesignCheck(db, checkId);

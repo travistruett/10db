@@ -3,13 +3,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import {
   AccountCreatedDto,
+  Answerer,
+  ANSWERER_HEADER,
   mintId,
   PASS_SIGN_OFF_CHOICE,
   PassAbandonedDto,
   PassCloseAnswerDto,
   PassClosePreviewDto,
   PassOpenedDto,
-  PassSignOffDto,
   PassViewDto,
   parseItemBody,
   ProjectDto,
@@ -159,7 +160,8 @@ afterEach(async () => {
 const api = () => apiClient(daemon.url, daemon.token);
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-const post = (path: string, body: unknown) => api().send('POST', path, body);
+const post = (path: string, body: unknown) =>
+  api().send('POST', path, body, { [ANSWERER_HEADER]: Answerer.Builder });
 
 /** A commit of `path` off HEAD that no branch names, as a turn's kept commit is. */
 function keptCommit(path: string, content: string): string {
@@ -658,11 +660,6 @@ describe('Sign Off over HTTP', () => {
     const res = await signOffOf(pass, task);
 
     expect(res.status).toBe(202);
-    expect(PassSignOffDto.parse(await res.json())).toEqual({
-      taskId: task.id,
-      state: 'signing_off',
-      waitsFor: null,
-    });
     await waitFor(() => runOf(task).state === 'DONE');
     const branch = passBranch(pass);
     expect(rawGit('log', '--format=%s', `${pass.startSha}..${branch}`)).toBe(task.title);
@@ -890,7 +887,7 @@ describe('POST /passes/:passId/tasks/:taskId/take-out', () => {
 
     expect(res.status).toBe(200);
     const result = TakeOutResultDto.parse(res.body);
-    expect(result).toMatchObject({ tookOut: true, stillChanging: [], left: [] });
+    expect(result).toMatchObject({ tookOut: true, stillChanging: [] });
     expect(rawGit('show', `refs/10db/kept/${task.id}:${PAGE_FILE}`)).toBe('half');
     expect(existsSync(inCopy(PAGE_FILE))).toBe(false);
     expect(latestPassTurn(daemon.state.db, task.id)?.ending).toBe('stopped');

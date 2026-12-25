@@ -24,6 +24,7 @@ import {
 } from '../src/environment';
 import { createEventBus, createStateStore } from '../src/events';
 import { judgeChatCall } from '../src/chat';
+import { chatProfile } from '../src/chat/hooks';
 import { createGit } from '../src/git';
 import { protectedPaths } from '../src/guard';
 import { createInboxService } from '../src/inbox';
@@ -31,12 +32,7 @@ import { createLogger, silentLogger } from '../src/log';
 import { resolveSandboxRuntime } from '../src/paths';
 import { claimSandboxRoots, createLaneSandbox } from '../src/sandbox';
 import { createClaudeAdapter, type ShapeToolRequest } from '../src/sessions';
-import {
-  SHAPE_ALLOWED_TOOLS,
-  shapeAgentModels,
-  shapeSystemPrompt,
-  shapeToolset,
-} from '../src/shape';
+import { shapeAgentModels, shapeAgents, shapeSystemPrompt } from '../src/shape';
 import { createTempRepo, testPolicy } from './fixtures';
 
 /** The prompt for a subscription, whose agents take every alias. */
@@ -188,7 +184,6 @@ describe.skipIf(!live)('a Plan session in its read-only sandbox, live', () => {
       sandboxRoots: allSandboxRootsOf(roots),
       commands,
     };
-    const toolset = shapeToolset(true);
     const judged: Judged[] = [];
     let reply = '';
     try {
@@ -199,10 +194,8 @@ describe.skipIf(!live)('a Plan session in its read-only sandbox, live', () => {
         profile: {
           kind: 'explore',
           systemPrompt: SHAPE_SYSTEM_PROMPT,
-          tools: [...toolset.tools],
-          allowedTools: SHAPE_ALLOWED_TOOLS,
-          disallowedTools: [...toolset.disallowedTools],
-          agents: toolset.agents,
+          ...chatProfile(true),
+          agents: shapeAgents(true),
         },
         cwd: checkout,
         prompt: [
