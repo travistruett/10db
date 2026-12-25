@@ -1649,7 +1649,8 @@ describe('permission broker in a sandboxed lane', () => {
     await settle();
     expect(await decide(ask)).toEqual({ behavior: 'allow' });
     expect((await decide(ask)).behavior).toBe('deny');
-    expect(openCards()).toEqual([]);
+    // The allowance is used, so the builder is asked again.
+    expect(openCards()).toHaveLength(1);
     expect(listPermissionRules(state.db, ws.project.id, ws.workstream.id)).toEqual([]);
   });
 

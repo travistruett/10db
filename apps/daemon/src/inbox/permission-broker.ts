@@ -880,6 +880,7 @@ export function createPermissionBroker(
 
   const hostsAsked = new Set<string>();
   const hostsAllowedOnce = new Set<string>();
+  const hostsDenied = new Set<string>();
 
   /** A host the lane's command reached for: allowed by a rule or a one-time allowance, else refused and asked about once. */
   async function judgeHost(req: ToolRequest): Promise<ToolDecision> {
@@ -899,7 +900,11 @@ export function createPermissionBroker(
     ) {
       return { behavior: 'allow' };
     }
-    if (hostsAllowedOnce.delete(host)) return { behavior: 'allow' };
+    if (hostsAllowedOnce.delete(host)) {
+      // The allowance was for this one request: the next is asked about again.
+      hostsAsked.delete(host);
+      return { behavior: 'allow' };
+    }
     if (allowOnce?.toolName === NETWORK_TOOL && allowOnce.summary === host) {
       allowOnce = null;
       return { behavior: 'allow' };
@@ -953,13 +958,16 @@ export function createPermissionBroker(
       void answer.then(
         (result) => {
           if (result.choice === PermissionChoice.AllowOnce) hostsAllowedOnce.add(host);
+          if (result.choice === PermissionChoice.Deny) hostsDenied.add(host);
         },
         () => undefined,
       );
     }
     return {
       behavior: 'deny',
-      message: `10db asked the builder about ${host}. Retry after the card is answered, or work without it.`,
+      message: hostsDenied.has(host)
+        ? `The builder said no to ${host}. Work without it.`
+        : `10db asked the builder about ${host}. Retry after the card is answered, or work without it.`,
       by: DeniedBy.TenDb,
     };
   }
