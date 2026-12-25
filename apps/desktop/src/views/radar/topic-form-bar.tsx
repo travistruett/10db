@@ -136,7 +136,7 @@ export function SavedBar({ form, saving }: { readonly form: TopicForm; readonly 
         size="sm"
         loading={saving}
         onClick={() => {
-          if (form.check()) void form.saveAll();
+          if (form.check()) void form.flush();
         }}
       >
         Save Changes
