@@ -1,5 +1,6 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
+import { projectRow } from './fake-app';
 import { runCommand, type CommandDeps } from './index';
 
 const PROJECT = mintId('Project');
@@ -7,29 +8,7 @@ const TASK = mintId('Task');
 const BATCH = mintId('Batch');
 const RUN = mintId('Workstream');
 
-const project = {
-  id: PROJECT,
-  name: 'Alpha',
-  repoPath: '/repo',
-  areas: [{ name: 'daemon', globs: [] }],
-  defaultRigor: null,
-  flakeQuarantineAfter: null,
-  gateCommand: null,
-  changedCheckCommand: null,
-  precheckCommand: null,
-  delivery: 'pull_request',
-  baseBranch: 'main',
-  landing: 'merge',
-  landingBranch: null,
-  prTitlePrefix: null,
-  accountId: null,
-  fallbackAccountId: null,
-  maxLanes: 1,
-  workspaceMode: 'worktree',
-  sandboxLoopback: false,
-  sandboxDocker: false,
-  hazards: [],
-};
+const project = projectRow(PROJECT, 'Alpha', { areas: [{ name: 'daemon', globs: [] }] });
 
 /** A skill over a fake app: `answer` is the body of each POST, reads answer from `reads`. */
 function skillWith(

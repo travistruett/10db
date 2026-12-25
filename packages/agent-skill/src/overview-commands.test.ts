@@ -1,5 +1,6 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
+import { projectRow } from './fake-app';
 import { httpApi, runCommand, type CommandDeps } from './index';
 
 const PROJECT = mintId('Project');
@@ -7,29 +8,7 @@ const BATCH = mintId('Batch');
 const PRIVATE = 'PRIVATE-xyz';
 const AT = '2026-01-01T00:00:00.000Z';
 
-const project = {
-  id: PROJECT,
-  name: 'alpha',
-  repoPath: '/repo',
-  areas: [],
-  delivery: 'pr',
-  baseBranch: 'main',
-  landing: 'pr',
-  landingBranch: null,
-  accountId: null,
-  fallbackAccountId: null,
-  defaultRigor: null,
-  flakeQuarantineAfter: null,
-  gateCommand: null,
-  changedCheckCommand: null,
-  precheckCommand: null,
-  prTitlePrefix: null,
-  maxLanes: null,
-  workspaceMode: 'shared',
-  sandboxLoopback: null,
-  sandboxDocker: null,
-  hazards: [],
-};
+const project = projectRow(PROJECT, 'alpha');
 
 const batch = {
   id: BATCH,

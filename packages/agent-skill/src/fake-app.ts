@@ -33,6 +33,34 @@ export async function runAgainst(argv: readonly string[], answer: (path: string)
   }
 }
 
+/** A project as `GET /projects` lists it, with nothing of its own set. */
+export function projectRow(id: string, name: string, more: Record<string, unknown> = {}) {
+  return {
+    id,
+    name,
+    repoPath: '/repo',
+    areas: [],
+    defaultRigor: null,
+    flakeQuarantineAfter: null,
+    gateCommand: null,
+    changedCheckCommand: null,
+    precheckCommand: null,
+    delivery: 'pull_request',
+    baseBranch: 'main',
+    landing: 'merge',
+    landingBranch: null,
+    prTitlePrefix: null,
+    accountId: null,
+    fallbackAccountId: null,
+    maxLanes: null,
+    workspaceMode: 'worktree',
+    sandboxLoopback: null,
+    sandboxDocker: null,
+    hazards: [],
+    ...more,
+  };
+}
+
 /** A row of the task list for an open task, with private text in the fields no view prints. */
 export function listRow(id: string, title: string, more: Record<string, unknown>) {
   return {
