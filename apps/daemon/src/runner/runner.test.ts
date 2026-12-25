@@ -505,7 +505,7 @@ describe('runner', () => {
       },
       { delivery: 'local', gateCommand: gate, changedCheckCommand: 'true' },
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     // The rejection's rework runs in the review's launch, and its check queues the review again.
     for (let round = 0; round < 2; round += 1) {
       engine.launch(workstream.id);
@@ -536,7 +536,7 @@ describe('runner', () => {
       },
       { delivery: 'local', gateCommand: gate, changedCheckCommand: 'true' },
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
@@ -582,7 +582,7 @@ describe('runner', () => {
       },
       { gateCommand: gate },
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({ attempt: 1, nextAction: { kind: 'fix' } });
@@ -1195,7 +1195,7 @@ describe('runner', () => {
 
     it('cancels a run already parked in WAITING_HUMAN with no session, and never requeues it', async () => {
       engine = await createTestEngine(parkedBook(askHuman));
-      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       engine.launch(workstream.id);
       const { item: card } = await waitOnQuestion(engine, workstream.id);
       engine.clock.advance(10 * 60_000);

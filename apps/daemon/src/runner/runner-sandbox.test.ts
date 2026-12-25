@@ -21,6 +21,7 @@ import {
   MCP_APPROVAL_DETAIL,
   HOOK_APPROVAL_DETAIL,
   HookApprovalChoice,
+  type Rigor,
 } from '@10db/contracts';
 import {
   insertBatch,
@@ -306,7 +307,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       );
       const seen = recordSetups();
       const { workstream } = engine.addTask('Alpha', ['api'], [], {
-        flow: 'quick',
+        rigor: 'light',
         kinds: ['craft'],
       });
       engine.launch(workstream.id);
@@ -690,7 +691,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       setup: Parameters<typeof createTestEngine>[3],
       project: Parameters<typeof createTestEngine>[1] = {},
       book: FakeScriptBook = { Alpha: [[turn]] },
-      flow?: string,
+      rigor?: Rigor,
     ) => {
       const probe = sandboxProbe();
       engine = await createTestEngine(
@@ -710,7 +711,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         'Alpha',
         ['api'],
         [],
-        flow === undefined ? undefined : { flow },
+        rigor === undefined ? undefined : { rigor },
       );
       return { specs, task, workstream };
     };

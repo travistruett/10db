@@ -336,14 +336,14 @@ describe('a step that ends with changes in its claims', () => {
     });
     const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     // Alpha's task first runs on a clean folder, so nothing in it later is the task's start dirt.
-    const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
+    const alpha = engine.addTask('Alpha', ['api'], [], { rigor: 'light' }).workstream;
     engine.launch(alpha.id);
     await engine.runner.idle();
     await engine.jobs.idle();
     expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
     // Beta commits on its lane, then stays unfinished with its file in Your folder and no claim over
     // it, as a run sent back to the queue is.
-    const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    const beta = engine.addTask('Beta', ['api'], [], { rigor: 'light' }).workstream;
     const betaLane = `10db/lane/${beta.id.slice(-8)}`;
     engine.launch(beta.id);
     const betaCommitted = (): true | undefined => {
@@ -400,14 +400,14 @@ describe('a step that ends with changes in its claims', () => {
     });
     const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
     // Alpha's task first runs on a clean folder, so nothing in it later is the task's start dirt.
-    const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
+    const alpha = engine.addTask('Alpha', ['api'], [], { rigor: 'light' }).workstream;
     engine.launch(alpha.id);
     await engine.runner.idle();
     await engine.jobs.idle();
     expect(ws(alpha.id)).toMatchObject({ state: 'FAILED', failureKind: 'session_failed' });
     // Beta commits on its lane, then stays unfinished with its file in Your folder and no claim over
     // it, as a run sent back to the queue is.
-    const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    const beta = engine.addTask('Beta', ['api'], [], { rigor: 'light' }).workstream;
     const betaLane = `10db/lane/${beta.id.slice(-8)}`;
     engine.launch(beta.id);
     const betaCommitted = (): true | undefined => {
@@ -448,8 +448,8 @@ describe('a step that ends with changes in its claims', () => {
       Beta: [[write('src/api/new.txt'), commit('op-hold-0002', ['src/api/new.txt']), turn]],
     });
     const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
-    const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
-    const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    const alpha = engine.addTask('Alpha', ['api'], [], { rigor: 'light' }).workstream;
+    const beta = engine.addTask('Beta', ['api'], [], { rigor: 'light' }).workstream;
     // Your folder's git work is busy when Alpha fails, so its take-out waits its turn.
     let free = (): void => undefined;
     const busy = new Promise<void>((resolve) => {
@@ -514,7 +514,7 @@ describe('a step that ends with changes in its claims', () => {
 
     // The builder commits the file from the shared folder while the run is editing it, which takes
     // the run's edits with it; the run then commits the file again, holding the builder's commit.
-    const alpha = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
+    const alpha = engine.addTask('Alpha', ['api'], [], { rigor: 'light' }).workstream;
     engine.launch(alpha.id);
     await waitFor(() =>
       readFileSync(join(engine.repoPath, 'src/api/f.txt'), 'utf8') === 'a\nb2\nc\nd\n'
@@ -530,7 +530,7 @@ describe('a step that ends with changes in its claims', () => {
     expect(repoGit('show', 'HEAD:src/api/f.txt')).toBe('a\nb2\nc\nd\ne');
 
     // A base change after the run's commit of the file, which the run's work lacks, is never undone.
-    const beta = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    const beta = engine.addTask('Beta', ['api'], [], { rigor: 'light' }).workstream;
     engine.launch(beta.id);
     await waitFor(
       () =>

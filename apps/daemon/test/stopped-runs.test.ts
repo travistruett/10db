@@ -82,7 +82,7 @@ async function runUntilStopped(id: WorkstreamId): Promise<void> {
 
 async function stopsAtItsReview(script: FakeScriptBook[string]): Promise<WorkstreamId> {
   engine = await createTestEngine({ Alpha: script });
-  const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+  const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
   await runUntilStopped(workstream.id);
   expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'rejected_at_limit' });
   return workstream.id;
@@ -188,7 +188,7 @@ describe('a run its review stopped', () => {
       { Alpha: [implement('op-stop-0001'), [turn], [turn], [turn], implement('op-stop-0005')] },
       { gateCommand: "grep -q op-stop-0005 src/api/a.txt || { echo 'error: no rows'; exit 2; }" },
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
     await runUntilStopped(workstream.id);
     expect(ws(workstream.id)).toMatchObject({ state: 'FAILED', failureKind: 'gate_failed' });
     expect(cards()).toEqual([]);

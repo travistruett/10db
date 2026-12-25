@@ -163,7 +163,7 @@ describe('moving accounts', () => {
       insertKind(ctx, { key: 'craft', label: 'Craft', skills: ['brainstorming'] }),
     );
     const { workstream } = engine.addTask('Alpha', ['api'], [], {
-      flow: 'quick',
+      rigor: 'light',
       kinds: ['craft'],
     });
     engine.launch(workstream.id);

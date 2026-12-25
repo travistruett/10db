@@ -240,7 +240,7 @@ describe("a builder's message from the task's thread", () => {
   it('hands a message no turn took only to a session of the step it was written for', async () => {
     const book: FakeScriptBook = { Alpha: [[working, crash]] };
     engine = await createTestEngine(book);
-    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     const review = getWorkstreamRow(engine.store.db, workstream.id).steps.findIndex(
       (step) => step.role !== 'implement',
     );

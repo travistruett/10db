@@ -8,7 +8,7 @@ export { createReplyWatches, type ReplyWatches } from './reply-watches';
 export { createSlackClients, type SlackClients } from './slack-clients';
 export { createSlackConnections, type SlackConnections } from './slack-connection';
 export { recordBot } from './send-returns';
-export { createTimerWatch, type TimerWatch } from './timer-watch';
+export { createTimerWatch } from './timer-watch';
 export { routedAway } from './routed-away';
 export { stakeholderOptions } from './compose';
 export { OPTION_LETTERS } from './letters';

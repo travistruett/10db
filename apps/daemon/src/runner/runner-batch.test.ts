@@ -193,7 +193,7 @@ describe('a worktree batch two tasks share', () => {
         patch: { branch: 'batch/two', baseSha: 'x' },
       });
     });
-    const beta = engine.addTask('Beta', ['ui'], [], { flow: 'standard' }, batch.id).workstream;
+    const beta = engine.addTask('Beta', ['ui'], [], { rigor: 'standard' }, batch.id).workstream;
     engine.launch(beta.id);
     await engine.runner.idle();
     expect(ws(beta.id).state).toBe('QUEUED');

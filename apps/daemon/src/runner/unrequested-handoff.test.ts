@@ -182,7 +182,7 @@ describe('a handoff written below the threshold', () => {
         ],
       ],
     });
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     for (
       let i = 0;
       i < 4 && getWorkstream(engine.store.db, workstream.id).state !== 'DONE';

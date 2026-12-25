@@ -1,6 +1,7 @@
 import { getWorkstream, listJudgeCalls, listTasks, patchJudgeConfig } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
+import { openRouterReading } from '../../test/fake-noul-answers';
 
 let engine: TestEngine;
 afterEach(async () => {
@@ -38,32 +39,9 @@ const reject = (opId: string, newRisk?: 'security') => [
   turn,
 ];
 
-/** A fake OpenRouter that answers every yes/no question with `yes`, and keeps the ids it was asked. */
-function openRouterSaying(yes: number) {
-  const asked: string[][] = [];
-  const fetchFake: typeof fetch = (_input, init) => {
-    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
-      questions?: Record<string, unknown>;
-    };
-    const ids = Object.keys(body.questions ?? {});
-    asked.push(ids);
-    return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          model: 'typesafe/jev-1.13-20260917',
-          answers: Object.fromEntries(ids.map((id) => [id, { type: 'noul', noul: yes }])),
-          usage: { input_tokens: 10, output_tokens: 2, cost: 0 },
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      ),
-    );
-  };
-  return { asked, openRouter: { fetch: fetchFake } };
-}
-
 /** Builds, then reviews once with `review`: the run as it stands after the rejection was handled. */
 async function rejectedOnce(yes: number, review: ReturnType<typeof reject>) {
-  const world = openRouterSaying(yes);
+  const world = openRouterReading([], yes);
   engine = await createTestEngine(
     { Alpha: [implement('op-fs-build'), review] },
     { delivery: 'local', gateCommand: 'true', changedCheckCommand: 'true' },
@@ -73,7 +51,7 @@ async function rejectedOnce(yes: number, review: ReturnType<typeof reject>) {
   engine.state.write((ctx) =>
     patchJudgeConfig(ctx, { decisions: { test_value: { enabled: false } } }),
   );
-  const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+  const { workstream, task } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
   for (let i = 0; i < 2; i += 1) {
     engine.launch(workstream.id);
     await engine.runner.idle();

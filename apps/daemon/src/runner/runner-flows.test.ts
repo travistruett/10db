@@ -68,7 +68,7 @@ describe('flows', () => {
         [approve('op-flow-0002'), { do: 'background', tasks: ['pnpm dev'] }, turn, { do: 'hang' }],
       ],
     });
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
     expect(ws(workstream.id)).toMatchObject({
@@ -104,7 +104,7 @@ describe('flows', () => {
 
     it('resumes the build session on its own model, with no escalation, when the row says resumed', async () => {
       engine = await createTestEngine({ Alpha: script });
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
       expect(ws(workstream.id).state).toBe('DONE');
       const sessions = listSessions(engine.store.db, workstream.id);
@@ -134,7 +134,7 @@ describe('flows', () => {
           [approve('op-fixby-0024'), turn],
         ],
       });
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
       expect(ws(workstream.id).state).toBe('DONE');
       const sessions = listSessions(engine.store.db, workstream.id);
@@ -164,7 +164,7 @@ describe('flows', () => {
         },
         { delivery: 'local', gateCommand: gate, changedCheckCommand: gate },
       );
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
       expect(ws(workstream.id).state).toBe('DONE');
       const sessions = listSessions(engine.store.db, workstream.id);
@@ -191,7 +191,7 @@ describe('flows', () => {
         [approve('op-report-0002'), { do: 'turn_complete', text: 'Reviewed.' }],
       ],
     });
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     await until(workstream.id, (s) => s === 'DONE' || s === 'FAILED');
     expect(ws(workstream.id).state).toBe('DONE');
     const [, review1, , review2] = engine.adapter.prompts.map((p) => p.prompt);
@@ -227,7 +227,7 @@ describe('flows', () => {
     engine.state.write((ctx) =>
       setPlaybook(ctx, null, { rows: [{ rigor: 'standard', fixBy: 'fresh' }] }),
     );
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
     engine.launch(workstream.id); // review rejects; the implement step reruns in the same lane
@@ -285,7 +285,7 @@ describe('flows', () => {
       engine.state.write((ctx) =>
         setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 1 }] }),
       );
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       engine.launch(workstream.id);
       await engine.runner.idle();
       engine.launch(workstream.id); // the review approves with a warning: a round is left, so it is sent back
@@ -345,7 +345,7 @@ describe('flows', () => {
       engine = await createTestEngine({
         Alpha: [implement('op-flow-0023'), noVerdict, noVerdict],
       });
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       await until(workstream.id, (s) => s === 'FAILED', 2);
       expect(ws(workstream.id)).toMatchObject({
         state: 'FAILED',
@@ -375,7 +375,7 @@ describe('flows', () => {
           [turn, { do: 'await_message', contains: RESULT_NUDGE }, approve('op-review-same'), turn],
         ],
       });
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       // The implement step, then the review: its rerun comes within the review's own launch.
       await until(workstream.id, () => false, 2);
       expect(listSessions(engine.store.db, workstream.id).length).toBeGreaterThanOrEqual(3);
@@ -415,7 +415,7 @@ describe('flows', () => {
           ],
         ],
       });
-      const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream, task } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       await until(workstream.id, (s) => s === 'DONE');
       expect(listTasks(engine.store.db, engine.project.id).map((t) => t.id)).toEqual([task.id]);
       expect(step(workstream.id, 1)?.result?.findings?.map((f) => [f.blocking, f.text])).toEqual([
@@ -452,7 +452,7 @@ describe('flows', () => {
         },
         { handoffPct: 70, nudgePct: 90 },
       );
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       await until(workstream.id, (s) => s === 'DONE', 2);
       expect(ws(workstream.id).state).toBe('DONE');
       expect(listSessions(engine.store.db, workstream.id).map((s) => s.exitReason)).toEqual([
@@ -527,7 +527,7 @@ describe('flows', () => {
           patch: { branch: 'batch/one', baseSha: 'x' },
         });
       });
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' }, batch.id);
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' }, batch.id);
       await until(workstream.id, (s) => s === 'FAILED');
 
       expect(ws(workstream.id)).toMatchObject({
@@ -574,7 +574,7 @@ describe('flows', () => {
       engine.state.write((ctx) =>
         setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: 3 }] }),
       );
-      const { workstream, task } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+      const { workstream, task } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
       await until(workstream.id, (s) => s === 'FAILED');
       return { workstream, task };
     };
@@ -705,7 +705,7 @@ describe('flows', () => {
       const held = await heldGate({
         Alpha: [implement('op-replan-0011'), [approve('op-replan-0012'), turn]],
       });
-      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
       engine.launch(workstream.id);
       await held.gateStarted;
       setRigor(task.id, 'standard');
@@ -739,7 +739,7 @@ describe('flows', () => {
       engine.state.write((ctx) =>
         setPlaybook(ctx, null, { rows: [{ rigor: 'critical', approvesPlan: false }] }),
       );
-      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'careful' });
+      const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'careful' });
       expect(ws(workstream.id).steps.map((s) => s.role)).toEqual(['plan', 'implement', 'review']);
       engine.launch(workstream.id);
       await held.gateStarted;
@@ -779,7 +779,7 @@ describe('flows', () => {
         ],
       });
       const { task, workstream } = engine.addTask('Alpha', ['api'], [], {
-        flow: 'full',
+        rigor: 'critical',
         criteria: 4,
       });
       engine.launch(workstream.id);
@@ -809,7 +809,7 @@ describe('flows', () => {
         [approve('op-docs-0003'), turn],
       ],
     });
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'full', criteria: 4 });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'critical', criteria: 4 });
     expect(ws(workstream.id).steps.map((s) => s.role)).toEqual([
       'plan',
       'implement',
@@ -846,7 +846,7 @@ describe('flows', () => {
         [approve('op-docs-0014'), turn],
       ],
     });
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'full', criteria: 4 });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'critical', criteria: 4 });
     await until(workstream.id, (s) => s === 'DONE');
     expect(ws(workstream.id).state).toBe('DONE');
     expect(ws(workstream.id).steps.map((s) => s.role)).toEqual([
@@ -873,7 +873,7 @@ describe('flows', () => {
       ],
     });
     const { workstream } = engine.addTask('Alpha', ['api'], [], {
-      flow: 'full',
+      rigor: 'critical',
       criteria: 4,
       riskTags: ['security'],
     });
@@ -916,7 +916,10 @@ describe('flows', () => {
           [approve('op-told-0004'), turn],
         ],
       });
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'full', criteria: 4 });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], {
+        rigor: 'critical',
+        criteria: 4,
+      });
       await until(workstream.id, (s) => s === 'FAILED');
       leaveOut(workstream.id);
       engine.retry(workstream.id);
@@ -943,7 +946,7 @@ describe('flows', () => {
         ],
       });
       const { workstream } = engine.addTask('Alpha', ['api'], [], {
-        flow: 'full',
+        rigor: 'critical',
         criteria: 4,
         riskTags: ['security'],
       });
@@ -983,7 +986,7 @@ describe('flows', () => {
         [approve('op-flow-0083'), turn],
       ],
     });
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     // Run up to the review's first crash: the lane waits on the review step to resume it.
     for (let i = 0; i < 10 && ws(workstream.id).nextAction.kind !== 'resume'; i += 1) {
       engine.launch(workstream.id);
@@ -1019,7 +1022,7 @@ describe('flows', () => {
         ],
       ],
     });
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     engine.launch(workstream.id);
     await engine.runner.idle();
     engine.launch(workstream.id);

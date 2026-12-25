@@ -57,7 +57,7 @@ async function runWhileQueued(id: Parameters<typeof ws>[0]): Promise<void> {
 
 /** A Critical task, as its row runs it, with Plan Review before Build. */
 const critical = (approvesPlan: boolean, riskTags: string[] = ['security']) =>
-  engine.addTask('Alpha', ['api'], [], { flow: 'full', criteria: 4, riskTags, approvesPlan });
+  engine.addTask('Alpha', ['api'], [], { rigor: 'critical', criteria: 4, riskTags, approvesPlan });
 
 describe('parking a task for the builder to approve its plan', () => {
   it('parks after Plan Review on one plan card holding the plan, with no lane and the claims kept, and Approve runs Build, then the rest, and closes the card', async () => {
@@ -153,7 +153,7 @@ describe('a plan whose brief needs nothing from the builder', () => {
     expect(ahead[0]?.decision).toMatchObject({ by: 'rule', rule: 'plan-goes-ahead' });
 
     const beta = engine.addTask('Beta', ['ui'], [], {
-      flow: 'full',
+      rigor: 'critical',
       criteria: 4,
       riskTags: ['security'],
       approvesPlan: true,

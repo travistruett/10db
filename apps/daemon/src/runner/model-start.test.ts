@@ -61,7 +61,7 @@ function recordSpecs(): LaneSessionSpec[] {
   return specs;
 }
 
-const quick = { flow: 'quick' } as const;
+const quick = { rigor: 'light' } as const;
 const openCards = () => listInbox(engine.store.db, { states: ['OPEN'] });
 /** The refusals 10db retried on another model: notices on the task, never cards. */
 const refusalNotices = () =>

@@ -208,7 +208,7 @@ describe('without a gate command', () => {
       { Alpha: [implement('op-nogate-0001'), [approve('op-nogate-0002'), turn]] },
       { gateCommand: null },
     );
-    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'standard' });
+    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' });
     await runToWait(workstream.id);
     expect(ws(workstream.id)).toMatchObject({ state: 'QUEUED', stepIndex: 1 });
     expect(ws(workstream.id).nextAction).toEqual({ kind: 'start' });
@@ -353,7 +353,7 @@ describe('without a gate command', () => {
         },
       },
     );
-    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+    const { task, workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
     const stepsBefore = ws(workstream.id).steps;
     await runToWait(workstream.id);
     expect(reads).toBeGreaterThan(0);
@@ -537,7 +537,7 @@ describe('without a gate command', () => {
 
       it('after a restart that finds the fix session mid resume', async () => {
         engine = await createTestEngine({ Alpha: [implement('op-check-0065')] }, noGate);
-        const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+        const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
         await runToWait(workstream.id);
         exhaust(workstream.id);
         const [evidence] = listEvidence(engine.store.db, workstream.id);
@@ -636,7 +636,7 @@ describe('without a gate command', () => {
         { Alpha: [implement('op-check-0024'), implement('op-check-0025')] },
         { gateCommand: null },
       );
-      const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+      const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
       await runToWait(workstream.id);
       expect(ws(workstream.id).steps.map((s) => s.status)).toEqual(['done']);
       answerCheck('send_back', note);
@@ -660,7 +660,7 @@ describe("a Light task's review safety net", () => {
       ],
     });
     // The dependencies area is the claim a manifest needs.
-    const { workstream } = engine.addTask('Alpha', ['api', 'deps'], [], { flow: 'quick' });
+    const { workstream } = engine.addTask('Alpha', ['api', 'deps'], [], { rigor: 'light' });
     expect(ws(workstream.id).steps.map((s) => s.role)).toEqual(['implement']);
     await until(workstream.id, (s) => s === 'DONE');
     expect(ws(workstream.id).state).toBe('DONE');
@@ -698,9 +698,9 @@ describe("a Light task's review safety net", () => {
         [approve('op-qa-0006'), turn],
       ],
     });
-    const frontend = engine.addTask('Alpha', ['ui'], [], { flow: 'quick' }).workstream;
-    const docs = engine.addTask('Beta', ['ui'], [], { flow: 'quick' }).workstream;
-    const standard = engine.addTask('Gamma', ['ui'], [], { flow: 'standard' }).workstream;
+    const frontend = engine.addTask('Alpha', ['ui'], [], { rigor: 'light' }).workstream;
+    const docs = engine.addTask('Beta', ['ui'], [], { rigor: 'light' }).workstream;
+    const standard = engine.addTask('Gamma', ['ui'], [], { rigor: 'standard' }).workstream;
     await until(frontend.id, (s) => s === 'DONE');
     await until(docs.id, (s) => s === 'DONE');
     await until(standard.id, (s) => s === 'DONE');
@@ -753,8 +753,8 @@ describe("a Light task's review safety net", () => {
     engine.state.write((ctx) =>
       patchProject(ctx, engine.project.id, { appUrl: AppUrl.parse('http://127.0.0.1:8801') }),
     );
-    const visible = engine.addTask('Alpha', ['api'], [], { flow: 'quick' }).workstream;
-    const tests = engine.addTask('Beta', ['api'], [], { flow: 'quick' }).workstream;
+    const visible = engine.addTask('Alpha', ['api'], [], { rigor: 'light' }).workstream;
+    const tests = engine.addTask('Beta', ['api'], [], { rigor: 'light' }).workstream;
     await until(visible.id, (s) => s === 'DONE');
     await until(tests.id, (s) => s === 'DONE');
     expect(ws(visible.id).steps.map((s) => [s.role, s.status])).toEqual([
@@ -770,8 +770,8 @@ describe("a Light task's review safety net", () => {
       Alpha: [implement('op-qa-0011', 'src/ui/a.txt'), [approve('op-qa-0012'), turn]],
       Beta: [implement('op-qa-0013', 'src/ui/notes.md', '# notes')],
     });
-    const shown = engine.addTask('Alpha', ['ui'], [], { flow: 'quick', kinds: ['ui'] }).workstream;
-    const docs = engine.addTask('Beta', ['ui'], [], { flow: 'quick', kinds: ['ui'] }).workstream;
+    const shown = engine.addTask('Alpha', ['ui'], [], { rigor: 'light', kinds: ['ui'] }).workstream;
+    const docs = engine.addTask('Beta', ['ui'], [], { rigor: 'light', kinds: ['ui'] }).workstream;
     expect(ws(shown.id).steps.map((s) => s.role)).toEqual(['implement', 'qa']);
     await until(shown.id, (s) => s === 'DONE');
     await until(docs.id, (s) => s === 'DONE');
@@ -794,7 +794,7 @@ describe("a Light task's review safety net", () => {
       ],
     });
     const repoGit = (...args: string[]) => gitIn(engine.repoPath, ...args);
-    const { workstream } = engine.addTask('Alpha', ['api'], [], { flow: 'quick' });
+    const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'light' });
     engine.launch(workstream.id);
     // The builder commits a migration on the shared branch between the task's two commits.
     // Once the commit tool has answered, so the builder's commit does not race it.
@@ -853,7 +853,7 @@ describe("a Light task's review safety net", () => {
       {},
       { git },
     );
-    const { workstream } = engine.addTask('Alpha', ['api', 'deps'], [], { flow: 'quick' });
+    const { workstream } = engine.addTask('Alpha', ['api', 'deps'], [], { rigor: 'light' });
     engine.launch(workstream.id);
     await waitFor(() => reading);
     // The cancel waits for the lane, which is held in the read until it is let go.
