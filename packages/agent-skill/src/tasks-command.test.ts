@@ -1,10 +1,8 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { usageOf } from './command-specs';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { listRow, PRIVATE, runAgainst } from './fake-app';
 
-const PRIVATE = 'PRIVATE-xyz';
 const DEMO = mintId('Project');
 const TWIN_A = mintId('Project');
 const TWIN_B = mintId('Project');
@@ -19,26 +17,7 @@ const AT = '2026-01-01T00:00:00.000Z';
 
 /** A row of the task list for an open task, with private text in the fields a match never prints. */
 function row(title: string, more: Record<string, unknown> = {}) {
-  return {
-    id: mintId('Task'),
-    title,
-    why: PRIVATE,
-    boardOrder: 1,
-    updatedAt: AT,
-    criteriaCount: 1,
-    status: 'open',
-    boardStatus: 'ready',
-    areas: [PRIVATE],
-    rigor: null,
-    effectiveRigor: 'standard',
-    kinds: [],
-    landing: { kind: 'base' },
-    workspaceMode: 'shared',
-    placementReason: PRIVATE,
-    boardColumnId: null,
-    description: PRIVATE,
-    ...more,
-  };
+  return listRow(mintId('Task'), title, { description: PRIVATE, ...more });
 }
 
 /** A task done and merged, as the list sends it: it names no status and no column. */
@@ -58,34 +37,15 @@ interface Answers {
 }
 
 /** Runs the command line against an app that answers `answers`; what it asked and printed, or its refusal. */
-async function run(args: readonly string[], answers: Answers = {}) {
-  const asked: string[] = [];
-  const lines: string[] = [];
-  const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, (url, init) => {
-      const path = z.string().parse(url).slice('http://127.0.0.1:1'.length);
-      asked.push(`${init?.method ?? ''} ${path}`);
-      if (path === '/projects') return Promise.resolve(Response.json(answers.projects ?? PROJECTS));
-      const { status, body } = answers.failure ?? {
-        status: 200,
-        body: JSON.stringify(answers.tasks ?? []),
-      };
-      return Promise.resolve(new Response(body, { status }));
-    }),
-    out: (line) => lines.push(line),
-    cwd: '/',
-    git: () => null,
-    readFile: () => '',
-    realpath: (path) => path,
-    fileSize: () => 0,
-  };
-  try {
-    await runCommand(['tasks', ...args], deps);
-    return { asked, out: lines.join('\n') };
-  } catch (e) {
-    return { asked, out: lines.join('\n'), error: e instanceof Error ? e.message : String(e) };
-  }
+function run(args: readonly string[], answers: Answers = {}) {
+  return runAgainst(['tasks', ...args], (path) => {
+    if (path === '/projects') return Response.json(answers.projects ?? PROJECTS);
+    const { status, body } = answers.failure ?? {
+      status: 200,
+      body: JSON.stringify(answers.tasks ?? []),
+    };
+    return new Response(body, { status });
+  });
 }
 
 const answer = async (args: readonly string[], tasks: unknown) => {

@@ -1,10 +1,9 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { PRIVATE, runAgainst } from './fake-app';
 
 const ID = mintId('Project');
 const OTHER = mintId('Project');
-const PRIVATE = 'PRIVATE-xyz';
 
 const row = {
   id: ID,
@@ -25,28 +24,8 @@ const NONE = 'No project has that ID or name. Run context to list them.';
 
 /** Runs `project` against an app that answers `status` and `body`; what it asked for, printed and refused. */
 async function run(args: string[], status: number, body: string) {
-  const lines: string[] = [];
-  const asked: string[] = [];
-  const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, (url, init) => {
-      asked.push(`${init?.method ?? ''} ${url instanceof Request ? url.url : url.toString()}`);
-      return Promise.resolve(new Response(body, { status }));
-    }),
-    out: (line) => lines.push(line),
-    cwd: '/',
-    git: () => null,
-    readFile: () => '',
-    realpath: (path) => path,
-    fileSize: () => 0,
-  };
-  let error: string | null = null;
-  try {
-    await runCommand(['project', ...args], deps);
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
-  }
-  return { error, out: lines.join('\n'), asked };
+  const ran = await runAgainst(['project', ...args], () => new Response(body, { status }));
+  return { error: ran.error ?? null, out: ran.out, asked: ran.asked };
 }
 
 interface Refusal {
@@ -127,6 +106,6 @@ describe('project, with and without --app', () => {
     expect(ran.error).toBe(error);
     expect(ran.out).toBe('');
     // A bad command line is refused before the app is asked; every other refusal takes the one read.
-    expect(ran.asked).toEqual(error === USAGE ? [] : ['GET http://127.0.0.1:1/projects']);
+    expect(ran.asked).toEqual(error === USAGE ? [] : ['GET /projects']);
   });
 });

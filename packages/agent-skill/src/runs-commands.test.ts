@@ -1,9 +1,8 @@
 import { mintId, QueueWaitKind } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { PRIVATE, runAgainst } from './fake-app';
 
 const ASKED = mintId('Workstream');
-const PRIVATE = 'PRIVATE-xyz';
 const AT = '2026-01-01T00:00:00.000Z';
 
 const wait = {
@@ -37,28 +36,12 @@ async function workstreamWith(
   status = 200,
   reads: string[] = [],
 ) {
-  const lines: string[] = [];
-  const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, (url, init) => {
-      reads.push(
-        `${init?.method ?? 'GET'} ${new URL(url instanceof Request ? url.url : url).pathname}`,
-      );
-      return Promise.resolve(new Response(body, { status }));
-    }),
-    out: (line) => lines.push(line),
-    cwd: '/',
-    git: () => null,
-    readFile: () => '',
-    realpath: (path) => path,
-    fileSize: () => 0,
-  };
-  try {
-    await runCommand(['workstream', ASKED, ...flags], deps);
-    return { error: null, out: lines.join('\n') };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e), out: lines.join('\n') };
-  }
+  const ran = await runAgainst(
+    ['workstream', ASKED, ...flags],
+    () => new Response(body, { status }),
+  );
+  reads.push(...ran.asked);
+  return { error: ran.error ?? null, out: ran.out };
 }
 
 const OTHER_RUN = '10db answered with another run than the one asked for; nothing is printed.';

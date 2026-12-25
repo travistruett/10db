@@ -1,38 +1,17 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { z } from 'zod';
 import { usageOf } from './command-specs';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { listRow, PRIVATE, runAgainst } from './fake-app';
 
-const PRIVATE = 'PRIVATE-xyz';
 const PROJECT = mintId('Project');
 const ID = mintId('Task');
 const AT = '2026-01-01T00:00:00.000Z';
-const BASE = 'http://127.0.0.1:1';
 /** What the task's own read answers; only its ID and project are used. */
 const TASK = { id: ID, projectId: PROJECT, title: PRIVATE, description: PRIVATE };
 
 /** The list's row of a live task, with private text in the fields the view never prints. */
 function live(more: Record<string, unknown> = {}) {
-  return {
-    id: ID,
-    title: PRIVATE,
-    why: PRIVATE,
-    boardOrder: 1,
-    updatedAt: AT,
-    criteriaCount: 1,
-    status: 'open',
-    boardStatus: 'ready',
-    areas: [PRIVATE],
-    rigor: null,
-    effectiveRigor: 'standard',
-    kinds: [],
-    landing: { kind: 'base' },
-    workspaceMode: 'shared',
-    placementReason: PRIVATE,
-    boardColumnId: null,
-    ...more,
-  };
+  return listRow(ID, PRIVATE, more);
 }
 
 /** A task done and merged, as the list sends it: it names no status, column or count. */
@@ -46,36 +25,15 @@ interface Answers {
 }
 
 /** Runs the command line against an app that answers `answers`; what it asked and printed, or its refusal. */
-async function run(args: readonly string[], answers: Answers = {}) {
-  const asked: string[] = [];
-  const lines: string[] = [];
-  const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: BASE, token: 't' }, null, (url, init) => {
-      const path = z.string().parse(url).slice(BASE.length);
-      asked.push(`${init?.method ?? ''} ${path}`);
-      const which = path.startsWith('/projects/') ? 'rows' : 'task';
-      if (answers.failure?.path === which) {
-        const { status, body } = answers.failure;
-        return Promise.resolve(new Response(body, { status }));
-      }
-      return Promise.resolve(
-        Response.json(which === 'task' ? (answers.task ?? TASK) : (answers.rows ?? [live()])),
-      );
-    }),
-    out: (line) => lines.push(line),
-    cwd: '/',
-    git: () => null,
-    readFile: () => '',
-    realpath: (path) => path,
-    fileSize: () => 0,
-  };
-  try {
-    await runCommand(['task', ...args], deps);
-    return { asked, out: lines.join('\n') };
-  } catch (e) {
-    return { asked, out: lines.join('\n'), error: e instanceof Error ? e.message : String(e) };
-  }
+function run(args: readonly string[], answers: Answers = {}) {
+  return runAgainst(['task', ...args], (path) => {
+    const which = path.startsWith('/projects/') ? 'rows' : 'task';
+    if (answers.failure?.path === which) {
+      const { status, body } = answers.failure;
+      return new Response(body, { status });
+    }
+    return Response.json(which === 'task' ? (answers.task ?? TASK) : (answers.rows ?? [live()]));
+  });
 }
 
 async function view(rows: unknown) {
