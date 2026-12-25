@@ -1,14 +1,9 @@
-import type { InboxItemId } from '@10db/contracts';
-import { BuilderOwns, CARD_OPENS, Urgency } from '@10db/contracts';
-import { findOpenByFoldKey, listProjects, type DbReader } from '@10db/db';
+import type { DbReader } from '@10db/db';
 import type { Clock, Timer } from '../clock';
-import { CardTier, decidedByBuilder, type InboxService } from '../inbox';
+import type { InboxService } from '../inbox';
 import type { Logger } from '../log';
+import { createCapacityCard } from './capacity-card';
 import { memoryCard, MEMORY_FOLD_KEY } from './card';
-import { projectForMachineCard } from './card-project';
-
-/** Where the memory floor is set: Settings › Capacity. */
-const CAPACITY_SETTINGS = { to: 'settings', section: 'capacity', label: 'Open Capacity' } as const;
 
 /** How far above the floor the engine's free memory must climb before a hold ends. */
 export const MEMORY_CLEAR_MARGIN_BYTES = 1_000_000_000;
@@ -114,68 +109,34 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
   };
   let held = false;
   let idleSince: number | null = null;
-  let card: { readonly id: InboxItemId; body: string } | null = null;
   let timer: Timer | null = null;
   let running = false;
   let inFlight = false;
 
-  for (const project of listProjects(opts.db)) {
-    try {
-      const stale = findOpenByFoldKey(opts.db, project.id, MEMORY_FOLD_KEY);
-      if (stale) opts.inbox.withdraw(stale.id);
-    } catch (error) {
-      opts.logger.error(
-        { err: errorText(error) },
-        'could not withdraw a memory card left from before a restart',
-      );
-    }
-  }
+  const card = createCapacityCard({
+    name: 'memory',
+    foldKey: MEMORY_FOLD_KEY,
+    when: 'memory is no longer short (memory)',
+    brief: {
+      happened: 'Memory has been short for ten minutes, so no new task has started.',
+      yours:
+        'Nothing of 10db’s is running, so the memory is held by your own apps or containers, which only you can close.',
+      did: ['Held new tasks.', 'Left checks, ships and clean-up running.'],
+      ifLeft: 'New tasks wait until memory eases, then start by themselves.',
+    },
+    db: opts.db,
+    inbox: opts.inbox,
+    logger: opts.logger,
+  });
 
   function reading(): MemoryReading {
     return { ...latest, floorBytes: opts.floorBytes() };
   }
 
-  function raise(now: MemoryReading): void {
-    const content = memoryCard(now, memoryClearBytes(now));
-    if (card?.body === content.body) return;
-    const projectId = projectForMachineCard(opts.db);
-    if (projectId === null) return;
-    try {
-      const item = opts.inbox.flag({
-        projectId,
-        workstreamId: null,
-        tier: CardTier.Ask,
-        urgency: Urgency.High,
-        detail: { [CARD_OPENS]: CAPACITY_SETTINGS },
-        closesWhen: { by: 'withdrawn', when: 'memory is no longer short (memory)' },
-        decision: decidedByBuilder(BuilderOwns.YourHands),
-        title: content.title,
-        body: content.body,
-        brief: {
-          happened: 'Memory has been short for ten minutes, so no new task has started.',
-          yours:
-            'Nothing of 10db’s is running, so the memory is held by your own apps or containers, which only you can close.',
-          did: ['Held new tasks.', 'Left checks, ships and clean-up running.'],
-          ifLeft: 'New tasks wait until memory eases, then start by themselves.',
-        },
-        foldKey: content.foldKey,
-        refresh: true,
-      });
-      card = { id: item.id, body: content.body };
-    } catch (error) {
-      opts.logger.error({ err: errorText(error) }, 'could not raise the memory card');
-    }
-  }
-
   function clear(): void {
     held = false;
     idleSince = null;
-    try {
-      if (card) opts.inbox.withdraw(card.id);
-    } catch (error) {
-      opts.logger.error({ err: errorText(error) }, 'could not withdraw the memory card');
-    }
-    card = null;
+    card.clear();
   }
 
   /** Moves the hold to what the last readings say, and keeps the card in step with it. */
@@ -193,7 +154,7 @@ export function createMemoryHold(opts: MemoryHoldOptions): MemoryHold {
     if (held && !busy) {
       const at = opts.clock.now().getTime();
       idleSince ??= at;
-      if (at - idleSince >= CARD_AFTER_MS) raise(now);
+      if (at - idleSince >= CARD_AFTER_MS) card.raise(memoryCard(now, memoryClearBytes(now)));
     } else {
       idleSince = null;
     }
