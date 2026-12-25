@@ -103,6 +103,7 @@ export * from './read-request';
 export * from './mockup-document';
 export * from './model-profiles';
 export * from './ownership-shadow';
+export * from './out-of-moves';
 export * from './page-areas';
 export * from './page-pick';
 export * from './page-routes';
