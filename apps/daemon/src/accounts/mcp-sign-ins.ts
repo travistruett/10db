@@ -22,6 +22,7 @@ import {
   claudeMcpSignInCommand,
   drivenBy10db,
   HARNESS_TRAITS,
+  KeychainError,
   usesClaudeAiConnectors,
   type Launcher,
 } from '../environment';
@@ -180,7 +181,7 @@ export function createMcpSignIns(deps: {
     try {
       env = deps.launcher.probe(row).env;
     } catch (error) {
-      if (error instanceof AccountLaunchError)
+      if (error instanceof KeychainError || error instanceof AccountLaunchError)
         return { kind: 'unreadable', message: error.message };
       throw error;
     }
@@ -361,7 +362,14 @@ export function createMcpSignIns(deps: {
       );
     if (!harnessReadsServer(harness, candidate.key))
       throw new NotFoundError('mcp server', input.key);
-    const env = deps.launcher.probe(account).env;
+    let env: Readonly<Record<string, string>>;
+    try {
+      env = deps.launcher.probe(account).env;
+    } catch (error) {
+      if (error instanceof KeychainError || error instanceof AccountLaunchError)
+        throw new ConflictError(error.message);
+      throw error;
+    }
     const home = env[HARNESS_TRAITS[harness].home.envVar];
     if (home === undefined || home === '')
       throw new ConflictError(
