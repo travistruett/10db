@@ -346,17 +346,16 @@ export function InboxCard({
     />
   );
 
+  const sendBack = {
+    item,
+    framed,
+    note: sendBackNote,
+    onNote: onSendBackNote,
+    ...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere }),
+  };
+
   if (item.kind === InboxKind.Plan) {
-    return (
-      <PlanCard
-        item={item}
-        framed={framed}
-        note={sendBackNote}
-        onNote={onSendBackNote}
-        {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
-        header={header()}
-      />
-    );
+    return <PlanCard {...sendBack} header={header()} />;
   }
 
   if (isPrecedentCard(item)) {
@@ -364,29 +363,11 @@ export function InboxCard({
   }
 
   if (item.kind === InboxKind.Acceptance) {
-    return (
-      <AcceptanceCard
-        item={item}
-        framed={framed}
-        note={sendBackNote}
-        onNote={onSendBackNote}
-        {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
-        header={header()}
-      />
-    );
+    return <AcceptanceCard {...sendBack} header={header()} />;
   }
 
   if (item.kind === InboxKind.Watchpoint) {
-    return (
-      <WatchpointCard
-        item={item}
-        framed={framed}
-        note={sendBackNote}
-        onNote={onSendBackNote}
-        {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
-        header={header()}
-      />
-    );
+    return <WatchpointCard {...sendBack} header={header()} />;
   }
 
   if (item.kind === InboxKind.Feedback) {
@@ -401,16 +382,7 @@ export function InboxCard({
   }
 
   if (item.kind === InboxKind.Check) {
-    return (
-      <CheckCard
-        item={item}
-        framed={framed}
-        note={sendBackNote}
-        onNote={onSendBackNote}
-        {...(onAnsweredElsewhere === undefined ? {} : { onAnsweredElsewhere })}
-        header={header()}
-      />
-    );
+    return <CheckCard {...sendBack} header={header()} />;
   }
 
   if (

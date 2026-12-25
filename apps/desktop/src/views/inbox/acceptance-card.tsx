@@ -4,31 +4,17 @@ import {
   AcceptanceVerdict,
   briefOf,
   foundNote,
-  type InboxItemDto,
 } from '@10db/contracts';
 import { Accordion, List, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import type { ReactNode } from 'react';
 import { CardActions } from './card-actions';
 import { CardBriefBlock } from './card-brief';
-import { CardSurface } from './card-surface';
+import { CardSurface, type SendBackCardProps } from './card-surface';
 import { acceptanceCounts, decisionLine } from './decision-line';
 import classes from './inbox-card.module.css';
 import { isProductCallCard, isTryItCard } from './permission-labels';
 import { useCardAnswer } from './use-card-answer';
 import { useViewTaskButton } from './view-task';
-
-export interface AcceptanceCardProps {
-  readonly item: InboxItemDto;
-  /** The kind badge and title, laid out as on every other expanded card. */
-  readonly header: ReactNode;
-  /** The Send back note, kept by the Inbox so deselecting the card does not lose it. */
-  readonly note: string;
-  readonly onNote: (note: string) => void;
-  /** Called when the card turned out to be answered elsewhere; without it the card says so itself. */
-  readonly onAnsweredElsewhere?: () => void;
-  readonly framed?: boolean;
-}
 
 /** From here the evidence starts open: the Mac's pane has the room, a phone keeps it folded under the counts. */
 const WIDE_QUERY = '(min-width: 48em)';
@@ -51,7 +37,7 @@ export function AcceptanceCard({
   onNote,
   onAnsweredElsewhere,
   framed = true,
-}: AcceptanceCardProps) {
+}: SendBackCardProps) {
   const answer = useCardAnswer(item, {
     onAnswered: () => {
       onNote('');
