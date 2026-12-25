@@ -243,7 +243,7 @@ test.describe.serial('New Plan', () => {
     const figmaSignIns = `${daemonUrl}/settings/sign-ins/figma`;
     await page.route(figmaSignIns, async (route) => {
       const response = await route.fetch({ maxRetries: 2 });
-      const none = { via: 'none', signedIn: null, unchecked: false, serverKey: null };
+      const none = { via: 'none', signedIn: null, note: null, unchecked: false, serverKey: null };
       await route.fulfill({
         response,
         json: { rows: [{ accountId, accountLabel: 'Claude', ...none }] },
