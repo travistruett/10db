@@ -75,9 +75,9 @@ function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues
       current.sandboxLoopback === seed.sandboxLoopback
         ? next.sandboxLoopback
         : current.sandboxLoopback,
+    prPictures: current.prPictures === seed.prPictures ? next.prPictures : current.prPictures,
     sandboxDocker:
       current.sandboxDocker === seed.sandboxDocker ? next.sandboxDocker : current.sandboxDocker,
-    prPictures: current.prPictures === seed.prPictures ? next.prPictures : current.prPictures,
     workspaceMode:
       current.workspaceMode === seed.workspaceMode ? next.workspaceMode : current.workspaceMode,
     worktreeSeed: sameList(current.worktreeSeed, seed.worktreeSeed)
