@@ -52,7 +52,6 @@ function refusesAsMade(source: SkipSource): boolean {
       return true;
     case SkipSource.AutoMode:
     case SkipSource.SafetyCheck:
-    case SkipSource.HostJudge:
       return false;
   }
 }
