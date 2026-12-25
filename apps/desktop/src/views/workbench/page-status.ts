@@ -9,6 +9,7 @@ import {
   type PassViewDto,
 } from '@10db/contracts';
 import type { MantineColor } from '@mantine/core';
+import { clockTime } from '../../shell/relative';
 import { passTurnFailureLine } from '../board/task-state';
 
 // Workbench spec §4.3: a page's state in the queue, as one dot, one short line and whether it waits on
@@ -72,13 +73,6 @@ export interface PageStatusClock {
 }
 
 const MINUTE_MS = 60_000;
-
-const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
-
-/** "3:40 PM": when a pause ends, in the builder's time. */
-export function clockTime(at: string): string {
-  return CLOCK.format(new Date(at));
-}
 
 function minutesSince(at: string, now: number): number {
   return Math.max(0, Math.floor((now - Date.parse(at)) / MINUTE_MS));

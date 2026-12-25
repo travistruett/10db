@@ -1,6 +1,6 @@
 import type { ChatDto, ConversationId, InboxItemDto } from '@10db/contracts';
 import { WorkPlace } from '@10db/contracts';
-import dayjs from 'dayjs';
+import { clockTime } from '../../shell/relative';
 import { TabState, tabState, tabWords, type TabWords } from './tab-state';
 
 export interface TabInfo {
@@ -32,9 +32,7 @@ export function chatInfo(
   const first = open[0];
   const detail = {
     ...(first === undefined ? {} : { cardTitle: first.title }),
-    ...(conversation.pausedUntil === null
-      ? {}
-      : { resumes: dayjs(conversation.pausedUntil).format('HH:mm') }),
+    ...(conversation.pausedUntil === null ? {} : { resumes: clockTime(conversation.pausedUntil) }),
   };
   return { state, words: tabWords(state, detail), detail };
 }

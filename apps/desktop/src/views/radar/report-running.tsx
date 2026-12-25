@@ -12,7 +12,6 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { IconEye, IconPlayerPause } from '@tabler/icons-react';
-import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { toolDoing } from '../../conversation';
 import {
@@ -21,7 +20,7 @@ import {
   useConversationLive,
 } from '../../daemon/conversation-queries';
 import { SKELETON_ON_PANEL } from '../../shell/page-loading';
-import { useNow } from '../../shell/relative';
+import { clockTime, useNow } from '../../shell/relative';
 import { WhatYouAsked } from './what-you-asked';
 
 /**
@@ -98,7 +97,7 @@ function statusOf(
         title:
           conversation.pausedUntil === null
             ? 'Paused: the account’s monthly limit'
-            : `Paused: usage limit, resumes ${dayjs(conversation.pausedUntil).format('HH:mm')}`,
+            : `Paused: usage limit, resumes ${clockTime(conversation.pausedUntil)}`,
         icon: (
           <IconPlayerPause
             size={14}

@@ -18,6 +18,7 @@ import { Alert, Box, Button, Group, Text } from '@mantine/core';
 import { useClipboard, useElementSize } from '@mantine/hooks';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageLoading, PageLoadingShape } from '../../shell/page-loading';
+import { clockTime } from '../../shell/relative';
 import { ConversationList, toolDoing, WorkingLine } from '../../conversation';
 import { Composer } from '../../conversation/composer';
 import { sentHistory } from '../../conversation/composer-history';
@@ -537,10 +538,7 @@ export function ChatTab({
     else if (now === 'paused_account')
       say({
         kind: 'paused',
-        resumes:
-          conversation.pausedUntil === null
-            ? null
-            : dayjs(conversation.pausedUntil).format('HH:mm'),
+        resumes: conversation.pausedUntil === null ? null : clockTime(conversation.pausedUntil),
       });
     else if (WORKING_STATES.has(was) && (now === 'idle_warm' || now === 'idle_cold')) {
       const reply = items.findLast((item) => item.kind === 'agent_message');
