@@ -27,7 +27,7 @@ import {
   setAppSetting,
   type DbReader,
 } from '@10db/db';
-import type { Clock, Timer } from '../clock';
+import { type Clock, repeating } from '../clock';
 import { hasOpenWaitCard } from '../delivery';
 import type { StateStore } from '../events';
 import {
@@ -131,8 +131,6 @@ export function createStallSweep(deps: {
   /** The recovery attempts a run may spend (`limits.maxRecoveryAttempts`). */
   readonly maxRecoveryAttempts: number;
 }): StallSweep {
-  let timer: Timer | null = null;
-  let started = false;
   // Runs whose restart a builder's answer started, until that restart returns.
   const answered = new Set<WorkstreamId>();
   // Silence before this was the daemon being down or a run waiting on 10db's own admission. The sweep
@@ -478,7 +476,6 @@ export function createStallSweep(deps: {
         'stall sweep failed',
       );
     }
-    if (started) timer = deps.clock.setTimeout(loop, STALL.sweepMs);
   }
 
   return {
@@ -511,14 +508,6 @@ export function createStallSweep(deps: {
         );
       }
     },
-    start() {
-      started = true;
-      timer ??= deps.clock.setTimeout(loop, STALL.sweepMs);
-    },
-    stop() {
-      started = false;
-      timer?.cancel();
-      timer = null;
-    },
+    ...repeating(deps.clock, STALL.sweepMs, loop),
   };
 }
