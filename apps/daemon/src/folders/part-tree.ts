@@ -140,7 +140,7 @@ function isPassed(folder: Folder, beside: readonly Folder[]): boolean {
  * The parts of a project, each with its parent, in the order a tree lists them. `areas` name the pages the
  * builder has labelled; `commits` are the files of the latest commits, newest first, and each part carries
  * the indexes of those that touched it. `named` are paths a record already names: one the tree would leave
- * out is added under the nearest part that holds it, so no tag is out of sight.
+ * out is added under the nearest part that holds it, by its own name as below the parts, so no tag is out of sight.
  */
 export function partTree(
   files: readonly string[],
@@ -156,8 +156,10 @@ export function partTree(
         : [];
     }),
   );
-  const plain = (path: string): string => labels.get(path) ?? wordsOf(path);
-  const parts: { path: string; parent: string | null }[] = [];
+  const added = new Set<string>();
+  const plain = (path: string): string =>
+    labels.get(path) ?? (added.has(path) ? nameOf(path) : wordsOf(path));
+  const parts: { path: string; parent: string | null; file: boolean }[] = [];
 
   const visit = (folder: Folder, parent: string | null, depth: number): void => {
     const listed: (Folder | string)[] = [];
@@ -184,7 +186,7 @@ export function partTree(
     if (byName.length === 1 && depth > 0) return;
     for (const child of byName.slice(0, MAX_CHILDREN)) {
       const path = typeof child === 'string' ? child : child.path;
-      parts.push({ path, parent });
+      parts.push({ path, parent, file: typeof child === 'string' });
       if (typeof child === 'string') continue;
       const goesOn =
         isUnit(child) || LISTS.has(nameOf(path)) || isRouteGroup(nameOf(path)) || depth === 0;
@@ -197,7 +199,8 @@ export function partTree(
     if (parts.some((p) => p.path === path) || !files.some((f) => isWithin(f, path))) continue;
     const holders = parts.filter((p) => isWithin(path, p.path));
     const nearest = holders.toSorted((a, b) => b.path.length - a.path.length)[0];
-    parts.push({ path, parent: nearest?.path ?? null });
+    added.add(path);
+    parts.push({ path, parent: nearest?.path ?? null, file: files.includes(path) });
   }
 
   // Two parts beside each other can have one name (a page's folder and the module behind it): both then
