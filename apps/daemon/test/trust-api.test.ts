@@ -329,6 +329,14 @@ describe("a project's grants over HTTP", () => {
     );
   const grants = async (id: string) =>
     z.array(TrustGrantDto).parse(await (await send('GET', `/projects/${id}/trust-grants`)).json());
+  const hook = (hash: string, event: string, shown: string) => ({
+    hash,
+    event,
+    matcher: '',
+    type: 'command',
+    shown,
+    owned: false,
+  });
 
   it("lists a project's grants and removes one", async () => {
     const one = await project(repo.path, 'one');
@@ -350,14 +358,6 @@ describe("a project's grants over HTTP", () => {
   it("lists a project's approved hooks and revokes one, in that project alone", async () => {
     const one = await project(repo.path, 'one');
     const two = await project(other.path, 'two');
-    const hook = (hash: string, event: string, shown: string) => ({
-      hash,
-      event,
-      matcher: '',
-      type: 'command',
-      shown,
-      owned: false,
-    });
     const stop = hook('a'.repeat(64), 'Stop', 'echo stopped');
     const start = hook('b'.repeat(64), 'SessionStart', 'echo started');
     daemon.state.write((ctx) => {
@@ -384,16 +384,8 @@ describe("a project's grants over HTTP", () => {
   it('lists kept-off hooks and asks again about one, approving nothing, in that project alone', async () => {
     const one = await project(repo.path, 'one');
     const two = await project(other.path, 'two');
-    const hook = (hash: string, shown: string) => ({
-      hash,
-      event: 'Stop',
-      matcher: '',
-      type: 'command',
-      shown,
-      owned: false,
-    });
-    const quiet = hook('c'.repeat(64), 'echo quiet');
-    const both = hook('d'.repeat(64), 'echo both');
+    const quiet = hook('c'.repeat(64), 'Stop', 'echo quiet');
+    const both = hook('d'.repeat(64), 'Stop', 'echo both');
     daemon.state.write((ctx) => {
       // Only a hand-edited store holds a hook both approved and kept off.
       approveHooks(ctx, one.id, [both]);

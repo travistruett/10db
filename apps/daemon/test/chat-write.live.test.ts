@@ -1,12 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import {
-  appendFileSync,
-  chmodSync,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -41,22 +34,6 @@ function note(text: string): void {
   console.info(text);
   const file = liveEnv.TENDB_LIVE_REPORT;
   if (file !== undefined) appendFileSync(file, `${text}\n`);
-}
-
-/** The data dir's log lines that match, whatever the log files are called. */
-function logLines(root: string, pattern: RegExp): string {
-  const found: string[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith('.log'))
-        for (const line of readFileSync(path, 'utf8').split('\n'))
-          if (pattern.test(line)) found.push(line.slice(0, 900));
-    }
-  };
-  walk(join(root, 'data'));
-  return found.join('\n');
 }
 
 describe.skipIf(!live)('a chat that writes in Your folder, live, Claude plan', () => {
@@ -131,7 +108,7 @@ describe.skipIf(!live)('a chat that writes in Your folder, live, Claude plan', (
       note(`LC2 calls so far: ${JSON.stringify(calls.map((c) => [c.tool, c.status]))}`);
       expect(`${card.title} ${card.body}`).toContain('push_branch');
       // The push waits on the builder: git has not been asked to push yet.
-      expect(logLines(daemon.work.path, /GitNetworkError/)).toBe('');
+      expect(daemon.log()).not.toContain('GitNetworkError');
       note('LC2 pushes attempted before the answer: none');
       await daemon.api(z.looseObject({}), `/conversations/${chat.conversationId}/stop`, {
         method: 'POST',

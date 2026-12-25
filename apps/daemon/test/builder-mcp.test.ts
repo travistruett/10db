@@ -7,7 +7,6 @@ import {
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { startDaemon } from '../src/daemon';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { createTempRepo, tempDir } from './fixtures';
@@ -17,8 +16,8 @@ let data: { path: string; cleanup(): void };
 let repo: { path: string; cleanup(): void };
 let daemon: RunningDaemon;
 let client: Client;
-/** Starts a daemon and connects the builder client to it; `extra` adds to the daemon's options. */
-async function boot(extra: Partial<Parameters<typeof startDaemon>[0]> = {}) {
+/** Starts a daemon and connects the builder client to it. */
+async function boot() {
   daemon = await startDaemonWithProfiles({
     sandbox: null,
     dataDir: data.path,
@@ -27,11 +26,6 @@ async function boot(extra: Partial<Parameters<typeof startDaemon>[0]> = {}) {
     logLevel: 'debug',
     caffeinate: () => null,
     watch: false,
-    // A tick long enough that a started task stays where the test left it.
-    tickMs: 3_600_000,
-    // No lane is free, so a started task stays queued and can be held.
-    caps: { global: 0 },
-    ...extra,
   });
   client = new Client({ name: 'test', version: '0' });
   await client.connect(
