@@ -7,16 +7,11 @@ export interface ReportMarker {
   readonly at: string;
 }
 
-/** A lane-pipeline baseline: `evals/lane-pipeline/baselines/<rigor>.json`. */
-export interface BaselineMarker {
-  readonly path: string;
-  readonly rigor: string;
-}
-
 /** The files of a repository that say something about its evals. */
 export interface EvalMarkers {
   readonly reports: readonly ReportMarker[];
-  readonly baselines: readonly BaselineMarker[];
+  /** Lane-pipeline baselines: `evals/lane-pipeline/baselines/<rigor>.json`. */
+  readonly baselines: readonly string[];
   /** Eval definition files found by name. */
   readonly definitions: readonly string[];
   /** `claude plugin eval` cases (`<evals dir>/<case>/prompt.md`) by their evals directory. */
@@ -25,7 +20,7 @@ export interface EvalMarkers {
 
 const REPORT =
   /(?:^|\/)evals\/reports\/([^/]+)\/(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d+)Z\.json$/u;
-const BASELINE = /(?:^|\/)evals\/lane-pipeline\/baselines\/([^/]+)\.json$/u;
+const BASELINE = /(?:^|\/)evals\/lane-pipeline\/baselines\/[^/]+\.json$/u;
 const DEFINITION = /(?:^|\/)evals\/([^/]+)\/([^/]+)\.py$/u;
 const TEST_EVAL = /(?:^|\/)tests\/eval\/test_[^/]*_eval\.py$/u;
 const PROMPT_CASE = /^((?:.*\/)?evals)\/([^/]+)\/prompt\.md$/u;
@@ -50,7 +45,7 @@ function isDefinition(path: string): boolean {
 /** What a tracked path list says about a repository's evals: result files and definition files, by name alone. */
 export function findEvalMarkers(tracked: readonly string[]): EvalMarkers {
   const reports: ReportMarker[] = [];
-  const baselines: BaselineMarker[] = [];
+  const baselines: string[] = [];
   const definitions: string[] = [];
   const promptCases = new Map<string, string[]>();
   for (const path of tracked) {
@@ -65,9 +60,8 @@ export function findEvalMarkers(tracked: readonly string[]): EvalMarkers {
         reports.push({ path, folder: report[1] ?? '', at });
       continue;
     }
-    const baseline = BASELINE.exec(path);
-    if (baseline !== null) {
-      baselines.push({ path, rigor: baseline[1] ?? '' });
+    if (BASELINE.test(path)) {
+      baselines.push(path);
       continue;
     }
     const prompt = PROMPT_CASE.exec(path);
