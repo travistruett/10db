@@ -604,7 +604,7 @@ describe('what an open action keeps for the builder', () => {
     for (const [merge, body] of merges) {
       const refused = await send(AGENT, 'POST', merge, body);
       expect.soft(refused.status, `${merge}: ${refused.text}`).toBe(403);
-      expect.soft(refused.text, merge).toContain('holds its work for you to merge');
+      expect.soft(refused.text, merge).toContain('held for you to merge');
     }
     expect((await send(BUILDER, 'POST', `/passes/${pass.id}/abandon`)).status).toBe(200);
     await waitFor(() => getPass(daemon.state.db, pass.id).state === PassState.Abandoned);
@@ -613,6 +613,20 @@ describe('what an open action keeps for the builder', () => {
     expect(getTask(daemon.state.db, held.id).landing).toEqual({ kind: 'base' });
     expect((await send(BUILDER, 'PATCH', path, { landing: 'merge' })).status).toBe(200);
     expect(stored().landing).toBe('merge');
+
+    // One task held by itself is held too, in a project whose other work lands when it passes.
+    const alone = TaskDto.parse(
+      (await made(BUILDER, { title: 'Held alone', landing: { kind: 'hold' } })).json,
+    );
+    const opened = PassOpenedDto.parse(
+      (await send(AGENT, 'POST', `${path}/passes`, { name: 'One held', taskIds: [alone.id] })).json,
+    );
+    await waitFor(() => getPass(daemon.state.db, opened.pass.id).copy.state === 'ready');
+    const lands = await send(AGENT, 'POST', `/passes/${opened.pass.id}/close/continue`, {});
+    expect(lands.status, lands.text).toBe(403);
+    expect(lands.text).toContain('held for you to merge');
+    expect((await send(BUILDER, 'POST', `/passes/${opened.pass.id}/abandon`)).status).toBe(200);
+    await waitFor(() => getPass(daemon.state.db, opened.pass.id).state === PassState.Abandoned);
   });
 
   it("links for an agent only what is in the project's repository", async () => {

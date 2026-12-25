@@ -161,6 +161,7 @@ import {
   listProjectViews,
   answeredAssumptionsSince,
   listRoutingRules,
+  listPassTasks,
   listTasks,
   countTaskAttachments,
   listTaskWindowPlaces,
@@ -840,7 +841,10 @@ export function createServices(deps: {
   /** A close that lands the pass itself, with no pull request to leave for the builder, is a merge. */
   async function refuseHeldClose(passId: PassId, by: Answerer): Promise<void> {
     const pass = getPass(db, passId);
-    if (await landsAtClose(deps, pass)) refuseHeldMerge(by, getProject(db, pass.projectId));
+    if (!(await landsAtClose(deps, pass))) return;
+    // A pass's batch never merges by itself, so whether work is held is asked of its tasks.
+    const held = listPassTasks(db, passId).some((task) => task.landing.kind === 'hold');
+    refuseHeldMerge(by, getProject(db, pass.projectId), held);
   }
 
   /**
@@ -1575,8 +1579,9 @@ export function createServices(deps: {
     // The view mark advances in the same transaction that reads the window it closes.
     openGoalDigest: (goalId) => deps.state.write((ctx) => openGoalDigest(ctx, goalId)),
     shipBatch(id, by) {
-      const project = getProject(db, getBatch(db, id).projectId);
-      if (project.delivery === Delivery.Local) refuseHeldMerge(by, project);
+      const batch = getBatch(db, id);
+      const project = getProject(db, batch.projectId);
+      if (project.delivery === Delivery.Local) refuseHeldMerge(by, project, !batch.autoMerge);
       return deps.shipper.ship(id);
     },
     abandonBatch(id, answerer) {

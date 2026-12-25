@@ -84,7 +84,7 @@ export const WORKBENCH_ACTIONS = {
     did: 'closed a Workbench pass',
     who: Who.Partly,
     yours:
-      'signing a page off as it closes, and landing the pass with no pull request where the project holds its work for you to merge',
+      'signing a page off as it closes, and landing the pass with no pull request where its work is held for you to merge',
     body: { kind: 'json', schema: PassCloseRequest },
   },
   'POST /passes/:passId/close/continue': {
@@ -92,8 +92,7 @@ export const WORKBENCH_ACTIONS = {
     says: 'Go on closing a Workbench pass whose close stopped',
     did: 'went on closing a Workbench pass whose close stopped',
     who: Who.Partly,
-    yours:
-      'landing the pass with no pull request where the project holds its work for you to merge',
+    yours: 'landing the pass with no pull request where its work is held for you to merge',
   },
   'POST /passes/:passId/tasks/:taskId/sign-off': {
     name: 'workbench.sign-off-page',
