@@ -10,13 +10,10 @@ import {
   visibleLine,
   withBrief,
   type CardBrief,
-  type ConversationId,
   type InboxOption,
   type ProjectId,
   type RequestReadInput,
   type SessionId,
-  type ShapeId,
-  type WorkstreamId,
 } from '@10db/contracts';
 import { listPermissionRules } from '@10db/db';
 import type { StateStore } from '../events';
@@ -33,27 +30,14 @@ import { AGENT_NAME, closedReason } from './card-reason';
 import { fitSentence, fitTitle, lastParts } from './card-words';
 import { GUARDRAILS_DECISION_DETAIL } from './card-tier';
 import { readCardFoldKey, readCardFoldKeyFor } from './read-card-fold';
-import type { InboxService } from './service';
+import type { AskOwner, InboxService } from './service';
 
 // A session asks to read a folder outside its copy by naming it (`request_read`), since a ChatGPT/Codex
 // session reads with shell commands and a sandboxed refusal raises no card. The card is the Read card a
 // Claude lane's Read tool raises, so Allow for project stores the same project Read rule, which every
 // later session's sandbox opens. Nothing waits on it: the session is answered at once and carries on.
 
-/** Whose session asks: a lane's workstream, or a conversation's, which a workstream rule never serves. */
-type ReadRequestOwner =
-  | {
-      readonly workstreamId: WorkstreamId;
-      readonly conversationId?: never;
-      readonly shapeId?: never;
-    }
-  | {
-      readonly workstreamId: null;
-      readonly conversationId: ConversationId;
-      readonly shapeId?: ShapeId;
-    };
-
-export type ReadRequestContext = ReadRequestOwner & {
+export type ReadRequestContext = AskOwner & {
   readonly projectId: ProjectId;
   readonly sessionId: SessionId;
   readonly fileAccess: FileAccessContext;
@@ -105,7 +89,7 @@ export function createReadRequest(
   ctx: ReadRequestContext,
 ): ReadRequest {
   const asked = new Set<string>();
-  const owner: ReadRequestOwner =
+  const owner: AskOwner =
     ctx.workstreamId === null
       ? {
           workstreamId: null,

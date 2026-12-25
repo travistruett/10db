@@ -6,9 +6,6 @@ import {
   LimitName,
   SkipKind,
   SkipSource,
-  type ConversationId,
-  type TaskId,
-  type JudgeKind,
   DeniedBy,
   PermissionChoice,
   Provider,
@@ -26,8 +23,6 @@ import {
   type McpToolGrant,
   type ProjectId,
   type SessionId,
-  type ShapeId,
-  type WorkstreamId,
   DEPS_HAZARD,
   INBOX_OPTION_LABEL_MAX,
   commandParagraph,
@@ -109,27 +104,14 @@ import {
   type PermissionSubject,
 } from './permission-brief';
 import { readCardFoldKeyFor, secretReadCardFoldKey } from './read-card-fold';
-import { ParkedError, type InboxService } from './service';
+import { ParkedError, type AskOwner, type InboxService } from './service';
 
 export interface WaitObserver {
   onWaitStart(item: InboxItemDto): void;
   onWaitEnd(item: InboxItemDto): void;
 }
 
-/** Whose session asks: a lane's workstream, or a conversation (Plan's), which offers no workstream rule. */
-type BrokerOwner =
-  | {
-      readonly workstreamId: WorkstreamId;
-      readonly conversationId?: never;
-      readonly shapeId?: never;
-    }
-  | {
-      readonly workstreamId: null;
-      readonly conversationId: ConversationId;
-      readonly shapeId?: ShapeId;
-    };
-
-type BrokerContext = BrokerOwner & {
+type BrokerContext = AskOwner & {
   /** A chat's session: the builder's no reaches it as a chat's denial text. */
   readonly chat?: true;
   readonly projectId: ProjectId;
@@ -212,13 +194,9 @@ type BrokerContext = BrokerOwner & {
    * is skipped and recorded, unless the builder approved that exact call (Run these now).
    */
   readonly unattended?: {
-    readonly judge: JudgeKind;
     readonly checkout: string;
     readonly approvedKeys: readonly string[];
     readonly skips: SkipRecorder;
-    /** The run's task, whose question routes say who still answers a question. */
-    readonly taskId: TaskId;
-    readonly projectId: ProjectId;
   };
   /**
    * The limits 10db's judge stopped calls at in this session (`createHookJudge`): a noted call is asked with
@@ -300,7 +278,6 @@ const chatOnceOptions = (agent: string): readonly InboxOption[] => [
   { label: PermissionChoice.Deny, description: 'Tells the agent no. Your note goes with it.' },
 ];
 
-const OUTSIDE_CARD_TITLE = 'Run this outside the sandbox?';
 /** How much of what the agent says a command is for the card quotes. */
 const SAID_MAX = 300;
 /** What a command run outside the sandbox gets, by agent: a Codex escalation keeps its network allowlist and the files 10db's profile denies by name. */
@@ -386,8 +363,6 @@ interface Ask {
   readonly onceOnly?: boolean;
   /** What an unattended lane records it as, when it is skipped. */
   readonly kind?: SkipKind;
-  /** The card's title, where the default `Allow <tool>?` doesn't say it. */
-  readonly title?: string;
   /**
    * A chat's command outside the sandbox: only the builder answers it, so no stored rule, carried allowance or
    * project grant does. The one yes that is remembered is this exact call, for this session. The value is the
@@ -540,7 +515,7 @@ export function createPermissionBroker(
   };
   const denied = (toolName: string, summary: string, note: string | undefined): string =>
     isChat ? chatDenialMessage(toolName, summary, note) : denialMessage(toolName, summary, note);
-  const owner: BrokerOwner =
+  const owner: AskOwner =
     ctx.workstreamId === null
       ? {
           workstreamId: null,
@@ -824,9 +799,7 @@ export function createPermissionBroker(
       sessionId: ctx.sessionId,
       kind: 'permission',
       ...(readFold === null ? {} : { foldKey: readFold }),
-      title:
-        ask?.title ??
-        (noted === undefined ? permissionTitle(subjectOf(req, ask)) : limitCardTitle(noted)),
+      title: noted === undefined ? permissionTitle(subjectOf(req, ask)) : limitCardTitle(noted),
       body: noted === undefined ? (ask?.body ?? callLines(req, summary)) : summary,
       options: offered,
       recommendation: null,
@@ -1011,7 +984,6 @@ export function createPermissionBroker(
         summary: command,
         why: reason,
         consequence,
-        title: OUTSIDE_CARD_TITLE,
         // The command is the card's detail.summary, shown on its own in a code block; the body is only what
         // the agent says and 10db's warning, so nothing in the command can pass for either.
         body: [

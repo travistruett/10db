@@ -6357,9 +6357,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             allowOnce: permission?.allowOnce ?? null,
             mcpApproved: projectMcp.configHashes,
             limits: limitNotes,
-            ...(unattended === null
-              ? {}
-              : { unattended: { judge: sessionJudge, checkout, ...unattended } }),
+            ...(unattended === null ? {} : { unattended: { checkout, ...unattended } }),
             ...(laneSession
               ? {
                   sandbox: {

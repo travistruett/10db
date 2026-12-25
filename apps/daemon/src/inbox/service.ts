@@ -191,7 +191,7 @@ class CardClosesItselfError extends DomainError {
  * Who waits on a card: a lane's workstream, or a conversation, whose card has no target and names the
  * conversation in its detail (`CONVERSATION_CARD_KEY`), and Plan's shape too (`SHAPE_CARD_KEY`).
  */
-type AskOwner =
+export type AskOwner =
   | {
       readonly workstreamId: WorkstreamId;
       readonly conversationId?: never;
