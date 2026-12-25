@@ -190,6 +190,11 @@ export interface ExploreOwnerHooks {
    */
   turnAccess?(conv: ConversationRow): boolean | null;
   /**
+   * Whether the conversation's next turn has Full access; it has none where absent. What agents wrote leaves the
+   * queue of one that does.
+   */
+  fullAccess?(conv: ConversationRow): boolean;
+  /**
    * Told after every reduce, a transition or not. Outside a turn (`starting`, `running`, `waiting_card` and
    * `stopping`) the owner gives back what `turnStarting` took.
    */

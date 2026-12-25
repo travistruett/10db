@@ -11,6 +11,7 @@ import { defineWebSocketHelper } from 'hono/ws';
 import { describe, expect, it } from 'vitest';
 import { apiClient } from '../../test/api-client';
 import { Listener } from '../listeners';
+import { ACTIONS } from './actions';
 import { createApp, type ApiDeps } from './app';
 import { useApiDaemon } from '../../test/api-daemon';
 
@@ -344,6 +345,15 @@ describe('the body of every route that changes something', () => {
 
     expect(notRefused).toEqual([]);
     expect(rowCounts()).toEqual(before);
+  });
+});
+
+describe('the table of actions', () => {
+  it('has a body for every route that reads one, and for no other', () => {
+    const described = Object.entries(ACTIONS).flatMap(([route, { body }]) =>
+      body === undefined ? [] : [route],
+    );
+    expect(described.sort()).toEqual(routes.filter((route) => !(route in NO_BODY)));
   });
 });
 

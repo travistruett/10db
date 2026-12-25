@@ -1,6 +1,15 @@
-import type { InboxItemDto } from '@10db/contracts';
+import { agentWordsOf, type InboxCardContextDto, type InboxItemDto } from '@10db/contracts';
 import { Stack, Text } from '@mantine/core';
+import { senderOf } from '../../conversation/item-entries';
 import { useCardContext } from '../../daemon/inbox-queries';
+
+type SaidMessage = InboxCardContextDto['messages'][number];
+
+/** Who said it: the task's own agent, the builder, or an agent or 10db that wrote to it for them. */
+function authorOf(message: SaidMessage): string {
+  if (message.author === 'agent') return 'Agent';
+  return senderOf(message.text) ?? 'You';
+}
 
 /**
  * The last of a question's task conversation, up to three lines: who said it and what. The text is the
@@ -18,7 +27,7 @@ export function CardContext({ item }: { readonly item: InboxItemDto }) {
       </Text>
       {messages.map((message) => (
         <Text key={`${message.at}:${message.author}:${message.text}`} size="sm" lineClamp={2}>
-          {`${message.author === 'builder' ? 'You' : 'Agent'}: ${message.text}`}
+          {`${authorOf(message)}: ${agentWordsOf(message.text)}`}
         </Text>
       ))}
     </Stack>

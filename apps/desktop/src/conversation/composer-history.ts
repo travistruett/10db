@@ -1,4 +1,4 @@
-import type { ConversationItemDto } from '@10db/contracts';
+import { isFromAgent, type ConversationItemDto } from '@10db/contracts';
 
 // Recalling what the builder sent, as a shell's history does: ↑ walks back through the messages sent in
 // this conversation, newest first, ↓ walks forward and ends on what was typed before the walk began.
@@ -27,7 +27,7 @@ export function sentHistory(items: readonly HistorySource[]): readonly string[] 
   for (const item of items.toReversed()) {
     if (item.kind !== 'message' || item.purpose !== undefined) continue;
     const text = item.text?.trim() ?? '';
-    if (text === '' || history.at(-1) === text) continue;
+    if (text === '' || isFromAgent(text) || history.at(-1) === text) continue;
     history.push(text);
   }
   return history;

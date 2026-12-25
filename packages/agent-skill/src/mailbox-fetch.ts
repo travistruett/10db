@@ -36,8 +36,12 @@ export interface MailboxCall {
   readonly path: string;
   /** Every header but `authorization`: the token signs the request and is never written to the folder. */
   readonly headers: Record<string, string>;
-  /** The body: a file on disk, copied into the mailbox, or text. */
-  readonly body: { readonly file: string } | { readonly text: string } | null;
+  /** The body: a file on disk, copied into the mailbox, or its content. */
+  readonly body:
+    | { readonly file: string }
+    | { readonly text: string }
+    | { readonly bytes: Uint8Array<ArrayBuffer> }
+    | null;
 }
 
 export interface MailboxClock {
@@ -84,7 +88,12 @@ export async function sendThroughMailbox(
     let bodySha256 = '';
     if (call.body !== null) {
       if ('file' in call.body) copyFileSync(call.body.file, at(SkillMailboxFile.Body));
-      else writeFileSync(at(SkillMailboxFile.Body), call.body.text, { mode: 0o600 });
+      else
+        writeFileSync(
+          at(SkillMailboxFile.Body),
+          'text' in call.body ? call.body.text : call.body.bytes,
+          { mode: 0o600 },
+        );
       // Hashed from the copy, which is what the daemon reads.
       bodySha256 = createHash('sha256')
         .update(readFileSync(at(SkillMailboxFile.Body)))

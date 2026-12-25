@@ -214,12 +214,25 @@ describe("a new task's kinds", () => {
     // One call for them all; or the one the model refused, then one a kind.
     expect(await calls()).toHaveLength(several ? 1 : 1 + kinds.length);
 
-    // The builder adds a kind the judge said no to: the call that said so is marked overridden.
-    const other = kinds.find((kind) => kind.key !== TOUCHED)?.key;
-    await api.patch(`/tasks/${task.id}`, TaskDto, {
-      kinds: [...sized.kinds, { key: other, source: 'builder' }],
+    // An agent adds a kind the judge said no to: the task keeps it as the agent's, and nothing overrules the judge.
+    const [agents, builders] = kinds.filter((kind) => kind.key !== TOUCHED).map(({ key }) => key);
+    const overridden = async () => (await calls()).filter((c) => c.outcome === 'overridden').length;
+    const byAgent = await fetch(`${daemon?.url ?? ''}/tasks/${task.id}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${daemon?.token ?? ''}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ kinds: [...sized.kinds, { key: agents, source: 'builder' }] }),
     });
-    expect((await calls()).filter((call) => call.outcome === 'overridden')).toHaveLength(1);
+    const added = TaskDto.parse(await byAgent.json()).kinds;
+    expect(added).toEqual([...sized.kinds, { key: agents, source: 'agent' }]);
+    expect(await overridden()).toBe(0);
+    // The builder adds another: the call that said no to it is marked overridden.
+    await api.patch(`/tasks/${task.id}`, TaskDto, {
+      kinds: [...added, { key: builders, source: 'builder' }],
+    });
+    expect(await overridden()).toBe(1);
   });
 });
 

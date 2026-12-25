@@ -7,8 +7,7 @@ import {
   RENDER_READS,
   RENDER_REFUSED_READS,
 } from '../screens';
-import { AGENT_SKILL_ALLOWED, agentSkillMay, isGlobalMiddleware } from './agent-skill-access';
-import { AGENT_SKILL_REFUSED } from './agent-skill-refused';
+import { type Action, ACTIONS, agentRequestRefusal, isGlobalMiddleware, Who } from './actions';
 import { createApp } from './app';
 import type { ApiServices } from './services';
 import { noSharing } from '../../test/api-stub';
@@ -61,30 +60,51 @@ describe('every GET the daemon serves is classified for the dev UI', () => {
   });
 });
 
-// The skill's token reaches only the routes it is allowed. Every route the daemon serves is named,
-// allowed or refused, so a new route stays closed to the skill and fails here until someone decides.
-describe('every route the daemon serves is classified for the skill', () => {
+// What an agent may do is one table, so every route the daemon serves has an entry in it: a new route is
+// refused to agents, and fails here, until someone decides.
+describe('every route the daemon serves has an entry in the table of actions', () => {
   const served = [
     ...new Set(
       app.routes.filter((r) => !isGlobalMiddleware(r)).map((r) => `${r.method} ${r.path}`),
     ),
-  ].sort();
-  const allowed = Object.keys(AGENT_SKILL_ALLOWED);
+  ].filter((route) => !route.startsWith('ALL '));
+  const entries = Object.entries(ACTIONS);
 
-  it('is allowed or refused by name, never both, and nothing stale is named', () => {
-    const classified = [...allowed, ...AGENT_SKILL_REFUSED];
-    expect(served.filter((route) => !classified.includes(route))).toEqual([]);
-    expect(classified.filter((route) => !served.includes(route))).toEqual([]);
-    expect(allowed.filter((route) => AGENT_SKILL_REFUSED.includes(route))).toEqual([]);
-    expect(new Set(AGENT_SKILL_REFUSED).size).toBe(AGENT_SKILL_REFUSED.length);
+  it('and no entry names a route that is not served', () => {
+    expect(served.filter((route) => !Object.hasOwn(ACTIONS, route))).toEqual([]);
+    expect(entries.map(([route]) => route).filter((route) => !served.includes(route))).toEqual([]);
   });
 
-  it('refuses a route nobody named, and a request only the middleware matched', () => {
-    const middleware = { method: 'ALL', path: '/*' };
-    expect(agentSkillMay([middleware, { method: 'GET', path: '/projects' }])).toBe(true);
-    expect(agentSkillMay([middleware, { method: 'POST', path: '/a-route-nobody-named' }])).toBe(
-      false,
+  it("with a name of its own, and why and what is the builder's only where the group says", () => {
+    const names = entries.map(([, action]) => action.name);
+    expect(names.filter((name, at) => names.indexOf(name) !== at)).toEqual([]);
+    expect(names.filter((name) => !/^[a-z-]+\.[a-z-]+$/.test(name) || name.length > 40)).toEqual(
+      [],
     );
-    expect(agentSkillMay([middleware])).toBe(false);
+    const wrong = entries.filter(
+      ([, { who, because, yours, says }]) =>
+        (because !== undefined) !== (who === Who.Builder) ||
+        (who === Who.Partly && yours === undefined) ||
+        (yours !== undefined && who !== Who.Partly && who !== Who.AskFirst) ||
+        !/^[A-Z0-9].*[^.]$/.test(says),
+    );
+    expect(wrong).toEqual([]);
+    // Activity tells each change an agent may make, but for one that is told already or leaves nothing to tell.
+    const mayChange: readonly Who[] = [Who.Agent, Who.Partly, Who.AskFirst];
+    const untold = entries.filter(([route, action]: [string, Action]) => {
+      const told = !route.startsWith('GET ') && mayChange.includes(action.who) && !action.quiet;
+      return told ? !/^[a-z].*[^.]$/.test(action.did ?? '') : action.did !== undefined;
+    });
+    expect(untold.map(([, action]) => action.name)).toEqual([]);
+  });
+
+  it('refuses an agent a route with no entry, and a request only the middleware matched', () => {
+    const middleware = { method: 'ALL', path: '/*' };
+    const open = { method: 'GET', path: '/projects' };
+    expect(agentRequestRefusal([middleware, open])).toBeNull();
+    expect(
+      agentRequestRefusal([middleware, open, { method: 'GET', path: '/a-route-nobody-named' }]),
+    ).not.toBeNull();
+    expect(agentRequestRefusal([middleware])).not.toBeNull();
   });
 });

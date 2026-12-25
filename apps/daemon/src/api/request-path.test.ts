@@ -1,4 +1,6 @@
 import {
+  ANSWERER_HEADER,
+  Answerer,
   PROTOCOL_VERSION,
   PairingCodeDto,
   SCREEN_READ_HEADER,
@@ -48,7 +50,11 @@ const HOST_LOGIN = 'me@example.com';
 const noUpgrade = defineWebSocketHelper(() => new Response(null, { status: 426 }));
 const mainHost = { Host: `127.0.0.1:${String(MAIN_PORT)}` };
 const shareHost = { Host: `${FQDN}:${String(SHARE_PORT)}` };
-const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+/** A token as the builder's own clients send it. */
+const bearer = (token: string) => ({
+  Authorization: `Bearer ${token}`,
+  [ANSWERER_HEADER]: Answerer.Builder,
+});
 const SHORT_HEALTH = { status: 'ok', protocolVersion: PROTOCOL_VERSION };
 
 let close: () => void;

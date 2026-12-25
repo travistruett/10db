@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  Answerer,
   AbandonStep,
   isTerminal,
   mintId,
+  PassTurnEnding,
   TakeOutStep,
   WorkstreamState,
   type WorkstreamId,
@@ -19,6 +21,7 @@ import {
   insertTask,
   insertWorkstream,
   lastTakeOut,
+  listPassTurns,
   listTaskThreadRows,
   seedProject,
   setAbandonStep,
@@ -33,6 +36,7 @@ import { openPassWorld, type PassWorld } from '../../test/pass-world';
 import { SetupPhase, timedSetup } from '../../test/setup-timing';
 import type { Git } from '../git';
 import { silentLogger } from '../log';
+import { endTurnSteps } from '../runner';
 import { createWatcher } from '../watcher';
 import {
   grantSharedHold,
@@ -166,6 +170,7 @@ describe('takeOut', () => {
           w.h.ctx,
           w.opened.pass.id,
           { pages: [], taskIds: [w.settings.id], firstMessage: null },
+          Answerer.Builder,
           { leaseMs: 60_000, putBack: (input) => putBackKeptWork(w.deps, input) },
         );
         expect(read(w, 'src/settings/new.tsx'), label).toBe('added in the turn\nand by hand\n');
@@ -191,6 +196,40 @@ describe('takeOut', () => {
       }
     },
   );
+
+  it('takes a page out though its session dies as the stop ends its turn, whichever settles it first', async () => {
+    w = await openPassWorld();
+    const { db } = w.h.store;
+    const run = w.runOf(w.settings);
+    w.h.state.write((ctx) => {
+      for (const to of [WorkstreamState.Starting, WorkstreamState.Running])
+        transitionWorkstream(ctx, run, { to, fence: null });
+    });
+    const turn = w.startTurn(w.settings);
+    w.write('src/settings/page.tsx', 'in the turn\n');
+    const end = (ending: PassTurnEnding) =>
+      endTurnSteps(w.deps, {
+        workstreamId: run,
+        ending,
+        reply: null,
+        fence: null,
+        providerSessionId: null,
+        reason: 'The session ended',
+      });
+    await takeOut(
+      {
+        ...takeOutDeps(w),
+        stopLane: async () => {
+          await Promise.all([end(PassTurnEnding.Stopped), end(PassTurnEnding.Failed)]);
+        },
+      },
+      { taskId: w.settings.id, within: TakeOutWithin.Alone },
+    );
+    expect(getTask(db, w.settings.id)).toMatchObject({ passId: null, status: 'open' });
+    expect(read(w, 'src/settings/page.tsx')).toBe('settings\n');
+    const turns = listPassTurns(db, w.opened.pass.id);
+    expect(turns.map((t) => [t.id, t.settledAt !== null])).toEqual([[turn.id, true]]);
+  });
 
   it('puts a file the pass branch landed on during the pass back to the branch version', async () => {
     stopped = [];

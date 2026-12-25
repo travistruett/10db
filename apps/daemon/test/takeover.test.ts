@@ -1,4 +1,6 @@
 import {
+  ANSWERER_HEADER,
+  Answerer,
   BatchDto,
   ConversationOwnerKind,
   ConversationProfile,
@@ -124,7 +126,10 @@ describe('a restart with a chat in your terminal', () => {
     // Hand Back through the route: the folder is given back and 10db's waiting switch back runs.
     const handBack = await fetch(
       `${third.url}/conversations/${getChat(third.state.db, terminal).conversationId}/hand-back`,
-      { method: 'POST', headers: { Authorization: `Bearer ${third.token}` } },
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${third.token}`, [ANSWERER_HEADER]: Answerer.Builder },
+      },
     );
     expect(handBack.status).toBe(204);
     await waitForAsync(

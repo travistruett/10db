@@ -3,6 +3,7 @@ import {
   readAppSetting,
   deleteAppSetting,
   setAppSetting,
+  SettingPrefix,
   type DbReader,
   type WriteContext,
 } from '@10db/db';
@@ -47,7 +48,7 @@ export type SignInWhere = (typeof SignInWhere)[keyof typeof SignInWhere];
 /** Whether the record is a copy's failure, which a passing check of the folder does not clear. */
 export const isCopyRecord = (record: SignInRecord): boolean => record.problem.startsWith(IN_A_COPY);
 
-const recordKey = (projectId: ProjectId): string => `pictures-sign-in.${projectId}`;
+const recordKey = (projectId: ProjectId): string => `${SettingPrefix.FailedSignIn}${projectId}`;
 
 /** The project's failed sign-in, or null when its last one succeeded or none failed. */
 export function signInRecordOf(db: DbReader, projectId: ProjectId): SignInRecord | null {

@@ -83,7 +83,7 @@ export function createChatApiServices(deps: {
     getChat: (id) => chat.get(id),
     searchChats: (query) => chat.search(query),
     createChat: (input) => chat.create(input),
-    discussGoal: (goalId) => startGoalDiscussion({ state, chat }, goalId),
+    discussGoal: (goalId, by) => startGoalDiscussion({ state, chat }, goalId, by),
     taskDiscussion: (taskId) => ({ chat: chat.taskDiscussion(taskId) }),
     discussTask: (taskId) => chat.discussTask(taskId),
     cardDiscussion: (cardId) => ({ chat: chat.cardDiscussion(cardId) }),
@@ -100,9 +100,9 @@ export function createChatApiServices(deps: {
     },
     unarchiveChat: (id) => chat.unarchive(id),
     showChatPlan: (id) => chat.showPlan(id),
-    async chooseChatWork(id, choice) {
+    async chooseChatWork(id, choice, by) {
       try {
-        return { settled: true, work: await deps.work.choose(id, choice.place) };
+        return { settled: true, work: await deps.work.choose(id, choice.place, by) };
       } catch (error) {
         // A choice that lost answers with the state that won, which the bar shows.
         if (error instanceof ChatWorkConflict && error.work !== null)

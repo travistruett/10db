@@ -35,6 +35,12 @@
   border-radius: var(--mantine-radius-md);
 }
 
+/* A short row still reaches the edge, where its time stands. */
+.row > * {
+  flex: 1;
+  min-width: 0;
+}
+
 .row:hover {
   background: var(--mantine-color-default-hover);
 }

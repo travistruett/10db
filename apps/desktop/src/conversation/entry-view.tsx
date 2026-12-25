@@ -29,7 +29,7 @@ import { Elapsed } from './elapsed';
 
 type Entry<K extends ConversationEntry['kind']> = Extract<ConversationEntry, { kind: K }>;
 
-/** The builder's message, on the `bg_1` panel that is theirs alone. */
+/** A message to the agent, on the `bg_1` panel: the builder's, or one that says another agent wrote it. */
 function BuilderMessage({ entry }: { readonly entry: Entry<'builder'> }) {
   return (
     <Box
@@ -39,6 +39,11 @@ function BuilderMessage({ entry }: { readonly entry: Entry<'builder'> }) {
       px={12}
       style={{ borderRadius: 'var(--mantine-radius-md)' }}
     >
+      {entry.sender !== undefined && (
+        <Text size="xs" fw={600} c="dimmed">
+          {entry.sender}
+        </Text>
+      )}
       <Text size="sm" c="bright" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
         {entry.text}
       </Text>

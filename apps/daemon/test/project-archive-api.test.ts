@@ -1,4 +1,4 @@
-import { ProjectDto, TaskDto } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, ProjectDto, TaskDto } from '@10db/contracts';
 import { insertWorkstream, transitionWorkstream } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -23,7 +23,11 @@ const app = useApiDaemon('project archive', () => ({
 const post = (path: string) =>
   fetch(`${app.daemon.url}${path}`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${app.daemon.token}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${app.daemon.token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
+      'content-type': 'application/json',
+    },
   });
 
 describe('archiving a project through the API', () => {
@@ -71,7 +75,11 @@ describe('archiving a project through the API', () => {
     // Adding the same folder again says where to restore it from, not that a constraint failed.
     const again = await fetch(`${app.daemon.url}/projects`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${app.daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${app.daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({
         name: 'again',
         repoPath: app.repo.path,
@@ -86,7 +94,11 @@ describe('archiving a project through the API', () => {
     // New work in an archived project is refused until it is restored.
     const blocked = await fetch(`${app.daemon.url}/projects/${project.id}/tasks`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${app.daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${app.daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ title: 'Beta', acceptanceCriteria: ['it works'], areas: ['src'] }),
     });
     expect(blocked.status).toBe(409);
