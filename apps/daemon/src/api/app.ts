@@ -49,7 +49,6 @@ import {
   PlanRecordList,
   PlanRecordQuery,
   GoalId,
-  DevUiConnectionDto,
   HealthPublicResponse,
   HealthResponse,
   InboxAnswer,
@@ -125,16 +124,12 @@ import {
   PersonInput,
   PickSize,
   BrowserSignInBody,
-  BrowserSignInDto,
-  PreviewSignInDto,
   AppAnswerBody,
   AppResourcesDto,
   AppSeenBody,
   ProjectCommandsDto,
-  TaskPreviewDto,
   TaskPreviewOpenDto,
   TaskPreviewOpenBody,
-  ProjectAppDto,
   AppStopBody,
   ProjectId,
   TrustGrantId,
@@ -203,9 +198,6 @@ import {
   ProjectBranchesDto,
   OnboardingStartBody,
   OnboardingSpeedUpBody,
-  OnboardingFileDto,
-  OnboardingLogDto,
-  ProjectAppStatusDto,
   TaskMessageInput,
   TASK_MESSAGE_PICTURES_MAX_BYTES,
   TaskMove,
@@ -3510,7 +3502,7 @@ export function createApp(deps: ApiDeps) {
     )
     .get('/dev-ui/connection', (c) =>
       deps.devUi
-        ? c.json(DevUiConnectionDto.parse({ token: deps.devUi.token }))
+        ? c.json({ token: deps.devUi.token })
         : c.json({ error: 'not_found', message: 'No dev UI origin is opted in' }, 404),
     )
     .get('/projects/:projectId/pictures', (c) =>
@@ -3636,46 +3628,28 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .get('/projects/:projectId/onboarding/file', async (c) =>
-      c.json(
-        OnboardingFileDto.parse(
-          await deps.services.onboardingFile(ProjectId.parse(c.req.param('projectId'))),
-        ),
-      ),
+      c.json(await deps.services.onboardingFile(ProjectId.parse(c.req.param('projectId')))),
     )
     .get('/projects/:projectId/onboarding/log', (c) =>
-      c.json(
-        OnboardingLogDto.parse(
-          deps.services.onboardingLog(ProjectId.parse(c.req.param('projectId'))),
-        ),
-      ),
+      c.json(deps.services.onboardingLog(ProjectId.parse(c.req.param('projectId')))),
     )
-    .get('/app-status', (c) =>
-      c.json(deps.services.appStatuses().map((status) => ProjectAppStatusDto.parse(status))),
-    )
+    .get('/app-status', (c) => c.json(deps.services.appStatuses()))
     .post('/projects/:projectId/commands/test', async (c) => {
       const body = AppAnswerBody.parse(await optionalJson(c.req));
       deps.services.testProjectCommands(ProjectId.parse(c.req.param('projectId')), body.answer);
       return c.body(null, 202);
     })
     .post('/projects/:projectId/preview/sign-in', async (c) =>
-      c.json(
-        PreviewSignInDto.parse(
-          await deps.services.previewSignIn(ProjectId.parse(c.req.param('projectId'))),
-        ),
-      ),
+      c.json(await deps.services.previewSignIn(ProjectId.parse(c.req.param('projectId')))),
     )
     .post('/projects/:projectId/browser-sign-in', async (c) => {
       const body = BrowserSignInBody.parse(await optionalJson(c.req));
       return c.json(
-        BrowserSignInDto.parse(
-          await deps.services.browserSignIn(ProjectId.parse(c.req.param('projectId')), body.route),
-        ),
+        await deps.services.browserSignIn(ProjectId.parse(c.req.param('projectId')), body.route),
       );
     })
     .get('/tasks/:taskId/preview', async (c) =>
-      c.json(
-        TaskPreviewDto.parse(await deps.services.taskPreview(TaskId.parse(c.req.param('taskId')))),
-      ),
+      c.json(await deps.services.taskPreview(TaskId.parse(c.req.param('taskId')))),
     )
     .post('/tasks/:taskId/preview', async (c) => {
       const body = TaskPreviewOpenBody.parse(await optionalJson(c.req));
@@ -3692,16 +3666,14 @@ export function createApp(deps: ApiDeps) {
     .delete('/tasks/:taskId/preview', async (c) => {
       const taskId = TaskId.parse(c.req.param('taskId'));
       await deps.services.stopTaskPreview(taskId);
-      return c.json(TaskPreviewDto.parse(await deps.services.taskPreview(taskId)));
+      return c.json(await deps.services.taskPreview(taskId));
     })
     .post('/tasks/:taskId/open-in-editor', async (c) => {
       await deps.services.openTaskInEditor(TaskId.parse(c.req.param('taskId')), c.req.raw.signal);
       return c.body(null, 204);
     })
     .get('/projects/:projectId/app', (c) =>
-      c.json(
-        ProjectAppDto.parse(deps.services.projectApp(ProjectId.parse(c.req.param('projectId')))),
-      ),
+      c.json(deps.services.projectApp(ProjectId.parse(c.req.param('projectId')))),
     )
     .post('/projects/:projectId/app', async (c) => {
       const body = TaskPreviewOpenBody.parse(await optionalJson(c.req));
