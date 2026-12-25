@@ -78,8 +78,11 @@ export function sweepVerdict(sweep: EvalSweepDto): string {
       return `${sweep.winner ?? 'A model'} is the cheapest that passes every gate.${reason}`;
     case EvalSweepState.Done:
       // A sweep that reached its cap skipped the steps left.
-      if (sweep.reason === EvalSweepReason.Capped)
-        return `Stopped at its cap before every picked model ran.${reason}`;
+      if (sweep.reason === EvalSweepReason.Capped) {
+        // Only Try Other Models has models the builder picked.
+        const models = sweep.kind === EvalSweepKind.Cheapest ? 'model' : 'picked model';
+        return `Stopped at its cap before every ${models} ran.${reason}`;
+      }
       return sweep.kind === EvalSweepKind.Cheapest
         ? `No cheaper model passed every gate.${reason}`
         : `Every picked model ran.${reason}`;
