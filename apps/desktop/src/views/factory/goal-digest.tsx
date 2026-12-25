@@ -19,7 +19,7 @@ import { useRetryWorkstream } from '../../daemon/queries';
 import { useNow } from '../../shell/relative';
 import { failureLine } from '../board/task-state';
 import { joinNames } from '../inbox/route-line';
-import { formatTokens } from './format-tokens';
+import { formatTokens } from '../settings/accounts/usage-text';
 import { shortAgo } from './short-ago';
 import { StatusDot } from './status-dot';
 import { barCounts, teamLine, type TaskRow } from './task-rows';

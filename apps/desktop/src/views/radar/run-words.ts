@@ -12,6 +12,7 @@ import {
   type SupportedAccountKind,
 } from '@10db/contracts';
 import dayjs from 'dayjs';
+import { formatTokens } from '../settings/accounts/usage-text';
 
 /** The longest a run's name is before it is cut. */
 const NAME_MAX = 60;
@@ -90,11 +91,9 @@ export function took(run: Pick<ResearchRunDto, 'startedAt' | 'endedAt'>): string
   return seconds < 90 ? `${String(seconds)} s` : `${String(Math.round(seconds / 60))} min`;
 }
 
-/** "212k tokens", or "850 tokens". */
+/** "212.3K tokens", or "850 tokens". */
 export function tokenWords(tokens: number): string {
-  return tokens >= 1000
-    ? `${String(Math.round(tokens / 1000))}k tokens`
-    : `${String(tokens)} tokens`;
+  return `${formatTokens(tokens)} tokens`;
 }
 
 /** "Mon Dec 8, 19:04". */
