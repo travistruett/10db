@@ -11,6 +11,7 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
+import { newestVersion } from './node-range';
 
 const run = promisify(execFile);
 
@@ -147,46 +148,28 @@ export async function resolvePnpm(
   const have = found === null ? null : await readPnpmVersion(found, env);
   const installs = join(miseDataDir(env), 'installs', 'pnpm');
   const choice = choosePnpm(pin, have, installedVersions(installs));
-  if (choice.kind !== 'installed') return found;
-  const program = join(installs, choice.version, 'pnpm');
+  if (choice === null) return found;
+  const program = join(installs, choice, 'pnpm');
   return trustworthy(program) ? realpathOrSelf(program) : found;
 }
 
-/** What `choosePnpm` decides for a project that pins a pnpm. */
-export type PnpmChoice =
-  /** The pnpm already found is the pin's major (or the only thing there is): run it. */
-  | { readonly kind: 'default' }
-  /** An installed version of the pin's major is better than the one found. */
-  | { readonly kind: 'installed'; readonly version: string }
-  /** The pin's major is installed nowhere; the found pnpm is kept and its failure names the pin. */
-  | { readonly kind: 'missing' };
-
 const major = (version: string): string => version.split('.', 1)[0] ?? '';
 
-const versionParts = (version: string): number[] => version.split('.').map(Number);
-
-function newer(a: string, b: string): number {
-  const [x, y] = [versionParts(a), versionParts(b)];
-  for (let i = 0; i < 3; i += 1) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
-  return 0;
-}
-
 /**
- * Which pnpm a project pinning `pin` (`10.25.0`) should run. The pnpm found keeps its place while it is of
- * the pin's major, since the lockfile format follows the major. Otherwise an installed pnpm of exactly the
- * pin wins, then the newest installed of its major. Pure: `have` is the found pnpm's version, `installed`
- * every version the builder has installed.
+ * The installed pnpm a project pinning `pin` (`10.25.0`) should run, or null to keep the one found. The pnpm
+ * found keeps its place while it is of the pin's major, since the lockfile format follows the major.
+ * Otherwise an installed pnpm of exactly the pin wins, then the newest installed of its major; with neither,
+ * the found pnpm is kept and its failure names the pin. Pure: `have` is the found pnpm's version,
+ * `installed` every version the builder has installed.
  */
 export function choosePnpm(
   pin: string,
   have: string | null,
   installed: readonly string[],
-): PnpmChoice {
-  if (have !== null && major(have) === major(pin)) return { kind: 'default' };
-  if (installed.includes(pin)) return { kind: 'installed', version: pin };
-  const sameMajor = installed.filter((v) => major(v) === major(pin)).sort(newer);
-  const best = sameMajor.at(-1);
-  return best === undefined ? { kind: 'missing' } : { kind: 'installed', version: best };
+): string | null {
+  if (have !== null && major(have) === major(pin)) return null;
+  if (installed.includes(pin)) return pin;
+  return newestVersion(installed.filter((v) => major(v) === major(pin))) ?? null;
 }
 
 /** Where mise keeps what it installed: its data folder, which `MISE_DATA_DIR` or the XDG data home moves. */
