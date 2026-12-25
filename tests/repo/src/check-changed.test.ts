@@ -131,7 +131,7 @@ describe('scripts/check-changed.mjs', () => {
     expect(plan.affected).toContain('tests/repo');
   });
 
-  it('leaves the repo rule tests out for a package source change they do not read', () => {
+  it('leaves the rules that scan all daemon source to CI for a daemon source change', () => {
     expect(planFor('apps/daemon/src/runner/runner.ts').affected).not.toContain('tests/repo');
   });
 
