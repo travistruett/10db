@@ -473,7 +473,6 @@ import {
 } from '../inbox';
 import { repairKnowledgeIndex } from '../knowledge';
 import { backfillAttachmentRevisions } from '../plan-record';
-import { guessPendingPageLabels, seedPendingPageLabels } from './page-label-guess';
 import {
   createAgentSkill,
   openSkillMailbox,
@@ -1266,8 +1265,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   backfillAttachmentRevisions(state);
   // A copy made before copies had names gets one before any command of its own can run.
   state.write(nameUnnamedCopies);
-  // The projects there are when page labels first ship wait for a label guess; later ones never do.
-  seedPendingPageLabels(state);
   // A malformed persona file throws and the daemon doesn't start, the same policy as a failed migration.
   seedTeam(state, readDefaultPersonas(opts.harnessDir ?? HARNESS_PLUGIN_DIR));
   // Projects keep the hazard lists they were added with; give them the stock commands added since, once.
@@ -4293,15 +4290,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       logger.warn({ err: error }, 'tasks on retired landing branches not moved');
     },
   );
-  // Pages of the projects listed at the first start take the labels the app's nav shows. It reads
-  // git, so it runs beside the start and ends with it.
-  const pageLabelsAbort = new AbortController();
-  const pageLabels = guessPendingPageLabels(
-    { state, git, logger: logger.child({ component: 'page-labels' }) },
-    pageLabelsAbort.signal,
-  ).catch((error: unknown) => {
-    if (!pageLabelsAbort.signal.aborted) logger.warn({ err: error }, 'page labels not guessed');
-  });
   const unsubscribeShip = subscribeShipTrigger(bus, state.db, shipper);
   // A copy waiting for room under its project's cap is cut when a copy at work ends, and once now:
   // recovery left a waiting copy as it was, so one whose room opened while the daemon was down goes on.
@@ -6129,8 +6117,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       await prWatch.stop();
       await Promise.all([replyWatches.stop(), timerWatch.stop()]);
       retiredLandingsAbort.abort();
-      pageLabelsAbort.abort();
-      await Promise.all([retiredLandings, pageLabels]);
+      await retiredLandings;
       systemTempAbort.abort();
       await systemTempSwept;
       backupsAbort.abort();

@@ -25,7 +25,6 @@ import {
   setMoveBack,
   type DbReader,
   type TaskWithChosenModel,
-  type WriteContext,
 } from '@10db/db';
 import type { StateStore } from '../events';
 import type { InboxService } from '../inbox';
@@ -83,8 +82,6 @@ export interface AccountMoves {
     opts?: {
       readonly patch?: ProjectPatch;
       readonly answering?: InboxItemId;
-      /** Runs in the move's own write, after the patch, so what it writes stands or falls with the move. */
-      readonly inWrite?: (ctx: WriteContext) => void;
     },
   ): ProjectDto;
   /** The builder keeps the project where it is: the move back is forgotten. */
@@ -181,15 +178,7 @@ export function createAccountMoves(opts: {
       projectId,
       to,
       why,
-      {
-        patch = {},
-        answering,
-        inWrite,
-      }: {
-        patch?: ProjectPatch;
-        answering?: InboxItemId;
-        inWrite?: (ctx: WriteContext) => void;
-      } = {},
+      { patch = {}, answering }: { patch?: ProjectPatch; answering?: InboxItemId } = {},
     ) {
       const project = getProject(db, projectId);
       const from = project.accountId;
@@ -204,11 +193,7 @@ export function createAccountMoves(opts: {
       )
         throw new ConflictError('The account is no longer paused, so this card no longer applies');
       if (to === from)
-        return opts.state.write((ctx) => {
-          const patched = patchProject(ctx, projectId, { ...patch, accountId: to });
-          inWrite?.(ctx);
-          return patched;
-        });
+        return opts.state.write((ctx) => patchProject(ctx, projectId, { ...patch, accountId: to }));
       const paused = opts.pauses.pausedFor(from);
       const limitEnds = usageLimitEnd(paused);
       // A move back is the end of a temporary move, never the start of another.
@@ -219,7 +204,6 @@ export function createAccountMoves(opts: {
       const backAt = limitEnds ?? (why.cause === MoveCause.UsageLimit ? why.resetsAt : null);
       const moved = opts.state.write((ctx) => {
         patchProject(ctx, projectId, { ...patch, accountId: to });
-        inWrite?.(ctx);
         if (why.cause === MoveCause.MoveBack)
           ctx.emit({
             type: EventType.ProjectChanged,

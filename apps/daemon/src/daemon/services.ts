@@ -262,7 +262,6 @@ import {
 import type { EventBus, LiveFrames, StateStore } from '../events';
 import { setupSessionSteps } from '../copy-setup';
 import { inspectFolder, proposeAreas, proposeSetupAreas, type AreaNamer } from '../folders';
-import { dropPendingPageLabels } from './page-label-guess';
 import { adoptGoal } from '../goals';
 import { areaOverlaps, classifyPath } from '../guard';
 import { readTrackedFiles } from '../shape';
@@ -2023,28 +2022,19 @@ export function createServices(deps: {
               revision: workbenchRevision,
               source: await readWorkbenchSetupSource(db, deps.git, id),
             };
-      // Areas the builder saved stand as saved: no label is guessed onto them after.
       const saved =
         projectPatch.accountId === undefined
           ? deps.state.write((ctx) => {
               if (setupApply !== null)
                 requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
-              const project = patchProject(ctx, id, projectPatch);
-              if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
-              return project;
+              return patchProject(ctx, id, projectPatch);
             })
           : // The account through the move, with the other fields in the same write.
             deps.moves.move(
               id,
               projectPatch.accountId,
               { cause: MoveCause.Builder },
-              {
-                patch: projectPatch,
-                // In the move's write, so the saved areas and the drop stand or fall together.
-                inWrite: (ctx) => {
-                  if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
-                },
-              },
+              { patch: projectPatch },
             );
       // A fix in Settings closes the card of a harness choice the table refuses, without a restart.
       reconcileRefusedPairs(deps.state, saved, deps.log);
