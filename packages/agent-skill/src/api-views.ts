@@ -431,3 +431,49 @@ export const AdmissionView = z.looseObject({
   /** An update holds new work. Null from a host too old to say, so unknown rather than no. */
   updateHold: z.boolean().nullable().default(null),
 });
+
+/** Who may run an action. */
+export const ActionWho = {
+  Agent: 'agent',
+  Partly: 'partly',
+  AskFirst: 'ask_first',
+  Builder: 'builder',
+  Window: 'window',
+} as const;
+
+/** One line of `GET /actions`. */
+export const ActionItemView = z.object({
+  name: z.string(),
+  says: z.string(),
+  who: z.enum(ActionWho),
+  reads: z.boolean(),
+  /** Why it is the builder's; null when it isn't. */
+  because: z.string().nullable(),
+});
+export type ActionItemView = z.infer<typeof ActionItemView>;
+
+export const ActionListView = z.object({
+  format: z.literal(1),
+  actions: z.array(ActionItemView),
+});
+
+const JsonSchemaView = z.record(z.string(), z.unknown());
+
+/** What `GET /actions/:name` answers: one action, with the schemas its route reads its body and query with. */
+export const ActionView = ActionItemView.extend({
+  method: z.string(),
+  path: z.string(),
+  params: z.array(z.string()),
+  yours: z.string().nullable(),
+  dryRun: z.boolean(),
+  trims: z.string().nullable(),
+  body: z
+    .object({
+      kind: z.enum(['json', 'form', 'file']),
+      schema: JsonSchemaView.nullable(),
+      files: z.array(z.string()),
+    })
+    .nullable(),
+  query: JsonSchemaView.nullable(),
+});
+export type ActionView = z.infer<typeof ActionView>;

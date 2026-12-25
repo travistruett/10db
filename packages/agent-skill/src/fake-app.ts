@@ -1,23 +1,34 @@
 /** What the command tests share: the command line run against a fake app, and a row of its task list. */
 import { z } from 'zod';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { httpExchange, jsonApi, runCommand, type CommandDeps } from './index';
 
 const BASE = 'http://127.0.0.1:1';
 
 /** Text an answer carries that no command may print. */
 export const PRIVATE = 'PRIVATE-xyz';
 
-/** Runs `argv` against an app that answers each path with `answer`; what it asked and printed, or its refusal. */
-export async function runAgainst(argv: readonly string[], answer: (path: string) => Response) {
+/**
+ * Runs `argv` against an app that answers each path with `answer`; what it asked and printed, or its refusal.
+ * `input` is what standard input holds.
+ */
+export async function runAgainst(
+  argv: readonly string[],
+  answer: (path: string, init: RequestInit) => Response,
+  input: unknown = null,
+) {
   const asked: string[] = [];
   const lines: string[] = [];
+  // The network is the boundary: a fake fetch stands in for the app.
+  const exchange = httpExchange({ base: BASE, token: 't' }, null, (url, init = {}) => {
+    const path = z.string().parse(url).slice(BASE.length);
+    asked.push(`${init.method ?? ''} ${path}`);
+    return Promise.resolve(answer(path, init));
+  });
   const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: BASE, token: 't' }, null, (url, init) => {
-      const path = z.string().parse(url).slice(BASE.length);
-      asked.push(`${init?.method ?? ''} ${path}`);
-      return Promise.resolve(answer(path));
-    }),
+    exchange,
+    api: jsonApi(exchange),
+    readInput: () => JSON.stringify(input),
+    writeNew: () => undefined,
     out: (line) => lines.push(line),
     cwd: '/',
     git: () => null,

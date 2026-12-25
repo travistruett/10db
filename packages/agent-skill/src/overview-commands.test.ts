@@ -1,6 +1,6 @@
 import { mintId } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
-import { httpApi, runCommand, type CommandDeps } from './index';
+import { httpExchange, jsonApi, runCommand, type CommandDeps } from './index';
 
 const PROJECT = mintId('Project');
 const BATCH = mintId('Batch');
@@ -88,12 +88,16 @@ async function runsWith(body: string, lists: Lists = { recent: [batch] }) {
       : pathname === '/workstreams'
         ? body
         : JSON.stringify(searchParams.has('history') ? (lists.history ?? []) : lists.recent);
+  // The network is the boundary: a fake fetch stands in for the app.
+  const exchange = httpExchange({ base: 'http://127.0.0.1:1', token: 't' }, null, (input) => {
+    const url = new URL(new Request(input).url);
+    return Promise.resolve(new Response(answers(url), { status: 200 }));
+  });
   const deps: CommandDeps = {
-    // The network is the boundary: a fake fetch stands in for the app.
-    api: httpApi({ base: 'http://127.0.0.1:1', token: 't' }, null, (input) => {
-      const url = new URL(new Request(input).url);
-      return Promise.resolve(new Response(answers(url), { status: 200 }));
-    }),
+    exchange,
+    api: jsonApi(exchange),
+    readInput: () => '',
+    writeNew: () => undefined,
     out: (line) => lines.push(line),
     cwd: '/',
     git: () => null,

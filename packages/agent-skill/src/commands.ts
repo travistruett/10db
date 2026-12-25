@@ -32,12 +32,14 @@ import {
   TaskView,
 } from './api-views';
 import { call, read } from './checked-call';
+import { actionCommand, actionsCommand } from './actions-command';
 import { areasCommand } from './areas-command';
 import { checkArguments, isOption } from './command-arguments';
 import { usageOf, type CommandName } from './command-specs';
-import { FileBody, type Api } from './connection';
+import { FileBody, type Api, type Exchange } from './connection';
 import { contextArguments, requireOneProject, strictProjects } from './context-target';
 import { inboxCommand, inboxItemCommand, taskCommand } from './detail-commands';
+import { doCommand } from './do-command';
 import { TendbError, UnknownCommandError } from './errors';
 import { evalRunCommand, evalRunsCommand } from './eval-run-command';
 import { evalsCommand } from './evals-command';
@@ -82,6 +84,12 @@ import { tasksCommand } from './tasks-command';
 
 export interface CommandDeps {
   api: Api;
+  /** One call with its answer as it came, for an answer that may be no JSON. */
+  exchange: Exchange;
+  /** The JSON text that comes beside the command line: standard input, or a tool call's `input`. */
+  readInput(): string;
+  /** Called with an action that can change something, before it is sent; throws where only reads may run. */
+  beforeChange?(name: string): void;
   out(line: string): void;
   cwd: string;
   /** Runs git; the output, or null when git fails. */
@@ -92,6 +100,8 @@ export interface CommandDeps {
   realpath(path: string): string;
   /** A regular file's size in bytes; throws, saying why, for anything else. */
   fileSize(path: string): number;
+  /** Writes a file at a path that has none; throws when it can't. */
+  writeNew(path: string, bytes: Uint8Array): void;
 }
 
 const DELIVERY_LABELS: Record<string, string> = {
@@ -799,7 +809,7 @@ const exportData: Command = async (args, deps) => {
   deps.out(`It does not carry:\n${leftOut.map((left) => `- ${left}`).join('\n')}`);
 };
 
-/** Sets how many flakes set a vitest file aside in 10db's own checks, or turns that off. The builder's call. */
+/** Sets how many flakes set a vitest file aside in 10db's own checks, or turns that off. */
 const quarantine: Command = async (args, deps) => {
   const [id, value] = args;
   const after = value === 'off' ? null : Number(value);
@@ -863,6 +873,9 @@ const COMMANDS: Record<CommandName, Command> = {
   status: statusCommand,
   report: reportCommand,
   export: exportData,
+  actions: actionsCommand,
+  action: actionCommand,
+  do: doCommand,
 };
 
 /** Whether the CLI has this command; a name every object inherits, such as `constructor`, is not one. */

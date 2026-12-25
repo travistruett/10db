@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import {
   callSkillTool,
   connectionFrom,
-  httpApi,
+  httpExchange,
   isSkillTool,
   skillToolList,
   SkillVersionState,
@@ -62,6 +62,7 @@ const MAY_HAVE_COMPLETED =
 const COMMAND_INSTRUCTIONS = [
   "10db's commands (tendb_read, tendb_run): they cover what the tools above don't, such as project settings, hazards, plan import, goals, Inbox answers, runs and batches.",
   '- Where the 10db-task skill says `node $T <command>`, call one of these tools with that command instead.',
+  "- For anything else the app does, run actions with a word or two to find the action, action with its name to see its input, then do with that name and the object `input`. One marked only you is the builder's: tell them, and don't look for a way round it.",
   '- Use start, retry, eval-run, ship, abandon, remove, close and answer only when the builder asks.',
 ].join('\n');
 
@@ -83,13 +84,13 @@ async function runCommandTool(
 ): Promise<CallToolResult> {
   if (runningDaemon(dataDir, () => '') === null) throw failure(NOT_RUNNING);
   // The token is read at the first call of the API, so help needs none.
-  const api: SkillToolContext['api'] = (method, path, body) =>
-    httpApi(
+  const exchange: SkillToolContext['exchange'] = (call) =>
+    httpExchange(
       connectionFrom(dataDir, (file) => readFileSync(file, 'utf8')),
       NO_SKILL.version,
       outboundFetch,
-    )(method, path, body);
-  const { text, isError } = await callSkillTool(tool, input, { api, version: NO_SKILL });
+    )(call);
+  const { text, isError } = await callSkillTool(tool, input, { exchange, version: NO_SKILL });
   return { content: [{ type: 'text', text }], isError };
 }
 

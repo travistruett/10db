@@ -14,7 +14,14 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { connectionFrom, runCommand, httpApi, type CommandDeps } from '@10db/agent-skill';
+import {
+  connectionFrom,
+  httpApi,
+  httpExchange,
+  jsonApi,
+  runCommand,
+  type CommandDeps,
+} from '@10db/agent-skill';
 import {
   Answerer,
   AppliesDto,
@@ -118,8 +125,14 @@ function connection(portBlocked: boolean) {
 /** The skill's commands over the daemon's real HTTP, with the repo as the working directory. */
 function skill(version: string = VERSION, opts: { portBlocked?: boolean } = {}) {
   const lines: string[] = [];
+  const exchange = httpExchange(connection(opts.portBlocked ?? false), version);
   const deps: CommandDeps = {
-    api: httpApi(connection(opts.portBlocked ?? false), version),
+    exchange,
+    api: jsonApi(exchange),
+    readInput: () => '',
+    writeNew: (path, bytes) => {
+      writeFileSync(path, bytes, { flag: 'wx' });
+    },
     out: (line) => lines.push(line),
     cwd: repo.path,
     git: (args, cwd) => {

@@ -126,9 +126,21 @@ an agent's authority, never yours. So `answer` reaches only the cards an agent m
 shell sandbox, so a file a command names (`--attach`, a brief, the folder for `export`) is read or written with your
 access: your client's approval of the call is what stands before it.
 
-Not available here, on purpose: changing a project beyond adding hazards, accepting or rejecting a proposal,
-stopping an eval and the choices only you make. They stay in the app. Which channel carries what is
+Not available here, on purpose: signing in and secrets, who can reach this Mac, loosening what agents may do, and
+the approvals that are yours. They stay in the app. Which channel carries what is
 [decided here](architecture/decisions/2026-12-14-the-builder-mcp-is-the-one-channel.md).
+
+### Everything else the app does
+
+Three commands reach the app's own actions, for what no command or tool above covers:
+
+1. `actions` with a word or two finds an action; alone it lists the areas. One marked `(only you)` is yours, in the app.
+2. `action` with a name says what it takes and whether it changes anything.
+3. `do` with a name runs it. Both tools take `input` for it, one object with the action's ids and fields, so a client
+   that can't write files (Claude Desktop) can pass one: `{"command": "do", "args": ["knowledge.set-places"], "input": {…}}`.
+
+`tendb_read` runs `do` only for an action that reads, and names `tendb_run` otherwise. An action that deletes for good or
+can't be picked up again answers first with what would go and a code; the same call with `--confirm <code>` goes ahead.
 
 ## Decisions and principles
 

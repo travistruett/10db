@@ -21,8 +21,8 @@ API.
   (a digest of both). The daemon's build script calls it; the daemon itself never imports this package.
 - The builder's MCP bridge does: `src/mcp-tools.ts` runs a command as the `tendb_read` or `tendb_run` tool, in a
   process whose stdout is the protocol and whose folder is not the caller's. So a command prints and reaches files
-  only through `CommandDeps` (no `console`, `process.cwd()` or `fs`), and a relative path resolves against
-  `deps.cwd`. `package.json` says `sideEffects: false` so the bridge's bundle leaves out `build.ts` and esbuild.
+  only through `CommandDeps` (no `console`, `process.cwd()`, `process.stdin` or `fs`), and a relative path resolves
+  against `deps.cwd`. `package.json` says `sideEffects: false` so the bridge's bundle leaves out `build.ts` and esbuild.
 - The bundle runs on the builder's own `node` (22+), so its esbuild target is `node22`, not the daemon's.
 - `goals` reads goals from the list route (`GET /projects/:id/goals`), never `/goals/:id/digest`: opening the
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
@@ -72,6 +72,13 @@ API.
   contracts' `planOf`, never a rule of the CLI's. A plan or a verdict is never printed as a report, and no plan
   text is printed. The summary is a model's words: paths are replaced and it is never read for its meaning. Same
   on every provider.
+- `actions`, `action` (`src/actions-command.ts`) and `do` (`src/do-command.ts`) read the app's own table (`GET
+  /actions`), so a route added to the app needs no change here. The daemon judges every field and who may send it:
+  `do` only puts each where it goes, by the names in the action's schemas, and refuses a field with no place, so
+  `--dry-run` is never dropped from a call that would then run. `tendb_read` holds it to actions that read through
+  `CommandDeps.beforeChange`, from the table's `reads`, never from the method. Same on every provider.
+- `do` calls `deps.exchange`, not `deps.api`: its answer may be a picture or an action that asks first. The mailbox
+  passes no headers back, so whether an answer is JSON is told from its bytes alone, never its content type.
 - `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
   `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
   `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a

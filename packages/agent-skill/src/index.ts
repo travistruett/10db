@@ -1,5 +1,5 @@
 export { runCommand, type CommandDeps } from './commands';
-export { connectionFrom, httpApi } from './connection';
+export { connectionFrom, httpApi, httpExchange, jsonApi } from './connection';
 export {
   callSkillTool,
   isSkillTool,
