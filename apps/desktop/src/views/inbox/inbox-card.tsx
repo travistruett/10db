@@ -102,7 +102,6 @@ export interface InboxCardProps {
   readonly onSendBackNote: (note: string) => void;
   /** A check or plan card found it was answered elsewhere. */
   readonly onAnsweredElsewhere?: () => void;
-  readonly onNoteFocus: () => void;
   readonly onSubmit: () => void;
   /** Dismisses the row's flags; only offered for a flag with no options. */
   readonly onDismiss: () => void;
@@ -290,7 +289,6 @@ export function InboxCard({
   sendBackNote,
   onSendBackNote,
   onAnsweredElsewhere,
-  onNoteFocus,
   onSubmit,
   onDismiss,
   framed = true,
@@ -735,7 +733,6 @@ export function InboxCard({
             ? {
                 value: note,
                 onChange: onNote,
-                onFocus: onNoteFocus,
                 onSubmit,
                 required: noteRequired,
               }

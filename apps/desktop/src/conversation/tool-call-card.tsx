@@ -42,13 +42,11 @@ function Nested({ label, children }: { readonly label: string; readonly children
 function Body({
   call,
   nested,
-  peek,
   loadFull,
   onAllow,
 }: {
   readonly call: ToolCallView;
   readonly nested: readonly ToolEntry[];
-  readonly peek: boolean;
   readonly loadFull: LoadFull | undefined;
   readonly onAllow: ((call: ToolCallView) => void) | undefined;
 }) {
@@ -61,7 +59,7 @@ function Body({
   const body = ((): ReactNode => {
     switch (call.kind) {
       case 'command':
-        return <CommandBody call={call} peek={peek} loadFull={loadFull} />;
+        return <CommandBody call={call} loadFull={loadFull} />;
       case 'edit':
         return <EditBody call={call} loadFull={loadFull} />;
       // The row already says the path or pattern; only what a read adds is drawn.
@@ -207,13 +205,7 @@ function CallRow({
         )}
       </Group>
       {open !== 'closed' && openable ? (
-        <Body
-          call={call}
-          nested={nested}
-          peek={open === 'peek'}
-          loadFull={loadFull}
-          onAllow={onAllow}
-        />
+        <Body call={call} nested={nested} loadFull={loadFull} onAllow={onAllow} />
       ) : (
         <>
           {peek && call.kind === 'edit' && (

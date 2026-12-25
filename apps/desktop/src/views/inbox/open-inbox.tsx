@@ -357,8 +357,6 @@ export function OpenInbox({
           onAnsweredElsewhere: () => {
             setNotice(ANSWERED_ELSEWHERE);
           },
-          // The shown card is already the selected one, so focusing its note changes nothing.
-          onNoteFocus: () => undefined,
           onSubmit: submit,
           answeringMyself: selected !== null && myself.has(selected.id),
           onAnswerMyself: (value) => {
