@@ -3,6 +3,7 @@ import { Select, Text } from '@mantine/core';
 import { useSyncExternalStore } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
 import { ControlSize } from '../../shell/control-size';
+import { createListeners } from '../../shell/listeners';
 
 const ACCOUNT_LABEL = (
   <Text size="xs" c="dimmed">
@@ -12,18 +13,11 @@ const ACCOUNT_LABEL = (
 
 // The account the Playbook and Language Models read, kept here so both pages show the same one.
 let chosen: AccountId | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 function choose(next: AccountId): void {
   chosen = next;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  listeners.notify();
 }
 
 export interface ViewedAccount {
@@ -38,7 +32,7 @@ export interface ViewedAccount {
 /** The account the Playbook and Language Models resolve models on, shared by both pages. */
 export function useViewedAccount(): ViewedAccount {
   const accounts = useAccounts();
-  const picked = useSyncExternalStore(subscribe, () => chosen);
+  const picked = useSyncExternalStore(listeners.subscribe, () => chosen);
   const live = (accounts.data ?? []).filter((a) => !a.archived);
   const account =
     live.find((a) => a.id === picked) ?? live.find((a) => a.isDefault) ?? live[0] ?? null;

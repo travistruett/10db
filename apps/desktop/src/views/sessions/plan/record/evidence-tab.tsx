@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { KnowledgeTable } from '../../../knowledge/knowledge-table';
 import { AnchorBadge } from './anchor-badge';
 import { anchorPlace, anchorStatuses } from './anchor-status';
-import { ANY, ChoiceFilter, SearchFilter } from './record-filters';
+import { choiceFilter, searchFilter } from './record-filters';
 import { NOT_NARROWED, useRecordPage } from './record-paging';
 import { emptyLine, RecordListStates } from './record-states';
 
@@ -67,8 +67,6 @@ export function entryLine(entry: Pick<PlanEvidenceRow, 'kind' | 'body'>): string
   }
 }
 
-const NO_SORT = { columnAccessor: 'title', direction: 'asc' } as const;
-
 function Anchors({ entry }: { readonly entry: PlanEvidenceRow }) {
   if (entry.anchors.length === 0)
     return (
@@ -114,32 +112,14 @@ export function EvidenceTab({ shapeId }: { readonly shapeId: ShapeId }) {
     {
       accessor: 'kind',
       ...EVIDENCE_COLUMNS.kind,
-      filtering: narrowing.kind !== ANY,
-      filter: (
-        <ChoiceFilter
-          label="Kind"
-          value={narrowing.kind}
-          options={KIND_OPTIONS}
-          onChange={(kind) => {
-            setNarrowing({ ...narrowing, kind });
-          }}
-        />
-      ),
+      ...choiceFilter('kind', 'Kind', KIND_OPTIONS, narrowing, setNarrowing),
       render: (e) => ENTRY_KIND_LABELS[e.kind],
     },
     {
       accessor: 'title',
       ...EVIDENCE_COLUMNS.title,
       resizable: true,
-      filtering: narrowing.q.trim() !== '',
-      filter: (
-        <SearchFilter
-          value={narrowing.q}
-          onChange={(q) => {
-            setNarrowing({ ...narrowing, q });
-          }}
-        />
-      ),
+      ...searchFilter(narrowing, setNarrowing),
       render: (e) => {
         const intent =
           e.kind === PlanEntryKind.Intent ? PlanEntryBody.intent.safeParse(e.body) : null;
@@ -174,17 +154,7 @@ export function EvidenceTab({ shapeId }: { readonly shapeId: ShapeId }) {
       accessor: 'state',
       ...EVIDENCE_COLUMNS.state,
       toggleable: true,
-      filtering: narrowing.state !== ANY,
-      filter: (
-        <ChoiceFilter
-          label="State"
-          value={narrowing.state}
-          options={STATE_OPTIONS}
-          onChange={(state) => {
-            setNarrowing({ ...narrowing, state });
-          }}
-        />
-      ),
+      ...choiceFilter('state', 'State', STATE_OPTIONS, narrowing, setNarrowing),
       render: (e) => (
         <Text size="sm" c="dimmed">
           {STATE_LABELS[e.state]}
@@ -221,10 +191,8 @@ export function EvidenceTab({ shapeId }: { readonly shapeId: ShapeId }) {
         records={page?.rows ?? []}
         columns={columns}
         idOf={(e) => e.key}
-        sort={NO_SORT}
-        onSort={() => undefined}
         paging={paging}
-        empty={emptyLine(query, narrowed, 'entries', 'This Plan records no evidence.')}
+        empty={emptyLine(query, 'entries')}
       />
     </RecordListStates>
   );

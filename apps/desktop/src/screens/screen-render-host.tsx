@@ -91,16 +91,7 @@ const wait = (ms: number, signal: AbortSignal): Promise<void> =>
     );
   });
 
-export interface ScreenRenderHostProps {
-  /** Draws one screen; the real one by default. */
-  readonly draw?: (
-    request: ScreenRenderRequest,
-    daemon: string,
-    windowToken: string,
-  ) => Promise<DrawResult>;
-}
-
-export function ScreenRenderHost({ draw: drawOne = draw }: ScreenRenderHostProps) {
+export function ScreenRenderHost() {
   const { client, connection } = useDaemon();
   const daemon = connection.url;
   const windowToken = connection.token;
@@ -142,7 +133,7 @@ export function ScreenRenderHost({ draw: drawOne = draw }: ScreenRenderHostProps
           const request = await readJson(res, ScreenRenderRequest);
           failures = 0;
           const result: DrawResult = isVisible()
-            ? await drawOne(request, daemon, windowToken)
+            ? await draw(request, daemon, windowToken)
             : { ok: false, reason: WINDOW_HIDDEN };
           await answer(client, request, result);
         } catch {
@@ -158,6 +149,6 @@ export function ScreenRenderHost({ draw: drawOne = draw }: ScreenRenderHostProps
     return () => {
       stop.abort();
     };
-  }, [client, daemon, windowToken, drawOne]);
+  }, [client, daemon, windowToken]);
   return null;
 }

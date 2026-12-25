@@ -18,24 +18,21 @@ export const qaChecklistKeys = {
 
 /**
  * A goal's QA checklist, or with no goal the project's steps in no goal: open steps first, then done
- * ones. Nothing is read while no project is chosen.
+ * ones.
  */
-export function useQaChecklist(projectId: ProjectId | null, goalId: GoalId | null) {
+export function useQaChecklist(projectId: ProjectId, goalId: GoalId | null) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId ? qaChecklistKeys.list(projectId, goalId) : ['qa-checklist', 'none'],
+    queryKey: qaChecklistKeys.list(projectId, goalId),
     queryFn: async () =>
-      projectId
-        ? readJson(
-            await client.projects[':projectId']['qa-checklist'].$get({
-              param: { projectId },
-              query: goalId === null ? {} : { goalId },
-            }),
-            z.array(QaChecklistItemDto),
-          )
-        : [],
+      readJson(
+        await client.projects[':projectId']['qa-checklist'].$get({
+          param: { projectId },
+          query: goalId === null ? {} : { goalId },
+        }),
+        z.array(QaChecklistItemDto),
+      ),
     staleTime: LIST_FRESH_MS,
-    enabled: projectId !== null,
   });
 }
 

@@ -1,19 +1,16 @@
 import { JudgeDecision, ReplayDecision } from '@10db/contracts';
 import { ScatterChart } from '@mantine/charts';
-import { Group, Paper, SegmentedControl, Select, Stack, Text } from '@mantine/core';
+import { Group, SegmentedControl, Select, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
-import { z } from 'zod';
 import { useJudgeReplays } from '../../daemon/judge-queries';
 import { RaisedPanel } from '../../shell/raised-panel';
+import { ChartTooltip, PICK_RING, TooltipPoint } from './chart-parts';
 import { DECISIONS } from './decision-catalogue';
 import { costAxis } from './decision-model-series';
 import { formatDecisionUsd, modelName, secondsLabel } from './decision-numbers';
-import { PICK_COLOR } from './pick-color';
 import { ReplayAxis, replaySeries, type ReplayPoint } from './replay-series';
 import { costTickLabel, costTicks } from './rightsizing-series';
 import { SectionHeading } from './section-heading';
-
-const TooltipPoint = z.object({ id: z.number() });
 
 const DECISION_VALUES = Object.values(ReplayDecision);
 
@@ -90,10 +87,7 @@ function AgreementScatter({
         .map((p) => ({
           x: p.x,
           y: p.agreement,
-          r: 9,
-          fill: 'none',
-          stroke: `var(--mantine-color-${PICK_COLOR}-6)`,
-          strokeWidth: 2.5,
+          ...PICK_RING,
         }))}
       tooltipProps={{
         wrapperStyle: { zIndex: 10 },
@@ -104,16 +98,7 @@ function AgreementScatter({
             : undefined;
           if (point === undefined) return null;
           return (
-            <Paper
-              px="sm"
-              py="xs"
-              withBorder
-              shadow="float"
-              style={{
-                background: 'var(--mantine-color-default)',
-                borderColor: 'var(--mantine-color-default-border)',
-              }}
-            >
+            <ChartTooltip>
               <Text size="sm" fw={500}>
                 {point.name}
               </Text>
@@ -128,7 +113,7 @@ function AgreementScatter({
                     : `${formatDecisionUsd(point.value)} per million decisions`}
               </Text>
               {point.id === current ? <Text size="xs">Current model</Text> : null}
-            </Paper>
+            </ChartTooltip>
           );
         },
       }}

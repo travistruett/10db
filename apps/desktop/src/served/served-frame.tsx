@@ -6,7 +6,7 @@ import {
   IconSettings,
 } from '@tabler/icons-react';
 import { Link, Outlet } from '@tanstack/react-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useDaemon } from '../daemon/provider';
 import { useEventStream } from '../daemon/events';
 import { CountBadge, CountTone } from '../shell/count-badge';
@@ -100,28 +100,25 @@ export function ServedFrame() {
       setSheetOpen(false);
     };
   }, []);
-  const showPanel = useCallback(() => {
+  const showPanel = (): void => {
     setSheetOpen(true);
-  }, []);
-  const closeSheet = useCallback(() => {
+  };
+  const closeSheet = (): void => {
     setSheetOpen(false);
-  }, []);
+  };
 
   const panelShown = hasPanel && sheetOpen;
-  const slots = useMemo<FrameSlots>(
-    () => ({
-      titleHost,
-      panelHost,
-      drawerHost,
-      panelShown,
-      // The phone's panel is only ever a sheet.
-      panelOverContent: panelShown,
-      showPanel,
-      closeSheet,
-      registerPanel,
-    }),
-    [titleHost, panelHost, drawerHost, panelShown, showPanel, closeSheet, registerPanel],
-  );
+  const slots: FrameSlots = {
+    titleHost,
+    panelHost,
+    drawerHost,
+    panelShown,
+    // The phone's panel is only ever a sheet.
+    panelOverContent: panelShown,
+    showPanel,
+    closeSheet,
+    registerPanel,
+  };
 
   return (
     <FrameSlotsContext value={slots}>

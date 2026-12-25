@@ -3,7 +3,8 @@ import { Group, Stack, Text } from '@mantine/core';
 import { IconShieldHalf } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 
-function detailLine(item: InboxItemDto, key: string): string | null {
+/** A card's detail value as a line of text, or null when it has none. */
+export function detailLine(item: InboxItemDto, key: string): string | null {
   const value = item.detail?.[key];
   return typeof value === 'string' && value !== '' ? value : null;
 }

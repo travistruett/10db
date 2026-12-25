@@ -2,7 +2,7 @@ import { SimpleGrid } from '@mantine/core';
 import { StatTile } from '../../shell/stat-tile';
 import { BarPart } from './factory-summary';
 import { BarSwatch } from './stacked-bar';
-import { StatusDot } from './status-dot';
+import { StatusDot } from '../../shell/status-dot';
 
 export interface GlanceFigures {
   /** What the Inbox's badge counts, in the shown projects. */

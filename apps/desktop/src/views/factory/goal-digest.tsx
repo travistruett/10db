@@ -21,7 +21,7 @@ import { failureLine } from '../board/task-state';
 import { joinNames } from '../inbox/route-line';
 import { formatTokens } from '../settings/accounts/usage-text';
 import { shortAgo } from './short-ago';
-import { StatusDot } from './status-dot';
+import { StatusDot } from '../../shell/status-dot';
 import { barCounts, teamLine, type TaskRow } from './task-rows';
 
 /** Where the window of changes stands: the daemon's answer to opening the goal. */

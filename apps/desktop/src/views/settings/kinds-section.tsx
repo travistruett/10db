@@ -1,12 +1,13 @@
 import type { KindDto } from '@10db/contracts';
-import { Badge, Button, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
 import { DataTable, type DataTableColumn } from 'mantine-datatable';
 import { useState } from 'react';
 import { useKinds } from '../../daemon/kind-queries';
 import { KindDrawer } from './kind-drawer';
 import { TiebreakOrder } from './kind-tiebreak-order';
 import { rigorLabel } from './rigor-labels';
-import { ROLES } from './role-labels';
+import { Pill } from './table-cells';
+import { roleLabel } from './role-labels';
 import { RaisedPanel } from '../../shell/raised-panel';
 import { ControlSize } from '../../shell/control-size';
 
@@ -17,23 +18,6 @@ function switchesOf(kind: KindDto): string[] {
     kind.ownCopy ? 'Own Copy' : null,
     kind.toInbox ? 'Inbox' : null,
   ].filter((word) => word !== null);
-}
-
-/** A word as a pill that keeps its full width: a table never squeezes it to "Alw…". */
-function Pill({ word }: { readonly word: string }) {
-  return (
-    <Badge
-      size="md"
-      tt="none"
-      fw={500}
-      variant="light"
-      color="gray"
-      style={{ minWidth: 'max-content' }}
-      styles={{ label: { overflow: 'visible', textOverflow: 'clip' } }}
-    >
-      {word}
-    </Badge>
-  );
 }
 
 /** A list of words as pills on one line, or a dimmed dash when there are none. */
@@ -47,13 +31,11 @@ function Pills({ words }: { readonly words: readonly string[] }) {
   return (
     <Group gap={4} wrap="nowrap">
       {words.map((word) => (
-        <Pill key={word} word={word} />
+        <Pill key={word}>{word}</Pill>
       ))}
     </Group>
   );
 }
-
-const roleName = (role: string): string => ROLES.find((r) => r.role === role)?.label ?? role;
 
 /** The Kinds tab's two page actions, which the Playbook's header holds while the tab is open. */
 export interface KindsActions {
@@ -141,13 +123,13 @@ export function KindsSection({ actions }: { readonly actions: KindsActions }) {
       accessor: 'addsSteps',
       title: 'Adds',
       noWrap: true,
-      render: (kind) => <Pills words={kind.addsSteps.map(roleName)} />,
+      render: (kind) => <Pills words={kind.addsSteps.map(roleLabel)} />,
     },
     {
       accessor: 'overrides',
       title: 'Overrides',
       noWrap: true,
-      render: (kind) => <Pills words={Object.keys(kind.overrides).map(roleName)} />,
+      render: (kind) => <Pills words={Object.keys(kind.overrides).map(roleLabel)} />,
     },
   ];
   return (
@@ -191,7 +173,6 @@ export function KindsSection({ actions }: { readonly actions: KindsActions }) {
           // header, can be pressed while a kind is open, and then the new one wins.
           key={adding ? 'new' : (editing?.id ?? 'new')}
           kind={adding ? null : editing}
-          opened
           onClose={() => {
             setAdding(false);
             setEditing(null);

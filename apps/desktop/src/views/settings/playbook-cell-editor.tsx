@@ -23,10 +23,7 @@ import { settingSummary } from './model-setting-options';
 import { CellFields } from './playbook-cell-fields';
 import { isEmptyCell, noneLabels, ownCell, scopeSource } from './playbook-edits';
 import { EFFORT_LABELS, rigorLabel } from './rigor-labels';
-import { ROLES } from './role-labels';
-
-const roleLabel = (cell: PlaybookCellDto): string =>
-  ROLES.find((r) => r.role === cell.role)?.label ?? cell.role;
+import { roleLabel } from './role-labels';
 
 /** What a cell resolves to on the account: the model and effort, or why nothing was chosen. */
 function resolvedLine(pick: RolePickDto | undefined, names: ReadonlyMap<string, string>): string {
@@ -72,7 +69,7 @@ export function PlaybookCellButton({
     <UnstyledButton
       // The popover's target props: its ref, id and aria-haspopup/aria-expanded, which a button allows.
       {...target}
-      aria-label={`${rigorLabel(cell.rigor)} ${roleLabel(cell)}: ${model}, ${detail}`}
+      aria-label={`${rigorLabel(cell.rigor)} ${roleLabel(cell.role)}: ${model}, ${detail}`}
       onClick={onClick}
       style={{ display: 'block', width: '100%', maxWidth: 200 }}
     >
@@ -142,10 +139,10 @@ export function PlaybookCellEditor({
         <Stack
           gap="sm"
           role="dialog"
-          aria-label={`${rigorLabel(cell.rigor)} ${roleLabel(cell)} cell`}
+          aria-label={`${rigorLabel(cell.rigor)} ${roleLabel(cell.role)} cell`}
         >
           <Title order={5}>
-            {rigorLabel(cell.rigor)} · {roleLabel(cell)}
+            {rigorLabel(cell.rigor)} · {roleLabel(cell.role)}
           </Title>
           <Stack gap={2}>
             <Text size="sm" fw={500}>

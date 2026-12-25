@@ -10,30 +10,18 @@ export const acceptanceFiguresKeys = {
 } as const;
 
 /** What acceptance did for the project in the last `days` days, and whether it is checking. */
-export function useAcceptanceFigures(projectId: ProjectId | null, days: RigorFiguresPeriod) {
+export function useAcceptanceFigures(projectId: ProjectId, days: RigorFiguresPeriod) {
   const { client } = useDaemon();
   return useQuery({
-    queryKey: projectId
-      ? acceptanceFiguresKeys.period(projectId, days)
-      : ['acceptance-figures', 'none'],
+    queryKey: acceptanceFiguresKeys.period(projectId, days),
     queryFn: async () =>
-      projectId
-        ? readJson(
-            await client.projects[':projectId']['acceptance-figures'].$get({
-              param: { projectId },
-              query: { days: String(days) },
-            }),
-            AcceptanceFigures,
-          )
-        : {
-            days,
-            completed: 0,
-            sentBack: 0,
-            sentToYou: 0,
-            rows: { completed: [], sentBack: [], sentToYou: [] },
-            checking: { on: true } as const,
-          },
-    enabled: projectId !== null,
+      readJson(
+        await client.projects[':projectId']['acceptance-figures'].$get({
+          param: { projectId },
+          query: { days: String(days) },
+        }),
+        AcceptanceFigures,
+      ),
     placeholderData: keepPreviousData,
   });
 }

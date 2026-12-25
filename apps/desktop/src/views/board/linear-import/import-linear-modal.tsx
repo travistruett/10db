@@ -23,7 +23,7 @@ import {
 } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { useNavigate } from '@tanstack/react-router';
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { DaemonRequestError } from '../../../daemon/client';
 import {
   useImportLinearIssues,
@@ -50,6 +50,7 @@ import {
   type IssueFilters,
 } from './issue-list-model';
 import { ModalActions } from '../../../shell/modal-actions';
+import { toggled } from '../../../shell/toggled';
 
 const READY = 'Ready';
 /** The select's value for the holding column, so the choice never depends on that column's name. */
@@ -101,16 +102,14 @@ function ListSkeleton() {
  */
 export function ImportLinearModal({
   project,
-  opened,
   onClose,
   onOpenTask,
 }: {
   readonly project: ProjectViewDto;
-  readonly opened: boolean;
   readonly onClose: () => void;
   readonly onOpenTask: (taskId: TaskId) => void;
 }) {
-  const issues = useLinearIssues(project.id, opened);
+  const issues = useLinearIssues(project.id);
   const columns = useBoardColumns(project.id);
   const importIssues = useImportLinearIssues(project.id);
   const undo = useUndoLinearImport(project.id);
@@ -126,10 +125,7 @@ export function ImportLinearModal({
     getInitialValueInEffect: false,
   });
   const [query, setQuery] = useState('');
-  const filters = useMemo<IssueFilters>(
-    () => ({ ...EMPTY_FILTERS, ...remembered, query }),
-    [remembered, query],
-  );
+  const filters: IssueFilters = { ...EMPTY_FILTERS, ...remembered, query };
   const setFilters = (next: IssueFilters) => {
     setQuery(next.query);
     remember({
@@ -153,15 +149,12 @@ export function ImportLinearModal({
   const running = useRef(false);
 
   const all = issues.data?.issues;
-  const choices = useMemo(() => choicesOf(all ?? []), [all]);
-  const visible = useMemo(() => filterIssues(all ?? [], filters), [all, filters]);
-  const groups = useMemo(() => groupIssues(visible), [visible]);
-  const byId = useMemo(() => new Map((all ?? []).map((issue) => [issue.id, issue])), [all]);
+  const choices = choicesOf(all ?? []);
+  const visible = filterIssues(all ?? [], filters);
+  const groups = groupIssues(visible);
+  const byId = new Map((all ?? []).map((issue) => [issue.id, issue]));
   // An issue that left the list on a refresh, or became a task meanwhile, is no longer chosen.
-  const chosen = useMemo(
-    () => [...selected].flatMap((id) => byId.get(id) ?? []).filter(tickable),
-    [selected, byId],
-  );
+  const chosen = [...selected].flatMap((id) => byId.get(id) ?? []).filter(tickable);
   const hidden = hiddenSelected(new Set(chosen.map((issue) => issue.id)), visible);
   const overLimit = chosen.length > LINEAR_IMPORT_MAX;
   const missing = chosen.filter((issue) => issue.criteria.length === 0);
@@ -197,12 +190,7 @@ export function ImportLinearModal({
   const toggle = (issue: LinearIssueRow) => {
     if (!tickable(issue)) return;
     forgetErrors();
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(issue.id)) next.delete(issue.id);
-      else next.add(issue.id);
-      return next;
-    });
+    setSelected((current) => toggled(current, issue.id));
   };
   const toggleGroup = (
     group: { rows: readonly LinearIssueRow[]; key: string; heading: string },
@@ -818,7 +806,7 @@ export function ImportLinearModal({
   return (
     <>
       <ImportFrame
-        opened={opened}
+        opened
         onClose={close}
         title={
           step.kind === 'ask'

@@ -7,7 +7,6 @@ import type {
 } from '@10db/contracts';
 import { Anchor, Button, Loader, Group, Menu, Stack, Text } from '@mantine/core';
 import { IconCheck, IconChevronDown } from '@tabler/icons-react';
-import { Link } from '@tanstack/react-router';
 import { createContext, use, useState } from 'react';
 import { useProjects } from '../../../../daemon/queries';
 import {
@@ -19,6 +18,7 @@ import { figmaNeedsConnect, useFigmaSignIns } from '../../../../daemon/sign-in-q
 import { useRemoteHost } from '../../../../hosts/remote-host';
 import { SettingsSectionKey } from '../../../settings/sections';
 import { AttachmentView } from './attachment-view';
+import { SettingsLink } from '../../../settings/settings-link';
 
 // Shape spec §10.3: an opened row shows what the session attached to it, each rendered inert. The
 // sidebar provides the view's attachments once, so the rows between don't pass them along.
@@ -289,20 +289,14 @@ function FigmaNotConnected() {
   return (
     <Text size="xs" c="dimmed">
       Figma isn't connected to this project's account{' · '}
-      <Anchor
+      <SettingsLink
+        section={SettingsSectionKey.McpServers}
+        focus="figma"
         size="xs"
         underline="always"
-        renderRoot={(props) => (
-          <Link
-            {...props}
-            to="/settings/$section"
-            params={{ section: SettingsSectionKey.McpServers }}
-            search={{ focus: 'figma' }}
-          />
-        )}
       >
         Connect Figma
-      </Anchor>
+      </SettingsLink>
     </Text>
   );
 }

@@ -45,9 +45,6 @@ describe('cardSummary', () => {
   });
 
   it('keeps a stopped repair on its original pull request and names every failed job', () => {
-    // Value: protects=the Board explains a submitted CI repair without promising an Inbox card;
-    //   fails_when=a repair loses its root stop or only names the aggregate; why_new=escaped bug;
-    //   no_claim=the job logs explain the failures
     const root = batchDto({
       id: mintId('Batch'),
       state: 'SHIPPED',

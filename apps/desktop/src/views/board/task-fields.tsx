@@ -77,10 +77,7 @@ export function KindSources({ value }: { readonly value: readonly TaskKind[] }) 
   return (
     <Text size="xs" c="dimmed" data-testid="kind-sources">
       {value
-        .map(
-          (k) =>
-            kindBadge(kinds.find((kind) => kind.key === k.key)?.label ?? k.key, k.source).label,
-        )
+        .map((k) => kindBadge(kinds.find((kind) => kind.key === k.key)?.label ?? k.key, k.source))
         .join(', ')}
     </Text>
   );

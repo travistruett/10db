@@ -467,6 +467,9 @@ export function ChatTab({
     changesChoice.set(chat.id, false);
     setChangesOpen(false);
   };
+  const quoteChange = (text: string): void => {
+    setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
+  };
   // Esc lets go of the highlight Why? left in the conversation, and that is all it does.
   const highlighted = why !== null;
   const clearWhy = (): void => {
@@ -518,8 +521,7 @@ export function ChatTab({
   // What the builder acts on is said once, in the screen's polite region, without the focus moving: a
   // card that has just arrived, a reply that finished, a stop and a pause. Streaming text never is.
   const say = (event: SessionEvent): void => {
-    const message = sessionAnnouncement(event);
-    if (message !== null) onAnnounce?.(message);
+    onAnnounce?.(sessionAnnouncement(event));
   };
   const seenCards = useRef(open.length);
   useEffect(() => {
@@ -773,9 +775,7 @@ export function ChatTab({
                 <ChangesPanel
                   changes={changes}
                   pullRequest={work.data?.pullRequest?.url ?? null}
-                  onQuote={(text) => {
-                    setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
-                  }}
+                  onQuote={quoteChange}
                 />
               ),
             }
@@ -1071,15 +1071,10 @@ export function ChatTab({
       )}
       <ChangesDrawer
         opened={changesOpen && !planOpen}
-        onClose={() => {
-          changesChoice.set(chat.id, false);
-          setChangesOpen(false);
-        }}
+        onClose={closeChanges}
         changes={changes}
         pullRequest={work.data?.pullRequest?.url ?? null}
-        onQuote={(text) => {
-          setDraft((now) => ({ ...now, text: withQuote(now.text, text) }));
-        }}
+        onQuote={quoteChange}
       />
     </Box>
   );

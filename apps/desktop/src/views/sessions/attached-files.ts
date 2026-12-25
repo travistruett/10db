@@ -1,5 +1,6 @@
 import type { ShapeFileDto } from '@10db/contracts';
 import { useSyncExternalStore } from 'react';
+import { createListeners } from '../../shell/listeners';
 
 // Files a builder dropped, picked or pasted that no message has carried yet: kept for the window, so a tab switch
 // finds them beside the composer, and an upload that finishes after one still lands. A fresh tab holds the files
@@ -7,13 +8,10 @@ import { useSyncExternalStore } from 'react';
 
 class WaitingFiles<T> {
   private readonly lists = new Map<string, readonly T[]>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListeners();
   private readonly none: readonly T[] = [];
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   /** The files waiting under `key`, the same array until they change. */
   readonly get = (key: string): readonly T[] => this.lists.get(key) ?? this.none;
@@ -22,7 +20,7 @@ class WaitingFiles<T> {
     const next = to(this.get(key));
     if (next.length === 0) this.lists.delete(key);
     else this.lists.set(key, next);
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   };
 
   /**

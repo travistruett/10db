@@ -1,6 +1,7 @@
 import { ChatId, ProjectId } from '@10db/contracts';
 import { useSyncExternalStore } from 'react';
 import { z } from 'zod';
+import { createListeners } from '../../shell/listeners';
 
 // The last tabs the builder closed, newest first, each with the place it held (sessions UI spec §5.6):
 // ⌘⇧T, All Tabs and the Inbox's Open Session reopen a tab where it was. Kept per window in
@@ -55,7 +56,7 @@ export function parseClosed(raw: string | null): readonly ClosedChat[] {
 }
 
 let held: readonly ClosedChat[] | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 function current(): readonly ClosedChat[] {
   held ??= parseClosed(localStorage.getItem(CLOSED_TABS_KEY));
@@ -69,7 +70,7 @@ function replace(next: readonly ClosedChat[]): void {
   } catch {
     // The stack is a convenience; nothing is lost but it.
   }
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 /** The window's closed tabs: the store behind All Tabs, ⌘⇧T and the Inbox's Open Session. */
@@ -86,8 +87,5 @@ export const closedTabs = {
 };
 
 export function useClosedTabs(): readonly ClosedChat[] {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  }, current);
+  return useSyncExternalStore(listeners.subscribe, current);
 }
