@@ -1,3 +1,4 @@
+import { ProjectDto, TaskDto } from '@10db/contracts';
 import type { z } from 'zod';
 
 /**
@@ -52,4 +53,25 @@ export function apiClient(url: string, token: string) {
     patch: <S extends z.ZodType>(path: string, schema: S, body?: unknown) =>
       call('PATCH', path, schema, body ?? {}),
   };
+}
+
+/** A shared-folder project over `repoPath` with one `src` area, made through the API. */
+export function seedProject(api: ReturnType<typeof apiClient>, repoPath: string) {
+  return api.post('/projects', ProjectDto, {
+    name: 'demo',
+    repoPath,
+    gateCommand: 'true',
+    workspaceMode: 'shared',
+    areas: [{ name: 'src', globs: ['src/**'] }],
+  });
+}
+
+/** A task in the `src` area of a `seedProject` project, made through the API. */
+export function seedTask(api: ReturnType<typeof apiClient>, projectId: string, title: string) {
+  return api.post(`/projects/${projectId}/tasks`, TaskDto, {
+    title,
+    acceptanceCriteria: ['x'],
+    areas: ['src'],
+    dependsOn: [],
+  });
 }

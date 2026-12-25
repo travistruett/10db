@@ -1,8 +1,8 @@
-import { ProjectDto, TaskDto, WorkstreamDto, WorkstreamState as S } from '@10db/contracts';
+import { TaskDto, WorkstreamDto, WorkstreamState as S } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
+import { apiClient, seedProject } from './api-client';
 import { createTempRepo, tempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
@@ -38,13 +38,7 @@ const api = () => apiClient(daemon.url, daemon.token);
 const send = (path: string) => api().send('POST', path, {});
 
 async function startedTask() {
-  const project = await api().post('/projects', ProjectDto, {
-    name: 'demo',
-    repoPath: repo.path,
-    gateCommand: 'true',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
+  const project = await seedProject(api(), repo.path);
   const task = await api().post(`/projects/${project.id}/tasks`, TaskDto, {
     title: 'held',
     acceptanceCriteria: ['x'],

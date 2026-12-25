@@ -22,7 +22,7 @@ import { storableRule } from '../src/permissions';
 import { silentLogger } from '../src/log';
 import { createGateSandbox } from '../src/sandbox';
 import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
+import { apiClient, seedProject } from './api-client';
 import { createTempRepo, FAKE_SRT, SANDBOXED, tempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
@@ -54,16 +54,6 @@ const api = () => apiClient(daemon.url, daemon.token);
 const send = (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) =>
   api().send(method, path, body, { [ANSWERER_HEADER]: Answerer.Builder });
 
-async function seedProject(): Promise<ProjectDto> {
-  return api().post('/projects', ProjectDto, {
-    name: 'demo',
-    repoPath: repo.path,
-    gateCommand: 'true',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
-}
-
 const hostsPath = (projectId: string) => `/projects/${projectId}/network-hosts`;
 const hostPath = (projectId: string, host: string) =>
   `${hostsPath(projectId)}/${encodeURIComponent(host)}`;
@@ -79,7 +69,7 @@ describe('POST /projects/:id/network-hosts: which hosts are accepted', () => {
   it('accepts a host and stores what a card answer stores', async () => {
     const input = 'Index.Crates.IO';
     const stored = 'index.crates.io';
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     const res = await send('POST', hostsPath(project.id), { host: input });
     expect(res.status).toBe(201);
     expect(NetworkHostDto.parse(res.body).host).toBe(stored);
@@ -99,7 +89,7 @@ describe('POST /projects/:id/network-hosts: which hosts are accepted', () => {
   });
 
   it('refuses a host with a message and stores nothing', async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     const before = await head();
     const res = await send('POST', hostsPath(project.id), { host: 'localhost' });
     expect(res.status).toBe(400);
@@ -110,14 +100,14 @@ describe('POST /projects/:id/network-hosts: which hosts are accepted', () => {
   });
 
   it('refuses a body without a host', async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     expect((await send('POST', hostsPath(project.id), {})).status).toBe(400);
   });
 });
 
 describe('network hosts of a project', () => {
   it('lists what was added, in the order added, and emits one event per change', async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     const before = await head();
     await send('POST', hostsPath(project.id), { host: 'index.crates.io' });
     await send('POST', hostsPath(project.id), { host: 'static.crates.io' });
@@ -136,7 +126,7 @@ describe('network hosts of a project', () => {
   });
 
   it('answers a duplicate with the existing host and adds no rule and no event', async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     const first = NetworkHostDto.parse(
       (await send('POST', hostsPath(project.id), { host: 'index.crates.io' })).body,
     );
@@ -151,7 +141,7 @@ describe('network hosts of a project', () => {
   });
 
   it('removes a host, with an event, and a second remove is a 404', async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     await send('POST', hostsPath(project.id), { host: 'index.crates.io' });
     await send('POST', hostsPath(project.id), { host: '*.crates.io' });
     const before = await head();
@@ -167,7 +157,7 @@ describe('network hosts of a project', () => {
   });
 
   it("lists a card answer's project rule, and removing the host removes every copy", async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     const rule = (workstreamId: WorkstreamId | null) =>
       daemon.state.write((ctx) =>
         insertPermissionRule(ctx, {
@@ -210,7 +200,7 @@ describe('network hosts of a project', () => {
   });
 
   it('keeps hosts apart per project', async () => {
-    const one = await seedProject();
+    const one = await seedProject(api(), repo.path);
     const other = await api().post('/projects', ProjectDto, {
       name: 'other',
       repoPath: createOtherRepo(),
@@ -236,7 +226,7 @@ describe('network hosts of a project', () => {
 
   // The lane temp dir needs a short root under the shared `/tmp`, which no sandbox can write.
   it.skipIf(SANDBOXED)("opens the gate sandbox's allowedDomains to an added host", async () => {
-    const project = await seedProject();
+    const project = await seedProject(api(), repo.path);
     await send('POST', hostsPath(project.id), { host: 'index.crates.io' });
     await send('POST', hostsPath(project.id), { host: 'static.crates.io' });
 

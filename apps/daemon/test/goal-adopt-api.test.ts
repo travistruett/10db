@@ -35,7 +35,7 @@ const api = () => apiClient(daemon.url, daemon.token);
 
 const post = (path: string, body: unknown) => api().send('POST', path, body);
 
-async function seed() {
+async function seed(extra: object = {}) {
   return await api().post('/projects', ProjectDto, {
     name: 'demo',
     repoPath: repo.path,
@@ -45,6 +45,7 @@ async function seed() {
       { name: 'repo', globs: ['**'] },
       { name: 'docs', globs: ['docs/**'] },
     ],
+    ...extra,
   });
 }
 
@@ -114,15 +115,7 @@ describe('POST /projects/:projectId/goals/adopt', () => {
   });
 
   it("runs the placement rule on the tasks it makes: an area in the project's isolate list gets a copy and a reason", async () => {
-    const project = await api().post('/projects', ProjectDto, {
-      name: 'demo',
-      repoPath: repo.path,
-      gateCommand: 'true',
-      workspaceMode: 'shared',
-      areas: [
-        { name: 'repo', globs: ['**'] },
-        { name: 'docs', globs: ['docs/**'] },
-      ],
+    const project = await seed({
       delivery: 'pull_request',
       prTitlePrefix: 'feat(app)',
       isolate: ['docs'],

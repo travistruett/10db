@@ -6,7 +6,6 @@ import {
   NetworkHostDto,
   OnboardingRunDto,
   OnboardingState,
-  ProjectDto,
   mintId,
 } from '@10db/contracts';
 import { getAppSetting, insertPermissionRule, listPermissionRules } from '@10db/db';
@@ -14,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
-import { apiClient } from './api-client';
+import { apiClient, seedProject } from './api-client';
 import { createTempRepo, tempDir, writeIn } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
 
@@ -50,16 +49,6 @@ const writeInRepo = (name: string, text: string) => writeIn(repo.path, name, tex
 
 const CRATES = 'source = "registry+https://github.com/rust-lang/crates.io-index"\n';
 
-async function createProject(): Promise<ProjectDto> {
-  return api().post('/projects', ProjectDto, {
-    name: 'demo',
-    repoPath: repo.path,
-    gateCommand: 'true',
-    workspaceMode: 'shared',
-    areas: [{ name: 'src', globs: ['src/**'] }],
-  });
-}
-
 const hostsPath = (projectId: string) => `/projects/${projectId}/network-hosts`;
 const listHosts = async (projectId: string) =>
   z.array(NetworkHostDto).parse((await send('GET', hostsPath(projectId))).body);
@@ -72,7 +61,7 @@ describe('hosts found when a project is added', () => {
     writeInRepo('Cargo.lock', CRATES);
     writeInRepo('.npmrc', 'registry=https://npm.corp.example.com/\n');
 
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
 
     const hosts = await listHosts(project.id);
     expect(hosts.map((h) => [h.host, h.source])).toEqual([
@@ -97,7 +86,7 @@ describe('hosts found when a project is added', () => {
   });
 
   it('allows nothing for a project whose files name no registry', async () => {
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
     expect(await listHosts(project.id)).toEqual([]);
   });
 
@@ -107,7 +96,7 @@ describe('hosts found when a project is added', () => {
       'registry=https://deploy:s3cr3t-token@npm.corp.example.com:8443/t/s3cr3t-token/\n//npm.corp.example.com/:_authToken=s3cr3t-token\n',
     );
 
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
 
     expect((await listHosts(project.id)).map((h) => h.host)).toEqual(['npm.corp.example.com']);
     const stored = JSON.stringify([
@@ -132,7 +121,7 @@ describe('hosts found when a project is added', () => {
 
 describe('where an allowed host came from', () => {
   it('says a typed host was added by the builder and a card’s rule came from a card', async () => {
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
     await send('POST', hostsPath(project.id), { host: 'typed.example.com' });
     daemon.state.write((ctx) =>
       insertPermissionRule(ctx, {
@@ -156,7 +145,7 @@ describe('POST /projects/:id/network-hosts/scan: looking again', () => {
 
   it('lists the hosts the files now name that are not allowed, each with its file, and allows none', async () => {
     writeInRepo('Cargo.lock', CRATES);
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
     // Add Project returns before its background read emits the final onboarding event.
     await vi.waitFor(
       async () => {
@@ -192,7 +181,7 @@ describe('POST /projects/:id/network-hosts/scan: looking again', () => {
   });
 
   it('allows a found host only once the builder allows it by name, as added by them', async () => {
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
     writeInRepo('Gemfile.lock', 'GEM\n  remote: https://rubygems.org/\n');
     expect(FoundList.parse((await send('POST', `${hostsPath(project.id)}/scan`)).body)).toEqual([
       { host: 'rubygems.org', file: 'Gemfile.lock' },
@@ -210,7 +199,7 @@ describe('POST /projects/:id/network-hosts/scan: looking again', () => {
 
   it('answers nothing when the files name nothing that is not allowed', async () => {
     writeInRepo('Cargo.lock', CRATES);
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
 
     const res = await send('POST', `${hostsPath(project.id)}/scan`);
 
@@ -218,7 +207,7 @@ describe('POST /projects/:id/network-hosts/scan: looking again', () => {
   });
 
   it('does not list a host a pattern the builder typed already allows', async () => {
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
     expect((await send('POST', hostsPath(project.id), { host: '*.crates.io' })).status).toBe(201);
     writeInRepo('Cargo.lock', CRATES);
     writeInRepo('Gemfile.lock', 'GEM\n  remote: https://rubygems.org/\n');
@@ -231,7 +220,7 @@ describe('POST /projects/:id/network-hosts/scan: looking again', () => {
 
   it('lists a host the builder removed again, without allowing it', async () => {
     writeInRepo('Cargo.lock', CRATES);
-    const project = await createProject();
+    const project = await seedProject(api(), repo.path);
     await send('DELETE', `${hostsPath(project.id)}/static.crates.io`);
 
     const res = await send('POST', `${hostsPath(project.id)}/scan`);
