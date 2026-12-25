@@ -710,6 +710,7 @@ export function BoardView() {
     !filterGoal &&
     (boardLayout(columns.data ?? [], shownTasks, statusOf).find(isDone)?.tasks.length ?? 0) >=
       LIST_SETTLED_WINDOW;
+  const searchMatchesNothing = search.trim() !== '' && columnsReady && visibleTasks.length === 0;
   const batchList = batches.data ?? [];
   const batchById = new Map(batchList.map((b) => [b.id, b]));
   const peers = new Map(taskList.map((t) => [t.id, t]));
@@ -847,7 +848,7 @@ export function BoardView() {
       (columnsReady && !columnsShown) ? (
         <BoardSkeleton projectId={project?.id ?? null} layout={layout} />
       ) : null}
-      {search.trim() !== '' && columnsReady && visibleTasks.length === 0 ? (
+      {searchMatchesNothing ? (
         <Group gap="xs">
           <Text size="sm" c="dimmed" role="status">
             No tasks match "{search.trim()}".
@@ -881,7 +882,8 @@ export function BoardView() {
           openable={shownTasks}
           goalTitles={filterGoal ? NO_GOAL_TITLES : goalTitles}
           searching={search.trim() !== ''}
-          olderDone={olderDone}
+          // Beside "No tasks match" when nothing does, so never in the Done column as well.
+          olderDone={olderDone && !searchMatchesNothing}
           onShowAllDone={() => {
             setHistoryOf(project.id);
           }}
