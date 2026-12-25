@@ -243,6 +243,8 @@ export function FactoryOverview({
           </Alert>
         )}
         <ProjectList
+          // Which projects start open is decided again when the filter changes.
+          key={filter ?? 'all'}
           entries={shown.map((project, i) => ({
             project,
             rows: rows.filter((r) => r.run.projectId === project.id),
