@@ -65,6 +65,9 @@ export interface Admission {
   readonly sentence: string | null;
 }
 
+/** A running app, with what stopping it frees of the container engine's memory. */
+export type StoppableApp = RunningApp & { readonly engineBytes: number };
+
 export interface AdmitInput {
   readonly needBytes: number;
   readonly needContainerBytes: number;
@@ -75,7 +78,7 @@ export interface AdmitInput {
   readonly engineFreeBytes: number | null;
   readonly engineTotalBytes: number | null;
   readonly floorBytes: number;
-  readonly running: readonly RunningApp[];
+  readonly running: readonly StoppableApp[];
   readonly holdFor: HoldFor;
 }
 
@@ -119,14 +122,18 @@ export function admitStart(i: AdmitInput): Admission {
 
   if (i.holdFor === HoldFor.Work) {
     const stops: AppTarget[] = [];
-    let freed = 0;
-    const short = Math.max(budgetShort, engineShort);
+    // Each shortage is eased only by what frees it: an app that holds none of the engine's memory frees none.
+    let overBudget = budgetShort;
+    let underFloor = engineShort;
     for (const app of critical ? [] : stoppable) {
-      if (freed >= short) break;
+      const eases =
+        (overBudget > 0 && (app.bytes ?? 0) > 0) || (underFloor > 0 && app.engineBytes > 0);
+      if (!eases) continue;
       stops.push(app.target);
-      freed += app.bytes ?? 0;
+      overBudget -= app.bytes ?? 0;
+      underFloor -= app.engineBytes;
     }
-    if (!critical && freed >= short && stops.length > 0)
+    if (overBudget <= 0 && underFloor <= 0 && stops.length > 0)
       return { kind: AdmissionKind.StopThenStart, stops, ask: null, sentence: why };
     return {
       kind: AdmissionKind.Skip,

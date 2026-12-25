@@ -106,6 +106,7 @@ import {
   copyBudgetBytes,
   expectedBytes,
   PRESSURE_CRITICAL,
+  type StoppableApp,
 } from './budget-rule';
 import { batchBusy, busyLaneCount } from './batch-busy';
 import { cutCopy, retireCut, type CutDeps } from './copy-cut';
@@ -1304,15 +1305,25 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
     refusesStop: refusalOf(entry),
   });
 
-  /** The running apps; for admission each counts only what stopping it frees: a lane copy's containers stay up. */
-  const runningApps = (forAdmission = false): RunningApp[] =>
+  const runningApps = (): RunningApp[] =>
+    [...entries.values()]
+      .filter((entry) => runsApp(entry) && entry.state === EntryState.Running)
+      .map(runningApp);
+
+  /** The running apps as admission reads them, each counting only what stopping it frees: a lane copy's containers stay up. */
+  const stoppableApps = (): StoppableApp[] =>
     [...entries.values()]
       .filter((entry) => runsApp(entry) && entry.state === EntryState.Running)
       .map((entry) => {
         const app = runningApp(entry);
-        return forAdmission && entry.bytes !== null && entry.owner.kind === 'batch'
-          ? { ...app, bytes: entry.bytes - entry.containerBytes }
-          : app;
+        return {
+          ...app,
+          bytes:
+            entry.bytes !== null && entry.owner.kind === 'batch'
+              ? entry.bytes - entry.containerBytes
+              : app.bytes,
+          engineBytes: entry.owner.kind === 'copy' ? entry.containerBytes : 0,
+        };
       });
 
   const inUseBytes = (): number =>
@@ -1429,7 +1440,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
           lastRead = memory?.engineFreeBytes;
           freed = 0;
         }
-        const mine = runningApps(true).filter((app) => app.copyId !== entry.copyId);
+        const mine = stoppableApps().filter((app) => app.copyId !== entry.copyId);
         const decision = admitStart({
           needBytes: need.bytes,
           needContainerBytes: need.containerBytes,
@@ -1543,7 +1554,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         engineFreeBytes: memory?.engineFreeBytes == null ? null : memory.engineFreeBytes + freed,
         engineTotalBytes: memory?.engineTotalBytes ?? null,
         floorBytes: memory?.floorBytes ?? 0,
-        running: runningApps(true),
+        running: stoppableApps(),
         holdFor: HoldFor.Builder,
       });
       if (choice === AppStartChoice.Cancel)
@@ -1955,7 +1966,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       engineFreeBytes: memory?.engineFreeBytes ?? null,
       engineTotalBytes: memory?.engineTotalBytes ?? null,
       floorBytes: memory?.floorBytes ?? 0,
-      running: runningApps(true).filter((app) => app.copyId !== entry?.copyId),
+      running: stoppableApps().filter((app) => app.copyId !== entry?.copyId),
       holdFor,
     });
     return { cost, warm, need, decision };
