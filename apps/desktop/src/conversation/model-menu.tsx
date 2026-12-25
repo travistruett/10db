@@ -25,11 +25,6 @@ export interface ModelMenuProps {
   readonly picked: string | null;
   /** The effort picked; null runs the model's own. */
   readonly effort: Effort | null;
-  /**
-   * Words for naming no model, where what runs is chosen later and per piece of work: a first item, picked
-   * until a model is. The caller passes a null `default`, and Effort lists what any offered model has.
-   */
-  readonly automatic?: string;
   /** A turn runs or waits: a change takes effect between turns, so the chip is off and says so. */
   readonly busy: boolean;
   readonly pending?: boolean;
@@ -56,7 +51,13 @@ export function ModelMenuItems({
   effort,
   automatic,
   onPick,
-}: Pick<ModelMenuProps, 'offered' | 'default' | 'picked' | 'effort' | 'automatic' | 'onPick'>) {
+}: Pick<ModelMenuProps, 'offered' | 'default' | 'picked' | 'effort' | 'onPick'> & {
+  /**
+   * Words for naming no model, where what runs is chosen later and per piece of work: a first item, picked
+   * until a model is. The caller passes a null `default`, and Effort lists what any offered model has.
+   */
+  readonly automatic?: string;
+}) {
   const models = useModels(null);
   const [query, setQuery] = useState('');
   const rows = new Map((models.data ?? []).map((row) => [row.model, row]));
@@ -170,7 +171,6 @@ export function ModelMenu({
   default: defaultModel,
   picked,
   effort,
-  automatic,
   busy,
   pending = false,
   error = null,
@@ -207,7 +207,7 @@ export function ModelMenu({
                 disabled={off}
                 rightSection={<IconChevronDown size={12} stroke={1.5} />}
               >
-                {chipLabel(inUse, effort, rows, automatic)}
+                {chipLabel(inUse, effort, rows)}
               </Button>
             </Menu.Target>
             <Menu.Dropdown>
@@ -216,7 +216,6 @@ export function ModelMenu({
                 default={defaultModel}
                 picked={picked}
                 effort={effort}
-                {...(automatic === undefined ? {} : { automatic })}
                 onPick={onPick}
               />
             </Menu.Dropdown>

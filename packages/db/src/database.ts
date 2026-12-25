@@ -36,12 +36,6 @@ export function openDatabase(
 /** The database's applied migrations disagree with the ones this build ships; it is not opened. */
 export class SchemaMismatchError extends Error {
   override readonly name: string = 'SchemaMismatchError';
-  readonly path: string;
-
-  constructor(path: string, message: string) {
-    super(message);
-    this.path = path;
-  }
 }
 
 /**
@@ -53,7 +47,6 @@ export class StaleSchemaBaselineError extends SchemaMismatchError {
 
   constructor(path: string) {
     super(
-      path,
       `${path} was made by a different build of 10db, which this one can't read. Nothing was changed. Keep the file: it holds your projects and tasks. Open the build of 10db you last used.`,
     );
   }
@@ -65,7 +58,6 @@ export class NewerSchemaError extends SchemaMismatchError {
 
   constructor(path: string) {
     super(
-      path,
       `${path} was migrated by a newer version of 10db. Run that version or a later one; this build leaves the database untouched.`,
     );
   }
@@ -80,7 +72,6 @@ export class PlaybookMoveMissingError extends SchemaMismatchError {
 
   constructor(path: string) {
     super(
-      path,
       `${path} holds model settings that a 10db release made before the playbook and has not moved them to it. Open a 10db build from #608 (f31017b6) through 81715524 once, so it moves the model settings to the playbook, then this one. Nothing was changed.`,
     );
   }
@@ -92,17 +83,13 @@ export class PlaybookMoveMissingError extends SchemaMismatchError {
  */
 export class DanglingRowsError extends SchemaMismatchError {
   override readonly name = 'DanglingRowsError';
-  readonly tables: Readonly<Record<string, number>>;
-
   constructor(path: string, tables: Readonly<Record<string, number>>) {
     const named = Object.entries(tables)
       .map(([table, rows]) => `${table} (${String(rows)})`)
       .join(', ');
     super(
-      path,
       `${path} holds rows that name a row that no longer exists: ${named}. 10db left the database as it was and will not upgrade it until those rows are removed.`,
     );
-    this.tables = tables;
   }
 }
 
@@ -120,11 +107,8 @@ function danglingRows(db: TendbDatabase): Record<string, number> {
 /** A migration left rows that reference a row that does not exist; the schema change is unsafe. */
 export class MigrationIntegrityError extends Error {
   override readonly name = 'MigrationIntegrityError';
-  readonly violations: number;
-
   constructor(path: string, violations: number) {
     super(`${path} has ${String(violations)} dangling foreign key reference(s) after migrating.`);
-    this.violations = violations;
   }
 }
 

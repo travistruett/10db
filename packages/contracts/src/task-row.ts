@@ -131,7 +131,6 @@ export function fromTaskRow(projectId: ProjectId, row: TaskRowDto): TaskDto {
     passId: row.passId ?? null,
     external: row.external ?? null,
     rigorSource: null,
-    rigorReason: null,
     effectiveRigorSource: EffectiveRigorSource.Default,
     effectiveRigorReason: null,
     kindsOff: [],

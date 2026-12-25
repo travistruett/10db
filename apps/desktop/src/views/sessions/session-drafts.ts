@@ -105,7 +105,7 @@ class SessionDrafts {
   }
 }
 
-const store = new SessionDrafts();
+export const sessionDrafts = new SessionDrafts();
 
 export const draftKey = {
   chat: (id: string): string => `chat:${id}`,
@@ -115,30 +115,16 @@ export const draftKey = {
 
 /** The draft of the tab `key`, and a way to change it. */
 export function useSessionDraft(key: string): [Draft, (change: DraftChange) => void] {
-  const draft = useSyncExternalStore(store.subscribe, () => store.get(key));
+  const draft = useSyncExternalStore(sessionDrafts.subscribe, () => sessionDrafts.get(key));
   return [
     draft,
     (change) => {
-      store.set(key, applyDraftChange(store.get(key), change));
+      sessionDrafts.set(key, applyDraftChange(sessionDrafts.get(key), change));
     },
   ];
 }
 
 /** Whether the fresh tab `id` holds anything the builder typed, pasted or dropped. */
 export function freshHolds(id: string): boolean {
-  return hasContent(store.get(draftKey.fresh(id))) || heldFiles.get(id).length > 0;
+  return hasContent(sessionDrafts.get(draftKey.fresh(id))) || heldFiles.get(id).length > 0;
 }
-
-export const sessionDrafts = {
-  get: (key: string): Draft => store.get(key),
-  set: (key: string, draft: Draft): void => {
-    store.set(key, draft);
-  },
-  move: (from: string, to: string): void => {
-    store.move(from, to);
-  },
-  requestSend: (key: string, request: SendRequest): void => {
-    store.requestSend(key, request);
-  },
-  takeSendRequest: (key: string): SendRequest | null => store.takeSendRequest(key),
-};

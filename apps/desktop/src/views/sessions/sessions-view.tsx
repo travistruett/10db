@@ -327,10 +327,6 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
     onSearch({ chat: chat.id }, false);
   };
 
-  const changeProject = (tab: FreshTabState, projectId: ProjectId): void => {
-    setFresh((tabsNow) => setFreshProject(tabsNow, tab.id, projectId));
-  };
-
   const makeTask = (row: PanelRow): void => {
     if (row.kind !== 'chat') return;
     // The Board files in the selected project, which a right-click on another project's row left alone.
@@ -558,7 +554,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
                 setFresh((tabsNow) => setFreshPlan(tabsNow, selected.tab.id, on));
               }}
               onProject={(projectId) => {
-                changeProject(selected.tab, projectId);
+                setFresh((tabsNow) => setFreshProject(tabsNow, selected.tab.id, projectId));
               }}
               onKnows={(knows) => {
                 setFresh((tabsNow) => setFreshKnows(tabsNow, selected.tab.id, knows));

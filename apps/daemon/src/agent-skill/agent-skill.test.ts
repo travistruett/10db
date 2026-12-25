@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEventBus, createStateStore, type StateStore } from '../events';
 import { silentLogger } from '../log';
 import { createAgentSkill, type AgentSkillPlacement } from './index';
-import { installedSkillDir } from './install';
 
 let root: string;
 let home: string;
@@ -49,7 +48,6 @@ describe('createAgentSkill', () => {
       installable: true,
       version: VERSION,
       installedVersion: VERSION,
-      installedPath: installedSkillDir(home),
       error: null,
     });
     expect(status.links.map((l) => l.state)).toEqual([

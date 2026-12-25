@@ -367,9 +367,9 @@ export function createChatService(deps: ChatServiceDeps): ChatService {
     deps.worktrees !== undefined;
   const previewOf = async (chat: ChatRow): Promise<ArchivePreviewDto> => {
     if (!ownsWorktree(chat) || deps.worktrees === undefined)
-      return { worktree: null, branch: chat.branch, uncommitted: [], ignored: [] };
+      return { branch: chat.branch, uncommitted: [], ignored: [] };
     const losses = await deps.worktrees.losses(chat);
-    return { worktree: chat.worktreePath, branch: chat.branch, ...losses };
+    return { branch: chat.branch, ...losses };
   };
   const refuseUnwarned = async (
     chat: ChatRow,

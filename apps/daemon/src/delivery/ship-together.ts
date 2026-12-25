@@ -211,7 +211,6 @@ export function shipTogetherOf(db: DbReader, taskId: TaskId): ShipTogetherDto | 
   const grouping = groupingOf(db, taskId);
   if (grouping === null) return null;
   return {
-    partnerId: grouping.partnerId,
     partnerTitle: getTask(db, grouping.partnerId).title,
     canSplit: grouping.canSplit,
   };

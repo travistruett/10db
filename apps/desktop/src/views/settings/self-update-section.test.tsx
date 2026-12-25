@@ -7,7 +7,6 @@ import { baseHandlers, daemonUrl, renderApp, server } from '../../test/daemon';
 it('shows automatic install off until the builder turns it on', async () => {
   const status = SelfUpdateStatusDto.parse({
     enabled: false,
-    isDefault: true,
     runningCommit: '1a2b3c4d5e6f708192a3b4c5d6e7f80910111213',
     availableCommit: null,
     readyCommit: null,

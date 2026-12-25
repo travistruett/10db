@@ -3,30 +3,9 @@ import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
-import { E2E_REPO, E2E_TOKEN } from './paths';
+import { E2E_TOKEN } from './paths';
 import { selectProject } from './select-project';
 import { createProject } from './shape-project';
-
-async function ensureProject(request: APIRequestContext) {
-  const headers = { Authorization: `Bearer ${E2E_TOKEN}` };
-  const listed = await request.get(`${daemonUrl}/projects`, { headers, maxRetries: 2 });
-  const projects: unknown = await listed.json();
-  if (Array.isArray(projects) && projects.length > 0) return;
-  const created = await request.post(`${daemonUrl}/projects`, {
-    headers,
-    data: {
-      name: 'e2e',
-      repoPath: E2E_REPO,
-      gateCommand: 'true',
-      areas: [{ name: 'greeting', globs: ['src/greeting/**'] }],
-      handoffPct: 40,
-      nudgePct: 50,
-      delivery: 'local',
-      workspaceMode: 'shared',
-    },
-  });
-  expect(created.ok()).toBe(true);
-}
 
 const AUTH = { Authorization: `Bearer ${E2E_TOKEN}` };
 
@@ -118,7 +97,7 @@ test('a builder allows two hosts, is refused localhost and removes them', async 
   page,
   request,
 }) => {
-  await ensureProject(request);
+  await createProject(request, 'network-hosts');
   const putBack = await withCodexBackup(request);
   try {
     await claudeIsInstalled(page);

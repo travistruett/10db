@@ -1285,8 +1285,6 @@ export const TaskDto = z.object({
   effectiveRigor: z.enum(Rigor),
   /** Who set the task's own rigor; null while it has none. */
   rigorSource: z.enum(RigorSource).nullable(),
-  /** The reason the one who set the rigor gave; null while the task has no rigor of its own. */
-  rigorReason: z.string().nullable(),
   /**
    * Where the rigor the task runs at comes from: the stored source when it has a rigor of its own, `rules`
    * when its kinds raised it, else `default` (the project's).

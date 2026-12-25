@@ -95,8 +95,8 @@ function sharedGlobs(
 /**
  * Why a row cannot be ticked beside what is, or null when it can: the pass is full, a ticked row or
  * the open pass (`inPass`, its pages) already holds one of its pages, or one of those can share a file
- * with one of them (named with both globs). Pass a ticked row the other ticks, so it is never blocked
- * by itself.
+ * with one of them (named with both globs). Ask only about a row that is not ticked, which would
+ * otherwise be blocked by itself.
  */
 export function blockedReason(
   row: { readonly pages: readonly string[] },
@@ -131,18 +131,6 @@ export function blockedReason(
     }
   }
   return null;
-}
-
-function without<T>(list: readonly T[], drop: (item: T) => boolean): T[] {
-  return list.filter((item) => !drop(item));
-}
-
-/** The picked rows with one row taken out, so a row is never blocked by itself. */
-export function othersOf(ticks: PickTicks, row: { page?: string; taskId?: TaskId }): PickTicks {
-  return {
-    pages: without(ticks.pages, (page) => page === row.page),
-    tasks: without(ticks.tasks, (task) => task.taskId === row.taskId),
-  };
 }
 
 /** When a page's files last changed, in words. */

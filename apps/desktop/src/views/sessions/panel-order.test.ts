@@ -1,7 +1,7 @@
 import { ChatId, NestedKnows, ProjectId, type ChatDto } from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { dropTarget, panelGroups, panelOrder, rowsInside, unfoldedRows } from './panel-order';
-import { foldedState, RowIcon, RowMark, type RowState } from './row-state';
+import { foldedState, RowMark, type RowState } from './row-state';
 import { draftKey } from './session-drafts';
 
 const PROJECT = ProjectId.parse('prj_01a1e181-e4df-726a-9cc7-a42620c8c988');
@@ -68,7 +68,6 @@ describe('the tree of open sessions', () => {
 
 describe('a folded session', () => {
   const state = (mark: RowMark | null, spoken = '', bold = false): RowState => ({
-    icon: RowIcon.Reading,
     mark,
     bold,
     dim: false,

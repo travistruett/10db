@@ -249,18 +249,6 @@ export const ShapeViewDto = z.object({
 });
 export type ShapeViewDto = z.infer<typeof ShapeViewDto>;
 
-/** Opens a conversation; the title is replaced by the first message's opening words. */
-export const ShapeInput = z.object({ title: z.string().min(1).max(200).optional() });
-export type ShapeInput = z.infer<typeof ShapeInput>;
-
-export const SHAPE_MESSAGE_MAX_CHARS = 20_000;
-
-export const ShapeMessageInput = z.object({ text: z.string().min(1).max(SHAPE_MESSAGE_MAX_CHARS) });
-export type ShapeMessageInput = z.infer<typeof ShapeMessageInput>;
-
-export const ShapeProposeResult = z.object({ status: z.enum(['started', 'ignored']) });
-export type ShapeProposeResult = z.infer<typeof ShapeProposeResult>;
-
 /**
  * The builder's cut of one milestone (a goal of the Plan): `needed` for the goal becomes tasks now, `later`
  * stays pending on the Plan until the milestones before it have merged, `cut` is dropped but keeps its

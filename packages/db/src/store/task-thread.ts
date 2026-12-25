@@ -32,7 +32,6 @@ import {
   insertItem,
   listItems,
   listUndeliveredMessages,
-  markItemPushedUnder,
   markItemsDelivered,
   markItemsTakenUnder,
   type ConversationItemRow,
@@ -185,14 +184,9 @@ function threadTask(db: DbReader, conversationId: ConversationRow['id'], what: s
 
 const toFileDto = (row: TaskFileRow): TaskFileDto => ({
   id: row.id,
-  taskId: row.taskId,
-  messageId: row.messageId,
   name: row.name,
   mediaType: row.mediaType,
   size: row.size,
-  sha256: row.sha256,
-  inlineSent: row.inlineSent,
-  createdAt: row.createdAt,
 });
 
 /** Where the text Send to Agent sends for a notice is kept, by the notice's id. */
@@ -440,18 +434,6 @@ export function markTaskMessagesPushed(ctx: WriteContext, ids: readonly TaskMess
     .set({ pushedAt: ctx.now, updatedAt: ctx.now })
     .where(inArray(schema.conversationItems.id, [...ids]))
     .run();
-}
-
-/**
- * Notes that the message was handed to a session now under the client uuid `uuid`, which it keeps
- * beside every earlier one: a conversation read back after a restart is matched against them.
- */
-export function markTaskMessagePushedUnder(
-  ctx: WriteContext,
-  id: TaskMessageId,
-  uuid: string,
-): void {
-  markItemPushedUnder(ctx, id, uuid);
 }
 
 /**

@@ -11,8 +11,8 @@ import { IconPlus, IconX } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { DataTable } from 'mantine-datatable';
 import { useState } from 'react';
-import { passKeys, setupKeys, useWorkbenchSetup } from '../../daemon/pass-queries';
-import { usePatchProject } from '../../daemon/queries';
+import { passKeys, useWorkbenchSetup } from '../../daemon/pass-queries';
+import { queryKeys, usePatchProject } from '../../daemon/queries';
 import { RaisedPanel } from '../../shell/raised-panel';
 import {
   LAST_COLUMN_PX,
@@ -62,13 +62,13 @@ export function FoundPages({
     }
     patch.mutate(body, {
       onError: () => {
-        void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.workbenchSetup(project.id) });
       },
       onSuccess: (saved) => {
-        queryClient.setQueryData<WorkbenchSetupDto>(setupKeys.of(project.id), (old) =>
+        queryClient.setQueryData<WorkbenchSetupDto>(queryKeys.workbenchSetup(project.id), (old) =>
           old === undefined ? old : settledSetup(old, saved),
         );
-        void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.workbenchSetup(project.id) });
         void queryClient.invalidateQueries({ queryKey: passKeys.start(project.id) });
       },
     });

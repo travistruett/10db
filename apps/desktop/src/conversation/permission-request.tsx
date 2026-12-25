@@ -54,13 +54,7 @@ const DIGIT = /^[1-5]$/;
 const isField = (target: EventTarget): boolean =>
   target instanceof HTMLElement && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT');
 
-function Request({
-  item,
-  onAnswered,
-}: {
-  readonly item: InboxItemDto;
-  readonly onAnswered: (() => void) | undefined;
-}) {
+function Request({ item }: { readonly item: InboxItemDto }) {
   const answer = useAnswerInbox();
   const noteRef = useRef<NoteHandle>(null);
   const [draft, setDraft] = useState<CardDraft>(EMPTY);
@@ -78,7 +72,6 @@ function Request({
     answer.mutate(
       { id: item.id, answer: cardAnswer(item, choice, draft.note, recording) },
       {
-        ...(onAnswered === undefined ? {} : { onSuccess: onAnswered }),
         onError: (failure) => {
           patch({
             error:
@@ -130,7 +123,6 @@ function Request({
         // A permission or question has no send-back note; only a check card does.
         sendBackNote=""
         onSendBackNote={() => undefined}
-        onNoteFocus={() => undefined}
         onSubmit={submit}
         // A permission or question always has options, so it is never dismissed.
         onDismiss={() => undefined}
@@ -148,13 +140,7 @@ export function pendingAsks(items: readonly InboxItemDto[]): InboxItemDto[] {
 }
 
 /** The question cards a conversation waits on, each keyed by its item so no draft passes to the next. */
-export function PermissionRequest({
-  items,
-  onAnswered,
-}: {
-  readonly items: readonly InboxItemDto[];
-  readonly onAnswered?: () => void;
-}) {
+export function PermissionRequest({ items }: { readonly items: readonly InboxItemDto[] }) {
   const questions = items.filter((item) => !isAsk(item));
   if (questions.length === 0) return null;
   return (
@@ -167,7 +153,7 @@ export function PermissionRequest({
       style={{ flex: 'none', maxHeight: '50%', overflowY: 'auto' }}
     >
       {questions.map((item) => (
-        <Request key={item.id} item={item} onAnswered={onAnswered} />
+        <Request key={item.id} item={item} />
       ))}
     </Stack>
   );
@@ -177,14 +163,12 @@ export function PermissionRequest({
 export function DockedAsk({
   items,
   onStop,
-  onAnswered,
   agentLabel,
 }: {
   readonly items: readonly InboxItemDto[];
   readonly onStop: () => void;
   /** The conversation's agent, named in the card's line to say what to do instead. */
   readonly agentLabel?: string;
-  readonly onAnswered?: () => void;
 }) {
   const asks = pendingAsks(items);
   const first = asks[0];
@@ -203,7 +187,6 @@ export function DockedAsk({
         item={first}
         queued={asks.length - 1}
         {...(agentLabel === undefined ? {} : { agentLabel })}
-        {...(onAnswered === undefined ? {} : { onAnswered })}
       />
       <Group justify="flex-end" mt="sm">
         <Button size="compact-xs" variant="subtle" color="gray" onClick={onStop}>

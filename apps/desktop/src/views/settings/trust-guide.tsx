@@ -2,7 +2,7 @@ import { JudgeKind } from '@10db/contracts';
 import { Badge, Divider, Group, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
 import { Fragment } from 'react';
 import { PageGuide, STILL_SURFACE, type PageGuideHandle } from '../../shell/page-guide';
-import { JUDGE_LABELS, TRUST_ROWS } from './trust-rows';
+import { JUDGE_LABELS, TRUST_PAGE_ROWS } from './trust-rows';
 
 export const TRUST_GUIDE = 'How trust works';
 
@@ -12,7 +12,7 @@ const SHOWN = ['web', 'yourSkills', 'yourPlugins'] as const;
 
 /** Three of the switches, on, as the page lists them. */
 function SwitchesPicture() {
-  const rows = TRUST_ROWS.filter((row) => SHOWN.some((key) => key === row.key));
+  const rows = TRUST_PAGE_ROWS.filter((row) => SHOWN.some((key) => key === row.key));
   return (
     <Stack gap={0} style={STILL_SURFACE}>
       {rows.map((row, index) => (

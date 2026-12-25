@@ -22,8 +22,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { IconMap2, IconTools } from '@tabler/icons-react';
 import { useState } from 'react';
-import { passKeys, setupKeys, useWorkbenchSetup } from '../../../daemon/pass-queries';
-import { usePatchProject } from '../../../daemon/queries';
+import { passKeys, useWorkbenchSetup } from '../../../daemon/pass-queries';
+import { queryKeys, usePatchProject } from '../../../daemon/queries';
 import { SettingsSectionKey } from '../../settings/sections';
 import { AreasSection, RenameList } from './areas-section';
 import {
@@ -336,17 +336,22 @@ export function WorkbenchSetup({ project, onCancel, onApplied }: WorkbenchSetupP
               apply.mutate(body, {
                 onSuccess: (saved) => {
                   // The start page's new-pages line goes at once; the repository is read again behind it.
-                  queryClient.setQueryData<WorkbenchSetupDto>(setupKeys.of(project.id), (old) =>
-                    old === undefined ? old : settledSetup(old, saved),
+                  queryClient.setQueryData<WorkbenchSetupDto>(
+                    queryKeys.workbenchSetup(project.id),
+                    (old) => (old === undefined ? old : settledSetup(old, saved)),
                   );
-                  void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
+                  void queryClient.invalidateQueries({
+                    queryKey: queryKeys.workbenchSetup(project.id),
+                  });
                   // The start page's Pages list is the project's pages: the ones just added join it.
                   void queryClient.invalidateQueries({ queryKey: passKeys.start(project.id) });
                   onApplied?.();
                 },
                 onError: () => {
                   // Keep the builder's ticks and edits, but replace the proposal they were based on.
-                  void queryClient.invalidateQueries({ queryKey: setupKeys.of(project.id) });
+                  void queryClient.invalidateQueries({
+                    queryKey: queryKeys.workbenchSetup(project.id),
+                  });
                 },
               });
             }}

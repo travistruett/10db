@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { AppUrl } from './entities';
-import { GitObjectName } from './git-names';
 import { PassTurnId, TaskId, TaskScreenId } from './ids';
 import { RouteSteps } from './page-story';
 
@@ -127,14 +126,9 @@ export const TaskScreenDto = z.object({
   /** The PNG's own size in pixels, read from its header. */
   width: z.int().min(1),
   height: z.int().min(1),
-  size: z.int().min(0),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  /** The kept commit (a pass turn's) or the folder's HEAD the picture was taken at. */
-  keptSha: GitObjectName.nullable(),
   /** Origin and path only: the query and fragment are dropped before it is kept. Null unless `lane`. */
   url: z.string().max(2048).nullable(),
-  /** The page's title when a lane's browser took the picture. Null unless `lane`. */
-  title: z.string().max(512).nullable(),
   /** What the lane said the picture shows. Null unless `lane`. */
   note: z.string().nullable(),
   createdAt: Timestamp,

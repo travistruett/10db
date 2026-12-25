@@ -53,7 +53,7 @@ import {
   getChat,
   getFile,
   insertFiles,
-  markShapeFilesTold,
+  markFilesTold,
   listFiles,
   listItemsOfKind,
   planIdOfChat,
@@ -880,7 +880,7 @@ export function createShapeService(deps: ShapeServiceDeps): ShapeService {
           ]);
           if (made === undefined) throw new Error('insertFiles wrote no row for one file');
           // The message that carries it names it, so a plan made later does not tell the agent of it again.
-          markShapeFilesTold(ctx, [made.id]);
+          markFilesTold(ctx, [made.id]);
           return made;
         });
         if (checked.mediaType === ShapeFileKind.Pdf)

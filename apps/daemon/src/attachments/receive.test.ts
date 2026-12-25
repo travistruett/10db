@@ -58,7 +58,9 @@ it('keeps a file added twice once, under one row', async () => {
 
   expect(second.id).toBe(first.id);
   expect(first).toMatchObject({ name: 'spec.md', size: 18, description: 'The spec' });
-  expect(listTaskAttachments(state.db, taskId)).toHaveLength(1);
-  expect(filesLeft()).toEqual([`${first.sha256}.md`]);
-  expect(existsSync(join(taskFilesDir(data.path, taskId), `${first.sha256}.md`))).toBe(true);
+  const rows = listTaskAttachments(state.db, taskId);
+  expect(rows).toHaveLength(1);
+  const kept = `${rows[0]?.sha256 ?? ''}.md`;
+  expect(filesLeft()).toEqual([kept]);
+  expect(existsSync(join(taskFilesDir(data.path, taskId), kept))).toBe(true);
 });

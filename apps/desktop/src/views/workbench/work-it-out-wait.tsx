@@ -77,9 +77,7 @@ export function WorkItOutWait({
           {refusal}
         </Text>
       )}
-      <Collapse expanded={open}>
-        {open ? <WorkItOut projectId={pass.projectId} place="workbench" /> : null}
-      </Collapse>
+      <Collapse expanded={open}>{open ? <WorkItOut projectId={pass.projectId} /> : null}</Collapse>
     </Stack>
   );
 }

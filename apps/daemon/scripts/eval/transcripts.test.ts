@@ -68,7 +68,6 @@ describe('keepTranscripts', () => {
 
     expect(kept.kept).toEqual([{ sessionId: 'ses_a', spawns: 1 }]);
     expect(kept.missing).toEqual(['ses_b', 'ses_c']);
-    expect(kept.unsupported).toEqual(['ses_d']);
     expect(readFileSync(join(into, 'ses_a.jsonl'), 'utf8')).toContain('Agent');
     expect(existsSync(join(into, 'ses_a', 'subagents', 'agent-a.jsonl'))).toBe(true);
   });

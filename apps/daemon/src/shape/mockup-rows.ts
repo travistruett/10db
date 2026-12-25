@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { isShapePictureType, type ShapeId } from '@10db/contracts';
+import { isShapeImage, type ShapeId } from '@10db/contracts';
 import {
   listShapeFiles,
   MOCKUP_KINDS,
@@ -22,7 +22,7 @@ export function pictureOf(
 ): { readonly file: ShapeFileRow; readonly bytes: Uint8Array<ArrayBuffer> } | null {
   if (row.kind !== 'image') return null;
   const file = listShapeFiles(db, shapeId).find((f) => f.id === row.body);
-  if (file === undefined || !isShapePictureType(file.mediaType)) return null;
+  if (file === undefined || !isShapeImage(file.mediaType)) return null;
   try {
     return { file, bytes: readFileSync(file.storedPath) };
   } catch {

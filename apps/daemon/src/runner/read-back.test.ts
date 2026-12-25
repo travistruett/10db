@@ -16,7 +16,7 @@ import {
   insertTask,
   insertWorkstream,
   listTaskThread,
-  markTaskMessagePushedUnder,
+  markItemPushedUnder,
   markTaskMessagesPushed,
   patchWorkstream,
   seedAccount,
@@ -90,7 +90,7 @@ function message(body: string, uuids: readonly string[] | 'by id'): TaskMessageI
   return state.write((ctx) => {
     const m = insertBuilderMessage(ctx, taskId, { body, files: [] });
     if (uuids === 'by id') markTaskMessagesPushed(ctx, [m.id]);
-    else for (const uuid of uuids) markTaskMessagePushedUnder(ctx, m.id, uuid);
+    else for (const uuid of uuids) markItemPushedUnder(ctx, m.id, uuid);
     return m.id;
   });
 }

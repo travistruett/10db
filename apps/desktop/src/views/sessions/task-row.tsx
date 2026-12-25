@@ -85,17 +85,10 @@ function OpenOnBoard({ taskId }: { readonly taskId: TaskId }) {
   );
 }
 
-/** Whether the daemon can still take the task's change back: unknown reads as yes, and the daemon decides. */
-function useUnstarted(projectId: ProjectId, taskId: TaskId | null): boolean {
+/** The task the row names, from its project's list; undefined while unknown. */
+function useListedTask(projectId: ProjectId, taskId: TaskId | null) {
   const tasks = useTasks(projectId, useNamedReach(projectId, taskId === null ? [] : [taskId]));
-  if (taskId === null) return false;
-  const task = tasks.data?.find((t) => t.id === taskId);
-  return task === undefined || UNSTARTED.has(task.boardStatus);
-}
-
-function useTaskTitle(projectId: ProjectId, taskId: TaskId): string | null {
-  const tasks = useTasks(projectId, useNamedReach(projectId, [taskId]));
-  return tasks.data?.find((t) => t.id === taskId)?.title ?? null;
+  return tasks.data?.find((t) => t.id === taskId);
 }
 
 interface Line {
@@ -121,8 +114,9 @@ export function TaskRow({
   const patchTask = usePatchTask();
   const patchChat = usePatchChat();
   const taskId = result.kind === 'title' ? null : result.taskId;
-  const unstarted = useUnstarted(context.projectId, taskId);
-  const startedTitle = useTaskTitle(context.projectId, taskId ?? ('' as TaskId));
+  const task = useListedTask(context.projectId, taskId);
+  // Whether the daemon can still take the task's change back: unknown reads as yes, and the daemon decides.
+  const unstarted = taskId !== null && (task === undefined || UNSTARTED.has(task.boardStatus));
   // Whether Undo has run outlives the row: a windowed list unmounts rows that scroll away.
   const [undone, markUndone] = useAllowed(`${rowId}:undone`);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -156,7 +150,7 @@ export function TaskRow({
       case 'start':
         return {
           dot: false,
-          title: `Started ${startedTitle ?? 'a task'}`,
+          title: `Started ${task?.title ?? 'a task'}`,
           meta: '',
           board: result.taskId,
           undo: null,

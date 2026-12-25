@@ -83,7 +83,6 @@ export function chipLabel(
 export function splitModels(
   offered: readonly ShapeModelOption[],
   inUse: string | null,
-  max: number = MAIN_MODELS_MAX,
 ): { readonly main: readonly string[]; readonly more: readonly string[] } {
   const strongestFirst = [...LIST_TIER_ORDER.slice(0, -1).reverse(), null].flatMap((tier) =>
     offered.filter((o) => o.tier === tier).map((o) => o.model),
@@ -92,7 +91,7 @@ export function splitModels(
     inUse !== null && offered.some((o) => o.model === inUse) ? [inUse] : [],
   );
   for (const model of strongestFirst) {
-    if (main.size >= max) break;
+    if (main.size >= MAIN_MODELS_MAX) break;
     main.add(model);
   }
   const order = offered.map((o) => o.model);

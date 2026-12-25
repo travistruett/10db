@@ -56,12 +56,9 @@ function selectItems(db: DbReader, where: SQL | undefined): QaChecklistItemDto[]
   return db
     .select({
       id: schema.qaChecklistItems.id,
-      projectId: schema.qaChecklistItems.projectId,
-      goalId: schema.qaChecklistItems.goalId,
       taskId: schema.qaChecklistItems.taskId,
       taskTitle: schema.tasks.title,
       step: schema.qaChecklistItems.step,
-      addedAt: schema.qaChecklistItems.createdAt,
       doneAt: schema.qaChecklistItems.doneAt,
     })
     .from(schema.qaChecklistItems)

@@ -63,7 +63,3 @@ export type AppPhase = ValueOf<typeof AppPhase>;
 /** Where the builder looks at a running app. */
 export const AppOpenHow = { Preview: 'preview', Browser: 'browser' } as const;
 export type AppOpenHow = ValueOf<typeof AppOpenHow>;
-
-/** Where a Mark Up note on an opened app goes. */
-export const NotesTo = { Page: 'page', Task: 'task' } as const;
-export type NotesTo = ValueOf<typeof NotesTo>;

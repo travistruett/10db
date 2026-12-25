@@ -172,7 +172,6 @@ export function SessionRow({
         className={`${classes['row'] ?? ''} ${classes['nested'] ?? ''}`}
         data-selected={selected ? '' : undefined}
         data-state={state?.mark ?? 'idle'}
-        data-place={state?.icon}
         data-level={level}
         data-fold={fold === undefined ? undefined : fold.open ? 'open' : 'closed'}
         aria-describedby={sortable.attributes['aria-describedby']}

@@ -74,7 +74,6 @@ const ID_SCHEMAS = {
   SkippedAction: idSchema(['skp'], 'SkippedActionId'),
   Assumption: idSchema(['asm'], 'AssumptionId'),
   SkipListing: idSchema(['skl'], 'SkipListingId'),
-  RunHost: idSchema(['rhs'], 'RunHostId'),
   TrustGrant: idSchema(['tgr'], 'TrustGrantId'),
   TrustPrecedent: idSchema(['tpd'], 'TrustPrecedentId'),
   Device: idSchema(['dev'], 'DeviceId'),
@@ -148,7 +147,6 @@ const ID_PREFIX = {
   SkippedAction: 'skp',
   Assumption: 'asm',
   SkipListing: 'skl',
-  RunHost: 'rhs',
   TrustGrant: 'tgr',
   TrustPrecedent: 'tpd',
   Device: 'dev',
@@ -299,8 +297,6 @@ export const AssumptionId = ID_SCHEMAS.Assumption;
 export type AssumptionId = IdOf<'Assumption'>;
 export const SkipListingId = ID_SCHEMAS.SkipListing;
 export type SkipListingId = IdOf<'SkipListing'>;
-export const RunHostId = ID_SCHEMAS.RunHost;
-export type RunHostId = IdOf<'RunHost'>;
 export const TrustGrantId = ID_SCHEMAS.TrustGrant;
 export type TrustGrantId = IdOf<'TrustGrant'>;
 export const TrustPrecedentId = ID_SCHEMAS.TrustPrecedent;

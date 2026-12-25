@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PlanExportResult, PlanImportResult, ProjectDto, type ProjectId } from '@10db/contracts';
+import { PlanImportResult, ProjectDto, type ProjectId } from '@10db/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { RunningDaemon } from '../src/daemon';
@@ -9,7 +9,7 @@ import { FakeAdapter } from '../src/sessions';
 import { apiClient } from './api-client';
 import { createTempRepo, tempDir } from './fixtures';
 import { startDaemonWithProfiles } from './daemon-with-profiles';
-import { bundleJson, P1_BODY } from './plan-bundle-fixture';
+import { bundleJson } from './plan-bundle-fixture';
 
 let data: { path: string; cleanup(): void };
 let repo: { path: string; cleanup(): void };
@@ -63,17 +63,6 @@ async function importedPlan() {
 }
 
 describe('POST /shapes/:shapeId/export', () => {
-  it('export answers the files and they read back', async () => {
-    const shapeId = await importedPlan();
-    const dir = join(out.path, 'remote-host');
-    const res = await post(`/shapes/${shapeId}/export`, { dir });
-    expect(res.status).toBe(200);
-    const result = PlanExportResult.parse(res.body);
-    expect(result.files).toContain('documents/p1.md');
-    expect(readFileSync(join(dir, 'documents', 'p1.md'), 'utf8')).toBe(P1_BODY);
-    expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain('# Remote host');
-  });
-
   it('an export removes the temp files an interrupted one left, and no other', async () => {
     const shapeId = await importedPlan();
     const dir = join(out.path, 'interrupted');

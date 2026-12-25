@@ -31,8 +31,6 @@ import {
   insertFiles,
   listFiles,
   listUntoldFiles,
-  markFilesTold,
-  markFilesUnreadableTold,
   type ConversationFileRow,
 } from './conversation-files';
 import { getItem, insertItem, listItems, type ConversationItemRow } from './conversation-items';
@@ -47,29 +45,23 @@ import { shapeItemOf, shapeMessageOf } from './transcript-kinds';
 // --- The conversation ---------------------------------------------------------------------------
 
 export interface ShapePatch {
-  readonly title?: string;
   readonly state?: ShapeState;
   /** The Claude Code session the conversation resumes; null forgets it. */
   readonly sdkSessionId?: string | null;
   readonly round?: number;
-  /** The model alias the builder chose; null goes back to the `plan` role's. */
-  readonly model?: string | null;
 }
 
 /** Changes a conversation and announces it; its session and model are kept on its conversation row. */
 export function patchShape(ctx: WriteContext, id: ShapeId, patch: ShapePatch): ShapeDto {
   const before = getShape(ctx.tx, id);
-  const { sdkSessionId, model, ...own } = patch;
+  const { sdkSessionId, ...own } = patch;
   ctx.tx
     .update(schema.shapes)
     .set({ ...own, updatedAt: ctx.now })
     .where(eq(schema.shapes.id, id))
     .run();
-  if (sdkSessionId !== undefined || model !== undefined)
-    patchConversation(ctx, shapeConversation(ctx.tx, id).id, {
-      ...(sdkSessionId === undefined ? {} : { providerSessionId: sdkSessionId }),
-      ...(model === undefined ? {} : { model }),
-    });
+  if (sdkSessionId !== undefined)
+    patchConversation(ctx, shapeConversation(ctx.tx, id).id, { providerSessionId: sdkSessionId });
   ctx.emit({
     type: EventType.ShapeChanged,
     entityType: 'shape',
@@ -103,15 +95,13 @@ export function insertShapeMessage(
     readonly author: ShapeMessageAuthor;
     readonly kind: ShapeMessageKind;
     readonly body: string;
-    /** A builder message waits for a turn to take it, rather than reading as delivered now. */
-    readonly queued?: boolean;
     /** What a press asks the session to do, which makes it a turn starter (Propose, Rehearse). */
     readonly prompt?: string;
     /** The tasks a Rehearse press lists, each at the hash it was proposed at. */
     readonly rehearsing?: readonly { readonly taskKey: string; readonly hash: string }[];
   },
 ): ShapeMessageDto {
-  const { queued, prompt, rehearsing, ...message } = input;
+  const { prompt, rehearsing, ...message } = input;
   const shape = getShape(ctx.tx, shapeId);
   const builderText =
     message.author === ShapeMessageAuthor.Builder && message.kind === ShapeMessageKind.Text;
@@ -133,7 +123,7 @@ export function insertShapeMessage(
   const row = insertItem(ctx, shapeConversation(ctx.tx, shapeId).id, {
     ...item,
     body: pressed,
-    deliveredAt: builderText && queued !== true ? ctx.now : null,
+    deliveredAt: builderText ? ctx.now : null,
   });
   ctx.emit({
     type: EventType.ShapeChanged,
@@ -311,19 +301,6 @@ export function listUntoldShapeFiles(db: DbReader, shapeId: ShapeId): ShapeFileR
   return listUntoldFiles(db, shapeConversation(db, shapeId).id)
     .filter(isPlanFile)
     .map((row) => toShapeFile(shapeId, row));
-}
-
-/** Records that a turn carried these files to Claude; one already told keeps its first time. */
-export function markShapeFilesTold(ctx: WriteContext, ids: readonly ConversationFileId[]): void {
-  markFilesTold(ctx, ids);
-}
-
-/** Records that a notice named these images as ones Claude can't Read; one already named keeps its first time. */
-export function markShapeFilesUnreadableTold(
-  ctx: WriteContext,
-  ids: readonly ConversationFileId[],
-): void {
-  markFilesUnreadableTold(ctx, ids);
 }
 
 export function countShapeFiles(db: DbReader, shapeId: ShapeId): number {

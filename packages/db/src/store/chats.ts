@@ -145,7 +145,6 @@ function workOf(row: ChatRow): ChatWork | null {
   return {
     place: row.workPlace,
     branch: row.branch,
-    base: row.baseHead,
     worktree: row.worktreePath,
     askedAt: row.workAskedAt,
   };

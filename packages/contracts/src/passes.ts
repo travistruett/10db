@@ -193,9 +193,6 @@ export const PassDto = z.object({
 });
 export type PassDto = z.infer<typeof PassDto>;
 
-/** A git object name: what a kept commit, a pass's start or a branch tip is. */
-const Sha = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
-
 /** How a turn ended: Ready for the builder, stopped by the builder, or unable to go on. */
 export const PassTurnEnding = { Ready: 'ready', Stopped: 'stopped', Failed: 'failed' } as const;
 export type PassTurnEnding = (typeof PassTurnEnding)[keyof typeof PassTurnEnding];
@@ -223,9 +220,9 @@ export const PassTurnDto = z.object({
   ending: z.enum(PassTurnEnding).nullable(),
   settledAt: Timestamp.nullable(),
   /** The task's kept commit after this turn; null while the task has never changed a page file. */
-  keptSha: Sha.nullable(),
+  keptSha: GitObjectName.nullable(),
   /** The pass branch tip the turn's work was compared with; null until the work is kept. */
-  keptBaseSha: Sha.nullable(),
+  keptBaseSha: GitObjectName.nullable(),
   /** The highest shared-change number granted in the pass when the turn ended; null with none. */
   sharedSeq: z.int().min(0).nullable(),
   check: z.enum(PassTurnCheck),
@@ -259,8 +256,8 @@ export const PassCheckDetail = z.object({
   taskId: TaskId,
   workstreamId: WorkstreamId,
   turnId: PassTurnId,
-  keptSha: Sha.nullable(),
-  keptBaseSha: Sha,
+  keptSha: GitObjectName.nullable(),
+  keptBaseSha: GitObjectName,
   turnFiles: z.array(PassFileChange),
   pageFiles: z.array(PassFileChange),
 });
@@ -585,7 +582,7 @@ export const TakeOutResultDto = z.object({
    */
   tookOut: z.boolean(),
   /** The task's kept commit, now at its kept ref; null when it never changed a page file. */
-  keptSha: Sha.nullable(),
+  keptSha: GitObjectName.nullable(),
   stillChanging: z.array(z.string()),
   /** The files the put-back left as they are, because they changed after they were checked. */
   left: z.array(z.string()),
