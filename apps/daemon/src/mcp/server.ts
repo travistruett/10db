@@ -139,12 +139,7 @@ function laneTools(
       },
       workstreamId,
     );
-    tools.push({
-      name: check.name,
-      description: check.description,
-      schema: check.schema,
-      run: (input) => check.run(CheckDesignInput.parse(input)),
-    });
+    tools.push({ ...check, run: (input) => check.run(CheckDesignInput.parse(input)) });
   }
   // The task setting up its project's picture sign-in is offered the tool that saves a dev login.
   if (deps.signInSetup !== undefined && offersSignInSetup(deps.state.db, workstreamId)) {
@@ -152,12 +147,7 @@ function laneTools(
       { db: deps.state.db, signInSetup: deps.signInSetup },
       workstreamId,
     );
-    tools.push({
-      name: save.name,
-      description: save.description,
-      schema: save.schema,
-      run: (input) => save.run(SaveDevLoginInput.parse(input)),
-    });
+    tools.push({ ...save, run: (input) => save.run(SaveDevLoginInput.parse(input)) });
   }
   // A pass copy's setup task is offered the two tools that end its session.
   if (deps.copySetup !== undefined) {
@@ -182,13 +172,7 @@ function laneTools(
     }
   }
   // An onboarding repair's lane is offered the two tools that prove its fix or end it.
-  for (const tool of deps.onboardingTools?.(workstreamId) ?? [])
-    tools.push({
-      name: tool.name,
-      description: tool.description,
-      schema: tool.schema,
-      run: (input) => tool.run(input),
-    });
+  tools.push(...(deps.onboardingTools?.(workstreamId) ?? []));
   // A lane with a sandbox can ask the builder to read a folder outside its copy, in a read-only step too.
   const readRequest = deps.readRequestFor?.(sessionId);
   if (readRequest !== undefined) tools.push(requestReadTool(readRequest));

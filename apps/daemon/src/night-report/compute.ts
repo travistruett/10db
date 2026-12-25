@@ -240,6 +240,7 @@ export function computeNightReport(
     const held = heldHours(projectRuns, sinceMs, untilMs);
     const idle = lane === undefined ? 0 : sum(lane.eligibleByKind);
     if (lane !== undefined) laneByName.set(project.name, lane);
+    const leads = verified.flatMap((r) => (r.leadHours === null ? [] : [r.leadHours]));
 
     projects.push({
       projectId: project.id,
@@ -248,19 +249,7 @@ export function computeNightReport(
       groups: groupOf(cohort),
       verifiedLandings: verified.length,
       unverifiedLandings: roots.filter((r) => r.landing === Landing.Unverified).length,
-      lead: {
-        median: orNull(
-          median(verified.flatMap((r) => (r.leadHours === null ? [] : [r.leadHours]))),
-          round,
-        ),
-        p90: orNull(
-          quantile(
-            verified.flatMap((r) => (r.leadHours === null ? [] : [r.leadHours])),
-            0.9,
-          ),
-          round,
-        ),
-      },
+      lead: { median: orNull(median(leads), round), p90: orNull(quantile(leads, 0.9), round) },
       loopFiledRuns,
       loopFiledRunsWithoutRoot,
       roots,

@@ -31,7 +31,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import { z } from 'zod';
-import { indexSections, sectionText } from '../plan-record';
+import { anchorCheckDto, indexSections, sectionText } from '../plan-record';
 import type { ToolHandlers } from './tools';
 
 // A lane's read-only tools over its task's Plan. Every lookup is keyed by the Plan the task was made
@@ -131,17 +131,7 @@ export function createPlanToolHandlers(
               ? []
               : listAnchorChecks(db, workstreamId, base)
                   .filter((c) => c.entryKey === key && c.entryVersion === entry.version)
-                  .map((c) => ({
-                    entryKey: c.entryKey,
-                    entryVersion: c.entryVersion,
-                    anchorIndex: c.anchorIndex,
-                    result: c.result,
-                    line: c.line,
-                    checkedCommit: c.checkedCommit,
-                    note: c.note,
-                    workstreamId: c.workstreamId,
-                    at: c.createdAt,
-                  }));
+                  .map(anchorCheckDto);
           return {
             kind: entry.kind,
             key,
