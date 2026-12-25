@@ -11,7 +11,7 @@ import { daemonUrl } from './daemon-url';
 import { escapeMenu } from './escape-menu';
 import { E2E_DATA } from './paths';
 import { sendLine } from './new-plan-session';
-import { Tasks, Workstreams } from './session-fixtures';
+import { PICTURE, Tasks, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
 import { selectProject } from './select-project';
@@ -322,10 +322,7 @@ test.describe.serial('New Plan', () => {
     await page.locator('input[type=file]').setInputFiles({
       name: 'density.png',
       mimeType: 'image/png',
-      buffer: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
-        'base64',
-      ),
+      buffer: PICTURE,
     });
     await sendLine(page, 'pin the picture');
     await expect(page.getByText('Pinned the picture.', { exact: true })).toBeVisible();
@@ -684,10 +681,7 @@ test.describe.serial('New Plan', () => {
     await composerFiles(page).setInputFiles({
       name: 'shot.png',
       mimeType: 'image/png',
-      buffer: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
-        'base64',
-      ),
+      buffer: PICTURE,
     });
     await expect(page.getByText('shot.png').first()).toBeVisible();
     expect(await plan()).toBeNull();

@@ -6,7 +6,7 @@ import { inConversationColumn } from './conversation-column';
 import { daemonUrl } from './daemon-url';
 import { sendLine } from './new-plan-session';
 import { expectAccessible } from './expect-accessible';
-import { FILES, Tasks, Workstreams } from './session-fixtures';
+import { FILES, PICTURE, Tasks, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
 import { selectProject } from './select-project';
@@ -19,12 +19,6 @@ import { selectProject } from './select-project';
 // sessions-radar. Each test stands alone, so a worker may run them in any order.
 
 const FIRST_LINE = 'Why does login fail after sleep?';
-
-/** A real 1×1 PNG: the daemon reads the bytes, not the name. */
-const PICTURE = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
-  'base64',
-);
 
 const OpenChats = z.array(z.looseObject({ projectId: z.string(), conversationId: z.string() }));
 const SentItems = z.looseObject({
@@ -333,13 +327,8 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   await page.getByRole('menuitem', { name: 'Archive' }).click();
   await expect(sessionRow(page, /Login fails after sleep/)).toHaveCount(0);
 
-  // The announcer said a reply and a question, and nothing it should not.
-  const announced = await page.evaluate(
-    () => (window as unknown as { announced: string[] }).announced,
-  );
-  expect(
-    [...saidBeforeReload, ...announced].some((line) => line.startsWith('Claude Code replied:')),
-  ).toBe(true);
+  // The announcer said a reply.
+  expect(saidBeforeReload.some((line) => line.startsWith('Claude Code replied:'))).toBe(true);
 });
 
 const WorkstreamNotices = z.array(
