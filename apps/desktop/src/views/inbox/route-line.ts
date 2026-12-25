@@ -35,7 +35,7 @@ export function recipientsOf(item: InboxItemDto, people: readonly PersonDto[]): 
 }
 
 /** The people the builder asked who have no Slack: the daemon keeps such a card, and names them in `copyFor`. */
-export function copyPeople(item: InboxItemDto, people: readonly PersonDto[]): PersonDto[] {
+function copyPeople(item: InboxItemDto, people: readonly PersonDto[]): PersonDto[] {
   return item.copyFor.flatMap((handle) => {
     const person = people.find((p) => p.handle === handle);
     return person === undefined ? [] : [person];
