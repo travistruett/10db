@@ -26,6 +26,7 @@ const WEB_FRAMEWORKS = [
 const MANAGERS: readonly { lockfile: string; run: (dir: string, script: string) => string }[] = [
   { lockfile: 'pnpm-lock.yaml', run: (dir, s) => `pnpm --dir ${dir} run ${s}` },
   { lockfile: 'package-lock.json', run: (dir, s) => `npm --prefix ${dir} run ${s}` },
+  { lockfile: 'npm-shrinkwrap.json', run: (dir, s) => `npm --prefix ${dir} run ${s}` },
   { lockfile: 'yarn.lock', run: (dir, s) => `yarn --cwd ${dir} ${s}` },
   { lockfile: 'bun.lock', run: (dir, s) => `bun run --cwd ${dir} ${s}` },
   { lockfile: 'bun.lockb', run: (dir, s) => `bun run --cwd ${dir} ${s}` },
