@@ -52,7 +52,6 @@ export interface NightReportRunRows {
   readonly shippedAtLimit: boolean;
   readonly transitions: readonly {
     at: string;
-    from: string | null;
     to: string;
     reason: string | null;
   }[];
@@ -66,7 +65,6 @@ export interface NightReportRunRows {
   readonly handoffCauses: readonly (string | null)[];
   readonly gates: readonly { at: string; durationMs: number; exitCode: number | null }[];
   readonly commitTimes: readonly string[];
-  readonly rejects: number;
 }
 
 export interface NightReportBatch {
@@ -107,7 +105,6 @@ export interface NightReportInputs {
     /** The card's `detail.cardType` marker, null for a card raised before markers. */
     cardType: string | null;
     ask: boolean;
-    createdAt: string;
   }[];
   /** What the lanes assumed in the window when they asked a question. */
   readonly assumptions: readonly {
@@ -125,7 +122,6 @@ export interface NightReportInputs {
     id: InboxItemId;
     projectId: ProjectId;
     title: string;
-    urgency: string;
     /** The one of the seven things only the builder owns, as the card stored it; null when it named none. */
     owns: string | null;
   }[];
@@ -165,7 +161,6 @@ function asksWhere(db: DbReader, where: SQL) {
       id: schema.inboxItems.id,
       projectId: schema.inboxItems.projectId,
       title: schema.inboxItems.title,
-      urgency: schema.inboxItems.urgency,
       tier: schema.inboxItems.tier,
       decider: sql<
         string | null
@@ -242,7 +237,6 @@ export function readMorningInputs(
       decider: sql<
         string | null
       >`coalesce(${schema.inboxItems.decider}, json_extract(${schema.inboxItems.detail}, '$.decider'))`,
-      createdAt: schema.inboxItems.createdAt,
       waits: sql<
         string | null
       >`json_extract(${schema.inboxItems.detail}, '$.${sql.raw(CARD_WAITS_UNTIL)}')`,
@@ -283,7 +277,7 @@ export function readMorningInputs(
     .all();
 
   const openAsks = asksWhere(db, eq(schema.inboxItems.state, InboxState.Open)).map(
-    ({ id, projectId, title, urgency, owns }) => ({ id, projectId, title, urgency, owns }),
+    ({ id, projectId, title, owns }) => ({ id, projectId, title, owns }),
   );
 
   const accountUse = db
@@ -353,7 +347,6 @@ export function readNightReportInputs(
   const waits = new Map<string, NightReportRunRows['waits'][number][]>();
   const gates = new Map<string, NightReportRunRows['gates'][number][]>();
   const commits = new Map<string, string[]>();
-  const rejects = new Map<string, number>();
   const sessions = new Map<string, NightReportRunRows['sessions'][number][]>();
   const causes = new Map<string, (string | null)[]>();
   const batchOfRun = new Map<string, BatchId | null>(workstreams.map((w) => [w.id, w.batchId]));
@@ -370,13 +363,11 @@ export function readNightReportInputs(
         type: schema.events.type,
         id: schema.events.entityId,
         at: schema.events.at,
-        from: sql<string | null>`json_extract(${schema.events.data}, '$.from')`,
         to: sql<string | null>`json_extract(${schema.events.data}, '$.to')`,
         reason: sql<string | null>`json_extract(${schema.events.data}, '$.reason')`,
         waitKind: sql<string | null>`json_extract(${schema.events.data}, '$.wait.kind')`,
         durationMs: sql<number | null>`json_extract(${schema.events.data}, '$.durationMs')`,
         exitCode: sql<number | null>`json_extract(${schema.events.data}, '$.exitCode')`,
-        verdict: sql<string | null>`json_extract(${schema.events.data}, '$.verdict')`,
       })
       .from(schema.events)
       .where(
@@ -387,7 +378,6 @@ export function readNightReportInputs(
             EventType.WorkstreamChanged,
             EventType.WorkstreamWaitChanged,
             EventType.GateFinished,
-            EventType.StepChanged,
             EventType.CommitRecorded,
           ]),
         ),
@@ -395,7 +385,7 @@ export function readNightReportInputs(
       .orderBy(schema.events.seq)
       .all()) {
       if (e.type === EventType.WorkstreamChanged && e.to !== null)
-        push(transitions, e.id, { at: e.at, from: text(e.from), to: e.to, reason: text(e.reason) });
+        push(transitions, e.id, { at: e.at, to: e.to, reason: text(e.reason) });
       else if (e.type === EventType.WorkstreamWaitChanged)
         push(waits, e.id, { at: e.at, kind: text(e.waitKind) });
       else if (e.type === EventType.GateFinished)
@@ -405,7 +395,6 @@ export function readNightReportInputs(
           exitCode: num(e.exitCode),
         });
       else if (e.type === EventType.CommitRecorded) push(commits, e.id, e.at);
-      else if (e.verdict === 'reject') rejects.set(e.id, (rejects.get(e.id) ?? 0) + 1);
     }
     for (const s of db
       .select({
@@ -465,7 +454,6 @@ export function readNightReportInputs(
     handoffCauses: causes.get(w.id) ?? [],
     gates: gates.get(w.id) ?? [],
     commitTimes: commits.get(w.id) ?? [],
-    rejects: rejects.get(w.id) ?? 0,
   }));
 
   const shippedAt = new Map<string, string>();

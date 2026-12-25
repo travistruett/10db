@@ -13,7 +13,7 @@ import {
   getWorkstreamRow,
   insertBuilderMessage,
   listTaskThread,
-  markTaskMessagePushedUnder,
+  markItemPushedUnder,
   markTaskMessagesPushed,
   patchAccount,
   patchWorkstream,
@@ -306,7 +306,7 @@ describe("a builder's message from the task's thread", () => {
     };
     const pushedUnderItsUuid = (id: TaskMessageId): void => {
       engine.state.write((ctx) => {
-        markTaskMessagePushedUnder(ctx, id, idUuid(id));
+        markItemPushedUnder(ctx, id, idUuid(id));
       });
     };
 

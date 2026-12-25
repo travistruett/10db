@@ -11,9 +11,8 @@ export class GatewayAccountError extends SchemaMismatchError {
   override readonly name = 'GatewayAccountError';
   readonly accountId: string;
 
-  constructor(path: string, account: { readonly id: string; readonly label: string }) {
+  constructor(account: { readonly id: string; readonly label: string }) {
     super(
-      path,
       `Account "${account.label}" (${account.id}) is a Gateway account, which 10db no longer supports. Remove it from the database and start again.`,
     );
     this.accountId = account.id;
@@ -29,5 +28,5 @@ export function refuseGatewayAccounts(db: TendbDatabase): void {
     .prepare('SELECT id, label FROM accounts WHERE kind = ? ORDER BY created_at LIMIT 1')
     .get(GATEWAY_KIND);
   if (row === undefined) return;
-  throw new GatewayAccountError(db.$client.name, GatewayRow.parse(row));
+  throw new GatewayAccountError(GatewayRow.parse(row));
 }

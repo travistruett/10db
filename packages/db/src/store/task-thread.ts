@@ -32,7 +32,6 @@ import {
   insertItem,
   listItems,
   listUndeliveredMessages,
-  markItemPushedUnder,
   markItemsDelivered,
   markItemsTakenUnder,
   type ConversationItemRow,
@@ -435,18 +434,6 @@ export function markTaskMessagesPushed(ctx: WriteContext, ids: readonly TaskMess
     .set({ pushedAt: ctx.now, updatedAt: ctx.now })
     .where(inArray(schema.conversationItems.id, [...ids]))
     .run();
-}
-
-/**
- * Notes that the message was handed to a session now under the client uuid `uuid`, which it keeps
- * beside every earlier one: a conversation read back after a restart is matched against them.
- */
-export function markTaskMessagePushedUnder(
-  ctx: WriteContext,
-  id: TaskMessageId,
-  uuid: string,
-): void {
-  markItemPushedUnder(ctx, id, uuid);
 }
 
 /**

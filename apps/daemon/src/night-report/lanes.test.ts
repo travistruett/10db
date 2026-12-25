@@ -17,13 +17,12 @@ describe('replayLanes', () => {
       state,
       createdAt: SINCE.toISOString(),
       shippedAtLimit: false,
-      transitions: [{ at: SINCE.toISOString(), from: null, to: state, reason: null }],
+      transitions: [{ at: SINCE.toISOString(), to: state, reason: null }],
       waits: [],
       sessions: [],
       handoffCauses: [],
       gates: [],
       commitTimes: [],
-      rejects: 0,
     });
 
     const figures = replayLanes(

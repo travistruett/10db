@@ -23,8 +23,8 @@ import {
   listShapeFiles,
   listShapeMessages,
   listUntoldShapeFiles,
-  markShapeFilesTold,
-  markShapeFilesUnreadableTold,
+  markFilesTold,
+  markFilesUnreadableTold,
   markShapeLinksSizeTold,
   patchShape,
   type ConversationItemRow,
@@ -356,7 +356,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
           unreadable.limits,
         ),
       );
-      markShapeFilesUnreadableTold(
+      markFilesUnreadableTold(
         ctx,
         unreadable.files.map((f) => f.id),
       );
@@ -377,7 +377,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
     if (file?.unreadableToldAt !== null) return;
     state.write((ctx) => {
       notice(ctx, shapeId, refusedImageNotice(noticeName(file), limits));
-      markShapeFilesUnreadableTold(ctx, [file.id]);
+      markFilesUnreadableTold(ctx, [file.id]);
     });
   };
 
@@ -576,7 +576,7 @@ export function createPlanParts(deps: PlanPartsDeps): PlanParts {
         sent(ctx) {
           // Marked told in the write that marks the starter pushed, so a restart neither loses nor
           // repeats what it carried.
-          markShapeFilesTold(
+          markFilesTold(
             ctx,
             shown.map((f) => f.id),
           );
