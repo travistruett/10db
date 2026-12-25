@@ -259,8 +259,8 @@ export function OpenInbox({
     },
     onSubmit: submit,
     onDismiss: () => {
-      if (!selectedInbox || !selected || selectedInbox.passId !== null) return;
-      if (isDismissable(selected) && !isPrecedentCard(selected)) dismiss(selectedInbox);
+      if (selectedInbox && selected && selectedInbox.passId === null && isDismissable(selected))
+        dismiss(selectedInbox);
     },
     onHelp,
   });
