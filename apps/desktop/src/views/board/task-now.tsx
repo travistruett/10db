@@ -137,7 +137,8 @@ export function TaskNow({
   readonly links?: ReactNode;
 }) {
   const { now, retryNote, answer } = actions;
-  const [noting, setNoting] = useState(false);
+  // A note already typed comes back with its field, so no Retry sends words the builder can't see.
+  const [noting, setNoting] = useState(() => (retryNote?.value ?? '') !== '');
   return (
     <Stack gap="md" data-testid="task-now" data-color={headline.color}>
       <Stack gap={4}>

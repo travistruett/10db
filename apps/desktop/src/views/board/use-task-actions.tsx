@@ -133,7 +133,12 @@ export function useTaskActions({
       pending: retry.isPending,
       run: doing(() => {
         const text = note.trim();
-        retry.mutate(text === '' ? { id: run.id } : { id: run.id, note: text });
+        retry.mutate(text === '' ? { id: run.id } : { id: run.id, note: text }, {
+          // The note was that attempt's: a later failure starts with none.
+          onSuccess: () => {
+            setNote('');
+          },
+        });
       }),
     });
   if (held)
