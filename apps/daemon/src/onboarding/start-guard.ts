@@ -31,6 +31,8 @@ export interface StartGuard {
    * stack whatever else the recipe branches on.
    */
   readonly names: readonly string[];
+  /** What was read deletes compose volumes, or something it runs was not read. */
+  readonly removesVolumes: boolean;
 }
 
 /** The most a recipe line may grow when its variables are expanded. */
@@ -43,6 +45,13 @@ const INTERPRETER_ARGUMENT =
   /(?:\b(?:bash|sh|zsh|source|exec|python3?|node|ruby)\s+|(?<![\w.])\.\/)([\w./-]+)/g;
 /** A project flag, glued (`-pshop`) or not, after any delimiter; `--pull` and `mkdir`'s own `-p` look the same, so any pins. */
 const PROJECT_FLAGS = /(?<![\w-])(?:-p|--project-name)["']?(?:\s*[=,]\s*|\s+|(?=[^\s=,"'-]))(\S+)/g;
+/** `down` with a volumes flag (`-v`, `-tv`, `--volumes`), and Docker's own removals of volumes. */
+const VOLUME_REMOVAL =
+  /\bdown\b[^\n;&|]*?(?<![\w-])(?:--volumes\b(?!=false)|-[a-z]*v[a-z]*\b)|\bvolume["',\s]+(?:rm|remove|prune)\b|\bprune\b[^\n;&|]*--volumes\b/;
+/** A call written over several lines, by a trailing backslash or as a list, read as one. */
+const oneLine = (text: string): string => text.replace(/(?:\\|,)[ \t]*\n\s*/g, ' ');
+/** A project flag in an argument list whose value is a bare word (`"--project-name", project`): a variable's. */
+const LISTED_VARIABLE = /^(?:-p|--project-name)["']\s*,\s*[A-Za-z_]/;
 const PROJECT_ASSIGNMENTS = /\bCOMPOSE_PROJECT_NAME[ \t]*[:?]?=[ \t]*(\S+)/g;
 /** A runner Notice does not read the tasks of: whatever it runs is unseen. An install is not one. */
 const OTHER_RUNNER =
@@ -224,12 +233,13 @@ export function startGuard(input: StartGuardInput): StartGuard {
   const copyNamed = { value: false };
   let branches = false;
   // `fromCopyScript`: a script that reads a TENDB_ variable builds its project name from it when the value is
-  // interpolated (`f"amps-e2e-{id}"`); a literal value there still pins.
+  // interpolated (`f"amps-e2e-{id}"`) or a variable in an argument list; a literal value there still pins.
   const pinsIn = (text: string, fromCopyScript = false): void => {
     const templated = (value: string): boolean => fromCopyScript && /[{$]/.test(value);
     for (const m of text.matchAll(PROJECT_FLAGS)) {
       const value = m[1] ?? '';
-      if (copyValue(value) || templated(value)) copyNamed.value = true;
+      const listed = fromCopyScript && LISTED_VARIABLE.test(m[0]);
+      if (copyValue(value) || templated(value) || listed) copyNamed.value = true;
       else names.push(value);
     }
     for (const m of text.matchAll(PROJECT_ASSIGNMENTS)) {
@@ -276,5 +286,6 @@ export function startGuard(input: StartGuardInput): StartGuard {
     unread,
     mentionsCompose: readText.some((text) => /\bcompose\b/.test(text)),
     names: [...new Set(names)],
+    removesVolumes: unread || readText.some((text) => VOLUME_REMOVAL.test(oneLine(text))),
   };
 }

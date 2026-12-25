@@ -2,13 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { draftProjectFile } from './draft-rule';
 import type { RepoFacts } from './repo-facts';
 
+const guard = (copyAware: boolean, mentionsCompose: boolean) => ({
+  copyAware,
+  unread: false,
+  mentionsCompose,
+  names: [],
+  removesVolumes: false,
+});
+
 const NOTHING: RepoFacts = {
   packageManager: null,
   web: [],
   compose: [],
+  deletableVolumes: [],
   makeTargets: [],
   makeVariants: [],
-  startGuard: () => ({ copyAware: false, unread: false, mentionsCompose: false, names: [] }),
+  startGuard: () => guard(false, false),
   composeNames: [],
   readFiles: [],
   scripts: {},
@@ -78,7 +87,7 @@ describe('draftProjectFile', () => {
         compose: [stack('amps')],
         makeVariants: [{ target: 'up', variable: 'EXTRAS', adds: ['mailpit', 'worker'] }],
         composeNames: ['amps'],
-        startGuard: () => ({ copyAware: true, unread: false, mentionsCompose: true, names: [] }),
+        startGuard: () => guard(true, true),
       }),
     );
     expect(draft.fixedComposeName).toBeNull();
@@ -99,7 +108,7 @@ describe('draftProjectFile', () => {
         makeTargets: ['up'],
         compose: [{ ...stack('shop'), sharedVolumes: ['shop-data'] }],
         composeNames: ['shop'],
-        startGuard: () => ({ copyAware: false, unread: false, mentionsCompose: true, names: [] }),
+        startGuard: () => guard(false, true),
       }),
     );
     expect(draft.fixedComposeName).toBe('shop');
@@ -116,7 +125,7 @@ describe('draftProjectFile', () => {
           makeTargets: ['up'],
           compose: [stack('shop')],
           composeNames: ['shop'],
-          startGuard: () => ({ copyAware: true, unread: false, mentionsCompose: true, names: [] }),
+          startGuard: () => guard(true, true),
         }),
       ).fixedComposeName,
     ).toBeNull();

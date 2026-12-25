@@ -40,6 +40,11 @@ export interface RepoFacts {
     /** Volumes that outlive a copy: `external: true` or a fixed `name:`. */
     readonly sharedVolumes: readonly string[];
   }[];
+  /**
+   * Volumes a copy shares with the builder's own stack and that removing the copy's stack with its volumes deletes: a
+   * fixed `name:`, not external, that no compose file names again for the copy.
+   */
+  readonly deletableVolumes: readonly { readonly name: string; readonly file: string }[];
   readonly makeTargets: readonly string[];
   /** A Makefile variable that adds services to a target: `make up EXTRAS=1`. */
   readonly makeVariants: readonly {
@@ -47,7 +52,10 @@ export interface RepoFacts {
     readonly variable: string;
     readonly adds: readonly string[];
   }[];
-  /** Whether the start gives a copy its own compose project, judged on what Notice read (fails closed). */
+  /**
+   * Whether a command gives a copy its own compose project, and whether it deletes volumes, judged on what Notice
+   * read of it (fails closed).
+   */
   readonly startGuard: (command: string) => StartGuard;
   /** Every compose stack name Notice found: a file's `name:`, `COMPOSE_PROJECT_NAME` in the Makefile or an env file. */
   readonly composeNames: readonly string[];
@@ -252,6 +260,7 @@ export async function readRepoFacts(
     : ({ kind: 'missing' } as const);
   signal.throwIfAborted();
 
+  const copyVolumes = new Set(composes.flatMap((c) => c.fact.copyVolumes));
   const pageAreas = project.areas.filter((a) => a.role === AreaRole.Page);
   return {
     packageManager,
@@ -262,6 +271,11 @@ export async function readRepoFacts(
       services: c.fact.services.map((s) => ({ name: s.name, ports: s.ports })),
       sharedVolumes: c.fact.sharedVolumes,
     })),
+    deletableVolumes: composes.flatMap((c) =>
+      c.fact.deletableVolumes
+        .filter((v) => !copyVolumes.has(v.key))
+        .map((v) => ({ name: v.name, file: c.file })),
+    ),
     makeTargets: makeTargets(makefile),
     makeVariants: makeVariantFacts,
     startGuard: guard,

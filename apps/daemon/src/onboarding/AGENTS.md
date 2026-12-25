@@ -16,6 +16,12 @@ What 10db works out of a project's app when it is added: one run per project, ke
 - **The fixed-name guard.** `fixedComposeName` is a compose `name:` that the start (`start-guard.ts`) does not
   adapt to the copy: no `TENDB_COPY_ID`, `TENDB_COPY_NAME`, `TENDB_PLACE` or `TENDB_COMPOSE_PROJECT`, and no `-p` or
   `--project-name`. Prove refuses to start such a stack, since `compose up` from it would take over the builder's own.
+- **What a teardown may delete.** `lostVolumes` is data of the builder's own stack that the copy's teardown may delete:
+  a volume with a fixed `name:` (compose's `down -v` deletes it whoever made it, unless it is external), or the volumes
+  of a stack the teardown does not name for the copy. Prove refuses it before the copy is made, because the runtime's
+  check of what stood before a copy sees containers, and a stack that is down with its volumes kept has none. A
+  teardown Notice could not read whole counts as deleting. A volume some compose file names again for the copy, as
+  an override does, is the copy's own.
 - **`noApp`** ends the run `no_app` with one sentence and no card or notification.
 - **One run per project.** `onboarding.ts` owns it; every start goes through `start`, which joins a run in flight.
   `stop()` aborts the runs and waits. A run that was aborted stays `noticing` until `recover()` starts it again.
