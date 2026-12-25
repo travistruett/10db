@@ -1,4 +1,4 @@
-import type { ProjectId, ProjectViewDto, ResearchRunDto, ResearchTopicDto } from '@10db/contracts';
+import type { ProjectId, ProjectViewDto, ResearchRunDto } from '@10db/contracts';
 import { ActionIcon, Alert, Container, Stack, Tooltip } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
@@ -32,7 +32,6 @@ function homeTitle(listed: readonly ResearchRunDto[]): string {
  */
 export function RadarHome({
   runs,
-  topics,
   projects,
   railProject,
 }: {
@@ -41,8 +40,6 @@ export function RadarHome({
     readonly isPending: boolean;
     readonly error: Error | null;
   };
-  /** Undefined while the topics are read. */
-  readonly topics: readonly ResearchTopicDto[] | undefined;
   readonly projects: readonly ProjectViewDto[];
   /** The rail's project, where the box's project starts and a new topic is made. */
   readonly railProject: ProjectId | null;
@@ -75,7 +72,7 @@ export function RadarHome({
       pickedProjects[0]?.id ??
       railProject);
   const all = runs.data ?? [];
-  const loaded = runs.data !== undefined && topics !== undefined;
+  const loaded = runs.data !== undefined;
   return (
     <Container size={ContentWidth.Page} w="100%">
       <TitleRow title={loaded ? homeTitle(homeReports(all)) : null} />
