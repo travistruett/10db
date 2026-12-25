@@ -1060,12 +1060,15 @@ export function insertWatchpointFollowUp(
  */
 export function dropTaskCriteria(ctx: WriteContext, id: TaskId, criteria: readonly string[]): void {
   const dropped = new Set(criteria);
-  const kept = getTask(ctx.tx, id).acceptanceCriteria.filter((c) => !dropped.has(c));
+  const { acceptanceCriteria } = getTask(ctx.tx, id);
+  const kept = acceptanceCriteria.filter((c) => !dropped.has(c));
+  if (kept.length === acceptanceCriteria.length) return;
   ctx.tx
     .update(schema.tasks)
     .set({ acceptanceCriteria: kept, updatedAt: ctx.now })
     .where(eq(schema.tasks.id, id))
     .run();
+  ctx.emit({ type: EventType.TaskChanged, entityType: 'task', entityId: id });
 }
 
 /** Writes a task the caller has already validated, at the end of the board, and announces it with its proposal, if any. */
@@ -2244,6 +2247,8 @@ function removeFromBoard(ctx: WriteContext, id: TaskId, release: boolean): Close
     return { task, released: release ? releaseDependents(ctx, id) : [] };
   switch (endedAndCancelled(ctx.tx, id)) {
     case EndedTask.Landed:
+      // A parked card sits in its own column whatever its status.
+      ctx.tx.update(schema.tasks).set({ boardColumnId: null }).where(eq(schema.tasks.id, id)).run();
       setTaskStatus(ctx, id, TaskStatus.Done);
       return { task: getTask(ctx.tx, id), released: [] };
     case EndedTask.Unshipped: {
