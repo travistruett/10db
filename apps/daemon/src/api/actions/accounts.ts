@@ -44,8 +44,8 @@ export const ACCOUNTS_ACTIONS = {
   'POST /accounts/:accountId/test': {
     name: 'accounts.test',
     says: 'Test an account with one tiny question',
+    did: 'tested an account with one tiny question',
     who: Who.Agent,
-    quiet: true,
   },
   'GET /accounts/:accountId/usage': {
     name: 'accounts.get-usage',

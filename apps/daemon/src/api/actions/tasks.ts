@@ -27,16 +27,16 @@ export const TASKS_ACTIONS = {
   'POST /projects/:projectId/tasks': {
     name: 'tasks.create',
     says: 'Create a task in a project',
+    did: 'created a task',
     who: Who.Partly,
-    quiet: true,
     yours: 'landing by itself in a project that holds its work for you to merge',
     body: { kind: 'json', schema: WindowTaskInput },
   },
   'PATCH /tasks/:taskId': {
     name: 'tasks.edit',
     says: "Change a task's words, settings or how it lands",
+    did: 'changed a task',
     who: Who.Partly,
-    quiet: true,
     yours: 'landing by itself when the task is held for you to merge',
     body: { kind: 'json', schema: TaskPatch },
   },
@@ -51,28 +51,28 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/close': {
     name: 'tasks.close',
     says: 'Close a task whose latest run failed',
+    did: 'closed a task whose latest run failed',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: ReleaseDependentsInput },
   },
   'POST /tasks/:taskId/reopen': {
     name: 'tasks.reopen',
     says: 'Open a task again after its pull request closed without merging',
+    did: 'opened a task again after its pull request closed without merging',
     who: Who.Agent,
-    quiet: true,
   },
   'POST /tasks/:taskId/start': {
     name: 'tasks.start',
     says: 'Start a task',
+    did: 'started a task',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: StartTaskInput },
   },
   'POST /tasks/:taskId/run-next': {
     name: 'tasks.run-next',
     says: 'Put a waiting task first in line for the next free lane',
+    did: 'put a waiting task first in line for the next free lane',
     who: Who.Agent,
-    quiet: true,
   },
   'POST /tasks/:taskId/hold': {
     name: 'tasks.hold',
@@ -83,14 +83,14 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/stop': {
     name: 'tasks.stop-turn',
     says: "Stop the agent working on a task's page in the Workbench",
+    did: "stopped the agent working on a task's page in the Workbench",
     who: Who.Agent,
-    quiet: true,
   },
   'POST /tasks/:taskId/move': {
     name: 'tasks.move',
     says: 'Move a task to another place on the board',
+    did: 'moved a task on the board',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: TaskMove },
   },
   'POST /projects/:projectId/placement': {
@@ -110,16 +110,16 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/thread': {
     name: 'tasks.send-message',
     says: "Write in a task's thread, with pictures if you have them",
+    did: "wrote in a task's thread",
     who: Who.Partly,
-    quiet: true,
     yours: 'a message in a session that has Full access',
     body: { kind: 'form', schema: TaskThreadForm, files: ['picture'] },
   },
   'POST /tasks/:taskId/thread/:messageId/send-to-agent': {
     name: 'tasks.send-notice-to-agent',
     says: 'Send the text a notice offers to the agent on a task',
+    did: 'sent the text a notice offers to the agent on a task',
     who: Who.Partly,
-    quiet: true,
     yours: 'a message in a session that has Full access',
   },
   'GET /tasks/:taskId/session': {
@@ -135,8 +135,8 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/attachments': {
     name: 'tasks.attach-file',
     says: 'Attach a file to a task',
+    did: 'attached a file to a task',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'file' },
     query: AttachmentQuery,
   },
@@ -154,8 +154,8 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/attachments/:attachmentId/open': {
     name: 'tasks.open-attachment',
     says: "Open a task's attached file on this Mac",
+    did: "opened a task's attached file on this Mac",
     who: Who.Agent,
-    quiet: true,
   },
   'GET /tasks/:taskId/links': {
     name: 'tasks.list-links',
@@ -165,15 +165,15 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/links': {
     name: 'tasks.add-link',
     says: 'Link a file or folder in the home folder to a task, read in place and never copied',
+    did: 'linked a file or folder in the home folder to a task',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: TaskLinkInput },
   },
   'DELETE /tasks/:taskId/links/:linkId': {
     name: 'tasks.remove-link',
     says: 'Take a linked file or folder off a task',
+    did: 'took a linked file or folder off a task',
     who: Who.Agent,
-    quiet: true,
   },
   'GET /tasks/:taskId/screens': {
     name: 'tasks.list-pictures',
@@ -218,8 +218,8 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/split-pull-request': {
     name: 'tasks.split-pull-request',
     says: 'Give a task a pull request of its own',
+    did: 'gave a task a pull request of its own',
     who: Who.Agent,
-    quiet: true,
   },
   'DELETE /tasks/:taskId/kept-work': {
     name: 'tasks.discard-kept-work',
@@ -230,8 +230,8 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/open-in-editor': {
     name: 'tasks.open-in-editor',
     says: "Open a task's copy in the editor on this Mac",
+    did: "opened a task's copy in the editor on this Mac",
     who: Who.Agent,
-    quiet: true,
   },
   'GET /tasks/:taskId/discussion': {
     name: 'tasks.get-discussion',
@@ -241,8 +241,8 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/discuss': {
     name: 'tasks.discuss',
     says: 'Open a session to discuss a task, or find the one there is',
+    did: 'opened a session to discuss a task',
     who: Who.Agent,
-    quiet: true,
   },
   'GET /tasks/:taskId/question-routes': {
     name: 'tasks.list-question-routes',

@@ -56,14 +56,14 @@ export const WORKBENCH_ACTIONS = {
   'POST /passes/:passId/abandon': {
     name: 'workbench.abandon-pass',
     says: 'Abandon a Workbench pass and put its files back',
+    did: 'abandoned a Workbench pass and put its files back',
     who: Who.AskFirst,
-    quiet: true,
   },
   'POST /passes/:passId/copy/retry': {
     name: 'workbench.retry-copy',
     says: "Make a Workbench pass's copy of the project again",
+    did: "had a Workbench pass's copy of the project made again",
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: AppAnswerBody },
   },
   'GET /passes/:passId/copy-log': {
@@ -74,8 +74,8 @@ export const WORKBENCH_ACTIONS = {
   'POST /passes/:passId/open-in-editor': {
     name: 'workbench.open-in-editor',
     says: "Open a Workbench pass's copy in the editor on this Mac",
+    did: "opened a Workbench pass's copy in the editor on this Mac",
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: PassOpenInEditorRequest },
   },
   'GET /passes/:passId/close': {

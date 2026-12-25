@@ -175,16 +175,22 @@ function requestOf(action: ActionDto, line: Line, deps: CommandDeps) {
   const ids = new Map<string, string>();
   const query = new URLSearchParams();
   const queryNames = fieldsOf(action.query).map((field) => field.name);
-  for (const param of action.params)
-    for (const part of textParts(param, take(param))) ids.set(param, part);
+  for (const param of action.params) {
+    const value = take(param);
+    if (Array.isArray(value)) throw new TendbError(`${param} takes one value, not a list.`);
+    for (const part of textParts(param, value)) ids.set(param, part);
+  }
   for (const name of queryNames)
     if (!inBody.has(name)) for (const part of textParts(name, take(name))) query.append(name, part);
+  const inInput = new Set(query.keys());
   for (const [name, value] of line.ids) {
     if (action.params.includes(name)) {
       if (ids.has(name)) throw new TendbError(`${name} is given twice.`);
       ids.set(name, value);
-    } else if (queryNames.includes(name)) query.append(name, value);
-    else
+    } else if (queryNames.includes(name)) {
+      if (inInput.has(name)) throw new TendbError(`${name} is given twice.`);
+      query.append(name, value);
+    } else
       throw new TendbError(
         `${action.name} has no id ${name}. It has: ${[...action.params, ...queryNames].join(', ') || 'none'}`,
       );

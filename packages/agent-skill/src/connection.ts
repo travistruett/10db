@@ -1,4 +1,4 @@
-import { createReadStream, readFileSync } from 'node:fs';
+import { accessSync, constants, createReadStream, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
@@ -71,8 +71,10 @@ interface Encoded {
 async function encoded(body: unknown): Promise<Encoded | null> {
   if (body === undefined) return null;
   // The mailbox copies the file in and never names it to the daemon.
-  if (body instanceof FileBody)
+  if (body instanceof FileBody) {
+    accessSync(body.path, constants.R_OK);
     return { type: 'application/octet-stream', content: { file: body.path } };
+  }
   if (body instanceof FormBody) {
     const form = new FormData();
     for (const [name, value] of body.fields) form.append(name, value);
@@ -86,6 +88,17 @@ async function encoded(body: unknown): Promise<Encoded | null> {
     };
   }
   return { type: 'application/json', content: { text: JSON.stringify(body) } };
+}
+
+/** The body ready to send. A file of it may have gone since the line named it, and then nothing is sent. */
+async function readyBody(body: unknown): Promise<Encoded | null> {
+  try {
+    return await encoded(body);
+  } catch (error) {
+    throw new TendbError(
+      `Nothing was sent: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 function fetchBody(content: Encoded['content'] | undefined): RequestInit {
@@ -214,7 +227,7 @@ export function httpExchange(
   fetchImpl: typeof fetch = fetch,
 ): Exchange {
   return async ({ method, path, headers: own = {}, body }) => {
-    const sent = await encoded(body);
+    const sent = await readyBody(body);
     const headers = {
       ...own,
       // The skill acts for an agent, never the builder; the daemon holds its token as an agent's too.

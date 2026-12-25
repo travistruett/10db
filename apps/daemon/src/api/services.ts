@@ -493,17 +493,19 @@ export interface TaskLookupServices {
   getWorkstream(id: WorkstreamId): WorkstreamDto;
 }
 
+/** An agent that calls the API. */
+export interface AgentCaller {
+  /** The tool it says it runs in; null when it doesn't say. */
+  readonly client: AgentClient | null;
+}
+
 /** A change an agent is about to make over the API. */
-export interface AgentCall {
+export interface AgentCall extends AgentCaller {
   /** The action's name, and what the agent did by it, as the table has them. */
   readonly action: string;
   readonly did: string;
   /** What the path holds, by the name of each parameter. */
   readonly params: Readonly<Record<string, string>>;
-  /** The project whose settings it changes; null for any other action. */
-  readonly settingsOf: ProjectId | null;
-  /** The tool the agent says it runs in; null when it doesn't say. */
-  readonly client: AgentClient | null;
 }
 
 /** What the HTTP layer needs from the daemon. Implemented in the daemon module. */
@@ -536,7 +538,8 @@ export interface ApiServices extends PlanRecordServices {
   removeProjectIcon(projectId: ProjectId): ProjectDto;
   /**
    * Move Open Tasks: moves every open task that may move to the project's saved Where Tasks Work and
-   * answers what moved and what stayed, with a reason for each. `dryRun` answers the same and writes nothing.
+   * answers what moved and what stayed, with a reason for each. `dryRun` answers the same, says so and writes
+   * nothing.
    */
   moveProjectTasks(projectId: ProjectId, input: PlacementMoveRequest): OpenTaskMove;
   /** The project's icon; NotFoundError when it has none. */
@@ -1087,7 +1090,7 @@ export interface ApiServices extends PlanRecordServices {
     call: AgentCall,
   ) => (sent: { readonly body: unknown; readonly answer: unknown }) => void;
   /** Takes back the decision an Activity row reports, where it can be; a 404 or 409 says why not. */
-  undoActivity(seq: number): Promise<void>;
+  undoActivity(seq: number, by: Answerer): Promise<void>;
   /** Sets the row's rule to ask in its project (or back to deciding), so its next occurrence is a card. */
   askNextTime(seq: number, asking: boolean): void;
   /** The card's conversation's last messages; a `NotFoundError` for an unknown card. */
@@ -1623,8 +1626,15 @@ export interface ApiServices extends PlanRecordServices {
    * while a refresh runs joins it.
    */
   refreshModels(): Promise<CatalogueStatusDto>;
-  /** Throws InvalidError when the default landing names a branch origin does not have, after asking origin. */
-  patchProject(id: ProjectId, patch: ProjectPatch): ProjectDto | Promise<ProjectDto>;
+  /**
+   * Throws InvalidError when the default landing names a branch origin does not have, after asking origin. With an
+   * `agent`, the same write has Activity say what it changed, from what to what, with Undo.
+   */
+  patchProject(
+    id: ProjectId,
+    patch: ProjectPatch,
+    agent?: AgentCaller | null,
+  ): ProjectDto | Promise<ProjectDto>;
   listRoutingRules(projectId: ProjectId): RoutingRuleDto[];
   setRoutingRules(projectId: ProjectId, input: RoutingRulesInput): RoutingRuleDto[];
   /** A rigor in `patch` is pinned as `rigorSource` says: the builder's when left out. */

@@ -41,8 +41,8 @@ export const GOALS_ACTIONS = {
   'POST /goals/:goalId/discuss': {
     name: 'goals.discuss',
     says: 'Open a planning session that starts from a goal',
+    did: 'opened a planning session that starts from a goal',
     who: Who.Agent,
-    quiet: true,
   },
   'GET /goals/:goalId/shape': {
     name: 'goals.get-plan',

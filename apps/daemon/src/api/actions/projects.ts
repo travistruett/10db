@@ -35,8 +35,8 @@ export const PROJECTS_ACTIONS = {
   'PATCH /projects/:projectId': {
     name: 'projects.change-settings',
     says: "Change a project's settings, such as its checks, landing or areas",
-    did: "changed a project's settings",
     who: Who.Partly,
+    quiet: true,
     yours:
       'what widens what agents may run, reach or spend: allowed commands, the localhost and Docker switches, the app start and migrate commands, harness settings, seeded folders, review link sign-ins, spending ceilings and answering from records; a move from a plan to an account billed by use; and work held for you landing by itself',
     body: { kind: 'json', schema: ProjectPatchRequest },
@@ -181,21 +181,21 @@ export const PROJECTS_ACTIONS = {
   'POST /folders/inspect': {
     name: 'projects.inspect-folder',
     says: 'Read a folder to see what a new project there would start with',
+    did: 'read a folder to see what a new project there would start with',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: FolderInspectInput },
   },
   'POST /folders/propose-areas': {
     name: 'projects.propose-areas',
     says: 'Have a model propose areas for a repository, saving nothing',
+    did: 'had a model propose areas for a repository',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: AreaProposalInput },
   },
   'POST /projects/:projectId/workbench-setup': {
     name: 'projects.propose-workbench-setup',
     says: "Work out a project's pages and Workbench settings from its repository, saving nothing",
+    did: "worked out a project's pages and Workbench settings from its repository",
     who: Who.Agent,
-    quiet: true,
   },
 } as const satisfies Actions;

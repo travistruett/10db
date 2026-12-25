@@ -31,8 +31,9 @@ function linesOfBoth(row: string, earlier: string): string {
 /**
  * Folds notices, newest first, into Activity rows: a notice joins the open row with the same key,
  * project and task when it is within the window of that row's newest notice. An agent's changes join
- * within a shorter one, and their row keeps the lines of each, since each touched something else. The
- * walk stops before a notice that would start a row past `pageSize`.
+ * within a shorter one, across the project's tasks, and their row keeps the lines of each, since each
+ * touched something else; one that spans tasks opens none. The walk stops before a notice that would start
+ * a row past `pageSize`.
  */
 export function groupNotices(
   notices: readonly PostedNotice[],
@@ -46,14 +47,15 @@ export function groupNotices(
       (o) =>
         o.row.key === notice.data.key &&
         o.row.projectId === notice.data.projectId &&
-        o.row.taskId === notice.data.taskId &&
+        (byAgent(notice.data) || o.row.taskId === notice.data.taskId) &&
         o.newestMs - ms <=
           (byAgent(notice.data) ? AGENT_GROUP_WINDOW_MS : ACTIVITY_GROUP_WINDOW_MS),
     );
     if (target) {
       const { row } = target;
       const body = byAgent(notice.data) ? linesOfBoth(row.body, notice.data.body) : row.body;
-      target.row = { ...row, body, count: row.count + 1, firstAt: notice.at };
+      const taskId = row.taskId === notice.data.taskId ? row.taskId : null;
+      target.row = { ...row, taskId, body, count: row.count + 1, firstAt: notice.at };
     } else {
       if (open.length === pageSize) return { rows: open.map((o) => o.row), consumed, full: true };
       open.push({

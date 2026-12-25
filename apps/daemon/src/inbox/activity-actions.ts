@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConflictError,
   NoticeDecider,
   NotFoundError,
@@ -36,7 +37,7 @@ export interface ActivityActions {
    * `ConflictError` for one that can't be undone or was already undone. The row's rule then stays as it
    * was; Undo undoes one move, Ask Me Next Time changes the rule. A move that fails marks nothing.
    */
-  undo(seq: number): Promise<void>;
+  undo(seq: number, by?: Answerer): Promise<void>;
   /**
    * Sets the row's rule to ask (or back to deciding) in the row's project, so the rule's next
    * occurrence is a card. A `NotFoundError` for a row that is no decision of a project.
@@ -131,9 +132,10 @@ export function createActivityActions(deps: {
   }
 
   return {
-    async undo(seq) {
+    async undo(seq, by = Answerer.Builder) {
       const { data, decision } = decidedRow(seq);
       const what = decision.by === NoticeDecider.Agent ? 'change' : 'decision';
+      const byAgent = by === Answerer.Agent;
       if (decision.undo.state === 'final') {
         throw new ConflictError(`This ${what} can't be undone now: ${decision.undo.reason}`);
       }
@@ -146,8 +148,8 @@ export function createActivityActions(deps: {
           taskId: data.taskId,
           key: `undo:${String(seq)}`,
           tone: 'info',
-          line: `Undone: ${data.line}`,
-          body: `You undid this ${what} from Activity.\n\n${data.body}`.trimEnd(),
+          line: `${byAgent ? 'Undone by an agent' : 'Undone'}: ${data.line}`,
+          body: `${byAgent ? 'An agent' : 'You'} undid this ${what} from Activity.\n\n${data.body}`.trimEnd(),
         });
         // A rule asks per project: an app's row has none, so it counts toward nothing.
         const rule = decidingRule(decision);

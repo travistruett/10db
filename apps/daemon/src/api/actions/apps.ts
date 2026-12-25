@@ -16,8 +16,8 @@ export const APPS_ACTIONS = {
   'POST /projects/:projectId/app': {
     name: 'apps.open-project-app',
     says: "Start a project's app in a scratch copy and get its address",
+    did: "started a project's app in a scratch copy",
     who: Who.Partly,
-    quiet: true,
     yours: 'the sign-in link: the answer has the plain address',
     body: { kind: 'json', schema: TaskPreviewOpenBody },
   },
@@ -30,22 +30,22 @@ export const APPS_ACTIONS = {
   'POST /tasks/:taskId/preview': {
     name: 'apps.open-task-preview',
     says: "Start a task's own copy of the app and get its address",
+    did: "started a task's own copy of the app",
     who: Who.Partly,
-    quiet: true,
     yours: 'the sign-in link: the answer has the plain address',
     body: { kind: 'json', schema: TaskPreviewOpenBody },
   },
   'DELETE /tasks/:taskId/preview': {
     name: 'apps.stop-task-preview',
     says: "Stop a task's own copy of the app",
+    did: "stopped a task's own copy of the app",
     who: Who.Agent,
-    quiet: true,
   },
   'POST /projects/:projectId/preview/restart': {
     name: 'apps.restart-preview',
     says: "Restart a project's preview command",
+    did: "restarted a project's preview command",
     who: Who.Agent,
-    quiet: true,
   },
   'POST /projects/:projectId/preview/sign-in': {
     name: 'apps.sign-in-preview',
@@ -68,8 +68,8 @@ export const APPS_ACTIONS = {
   'POST /app-runtime/stop': {
     name: 'apps.stop-running',
     says: 'Stop an app that is running in a copy',
+    did: 'stopped an app that was running in a copy',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: AppStopBody },
   },
   'POST /app-runtime/seen': {
@@ -91,8 +91,8 @@ export const APPS_ACTIONS = {
   'POST /projects/:projectId/commands/test': {
     name: 'apps.test-commands',
     says: "Test a project's app commands in a copy",
+    did: "tested a project's app commands in a copy",
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: AppAnswerBody },
   },
   'GET /projects/:projectId/pictures': {
@@ -103,7 +103,7 @@ export const APPS_ACTIONS = {
   'POST /projects/:projectId/pictures/sign-in-check': {
     name: 'apps.check-sign-in',
     says: "Check that the dev login of a project's app works",
+    did: "checked that the dev login of a project's app works",
     who: Who.Agent,
-    quiet: true,
   },
 } as const satisfies Actions;

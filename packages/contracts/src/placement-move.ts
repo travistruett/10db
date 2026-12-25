@@ -10,6 +10,8 @@ export type PlacementMoveRequest = z.infer<typeof PlacementMoveRequest>;
  * the reason each one stayed. A task already where the project's tasks work is in neither list.
  */
 export const OpenTaskMove = z.object({
+  /** Set by a dry run: `moved` is what would move, and nothing was written. */
+  dryRun: z.literal(true).optional(),
   moved: z.array(TaskId),
   stayed: z.array(z.object({ taskId: TaskId, reason: z.string() })),
 });

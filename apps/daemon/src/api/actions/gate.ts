@@ -60,8 +60,6 @@ function decoded(part: string): string {
 
 /** An action a request runs, with what its path holds by the name of each parameter. */
 export interface AgentChange {
-  /** `<METHOD> <path as registered>`. */
-  readonly route: string;
   readonly action: Action;
   /** What the agent did, in the table's words. */
   readonly did: string;
@@ -75,15 +73,14 @@ export interface AgentChange {
 export function agentChangeOf(matched: readonly MatchedRoute[], path: string): AgentChange | null {
   const first = matched.find((each) => !isGlobalMiddleware(each));
   if (first === undefined || first.method === 'GET' || first.method === 'HEAD') return null;
-  const route = `${first.method} ${first.path}`;
-  const action = actionOf(route);
+  const action = actionOf(`${first.method} ${first.path}`);
   // Only a change that Activity tells has the words for it.
   if (action?.did === undefined) return null;
   const given = path.split('/');
   const params: Record<string, string> = {};
   for (const [at, part] of first.path.split('/').entries())
     if (part.startsWith(':')) params[part.slice(1)] = decoded(given[at] ?? '');
-  return { route, action, did: action.did, params };
+  return { action, did: action.did, params };
 }
 
 /** Why an agent may not call a route, named `<METHOD> <path as registered>`; null when it may. */

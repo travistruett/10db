@@ -2,6 +2,7 @@ export { agentRefusal } from './actions';
 export { createApp, type AppType, type PushRoutes } from './app';
 export type {
   AgentCall,
+  AgentCaller,
   ApiServices,
   GoalAdoptResult,
   PlanImportOutcome,

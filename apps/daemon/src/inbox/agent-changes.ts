@@ -4,11 +4,10 @@ import {
   PROJECT_SETTING_LABELS,
   type ProjectDto,
   type NoticeDecision,
-  type ProjectId,
 } from '@10db/contracts';
-import { getProject, namedThing, type NamedThing } from '@10db/db';
+import { getProject, namedThing, type NamedThing, type WriteContext } from '@10db/db';
 import { z } from 'zod';
-import type { AgentCall, ApiServices } from '../api';
+import type { AgentCall, AgentCaller, ApiServices } from '../api';
 import type { StateStore } from '../events';
 import type { Logger } from '../log';
 import { postNotice, type NoticeInput } from './notice';
@@ -54,13 +53,34 @@ function textsIn(body: unknown): string[] {
   return texts;
 }
 
+/** Each thing as it was first found: by its name before the change, when the answer holds it too. */
+const onceEach = (things: readonly NamedThing[]): NamedThing[] =>
+  things.filter((each, at) => things.findIndex(({ id }) => id === each.id) === at);
+
+const isArchived = (project: ProjectDto): boolean => project.archivedAt !== null;
+
 const oneLine = (text: string): string => text.replaceAll(/\s+/g, ' ').trim().slice(0, NAME_SHOWN);
 
-/** Has Activity say what each agent's change did, once it has gone through. A line that fails is only logged. */
+/** Has Activity say what agents change. A line that fails is only logged: the change stands. */
+export interface AgentChanges {
+  /** A call's line, posted once it has gone through. */
+  readonly tell: ApiServices['tellAgentChange'];
+  /**
+   * What the write in hand changed in a project's settings, by the fields that were sent, from the project as it was
+   * just before; no line when that is nothing. In that write, so no one else's change is told as this agent's.
+   */
+  readonly tellSettings: (
+    ctx: WriteContext,
+    before: ProjectDto,
+    sent: readonly string[],
+    agent: AgentCaller,
+  ) => void;
+}
+
 export function createAgentChanges(deps: {
   readonly state: StateStore;
   readonly log: Logger;
-}): ApiServices['tellAgentChange'] {
+}): AgentChanges {
   const { db } = deps.state;
 
   function thing(id: string): NamedThing[] {
@@ -77,7 +97,7 @@ export function createAgentChanges(deps: {
     const within =
       things.find((each) => each.taskId !== null) ?? things.find((each) => each.projectId !== null);
     const projectId = within?.projectId ?? null;
-    if (projectId === null || getProject(db, projectId).archivedAt !== null)
+    if (projectId === null || isArchived(getProject(db, projectId)))
       return { projectId: null, taskId: null };
     const taskId = within?.taskId ?? null;
     return { projectId, taskId: taskId !== null && namedThing(db, taskId) ? taskId : null };
@@ -94,9 +114,9 @@ export function createAgentChanges(deps: {
       return now === name ? oneLine(name) : `${oneLine(name)} → ${oneLine(now)}`;
     };
     const made = Made.safeParse(answer);
-    let things = [...named, ...(made.success ? thing(made.data.id) : [])];
+    let things = onceEach([...named, ...(made.success ? thing(made.data.id) : [])]);
     // Only a project so far: what the change touched may be in the body.
-    if (things.every(isProject)) things = [...things, ...textsIn(body).flatMap(thing)];
+    if (things.every(isProject)) things = onceEach([...things, ...textsIn(body).flatMap(thing)]);
     const place = placeOf(things);
     const names = things
       .filter((each) => !isProject(each) || each.projectId !== place.projectId)
@@ -115,17 +135,18 @@ export function createAgentChanges(deps: {
     };
   }
 
-  /** Null when the patch changed nothing. */
+  /** Null when nothing changed. */
   function settingsNotice(
+    { tx }: WriteContext,
     before: ProjectDto,
-    { client }: AgentCall,
-    body: unknown,
+    sent: readonly string[],
+    { client }: AgentCaller,
   ): NoticeInput | null {
-    const sent = typeof body === 'object' && body !== null ? Object.keys(body) : [];
-    const fields = changedFields(db, before, getProject(db, before.id), sent);
+    const after = getProject(tx, before.id);
+    const fields = changedFields(tx, before, after, sent);
     const [first, ...more] = fields;
     if (first === undefined) return null;
-    const lines = fields.map((field) => changeShown(db, field));
+    const lines = fields.map((field) => changeShown(tx, field));
     const [only = ''] = lines;
     // A line that says it all needs no body.
     const whole = more.length === 0 && only.length <= LINE_SHOWN;
@@ -136,56 +157,56 @@ export function createAgentChanges(deps: {
           state: 'undoable',
           action: { kind: 'restore_project_fields', projectId: before.id, fields },
         };
+    // Filed under no project, the line has to say which one it means.
+    const archived = isArchived(after);
+    const body = [...(archived ? [oneLine(after.name)] : []), ...(whole ? [] : lines)];
     return {
-      projectId: before.id,
+      projectId: archived ? null : before.id,
       taskId: null,
       // Never folded into another: each has its own values and its own Undo.
       key: `agent-settings:${randomUUID()}`,
       tone: 'info',
       line: `An agent changed ${more.length === 0 ? one : `${String(fields.length)} settings`}`,
-      body: whole ? '' : lines.join('\n'),
+      body: body.join('\n'),
       decision: { by: NoticeDecider.Agent, client, undo },
     };
   }
 
-  const settingsOf = (id: ProjectId | null): ProjectDto | null =>
-    id === null ? null : getProject(db, id);
-
   /** The answer, or null when it can't be had: the agent's change goes on either way. */
-  function tried<T>(call: AgentCall, read: () => T): T | null {
+  function tried<T>(action: string, read: () => T): T | null {
     try {
       return read();
     } catch (error) {
-      deps.log.warn(
-        { err: error, action: call.action },
-        'Activity could not say what an agent changed',
-      );
+      deps.log.warn({ err: error, action }, 'Activity could not say what an agent changed');
       return null;
     }
   }
 
-  return (call) => {
-    // Read before the change: what it touches may be gone after it.
-    const before = tried(call, () => ({
-      settings: settingsOf(call.settingsOf),
-      named: Object.entries(call.params).flatMap(([param, value]) =>
-        NAMES_ITSELF.has(param)
-          ? [{ id: value, name: value, projectId: null, taskId: null }]
-          : thing(value),
-      ),
-    }));
-    return (sent) => {
-      if (before === null) return;
-      tried(call, () => {
-        const notice =
-          before.settings === null
-            ? changeNotice(call, before.named, sent)
-            : settingsNotice(before.settings, call, sent.body);
-        if (notice === null) return;
-        deps.state.write((ctx) => {
-          postNotice(ctx, notice);
+  return {
+    tell(call) {
+      // Read before the change: what it touches may be gone after it.
+      const named = tried(call.action, () =>
+        Object.entries(call.params).flatMap(([param, value]) =>
+          NAMES_ITSELF.has(param)
+            ? [{ id: value, name: value, projectId: null, taskId: null }]
+            : thing(value),
+        ),
+      );
+      return (sent) => {
+        if (named === null) return;
+        tried(call.action, () => {
+          const notice = changeNotice(call, named, sent);
+          deps.state.write((ctx) => {
+            postNotice(ctx, notice);
+          });
         });
+      };
+    },
+    tellSettings(ctx, before, sent, agent) {
+      tried('projects.change-settings', () => {
+        const notice = settingsNotice(ctx, before, sent, agent);
+        if (notice !== null) postNotice(ctx, notice);
       });
-    };
+    },
   };
 }

@@ -43,8 +43,8 @@ export const MODELS_ACTIONS = {
   'POST /models/refresh': {
     name: 'models.refresh',
     says: 'Fetch the list of models again',
+    did: 'fetched the list of models again',
     who: Who.Agent,
-    quiet: true,
   },
   'GET /playbook': {
     name: 'models.get-playbook',
@@ -91,8 +91,8 @@ export const MODELS_ACTIONS = {
   'POST /benchmarks/sync': {
     name: 'models.sync-benchmarks',
     says: 'Fetch model benchmarks again',
+    did: 'fetched model benchmarks again',
     who: Who.Agent,
-    quiet: true,
   },
   'PUT /benchmarks/key': {
     name: 'models.set-benchmark-key',

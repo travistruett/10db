@@ -229,7 +229,13 @@ import { createTaskAreaPicker } from './task-area-pick';
 import type { Judge } from '../judge';
 import type { DecisionReplay } from '../decision-replay';
 import type { Logger } from '../log';
-import type { ApiServices, TaskLookupServices, TaskRemovalServices, TaskStarted } from '../api';
+import type {
+  AgentCaller,
+  ApiServices,
+  TaskLookupServices,
+  TaskRemovalServices,
+  TaskStarted,
+} from '../api';
 import {
   createFailedRestarts,
   readCleanupReport,
@@ -914,7 +920,13 @@ export function createServices(deps: {
   async function saveProject(
     id: ProjectId,
     patch: ProjectPatch,
-    mayWrite?: (project: ProjectDto) => void,
+    {
+      mayWrite,
+      agent = null,
+    }: {
+      readonly mayWrite?: (project: ProjectDto) => void;
+      readonly agent?: AgentCaller | null;
+    } = {},
   ): Promise<ProjectDto> {
     const { workbenchRevision, ...projectPatch } = patch;
     // A page loaded at 10db's own port would reach its API with the dev session.
@@ -929,7 +941,12 @@ export function createServices(deps: {
             revision: workbenchRevision,
             source: await readWorkbenchSetupSource(db, deps.git, id),
           };
-    mayWrite?.(getProject(db, id));
+    // Read after the last wait, so nothing else writes between this and the write below.
+    const before = getProject(db, id);
+    mayWrite?.(before);
+    const tell = (ctx: WriteContext) => {
+      if (agent !== null) agentChanges.tellSettings(ctx, before, Object.keys(patch), agent);
+    };
     // Areas the builder saved stand as saved: no label is guessed onto them after.
     const saved =
       projectPatch.accountId === undefined
@@ -938,6 +955,7 @@ export function createServices(deps: {
               requireWorkbenchRevision(ctx, id, setupApply.source, setupApply.revision);
             const project = patchProject(ctx, id, projectPatch);
             if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
+            tell(ctx);
             return project;
           })
         : // The account through the move, with the other fields in the same write.
@@ -947,9 +965,10 @@ export function createServices(deps: {
             { cause: MoveCause.Builder },
             {
               patch: projectPatch,
-              // In the move's write, so the saved areas and the drop stand or fall together.
+              // In the move's write, so the saved areas, the drop and the line stand or fall together.
               inWrite: (ctx) => {
                 if (projectPatch.areas !== undefined) dropPendingPageLabels(ctx, id);
+                tell(ctx);
               },
             },
           );
@@ -963,6 +982,7 @@ export function createServices(deps: {
       deps.scheduler.requestTick();
     return saved;
   }
+  const agentChanges = createAgentChanges({ state: deps.state, log: deps.log });
   const activityActions = createActivityActions({
     state: deps.state,
     // Undo puts a project back on the account 10db moved it from, as the builder's own move does.
@@ -986,7 +1006,7 @@ export function createServices(deps: {
           refuseChangedSince(db, now, action.fields);
         };
         unchanged(project);
-        await saveProject(project.id, patchBack(action, project), unchanged);
+        await saveProject(project.id, patchBack(action, project), { mayWrite: unchanged });
       },
     },
   });
@@ -1067,7 +1087,7 @@ export function createServices(deps: {
         (project.delivery === Delivery.Local && project.workspaceMode === WorkspaceMode.Worktree
           ? unfit(taskId)
           : null);
-      if (input.dryRun === true) return openTasksToMove(db, projectId, skip);
+      if (input.dryRun === true) return { dryRun: true, ...openTasksToMove(db, projectId, skip) };
       return deps.state.write((ctx) => moveOpenTasks(ctx, projectId, skip));
     },
     projectIcon: (projectId) => deps.projectIcons.read(projectId),
@@ -1619,8 +1639,8 @@ export function createServices(deps: {
       const since = new Date(now.getTime() - RULE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
       return { since, rules: ruleStats(db, { projectId: query.project ?? null, now }) };
     },
-    tellAgentChange: createAgentChanges({ state: deps.state, log: deps.log }),
-    undoActivity: (seq) => activityActions.undo(seq),
+    tellAgentChange: agentChanges.tell,
+    undoActivity: (seq, by) => activityActions.undo(seq, by),
     askNextTime: (seq, asking) => {
       activityActions.askNextTime(seq, asking);
     },
@@ -2089,7 +2109,7 @@ export function createServices(deps: {
       await deps.refreshModels({ force: true });
       return catalogueStatus();
     },
-    patchProject: (id, patch) => saveProject(id, patch),
+    patchProject: (id, patch, agent) => saveProject(id, patch, { agent: agent ?? null }),
     listAccounts: () =>
       deps.accounts.list().map((account) => {
         // A kind no harness runs has no sign-in to open and no agent to name, so it carries neither.

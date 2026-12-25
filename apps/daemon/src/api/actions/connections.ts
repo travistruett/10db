@@ -97,8 +97,8 @@ export const CONNECTIONS_ACTIONS = {
   'POST /projects/:projectId/integrations/linear/convention': {
     name: 'connections.read-linear-convention',
     says: "Read a project's docs for how it uses Linear's statuses",
+    did: "read a project's docs for how it uses Linear's statuses",
     who: Who.Agent,
-    quiet: true,
   },
   'POST /projects/:projectId/integrations/linear/import': {
     name: 'connections.plan-linear-issues',

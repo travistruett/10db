@@ -331,7 +331,7 @@ import { PairingRefusedError, SharingNotReadyError, type DeviceService } from '.
 import { credentialMiddleware, type CredentialDeps } from './credential';
 import type { SocketRegistry, Tickets } from '../devices';
 import { Listener, listenerOf } from '../listeners';
-import { runAgentCall } from './agent-changes';
+import { agentClientOf, runAgentCall } from './agent-changes';
 import { answererOfRequest, isBuilderCall } from './answerer';
 import { ticketScopeOf } from './principal';
 import type { ApiEnv } from './request-context';
@@ -2558,7 +2558,11 @@ export function createApp(deps: ApiDeps) {
         if (!byBuilder(c) && Object.keys(patch).some((field) => field !== 'hazards'))
           return c.json(onlyYours(Because.Limit), 403);
         return c.json(
-          await deps.services.patchProject(ProjectId.parse(c.req.param('projectId')), patch),
+          await deps.services.patchProject(
+            ProjectId.parse(c.req.param('projectId')),
+            patch,
+            byBuilder(c) ? null : { client: agentClientOf(c) },
+          ),
         );
       },
     )
@@ -3847,6 +3851,7 @@ export function createApp(deps: ApiDeps) {
     .post('/activity/:seq/undo', async (c) => {
       await deps.services.undoActivity(
         ActivityRowRef.parse({ seq: Number(c.req.param('seq')) }).seq,
+        answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
       );
       return c.body(null, 204);
     })

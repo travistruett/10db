@@ -74,15 +74,15 @@ export const SESSIONS_ACTIONS = {
   'PUT /chats/:chatId/planning': {
     name: 'sessions.set-planning',
     says: 'Turn planning on or off in a session',
+    did: 'turned planning on or off in a session',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: PlanningSwitch },
   },
   'POST /chats/:chatId/plan': {
     name: 'sessions.show-plan',
     says: "Show a session's Plan, making it if there is none",
+    did: "opened a session's Plan",
     who: Who.Agent,
-    quiet: true,
   },
   'GET /chats/:chatId/files': {
     name: 'sessions.list-files',
@@ -92,8 +92,8 @@ export const SESSIONS_ACTIONS = {
   'POST /chats/:chatId/files': {
     name: 'sessions.add-file',
     says: 'Give a session a file',
+    did: 'gave a session a file',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'file' },
     query: ShapeFileQuery,
   },
@@ -116,8 +116,8 @@ export const SESSIONS_ACTIONS = {
   'POST /chats/:chatId/work': {
     name: 'sessions.choose-workplace',
     says: "Choose whether a session works in the project's folder or a worktree",
+    did: 'chose where a session works',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: ChatWorkChoice },
   },
   'POST /chats/:chatId/commit': {
@@ -185,31 +185,31 @@ export const SESSIONS_ACTIONS = {
   'POST /conversations/:conversationId/messages': {
     name: 'sessions.send-message',
     says: "Write in a session or a task's conversation",
+    did: "wrote in a session or a task's conversation",
     who: Who.Partly,
-    quiet: true,
     yours: 'a message in a session that has Full access',
     body: { kind: 'form', schema: ConversationMessageForm, files: ['picture'] },
   },
   'POST /conversations/:conversationId/redo': {
     name: 'sessions.redo',
     says: "Stop a conversation's turn and send an edited message instead",
+    did: "stopped a conversation's turn and sent an edited message instead",
     who: Who.Partly,
-    quiet: true,
     yours: 'a message in a session that has Full access',
     body: { kind: 'form', schema: ConversationMessageForm, files: ['picture'] },
   },
   'POST /conversations/:conversationId/send-now': {
     name: 'sessions.send-now',
     says: 'Send the message that is waiting its turn',
+    did: 'sent the message that was waiting its turn',
     who: Who.Partly,
-    quiet: true,
     yours: 'a message in a session that has Full access',
   },
   'POST /conversations/:conversationId/stop': {
     name: 'sessions.stop',
     says: "Stop a conversation's running turn",
+    did: "stopped a conversation's running turn",
     who: Who.Agent,
-    quiet: true,
   },
   'GET /conversations/:conversationId/takeover': {
     name: 'sessions.get-takeover',
@@ -265,7 +265,7 @@ export const SESSIONS_ACTIONS = {
   'POST /second-opinions/:id/cancel': {
     name: 'sessions.cancel-second-opinion',
     says: 'Cancel a second opinion under way',
+    did: 'cancelled a second opinion under way',
     who: Who.Agent,
-    quiet: true,
   },
 } as const satisfies Actions;

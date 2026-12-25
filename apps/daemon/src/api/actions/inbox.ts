@@ -38,8 +38,8 @@ export const INBOX_ACTIONS = {
   'POST /inbox/:id/discuss': {
     name: 'inbox.discuss',
     says: 'Open a session to discuss an Inbox card, or find the one there is',
+    did: 'opened a session to discuss an Inbox card',
     who: Who.Agent,
-    quiet: true,
   },
   'POST /inbox/:id/answer': {
     name: 'inbox.answer',
@@ -78,14 +78,14 @@ export const INBOX_ACTIONS = {
   'POST /inbox/:id/take-back': {
     name: 'inbox.take-back',
     says: 'Take back a question sent to someone, so it waits in the Inbox again',
+    did: 'took back a question sent to someone, so it waits in the Inbox again',
     who: Who.Agent,
-    quiet: true,
   },
   'POST /inbox/:id/keep-waiting': {
     name: 'inbox.keep-waiting',
     says: "Go on waiting for someone's answer to a card",
+    did: "chose to go on waiting for someone's answer to a card",
     who: Who.Agent,
-    quiet: true,
   },
   'GET /updates': {
     name: 'inbox.list-updates',
@@ -101,8 +101,8 @@ export const INBOX_ACTIONS = {
   'POST /updates/fix': {
     name: 'inbox.file-fix',
     says: 'File a task to fix what a run changed in a watched file',
+    did: 'filed a task to fix what a run changed in a watched file',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: UpdateFixInput },
   },
   'GET /activity/page': {

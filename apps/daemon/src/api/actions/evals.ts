@@ -32,8 +32,8 @@ export const EVALS_ACTIONS = {
   'POST /projects/:projectId/evals/assess': {
     name: 'evals.assess',
     says: "Have a model look at what a project's evals cover and miss",
+    did: "had a model look at what a project's evals cover and miss",
     who: Who.Agent,
-    quiet: true,
   },
   'GET /projects/:projectId/eval-models': {
     name: 'evals.list-models',
@@ -63,8 +63,8 @@ export const EVALS_ACTIONS = {
   'POST /projects/:projectId/evals/suggest': {
     name: 'evals.suggest',
     says: 'Have a model suggest one part of a new eval, saving nothing',
+    did: 'had a model suggest one part of a new eval',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: EvalSuggestRequest },
   },
   'POST /projects/:projectId/evals/tasks': {

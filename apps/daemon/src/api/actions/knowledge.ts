@@ -42,8 +42,8 @@ export const KNOWLEDGE_ACTIONS = {
   'POST /projects/:projectId/tag-suggestions': {
     name: 'knowledge.suggest-places',
     says: 'Have a model suggest places and tags for records, saving nothing',
+    did: 'had a model suggest places and tags for records',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: TagSuggestionAsk },
   },
   'PATCH /projects/:projectId/tags': {

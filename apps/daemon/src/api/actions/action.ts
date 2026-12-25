@@ -48,12 +48,9 @@ export interface Action {
   readonly trims?: string;
   readonly body?: ActionBody;
   readonly query?: z.ZodType;
-  /** Its body takes `dryRun`. */
+  /** Its body takes `dryRun`, and the answer to one says `dryRun: true`. */
   readonly dryRun?: true;
-  /**
-   * An agent's call of it leaves no line in Activity: it posts its own, a task's, run's, card's or conversation's
-   * own history shows it, or it changes nothing that lasts.
-   */
+  /** An agent's call of it leaves no second line: the one it leaves itself already says an agent did it. */
   readonly quiet?: true;
 }
 

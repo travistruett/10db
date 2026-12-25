@@ -55,8 +55,8 @@ export const RADAR_ACTIONS = {
   'POST /radar/runs/:id/discuss': {
     name: 'radar.discuss-report',
     says: 'Open a session to discuss a Radar report',
+    did: 'opened a session to discuss a Radar report',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: ReportDiscussBody },
   },
   'GET /radar/findings/:id': {
@@ -95,8 +95,8 @@ export const RADAR_ACTIONS = {
   'POST /radar/findings/:id/discuss': {
     name: 'radar.discuss-finding',
     says: 'Open a session to discuss something Radar found',
+    did: 'opened a session to discuss something Radar found',
     who: Who.Agent,
-    quiet: true,
     body: { kind: 'json', schema: FindingDiscussBody },
   },
   'POST /radar/findings/:id/reopen': {
@@ -130,8 +130,8 @@ export const RADAR_ACTIONS = {
   'POST /radar/topics/:id/conversation': {
     name: 'radar.discuss-topic',
     says: 'Open the conversation that works out a drafted topic',
+    did: 'opened the conversation that works out a drafted topic',
     who: Who.Agent,
-    quiet: true,
   },
   'PATCH /radar/topics/:id': {
     name: 'radar.change-topic',
