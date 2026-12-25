@@ -106,8 +106,6 @@ function heldWaits() {
 const gatesStarted = () =>
   listEventsAfter(engine.store.db, 0, 10_000).filter((e) => e.type === 'gate.started').length;
 
-let current: WorkstreamId;
-const ws0 = () => current;
 const openCard = () => listInbox(engine.store.db, { states: ['OPEN'] })[0];
 describe('runner', () => {
   // Stuck cards and restarts were once raised for runs that were moving.
@@ -1984,16 +1982,11 @@ describe('runner', () => {
     };
     const doneScript = [write('src/api/a.txt'), commit('op-edge-0001', ['src/api/a.txt']), turn];
 
-    it('stops the session process when a newer lease fences the runner off', async () => {
-      engine = await createTestEngine({
-        Alpha: [
-          [
-            { do: 'await_message', contains: 'go' },
-            { do: 'activity', summary: 'later' },
-            { do: 'hang' },
-          ],
-        ],
-      });
+    /**
+     * Launches Alpha with its session's stops counted. `fenceOff` takes its lease for another daemon,
+     * then lets the script go on.
+     */
+    const launchCounted = async () => {
       let inner: SessionHandle | undefined;
       let stopCalls = 0;
       interceptStart((h) => {
@@ -2011,17 +2004,34 @@ describe('runner', () => {
       await waitFor(
         () => listSessions(engine.store.db, workstream.id)[0]?.providerSessionId ?? undefined,
       );
-      engine.state.write((ctx) => {
-        acquireLease(
-          ctx,
-          workstream.id,
-          'other-daemon',
-          new Date(Date.now() + 60_000).toISOString(),
-        );
+      const fenceOff = () => {
+        engine.state.write((ctx) => {
+          acquireLease(
+            ctx,
+            workstream.id,
+            'other-daemon',
+            new Date(Date.now() + 60_000).toISOString(),
+          );
+        });
+        inner?.send('go');
+      };
+      return { workstream, stopCalls: () => stopCalls, fenceOff };
+    };
+
+    it('stops the session process when a newer lease fences the runner off', async () => {
+      engine = await createTestEngine({
+        Alpha: [
+          [
+            { do: 'await_message', contains: 'go' },
+            { do: 'activity', summary: 'later' },
+            { do: 'hang' },
+          ],
+        ],
       });
-      inner?.send('go');
+      const { stopCalls, fenceOff } = await launchCounted();
+      fenceOff();
       await engine.runner.idle();
-      expect(stopCalls).toBeGreaterThan(0);
+      expect(stopCalls()).toBeGreaterThan(0);
     });
 
     it('stops a fenced-off runner on a context reading that repeats the last one', async () => {
@@ -2036,61 +2046,33 @@ describe('runner', () => {
           ],
         ],
       });
-      let inner: SessionHandle | undefined;
-      let stopCalls = 0;
-      interceptStart((h) => {
-        inner = h;
-        return {
-          ...h,
-          stop: () => {
-            stopCalls += 1;
-            return h.stop();
-          },
-        };
-      });
-      const { workstream } = engine.addTask('Alpha');
-      engine.launch(workstream.id);
-      await waitFor(
-        () => listSessions(engine.store.db, workstream.id)[0]?.providerSessionId ?? undefined,
-      );
+      const { workstream, stopCalls, fenceOff } = await launchCounted();
       await waitFor(() => (ws(workstream.id).contextPct === 10 ? true : undefined));
-      engine.state.write((ctx) => {
-        acquireLease(
-          ctx,
-          workstream.id,
-          'other-daemon',
-          new Date(Date.now() + 60_000).toISOString(),
-        );
-      });
-      inner?.send('go');
-      await waitFor(() => (stopCalls > 0 ? true : undefined));
+      fenceOff();
+      await waitFor(() => (stopCalls() > 0 ? true : undefined));
     });
 
-    it.each([['a cancel', 'CANCELLED', () => engine.runner.cancel(ws0())]])(
-      'settles %s that lands while the finished turn is stopping',
-      async (_name, expected, act) => {
-        engine = await createTestEngine({ Alpha: [doneScript] });
-        let first = true;
-        interceptStart((h) => ({
-          ...h,
-          stop: () => {
-            if (first) {
-              first = false;
-              void act();
-            }
-            return h.stop();
-          },
-        }));
-        const { workstream } = engine.addTask('Alpha');
-        current = workstream.id;
-        engine.launch(workstream.id);
-        await engine.runner.idle();
-        expect(ws(workstream.id).state).toBe(expected);
-        expect(
-          listInbox(engine.store.db, { states: ['OPEN'] }).filter((i) => i.kind === 'flag'),
-        ).toEqual([]);
-      },
-    );
+    it('settles a cancel that lands while the finished turn is stopping', async () => {
+      engine = await createTestEngine({ Alpha: [doneScript] });
+      let first = true;
+      interceptStart((h) => ({
+        ...h,
+        stop: () => {
+          if (first) {
+            first = false;
+            void engine.runner.cancel(workstream.id);
+          }
+          return h.stop();
+        },
+      }));
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('CANCELLED');
+      expect(
+        listInbox(engine.store.db, { states: ['OPEN'] }).filter((i) => i.kind === 'flag'),
+      ).toEqual([]);
+    });
 
     it('parks normally when the turn completes after the wait timer fired, while the card is open or when it was answered during the stop', async () => {
       // Each row answers at its own moment in its own lane.
@@ -2137,49 +2119,46 @@ describe('runner', () => {
       }
     });
 
-    it.each([['a shutdown', () => engine.runner.stopAll('shutdown')]])(
-      'keeps an answer that lands while %s is still stopping a waiting session',
-      async (_name, act) => {
-        engine = await createTestEngine({
-          Alpha: [
-            [askShip, { do: 'hang' }],
-            [write('src/api/a.txt'), commit('op-slow-0001', ['src/api/a.txt']), turn],
-          ],
-        });
-        let release: () => void = () => undefined;
-        const released = new Promise<void>((r) => {
-          release = r;
-        });
-        // A real session can take a while to exit; this one exits only when the test says so.
-        interceptStart((h) => ({
-          ...h,
-          stop: async () => {
-            await released;
-            await h.stop();
-          },
-        }));
-        const { workstream } = engine.addTask('Alpha');
-        engine.launch(workstream.id);
-        const { item: card } = await waitOnQuestion(engine, workstream.id);
-        expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
+    it('keeps an answer that lands while a shutdown is still stopping a waiting session', async () => {
+      engine = await createTestEngine({
+        Alpha: [
+          [askShip, { do: 'hang' }],
+          [write('src/api/a.txt'), commit('op-slow-0001', ['src/api/a.txt']), turn],
+        ],
+      });
+      let release: () => void = () => undefined;
+      const released = new Promise<void>((r) => {
+        release = r;
+      });
+      // A real session can take a while to exit; this one exits only when the test says so.
+      interceptStart((h) => ({
+        ...h,
+        stop: async () => {
+          await released;
+          await h.stop();
+        },
+      }));
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      const { item: card } = await waitOnQuestion(engine, workstream.id);
+      expect(ws(workstream.id).state).toBe('WAITING_HUMAN');
 
-        const stopping = act();
-        engine.inbox.answer(card.id, { choice: 'Yes' });
-        release();
-        await stopping;
-        await engine.runner.idle();
-        expect(ws(workstream.id)).toMatchObject({
-          state: 'QUEUED',
-          currentSessionId: null,
-          nextAction: { kind: 'answer', inboxId: card.id },
-        });
+      const stopping = engine.runner.stopAll('shutdown');
+      engine.inbox.answer(card.id, { choice: 'Yes' });
+      release();
+      await stopping;
+      await engine.runner.idle();
+      expect(ws(workstream.id)).toMatchObject({
+        state: 'QUEUED',
+        currentSessionId: null,
+        nextAction: { kind: 'answer', inboxId: card.id },
+      });
 
-        engine.launch(workstream.id);
-        await engine.runner.idle();
-        expect(ws(workstream.id).state).toBe('DONE');
-        expect(engine.adapter.prompts[1]?.prompt).toContain('Answer: Yes');
-      },
-    );
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(engine.adapter.prompts[1]?.prompt).toContain('Answer: Yes');
+    });
 
     it('ends the session and frees it for a parked answer when the loop fails while waiting', async () => {
       engine = await createTestEngine({ Alpha: [[askShip, { do: 'hang' }]] });
@@ -2235,38 +2214,29 @@ describe('runner', () => {
     };
     const crash = { do: 'crash' as const, message: 'boom before started' };
 
-    // An allow_once permission no longer has a lane path: T4's unattended lane skips the call.
-    it.each([['a question answer', askShip, 'Yes', [...doneScript], 'Answer: Yes']])(
-      'carries %s into the next session when the answered session crashes before it starts',
-      async (_name, ask, choice, finalScript, promptText) => {
-        engine = await createTestEngine({ Alpha: [[ask, turn], [crash], finalScript] });
-        secondSessionNeverStarts();
-        const { workstream } = engine.addTask('Alpha');
-        engine.launch(workstream.id);
-        const { item: card } = await waitOnQuestion(engine, workstream.id);
-        engine.clock.advance(10 * 60_000);
-        await engine.runner.idle();
-        engine.inbox.answer(card.id, { choice });
-        engine.launch(workstream.id);
-        await engine.runner.idle();
-        expect(ws(workstream.id)).toMatchObject({
-          state: 'QUEUED',
-          recoveryAttempts: 1,
-          nextAction: { kind: 'answer', inboxId: card.id },
-        });
+    it('carries a question answer into the next session when the answered session crashes before it starts', async () => {
+      engine = await createTestEngine({ Alpha: [[askShip, turn], [crash], doneScript] });
+      secondSessionNeverStarts();
+      const { workstream } = engine.addTask('Alpha');
+      engine.launch(workstream.id);
+      const { item: card } = await waitOnQuestion(engine, workstream.id);
+      engine.clock.advance(10 * 60_000);
+      await engine.runner.idle();
+      engine.inbox.answer(card.id, { choice: 'Yes' });
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id)).toMatchObject({
+        state: 'QUEUED',
+        recoveryAttempts: 1,
+        nextAction: { kind: 'answer', inboxId: card.id },
+      });
 
-        engine.launch(workstream.id);
-        await engine.runner.idle();
-        expect(ws(workstream.id).state).toBe('DONE');
-        expect(engine.adapter.prompts[2]?.prompt).toContain(promptText);
-        expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
-        expect(
-          engine.adapter.observations.filter(
-            (o) => o.kind === 'tool_allowed' && o.detail['toolName'] === 'Bash',
-          ),
-        ).toHaveLength(choice === 'allow_once' ? 1 : 0);
-      },
-    );
+      engine.launch(workstream.id);
+      await engine.runner.idle();
+      expect(ws(workstream.id).state).toBe('DONE');
+      expect(engine.adapter.prompts[2]?.prompt).toContain('Answer: Yes');
+      expect(listInbox(engine.store.db, { states: ['OPEN'] })).toEqual([]);
+    });
 
     it('sends a failed gate back as a fix with the output, and carries it into the next session when the fix session crashes before it starts', async () => {
       engine = await createTestEngine(
