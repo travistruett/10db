@@ -4575,9 +4575,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const unsubscribeEvalAssessment = subscribeEvalAssessment(
     bus,
     {
-      projectOfWorkstream: (id) => {
+      runOf: (id) => {
         try {
-          return getWorkstreamRow(state.db, id).projectId;
+          return getWorkstreamRow(state.db, id);
         } catch {
           return null;
         }
