@@ -1,12 +1,12 @@
 import { lstatSync, readdirSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 import { globsOverlap } from '@10db/contracts';
 import { z } from 'zod';
 import { readFrontmatter } from '../sandbox';
 import { readRepoConfigFile, RepoConfigFileError, REPO_CONFIG_MAX_BYTES } from '../sessions';
 import { readCheckoutFile } from './checkout-file';
 import { stripBlockComments } from './html-comments';
-import { expandImports, type ImportRules } from './imports';
+import { expandImports, isAtOrUnder, realOrSelf, type ImportRules } from './imports';
 import type { LeftOut } from './left-out';
 
 /** The most instruction text 10db puts in a session's system prompt; whole files past it are left out. */
@@ -74,19 +74,6 @@ type Candidate =
 interface Pending {
   readonly source: string;
   readonly load: () => Candidate | null;
-}
-
-function realOrSelf(path: string): string {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return path;
-  }
-}
-
-function isAtOrUnder(path: string, root: string): boolean {
-  const rel = relative(root, path);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /** A checkout file through the safe reader, inside the checkout's real path only. */
