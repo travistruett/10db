@@ -715,7 +715,7 @@ export interface ApiServices extends PlanRecordServices {
   sendToAgent(taskId: TaskId, noticeId: string): Promise<TaskMessageDto>;
   /**
    * The project's goals, each with its digest and count of new items since the builder last opened
-   * it, and the Ungrouped group. Leaves every view mark as it was.
+   * it. Leaves every view mark as it was.
    */
   listGoals(projectId: ProjectId): GoalListDto;
   /**

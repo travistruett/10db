@@ -21,7 +21,6 @@ const digest = (status: GoalSummaryDto['digest']['status']): GoalSummaryDto['dig
     deviations: { recent: [], earlier: [] },
     decisions: { recent: [], earlier: [] },
     cost: { tokens: 0, dollars: null, sessions: 0 },
-    ungrouped: null,
   });
 
 const summary = (title: string, status: GoalSummaryDto['digest']['status'], updatedAt: string) =>
