@@ -1,10 +1,11 @@
-import type { ResearchFindingId, ResearchRunId, TaskId } from '@10db/contracts';
+import type { InboxItemId, ResearchFindingId, ResearchRunId, TaskId } from '@10db/contracts';
 
-/** What a discussion is about: a finding, a whole report or a task, by id. */
+/** What a discussion is about: a finding, a whole report, a task or an Inbox card, by id. */
 export type DiscussionAbout =
   | { readonly kind: 'finding'; readonly id: ResearchFindingId }
   | { readonly kind: 'report'; readonly id: ResearchRunId }
-  | { readonly kind: 'task'; readonly id: TaskId };
+  | { readonly kind: 'task'; readonly id: TaskId }
+  | { readonly kind: 'card'; readonly id: InboxItemId };
 
 const QUESTION = '\n\nMy question:\n\n';
 const SETUP = /^Radar (?:finding|report) \S+\n\nLet's talk about this Radar (?:finding|report)\./;
@@ -12,11 +13,11 @@ const SETUP = /^Radar (?:finding|report) \S+\n\nLet's talk about this Radar (?:f
 /**
  * The builder's first message to a discussion, with the setup in front of it. The finding's or report's text is
  * research output from the web, so the agent reads it through a tool that labels it untrusted; this message, which
- * is the builder's, carries only a fixed line and the id. A task's chat is told its task by the daemon, so its
- * first message is the question alone.
+ * is the builder's, carries only a fixed line and the id. A task's or a card's chat is told what it is about by the
+ * daemon, so its first message is the question alone.
  */
 export function withSetup(about: DiscussionAbout, question: string): string {
-  if (about.kind === 'task') return question;
+  if (about.kind === 'task' || about.kind === 'card') return question;
   const tool = about.kind === 'finding' ? 'get_radar_finding' : 'get_radar_report';
   return [
     `Radar ${about.kind} ${about.id}`,

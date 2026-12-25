@@ -1330,6 +1330,20 @@
       }
     ]
   ],
+  "Chat: Which would you pick, and why?": [
+    [
+      {
+        "do": "consume"
+      },
+      {
+        "do": "say",
+        "text": "I would pick 1, Yes: the cache is what keeps the page quick."
+      },
+      {
+        "do": "turn_complete"
+      }
+    ]
+  ],
   "Chat: Suggest acceptance criteria": [
     [
       {

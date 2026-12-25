@@ -20,10 +20,10 @@ import {
   FullAccessPreviewDto,
   ChatPatchInput,
   ConversationFilesQuery,
+  DiscussionDto,
   ProjectFileMatchDto,
   SessionsSettingsDto,
   SessionsSettingsPatch,
-  TaskDiscussionDto,
 } from './chat';
 import { TakeoverCommandDto, TakeoverDto, TakeoverPreviewDto } from './takeover';
 import { ChatToolResult } from './chat-tools';
@@ -531,7 +531,7 @@ export const CONTRACT_SCHEMAS: Record<string, z.ZodType> = {
   'chat-create-input': ChatCreateInput,
   'chat-dto': ChatDto,
   'task-session-dto': TaskSessionDto,
-  'task-discussion-dto': TaskDiscussionDto,
+  'discussion-dto': DiscussionDto,
   'chat-models-dto': ChatModelsDto,
   'full-access-preview-dto': FullAccessPreviewDto,
   'chat-patch-input': ChatPatchInput,

@@ -1,0 +1,32 @@
+import { InboxListState, type InboxItemId } from '@10db/contracts';
+import { useNavigate } from '@tanstack/react-router';
+import { fetchRowOf } from '../../daemon/inbox-queries';
+import { useDaemon } from '../../daemon/provider';
+import { inboxRowOf, sentRow } from './inbox-row-item';
+import { InboxTab, rememberSelected } from './inbox-search';
+
+/**
+ * Opens the Inbox at one card, wherever it is now: among what waits on the builder, out with someone else, or
+ * resolved. The filters the Inbox was left with are dropped, so none hides it.
+ */
+export function useOpenCard(): (cardId: InboxItemId) => Promise<void> {
+  const { client } = useDaemon();
+  const navigate = useNavigate();
+  return async (cardId) => {
+    const open = await fetchRowOf(client, { state: InboxListState.Open }, cardId);
+    if (open !== null) {
+      rememberSelected(InboxTab.Decisions, inboxRowOf(open).key);
+      await navigate({ to: '/inbox', search: {} });
+      return;
+    }
+    const sent = await fetchRowOf(client, { state: InboxListState.Waiting }, cardId);
+    if (sent !== null) {
+      rememberSelected(InboxTab.Decisions, sentRow(sent).key);
+      await navigate({ to: '/inbox', search: {} });
+      return;
+    }
+    const resolved = await fetchRowOf(client, { state: InboxListState.Resolved }, cardId);
+    if (resolved !== null) rememberSelected(InboxTab.Resolved, resolved.key);
+    await navigate({ to: '/inbox', search: resolved === null ? {} : { state: InboxTab.Resolved } });
+  };
+}
