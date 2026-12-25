@@ -77,8 +77,8 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
     });
   const push = (message: DeliverableMessage, lead?: string | null): void => {
     const conversation = deps.conversation();
-    const spent =
-      conversation === null ? 0 : heldInlineBytes(listFiles(state.db, conversation), limits);
+    const files = conversation === null ? [] : listFiles(state.db, conversation);
+    const spent = heldInlineBytes(files, limits);
     const out = outgoingMessage(
       message,
       spent,
@@ -86,6 +86,8 @@ export function createDelivery(deps: DeliveryDeps): Delivery {
       deps.readsPictureFiles === true,
       deps.messageText,
       randomUUID,
+      // The model's picture count covers what the conversation already sent as blocks.
+      files.filter((file) => file.inlineSent).length,
     );
     // Kept before the session is handed it: a restart then finds every uuid a turn could hold. The
     // session counts it handed only once that write lands, so a failed one leaves it to send again.
