@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, realpathSync, rmdirSync, symlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
   AGENT_SKILL_TOKEN_FILE,
   type AccountId,
@@ -19,6 +19,7 @@ import {
   mintId,
   parseItemBody,
   PassOpenedDto,
+  PassState,
   PlaybookDto,
   ProjectDto,
   QuestionCategory,
@@ -49,6 +50,7 @@ import {
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { linksForSession } from '../src/attachments';
 import type { RunningDaemon } from '../src/daemon';
 import { postNotice } from '../src/inbox';
 import { FakeAdapter } from '../src/sessions';
@@ -61,6 +63,8 @@ import { createTempRepo, tempDir, waitFor, type TempDir } from './fixtures';
 let data: TempDir;
 let repo: { path: string; cleanup(): void };
 let other: { path: string; cleanup(): void };
+/** The folder the repositories stand in, as the builder's home. */
+let home: string;
 let daemon: RunningDaemon;
 let project: ProjectDto;
 let agentToken: string;
@@ -125,9 +129,11 @@ beforeAll(async () => {
   data = tempDir('agent limits');
   repo = createTempRepo();
   other = createTempRepo();
+  home = dirname(repo.path);
   daemon = await startDaemonWithProfiles({
     sandbox: null,
     dataDir: data.path,
+    builderHome: home,
     port: 0,
     adapter: new FakeAdapter({}),
     logLevel: 'warn',
@@ -520,10 +526,80 @@ describe('what an open action keeps for the builder', () => {
     await client.close();
     expect(getTask(daemon.state.db, held.id).landing).toEqual({ kind: 'hold' });
 
+    // Nor merge it: a session's branch, or a pass, which with no pull request lands as it closes.
+    const chat = ChatDto.parse(
+      (await send(AGENT, 'POST', '/chats', { projectId: project.id, model: null, tabPosition: 0 }))
+        .json,
+    );
+    const page = TaskDto.parse((await made(AGENT, { title: 'A page' })).json);
+    const { pass } = PassOpenedDto.parse(
+      (await send(AGENT, 'POST', `${path}/passes`, { name: 'Held', taskIds: [page.id] })).json,
+    );
+    await waitFor(() => getPass(daemon.state.db, pass.id).copy.state === 'ready');
+    const merges: [path: string, body: object][] = [
+      [`/chats/${chat.id}/merge`, {}],
+      [
+        `/passes/${pass.id}/close`,
+        {
+          token: 'of other lists',
+          pages: [{ taskId: page.id, choice: 'take_out' }],
+          files: [],
+          shared: [],
+        },
+      ],
+      [`/passes/${pass.id}/close/continue`, {}],
+      [`/batches/${pass.batchId}/ship`, {}],
+    ];
+    for (const [merge, body] of merges) {
+      const refused = await send(AGENT, 'POST', merge, body);
+      expect.soft(refused.status, `${merge}: ${refused.text}`).toBe(403);
+      expect.soft(refused.text, merge).toContain('holds its work for you to merge');
+    }
+    expect((await send(BUILDER, 'POST', `/passes/${pass.id}/abandon`)).status).toBe(200);
+    await waitFor(() => getPass(daemon.state.db, pass.id).state === PassState.Abandoned);
+
     expect((await send(BUILDER, 'PATCH', `/tasks/${held.id}`, landed)).status).toBe(200);
     expect(getTask(daemon.state.db, held.id).landing).toEqual({ kind: 'base' });
     expect((await send(BUILDER, 'PATCH', path, { landing: 'merge' })).status).toBe(200);
     expect(stored().landing).toBe('merge');
+  });
+
+  it("links for an agent only what is in the project's repository", async () => {
+    const task = TaskDto.parse(
+      (
+        await send(AGENT, 'POST', `/projects/${project.id}/tasks`, {
+          title: 'Delta',
+          acceptanceCriteria: ['it exists'],
+          areas: ['src'],
+        })
+      ).json,
+    );
+    const links = `/tasks/${task.id}/links`;
+    const outside = join(other.path, 'notes');
+    mkdirSync(outside);
+    symlinkSync(outside, join(repo.path, 'leads-out'));
+    mkdirSync(join(repo.path, 'guides'));
+    for (const path of [outside, join(repo.path, 'leads-out')]) {
+      const refused = await send(AGENT, 'POST', links, { path });
+      expect.soft(refused.status, `${path}: ${refused.text}`).not.toBe(201);
+    }
+    expect((await send(AGENT, 'POST', links, { path: outside })).text).toContain('--attach');
+    const inside = join(repo.path, 'guides');
+    const linked = await send(AGENT, 'POST', links, { path: inside });
+    expect(linked.status, linked.text).toBe(201);
+    expect((await send(BUILDER, 'POST', links, { path: outside })).status).toBe(201);
+
+    // A folder an agent swaps for a link out of the repository opens nothing.
+    const opens = () =>
+      linksForSession({ home, dataDir: data.path }, daemon.state.db, task.id).rules.map(
+        (rule) => rule.pattern,
+      );
+    expect(opens()).toContain(inside);
+    rmdirSync(inside);
+    symlinkSync(outside, inside);
+    expect(opens()).toEqual(
+      [outside, realpathSync(outside)].filter((p, i, all) => all.indexOf(p) === i),
+    );
   });
 
   it("stores what an agent writes under its mark, and keeps Full access and a go-ahead the builder's", async () => {

@@ -47,6 +47,7 @@ import {
   type DbReader,
 } from '@10db/db';
 import {
+  refuseHeldMerge,
   refuseYours,
   type ApiServices,
   type AskedCall,
@@ -231,9 +232,11 @@ export function createWhatGoes(deps: WhatGoesDeps): WhatGoes {
     },
     'POST /chats/:chatId/merge': async ({ params, signal }) => {
       const chat = getChat(db, ChatId.parse(params['chatId']));
+      const project = getProject(db, chat.projectId);
+      refuseHeldMerge(Answerer.Agent, project);
       const work = await services.chatWorkState(chat.id, signal);
       const title = chat.title ?? CHAT_DEFAULT_TITLE;
-      const into = work.baseBranch ?? getProject(db, chat.projectId).baseBranch;
+      const into = work.baseBranch ?? project.baseBranch;
       const what =
         work.next === ChatGitStep.Merge && work.pullRequest !== null
           ? `Pull request #${String(work.pullRequest.number)} of "${title}", into ${into}`

@@ -5042,8 +5042,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       taskAttachmentThumbnail: (taskId, id) => attachmentThumbnail(db, taskId, id),
       openTaskAttachment: (taskId, id) => openTaskAttachment(db, taskId, id),
       listTaskLinks: (taskId) => taskLinks(db, taskId),
-      addTaskLink: (taskId, path) =>
-        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path),
+      addTaskLink: (taskId, path, by) =>
+        addTaskLink({ state, home: builderHome, dataDir: opts.dataDir }, taskId, path, by),
       removeTaskLink: (taskId, id) => {
         removeTaskLink({ state }, taskId, id);
       },

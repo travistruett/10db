@@ -63,7 +63,8 @@ export const RUNS_ACTIONS = {
   'POST /batches/:batchId/ship': {
     name: 'runs.ship-batch',
     says: 'Ship a batch now, or try a failed one again',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: 'landing a batch with no pull request where the project holds its work for you to merge',
   },
   'POST /batches/:batchId/abandon': {
     name: 'runs.abandon-batch',

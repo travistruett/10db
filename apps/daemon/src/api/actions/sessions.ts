@@ -128,6 +128,7 @@ export const SESSIONS_ACTIONS = {
     name: 'sessions.merge',
     says: "Merge a session's pull request, or its branch where there is no pull request",
     who: Who.AskFirst,
+    yours: 'any merge where the project holds its work for you to merge',
   },
   'GET /projects/:projectId/chat-models': {
     name: 'sessions.list-models',

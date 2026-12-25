@@ -2499,8 +2499,11 @@ export function createApp(deps: ApiDeps) {
           ),
         ),
     )
-    .post('/passes/:passId/close/continue', (c) =>
-      c.json(deps.services.continueClose(PassId.parse(c.req.param('passId'))), 202),
+    .post('/passes/:passId/close/continue', async (c) =>
+      c.json(
+        await deps.services.continueClose(PassId.parse(c.req.param('passId')), askedBy(c)),
+        202,
+      ),
     )
     .post('/passes/:passId/tasks/:taskId/sign-off', (c) =>
       c.json(
@@ -2544,7 +2547,7 @@ export function createApp(deps: ApiDeps) {
       ),
     )
     .post('/batches/:batchId/ship', (c) =>
-      c.json(deps.services.shipBatch(BatchId.parse(c.req.param('batchId')))),
+      c.json(deps.services.shipBatch(BatchId.parse(c.req.param('batchId')), askedBy(c))),
     )
     .post('/batches/:batchId/abandon', (c) =>
       c.json(
@@ -3411,7 +3414,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): TaskLinkInput => TaskLinkInput.parse(value)),
       (c) =>
         c.json(
-          deps.services.addTaskLink(TaskId.parse(c.req.param('taskId')), c.req.valid('json').path),
+          deps.services.addTaskLink(
+            TaskId.parse(c.req.param('taskId')),
+            c.req.valid('json').path,
+            askedBy(c),
+          ),
           201,
         ),
     )

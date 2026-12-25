@@ -39,6 +39,12 @@ export function refuseApproval(by: Answerer): void {
   if (by === Answerer.Agent) throw new ForbiddenError(onlyYours(Because.Approval).message);
 }
 
+/** Refuses an agent's call that would merge into the base of a project whose work waits for the builder to merge. */
+export function refuseHeldMerge(by: Answerer, project: Pick<ProjectDto, 'landing'>): void {
+  if (by === Answerer.Builder || project.landing !== ProjectLanding.Hold) return;
+  throw new ForbiddenError(onlyYours('the project holds its work for you to merge').message);
+}
+
 /** The project fields that widen what agents may run, reach or spend, or answer for the builder. */
 const PROJECT_FIELDS = [
   'allowedCommands',

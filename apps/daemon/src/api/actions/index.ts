@@ -13,6 +13,7 @@ export {
   projectPatchYours,
   radarSettingsYours,
   refuseApproval,
+  refuseHeldMerge,
   refuseYours,
   taskPatchYours,
   undoYours,

@@ -279,7 +279,10 @@ async function failGate(
 }
 
 /** Whether nothing can merge for the pass: the close lands it itself, by fast-forward in Your folder. */
-async function landsAtClose(deps: CloseDeps, pass: PassDto): Promise<boolean> {
+export async function landsAtClose(
+  deps: Pick<CloseDeps, 'state' | 'git'>,
+  pass: Pick<PassDto, 'projectId' | 'batchId'>,
+): Promise<boolean> {
   const db = deps.state.db;
   const project = getProject(db, pass.projectId);
   return (

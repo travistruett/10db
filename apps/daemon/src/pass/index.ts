@@ -53,7 +53,7 @@ export {
 } from './sign-off';
 export { describeQuestion, readDescription, type DescribePage } from './sign-off-description';
 export { closeGateOf } from './close-lists';
-export { createPassCloses, type PassCloses } from './close';
+export { createPassCloses, landsAtClose, type PassCloses } from './close';
 export { answerMoveToCopy, askMoveToCopy, type MoveToCopyDeps } from './move-copy';
 export { reopenSignedOffPage } from './reopen';
 export { subscribeMergedPasses } from './merged-open';

@@ -695,14 +695,15 @@ export interface ApiServices extends PlanRecordServices {
    * Close Pass, confirmed: stops every agent of the pass, and closes in the background only when the
    * lists are still the ones the token names; otherwise answers them again with what changed.
    * Refused (409) while the pass is not open or Your folder is off its branch, and for choices the
-   * lists do not allow. Throws ForbiddenError for an agent's that signs a page off.
+   * lists do not allow. Throws ForbiddenError for an agent's that signs a page off, or that lands the
+   * pass where the project holds its work for the builder to merge.
    */
   closePass(passId: PassId, input: PassCloseRequest, by: Answerer): Promise<PassCloseAnswerDto>;
   /**
    * Continue Close: the close of a closing pass whose job stopped goes on from its recorded step.
-   * Refused (409) for a pass that is not closing.
+   * Refused (409) for a pass that is not closing, and to an agent where `closePass` is.
    */
-  continueClose(passId: PassId): PassCloseContinueDto;
+  continueClose(passId: PassId, by: Answerer): Promise<PassCloseContinueDto>;
   /** Whether Open Pull Request is offered for the pass (spec §8.3), why not, and what it would do. */
   passPullRequest(passId: PassId): Promise<PassPullRequestPreviewDto>;
   /**
@@ -867,7 +868,7 @@ export interface ApiServices extends PlanRecordServices {
    * saying why, for a path that can't be linked (outside the home, under Downloads, Desktop or Documents,
    * gone, or one no session may read).
    */
-  addTaskLink(taskId: TaskId, path: string): TaskLinkDto;
+  addTaskLink(taskId: TaskId, path: string, by: Answerer): TaskLinkDto;
   /** Takes a link off a task. NotFoundError when the task holds no such link. */
   removeTaskLink(taskId: TaskId, linkId: TaskLinkId): void;
   /**
@@ -1019,8 +1020,11 @@ export interface ApiServices extends PlanRecordServices {
   ): Promise<ShapeRehearseResult>;
   /** The builder dismisses a finding or a rehearsal question. */
   dismissShapeFinding(shapeId: ShapeId, findingId: ShapeFindingId, input: ShapeDismissInput): void;
-  /** Ship anyway (from OPEN) or Retry (from FAILED). */
-  shipBatch(id: BatchId): BatchDto;
+  /**
+   * Ship anyway (from OPEN) or Retry (from FAILED). Throws ForbiddenError for an agent's in a local project that
+   * holds its work for the builder; a held pull request is shipped and left for the builder to merge.
+   */
+  shipBatch(id: BatchId, by: Answerer): BatchDto;
   /** `answerer` is who asked, as `retryWorkstream` takes it. */
   abandonBatch(id: BatchId, answerer?: Answerer): BatchDto;
   /**

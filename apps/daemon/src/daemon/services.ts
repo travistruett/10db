@@ -241,6 +241,7 @@ import {
   newTaskYours,
   projectPatchYours,
   refuseApproval,
+  refuseHeldMerge,
   refuseYours,
   taskPatchYours,
   undoYours,
@@ -317,6 +318,7 @@ import type { SlackConnections } from '../stakeholders';
 import {
   createTurnFiles,
   goalPassPages,
+  landsAtClose,
   livePassViews,
   openTurn,
   openFailure,
@@ -829,6 +831,12 @@ export function createServices(deps: {
     });
     deps.scheduler.requestTick();
     return task;
+  }
+
+  /** A close that lands the pass itself, with no pull request to leave for the builder, is a merge. */
+  async function refuseHeldClose(passId: PassId, by: Answerer): Promise<void> {
+    const pass = getPass(db, passId);
+    if (await landsAtClose(deps, pass)) refuseHeldMerge(by, getProject(db, pass.projectId));
   }
 
   /**
@@ -1374,9 +1382,13 @@ export function createServices(deps: {
     async closePass(passId, input, by) {
       if (input.pages.some((page) => page.choice === PassClosePageChoice.SignOff))
         refuseApproval(by);
+      await refuseHeldClose(passId, by);
       return deps.closes.close(passId, input);
     },
-    continueClose: (passId) => deps.closes.continueClose(passId),
+    async continueClose(passId, by) {
+      await refuseHeldClose(passId, by);
+      return deps.closes.continueClose(passId);
+    },
     signOffPage: (passId, taskId) => deps.signOff(passId, taskId),
     cancelSignOff: (passId, taskId) => {
       deps.cancelSignOff(passId, taskId);
@@ -1476,7 +1488,11 @@ export function createServices(deps: {
     },
     // The view mark advances in the same transaction that reads the window it closes.
     openGoalDigest: (goalId) => deps.state.write((ctx) => openGoalDigest(ctx, goalId)),
-    shipBatch: (id) => deps.shipper.ship(id),
+    shipBatch(id, by) {
+      const project = getProject(db, getBatch(db, id).projectId);
+      if (project.delivery === Delivery.Local) refuseHeldMerge(by, project);
+      return deps.shipper.ship(id);
+    },
     abandonBatch(id, answerer) {
       const waiting = findOpenByFoldKey(db, getBatch(db, id).projectId, shipFailureFoldKey(id));
       const batch = deps.shipper.abandon(id);

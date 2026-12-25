@@ -6,6 +6,7 @@ export {
   newTaskYours,
   projectPatchYours,
   refuseApproval,
+  refuseHeldMerge,
   refuseYours,
   taskPatchYours,
   undoYours,

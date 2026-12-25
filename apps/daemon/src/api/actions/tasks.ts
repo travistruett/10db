@@ -148,7 +148,8 @@ export const TASKS_ACTIONS = {
   'POST /tasks/:taskId/links': {
     name: 'tasks.add-link',
     says: 'Link a file or folder in the home folder to a task, read in place and never copied',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: "a path outside the project's repository",
     body: { kind: 'json', schema: TaskLinkInput },
   },
   'DELETE /tasks/:taskId/links/:linkId': {
