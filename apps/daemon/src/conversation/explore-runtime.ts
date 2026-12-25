@@ -44,8 +44,6 @@ export interface ExploreEngineDeps {
   /** Withdraws an Inbox card the session waited on, when Stop or an end leaves it unanswered. */
   readonly withdrawCard?: (id: InboxItemId) => void;
   readonly idleMs?: number;
-  readonly stopGraceMs?: number;
-  readonly warmCap?: number;
 }
 
 const S = ConversationState;
@@ -227,7 +225,6 @@ export interface EngineCore {
   readonly deps: ExploreEngineDeps;
   readonly stopGraceMs: number;
   readonly owners: ReadonlyMap<ConversationOwnerKind, ExploreOwnerHooks>;
-  readonly runtimes: ReadonlyMap<ConversationId, Runtime>;
   /** The engine has closed: nothing starts. */
   isClosed(): boolean;
   conversation(id: ConversationId): ConversationRow;

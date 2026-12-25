@@ -42,16 +42,6 @@ export function aaKeyReaderFromEnv(env: DaemonEnv, read: () => string | null): (
   return env.TENDB_BENCHMARKS === 'off' ? () => null : read;
 }
 
-/** Whether this daemon may talk to Slack: the installed app's does, a throwaway daemon sets `TENDB_SLACK=off`. */
-export function slackOnFromEnv(env: DaemonEnv): boolean {
-  return env.TENDB_SLACK !== 'off';
-}
-
-/** The catalogue file to read when none is stored: the one the environment names, else the release's own. */
-export function catalogueSnapshotFromEnv(env: DaemonEnv, bundled: string): string {
-  return env.TENDB_CATALOGUE_SNAPSHOT ?? bundled;
-}
-
 /**
  * Every real lane and gate runs under the sandbox, and nothing in the environment turns it off. Fake
  * sessions (`TENDB_FAKE_SCRIPTS`) run no commands and write nothing a gate runs, so they and their
@@ -75,7 +65,8 @@ export function daemonOptionsFromEnv(env: DaemonEnv, bundled: boolean): EnvDaemo
     ...(env.TENDB_BENCHMARKS === 'off' ? { benchmarksOff: true } : {}),
     openRouterSync: env.TENDB_JUDGE !== 'off' && env.TENDB_BENCHMARKS !== 'off',
     shortTitles: env.TENDB_JUDGE !== 'off',
-    slack: slackOnFromEnv(env),
+    // Only the installed app's daemon talks to Slack: a throwaway daemon sets `TENDB_SLACK=off`.
+    slack: env.TENDB_SLACK !== 'off',
     ...(env.TENDB_TAILSCALE === 'off' ? { tailscaleOff: true } : {}),
     ...(env.TENDB_TAILSCALE_CLI === undefined ? {} : { tailscaleCli: env.TENDB_TAILSCALE_CLI }),
     ...(env.TENDB_GH_PATH === undefined ? {} : { ghPath: env.TENDB_GH_PATH }),

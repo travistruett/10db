@@ -168,8 +168,6 @@ export interface ExploreEngine {
 export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   const { state, adapter, clock, log } = deps;
   const idleMs = deps.idleMs ?? IDLE_MS;
-  const stopGraceMs = deps.stopGraceMs ?? STOP_GRACE_MS;
-  const warmCap = deps.warmCap ?? WARM_CAP;
   const owners = new Map<ConversationOwnerKind, ExploreOwnerHooks>();
   const runtimes = new Map<ConversationId, Runtime>();
   let closed = false;
@@ -290,7 +288,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
   };
 
   /**
-   * At most `warmCap` sessions stay open app-wide: a session going idle past it closes the one idle
+   * At most `WARM_CAP` sessions stay open app-wide: a session going idle past it closes the one idle
    * longest, never one in a turn, with no notice (it resumes on its next message).
    */
   const enforceWarmCap = (): void => {
@@ -302,7 +300,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         ? [{ id: rt.id, idleSince: rt.idleSince }]
         : [],
     );
-    const close = warmToClose(idle, Math.max(0, warmCap - busy));
+    const close = warmToClose(idle, Math.max(0, WARM_CAP - busy));
     if (close === null) return;
     // A session past its context limit closes as a full one does, so its next start is fresh.
     const rt = runtimeOf(close);
@@ -447,9 +445,8 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
 
   const core: EngineCore = {
     deps,
-    stopGraceMs,
+    stopGraceMs: STOP_GRACE_MS,
     owners,
-    runtimes,
     isClosed: () => closed,
     conversation,
     hooksOf,
@@ -561,7 +558,7 @@ export function createExploreEngine(deps: ExploreEngineDeps): ExploreEngine {
         rt.grace?.cancel();
         rt.grace = clock.setTimeout(() => {
           stops.graceOver(rt, session);
-        }, stopGraceMs);
+        }, STOP_GRACE_MS);
         const receipt = session.open.handle.interrupt().catch(() => null);
         rt.receipt = receipt;
         void receipt.then((answered) => {

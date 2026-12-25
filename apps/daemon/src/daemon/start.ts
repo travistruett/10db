@@ -5208,7 +5208,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     areaNamer,
     projectIcons: createProjectIcons({ dataDir: opts.dataDir, state }),
     listeners: opts.listeners ?? systemListeners,
-    probe: opts.probe ?? loopbackProbe(),
+    probe: opts.probe ?? loopbackProbe,
     hazards: hazardAssessor,
     evals: evalsService,
     evalsAssessor,
