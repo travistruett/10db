@@ -6,7 +6,6 @@ import {
   AbandonStep,
   ConflictError,
   InvalidError,
-  mintId,
   PassCheckDetail,
   SHARED_ASK_ALLOW_CHOICE,
   SharedAskDetail,
@@ -27,7 +26,6 @@ import {
   getWorkstreamRow,
   insertBuilderMessage,
   insertHold,
-  insertPass,
   insertPassTurn,
   insertSignOffWait,
   insertTakeOut,
@@ -71,6 +69,13 @@ import {
 import { THREAD_UNREAD_NOTICE } from './read-back';
 import { DEFAULT_RUNNER_LIMITS } from './runner';
 import { handoffArgs, waitFor, gitIn } from '../../test/fixtures';
+import {
+  openPassRow,
+  PAGE_AREAS,
+  PAGE_TITLE,
+  PASS_BRANCH,
+  seedPagePass,
+} from '../../test/pass-page';
 import { ConversationUnreadError, type FakeScriptBook } from '../sessions';
 
 type FakeStep = FakeScriptBook[string][number][number];
@@ -78,12 +83,7 @@ type FakeStep = FakeScriptBook[string][number][number];
 // Workbench spec §6.2, §6.3: a pass task's session runs turn after turn. A turn ends Ready with its
 // work kept, never as a step; the session stays open for the builder's next message.
 
-const PAGE_AREAS = {
-  gateCommand: null,
-  areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page' as const, route: '/x' }],
-};
 const PAGE_FILE = 'src/settings/page.tsx';
-const TITLE = 'Settings: tidy the form';
 
 let engine: TestEngine;
 afterEach(async () => {
@@ -110,42 +110,11 @@ async function openPage(
   runner: Parameters<typeof createTestEngine>[2] = {},
   setup: Parameters<typeof createTestEngine>[3] = {},
 ): Promise<{ task: TaskDto; pass: PassDto; id: WorkstreamId }> {
-  engine = await createTestEngine({ [TITLE]: sessions }, project, runner, setup);
-  const branch = '10db/polish-abc123';
-  const startSha = git('rev-parse', 'HEAD');
-  git('switch', '-q', '-c', branch);
-  const { task, pass, ws } = engine.state.write((ctx) => {
-    const t = insertTask(ctx, engine.project.id, {
-      title: TITLE,
-      acceptanceCriteria: ['x'],
-      areas: ['settings'],
-    });
-    const opened = insertPass(ctx, {
-      id: mintId('Pass'),
-      projectId: engine.project.id,
-      name: 'Polish',
-      pageCap: 4,
-      returnBranch: 'main',
-      startSha,
-      copyId: null,
-      copyState: 'gone',
-      teardownCommand: null,
-      teardownSha: null,
-      branch,
-      baseBranch: 'main',
-      repo: null,
-      taskIds: [t.id],
-    });
-    const w = insertWorkstream(ctx, t.id, {
-      batchId: opened.batch.id,
-      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-    });
-    insertBuilderMessage(ctx, t.id, { body: first, files: [] });
-    return { task: t, pass: opened.pass, ws: w };
-  });
+  engine = await createTestEngine({ [PAGE_TITLE]: sessions }, project, runner, setup);
+  const opened = seedPagePass(engine, first);
   beforeLaunch();
-  engine.launch(ws.id);
-  return { task, pass, id: ws.id };
+  engine.launch(opened.id);
+  return opened;
 }
 
 const row = (id: WorkstreamId): WorkstreamRow => getWorkstreamRow(engine.store.db, id);
@@ -941,7 +910,7 @@ describe('the guard of a pass lane', () => {
   it('denies a page of the pass another task holds, though a shared hold covers it', async () => {
     engine = await createTestEngine(
       {
-        [TITLE]: [
+        [PAGE_TITLE]: [
           [
             { do: 'consume' },
             {
@@ -965,13 +934,12 @@ describe('the guard of a pass lane', () => {
         ],
       },
     );
-    const branch = '10db/polish-abc123';
     const startSha = git('rev-parse', 'HEAD');
-    git('switch', '-q', '-c', branch);
+    git('switch', '-q', '-c', PASS_BRANCH);
     const lease = new Date(Date.now() + 60_000).toISOString();
     const ids = engine.state.write((ctx) => {
       const settings = insertTask(ctx, engine.project.id, {
-        title: TITLE,
+        title: PAGE_TITLE,
         acceptanceCriteria: ['x'],
         areas: ['settings'],
       });
@@ -980,20 +948,9 @@ describe('the guard of a pass lane', () => {
         acceptanceCriteria: ['x'],
         areas: ['people'],
       });
-      const opened = insertPass(ctx, {
-        id: mintId('Pass'),
+      const opened = openPassRow(ctx, {
         projectId: engine.project.id,
-        name: 'Polish',
-        pageCap: 4,
-        returnBranch: 'main',
         startSha,
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch,
-        baseBranch: 'main',
-        repo: null,
         taskIds: [settings.id, people.id],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
@@ -1136,9 +1093,8 @@ describe("a pass turn's question about a shared area", () => {
       {},
       { claims: { sliceMs: 200, pollMs: 20 } },
     );
-    const branch = '10db/polish-abc123';
     const startSha = git('rev-parse', 'HEAD');
-    git('switch', '-q', '-c', branch);
+    git('switch', '-q', '-c', PASS_BRANCH);
     const { settings, people, passId } = engine.state.write((ctx) => {
       const tasks = ['Settings: form', PEOPLE].map((title, at) =>
         insertTask(ctx, engine.project.id, {
@@ -1149,20 +1105,9 @@ describe("a pass turn's question about a shared area", () => {
       );
       const [s, p] = tasks;
       if (!s || !p) throw new Error('no tasks');
-      const opened = insertPass(ctx, {
-        id: mintId('Pass'),
+      const opened = openPassRow(ctx, {
         projectId: engine.project.id,
-        name: 'Polish',
-        pageCap: 4,
-        returnBranch: 'main',
         startSha,
-        copyId: null,
-        copyState: 'gone',
-        teardownCommand: null,
-        teardownSha: null,
-        branch,
-        baseBranch: 'main',
-        repo: null,
         taskIds: [s.id, p.id],
       });
       const first = { model: 'claude-sonnet-5-5', effort: 'medium' } as const;
@@ -1716,20 +1661,11 @@ describe('a take-out or Abandon across a restart', () => {
           setAbandonStep(ctx, pass.id, AbandonStep.Abandoning);
           abandonPassAndBatch(ctx, pass.id);
         }
-        const opened = insertPass(ctx, {
-          id: mintId('Pass'),
+        const opened = openPassRow(ctx, {
           projectId: engine.project.id,
-          name: 'Again',
-          pageCap: 4,
-          returnBranch: 'main',
           startSha: git('rev-parse', 'HEAD'),
-          copyId: null,
-          copyState: 'gone',
-          teardownCommand: null,
-          teardownSha: null,
+          name: 'Again',
           branch: '10db/again-def456',
-          baseBranch: 'main',
-          repo: null,
           taskIds: [task.id],
         });
         const ws = insertWorkstream(ctx, task.id, {
@@ -1791,8 +1727,8 @@ describe('a message to a signed-off page', () => {
 
     expect(row(again).state).toBe('DONE');
     expect(git('log', '--format=%s', `${pass.startSha}..10db/polish-abc123`).split('\n')).toEqual([
-      TITLE,
-      TITLE,
+      PAGE_TITLE,
+      PAGE_TITLE,
     ]);
     expect(git('show', '10db/polish-abc123:src/settings/extra.tsx')).toBe('by hand');
   });

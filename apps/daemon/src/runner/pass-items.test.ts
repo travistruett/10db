@@ -1,6 +1,4 @@
-import { execFileSync } from 'node:child_process';
 import {
-  mintId,
   ToolCallStatus,
   type ConversationDeltaFrame,
   type PassId,
@@ -8,19 +6,11 @@ import {
   type ToolCallView,
   type WorkstreamId,
 } from '@10db/contracts';
-import {
-  insertBuilderMessage,
-  insertPass,
-  insertTask,
-  insertWorkstream,
-  listItems,
-  listPassTurns,
-  listTaskThread,
-  taskConversationOf,
-} from '@10db/db';
+import { listItems, listPassTurns, listTaskThread, taskConversationOf } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, waitFor } from '../../test/fixtures';
+import { waitFor } from '../../test/fixtures';
+import { PAGE_AREAS, PAGE_TITLE, seedPagePass } from '../../test/pass-page';
 import { readFullOutput } from '../conversation';
 import type { FakeScriptBook } from '../sessions';
 
@@ -30,11 +20,6 @@ import type { FakeScriptBook } from '../sessions';
 
 type FakeStep = FakeScriptBook[string][number][number];
 
-const PAGE_AREAS = {
-  gateCommand: null,
-  areas: [{ name: 'settings', globs: ['src/settings/**'], role: 'page' as const, route: '/x' }],
-};
-const TITLE = 'Settings: tidy the form';
 const OUTPUT = 'ok\n'.repeat(40_000);
 
 let engine: TestEngine;
@@ -66,45 +51,10 @@ const command = (status: ToolCallStatus): ToolCallView => ({
 async function openPage(
   steps: FakeStep[],
 ): Promise<{ task: TaskDto; id: WorkstreamId; passId: PassId }> {
-  engine = await createTestEngine({ [TITLE]: [steps] }, PAGE_AREAS);
-  const git = (...args: string[]) =>
-    execFileSync('git', ['-C', engine.repoPath, ...args], { env: isolatedGitEnv() })
-      .toString()
-      .trim();
-  const startSha = git('rev-parse', 'HEAD');
-  const branch = '10db/polish-abc123';
-  git('switch', '-q', '-c', branch);
-  const { task, ws, passId } = engine.state.write((ctx) => {
-    const t = insertTask(ctx, engine.project.id, {
-      title: TITLE,
-      acceptanceCriteria: ['x'],
-      areas: ['settings'],
-    });
-    const opened = insertPass(ctx, {
-      id: mintId('Pass'),
-      projectId: engine.project.id,
-      name: 'Polish',
-      pageCap: 4,
-      returnBranch: 'main',
-      startSha,
-      copyId: null,
-      copyState: 'gone',
-      teardownCommand: null,
-      teardownSha: null,
-      branch,
-      baseBranch: 'main',
-      repo: null,
-      taskIds: [t.id],
-    });
-    const w = insertWorkstream(ctx, t.id, {
-      batchId: opened.batch.id,
-      first: { model: 'claude-sonnet-5-5', effort: 'medium' },
-    });
-    insertBuilderMessage(ctx, t.id, { body: 'Make the form tidy', files: [] });
-    return { task: t, ws: w, passId: opened.pass.id };
-  });
-  engine.launch(ws.id);
-  return { task, id: ws.id, passId };
+  engine = await createTestEngine({ [PAGE_TITLE]: [steps] }, PAGE_AREAS);
+  const { task, pass, id } = seedPagePass(engine, 'Make the form tidy');
+  engine.launch(id);
+  return { task, id, passId: pass.id };
 }
 
 const itemsOf = (task: TaskDto) => {
