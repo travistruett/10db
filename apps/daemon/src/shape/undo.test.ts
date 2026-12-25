@@ -480,6 +480,33 @@ describe('Convert and a linked issue', () => {
     url: `https://linear.app/acme/issue/${id}`,
   });
 
+  it('lets a later Accept wait on a draft that was skipped as already on the Board', () => {
+    const { store, projectId } = world();
+    const first = newPlan(store, projectId);
+    accept(store, first, { looseTasks: [task('old', { external: link('AMP-1') })] });
+    const card = taskOf(store, first, 'old');
+
+    const shapeId = newPlan(store, projectId);
+    store.write((ctx) => {
+      const source = insertShapeMessage(ctx, shapeId, {
+        author: ShapeMessageAuthor.Builder,
+        kind: ShapeMessageKind.Text,
+        body: 'Do this',
+      }).id;
+      const draft = {
+        looseTasks: [task('a', { external: link('AMP-1') }), task('b', { dependsOn: ['a'] })],
+      };
+      const round = reconcileDraft(ctx, shapeId, PlanDraft.parse(cited(draft, source)));
+      if (!round.ok) throw new Error(round.errors.join('; '));
+    });
+    const convert = (key: string) =>
+      store.write((ctx) => convertProposals(ctx, shapeId, [proposal(store, shapeId, key).id]))
+        .value;
+    expect(convert('a').ok).toBe(true);
+    expect(convert('b')).toMatchObject({ ok: true });
+    expect(getTask(store.db, taskOf(store, shapeId, 'b')).dependsOn).toEqual([card]);
+  });
+
   it('skips a draft whose issue is on the Board, leaves its card to Undo, and refuses a second create', () => {
     const { store, projectId } = world();
     const shapeId = newPlan(store, projectId);
