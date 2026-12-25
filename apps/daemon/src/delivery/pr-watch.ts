@@ -382,11 +382,6 @@ export function createPrWatch(input: {
    * the builder is not asked. Without it no project is.
    */
   readonly atCeiling?: AtCeiling;
-  /**
-   * How long after its last check a clean pull request with auto-merge on and every required check
-   * passed may stay open before 10db merges it itself. Defaults to ten minutes.
-   */
-  readonly stalledAutoMergeMs?: number;
 }): PrWatch {
   const { ctx, clock, budget, afterRound, ciFix, startTask, endFixes, landing, landingLine } =
     input;
@@ -406,7 +401,6 @@ export function createPrWatch(input: {
     clock,
     isDown: ghDown,
     onWork: noteWork,
-    ...(input.stalledAutoMergeMs === undefined ? {} : { afterMs: input.stalledAutoMergeMs }),
   });
   const intervalMs = input.intervalMs ?? PR_WATCH_INTERVAL_MS;
   const logger = ctx.logger.child({ module: 'pr-watch' });

@@ -1915,7 +1915,6 @@ export function localBaseRedCard(input: {
   readonly branch: string;
   readonly commit: string;
   readonly keys: readonly string[];
-  readonly logLink: string | null;
   readonly waiting: number;
 }): Card {
   const keys = input.keys.slice(0, BASE_RED_CARD_KEYS);
@@ -1944,7 +1943,6 @@ export function localBaseRedCard(input: {
     body: [
       `${input.branch} at ${input.commit.slice(0, 12)} fails ${keys.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}, and the checks of each waiting task fail only on those failures.`,
       `10db starts no fix for those tasks: the failure is not in their changes. When ${input.branch} changes, one waiting task at a time runs its checks again, and the rest follow once it passes. A branch that never changes holds them until you act: File Fix Task adds a task to fix ${input.branch}.`,
-      ...(input.logLink === null ? [] : [input.logLink]),
     ].join('\n\n'),
     foldKey: baseRedKey(input.projectId, input.branch),
     options: [
@@ -1955,7 +1953,6 @@ export function localBaseRedCard(input: {
     ],
     detail: {
       [BASE_RED_DETAIL]: { projectId: input.projectId, branch: input.branch, keys },
-      ...(input.logLink === null ? {} : { link: input.logLink }),
     },
   };
 }

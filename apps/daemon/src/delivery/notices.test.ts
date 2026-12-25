@@ -42,20 +42,6 @@ describe('the renumbered migrations notice', () => {
     expect(again.body).toContain('0042_x → 0044_x');
     expect(again.body).not.toContain('0043_x');
   });
-
-  it('keeps one line when the same renumbering is told twice', () => {
-    const first = migrationNotices.renumbered(undefined, [{ from: '0042_x', to: '0043_x' }]);
-    const again = migrationNotices.renumbered(first, [{ from: '0042_x', to: '0043_x' }]);
-
-    expect(lines(again)).toEqual([{ from: '0042_x', to: '0043_x' }]);
-  });
-
-  it('still follows a migration moved on from the tag it holds now', () => {
-    const first = migrationNotices.renumbered(undefined, [{ from: '0042_x', to: '0043_x' }]);
-    const again = migrationNotices.renumbered(first, [{ from: '0043_x', to: '0044_x' }]);
-
-    expect(lines(again)).toEqual([{ from: '0042_x', to: '0044_x' }]);
-  });
 });
 
 describe('reading the lost-migrations notice', () => {

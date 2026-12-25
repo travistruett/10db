@@ -23,9 +23,6 @@ export interface PassRetireDeps {
   readonly stopCaptures?: (passId: PassId) => Promise<void>;
 }
 
-/** What retiring did: the copy is gone, or something keeps its worktree and a card says what. */
-export type PassRetired = 'gone' | 'kept' | 'not_finished';
-
 /**
  * Retires the pass's copy. Does nothing for a pass that is still open or closing (the batch is not in a
  * finished state, so no worktree may go), for a pass that never had a copy, or for a copy already gone.
@@ -36,22 +33,22 @@ export async function retirePassCopy(
   deps: PassRetireDeps,
   passId: PassId,
   signal: AbortSignal,
-): Promise<PassRetired> {
+): Promise<void> {
   const db = ctx.state.db;
   const pass = getPass(db, passId);
   const facts = passCopyFacts(db, passId);
-  if (facts.copyId === null || pass.copy.state === PassCopyState.Gone) return 'gone';
-  if (pass.state === PassState.Open || pass.state === PassState.Closing) return 'not_finished';
+  if (facts.copyId === null || pass.copy.state === PassCopyState.Gone) return;
+  if (pass.state === PassState.Open || pass.state === PassState.Closing) return;
   const batch = getBatch(db, pass.batchId);
   // A worktree still on the batch belongs to a batch that can still run: nothing is removed or marked gone.
-  if (batch.worktreePath !== null && !FINISHED.includes(batch.state)) return 'not_finished';
+  if (batch.worktreePath !== null && !FINISHED.includes(batch.state)) return;
   if (pass.copy.state !== PassCopyState.Retiring)
     ctx.state.write((w) => {
       writeCopy(w, passId, { state: PassCopyState.Retiring });
     });
   await deps.stopCaptures?.(passId);
   await deps.apps?.stop(passId);
-  if (signal.aborted) return 'kept';
+  if (signal.aborted) return;
   const teardowns = preservedPassAppTeardowns(db, passId);
   if (teardowns.length === 0)
     teardowns.push({ sha: facts.teardownSha ?? pass.startSha, command: '' });
@@ -67,7 +64,7 @@ export async function retirePassCopy(
       },
       signal,
     );
-    if (!tornDown) return 'kept';
+    if (!tornDown) return;
   }
   // A copy that never reached `ready` holds nothing of the builder's: its worktree goes whatever it holds.
   const outcome = await retireWorktree(ctx, pass.batchId, !facts.everReady);
@@ -75,9 +72,8 @@ export async function retirePassCopy(
   ctx.state.write((w) => {
     clearShipCheck(w, pass.batchId);
   });
-  if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return 'kept';
+  if (outcome.kind === 'kept' || outcome.kind === 'untrusted') return;
   await finishPassRetirement(ctx, passId);
-  return 'gone';
 }
 
 /** The worktree is gone: its teardown ref goes, and the copy is `gone`. Also the end of a Remove Worktree answer. */

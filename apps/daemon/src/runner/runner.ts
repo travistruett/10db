@@ -9042,7 +9042,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           branch: gatedBase.branch,
           commit: gatedBase.tip,
           keys: hold.keys,
-          logLink: null,
           reason: `gate exit ${String(result.exitCode)}: only ${gatedBase.branch}'s own failures`,
         });
         if (turnCard !== null)
