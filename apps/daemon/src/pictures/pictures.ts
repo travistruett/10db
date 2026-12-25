@@ -667,7 +667,7 @@ function canSignIn(
   project: Pick<ProjectDto, 'devLoginCommand' | 'repoFile'>,
   copy: unknown,
 ): boolean {
-  return copy == null ? project.devLoginCommand !== null : hasCopySignIn(project);
+  return copy == null ? folderCommand(project.devLoginCommand) !== null : hasCopySignIn(project);
 }
 
 /** A pass takes its befores at opening. A task's befores must come from its first run or later. */
