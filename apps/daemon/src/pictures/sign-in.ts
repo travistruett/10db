@@ -380,7 +380,10 @@ export async function exchangeLogin(
   return { ok: true, state };
 }
 
-/** At start-up: removes the dev login logs a stopped daemon left; they hold sign-in tokens. */
+/**
+ * At start-up: removes the dev login and setup-action logs a stopped daemon left; they can hold
+ * sign-in tokens.
+ */
 export function sweepLoginLogs(dataDir: string): number {
   const root = join(dataDir, 'browser');
   if (!existsSync(root)) return 0;
@@ -388,7 +391,7 @@ export function sweepLoginLogs(dataDir: string): number {
   for (const project of readdirSync(root, { withFileTypes: true })) {
     if (!project.isDirectory()) continue;
     for (const name of readdirSync(join(root, project.name)))
-      if (/^(login|copy-app)-\d+\.log$/.test(name)) {
+      if (/^(login|copy-app|copy-setup)-\d+\.log$/.test(name)) {
         rmSync(join(root, project.name, name), { force: true });
         removed += 1;
       }
