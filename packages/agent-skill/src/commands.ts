@@ -139,22 +139,16 @@ async function findTask(
 const kindsOf = (deps: CommandDeps) => read(deps, '/kinds', z.array(KindView));
 const accountsOf = (deps: CommandDeps) => read(deps, '/accounts', z.array(AccountView));
 
-/** The version the daemon ships and its build, or nulls from a daemon too old to say. */
+/** The version the daemon ships and its build; either is null when the daemon has none to say. */
 async function skillInfo(
   deps: CommandDeps,
 ): Promise<{ skillVersion: string | null; appVersion: string | null }> {
-  try {
-    const info = await read(
-      deps,
-      '/agent-skill',
-      z.object({ version: z.string().nullable(), appCommit: z.string().nullable() }),
-    );
-    return { skillVersion: info.version, appVersion: info.appCommit };
-  } catch (e) {
-    if (e instanceof TendbError && e.status === 404)
-      return { skillVersion: null, appVersion: null };
-    throw e;
-  }
+  const info = await read(
+    deps,
+    '/agent-skill',
+    z.object({ version: z.string().nullable(), appCommit: z.string().nullable() }),
+  );
+  return { skillVersion: info.version, appVersion: info.appCommit };
 }
 
 function print(deps: CommandDeps, value: unknown): void {
