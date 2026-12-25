@@ -250,6 +250,21 @@ export function createNodeModulesTemplates(deps: {
     }
   }
 
+  /**
+   * Removes the entries `names` of the package at `path`, a link as a link. One whose folder is reached
+   * through a link out of the package is left alone.
+   */
+  async function removeFrom(path: string, names: readonly string[]): Promise<void> {
+    const real = realPathOf(path);
+    await Promise.all(
+      names.map(async (name) => {
+        const target = join(path, name);
+        if (await isDirectoryInside(dirname(target), real))
+          await rm(target, { recursive: true, force: true });
+      }),
+    );
+  }
+
   async function openUp(dir: string): Promise<void> {
     try {
       if (!(await lstat(dir)).isDirectory()) return;
@@ -272,13 +287,12 @@ export function createNodeModulesTemplates(deps: {
       const dir = join(deps.root, key);
       hold(key);
       let cloned: readonly string[] = [];
-      const removeCloned = (): Promise<unknown> =>
-        Promise.all(cloned.map((name) => rm(join(path, name), { recursive: true, force: true })));
+      const removeCloned = (): Promise<unknown> => removeFrom(path, cloned);
       try {
         if (!existsSync(dir)) return 'none';
         const dirs = await readMarker(dir, key);
-        for (const name of nodeModulesDirs(root, packageDir))
-          await rm(join(path, name), { recursive: true, force: true });
+        // The template's own names too: a link there is no directory of the copy's, yet is in the way.
+        await removeFrom(path, [...new Set([...dirs, ...nodeModulesDirs(root, packageDir)])]);
         cloned = dirs;
         const result = await cloneDirs({ from: join(dir, TREE), to: path, dirs, signal });
         if (result.skipped.length > 0)
