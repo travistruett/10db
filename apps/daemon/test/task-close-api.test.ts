@@ -257,9 +257,6 @@ describe('a failure still waiting for 10db, settled without answering its card',
       return batch.id;
     });
 
-  // Value: protects=the builder reads in Activity what an agent did to a failure they were never shown;
-  // fails_when=a retry, close or abandon by an agent leaves no notice, or a builder's or late one posts one;
-  // why_new=core: what reaches the builder; no_claim=the notice's wording.
   it('tells the builder once of an agent that retries, closes or abandons, and never of the builder or a card past its wait', async () => {
     const project = await seedProject();
     const batch = shipFailed(project.id);

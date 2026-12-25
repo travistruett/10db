@@ -719,10 +719,6 @@ const finish = (taskId: TaskId) => {
 };
 
 describe('10db-task batch --runs, bundled, against the real daemon', () => {
-  // Value: protects=every run of one batch of one project is listed, however old, and nothing else;
-  // fails_when=the run list's window drops an old member, another batch's, fix's or project's run is listed,
-  // or a bad request prints a list; why_new=project scoping of the skill's token (permissions, core);
-  // no_claim=the reads are one snapshot of an open batch.
   it('lists one batch’s runs, old and recent, and no other batch’s', async () => {
     await start();
     const alpha = await createProject('alpha');
@@ -849,10 +845,6 @@ async function waitOf(id: string, run = read) {
 }
 
 describe('10db-task workstream --wait, bundled, against the real daemon', () => {
-  // Value: protects=an agent follows the queue's recorded wait to its exact task and run;
-  // fails_when=the daemon's run read and the skill disagree on a wait, its target, the notice or a run with
-  // none, or the read leaks a title, path or notice record; why_new=skill's token reading through the real
-  // daemon (permissions, core); no_claim=a later read says the same.
   it('prints what the scheduler recorded, and nothing it did not', async () => {
     await start({ tickMs: 50 });
     const alpha = await createProject('alpha');

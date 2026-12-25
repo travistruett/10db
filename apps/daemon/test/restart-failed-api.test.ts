@@ -136,10 +136,6 @@ describe('POST /tasks/:id/start on a task whose run failed in an open batch', ()
 });
 
 describe('POST /tasks/:id/start on a task whose failed lane run kept its claims', () => {
-  // Value: protects=a new start of a task takes the claims its failed lane run kept, even when that
-  // run's park could not move its files, so the task is never locked out by its own old run;
-  // fails_when=the new run waits on the failed run's claims and the park never frees them;
-  // why_new=claims (core); no_claim=what the new run makes of the files the failed run left in Your folder.
   it('launches holding the failed run claims', async () => {
     const project = await api().post('/projects', ProjectDto, {
       name: 'lanes',

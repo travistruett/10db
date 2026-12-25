@@ -136,10 +136,7 @@ const waitFor = (name: string): StoryStep => ({
   caption: `The ${name} field`,
 });
 
-// Value: protects=a story's picture shows the state it waited for, and reaches a state behind several
-// screens; fails_when=a resting page is drawn after the target left, or each click that navigates spends
-// five seconds looking for the control it removed; why_new=escaped bug: a resting page stood for the
-// change; no_claim=Playwright finds and measures the elements (the live case).
+// A resting page once stood for the change.
 describe('a story’s result', () => {
   it('reaches an editor behind four clicks that each remove their control', async () => {
     const clock = new ManualClock();
@@ -165,10 +162,7 @@ describe('a story’s result', () => {
     expect(run.frames).toHaveLength(6);
   });
 
-  // Value: protects=a story acts on a control the next page draws late, once, within one step's time;
-  // fails_when=the wait for a target is shorter than the step, or wait and action each get a whole step;
-  // why_new=escaped bug: a tab drawn while its page first compiled matched nothing and no frame was kept;
-  // no_claim=Playwright's own wait (the live case).
+  // A tab drawn while its page first compiled once matched nothing, and no frame was kept.
   it('clicks a control drawn late, once, with what is left of the step', async () => {
     const clock = new ManualClock();
     const app = browser({ list: { Ada: 'detail' }, detail: {}, docs: {} }, clock, {
@@ -258,9 +252,7 @@ describe('a story’s result', () => {
     expect(run).toMatchObject({ ok: false, why: StoryFailure.LandedOff, frames: [] });
   });
 
-  // Value: protects=a story never ends on a spinner; fails_when=the reason a page did not settle is dropped,
-  // so a loading screen is posted as the change; why_new=escaped bug: replays drew the page they were waiting
-  // on; no_claim=which markers count as loading (`page-ready.test.ts`).
+  // Replays once drew the page they were waiting on.
   it.each([{ frames: true }, { frames: false }])(
     'fails when the page still says it is loading at the end (frames: $frames)',
     async ({ frames }) => {

@@ -75,12 +75,7 @@ function pictures(
   });
 }
 
-// Value: protects=Open in Browser lands the builder signed in: the project's dev login runs and its
-// printed address comes back with the page's route as `next`, and a project with no login or a failing
-// one answers a sentence that holds no token; fails_when=the link is the bare address, drops the token
-// or the route, or a failure's answer carries the printed address; why_new=core: sign-in, and the
-// builder's own browser opened the app signed out in QA; no_claim=the app honors `next`, or the shell
-// opens the link.
+// The builder's own browser once opened the app signed out.
 it('answers the dev login address with the page as next, and no token on a failure', async () => {
   const signed = await pictures('echo http://127.0.0.1:8801/dev-login?t=secret').browserSignIn(
     h.project.id,
@@ -134,13 +129,6 @@ function taskInCopy(): { taskId: TaskId; batchId: BatchId; copy: TaskCopy } {
   return { taskId: task.id, batchId, copy };
 }
 
-// Value: protects=a QA lane's copy browser signs in with the copy's saved dev login, its state cut to the
-// copy app's host, with nothing written under the browser folder, no run recorded, absent and failed told
-// apart in fixed words, and a retired copy, a changed command or an app the runtime's launch does not
-// serve refused; fails_when=the lane state is written or recorded, cookies of another host reach the
-// lane, a failure carries the token, the login runs or answers its state on proof of the copy alone, or a
-// run for an old command or a gone copy seeds the browser; why_new=core: sign-in secrets and browser reach;
-// no_claim=the real browser honours the cookie, or the app's own login works.
 it("signs a copy's QA browser in to the copy's app and keeps nothing", async () => {
   const camera = new FakeCamera();
   camera.signInState = {

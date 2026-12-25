@@ -272,10 +272,6 @@ describe('10db-task pages, bundled, against the real daemon', () => {
     });
   });
 
-  // Value: protects=--task previews a real task as its ordered --area list would and prints none of its
-  // text; fails_when=its areas are reordered or dropped, task content reaches the output, another
-  // project's task is read as this one's, or the skill's token cannot make the read; why_new=core: the
-  // skill's grant to read one task; no_claim=nothing is captured, signed in to or dispatched.
   it("previews a real task's pages as its ordered --area list would", async () => {
     const areas = [
       { name: 'accounts', globs: ['app/accounts/**'], role: 'page', route: '/accounts' },
@@ -351,9 +347,7 @@ describe('10db-task pages, bundled, against the real daemon', () => {
     ).toEqual(project);
   });
 
-  // Value: protects=--file names only a path inside the repository; fails_when=`..`, an empty segment or
-  // an absolute path is judged as a file of an area; why_new=escaped bug (`src/../app/file` claimed the
-  // shared `src`); no_claim=no file is read or has to exist.
+  // `src/../app/file` once claimed the shared `src`.
   it('refuses a --file that is not a repository path, and keeps every name git can print', async () => {
     await createProject('demo', [{ name: 'ui', globs: ['src/**'], role: 'shared' }]);
     for (const given of [
@@ -392,9 +386,6 @@ describe('10db-task pages, bundled, against the real daemon', () => {
     expect(read.out.files?.[0]?.shared).toEqual(['ui']);
   });
 
-  // Value: protects=a preview names the routes the daemon would choose, in its order and caps;
-  // fails_when=the shared selector or the CLI's inputs to it drift from the daemon; why_new=core pure
-  // route rule table; no_claim=no app, sign-in, capture or task dispatch is exercised.
   it('previews the before and after routes the daemon would choose', async () => {
     const many = Array.from({ length: 10 }, (_, i) => ({
       name: `p${String(i)}`,

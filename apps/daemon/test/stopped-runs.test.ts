@@ -94,9 +94,6 @@ const cards = () =>
   );
 
 describe('a run its review stopped', () => {
-  // Value: protects=10db finishes a stopped run by itself, with the diagnosis in hand and one model up;
-  // fails_when=it raises a card first, retries blind or on the same model, or calls its own retry the builder's;
-  // why_new=core recovery: 10db starts work by itself; no_claim=that a real model's diagnosis is right.
   it('is tried again with what stopped it, planning first on a stronger model, and finishes with no card', async () => {
     const id = await stopsAtItsReview([
       ...REJECTED_TWICE,
@@ -126,9 +123,6 @@ describe('a run its review stopped', () => {
     expect(reasons).not.toContain('retried by the builder');
   });
 
-  // Value: protects=two tries bound what 10db spends, and code that did not change is not reviewed again;
-  // fails_when=a third try starts, an unchanged build is reviewed, or the parked run asks the builder;
-  // why_new=core recovery: 10db starts work by itself; no_claim=what the Inbox draws.
   it('is parked quietly after two tries that changed nothing, neither of them reviewed', async () => {
     const id = await stopsAtItsReview([...REJECTED_TWICE, [turn], [turn]]);
     const runs = finishing(() => Promise.resolve(DIAGNOSIS));
@@ -152,9 +146,6 @@ describe('a run its review stopped', () => {
     });
   });
 
-  // Value: protects=a restart neither loses a stopped run nor tries it twice, and someone else's retry wins;
-  // fails_when=a run due at the stop is left with no card and no try, or a retry by someone else keeps 10db's tries;
-  // why_new=core recovery: 10db starts work by itself; no_claim=the whole daemon's start order.
   it('is tried once after a restart cut its question short, and is left alone once someone else retried it', async () => {
     const id = await stopsAtItsReview([...REJECTED_TWICE, [turn], [turn]]);
     let asked = false;
@@ -192,9 +183,6 @@ describe('a run its review stopped', () => {
     expect(ws(id).nextAction).toMatchObject({ kind: 'fix' });
   });
 
-  // Value: protects=a run whose checks keep failing is finished by 10db, from the check's own output;
-  // fails_when=it raises a card first, or its try starts without the output or on the same model;
-  // why_new=core recovery: 10db starts work by itself; no_claim=that a real model fixes the check.
   it('is tried again with the output of the check that kept failing, and finishes with no card', async () => {
     engine = await createTestEngine(
       { Alpha: [implement('op-stop-0001'), [turn], [turn], [turn], implement('op-stop-0005')] },

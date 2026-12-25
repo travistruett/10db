@@ -6,10 +6,7 @@ import {
   MAX_FIXTURE_BYTES,
 } from './codex-fixture-limits';
 
-// Value: protects=generate:codex never writes a file the pre-commit hygiene check refuses;
-// fails_when=a fixture or generated file over its limit is let through to disk;
-// why_new=an escaped bug: a schema that grew at a pin bump wrote a fixture no one could commit;
-// no_claim=the pinned Codex's real files fit, which only a run of generate:codex shows.
+// A schema that grew at a pin bump once wrote a fixture no one could commit.
 describe('checkGeneratedSizes', () => {
   it('names each file over its limit and accepts the rest', () => {
     const fits = new Map([

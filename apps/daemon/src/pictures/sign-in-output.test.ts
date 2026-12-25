@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { laneSignInProblem, loginOutputTail, maskedProse } from './sign-in-output';
 
-// Value: protects=a dev login's sign-in address and secrets never reach Settings or a card;
-// fails_when=the tail shows a token, a query string or a credential assignment as printed;
-// why_new=secrets kept out of the output a builder reads (core: secrets);
-// no_claim=every secret format is caught, only the outbound scan's patterns and long bare tokens.
-
 describe('loginOutputTail', () => {
   it('masks sign-in addresses, queries, credentials and bare tokens, and keeps the error text', () => {
     const out = loginOutputTail(
@@ -62,11 +57,6 @@ describe('loginOutputTail', () => {
     expect(out.at(-1)).toBe('line 29');
   });
 });
-
-// Value: protects=a command's output never reaches a lane as a sign-in problem; fails_when=a start
-// command's output tail, a dev login's printed address or a second line passes into the sentence;
-// why_new=command output handed toward a lane (core: secrets); no_claim=the sentences are the
-// helpful ones, only that they are fixed.
 
 describe('laneSignInProblem', () => {
   const DEFAULT = 'The dev login did not sign in';

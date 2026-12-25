@@ -764,10 +764,6 @@ describe.skipIf(!SEATBELT)('the gate under the sandbox (Seatbelt)', () => {
     expect(result.tail.trimEnd().endsWith(DOCKER_REFUSAL)).toBe(true);
   }, 60_000);
 
-  // Value: protects criterion 2 under the real srt; fails_when srt ignores the gate's
-  // allowUnixSockets, needs the socket's real path or its parent dir readable, or the shim is still
-  // written with the switch on; why_new: the unit rung read only the settings JSON; no_claim: a real
-  // Docker engine (a Unix socket server stands in for it, named by DOCKER_HOST as a builder's is).
   it("reaches the engine socket and gets no refusing docker only when the project's Docker switch is on", async () => {
     const engine = join(root, 'agent.sock');
     const dockerEnv = { ...env(), DOCKER_HOST: `unix://${engine}` };

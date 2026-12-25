@@ -81,11 +81,6 @@ const setStatus = (taskId: TaskId, status: TaskStatus) => {
 };
 
 describe('10db-task tasks, bundled, against the real daemon', () => {
-  // Value: protects=an agent finds tasks by title through the skill's own token, open ones or all of history,
-  // without the project's text and without changing anything; fails_when=the token is refused the list, the
-  // daemon's rows don't parse, --all stops at the recent window, a removed or another project's task shows, or
-  // a read writes; why_new=permissions (agent-skill access) and the wiring of a new command to the real list;
-  // no_claim=the number of requests, which tasks-command.test.ts counts.
   it('finds open tasks, or with --all the whole history, in the named project alone', async () => {
     const alpha = await createProject('alpha');
     const beta = await createProject('beta');
@@ -155,11 +150,6 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
     );
   });
 
-  // Value: protects=an agent reads one task's attachment count and recorded Linear hold through the skill's own
-  // token, a task past the recent history included; fails_when=the daemon's row doesn't parse, the reach misses
-  // the old task, a settled count reads as zero, a prerequisite reads as a Linear hold, or a file name, link path
-  // or other text is printed; why_new=permissions (agent-skill access) and the wiring to the real list;
-  // no_claim=blocked text and redaction, which task-board.test.ts covers.
   it('task --board says what one task carries and holds, an old settled one included', async () => {
     const gamma = await createProject('gamma');
     // In the builder's home, which a linked file must be.
@@ -253,11 +243,7 @@ describe('10db-task tasks, bundled, against the real daemon', () => {
     );
   });
 
-  // Value: protects=an agent sees in every read that shows readiness that a column of the builder's own holds a
-  // ready task, so it doesn't try to start it; fails_when=a read says false or nothing for a parked card, goes by
-  // the column's label, keeps true after the card returns, or invents a value for a finished or cancelled task;
-  // why_new=escaped bug: task, --progress and tasks showed a parked task as ready and only start refused it;
-  // no_claim=what is printed when an answer names no column.
+  // task, --progress and tasks once showed a parked task as ready while start refused it.
   it('says a ready task in a column of any name is parked, in every read, until it returns', async () => {
     const delta = await createProject('delta');
     const column = await api.post(

@@ -42,10 +42,6 @@ const ready = {
   setupTaskOpen: false,
 };
 
-// Value: protects=a repeated sign-in failure starts one repair only when the stack is up and nothing
-// bounds it; fails_when=a repair starts on a down stack, a timeout, a repeat, a cooled-down project or
-// against the builder's Not Now; why_new=core: a rule table for a task 10db starts on its own;
-// no_claim=the repair starts through the real pipeline.
 it('starts a repair only when every condition holds', () => {
   const table: [string, Partial<typeof ready>, V][] = [
     ['every condition holds', {}, V.Start],
@@ -110,9 +106,6 @@ it('starts a repair only when every condition holds', () => {
     expect(signInRepairVerdict({ ...ready, ...over }), name).toBe(want);
 });
 
-// Value: protects=the same fault counts as one failure across checks; fails_when=a timestamp, a
-// container id or a port splits one failure into many, or two faults merge; why_new=core: a pure
-// parser that decides when 10db acts alone; no_claim=real command output looks like these samples.
 it('fingerprints the same failure alike and another failure apart', () => {
   const tail = (when: string, id: string): string =>
     `${when} error: No container amps-web-${id} on 127.0.0.1:3000\nmake: *** [dev-login] Error 1 (took 2.4s)`;
@@ -148,8 +141,7 @@ it('fingerprints the same failure alike and another failure apart', () => {
   expect(bracket('48213')).toBe(bracket('77102'));
 });
 
-// Value: protects=the card names the cool-down's end as a time of day; fails_when=it prints an ISO
-// string; why_new=escaped bug: the card showed a raw ISO time; no_claim=the builder's locale or zone.
+// The card once showed a raw ISO time.
 it('says when the cool-down ends as a local time', () => {
   const lastStartAt = new Date(2026, 11, 8, 14, 40).toISOString();
   expect(

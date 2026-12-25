@@ -42,10 +42,7 @@ async function json(...args: string[]) {
 }
 
 describe('10db-task areas, bundled, against the real daemon', () => {
-  // Value: protects=an agent learns the areas the running classifier will put its change in;
-  // fails_when=the CLI's dot name, case, Unicode, catch-all or git rule drifts from classifyPath, or
-  // `./src/x.ts` misses its area; why_new=escaped bug (`areas` matched raw globs); no_claim=no claim is
-  // taken, and only this host's case folding is exercised.
+  // `areas` once matched raw globs.
   it('puts each path in the areas classifyPath does', async () => {
     const project = await createProject('demo', [
       { name: 'web', globs: ['src/**'] },
@@ -108,9 +105,7 @@ describe('10db-task areas, bundled, against the real daemon', () => {
     expect((await areas(bare.id, 'README.md')).stdout).toBe('README.md\t(no area)\n');
   });
 
-  // Value: protects=a refused `areas` line prints no answer; fails_when=a path outside the repository,
-  // an unknown flag or one of two projects of a name is answered for; why_new=escaped bug
-  // (`src/../outside.ts` was placed in `src`'s area); no_claim=no file is read or has to exist.
+  // `src/../outside.ts` was once placed in `src`'s area.
   it('refuses the whole line rather than answering part of it', async () => {
     await createProject('demo', [{ name: 'web', globs: ['src/**', '-*'] }]);
     const twins = [

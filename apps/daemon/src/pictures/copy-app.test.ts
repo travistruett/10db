@@ -8,11 +8,6 @@ import { copyAppPort } from '../sandbox';
 import type { GateResult } from '../verify';
 import { printedAddress, runCopyApp } from './copy-app';
 
-// Value: protects=a copy's pictures are taken only at a loopback origin its command printed last;
-// fails_when=an earlier line, a path or another host is taken as the copy's app;
-// why_new=a parser of child-process output (core: parsers);
-// no_claim=the address answers, or belongs to this copy rather than another.
-
 const DAEMON_PORT = 7420;
 
 describe('printedAddress', () => {
@@ -38,11 +33,6 @@ describe('printedAddress', () => {
   });
 });
 
-// Value: protects=a start command that prints no address (`make up`) serves at the address it was told,
-// and one that names the builder's own app or the daemon's port is still refused;
-// fails_when=a quiet start is a failure, or another app is taken for the copy's;
-// why_new=which app a copy's pictures sign in to (core: isolation of copies);
-// no_claim=the app at that address is the copy's own code.
 describe('runCopyApp', () => {
   const copyId = CopyId.parse('abc123abc123');
   const told = `http://127.0.0.1:${String(copyAppPort(copyId))}`;
@@ -128,10 +118,7 @@ describe('runCopyApp', () => {
   });
 });
 
-// Value: protects=a start command that is only slow (a database template rebuilt for new migrations)
-// is told apart from one that is wrong; fails_when=a run that ran out of time reads as a plain failure and
-// sends a setup agent to rewrite the saved command; why_new=escaped bug (a pass sent to setup on a timeout);
-// no_claim=pass-apps maps timedOut to a failed App step, or the gate runner enforces the limit.
+// A pass was once sent to setup on a start command's timeout.
 describe('runCopyApp timeout', () => {
   it('says a run that ran out of time did, with the line it was on', async () => {
     const data = tempDir('copy-app-data');
