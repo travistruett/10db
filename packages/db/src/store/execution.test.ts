@@ -5,6 +5,7 @@ import {
   WorkstreamState as S,
   type BatchId,
 } from '@10db/contracts';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   acquireClaims,
@@ -20,6 +21,7 @@ import { findToolOp, insertToolOp, replaceToolOp } from './tool-ops';
 import { getSession, getSessionByProviderId, insertSession, markSessionStarted } from './sessions';
 import type { Store } from './store';
 import { getProject, patchProject } from './projects';
+import * as schema from '../schema';
 import { getTask, insertTask, patchTask, setTaskStatus } from './tasks';
 import { createTestStore, seedProject } from './test-support';
 import {
@@ -326,7 +328,32 @@ describe('claims', () => {
     expect(getProject(store.db, project.id).areas.map((a) => a.name)).toEqual(['api', 'ui']);
 
     store.write((ctx) => releaseClaims(ctx, held.ws.id));
+    // Work saved from a stopped run asks for its claims again, whatever areas its task names by then.
+    const saved = store.write((ctx) =>
+      insertTask(ctx, project.id, { title: 'Saved', acceptanceCriteria: ['x'], areas: ['ui'] }),
+    ).value;
+    store.db
+      .update(schema.tasks)
+      .set({
+        keptClaims: [
+          { kind: 'area', name: 'api' },
+          { kind: 'folder', name: 'api' },
+        ],
+      })
+      .where(eq(schema.tasks.id, saved.id))
+      .run();
     split();
+    expect(
+      store.db
+        .select({ claims: schema.tasks.keptClaims })
+        .from(schema.tasks)
+        .where(eq(schema.tasks.id, saved.id))
+        .get()?.claims,
+    ).toEqual([
+      { kind: 'area', name: 'api' },
+      { kind: 'area', name: 'api-billing' },
+      { kind: 'folder', name: 'api' },
+    ]);
     expect(getTask(store.db, open.id).areas).toEqual(['ui', 'api', 'api-billing']);
     expect(getTask(store.db, held.task.id).areas).toEqual(['api', 'api-billing']);
     expect(getTask(store.db, done.id).areas).toEqual(['api']);

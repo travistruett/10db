@@ -469,19 +469,44 @@ const splitNames = (names: readonly string[], splits: readonly AreaSplit[]): str
   ...new Set(names.flatMap((name) => splits.find((s) => s.from === name)?.into ?? [name])),
 ];
 
+/** Saved work's claims with each split area's claim replaced by one on each of its parts. */
+function splitClaims(
+  claims: readonly { readonly kind: ClaimKind; readonly name: string }[],
+  splits: readonly AreaSplit[],
+): { kind: ClaimKind; name: string }[] {
+  const next = claims.flatMap(({ kind, name }) =>
+    (kind === ClaimKind.Area ? splitNames([name], splits) : [name]).map((part) => ({
+      kind,
+      name: part,
+    })),
+  );
+  return next.filter((c, i) => next.findIndex((o) => o.kind === c.kind && o.name === c.name) === i);
+}
+
 /**
  * Every open task of the project that names a split area names all of its parts instead, in the same
- * write as the project's new areas, so no task is left on a narrowed name. The column is written
+ * write as the project's new areas, so no task is left on a narrowed name. The claims its saved work
+ * will ask for are renamed the same way, whatever areas the task now names. The columns are written
  * directly: the parts hold every file the area held, so no rule that guards a task's own edit applies.
  */
 function retagSplitTasks(ctx: WriteContext, id: ProjectId, splits: readonly AreaSplit[]): void {
   const from = new Set(splits.map((s) => s.from));
   const open = ctx.tx
-    .select({ id: schema.tasks.id, areas: schema.tasks.areas })
+    .select({
+      id: schema.tasks.id,
+      areas: schema.tasks.areas,
+      keptClaims: schema.tasks.keptClaims,
+    })
     .from(schema.tasks)
     .where(and(eq(schema.tasks.projectId, id), eq(schema.tasks.status, TaskStatus.Open)))
     .all();
   for (const task of open) {
+    if (task.keptClaims.some((c) => c.kind === ClaimKind.Area && from.has(c.name)))
+      ctx.tx
+        .update(schema.tasks)
+        .set({ keptClaims: splitClaims(task.keptClaims, splits), updatedAt: ctx.now })
+        .where(eq(schema.tasks.id, task.id))
+        .run();
     if (!task.areas.some((name) => from.has(name))) continue;
     const areas = splitNames(task.areas, splits);
     ctx.tx
