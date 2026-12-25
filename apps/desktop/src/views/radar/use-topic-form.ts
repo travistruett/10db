@@ -132,6 +132,26 @@ class FormWork {
   private readonly newest: Partial<BriefValues> = {};
   private readonly failed = new Set<BriefField>();
   private readonly landed = new Set<BriefField>();
+  /** The newest patch queued or in flight for each field. */
+  private readonly onTheWay = new Map<BriefField, ResearchTopicPatch>();
+
+  /** What the topic will hold once every queued patch lands. */
+  expected(server: BriefValues): BriefValues {
+    const next = { ...server };
+    for (const [field, patch] of this.onTheWay)
+      Object.assign(next, { [field]: patch[field as keyof ResearchTopicPatch] });
+    return next;
+  }
+
+  /** `patch` is queued for these fields. */
+  sending(fields: readonly BriefField[], patch: ResearchTopicPatch): void {
+    for (const field of fields) this.onTheWay.set(field, patch);
+  }
+
+  /** `patch` landed or was refused: nothing of it is on its way. */
+  done(fields: readonly BriefField[], patch: ResearchTopicPatch): void {
+    for (const field of fields) if (this.onTheWay.get(field) === patch) this.onTheWay.delete(field);
+  }
 
   /** Runs `job` after every job queued before it. */
   queue(job: () => Promise<void>): Promise<unknown> {
@@ -280,15 +300,18 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     const fields = Object.keys(next);
     const sentFields = FIELDS.filter((f) => fields.includes(f));
     const held = sentFields.map((field) => [field, work.recall(field)] as const);
+    work.sending(sentFields, next);
     return work.queue(async () => {
       try {
         await patch.mutateAsync(next);
+        work.done(sentFields, next);
         work.saved(sentFields);
         for (const [field, value] of held) work.settle(field, value);
         setProblems((now) =>
           Object.fromEntries(Object.entries(now).filter(([k]) => !fields.includes(k))),
         );
       } catch (error) {
+        work.done(sentFields, next);
         work.refused(sentFields);
         for (const field of sentFields) work.release(field);
         const message = error instanceof Error ? error.message : String(error);
@@ -307,13 +330,15 @@ export function useTopicForm(topic: ResearchTopicDto, draft: boolean): TopicForm
     // Enter and then the blur it causes name the same value once.
     if (!work.claim(field, JSON.stringify(clean))) return;
     // An edit the daemon would hold as it already is (trailing whitespace) is spent at once, so the assistant's
-    // later write to the field shows and Save Topic never writes the old text back.
-    if (same(clean, server[field])) {
+    // later write to the field shows and Save Topic never writes the old text back. A field with a patch on its
+    // way will not stay as it is, so a change back to the topic's value is sent like any other.
+    const held = work.expected(server);
+    if (same(clean, held[field])) {
       setEdits((now) => without(now, [field]));
       work.settle(field, value);
       return;
     }
-    const next = patchBetween(server, { ...server, [field]: clean });
+    const next = patchBetween(held, { ...held, [field]: clean });
     if (Object.keys(next).length === 0) return;
     void send(next);
   };
