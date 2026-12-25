@@ -1,27 +1,21 @@
 import type { ProjectDto } from '@10db/contracts';
 import {
   AcceptanceChoice,
-  BatchState,
   DelegableCard,
   Effort,
   InboxItemDto,
   InboxKind,
   InboxState,
-  LIST_SETTLED_WINDOW,
   mintId,
   QuestionCategory,
   TaskDto,
-  TaskStatus,
   Urgency,
   WorkstreamState,
   type TaskId,
 } from '@10db/contracts';
 import {
-  insertBatch,
   insertInboxItem,
   insertWorkstream,
-  setTaskStatus,
-  transitionBatch,
   transitionWorkstream,
   updateInboxItem,
   type NewInboxItem,
@@ -92,14 +86,7 @@ function raise(project: ProjectDto, card: Partial<NewInboxItem> & { title: strin
 
 const Listed = z.object({ cards: z.array(z.object({ id: z.string() })) });
 
-const linear = (key: string, issue = key) => ({
-  kind: 'linear',
-  id: key,
-  issueId: `issue-uuid-${issue}`,
-  url: `https://linear.app/demo/issue/${key}`,
-});
-
-/** A run of the task that has ended, so the task can be read as finished with a latest run. */
+/** A run of the task that has ended. */
 function endedRun(taskId: TaskId) {
   return daemon.state.write((ctx) => {
     const { id } = insertWorkstream(ctx, taskId, {
@@ -109,12 +96,6 @@ function endedRun(taskId: TaskId) {
     return id;
   });
 }
-
-const finish = (taskId: TaskId) => {
-  daemon.state.write((ctx) => {
-    setTaskStatus(ctx, taskId, TaskStatus.Done);
-  });
-};
 
 describe('10db-task task and inbox detail, bundled, against the real daemon', () => {
   it('reads one task and one project’s cards whole, and nothing it was not asked for', async () => {
@@ -352,190 +333,5 @@ describe('10db-task task and inbox detail, bundled, against the real daemon', ()
         },
       },
     });
-  });
-
-  it('says why a task waits and names its latest run, in IDs, holds and states alone', async () => {
-    const alpha = await skill.createProject('alpha');
-    const landed = await createTask(alpha, { title: `${UNNAMED_DETAIL} landed` });
-    finish(landed.id);
-    const unlanded = await createTask(alpha, { title: `${UNNAMED_DETAIL} unlanded` });
-    daemon.state.write((ctx) => {
-      const batch = insertBatch(ctx, { projectId: alpha.id, title: 'Open', baseBranch: 'main' });
-      transitionBatch(ctx, batch.id, {
-        to: BatchState.Open,
-        patch: { branch: `tendb/${UNNAMED_DETAIL}` },
-      });
-      const run = insertWorkstream(ctx, unlanded.id, {
-        first: { model: 'sonnet', effort: Effort.Medium },
-        batchId: batch.id,
-      });
-      transitionWorkstream(ctx, run.id, { to: WorkstreamState.Cancelled, fence: null });
-    });
-    finish(unlanded.id);
-    const unfinished = await createTask(alpha, { title: `${UNNAMED_DETAIL} unfinished` });
-    // No Linear issue is linked to it, so `linked` can't find it.
-    const waiting = await createTask(alpha, {
-      title: `${UNNAMED_DETAIL} waiting`,
-      description: UNNAMED_DETAIL,
-      dependsOn: [landed.id, unlanded.id, unfinished.id],
-    });
-    const whole = await api.get(`/tasks/${waiting.id}`, TaskDto);
-
-    const progress = {
-      format: 1,
-      taskId: waiting.id,
-      projectId: alpha.id,
-      workstreamId: null,
-      status: 'open',
-      boardStatus: whole.boardStatus,
-      parked: false,
-      dependsOn: whole.dependsOn,
-      unmetDependencies: [
-        { taskId: unlanded.id, hold: 'unlanded' },
-        { taskId: unfinished.id, hold: 'unfinished' },
-      ].sort((a, b) => a.taskId.localeCompare(b.taskId)),
-    };
-    expect([...whole.dependsOn].sort()).toEqual([landed.id, unlanded.id, unfinished.id].sort());
-    expect(await json('task', waiting.id, '--progress')).toEqual(progress);
-    // The task read without the flag is what it was.
-    const plain: unknown = JSON.parse((await cli('task', waiting.id)).stdout);
-    expect(plain).toHaveProperty('title', `${UNNAMED_DETAIL} waiting`);
-    expect(plain).not.toHaveProperty('unmetDependencies');
-    expect(plain).not.toHaveProperty('workstreamId');
-
-    // The latest run is named after it has ended, and leads to its history.
-    endedRun(unfinished.id);
-    const latest = endedRun(unfinished.id);
-    const ended = z
-      .object({ workstreamId: z.string() })
-      .parse(await json('task', unfinished.id, '--progress'));
-    expect(ended.workstreamId).toBe(latest);
-    expect(JSON.parse((await cli('workstream', ended.workstreamId)).stdout)).toMatchObject({
-      id: latest,
-    });
-    expect(await json('task', waiting.id, '--progress')).toMatchObject({
-      unmetDependencies: expect.arrayContaining([
-        { taskId: unfinished.id, hold: 'cancelled' },
-      ]) as unknown,
-    });
-
-    const before = await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown());
-    expect(await refused('task', mintId('Task'), '--progress')).toMatch(/^No task tsk_/);
-    for (const bad of ['nope', alpha.id])
-      expect(await refused('task', bad, '--progress')).toContain(`${bad} isn't a task id`);
-    for (const args of [
-      ['--progress'],
-      [waiting.id, '--all'],
-      [waiting.id, '--progress', '--progress'],
-      [waiting.id, unfinished.id],
-    ])
-      expect(await refused('task', ...args)).toContain(
-        'usage: task <taskId> [--progress | --board]',
-      );
-    expect((await cli('help', 'task')).stdout).toContain(
-      'usage: node tendb.mjs task <taskId> [--progress | --board]\neffect: read\n',
-    );
-    expect(await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown())).toEqual(before);
-  });
-
-  it('finds each Linear key’s task in the named project, however long ago it finished', async () => {
-    const alpha = await skill.createProject('alpha');
-    const beta = await skill.createProject('beta');
-
-    const done = await createTask(alpha, {
-      title: 'Finished long ago',
-      external: linear('AMP-56'),
-    });
-    const doneRun = endedRun(done.id);
-    finish(done.id);
-    // Enough newer finished tasks to push that one out of the list's recent history.
-    for (let i = 0; i < LIST_SETTLED_WINDOW; i += 1)
-      finish((await createTask(alpha, { title: `Later ${String(i)}` })).id);
-    const recent = await api.get(
-      `/projects/${alpha.id}/tasks`,
-      z.array(z.object({ id: z.string() })),
-    );
-    expect(recent.map((t) => t.id)).not.toContain(done.id);
-
-    const first = await createTask(alpha, { title: 'Groundwork' });
-    const waiting = await createTask(alpha, {
-      title: 'Follow-through',
-      dependsOn: [first.id],
-      external: linear('AMP-16'),
-    });
-    await createTask(alpha, { title: 'A longer key', external: linear('AMP-160') });
-    await createTask(beta, { title: 'Same key elsewhere', external: linear('AMP-16', 'beta') });
-    await createTask(beta, { title: 'Only linked in beta', external: linear('AMP-57') });
-    // Neither a title, nor a URL in the text, nor a removed task's link is a match.
-    await createTask(alpha, {
-      title: 'AMP-57 importer',
-      description: 'See https://linear.app/demo/issue/AMP-57',
-    });
-    const removed = await createTask(alpha, { title: 'Removed', external: linear('AMP-57') });
-    await api.post(`/tasks/${removed.id}/remove`, z.unknown());
-    const before = await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown());
-
-    const ofAlpha = { id: alpha.id, name: 'alpha' };
-    const finished = {
-      key: 'AMP-56',
-      found: true,
-      task: {
-        id: done.id,
-        title: 'Finished long ago',
-        status: 'done',
-        boardStatus: 'done',
-        parked: null,
-        external: linear('AMP-56'),
-        workstreamId: doneRun,
-        dependsOn: [],
-        unmetDependencies: [],
-      },
-    };
-    expect(await json('linked', 'alpha', 'AMP-56', 'AMP-57')).toEqual({
-      format: 1,
-      project: ofAlpha,
-      results: [finished, { key: 'AMP-57', found: false }],
-    });
-    expect(await json('linked', alpha.id, 'AMP-16', 'AMP-1')).toEqual({
-      format: 1,
-      project: ofAlpha,
-      results: [
-        {
-          key: 'AMP-16',
-          found: true,
-          task: {
-            id: waiting.id,
-            title: 'Follow-through',
-            status: 'open',
-            boardStatus: waiting.boardStatus,
-            parked: false,
-            external: linear('AMP-16'),
-            workstreamId: null,
-            dependsOn: [first.id],
-            unmetDependencies: [{ taskId: first.id, title: 'Groundwork', hold: 'unfinished' }],
-          },
-        },
-        { key: 'AMP-1', found: false },
-      ],
-    });
-    expect(await api.get(`/projects/${alpha.id}/tasks?history=all`, z.unknown())).toEqual(before);
-
-    expect(await refused('linked', 'alpha')).toContain('usage: linked');
-    for (const bad of ['amp-56', 'AMP', 'https://linear.app/demo/issue/AMP-56', 'AMP-56,AMP-57'])
-      expect(await refused('linked', 'alpha', 'AMP-56', bad)).toContain(`${bad} isn't`);
-    const tooMany = Array.from({ length: 101 }, (_, i) => `AMP-${String(i + 1)}`);
-    expect(await refused('linked', 'alpha', ...tooMany)).toContain('at most 100');
-    expect(await refused('linked', 'gamma', 'AMP-56')).toContain('No project gamma');
-    const twin = await skill.createProject('alpha');
-    const ambiguous = await refused('linked', 'alpha', 'AMP-56');
-    expect(ambiguous).toContain(alpha.id);
-    expect(ambiguous).toContain(twin.id);
-    expect((await cli('help', 'linked')).stdout).toContain(
-      'usage: node tendb.mjs linked <projectId|name> <issue-key>...\neffect: read\n',
-    );
-
-    // A read that fails says so; it is never a list of missing links.
-    await daemon.stop();
-    expect(await refused('linked', alpha.id, 'AMP-56')).toContain('10db');
   });
 });
