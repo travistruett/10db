@@ -114,7 +114,7 @@ export function BarBreakdown({ counts }: { readonly counts: BarCounts }) {
   );
 }
 
-/** A running run's step in words, with its place in the plan: "Implement 2/4". */
+/** A running run's step in words, with its place in the plan: "Build 2/4". */
 export function stepLabel(run: {
   readonly steps: readonly { readonly role: StepRole }[];
   readonly stepIndex: number;
