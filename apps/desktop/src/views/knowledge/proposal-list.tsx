@@ -7,7 +7,7 @@ import {
   type ProjectViewDto,
   type ProposalDto,
 } from '@10db/contracts';
-import { Alert, Box, Stack, Text } from '@mantine/core';
+import { Box, Stack, Text } from '@mantine/core';
 import type { DataTableColumn, DataTableSortStatus } from 'mantine-datatable';
 import { useState, type ReactNode } from 'react';
 import { useProposals, type TracedRecord } from '../../daemon/knowledge-queries';
@@ -28,6 +28,7 @@ import {
   KnowledgeTable,
   OpenRecordText,
 } from './knowledge-table';
+import { failureOf } from './record-cells';
 
 /** A principle proposal and the principle it would confirm. */
 interface PendingRow {
@@ -86,14 +87,6 @@ export function ProposalList({
 }) {
   const proposals = useProposals(project.id);
   const [sort, setSort] = useState<DataTableSortStatus<PendingRow> | null>(null);
-  if (proposals.isError)
-    return (
-      <Box p="md">
-        <Alert color="red" title="Couldn't load the proposals">
-          {proposals.error.message}
-        </Alert>
-      </Box>
-    );
   const pending = pendingPrinciples(proposals.data ?? []);
   const rows = sortRows(
     pending.filter((row) => matches(row, filter, project.areas)),
@@ -177,6 +170,7 @@ export function ProposalList({
       storeKey="knowledge-principles"
       flush
       loading={proposals.isPending ? 'Loading proposals' : null}
+      failure={failureOf(proposals, 'proposals')}
       records={rows}
       columns={columns}
       idOf={(row) => row.proposal.id}

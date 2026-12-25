@@ -1,5 +1,5 @@
 import type { PrincipleKind } from '@10db/contracts';
-import { Badge, Box, Group, Text, UnstyledButton } from '@mantine/core';
+import { Alert, Badge, Box, Group, Text, UnstyledButton } from '@mantine/core';
 import {
   DataTable,
   useDataTableColumns,
@@ -71,8 +71,8 @@ export function ActionsCell({ children }: { readonly children: ReactNode }) {
  * (`withColumnHeader` draws the headers that sort or filter),
  * the Columns menu in the corner hides and shows columns, and the layout is kept per list in the window's
  * storage under `storeKey`. Clicking a row opens it. The list sorts and pages it, in the daemon or in the view: `records` is one
- * page and the pager below asks for another. An empty list still draws its header, so its filters stay in
- * reach, and says `empty` in its body; one still loading draws placeholders there, so nothing moves.
+ * page and the pager below asks for another. A list with nothing to show still draws its header, so its
+ * filters stay in reach: its body says `empty`, or why it failed, or draws placeholders while it loads.
  */
 export function KnowledgeTable<T>({
   label,
@@ -86,6 +86,7 @@ export function KnowledgeTable<T>({
   paging,
   empty,
   loading = null,
+  failure = null,
   flush = false,
   openId,
 }: {
@@ -102,6 +103,8 @@ export function KnowledgeTable<T>({
   readonly empty: ReactNode;
   /** What assistive tech hears while the list has nothing to show yet, such as "Loading decisions". */
   readonly loading?: string | null;
+  /** Why the list could not be read, which stands in for its rows. */
+  readonly failure?: { readonly title: string; readonly message: string } | null;
   /** Drawn flat, for a caller that holds the table in a card of its own. */
   readonly flush?: boolean;
   /** The record open in the drawer, whose row stays marked. */
@@ -141,20 +144,25 @@ export function KnowledgeTable<T>({
         }
       : drawn;
   });
+  const rows = failure === null ? records : [];
   const table = (
     <DataTable<T>
       aria-label={label}
       storeColumnsKey={storeKey}
-      records={[...records]}
+      records={[...rows]}
       columns={shown}
       idAccessor={idOf}
       backgroundColor="transparent"
       verticalSpacing="sm"
       horizontalSpacing="md"
       highlightOnHover
-      {...(records.length === 0 ? { minHeight: 160 } : {})}
+      {...(rows.length === 0 ? { minHeight: 160 } : {})}
       emptyState={
-        loading === null ? (
+        failure !== null ? (
+          <Alert color="red" title={failure.title} style={{ pointerEvents: 'auto' }}>
+            {failure.message}
+          </Alert>
+        ) : loading === null ? (
           <Text c="dimmed" size="sm" ta="center" maw={420}>
             {empty}
           </Text>

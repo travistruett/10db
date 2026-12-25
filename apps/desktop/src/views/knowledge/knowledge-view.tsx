@@ -16,9 +16,9 @@ import {
   Text,
   VisuallyHidden,
 } from '@mantine/core';
-import { useDebouncedValue, useElementSize } from '@mantine/hooks';
+import { useDebouncedValue, useElementSize, useMergedRef } from '@mantine/hooks';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import {
   useProjectParts,
   useProposals,
@@ -172,6 +172,16 @@ function KnowledgeHeader({
   );
 }
 
+/** An element's width, known before its first paint, which `useElementSize` alone learns a frame late. */
+function useMountedWidth() {
+  const { ref: sized, width } = useElementSize();
+  const [atMount, setAtMount] = useState(0);
+  const measure = useCallback((element: HTMLElement | null) => {
+    if (element !== null) setAtMount(element.clientWidth);
+  }, []);
+  return { ref: useMergedRef(sized, measure), width: width === 0 ? atMount : width };
+}
+
 function ProjectKnowledge({
   project,
   linkedPrinciple,
@@ -190,7 +200,7 @@ function ProjectKnowledge({
   const [decisionShelf, setDecisionShelf] = useState<KnowledgeShelf>(KnowledgeShelf.Current);
   const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
   const [filterOpened, setFilterOpened] = useState(false);
-  const { ref, width } = useElementSize();
+  const { ref, width } = useMountedWidth();
   const [q] = useDebouncedValue(filters.q, SEARCH_DEBOUNCE_MS);
   const [traced, setTraced] = useState<TracedRecord | RecordRef | null>(linked);
   const pending = pendingPrinciples(useProposals(project.id).data ?? []).length;
@@ -221,7 +231,7 @@ function ProjectKnowledge({
     q,
     shelf: listShelf(shelf),
   });
-  // Not measured yet is wide, as most windows are; parts that can't be read leave the card to the list.
+  // No width at all is a test's document, which is wide; parts that can't be read leave the card to the list.
   const treeBeside = !tree.isError && (width === 0 || width >= TREE_FROM_PX);
   const forAll = countAt(EVERYWHERE, records);
   // Only what is current reaches work.

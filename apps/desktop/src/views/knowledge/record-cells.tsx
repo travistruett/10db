@@ -1,4 +1,4 @@
-import { Alert, Badge, Box, Group, Text } from '@mantine/core';
+import { Badge, Box, Group, Text } from '@mantine/core';
 import { IconSearchOff } from '@tabler/icons-react';
 import type { KnowledgeState } from '@10db/contracts';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -45,31 +45,29 @@ export function PastState({ state }: { readonly state: KnowledgeState }) {
   );
 }
 
+/** Why a list could not be read, for its table to say where the rows would be. */
+export const failureOf = (
+  query: Pick<UseQueryResult, 'error'>,
+  what: string,
+): { readonly title: string; readonly message: string } | null =>
+  query.error === null
+    ? null
+    : { title: `Couldn't load the ${what}`, message: query.error.message };
+
 /**
- * What stands in for a list that failed, the line above it when search is unavailable, and `also`, the line
- * under it, which an empty list says in its own body. Otherwise it draws `children`, the table, which says
- * itself when it is loading or empty, so its filters stay in reach.
+ * The lines around a list's table, `children`: above it when search is unavailable, and `also` under it, which
+ * an empty list says in its own body. The table says itself that it is loading, empty or failed, so its
+ * filters stay in reach.
  */
 export function ListStates({
   query,
-  what,
   also,
   children,
 }: {
   readonly query: UseQueryResult<KnowledgeAnswer>;
-  /** "principles" / "decisions", for the messages. */
-  readonly what: string;
   readonly also: ReactNode;
   readonly children: ReactNode;
 }) {
-  if (query.isError)
-    return (
-      <Box p="md">
-        <Alert color="red" title={`Couldn't load the ${what}`}>
-          {query.error.message}
-        </Alert>
-      </Box>
-    );
   const search = query.data?.search;
   return (
     <>
@@ -83,7 +81,7 @@ export function ListStates({
         </Group>
       ) : null}
       {children}
-      {also !== null && (query.data?.items.length ?? 0) > 0 ? (
+      {also !== null && !query.isError && (query.data?.items.length ?? 0) > 0 ? (
         <Box px="md" py="sm">
           {also}
         </Box>

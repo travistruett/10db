@@ -31,7 +31,7 @@ import {
   KnowledgeTable,
   OpenRecordText,
 } from './knowledge-table';
-import { emptyText, isLoadingList, ListStates, PastState } from './record-cells';
+import { emptyText, failureOf, isLoadingList, ListStates, PastState } from './record-cells';
 
 /** Policies first, then heuristics and beliefs, as the context pack orders them. */
 const BY_KIND: DataTableSortStatus<PrincipleItem> = {
@@ -168,12 +168,13 @@ export function PrincipleList({
     },
   ];
   return (
-    <ListStates query={principles} what="principles" also={controls.also}>
+    <ListStates query={principles} also={controls.also}>
       <KnowledgeTable
         label="Principles"
         storeKey="knowledge-principles"
         flush
         loading={isLoadingList(principles) ? 'Loading principles' : null}
+        failure={failureOf(principles, 'principles')}
         records={rows}
         columns={columns}
         idOf={(p) => p.id}

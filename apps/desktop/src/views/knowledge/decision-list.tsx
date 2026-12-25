@@ -25,7 +25,7 @@ import { usePaging } from '../../shell/table-pager';
 import { orderOf, type SortColumns } from './knowledge-paging';
 import { KnowledgeShelf } from './knowledge-shelf';
 import { ACTIONS_COLUMN, ActionsCell, KnowledgeTable, OpenRecordText } from './knowledge-table';
-import { emptyText, isLoadingList, ListStates, PastState } from './record-cells';
+import { emptyText, failureOf, isLoadingList, ListStates, PastState } from './record-cells';
 
 /** The daemon's own order: newest first. */
 const NEWEST: DataTableSortStatus<DecisionItem> = {
@@ -130,12 +130,13 @@ export function DecisionList({
     },
   ];
   return (
-    <ListStates query={decisions} what="decisions" also={controls.also}>
+    <ListStates query={decisions} also={controls.also}>
       <KnowledgeTable
         label="Decisions"
         storeKey="knowledge-decisions"
         flush
         loading={isLoadingList(decisions) ? 'Loading decisions' : null}
+        failure={failureOf(decisions, 'decisions')}
         records={rows}
         columns={columns}
         idOf={(d) => d.id}
