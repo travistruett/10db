@@ -175,12 +175,9 @@ function RunWorking({
  */
 export function ReportRunning({
   run,
-  queuedReason,
   onWatch,
 }: {
   readonly run: ResearchRunDto;
-  /** Why a queued run waits, in the queue's own words. */
-  readonly queuedReason: string | null;
   /** Opens the run's work; absent where there's no room to show it. */
   readonly onWatch?: () => void;
 }) {
@@ -190,8 +187,7 @@ export function ReportRunning({
       <WhatYouAsked input={run.input} />
       {queued ? (
         <Text size="sm" c="dimmed">
-          {queuedReason ??
-            'Waiting: 10db’s own work is at today’s ceiling. It starts by itself when there’s room.'}
+          Waiting to start.
         </Text>
       ) : (
         <Paper
