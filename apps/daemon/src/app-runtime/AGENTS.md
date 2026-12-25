@@ -36,7 +36,8 @@ scratch copy's, an onboarding proof's (Test in a Copy), a review link's (a share
     provably the copy's own, or an engine that can't be read, means it runs without Docker, and may leave the copy's
     stack up for `leftovers.ts` to name. That run names no project, since a run that does is given the project's own
     Docker switch (`daemon/auto-docker.ts`). Not covered: a start that both reuses a standing stack as it was and
-    runs a container of its own, and a copy that proves nothing.
+    runs a container of its own, a copy that proves nothing, and a daemon whose gate has no sandbox, where nothing
+    keeps a command from Docker.
   - `sweep` retires every journal a dead daemon left (`app-copy:` and the older `try-copy:<projectId>`), except a
     share's that `isKeptShare` (`share-copy.ts`).
   - A share's copy holds what its reviewers did in the app, so it is the one made copy that outlives a daemon: its

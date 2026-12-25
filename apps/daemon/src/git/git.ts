@@ -36,10 +36,13 @@ import { hooksFoldersOf } from './hooks-path';
 import { equalOrUnder, insideAny, isPlainDirectory, samePath, surelyInside } from './lane-writable';
 import {
   branchOfRef,
+  HISTORY_COMMIT_FORMAT,
   parseBranches,
+  parseHistoryLog,
   parseSurveyLog,
   refusalOf,
   SURVEY_COMMIT_MARK,
+  type HistoryCommit,
   type RepoFacts,
   type RepoRefusal,
   type RepoSurvey,
@@ -1416,6 +1419,12 @@ export interface Git extends ChatGit {
     revision?: string,
   ): Promise<RepoSurvey | RepoRefusal>;
   /**
+   * HEAD's latest `maxCommits` commits, newest first, each with its message and the files it changed, read as
+   * `survey` reads. Merges are left out, as is a commit that changed more than `SURVEY_MAX_COMMIT_FILES` files. A
+   * repository git won't read has none.
+   */
+  history(path: string, maxCommits: number, signal?: AbortSignal): Promise<HistoryCommit[]>;
+  /**
    * The text of each of `paths` at HEAD of the repository at or above `path`, read as `survey` reads:
    * the object store only, unpinned, nothing written, no program the repository configures run. Only
    * a regular file of at most `options.maxBytes` that holds no NUL byte is answered; any other path is
@@ -1473,6 +1482,28 @@ export interface SurveyTextsOptions {
   /** Exact commit to read; absent reads HEAD. */
   readonly revision?: string;
 }
+
+/**
+ * The `git log` that prints `format` and the files of each of `commit`'s latest commits. Git runs no program the
+ * repository configures: no external diff, no textconv and no signature check.
+ */
+const filesLog = (commit: string, maxCommits: number, format: string): string[] => [
+  'log',
+  '--no-show-signature',
+  // log.mailmap is on by default and reads .mailmap from the checkout.
+  '--no-mailmap',
+  `--max-count=${String(maxCommits)}`,
+  '--no-merges',
+  '--no-renames',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--name-only',
+  '-z',
+  `--format=${format}`,
+  // Without `--`, a file named HEAD makes the revision ambiguous and git stats the checkout.
+  commit,
+  '--',
+];
 
 /** What `surveyTexts` read: each text by path, the bytes read, and why it read nothing, if it refused. */
 export interface SurveyTexts {
@@ -6437,31 +6468,30 @@ export function createGit(opts: GitOptions = {}): Git {
         });
         if (head.trim() === '') return { files: [], commits: [] };
         const tree = await git(at, ['ls-tree', '-r', '-z', '--name-only', head.trim()], stop);
-        const log = await git(
-          at,
-          [
-            'log',
-            '--no-show-signature',
-            // log.mailmap is on by default and reads .mailmap from the checkout.
-            '--no-mailmap',
-            `--max-count=${String(maxCommits)}`,
-            '--no-merges',
-            '--no-renames',
-            '--no-ext-diff',
-            '--no-textconv',
-            '--name-only',
-            '-z',
-            `--format=${SURVEY_COMMIT_MARK}`,
-            // Without `--`, a file named HEAD makes the revision ambiguous and git stats the checkout.
-            head.trim(),
-            '--',
-          ],
-          stop,
-        );
+        const log = await git(at, filesLog(head.trim(), maxCommits, SURVEY_COMMIT_MARK), stop);
         return { files: tree.split('\0').filter((f) => f !== ''), commits: parseSurveyLog(log) };
       } catch (error) {
         if (signal?.aborted === true) throw error;
         return refusalOf(error);
+      }
+    },
+    async history(path, maxCommits, signal) {
+      const stop = signal === undefined ? {} : { signal };
+      try {
+        const at = observed(
+          realpathSync((await git(observed(path), ['rev-parse', '--show-toplevel'], stop)).trim()),
+        );
+        const head = await git(at, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], {
+          answerExitCodes: [1],
+          ...stop,
+        });
+        if (head.trim() === '') return [];
+        return parseHistoryLog(
+          await git(at, filesLog(head.trim(), maxCommits, HISTORY_COMMIT_FORMAT), stop),
+        );
+      } catch (error) {
+        if (signal?.aborted === true) throw error;
+        return [];
       }
     },
     async surveyTexts(path, paths, { maxBytes, maxTotalBytes, signal, revision = 'HEAD' }) {

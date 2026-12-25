@@ -13,6 +13,12 @@ export interface ComposeFact {
   }[];
   /** Volumes that outlive a copy: `external: true` or a fixed `name:`. */
   readonly sharedVolumes: readonly string[];
+  /** The shared volumes compose still deletes with a stack's own: a fixed `name:` and not external. */
+  readonly deletableVolumes: readonly { readonly key: string; readonly name: string }[];
+  /** The keys of the volumes this file names for the copy, as a copy's override of the project's file does. */
+  readonly copyVolumes: readonly string[];
+  /** It takes in other compose files, whose volumes this fact does not hold. */
+  readonly includes: boolean;
 }
 
 // Every field is read as tolerantly as compose does: an empty `volumes:` or an odd `profiles` entry loses that
@@ -29,6 +35,7 @@ const ComposeFile = z.looseObject({
   name: z.string().catch('').optional(),
   services: z.record(z.string(), Service).catch({}).optional(),
   volumes: z.record(z.string(), z.unknown()).catch({}).optional(),
+  include: z.unknown().optional(),
 });
 
 const Volume = z.looseObject({ external: z.unknown().optional(), name: z.string().optional() });
@@ -54,8 +61,8 @@ function publishedPort(entry: unknown): number | null {
   return published === undefined ? null : portNumber(String(published));
 }
 
-/** A volume name that names this copy through one of 10db's variables is the copy's own, not shared. */
-const COPY_OWN = /\$\{?TENDB_/;
+/** A volume name built from one of 10db's variables, or from the stack's own name, is the copy's own, not shared. */
+const COPY_OWN = /(?<!\$)\$\{?(?:TENDB_|COMPOSE_PROJECT_NAME\b)/;
 
 function parsed(text: string): z.infer<typeof ComposeFile> | null {
   try {
@@ -70,15 +77,16 @@ function parsed(text: string): z.infer<typeof ComposeFile> | null {
 export function composeFact(text: string): ComposeFact | null {
   const file = parsed(text);
   if (file === null) return null;
-  const sharedVolumes = Object.entries(file.volumes ?? {}).flatMap(([key, value]) => {
+  const named = Object.entries(file.volumes ?? {}).flatMap(([key, value]) => {
     const volume = Volume.safeParse(value);
     if (!volume.success) return [];
-    const external = volume.data.external;
+    const external = volume.data.external !== undefined && volume.data.external !== false;
     const fixed = volume.data.name;
-    if ((external === undefined || external === false) && fixed === undefined) return [];
+    if (!external && fixed === undefined) return [];
     const name = fixed ?? key;
-    return COPY_OWN.test(name) ? [] : [name];
+    return [{ key, name, external, copyOwn: COPY_OWN.test(name) }];
   });
+  const shared = named.filter((v) => !v.copyOwn);
   return {
     name: file.name === undefined || file.name === '' ? null : file.name,
     services: Object.entries(file.services ?? {}).map(([name, service]) => ({
@@ -86,7 +94,10 @@ export function composeFact(text: string): ComposeFact | null {
       ports: (service?.ports ?? []).flatMap((p) => publishedPort(p) ?? []),
       profiles: (service?.profiles ?? []).filter((p): p is string => typeof p === 'string'),
     })),
-    sharedVolumes,
+    sharedVolumes: shared.map((v) => v.name),
+    deletableVolumes: shared.filter((v) => !v.external).map(({ key, name }) => ({ key, name })),
+    copyVolumes: named.filter((v) => v.copyOwn).map((v) => v.key),
+    includes: file.include != null,
   };
 }
 

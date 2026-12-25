@@ -6,36 +6,28 @@ import {
   type EvalsDto,
   type ProjectViewDto,
 } from '@10db/contracts';
-import {
-  Box,
-  Button,
-  Code,
-  Container,
-  Group,
-  Paper,
-  SimpleGrid,
-  Skeleton,
-  Stack,
-  Text,
-  Tooltip,
-} from '@mantine/core';
-import { IconFlask, IconPlus } from '@tabler/icons-react';
+import { Button, Code, Container, Group, Menu, Paper, Stack, Text, Tooltip } from '@mantine/core';
+import { IconFlask, IconPlus, IconRefresh, IconSparkles } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
+import { useEvalSuggestStatus } from '../../daemon/eval-suggest-queries';
 import { useEvals } from '../../daemon/evals-queries';
 import { ContentWidth } from '../../shell/content-width';
 import { EmptyState } from '../../shell/empty-state';
 import { absoluteTime, fromNow, useNow } from '../../shell/relative';
 import { PageIntro, PageTabs, type PageTab } from '../../shell/page-intro';
 import { ScopeBadge } from '../../shell/scope-badge';
-import { useLoadingDelayElapsed } from '../../shell/page-loading';
-import { StatTile } from '../../shell/stat-tile';
+import { HINTED_MENU_WIDTH, MenuItemText } from '../../shell/menu-item-text';
+import { SplitButton } from '../../shell/split-button';
 import { TitleRow } from '../../shell/title-row';
 import { useSelectedProject } from '../../shell/selected-project';
 import { AssessAction, useEvalAssessment, type EvalAssessment } from './assess-action';
 import { ByModel } from './by-model';
 import { EvalFilter, EvalsTable, evalRows, rowMatches, suiteFilter } from './evals-table';
 import { EvalsSkeleton } from './evals-skeleton';
+import { EvalsSummary } from './evals-summary';
+import { prefillFromProposal } from './new-eval-draft';
 import { NewEvalModal, type NewEvalPrefill } from './new-eval-modal';
+import { SuggestedEvalsModal } from './suggested-evals-modal';
 import { SuiteDrawer } from './suite-drawer';
 import { ControlSize } from '../../shell/control-size';
 
@@ -49,11 +41,8 @@ const EVALS_TABS: readonly PageTab<EvalsPage>[] = [
 /** How many unlinked eval files show before the rest fold away. */
 const UNLINKED_SHOWN = 6;
 
-/**
- * When the evals were last assessed, in words, with the exact time and commit in a tooltip. Before the first
- * assessment there is no byline: the notice or the empty state below already says so.
- */
-function Byline({
+/** When the evals were last assessed, in words, with the exact time and commit in a tooltip. */
+function AssessedWhen({
   evals,
   assessedAt,
 }: {
@@ -65,7 +54,9 @@ function Byline({
   const commit = evals.commit === null ? null : evals.commit.slice(0, 7);
   return (
     <Tooltip label={`${absoluteTime(assessedAt)}${commit === null ? '' : ` · read at ${commit}`}`}>
-      <span>{assessing ? 'Assessing…' : `Assessed ${fromNow(assessedAt, now)}`}</span>
+      <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+        {assessing ? 'Assessing…' : `Assessed ${fromNow(assessedAt, now)}`}
+      </Text>
     </Tooltip>
   );
 }
@@ -222,11 +213,14 @@ function NoEvals({
   assessment,
   project,
   onNewEval,
+  onSuggest,
 }: {
   readonly evals: EvalsDto;
   readonly assessment: EvalAssessment;
   readonly project: ProjectViewDto;
   readonly onNewEval: () => void;
+  /** Null where the project has no model to ask. */
+  readonly onSuggest: (() => void) | null;
 }) {
   if (assessment.busy)
     return (
@@ -240,76 +234,25 @@ function NoEvals({
       icon={IconFlask}
       title="No evals yet"
       action={{ label: 'New Eval', icon: IconPlus, emphasis: 'filled', onClick: onNewEval }}
-      extra={<AssessAction assessment={assessment} project={project} size="sm" />}
+      extra={
+        <Group gap="xs">
+          {onSuggest === null ? null : (
+            <Button
+              size="sm"
+              variant="default"
+              leftSection={<IconSparkles size={14} stroke={1.5} />}
+              onClick={onSuggest}
+            >
+              Suggest Evals
+            </Button>
+          )}
+          <AssessAction assessment={assessment} project={project} size="sm" />
+        </Group>
+      }
     >
-      {said ?? 'Write one, or Assess to find the evals this project already has.'}
+      {said ??
+        'An eval checks what a model in your project answers, so a change can’t quietly make it worse. Write one, or Assess to find the ones this project already has.'}
     </EmptyState>
-  );
-}
-
-/** Holds the byline's line while the first read loads, drawn after the page's loading delay like the rest. */
-function BylineSkeleton() {
-  const late = useLoadingDelayElapsed();
-  return (
-    <Skeleton height={10} width={120} my={5} style={late ? undefined : { visibility: 'hidden' }} />
-  );
-}
-
-/** A small filled dot in a tile's color; decorative, the label beside it carries the meaning. */
-function TileDot({ color }: { readonly color: string }) {
-  return (
-    <Box
-      component="span"
-      aria-hidden
-      w={8}
-      h={8}
-      style={{
-        display: 'inline-block',
-        flex: 'none',
-        borderRadius: '50%',
-        background: `var(--mantine-color-${color}-filled)`,
-      }}
-    />
-  );
-}
-
-const TILES = [
-  { filter: EvalFilter.Passing, color: 'green', label: 'passing' },
-  { filter: EvalFilter.Failing, color: 'red', label: 'failing' },
-  { filter: EvalFilter.NotRun, color: 'gray', label: 'not run yet' },
-  { filter: EvalFilter.NoEval, color: 'yellow', label: 'no eval' },
-] as const;
-
-/** The four counts, each a toggle that narrows the table to what it counts; the active one clears itself. */
-function EvalTiles({
-  counts,
-  notAssessed,
-  filter,
-  onFilter,
-}: {
-  readonly counts: Readonly<Record<EvalFilter, number | null>>;
-  /** The No Eval count is files alone until an assessment finds the LLM work with no eval. */
-  readonly notAssessed: boolean;
-  readonly filter: EvalFilter | null;
-  readonly onFilter: (filter: EvalFilter | null) => void;
-}) {
-  return (
-    <SimpleGrid component="section" aria-label="Evals at a glance" cols={4} spacing={12}>
-      {TILES.map((tile) => (
-        <StatTile
-          key={tile.filter}
-          n={counts[tile.filter]}
-          mark={<TileDot color={tile.color} />}
-          {...(notAssessed && tile.filter === EvalFilter.NoEval ? { of: 'not assessed' } : {})}
-          label={tile.label}
-          color={tile.color}
-          selected={filter === tile.filter}
-          onToggle={() => {
-            onFilter(filter === tile.filter ? null : tile.filter);
-          }}
-        />
-      ))}
-    </SimpleGrid>
   );
 }
 
@@ -323,22 +266,58 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
   const [filter, setFilter] = useState<EvalFilter | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [newEval, setNewEval] = useState<NewEvalPrefill | null>(null);
-  const header = (description?: ReactNode) => (
+  const [suggesting, setSuggesting] = useState(false);
+  /** The names of the suggestions filed as tasks since the page opened. */
+  const [used, setUsed] = useState<ReadonlySet<string>>(new Set());
+  const canSuggest = useEvalSuggestStatus(project.id).data;
+  const suggest = (): void => {
+    setNewEval(null);
+    setSuggesting(true);
+  };
+  const header = (
     <>
       <TitleRow title="Evals" meta={<ScopeBadge name={project.name} projectId={project.id} />} />
       <PageIntro
-        {...(description === undefined ? {} : { description })}
         tabs={<PageTabs label="Evals view" tabs={EVALS_TABS} value={page} onChange={setPage} />}
         actions={
-          <Button
+          <SplitButton
             size={ControlSize.Toolbar}
             leftSection={<IconPlus size={14} stroke={1.5} />}
             onClick={() => {
               setNewEval({ origin: NewEvalOrigin.Page });
             }}
+            menuLabel="More Ways to Add an Eval"
+            menuWidth={HINTED_MENU_WIDTH}
+            menu={
+              <>
+                <Menu.Item
+                  leftSection={<IconSparkles size={16} stroke={1.5} />}
+                  disabled={canSuggest?.available !== true}
+                  onClick={suggest}
+                >
+                  <MenuItemText
+                    label="Suggest Evals"
+                    hint={
+                      canSuggest?.reason ??
+                      'From model calls with no eval, past fixes and open bugs'
+                    }
+                  />
+                </Menu.Item>
+                <Menu.Item
+                  leftSection={<IconRefresh size={16} stroke={1.5} />}
+                  disabled={assessment.busy || assessment.unavailable}
+                  onClick={assessment.run}
+                >
+                  <MenuItemText
+                    label="Assess Again"
+                    hint="Reads your eval files and model calls afresh"
+                  />
+                </Menu.Item>
+              </>
+            }
           >
             New Eval
-          </Button>
+          </SplitButton>
         }
       />
     </>
@@ -350,12 +329,18 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
       onClose={() => {
         setNewEval(null);
       }}
+      {...(canSuggest?.available === true ? { onSuggest: suggest } : {})}
+      onFiled={(prefill) => {
+        const name = prefill.behavior;
+        if (prefill.origin === NewEvalOrigin.Suggestion && name !== undefined)
+          setUsed((now) => new Set([...now, name]));
+      }}
     />
   );
   if (evals.data === undefined)
     return (
       <>
-        {header(evals.isError ? undefined : <BylineSkeleton />)}
+        {header}
         {evals.isError ? (
           <Text size="sm" c="red">
             {evals.error.message}
@@ -367,37 +352,32 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
       </>
     );
   const data = evals.data;
-  const gaps = data.gaps ?? [];
   const rows = evalRows(data.suites, data.gaps, data.unlinked);
   const notAssessed = data.gaps === null;
-  const counts: Record<EvalFilter, number | null> = {
-    [EvalFilter.Passing]: 0,
-    [EvalFilter.Failing]: 0,
-    [EvalFilter.NotRun]: 0,
-    [EvalFilter.NoEval]:
-      notAssessed && data.unlinked.length === 0 ? null : gaps.length + data.unlinked.length,
-  };
-  for (const suite of data.suites) {
-    const group = suiteFilter(suite);
-    counts[group] = (counts[group] ?? 0) + 1;
-  }
   const nothing = rows.length === 0;
   return (
     <>
-      {header(
-        data.assessedAt === null ? undefined : <Byline evals={data} assessedAt={data.assessedAt} />,
-      )}
+      {header}
       {page === EvalsPage.Models ? (
         <ByModel projectId={project.id} />
       ) : (
         <Stack gap="md">
           {nothing ? null : (
             <>
-              <EvalTiles
-                counts={counts}
-                notAssessed={notAssessed}
+              <EvalsSummary
+                standing={{
+                  suites: data.suites,
+                  gaps: data.gaps?.length ?? null,
+                  files: data.unlinked.length,
+                }}
                 filter={filter}
                 onFilter={setFilter}
+                // Before the first assessment the notice below says so.
+                aside={
+                  data.assessedAt === null ? null : (
+                    <AssessedWhen evals={data} assessedAt={data.assessedAt} />
+                  )
+                }
               />
               <AssessmentNotice evals={data} assessment={assessment} project={project} />
             </>
@@ -413,6 +393,7 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
               onNewEval={() => {
                 setNewEval({ origin: NewEvalOrigin.Page });
               }}
+              onSuggest={canSuggest?.available === true ? suggest : null}
             />
           ) : (
             <Stack gap={6}>
@@ -441,6 +422,24 @@ function ProjectEvals({ project }: { readonly project: ProjectViewDto }) {
         </Stack>
       )}
       {newEvalModal}
+      <SuggestedEvalsModal
+        projectId={project.id}
+        opened={suggesting}
+        used={used}
+        notRun={data.suites.filter((s) => suiteFilter(s) === EvalFilter.NotRun).length}
+        onClose={() => {
+          setSuggesting(false);
+        }}
+        onUse={(proposal) => {
+          setSuggesting(false);
+          setNewEval(prefillFromProposal(proposal));
+        }}
+        onShowNotRun={() => {
+          setSuggesting(false);
+          setPage(EvalsPage.Evals);
+          setFilter(EvalFilter.NotRun);
+        }}
+      />
       <SuiteDrawer
         projectId={project.id}
         suiteKey={open}

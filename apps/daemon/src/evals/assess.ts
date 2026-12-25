@@ -14,6 +14,7 @@ import { CompletionError, NO_DEFAULT_ACCOUNT } from '../sessions';
 import { parseAssessAnswer } from './assess-answer';
 import { readEvalManifest } from './manifest-store';
 import { evalAssessmentPrompt, type AssessFile } from './assess-prompt';
+import { readWithinBudget } from './bounded-texts';
 import { STOCK_CALL_PATTERNS, findCallSites } from './call-sites';
 import { findEvalMarkers } from './markers';
 import { findEvalSkills } from './new-eval-task';
@@ -102,7 +103,7 @@ async function pickFiles(
       ...(sites?.sites ?? []).map((s) => s.path),
     ]),
   ].slice(0, MAX_FILES);
-  const read = await git.surveyTexts(repoPath, wanted, {
+  const read = await readWithinBudget(git, repoPath, wanted, {
     maxBytes: MAX_FILE_BYTES,
     maxTotalBytes: MAX_TOTAL_BYTES,
   });

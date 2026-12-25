@@ -328,6 +328,8 @@ interface Entry {
   onLog: ((path: string) => void) | undefined;
   /** Whether the setup action has run in this cut copy; it runs once per cut. */
   setupDone: boolean;
+  /** Whether what the setup left standing is still to be noted, before the app starts. */
+  noteDue: boolean;
   /** The leaders of the process groups its start left. */
   groups: number[];
   /** What it uses, as last measured; null before the first sample. */
@@ -553,6 +555,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       onPhase: undefined,
       onLog: undefined,
       setupDone: false,
+      noteDue: false,
       groups: [],
       bytes: null,
       containerBytes: 0,
@@ -806,7 +809,15 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         entry.journal?.sha ?? 'HEAD',
         entry.copy.folder,
       );
-      if (!entry.everStarted) await noteStanding(entry, signal);
+      const stopped = (): AppStart => {
+        entry.state = EntryState.Stopped;
+        return { up: false, why: AppStartWhy.Error, problem: STOPPED_RUNTIME, tail: '' };
+      };
+      // A stop that crosses a note leaves it unwritten: nothing more runs in the copy, so the next hold notes again.
+      if (!entry.everStarted) {
+        await noteStanding(entry, signal);
+        if (signal.aborted) return stopped();
+      }
       const setup = project.repoFile?.actions.setup;
       // A made copy is set up once per cut, before its app first starts in it.
       if (entry.journal !== null && setup !== undefined && !entry.setupDone) {
@@ -835,8 +846,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             ...(ran.dockerRefused ? { dockerRefused: ran.dockerRefused } : {}),
           };
         }
+        // Done before the note: a stop that crosses the note must not have the next hold set the copy up again.
         entry.setupDone = true;
+        entry.noteDue = true;
+      }
+      if (entry.noteDue) {
         await noteStanding(entry, signal);
+        if (signal.aborted) return stopped();
+        entry.noteDue = false;
       }
       entry.onPhase?.(AppPhase.Start);
       const ledger = deps.openLedger();
@@ -883,8 +900,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
         // A stop may cross the engine reads. It owns the result: a late capture cannot reopen the entry.
         if (signal.aborted || stopping.signal.aborted) {
           await endApp(entry);
-          entry.state = EntryState.Stopped;
-          return { up: false, why: AppStartWhy.Error, problem: STOPPED_RUNTIME, tail: '' };
+          return stopped();
         }
         entry.publisher = capture.kind === 'held' ? capture.proof : null;
         entry.publisherRefused = capture.kind === 'refused';

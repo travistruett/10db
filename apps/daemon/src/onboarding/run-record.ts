@@ -37,6 +37,8 @@ export const OnboardingRecord = OnboardingRunDto.omit({ rows: true }).extend({
   reads: z.array(z.string()).default([]),
   /** The compose `name:` a copy would take over; null when the start gives the copy its own. */
   fixedComposeName: z.string().nullable().default(null),
+  /** Why the copy's teardown may delete data of the builder's own stack; null when it can't. */
+  teardownRisk: z.string().nullable().default(null),
   /** Nothing in the repository serves pages. */
   noApp: z.boolean().default(false),
   /** The draft's commit on the base, once made; the ref `refs/10db/onboarding/<id>` keeps it. */
@@ -185,6 +187,7 @@ export function runDto(record: OnboardingRecord, now: Date): OnboardingRunDto {
   const {
     reads: _reads,
     fixedComposeName: _fixed,
+    teardownRisk: _teardownRisk,
     noApp: _noApp,
     tip: _tip,
     tookOverAt: _tookOverAt,
