@@ -457,7 +457,7 @@ export async function recoverOnStartup(opts: {
     const checkout = checkoutOf(db, row);
     const head = await opts.git.head(checkout).catch(() => 'unknown');
     const dirty = await opts.git.changedPaths(checkout).catch(() => []);
-    const lastOp = latestToolOp(db, ws.id);
+    const lastOpId = latestToolOp(db, ws.id) ?? null;
     // A resume that was fixing a gate failure comes back as the fix, so the failure isn't dropped.
     const failedGate = row.nextAction.kind === 'resume' ? outstandingFixEvidence(db, row) : null;
     const crashAction: NextAction =
@@ -488,7 +488,7 @@ export async function recoverOnStartup(opts: {
           step: 'reconciled',
           head,
           dirtyFiles: dirty.slice(0, MAX_DIRTY_FILES),
-          lastOpId: lastOp?.opId ?? null,
+          lastOpId,
           sessionsEnded: live.length,
         },
       });

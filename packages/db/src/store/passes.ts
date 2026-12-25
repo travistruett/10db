@@ -625,8 +625,6 @@ export interface PassProgress {
   readonly closeStep: CloseStep | null;
   readonly closePlan: PassCloseRequest | null;
   readonly stackedOn: PassId | null;
-  readonly closedAt: string | null;
-  readonly settledAt: string | null;
   readonly reviewedSha: string | null;
   readonly notices: readonly PassNotice[];
 }
@@ -638,8 +636,6 @@ export function getPassProgress(db: DbReader, passId: PassId): PassProgress {
       closeStep: schema.passes.closeStep,
       closePlan: schema.passes.closePlan,
       stackedOn: schema.passes.stackedOn,
-      closedAt: schema.passes.closedAt,
-      settledAt: schema.passes.settledAt,
       reviewedSha: schema.passes.reviewedSha,
       notices: schema.passes.notices,
     })

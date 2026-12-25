@@ -5754,7 +5754,7 @@ export function createRunner(opts: RunnerOptions): Runner {
       ownedScope: ownedScopeOf(db, row.projectId),
       recovery:
         action.kind === 'resume'
-          ? { reason: action.reason, lastOp: latestToolOp(db, id)?.opId ?? null }
+          ? { reason: action.reason, lastOp: latestToolOp(db, id) ?? null }
           : null,
       ...(fed === null
         ? {}

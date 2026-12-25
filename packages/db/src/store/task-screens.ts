@@ -398,7 +398,6 @@ export function listFinishedTurnScreens(db: DbReader): {
   readonly id: TaskScreenId;
   readonly taskId: TaskId;
   readonly kind: ScreenKind;
-  readonly sha256: string;
   readonly doneAt: string;
 }[] {
   return db
@@ -406,7 +405,6 @@ export function listFinishedTurnScreens(db: DbReader): {
       id: schema.taskScreens.id,
       taskId: schema.taskScreens.taskId,
       kind: schema.taskScreens.kind,
-      sha256: schema.taskScreens.sha256,
       doneAt: schema.tasks.updatedAt,
     })
     .from(schema.taskScreens)

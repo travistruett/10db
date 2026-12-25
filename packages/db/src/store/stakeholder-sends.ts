@@ -49,7 +49,6 @@ export interface OpenSendRow {
     messageTs: string;
     lastReadTs: string | null;
   } | null;
-  readonly sentAt: string;
   readonly waitStartedAt: string;
   readonly remindedAt: string | null;
   readonly returnedAt: string | null;
@@ -660,7 +659,6 @@ function toOpen(db: DbReader, row: SendRow): OpenSendRow | null {
     messageTs,
     lastReadTs,
     movedFrom: row.movedFrom,
-    sentAt,
     waitStartedAt,
     remindedAt: row.remindedAt,
     returnedAt: row.returnedAt,

@@ -105,7 +105,7 @@ export function upsertImportedFinding(
     readonly state: ShapeFindingState;
     readonly how: string | null;
   },
-): { row: ShapeFindingRow; created: boolean; changed: boolean } {
+): void {
   const columns = { ...findingColumns(input), state: input.state, how: input.how };
   const held = ctx.tx
     .select()
@@ -135,19 +135,18 @@ export function upsertImportedFinding(
     };
     ctx.tx.insert(schema.shapeFindings).values(row).run();
     tell();
-    return { row, created: true, changed: false };
+    return;
   }
   const same = (Object.keys(columns) as (keyof typeof columns)[]).every(
     (field) => held[field] === columns[field],
   );
-  if (same) return { row: held, created: false, changed: false };
+  if (same) return;
   ctx.tx
     .update(schema.shapeFindings)
     .set({ ...columns, updatedAt: ctx.now })
     .where(eq(schema.shapeFindings.id, held.id))
     .run();
   tell();
-  return { row: { ...held, ...columns, updatedAt: ctx.now }, created: false, changed: true };
 }
 
 export function getShapeFinding(db: DbReader, id: ShapeFindingId): ShapeFindingRow {

@@ -234,7 +234,6 @@ export interface ProjectGateVerdict {
   readonly exitCode: number | null;
   readonly summary: string;
   readonly commitShas: readonly string[];
-  readonly createdAt: string;
 }
 
 /**
@@ -254,7 +253,6 @@ export function projectGateVerdicts(
       exitCode: schema.evidence.exitCode,
       summary: schema.evidence.summary,
       commitShas: schema.evidence.commitShas,
-      createdAt: schema.evidence.createdAt,
     })
     .from(schema.evidence)
     .innerJoin(schema.workstreams, eq(schema.workstreams.id, schema.evidence.workstreamId))

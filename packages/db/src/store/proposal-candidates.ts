@@ -5,7 +5,6 @@ import {
   TaskStatus,
   type ExternalKind,
   type GoalId,
-  type InboxItemId,
   type ProjectId,
   type ProposalId,
   type TaskId,
@@ -29,8 +28,6 @@ export interface WaitingProposalCandidate {
   readonly id: ProposalId;
   readonly title: string;
   readonly body: string;
-  /** The open card the builder answers for it. */
-  readonly cardId: InboxItemId;
 }
 
 /** The project's open tasks, newest first and bounded, that a lane's new-task proposal could repeat. */
@@ -175,7 +172,6 @@ export function waitingProposalCandidates(
       id: schema.proposals.id,
       title: schema.proposals.title,
       body: schema.proposals.body,
-      cardId: schema.inboxItems.id,
     })
     .from(schema.proposals)
     .innerJoin(

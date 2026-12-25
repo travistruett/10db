@@ -158,21 +158,15 @@ export function replaceToolOp(
     .run();
 }
 
-export function latestToolOp(
-  db: DbReader,
-  workstreamId: WorkstreamId,
-): { opId: string; tool: string; createdAt: string } | undefined {
+/** The opId of the workstream's newest recorded tool call. */
+export function latestToolOp(db: DbReader, workstreamId: WorkstreamId): string | undefined {
   return db
-    .select({
-      opId: schema.toolOps.opId,
-      tool: schema.toolOps.tool,
-      createdAt: schema.toolOps.createdAt,
-    })
+    .select({ opId: schema.toolOps.opId })
     .from(schema.toolOps)
     .where(eq(schema.toolOps.workstreamId, workstreamId))
     .orderBy(desc(schema.toolOps.id))
     .limit(1)
-    .get();
+    .get()?.opId;
 }
 
 /**

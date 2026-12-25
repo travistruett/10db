@@ -3,24 +3,16 @@ import {
   passHoldsTasks,
   UNFINISHED_BATCH_STATES,
   WorkstreamState,
-  type BatchId,
   type ProjectId,
-  type TaskId,
-  type WorkstreamId,
 } from '@10db/contracts';
 import { and, eq, exists, inArray, isNull } from 'drizzle-orm';
 import * as schema from '../schema';
 import type { DbReader } from './store';
 
 /** One thing that holds Your folder as a task does: a task's run, or a shared batch with its lanes. */
-export type FolderLane =
-  | {
-      readonly kind: 'task';
-      readonly taskId: TaskId;
-      readonly workstreamId: WorkstreamId;
-      readonly name: string;
-    }
-  | { readonly kind: 'batch'; readonly batchId: BatchId; readonly name: string };
+export interface FolderLane {
+  readonly name: string;
+}
 
 /** States that hold the folder wherever the run is, from the first session to the end. */
 const HOLDING: readonly WorkstreamState[] = [
@@ -68,13 +60,11 @@ export function folderLanes(db: DbReader, projectId: ProjectId): FolderLane[] {
         (UNFINISHED_BATCH_STATES.includes(b.state) ||
           (FINISHED_BATCH.includes(b.state) && b.returnSha !== null)),
     );
-  for (const b of sharedBatches) lanes.push({ kind: 'batch', batchId: b.id, name: b.title });
+  for (const b of sharedBatches) lanes.push({ name: b.title });
   const inBatch = new Set(sharedBatches.map((b) => b.id));
 
   const runs = db
     .select({
-      id: schema.workstreams.id,
-      taskId: schema.workstreams.taskId,
       batchId: schema.workstreams.batchId,
       state: schema.workstreams.state,
       title: schema.tasks.title,
@@ -113,8 +103,7 @@ export function folderLanes(db: DbReader, projectId: ProjectId): FolderLane[] {
     const pass = run.passId === null ? undefined : holdingPasses.get(run.passId);
     if (pass !== undefined && passHoldsTasks(pass)) continue;
     const holds = HOLDING.includes(run.state) || (BETWEEN.includes(run.state) && run.started);
-    if (holds)
-      lanes.push({ kind: 'task', taskId: run.taskId, workstreamId: run.id, name: run.title });
+    if (holds) lanes.push({ name: run.title });
   }
   return lanes;
 }
