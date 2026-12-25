@@ -1,11 +1,7 @@
 import { mintId } from '@10db/contracts';
-import { createDeliveryJobs } from '../delivery';
-import { createGit } from '../git';
-import { silentLogger } from '../log';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import { activeClaims, updateInboxItem, getWorkstreamRow, listInbox, pageActivity } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
 import { approve, turn } from '../../test/runner-scenario';
 
 // A rigor whose row asks the builder to approve the plan parks the task on a `plan` card between the
@@ -237,17 +233,7 @@ describe('a row with Plan and no Plan Review', () => {
 });
 
 describe('Approve after a restart', () => {
-  const restart = () =>
-    recoverOnStartup({
-      state: engine.state,
-      inbox: engine.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: engine.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-    });
+  const restart = () => recoverEngine(engine);
 
   it('starts Build when the card is still there, or was lost and is raised again', async () => {
     // Each row restarts its own lane, so each boots its own.

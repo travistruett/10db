@@ -100,6 +100,7 @@ import {
 } from '../src/delivery';
 import { createFolderHold } from '../src/folder-hold';
 import { createGit, resolveGit } from '../src/git';
+import { recoverOnStartup, systemProcesses } from '../src/recovery';
 import { resolveGh } from '../src/github';
 import { putBackKeptWork, startSignOff } from '../src/pass';
 import { createJudge, type Judge } from '../src/judge';
@@ -325,6 +326,24 @@ export const offJudge: Judge = {
       callId: mintId('JudgeCall'),
     }),
 };
+
+/** Recovery as a daemon starting over `engine`'s database runs it. */
+export function recoverEngine(
+  engine: TestEngine,
+  over: { readonly cleanShutdown?: boolean } = {},
+): ReturnType<typeof recoverOnStartup> {
+  return recoverOnStartup({
+    state: engine.state,
+    inbox: engine.inbox,
+    git: createGit(),
+    processes: systemProcesses,
+    jobs: createDeliveryJobs(silentLogger),
+    clock: engine.clock,
+    maxRecoveryAttempts: 3,
+    logger: silentLogger,
+    ...over,
+  });
+}
 
 export async function createTestEngine(
   book: FakeScriptBook,

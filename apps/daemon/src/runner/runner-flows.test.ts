@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   InboxKind,
@@ -15,7 +14,6 @@ import {
 } from '@10db/contracts';
 import {
   getTask,
-  insertBatch,
   listEventsAfter,
   listEvidence,
   listTasks,
@@ -24,7 +22,6 @@ import {
   patchTask,
   setPlaybook,
   setWorkstreamNotice,
-  transitionBatch,
 } from '@10db/db';
 import { assert, describe, expect, it, onTestFinished } from 'vitest';
 import { createBatchCardAnswers } from '../delivery';
@@ -33,7 +30,7 @@ import { createUpdatesService } from '../updates';
 import { newestWatchpointRow, raiseLookCard } from '../watchpoints';
 import type { GateResult } from '../verify';
 import type { FakeScriptBook } from '../sessions';
-import { handoffArgs, isolatedGitEnv, tempDir, waitFor } from '../../test/fixtures';
+import { handoffArgs, waitFor } from '../../test/fixtures';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { noticesPosted } from '../../test/notices-posted';
 import {
@@ -43,6 +40,7 @@ import {
   runnerScenario,
   approve,
   implement,
+  worktreeBatch,
 } from '../../test/runner-scenario';
 
 let engine: TestEngine;
@@ -502,31 +500,8 @@ describe('flows', () => {
         setPlaybook(ctx, null, { rows: [{ rigor: 'standard', reviewRounds: rounds }] }),
       );
       // A batch's run works in the batch's folder, so its commits can be counted when it made none.
-      const worktrees = tempDir('runner-one-rejection');
-      onTestFinished(() => {
-        worktrees.cleanup();
-      });
-      const path = join(worktrees.path, 'wt');
-      execFileSync(
-        'git',
-        ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/one', path],
-        {
-          env: isolatedGitEnv(),
-          stdio: 'pipe',
-        },
-      );
-      const batch = engine.state.write((ctx) => {
-        const inserted = insertBatch(ctx, {
-          projectId: engine.project.id,
-          title: 'One task',
-          baseBranch: 'main',
-          worktreePath: realpathSync(path),
-        });
-        return transitionBatch(ctx, inserted.id, {
-          to: 'OPEN',
-          patch: { branch: 'batch/one', baseSha: 'x' },
-        });
-      });
+      const { batch, cleanup } = worktreeBatch(engine, { title: 'One task' });
+      onTestFinished(cleanup);
       const { workstream } = engine.addTask('Alpha', ['api'], [], { rigor: 'standard' }, batch.id);
       await until(workstream.id, (s) => s === 'FAILED');
 

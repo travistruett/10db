@@ -53,7 +53,7 @@ import {
   type WorkstreamRow,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
 import { createDeliveryJobs } from '../delivery';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
@@ -1463,17 +1463,7 @@ describe('a pass page across a restart', () => {
   async function restart(whileDown: () => void = () => undefined): Promise<void> {
     await engine.runner.stopAll('shutdown');
     whileDown();
-    await recoverOnStartup({
-      state: engine.state,
-      inbox: engine.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: engine.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-      cleanShutdown: false,
-    });
+    await recoverEngine(engine, { cleanShutdown: false });
   }
 
   it('keeps a Ready page waiting on its Ready item', async () => {

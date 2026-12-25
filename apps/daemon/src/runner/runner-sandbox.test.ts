@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { eq } from 'drizzle-orm';
 import {
   mkdirSync,
@@ -24,7 +23,6 @@ import {
   type Rigor,
 } from '@10db/contracts';
 import {
-  insertBatch,
   insertKind,
   listEvidence,
   findOpenByFoldKey,
@@ -39,7 +37,6 @@ import {
   schema,
   seedAccount,
   setAppSetting,
-  transitionBatch,
   listJudgeCalls,
 } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -71,9 +68,7 @@ import {
   FAKE_SRT,
   handoffArgs,
   homeOutsideTemp,
-  isolatedGitEnv,
   SANDBOXED,
-  tempDir,
   waitFor,
   type TempDir,
   gitIn,
@@ -87,6 +82,8 @@ import {
   turn,
   shell,
   runnerScenario,
+  recordSpecs,
+  worktreeBatch,
 } from '../../test/runner-scenario';
 
 let engine: TestEngine;
@@ -103,16 +100,6 @@ function confirmRulesFloorIdentity(): void {
     patchAccount(ctx, engine.project.accountId, { expectedIdentity: 'chatgpt@example.com · ws-1' }),
   );
 }
-
-/** Every spec the fake adapter is started with, in order. */
-const recordSpecs = (): LaneSessionSpec[] => {
-  const specs: LaneSessionSpec[] = [];
-  engine.adapter.seen = (spec) => {
-    specs.push(spec);
-    return {};
-  };
-  return specs;
-};
 
 // The probe's temp root is a short path under the shared `/tmp`, which no sandbox can write.
 describe.skipIf(SANDBOXED)('lane sandbox', () => {
@@ -196,7 +183,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       {},
       { laneSandbox: probe.laneSandbox, codexLaneTempRoot: probe.codexLanes },
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     await engine.runner.idle();
@@ -606,7 +593,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         RULES_FLOOR_ACCOUNT,
       );
       confirmRulesFloorIdentity();
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -644,7 +631,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       engine.state.write((ctx) =>
         patchAccount(ctx, engine.project.accountId, { expectedIdentity: 'me@example.com' }),
       );
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -668,7 +655,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         patchAccount(ctx, engine.project.accountId, { expectedIdentity: 'me@example.com' });
         setAppTrustSwitches(ctx, { ...TRUST_DEFAULTS, web: false });
       });
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -706,7 +693,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         );
       }
       if (setup === RULES_FLOOR_ACCOUNT) confirmRulesFloorIdentity();
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { task, workstream } = engine.addTask(
         'Alpha',
         ['api'],
@@ -954,7 +941,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
             },
           ]),
         );
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { task, workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -1105,7 +1092,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       engine.state.write((ctx) => {
         setAppTrustSwitches(ctx, { ...TRUST_DEFAULTS, ...switches });
       });
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       const spec = await waitFor(() => specs[0]);
@@ -1215,7 +1202,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       { account: { kind: 'codex_signin', label: 'ChatGPT plan' } },
     );
     confirmIdentity();
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     const spec = await waitFor(() => specs[0]);
@@ -1402,7 +1389,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       join(engine.repoPath, '.mcp.json'),
       JSON.stringify({ mcpServers: { mantine, docs } }),
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const first = engine.addTask('Alpha');
     engine.launch(first.workstream.id);
     await engine.runner.idle();
@@ -1450,7 +1437,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       join(engine.repoPath, '.mcp.json'),
       JSON.stringify({ mcpServers: { inArgs, inEnv } }),
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const first = engine.addTask('Alpha');
     engine.launch(first.workstream.id);
     await engine.runner.idle();
@@ -1490,7 +1477,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       join(engine.repoPath, '.mcp.json'),
       JSON.stringify({ mcpServers: { mantine, broken } }),
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const first = engine.addTask('Alpha');
     engine.launch(first.workstream.id);
     await engine.runner.idle();
@@ -1525,7 +1512,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     ).entries()) {
       if (i > 0) await engine.close();
       engine = await createTestEngine({ Alpha: [[turn]] }, {}, overrides);
-      const specs = recordSpecs();
+      const specs = recordSpecs(engine);
       const { workstream } = engine.addTask('Alpha');
       engine.launch(workstream.id);
       await engine.runner.idle();
@@ -1544,7 +1531,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       {},
       { laneSandbox: probe.laneSandbox },
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const first = engine.addTask('Alpha');
     engine.launch(first.workstream.id);
     await engine.runner.idle();
@@ -1570,7 +1557,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
       {},
       { laneSandbox: probe.laneSandbox },
     );
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const { workstream } = engine.addTask('Alpha');
     engine.launch(workstream.id);
     const providerId = await waitFor(
@@ -1738,38 +1725,6 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
     expect(probe.sessions[1]?.spec.settings.network.allowedDomains).toEqual([host]);
   });
   describe('in a worktree batch', () => {
-    /** A project whose batch has a real worktree made by git, as the daemon's cut would leave it. */
-    function worktreeBatch() {
-      const worktrees = tempDir('runner-worktrees');
-      const path = join(worktrees.path, 'wt');
-      execFileSync(
-        'git',
-        ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/one', path],
-        {
-          env: isolatedGitEnv(),
-          stdio: 'pipe',
-        },
-      );
-      const batch = engine.state.write((ctx) => {
-        const inserted = insertBatch(ctx, {
-          projectId: engine.project.id,
-          title: 'Greetings',
-          baseBranch: 'main',
-          worktreePath: realpathSync(path),
-        });
-        return transitionBatch(ctx, inserted.id, {
-          to: 'OPEN',
-          patch: { branch: 'batch/one', baseSha: 'x' },
-        });
-      });
-      return {
-        batch,
-        path: realpathSync(path),
-        cleanup: () => {
-          worktrees.cleanup();
-        },
-      };
-    }
     const realGate = createGateRunner({ sandbox: null, logger: silentLogger });
     let cleanups: (() => void)[] = [];
     afterEach(() => {
@@ -1807,8 +1762,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         },
       );
       book['Alpha'] = script(realpathSync(engine.repoPath));
-      const specs = recordSpecs();
-      const made = worktreeBatch();
+      const specs = recordSpecs(engine);
+      const made = worktreeBatch(engine);
       cleanups.push(made.cleanup);
       const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, made.batch.id);
       engine.launch(workstream.id);
@@ -1837,8 +1792,8 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
         { delivery: 'pull_request', prTitlePrefix: 'feat(app)' },
         { laneSandbox: probe.laneSandbox },
       );
-      const specs = recordSpecs();
-      const made = worktreeBatch();
+      const specs = recordSpecs(engine);
+      const made = worktreeBatch(engine);
       cleanups.push(made.cleanup);
       // A task with no batch works in Your folder, whatever copies the project holds.
       const { workstream } = engine.addTask('Beta', ['api']);
@@ -2006,7 +1961,7 @@ describe.skipIf(SANDBOXED)('lane sandbox', () => {
           { laneSandbox: probe.laneSandbox, gate: recordingGate, baseUpdates: behindASibling },
         );
         book['Alpha'] = [[write('src/api/a.txt'), commit('op-wt-base-3', ['src/api/a.txt']), turn]];
-        const made = worktreeBatch();
+        const made = worktreeBatch(engine);
         cleanups.push(made.cleanup);
         const { workstream } = engine.addTask('Alpha', ['api'], [], undefined, made.batch.id);
         engine.launch(workstream.id);

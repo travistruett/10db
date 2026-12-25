@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createTestEngine, type TestEngine } from '../../test/engine';
 import { noticesPosted } from '../../test/notices-posted';
 import type { LaneSessionSpec } from '../sessions';
-import { write, commit, turn } from '../../test/runner-scenario';
+import { write, commit, turn, recordSpecs } from '../../test/runner-scenario';
 
 // What a session starts on: the account's own ID for the planned model, and what happens when the
 // account refuses the model it was given.
@@ -51,16 +51,6 @@ function list(accountId: AccountId, models: readonly string[], launchId = (m: st
   );
 }
 
-/** Every spec the fake adapter is started with, in order. */
-function recordSpecs(): LaneSessionSpec[] {
-  const specs: LaneSessionSpec[] = [];
-  engine.adapter.seen = (spec) => {
-    specs.push(spec);
-    return {};
-  };
-  return specs;
-}
-
 const quick = { rigor: 'light' } as const;
 const openCards = () => listInbox(engine.store.db, { states: ['OPEN'] });
 /** The refusals 10db retried on another model: notices on the task, never cards. */
@@ -71,7 +61,7 @@ describe('the model a planned step starts on', () => {
   it('is the account’s own ID for the model, and the step keeps its canonical one', async () => {
     engine = await createTestEngine({ Alpha: [finish('op-launch-01')] });
     list(engine.project.accountId, claudeModels(), (m) => `us.anthropic.${m}`);
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const { workstream } = engine.addTask('Alpha', ['api'], [], quick);
     const planned = ws(workstream.id).steps[0]?.model ?? '';
     engine.launch(workstream.id);
@@ -88,7 +78,7 @@ describe('a model the account refuses at the first reply', () => {
       Alpha: [[{ do: 'model_refused' }], finish('op-refused-01')],
     });
     list(engine.project.accountId, claudeModels());
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
     const { workstream } = engine.addTask('Alpha', ['api'], [], quick);
     engine.launch(workstream.id);
     await engine.runner.idle();
@@ -166,7 +156,7 @@ describe('a model the account refuses by an error’s wording alone', () => {
       Gamma: [finish('op-wording-g1')],
     });
     list(engine.project.accountId, claudeModels());
-    const specs = recordSpecs();
+    const specs = recordSpecs(engine);
 
     const [first, second] = await runTask('Alpha', specs);
     expect(first).toBeDefined();

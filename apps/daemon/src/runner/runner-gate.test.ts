@@ -1,4 +1,4 @@
-import { createDeliveryJobs, workstreamChanges } from '../delivery';
+import { workstreamChanges } from '../delivery';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -52,13 +52,12 @@ import { parkOnClaim, recordBreak } from '../mcp';
 import { createQueueWaits, createScheduler } from '../scheduler';
 import { GATE_FILES_POLL_MS } from './gate-foreign-hold';
 import { insertPlannedWorkstream, planForStart } from '../team';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import { DEFAULT_RUNNER_LIMITS } from '../runner';
 import { createGit, type Git } from '../git';
 import { silentLogger } from '../log';
 import type { FakeScriptBook } from '../sessions';
 import { handoffArgs, isolatedGitEnv, waitFor, gitIn } from '../../test/fixtures';
-import { createTestEngine, type TestEngine } from '../../test/engine';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
 import { bundleJson, inlineBodies, parseBundle } from '../../test/plan-bundle-fixture';
 import { importBundle, planImportChanges } from '../plan-record';
 import {
@@ -76,17 +75,7 @@ const { ws, transitions, until } = runnerScenario(() => engine);
 describe('without a gate command', () => {
   const checkCards = () => listInbox(engine.store.db, {}).filter((i) => i.kind === 'check');
   const openChecks = () => checkCards().filter((i) => i.state === 'OPEN');
-  const recover = () =>
-    recoverOnStartup({
-      state: engine.state,
-      inbox: engine.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: engine.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-    });
+  const recover = () => recoverEngine(engine);
 
   /** Runs the lane to wherever it stops; a workstream that waits stays HELD. */
   const runToWait = async (id: Parameters<typeof ws>[0]) => {

@@ -23,8 +23,11 @@ afterEach(() => {
   h.close();
 });
 
-/** A task whose only run is HELD on its card in a batch that has shipped. */
-async function heldInShippedBatch(task: TaskDto = h.addTask('Alpha')) {
+/** A task whose only run is HELD on its card in a batch moved on through `ends`; it has shipped. */
+async function heldInBatch(
+  task: TaskDto = h.addTask('Alpha'),
+  ends: readonly Parameters<typeof transitionBatch>[2]['to'][] = ['SHIPPING', 'SHIPPED'],
+) {
   const first = h.starter.startTask(task.id);
   await h.jobs.idle();
   const [run] = listWorkstreams(h.store.db, { batchId: first.id });
@@ -44,8 +47,7 @@ async function heldInShippedBatch(task: TaskDto = h.addTask('Alpha')) {
       },
       reason: 'the step reported it was blocked',
     });
-    transitionBatch(ctx, first.id, { to: 'SHIPPING' });
-    transitionBatch(ctx, first.id, { to: 'SHIPPED' });
+    for (const to of ends) transitionBatch(ctx, first.id, { to });
   });
 
   return { first, run };
@@ -53,7 +55,7 @@ async function heldInShippedBatch(task: TaskDto = h.addTask('Alpha')) {
 
 describe('carrying a held run into a new batch', () => {
   it('ends the held run in the write that inserts its successor', async () => {
-    const { first, run } = await heldInShippedBatch();
+    const { first, run } = await heldInBatch();
     const failures: unknown[] = [];
     const after = h.state.write((ctx) =>
       requeueHeld(
@@ -116,7 +118,7 @@ describe('carrying a held run into a new batch', () => {
       }),
     );
     if (!a || !b) throw new Error('no goal tasks');
-    const { run } = await heldInShippedBatch(b);
+    const { run } = await heldInBatch(b);
     // The goal's own batch is open, so the carried task joins it in a job.
     h.starter.startTask(a.id);
     await h.jobs.idle();
@@ -193,27 +195,7 @@ describe('carrying a held run into a new batch', () => {
   });
 
   it('keeps a held run in its failed batch, queued, when the builder answers', async () => {
-    const first = h.starter.startTask(h.addTask('Gamma').id);
-    await h.jobs.idle();
-    const [run] = listWorkstreams(h.store.db, { batchId: first.id });
-    if (!run) throw new Error('no run');
-    h.state.write((ctx) => {
-      const card = raiseHeldCard(ctx, getWorkstreamRow(ctx.tx, run.id), 'It needs the network.');
-      transitionWorkstream(ctx, run.id, {
-        to: WorkstreamState.Held,
-        fence: null,
-        patch: {
-          nextAction: {
-            kind: 'held',
-            cause: 'blocked',
-            inboxId: card.id,
-            providerSessionId: 'old',
-          },
-        },
-        reason: 'the step reported it was blocked',
-      });
-      transitionBatch(ctx, first.id, { to: 'FAILED' });
-    });
+    const { first, run } = await heldInBatch(h.addTask('Gamma'), ['FAILED']);
 
     h.state.write((ctx) =>
       requeueHeld(

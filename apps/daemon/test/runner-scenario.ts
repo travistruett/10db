@@ -1,15 +1,21 @@
+import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AccountId } from '@10db/contracts';
 import {
   getWorkstream,
+  insertBatch,
   listEventsAfter,
   listSkipsForWorkstream,
   patchProject,
+  transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
 import { afterEach } from 'vitest';
 import { createLauncher } from '../src/environment';
+import type { LaneSessionSpec } from '../src/sessions';
 import type { TestEngine } from './engine';
-import { createMemoryKeychain, handoffArgs } from './fixtures';
+import { createMemoryKeychain, handoffArgs, isolatedGitEnv, tempDir } from './fixtures';
 
 /** A launcher whose project env is `base` less its billing switches. */
 export const launcherOver = (base: Record<string, string>) => ({
@@ -55,6 +61,45 @@ export const handOff = (opId: string, nextAction: string) => ({
   tool: 'write_handoff',
   args: handoffArgs(opId, nextAction),
 });
+
+/** Every spec the engine's fake adapter is started with from now on, in order. */
+export function recordSpecs(engine: TestEngine): LaneSessionSpec[] {
+  const specs: LaneSessionSpec[] = [];
+  engine.adapter.seen = (spec) => {
+    specs.push(spec);
+    return {};
+  };
+  return specs;
+}
+
+/** An open batch on a real worktree made by git, as the daemon's cut would leave it. */
+export function worktreeBatch(
+  engine: TestEngine,
+  { title = 'Greetings', branch = 'batch/one' } = {},
+) {
+  const worktrees = tempDir('runner-worktrees');
+  const path = join(worktrees.path, 'wt');
+  execFileSync('git', ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', branch, path], {
+    env: isolatedGitEnv(),
+    stdio: 'pipe',
+  });
+  const batch = engine.state.write((ctx) => {
+    const inserted = insertBatch(ctx, {
+      projectId: engine.project.id,
+      title,
+      baseBranch: 'main',
+      worktreePath: realpathSync(path),
+    });
+    return transitionBatch(ctx, inserted.id, { to: 'OPEN', patch: { branch, baseSha: 'x' } });
+  });
+  return {
+    batch,
+    path: realpathSync(path),
+    cleanup: () => {
+      worktrees.cleanup();
+    },
+  };
+}
 
 /** Each suite owns its current engine, even when Vitest shares the module graph between files. */
 export function runnerScenario(engine: () => TestEngine) {

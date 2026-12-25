@@ -15,15 +15,13 @@ import {
   transitionBatch,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
 import { isolatedGitEnv, tempDir, waitFor, gitIn } from '../../test/fixtures';
 import { createGit } from '../git';
 import { silentLogger } from '../log';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import { createBaseRedResume } from './base-red-resume';
 import { syncBaseRedCards } from './base-red-hold';
 import { baseRedKey } from './cards';
-import { createDeliveryJobs } from './jobs';
 
 /** Fails while the base has the file BROKEN; its output names no test, so its one key is `exit:1`. */
 const GATE = 'test ! -f BROKEN';
@@ -102,16 +100,7 @@ describe('runs held on a red base branch', () => {
     await waitFor(() => [alpha, beta].every((id) => activeClaims(e.store.db, id).length === 0));
 
     // A restart leaves both waiting on the same card, and charges no recovery attempt.
-    await recoverOnStartup({
-      state: e.state,
-      inbox: e.inbox,
-      git: createGit(),
-      processes: systemProcesses,
-      jobs: createDeliveryJobs(silentLogger),
-      clock: e.clock,
-      maxRecoveryAttempts: 3,
-      logger: silentLogger,
-    });
+    await recoverEngine(e);
     for (const id of [alpha, beta])
       expect(ws(id)).toMatchObject({
         state: 'WAITING_HUMAN',

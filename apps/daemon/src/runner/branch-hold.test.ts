@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { InboxKind } from '@10db/contracts';
 import {
@@ -11,30 +10,26 @@ import {
   approvedCallKeys,
   getWorkstream,
   getWorkstreamRow,
-  insertBatch,
   insertInboxItem,
   listInbox,
   patchWorkstream,
   setWorkstreamNotice,
-  transitionBatch,
   transitionWorkstream,
 } from '@10db/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestEngine, type TestEngine } from '../../test/engine';
-import { isolatedGitEnv, tempDir, waitFor, gitIn } from '../../test/fixtures';
-import { createDeliveryJobs, heldLeftOutNotices } from '../delivery';
+import { createTestEngine, type TestEngine, recoverEngine } from '../../test/engine';
+import { tempDir, waitFor, gitIn } from '../../test/fixtures';
+import { heldLeftOutNotices } from '../delivery';
 import { createGit } from '../git';
-import { silentLogger } from '../log';
-import { recoverOnStartup, systemProcesses } from '../recovery';
 import type { FakeScriptBook } from '../sessions';
 import { raiseBuilderCheck } from './builder-check';
 import { yieldClaimsWhileWaiting, yieldFolderWhileWaiting } from './claim-yield';
-import { curl, turn } from '../../test/runner-scenario';
+import { curl, turn, worktreeBatch } from '../../test/runner-scenario';
 
 type FakeStep = FakeScriptBook[string][number][number];
 
 let engine: TestEngine;
-let worktrees: { path: string; cleanup(): void };
+let worktrees: { cleanup(): void };
 afterEach(async () => {
   await engine.close();
   worktrees.cleanup();
@@ -63,24 +58,9 @@ async function blockedLane(extra: readonly FakeStep[], commits = true) {
     },
     { workspaceMode: 'worktree', delivery: 'pull_request', prTitlePrefix: 'feat(app)' },
   );
-  worktrees = tempDir('branch-hold-worktree');
-  const path = join(worktrees.path, 'wt');
-  execFileSync('git', ['-C', engine.repoPath, 'worktree', 'add', '-q', '-b', 'batch/one', path], {
-    env: isolatedGitEnv(),
-    stdio: 'pipe',
-  });
-  const batch = engine.state.write((ctx) => {
-    const inserted = insertBatch(ctx, {
-      projectId: engine.project.id,
-      title: 'One task',
-      baseBranch: 'main',
-      worktreePath: realpathSync(path),
-    });
-    return transitionBatch(ctx, inserted.id, {
-      to: 'OPEN',
-      patch: { branch: 'batch/one', baseSha: 'x' },
-    });
-  });
+  const made = worktreeBatch(engine, { title: 'One task' });
+  worktrees = made;
+  const { batch, path } = made;
   const { task, workstream } = engine.addTask('Alpha', ['api'], [], undefined, batch.id);
   engine.launch(workstream.id);
   await engine.runner.idle();
@@ -93,17 +73,7 @@ const heldCards = () =>
     (i) => i.kind === InboxKind.Flag && i.title.startsWith('A task stopped and is waiting on you'),
   );
 
-const recover = () =>
-  recoverOnStartup({
-    state: engine.state,
-    inbox: engine.inbox,
-    git: createGit(),
-    processes: systemProcesses,
-    jobs: createDeliveryJobs(silentLogger),
-    clock: engine.clock,
-    maxRecoveryAttempts: 3,
-    logger: silentLogger,
-  });
+const recover = () => recoverEngine(engine);
 
 describe('a run that reports itself blocked', () => {
   it('ends HELD on its branch and frees its claims once its tree is clean', async () => {
