@@ -2,7 +2,8 @@ import type { ProjectPatch } from '@10db/contracts';
 
 // The routes the 10db-task skill's token reaches on the main listener. The skill's token passes the
 // auth matrix like the window's, so it is refused every route not named here: a route added later
-// stays closed to it until someone names it, with the command that calls it. Every other route the
+// stays closed to it until someone names it, with the command that calls it, or the 10db-builder MCP
+// tool that stands for it (`builder/server.ts` holds each tool to this list). Every other route the
 // daemon serves is named in `agent-skill-refused.ts`, and render-reads.test.ts fails while a served
 // route is in neither list.
 //
@@ -33,6 +34,9 @@ export const AGENT_SKILL_ALLOWED = {
   'GET /status': 'status, overview',
   'GET /admission': 'status, overview',
   'GET /night-report': 'report',
+  'GET /projects/:projectId/proposals': 'none; the list_proposals tool',
+  // Each of its tools is held to the route it stands for. Starting a Shape has no other route.
+  'ALL /builder/mcp': 'none; the 10db-builder MCP server',
 
   // Writes a file holding no secrets into a folder that is already there, and never over another.
   'POST /settings/export': 'export',
@@ -67,6 +71,9 @@ export const AGENT_SKILL_ALLOWED = {
   'POST /inbox/:id/answer': 'answer',
   'POST /decisions/:id/supersede': 'supersede',
   'POST /principles/:id/supersede': 'supersede',
+  'POST /principles/:id/retire': 'none; the retire_knowledge tool',
+  'POST /decisions/:id/withdraw': 'none; the withdraw_knowledge tool',
+  'POST /principles/:id/withdraw': 'none; the withdraw_knowledge tool',
 } as const satisfies Record<string, string>;
 
 /** What a route the skill doesn't use says to the skill's token. */

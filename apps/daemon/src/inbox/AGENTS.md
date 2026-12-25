@@ -191,12 +191,16 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   (`resolveFinishedFailedCards`). The migrations, failed-migrate and Migrate Command cards close when the command
   exits cleanly (`resolveMigrationCards`); migrations the builder applied without the command are not seen. The
   events and ages: `docs/architecture/module-notes/inbox.md`.
-- An acceptance card's Accept and Drop are the builder's alone: `InboxService.answer` refuses them from any other `Answerer` (an agent over the API without the builder header, a rule), and its recommendation is always null.
-  A Read-tool permission card refuses any answer but Deny from an agent too. The builder can delegate these kinds
-  (`delegation.ts`, Settings › Lane Permissions; `decisions/2026-12-01-the-builder-can-delegate-card-kinds-to-a-coordinating-agent.md`):
-  while `readDelegation` covers a card, an agent's answer is applied and stored with `onBehalfOf: builder`, and the
-  same write posts a `delegated-answer:<cardId>` notice. A Read card is delegable only when plain (`delegableKindOf`).
-  The API reads a call as the builder's only through `api/answerer.ts`. Unproven criteria go back for proof by rule with no card while the fix budget lasts (`acceptance/AGENTS.md`). A held Look card's Merge is the builder's alone too, refused in the answering write by `applyWatchpointAnswer` (`watchpoints/AGENTS.md`).
+- What an agent may answer is one table, `agentAnswerOf` in `agent-answers.ts`
+  (`decisions/2026-12-25-an-agent-answers-a-card-only-by-the-table.md`): a card kind, Flag detail key or choice with no
+  rule is refused to an agent, so a card that offers a choice adds its rule there and a row to the table in
+  `delegation.test.ts`. `InboxService.answer` asks it once, before anything acts, for `Answerer.Agent` only (an agent
+  over the API without the builder header). An acceptance card's recommendation is always null. The builder can hand
+  some kinds over (`delegation.ts`, Settings › Lane Permissions): while `readDelegation` covers the answer's kind, an
+  agent's answer is applied and stored with `onBehalfOf: builder`, and the same write posts a
+  `delegated-answer:<cardId>` notice. A Read card is delegable only when plain, and Allow once only on a call the broker
+  marked `PLAIN_CALL_DETAIL`.
+  The API reads a call as the builder's only through `api/answerer.ts`. Unproven criteria go back for proof by rule with no card while the fix budget lasts (`acceptance/AGENTS.md`). `applyWatchpointAnswer` refuses a held Look card's Merge from anyone but the builder in the answering write as well (`watchpoints/AGENTS.md`).
 - A stray-write card could still be owned by a Failed run whose task is open (Retry), so it stays until the task finishes or is abandoned.
 - A chat's command outside the sandbox (`judgeBash` with `sandbox.unsandboxed`) is a `chatOnce` ask: no stored rule, carried allowance or project grant answers it, and the card offers Allow once, `allow_chat` and Deny. Its body is only what the agent says, led by its name, and 10db's warning; the command is `detail.summary`, and `UNSANDBOXED_DETAIL` marks the card so the desktop shows it in its own block, where it can't pass for 10db's text. `summary` and the `allow_chat` key stay the raw command. `allow_chat` ends with the session and is never a rule or a decision. Every yes calls `mayRun` again; a refusal denies. `withdrawStaleConversationCards` withdraws every open conversation permission and question card at start, before any session starts. Wording and denial text: `docs/architecture/module-notes/inbox.md`.
 - A remembered `allow_chat` call lasts for the turn, and only until the chat changes something or the checkout moves (decision `decisions/2026-11-26-a-chats-remembered-yes-outside-the-sandbox-lasts-for-the-turn.md`). A changed count or state asks again, and so does a state that can't be read; a yes given while the state can't be read is not remembered. `remembers` is false while something that can write the checkout shares it.

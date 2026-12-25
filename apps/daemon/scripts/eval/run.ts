@@ -3,6 +3,8 @@ import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
+  Answerer,
+  ANSWERER_HEADER,
   ClaimKind,
   DEFAULT_HAZARDS,
   FixBy,
@@ -208,7 +210,12 @@ async function api<T>(
 ): Promise<T> {
   const res = await fetch(`${d.url}${path}`, {
     method: body === undefined ? 'GET' : method,
-    headers: { Authorization: `Bearer ${d.token}`, 'Content-Type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${d.token}`,
+      'Content-Type': 'application/json',
+      // The run stands in for the builder, whose approval a plan card needs.
+      [ANSWERER_HEADER]: Answerer.Builder,
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!res.ok) throw new EvalRunError(`${path} → ${String(res.status)} ${await res.text()}`);

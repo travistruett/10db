@@ -1,4 +1,5 @@
 import {
+  agentWordsOf,
   TaskAutoChange,
   ACTIVE_STATES,
   BatchState,
@@ -1031,7 +1032,7 @@ export function insertWatchpointFollowUp(
     reason: null,
     title: Title.parse(title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title),
     description: `${input.note}\n\nAsked for after a look at ${what} in the task "${source.title}" (${source.id}).${closed}`,
-    acceptanceCriteria: [`The note is answered: ${input.note}`],
+    acceptanceCriteria: [`The note is answered: ${agentWordsOf(input.note)}`],
     areas: source.areas,
     dependsOn: [],
     proposalId: null,

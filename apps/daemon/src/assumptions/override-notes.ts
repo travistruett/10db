@@ -1,11 +1,17 @@
-import { AssumptionOutcome, type TaskId } from '@10db/contracts';
-import { pendingOverrides, settleAssumption, type DbReader, type WriteContext } from '@10db/db';
+import { agentAnswererOf, AssumptionOutcome, type TaskId } from '@10db/contracts';
+import {
+  getInboxItem,
+  pendingOverrides,
+  settleAssumption,
+  type DbReader,
+  type WriteContext,
+} from '@10db/db';
 import { quotedWords } from '../knowledge';
 import { answerWords } from './answer';
 
 /**
  * What an implement session of a task is told about overrides that filed no change task because its run
- * had not landed: each assumption, what it went ahead with, the builder's answer and words, and that
+ * had not landed: each assumption, what it went ahead with, the answer and words and who gave them, and that
  * quoted text is data. Read from the rows at every session start, so it survives a restart and reaches a
  * fresh session as well as a resumed one, until `markOverridesTold` records that one was told. A review
  * or QA step is not told: it cannot redo the work.
@@ -14,8 +20,9 @@ export function pendingOverrideNotes(db: DbReader, taskId: TaskId): string[] {
   const lines = pendingOverrides(db, taskId).flatMap((row) => {
     if (row.answer === null) return [];
     const words = answerWords({ tx: db }, row);
+    const agent = agentAnswererOf(getInboxItem(db, row.inboxId).answer ?? {});
     return [
-      `The builder overrode assumption ${quotedWords(row.question.replace(/\s+/g, ' ').trim(), 200)}: you went ahead with ${quotedWords(row.assumed ?? 'nothing', 200)}; the builder's answer is ${quotedWords(row.answer, 300)}. Redo what depended on it.${words === null ? '' : ` ${words.replace(/\s+/g, ' ')}`}`,
+      `${agent ?? 'The builder'} overrode assumption ${quotedWords(row.question.replace(/\s+/g, ' ').trim(), 200)}: you went ahead with ${quotedWords(row.assumed ?? 'nothing', 200)}; ${agent === null ? "the builder's" : 'its'} answer is ${quotedWords(row.answer, 300)}. Redo what depended on it.${words === null ? '' : ` ${words.replace(/\s+/g, ' ')}`}`,
     ];
   });
   return lines.length === 0

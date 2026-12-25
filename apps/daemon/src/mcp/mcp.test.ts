@@ -57,12 +57,14 @@ import {
   type Store,
 } from '@10db/db';
 import {
+  Answerer,
   AppUrl,
   AreaRole,
   ConflictError,
   currentStep,
   DecisionRule,
   EventType,
+  fromAgent,
   HandoffCause,
   InboxState,
   MAX_FOLLOW_UPS,
@@ -1826,12 +1828,28 @@ describe('what a lane may file by itself', () => {
     // What the builder asked for needs no harm and is theirs, but only in words they really wrote.
     const asked = { builderAsked: 'File the  rename as a follow-up' };
     expect((await file('bar-claimed', asked)).isError).toBe(true);
+    // An agent's answer on the task, or a message marked as an agent's, holds the words and is not the builder's.
+    const words = 'Looks good. File the rename as a follow-up, please.';
+    const { item } = inbox.ask({
+      projectId: lane.project.id,
+      workstreamId: lane.workstream.id,
+      sessionId: lane.session.id,
+      kind: 'question',
+      title: 'Anything else?',
+      body: 'Anything else?',
+      options: [{ label: 'Yes', description: 'See the note' }],
+      recommendation: null,
+      category: QuestionCategory.Other,
+      urgency: 'normal',
+      detail: null,
+      signal: new AbortController().signal,
+    });
+    inbox.answer(item.id, { choice: 'Yes', note: words }, Answerer.Agent);
     state.write((ctx) =>
-      insertBuilderMessage(ctx, lane.task.id, {
-        body: 'Looks good. File the rename as a follow-up, please.',
-        files: [],
-      }),
+      insertBuilderMessage(ctx, lane.task.id, { body: fromAgent(words), files: [] }),
     );
+    expect((await file('bar-agent', asked)).isError).toBe(true);
+    state.write((ctx) => insertBuilderMessage(ctx, lane.task.id, { body: words, files: [] }));
     const theirs = TaskId.parse((await file('bar-asked', asked)).json?.['taskId']);
     expect(filedBy(theirs)).toBeUndefined();
     expect(filedNow()).toBe(2);
@@ -1840,7 +1858,8 @@ describe('what a lane may file by itself', () => {
     const dropped = await lane.call('propose', { ...proposal, opId: 'bar-propose' });
     expect(dropped.json).toMatchObject({ taskId: null });
     expect(dropped.json?.['note']).toContain('10db filed nothing');
-    expect(listInbox(state.db, { projectId: lane.project.id })).toEqual([]);
+    // The question above is the only card: filing raises none.
+    expect(listInbox(state.db, { projectId: lane.project.id }).map((c) => c.id)).toEqual([item.id]);
     expect(filedNow()).toBe(2);
   });
 });

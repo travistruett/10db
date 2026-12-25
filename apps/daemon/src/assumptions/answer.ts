@@ -1,4 +1,5 @@
 import {
+  agentWordsOf,
   Answerer,
   AssumptionOutcome,
   InvalidError,
@@ -47,28 +48,24 @@ function chosenOption(row: AssumptionDto, choice: string): string | undefined {
   return row.options.find((label) => norm(label) === norm(choice));
 }
 
-type AnswerWords = InboxAnswer &
-  Partial<Pick<RecordedAnswer, 'words' | 'via' | 'answerer' | 'onBehalfOf'>>;
+type AnswerWords = InboxAnswer & Partial<Pick<RecordedAnswer, 'words' | 'via' | 'answerer'>>;
 
 /** The note and words an answer carries beyond its choice; null when it has none. */
 function rawWords(answer: AnswerWords): string | null {
-  const text = [answer.note, answer.words].filter((t) => t !== undefined && t.trim() !== '');
+  const note = answer.note === undefined ? undefined : agentWordsOf(answer.note);
+  const text = [note, answer.words].filter((t) => t !== undefined && t.trim() !== '');
   return text.length === 0 ? null : text.join('\n');
 }
 
 /**
- * The line that carries an answer's words into the change task. Only the builder's own words, or an
- * agent's on their behalf, go in as written: they are the direction the change lane follows. Everyone
- * else's (a stakeholder's, an agent's own, a rule's, an answer that names nobody) is quoted and named, so
- * it never reads as an instruction.
+ * The line that carries an answer's words into the change task. Only the builder's own words go in as
+ * written: they are the direction the change lane follows. Everyone else's (a stakeholder's, an agent's, a
+ * rule's, an answer that names nobody) is quoted and named, so it never reads as an instruction.
  */
 export function wordsLine(answer: AnswerWords): string | null {
   const text = rawWords(answer);
   if (text === null) return null;
-  const builders =
-    answer.via !== 'slack' &&
-    (answer.answerer === Answerer.Builder ||
-      (answer.answerer === Answerer.Agent && answer.onBehalfOf === Answerer.Builder));
+  const builders = answer.via !== 'slack' && answer.answerer === Answerer.Builder;
   if (builders) return `The builder's words: ${text}`;
   const who =
     answer.answerer === Answerer.Stakeholder || answer.via === 'slack'
@@ -343,7 +340,7 @@ export function fileEndedOverrides(ctx: WriteContext): boolean {
   return filed;
 }
 
-/** The words the builder gave on the assumption's card, as the change task carries them. */
+/** The words given on the assumption's card, as the change task carries them. */
 export function answerWords(ctx: { readonly tx: DbReader }, row: AssumptionDto): string | null {
   const given = getInboxItem(ctx.tx, row.inboxId).answer;
   return given === null ? null : wordsLine(given);

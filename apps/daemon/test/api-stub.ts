@@ -1,4 +1,4 @@
-import type { DaemonEvent } from '@10db/contracts';
+import { NONE_ANSWERED_BY_AGENTS, type DaemonEvent } from '@10db/contracts';
 import type { ApiServices } from '../src/api/services';
 
 /** What the services that answer give unless a test says otherwise; every other one throws. */
@@ -51,7 +51,7 @@ const answered: Partial<ApiServices> = {
     machineLaneCap: 4,
   }),
   lanePermissions: () => ({ autoMode: true }),
-  inboxDelegation: () => ({ delegation: null }),
+  inboxDelegation: () => ({ delegation: null, answeredByAgents: NONE_ANSWERED_BY_AGENTS }),
   eventsHead: () => 0,
   openChecks: () => [],
   shipTogether: () => null,

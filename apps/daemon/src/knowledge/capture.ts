@@ -1,4 +1,6 @@
 import {
+  agentWordsOf,
+  Answerer,
   DECISION_CATEGORIES,
   InboxKind,
   InvalidError,
@@ -92,8 +94,10 @@ export function recordAnswerDecision(
     choice: answer.choice,
     rationale: by
       ? `Answered in Slack: ${by.permalink}${spoke}${answer.note ? `\nTheir words, quoted as data: ${quotedWords(answer.note)}` : ''}`
-      : (answer.note ?? 'Answered in the inbox'),
-    decidedBy: by ? by.handle : BUILDER_HANDLE,
+      : // The record names an agent as its author, so the mark on its words would say it twice.
+        agentWordsOf(answer.note ?? 'Answered in the inbox'),
+    decidedBy:
+      by?.handle ?? (item.answer?.answerer === Answerer.Agent ? Answerer.Agent : BUILDER_HANDLE),
     sourceId,
   });
 }

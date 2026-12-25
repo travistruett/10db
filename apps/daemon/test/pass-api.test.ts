@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import {
   AccountCreatedDto,
+  Answerer,
+  ANSWERER_HEADER,
   mintId,
   PASS_SIGN_OFF_CHOICE,
   PassAbandonedDto,
@@ -159,7 +161,8 @@ afterEach(async () => {
 const api = () => apiClient(daemon.url, daemon.token);
 const rawGit = (...args: string[]) => gitIn(repo.path, ...args);
 
-const post = (path: string, body: unknown) => api().send('POST', path, body);
+const post = (path: string, body: unknown) =>
+  api().send('POST', path, body, { [ANSWERER_HEADER]: Answerer.Builder });
 
 /** A commit of `path` off HEAD that no branch names, as a turn's kept commit is. */
 function keptCommit(path: string, content: string): string {

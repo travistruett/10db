@@ -16,6 +16,8 @@ serves agents over MCP, and runs Claude Code sessions and, for a `codex_signin` 
   `catalogue/`, `judge/` and `slack/AGENTS.md`.
 - `TENDB_PARENT_STDIN=1` makes the end of stdin mean the shell is gone: `main.ts` listens before `startDaemon`, exits 1 if it
   ends while starting (nothing is serving, and an open migration rolls back), and stops as for SIGTERM once serving.
+  `TENDB_WINDOW_TOKEN_STDIN=1` makes its first line the window's token (`src/runtime-files/AGENTS.md`); `main.ts`
+  attaches that reader in the tick that resumes stdin, or the line is lost.
 - Every outbound `fetch` is `outboundFetch` (`src/outbound/`, HTTP/1.1 only; `10db/no-global-fetch` refuses the global `fetch`
   elsewhere in `src`), and a worker thread kills a daemon whose main thread stalls for 15 s (`src/watchdog/`;
   `TENDB_WATCHDOG=off` for a debugger). So a tree a lane, a build or the builder's project can fill is removed

@@ -20,7 +20,7 @@ export const Credential = {
   Render: 'render',
   Device: 'device',
   Ticket: 'ticket',
-  /** The 10db-task skill's own token: the API on the main listener, as an agent. */
+  /** The agents' own token (the 10db-task skill, the builder bridge): the API and the builder MCP on the main listener. */
   AgentSkill: 'agent_skill',
   /** A bearer that is none of 10db's: an MCP session token, a stale or foreign token. */
   Unknown: 'unknown',
@@ -70,7 +70,7 @@ const MATRIX: Record<Listener, Record<RouteClass, Row>> = {
   [Listener.Main]: {
     [RouteClass.Health]: every(AuthVerdict.Pass),
     [RouteClass.Mcp]: pass(Credential.None, Credential.Unknown),
-    [RouteClass.BuilderMcp]: pass(Credential.Ui),
+    [RouteClass.BuilderMcp]: pass(Credential.Ui, Credential.AgentSkill),
     [RouteClass.ScreensClaim]: pass(Credential.Ui, Credential.DevUi, Credential.Render),
     [RouteClass.Stream]: pass(Credential.Ticket),
     [RouteClass.Ticket]: pass(Credential.Ui, Credential.DevUi),

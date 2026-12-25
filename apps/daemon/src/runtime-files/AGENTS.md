@@ -1,9 +1,13 @@
 # apps/daemon/src/runtime-files
 
-- `<data dir>/agent-skill-token` (0600) is the 10db-task skill's own bearer token, made fresh at each start beside
-  `ui-token` and before `daemon.json`. Only the skill's CLI reads it, never the window; the daemon holds a call with
-  it as the `agent_skill` principal, an agent's and never the builder's
+- `<data dir>/agent-skill-token` (0600) is the agents' bearer token, made fresh at each start beside `ui-token` and
+  before `daemon.json`. The 10db-task skill's CLI and the builder bridge read it, never the window; the daemon holds a
+  call with it as the `agent_skill` principal, an agent's and never the builder's
   (`docs/architecture/decisions/2026-12-01-the-agent-skill-has-its-own-token.md`).
+- `ui-token` holds the window's token only for a daemon run from source. The installed app hands its daemon a token on
+  stdin (`window-token.ts`, `TENDB_WINDOW_TOKEN_STDIN`), no file holds that one, and `ui-token` then holds the agents'
+  (`docs/architecture/decisions/2026-12-25-the-windows-token-is-never-on-the-disk.md`). Never write the
+  handed-over token to a file, a log line or an error.
 - `daemon.json`'s `mailbox` names the skill's file mailbox (`agent-skill/mailbox.ts`), or null when it could not
   be opened. It is nullable with a default so a file an older daemon wrote still parses.
 
