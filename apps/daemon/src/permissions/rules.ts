@@ -14,7 +14,7 @@ import {
   stringField,
   stripCommandPrefixes,
 } from '../guard';
-import { isSandboxDomain } from '../sandbox';
+import { isEqualOrUnder, isSandboxDomain } from '../sandbox';
 import { mcpGrantCovers } from './mcp-server-rule';
 import { isLiteralSegment, plainSegments, type PlainSegment } from './plain-segments';
 import { runsOtherCommands, runsUnnamedProgram } from './runner-forms';
@@ -362,11 +362,4 @@ export function storableRule(toolName: string, summary: string): StorableRule | 
       : { toolName: reads ? 'Read' : toolName, pattern: summary };
   }
   return { toolName, pattern: null };
-}
-
-/** True when `path` is `root` or lies under it, spelled the way the file system folds case. */
-function isEqualOrUnder(path: string, root: string): boolean {
-  const p = foldPathCase(path);
-  const r = foldPathCase(root);
-  return p === r || p.startsWith(r.endsWith('/') ? r : `${r}/`);
 }

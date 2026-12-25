@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { foldPathCase, realPathOf } from '../guard';
+import { isEqualOrUnder as equalOrUnder } from '../sandbox';
 
 /** `path` with `..` collapsed as text, and as the kernel opens it; null when the second can't be read. */
 function readings(path: string): string[] | null {
@@ -10,11 +11,7 @@ function readings(path: string): string[] | null {
   }
 }
 
-export function equalOrUnder(path: string, root: string): boolean {
-  const p = foldPathCase(path);
-  const r = foldPathCase(root);
-  return p === r || p.startsWith(r.endsWith('/') ? r : `${r}/`);
-}
+export { equalOrUnder };
 
 /** True when two absolute paths name the same place, compared the way the file system compares them. */
 export function samePath(a: string, b: string): boolean {
