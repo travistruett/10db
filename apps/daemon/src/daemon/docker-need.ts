@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import type { ProjectDto } from '@10db/contracts';
 import type { Git } from '../git';
 import {
+  MAKEFILE_NAMES,
   parseRules,
   within,
   withoutComments,
@@ -16,7 +17,6 @@ export const MAX_DOCKER_SCAN_BYTES = 256 * 1024;
 // `docker`, `docker-compose` and `docker compose` as a command; not `dockerfile`, `.dockerignore`
 // or a directory named `docker/`.
 const DOCKER = /(?<![\w.-])docker(?:-compose)?(?![\w./-])/;
-const MAKEFILES = ['Makefile', 'makefile', 'GNUmakefile'];
 const MAKE_CALL = /(?:^|[\s;&|(])(?:\$\(MAKE\)|make)(?=\s|$)([^\n;&|)]*)/g;
 const SCRIPT_TOKEN = /(?:^|[\s;&|(])(\.\/[\w@./-]+|[\w@./-]+\.(?:sh|bash))(?=$|[\s;&|)])/g;
 const CD_DIR = /(?:^|[\s;&|(])cd\s+([\w@./-]+)/g;
@@ -84,7 +84,7 @@ export async function callsDocker(command: string, read: ReadRepoFile): Promise<
   async function scanTarget(dir: string, target: string, depth: number): Promise<boolean> {
     if (depth > MAX_DEPTH) return false;
     let rules: Map<string, MakeRule[]> | null = null;
-    for (const name of MAKEFILES) {
+    for (const name of MAKEFILE_NAMES) {
       const path = within(dir, name);
       const text = path === null ? null : await readOnce(path);
       if (text !== null) {
