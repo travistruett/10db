@@ -102,7 +102,8 @@ prefix_rule(
 # In a sub-agent the guard's Codex hook (`.codex/config.toml`) answers the prompt: a discard of named
 # files in its own 10db-worktrees.noindex/ worktree passes, and any other discard is denied with the
 # guard's reason. A commit before the `--`
-# (`git checkout HEAD -- <file>`) is a word a prefix rule can't match, so Codex doesn't ask about it.
+# (`git checkout HEAD -- <file>`), or a path with no `--` (`git checkout <file>`), is a word a prefix rule
+# can't match, so Codex doesn't ask about it.
 prefix_rule(
     pattern = ["git", "restore"],
     decision = "prompt",
@@ -121,10 +122,22 @@ prefix_rule(
     justification = "AGENTS.md Git: checkout -- discards uncommitted work.",
 )
 
+prefix_rule(
+    pattern = ["git", "checkout", ["-f", "--force"]],
+    decision = "prompt",
+    justification = "AGENTS.md Git: a forced checkout discards uncommitted work.",
+)
+
+prefix_rule(
+    pattern = ["git", "switch", ["-f", "--force", "--discard-changes"]],
+    decision = "prompt",
+    justification = "AGENTS.md Git: a forced switch discards uncommitted work.",
+)
+
 # The Claude guard lets a merged branch's deletion through; a prefix rule can't ask GitHub, so
 # Codex always prompts.
 prefix_rule(
-    pattern = ["git", "branch", ["-D", "--delete"]],
+    pattern = ["git", "branch", ["-D", "-df", "-fd", "--delete"]],
     decision = "prompt",
     justification = "AGENTS.md Git: deleting a branch can lose commits.",
 )
@@ -251,7 +264,19 @@ wrapped(
 )
 
 wrapped(
-    ["git", "branch", ["-D", "--delete"]],
+    ["git", "checkout", ["-f", "--force"]],
+    "prompt",
+    "AGENTS.md Git: a forced checkout discards uncommitted work.",
+)
+
+wrapped(
+    ["git", "switch", ["-f", "--force", "--discard-changes"]],
+    "prompt",
+    "AGENTS.md Git: a forced switch discards uncommitted work.",
+)
+
+wrapped(
+    ["git", "branch", ["-D", "-df", "-fd", "--delete"]],
     "prompt",
     "AGENTS.md Git: deleting a branch can lose commits.",
 )
