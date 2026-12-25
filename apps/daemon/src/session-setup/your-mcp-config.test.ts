@@ -87,7 +87,8 @@ describe('what a session leaves out', () => {
       join(home, '.codex', 'config.toml'),
       `[mcp_servers.10db-builder]\ncommand = "${command}"\nargs = ["${script}"]\n`,
     );
-    // One plan serves a Claude and a Codex session alike.
+    // One plan serves a Claude and a Codex session alike, a Full access chat on Codex included. On Claude that chat
+    // reads the builder's settings itself: `sessions/full-access.test.ts`.
     const plan = yourMcpForSession({
       db: test.store.db,
       home,

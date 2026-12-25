@@ -1,5 +1,6 @@
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import {
+  BUILDER_MCP_SERVER,
   isPlainObject,
   TENDB_CLAUDE_ENV_NAMES,
   TENDB_CLAUDE_LANE_DEFAULTS,
@@ -337,6 +338,9 @@ export function fullAccessOptions(
     settingsDelivery: 'argv',
     settings: {
       autoCompactEnabled: true,
+      // The builder's settings hold the server 10db adds for their own sessions; a chat has 10db's tools already.
+      // Claude Code joins this list with theirs.
+      deniedMcpServers: [{ serverName: BUILDER_MCP_SERVER }],
       ...(full.apiKeyHelper === null ? {} : { apiKeyHelper: full.apiKeyHelper }),
     },
     systemPrompt: {

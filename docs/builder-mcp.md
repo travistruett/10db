@@ -2,8 +2,8 @@
 
 Claude Code, Codex and any other MCP client you run can file, change and start 10db tasks, read the Inbox, find and
 record your decisions and principles, and do whatever else in the app an agent may. They do it through one small MCP server,
-`10db-builder`. A session 10db runs itself never sees it: a managed session has its own `10db` server, with
-different tools.
+`10db-builder`. A session 10db runs itself never loads it, a chat with Full access included: it has its
+own `10db` server, with different tools.
 
 ## 10db adds it for you
 
