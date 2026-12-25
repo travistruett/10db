@@ -12,21 +12,119 @@ import {
   type GeneralValues,
 } from './general-values';
 
-const isGeneralField = (name: string): name is keyof GeneralValues => name in FIELD_HOMES;
-
 /** Keeps the fields the builder changed and moves the rest to the project's current values. */
 function reseed(current: GeneralValues, seed: GeneralValues, next: GeneralValues): GeneralValues {
-  const merged = { ...current };
-  const follow = (key: keyof GeneralValues) => {
-    const untouched =
-      key === 'codexFeatures'
-        ? sameSwitches(current.codexFeatures, seed.codexFeatures)
-        : JSON.stringify(current[key]) === JSON.stringify(seed[key]);
-    if (untouched) Object.assign(merged, { [key]: next[key] });
+  return {
+    name: current.name === seed.name ? next.name : current.name,
+    gateCommand: current.gateCommand === seed.gateCommand ? next.gateCommand : current.gateCommand,
+    changedCheckCommand:
+      current.changedCheckCommand === seed.changedCheckCommand
+        ? next.changedCheckCommand
+        : current.changedCheckCommand,
+    precheckCommand:
+      current.precheckCommand === seed.precheckCommand
+        ? next.precheckCommand
+        : current.precheckCommand,
+    generatedPaths: sameList(current.generatedPaths, seed.generatedPaths)
+      ? next.generatedPaths
+      : current.generatedPaths,
+    regenerateCommand:
+      current.regenerateCommand === seed.regenerateCommand
+        ? next.regenerateCommand
+        : current.regenerateCommand,
+    maxLanes: current.maxLanes === seed.maxLanes ? next.maxLanes : current.maxLanes,
+    autoStart: current.autoStart === seed.autoStart ? next.autoStart : current.autoStart,
+    autoStartPerDay:
+      current.autoStartPerDay === seed.autoStartPerDay
+        ? next.autoStartPerDay
+        : current.autoStartPerDay,
+    answerFromRecords:
+      current.answerFromRecords === seed.answerFromRecords
+        ? next.answerFromRecords
+        : current.answerFromRecords,
+    handoffPct: current.handoffPct === seed.handoffPct ? next.handoffPct : current.handoffPct,
+    nudgePct: current.nudgePct === seed.nudgePct ? next.nudgePct : current.nudgePct,
+    humanWaitMinutes:
+      current.humanWaitMinutes === seed.humanWaitMinutes
+        ? next.humanWaitMinutes
+        : current.humanWaitMinutes,
+    budgetCeiling:
+      current.budgetCeiling === seed.budgetCeiling ? next.budgetCeiling : current.budgetCeiling,
+    autoCeilingUsd:
+      current.autoCeilingUsd === seed.autoCeilingUsd ? next.autoCeilingUsd : current.autoCeilingUsd,
+    autoCeilingShare:
+      current.autoCeilingShare === seed.autoCeilingShare
+        ? next.autoCeilingShare
+        : current.autoCeilingShare,
+    autoCeilingSessions:
+      current.autoCeilingSessions === seed.autoCeilingSessions
+        ? next.autoCeilingSessions
+        : current.autoCeilingSessions,
+    delivery: current.delivery === seed.delivery ? next.delivery : current.delivery,
+    baseBranch: current.baseBranch === seed.baseBranch ? next.baseBranch : current.baseBranch,
+    landing: current.landing === seed.landing ? next.landing : current.landing,
+    landingBranch:
+      current.landingBranch === seed.landingBranch ? next.landingBranch : current.landingBranch,
+    prTitlePrefix:
+      current.prTitlePrefix === seed.prTitlePrefix ? next.prTitlePrefix : current.prTitlePrefix,
+    allowedCommands:
+      current.allowedCommands === seed.allowedCommands
+        ? next.allowedCommands
+        : current.allowedCommands,
+    sandboxLoopback:
+      current.sandboxLoopback === seed.sandboxLoopback
+        ? next.sandboxLoopback
+        : current.sandboxLoopback,
+    sandboxDocker:
+      current.sandboxDocker === seed.sandboxDocker ? next.sandboxDocker : current.sandboxDocker,
+    prPictures: current.prPictures === seed.prPictures ? next.prPictures : current.prPictures,
+    workspaceMode:
+      current.workspaceMode === seed.workspaceMode ? next.workspaceMode : current.workspaceMode,
+    worktreeSeed: sameList(current.worktreeSeed, seed.worktreeSeed)
+      ? next.worktreeSeed
+      : current.worktreeSeed,
+    isolate: sameList(current.isolate, seed.isolate) ? next.isolate : current.isolate,
+    localCopies: current.localCopies === seed.localCopies ? next.localCopies : current.localCopies,
+    copyTeardownCommand:
+      current.copyTeardownCommand === seed.copyTeardownCommand
+        ? next.copyTeardownCommand
+        : current.copyTeardownCommand,
+    copiesRunApp:
+      current.copiesRunApp === seed.copiesRunApp ? next.copiesRunApp : current.copiesRunApp,
+    appUrl: current.appUrl === seed.appUrl ? next.appUrl : current.appUrl,
+    devLoginCommand:
+      current.devLoginCommand === seed.devLoginCommand
+        ? next.devLoginCommand
+        : current.devLoginCommand,
+    readySelector:
+      current.readySelector === seed.readySelector ? next.readySelector : current.readySelector,
+    previewCommand:
+      current.previewCommand === seed.previewCommand ? next.previewCommand : current.previewCommand,
+    appStartCommand:
+      current.appStartCommand === seed.appStartCommand
+        ? next.appStartCommand
+        : current.appStartCommand,
+    migrateCommand:
+      current.migrateCommand === seed.migrateCommand ? next.migrateCommand : current.migrateCommand,
+    guestBrowserHosts: sameList(current.guestBrowserHosts, seed.guestBrowserHosts)
+      ? next.guestBrowserHosts
+      : current.guestBrowserHosts,
+    screens:
+      JSON.stringify(current.screens) === JSON.stringify(seed.screens)
+        ? next.screens
+        : current.screens,
+    claudeHarnessSettings:
+      current.claudeHarnessSettings === seed.claudeHarnessSettings
+        ? next.claudeHarnessSettings
+        : current.claudeHarnessSettings,
+    codexFeatures: sameSwitches(current.codexFeatures, seed.codexFeatures)
+      ? next.codexFeatures
+      : current.codexFeatures,
   };
-  Object.keys(FIELD_HOMES).filter(isGeneralField).forEach(follow);
-  return merged;
 }
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((name, i) => name === b[i]);
 
 export const asNumber = (value: number | string): number | '' =>
   typeof value === 'number' ? value : '';
@@ -43,6 +141,8 @@ function daemonPortOf(url: string): number | null {
 
 /** Monospace for the typed value only; `ff` on an input would set its label in monospace too. */
 export const MONO_INPUT = { input: { fontFamily: 'var(--mantine-font-family-monospace)' } };
+
+const isGeneralField = (name: string): name is keyof GeneralValues => name in FIELD_HOMES;
 
 /**
  * A page's typed settings, held as one set of values and saved by the page's bar as one patch of what
