@@ -1,4 +1,6 @@
 import {
+  agentWordsOf,
+  isFromAgent,
   KnowledgeItemKind,
   RADAR_VIA,
   ResearchFindingId,
@@ -167,7 +169,11 @@ function Origin({ p }: { readonly p: ProvenanceDto }) {
         <Stack gap={2}>
           <Text size="sm">{p.inbox.title}</Text>
           {p.inbox.choice ? <Text size="sm">{`Answer: ${p.inbox.choice}`}</Text> : null}
-          {p.inbox.note ? <Text size="sm">{`Note: ${p.inbox.note}`}</Text> : null}
+          {p.inbox.note ? (
+            <Text size="sm">
+              {`${isFromAgent(p.inbox.note) ? "An agent's note" : 'Note'}: ${agentWordsOf(p.inbox.note)}`}
+            </Text>
+          ) : null}
         </Stack>
       ) : null}
       {p.session?.shapeId === null ? (

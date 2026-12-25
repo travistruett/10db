@@ -40,7 +40,7 @@ export {
   sendBackTarget,
   type StepEntry,
 } from './step-flow';
-export { builderNotesOf } from './builder-notes';
+export { builderNotesOf, planCheckNote } from './builder-notes';
 export { outstandingRetryContext } from './retry-context';
 export {
   handOverStoppedRun,

@@ -1,4 +1,5 @@
 import {
+  Answerer,
   DECISION_CATEGORIES,
   InboxKind,
   InvalidError,
@@ -93,7 +94,8 @@ export function recordAnswerDecision(
     rationale: by
       ? `Answered in Slack: ${by.permalink}${spoke}${answer.note ? `\nTheir words, quoted as data: ${quotedWords(answer.note)}` : ''}`
       : (answer.note ?? 'Answered in the inbox'),
-    decidedBy: by ? by.handle : BUILDER_HANDLE,
+    decidedBy:
+      by?.handle ?? (item.answer?.answerer === Answerer.Agent ? Answerer.Agent : BUILDER_HANDLE),
     sourceId,
   });
 }

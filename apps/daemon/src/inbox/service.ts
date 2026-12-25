@@ -1,6 +1,8 @@
 import { fitTitle } from './card-words';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  agentWordsOf,
+  fromAgent,
   visibleLine,
   type ConversationId,
   type DecisionRule,
@@ -30,8 +32,6 @@ import {
   ConflictError,
   DomainError,
   FeedbackChoice,
-  HOOK_APPROVAL_DETAIL,
-  HookApprovalChoice,
   InboxAnswer,
   InboxAnswerRefused,
   InboxKind,
@@ -114,13 +114,7 @@ import { z } from 'zod';
 import type { StateStore } from '../events';
 import { applyPrincipleCard, proposeStandingRules, recordAnswerDecision } from '../knowledge';
 import type { Logger } from '../log';
-import {
-  ESCALATED_KEY,
-  EXACT_WRITE_KEY,
-  isReadTool,
-  mcpGrantRules,
-  storableRule,
-} from '../permissions';
+import { ESCALATED_KEY, EXACT_WRITE_KEY, mcpGrantRules, storableRule } from '../permissions';
 import { CARD_WAIT_REPEAT_MS, waitsUntilFrom } from './card-waits';
 import { readCardsBeneath } from './read-card-fold';
 import { proposePlacement } from '../placement';
@@ -133,7 +127,8 @@ import {
   type StoredTier,
 } from './card-tier';
 import { applyDockerChoice } from './docker-card';
-import { delegableKindOf, delegationCovers, readDelegation } from './delegation';
+import { agentAnswerOf } from './agent-answers';
+import { delegationCovers, readDelegation } from './delegation';
 import { LATER_CHOICE, refuseLaterWhileWaitedOn } from './failed-card-choices';
 import { applyPassLocalhostChoice } from './pass-localhost-card';
 import { applyTrustChoice, isSensitiveStray } from './trusted-writes';
@@ -144,10 +139,9 @@ import {
   STATUS_ESCALATION,
   type StatusEscalation,
 } from './status-escalation';
-import { applyGateHostChoice, isGateHostAllow } from './gate-host-card';
+import { applyGateHostChoice } from './gate-host-card';
 import { applyHazardChoice } from './hazard-card';
-import { GRANT_CALL_DETAIL, LIMIT_DETAIL } from './limit-card';
-import { OUT_OF_MOVES_DETAIL, OutOfMovesDetail, OutOfMovesKind } from './out-of-moves-card';
+import { GRANT_CALL_DETAIL, LIMIT_DETAIL, PLAIN_CALL_DETAIL } from './limit-card';
 import { applyMcpApproval } from './mcp-approval';
 import { applyHookApproval } from './hook-approval';
 import {
@@ -307,7 +301,7 @@ const WORDS_LIMIT = 20_000;
 
 export interface InboxService {
   /** Folds into an open identical card; the returned promise never causes an unhandled rejection. */
-  ask(input: AskInput): { item: InboxItemDto; answer: Promise<InboxAnswer> };
+  ask(input: AskInput): { item: InboxItemDto; answer: Promise<RecordedAnswer> };
   /**
    * The insert `ask` makes (routing, assignees, folding into an open identical card), inside the
    * caller's write and with no waiter: a lane that goes ahead on its own asks this way. Its
@@ -568,6 +562,7 @@ function foldKeyFor(
     | 'options'
     | 'foldPerLane'
     | 'escalated'
+    | 'detail'
   >,
   recipients: readonly string[],
 ): string {
@@ -584,6 +579,8 @@ function foldKeyFor(
     ...(input.escalated === true ? ['escalated'] : []),
     // Who the rules give a question is part of what it is: one asked of Mark never answers Dana's.
     ...(input.kind === InboxKind.Question ? [[...recipients].sort().join(',')] : []),
+    // A call an agent may be let to allow never shares a card with the same call where it is the builder's.
+    ...(input.detail?.[PLAIN_CALL_DETAIL] === true ? [PLAIN_CALL_DETAIL] : []),
     input.kind,
     norm(input.title),
     norm(input.body),
@@ -619,7 +616,7 @@ function parksTask(item: InboxItemDto, answer: InboxAnswer): boolean {
 }
 
 interface Waiter {
-  resolve(answer: InboxAnswer): void;
+  resolve(answer: RecordedAnswer): void;
 }
 
 /**
@@ -660,13 +657,22 @@ function applyMcpServerChoice(
   });
 }
 
-/** How a refusal of an agent's answer to a delegable kind says the builder can hand it over. */
-const DELEGATE_HINT = ', unless they let an agent answer these in Settings › Lane Permissions';
-
-/** A permission card for one of the read tools, plain or not. */
-function isReadCard(item: InboxItemDto): boolean {
-  const toolName = item.detail?.['toolName'];
-  return typeof toolName === 'string' && isReadTool(toolName);
+/**
+ * Whether an agent gives this answer to an open card for the builder, on a kind they handed over. False is an
+ * answer that is the agent's own; one that is the builder's alone throws.
+ */
+function answersForBuilder(
+  db: DbReader,
+  now: string,
+  item: InboxItemDto,
+  answer: InboxAnswer,
+): boolean {
+  const verdict = agentAnswerOf(item, answer.choice);
+  if (verdict.may) return false;
+  if (delegationCovers(readDelegation(db, now), item, answer.choice)) return true;
+  // A choice the card never offered is a slip, and the error names the ones it does.
+  assertKnownChoice(item, answer);
+  throw new InboxAnswerRefused(verdict.refusal);
 }
 
 /** An agent's answer for the builder is posted to Activity on the card's task, or its project when it has none. */
@@ -684,7 +690,7 @@ function postDelegatedAnswerNotice(
     line: `An agent answered for you: ${item.title}: ${answer.choice}`,
     body: [
       'You let a coordinating agent answer this kind of card in Settings › Lane Permissions.',
-      ...(answer.note === undefined ? [] : [`Its note: ${answer.note}`]),
+      ...(answer.note === undefined ? [] : [`Its note: ${agentWordsOf(answer.note)}`]),
     ].join('\n'),
   });
 }
@@ -889,17 +895,25 @@ function applyProposalVerdict(ctx: WriteContext, item: InboxItemDto, answer: Inb
 }
 
 /**
- * The answer as it is recorded and acted on, with only the builder's words in its note. A failed run's card
- * starts its note field with 10db's own text, which comes back as `context` (`splitRetryNote`).
+ * The answer as it is recorded and acted on, with only the answerer's words in its note, and an agent's under
+ * their mark (`fromAgent`), so no reader takes them for the builder's. A failed run's card starts its note field
+ * with 10db's own text, which comes back as `context` (`splitRetryNote`).
  */
 function ownWords(
   item: InboxItemDto,
   sent: InboxAnswer,
+  answerer: Answerer,
 ): { readonly answer: InboxAnswer; readonly context: string | undefined } {
+  if (sent.note === undefined) return { answer: sent, context: undefined };
+  const byAgent = answerer === Answerer.Agent;
+  const words = (own: string): string => (byAgent ? fromAgent(own) : own);
   const retry = RetryNote.safeParse(item.detail?.[RETRY_NOTE_DETAIL]);
-  if (!retry.success || sent.note === undefined) return { answer: sent, context: undefined };
-  const { own, context } = splitRetryNote(sent.note, retry.data.note);
-  const answer = { ...sent, note: own };
+  if (!retry.success) return { answer: { ...sent, note: words(sent.note) }, context: undefined };
+  let { own, context } = splitRetryNote(sent.note, retry.data.note);
+  // 10db's words in an agent's note are its note whole: a line that quotes a few of them is the agent's.
+  if (byAgent && context !== retry.data.note.replace(/\r\n?/g, '\n').trim())
+    ({ own, context } = { own: sent.note, context: '' });
+  const answer = { ...sent, note: words(own) };
   if (own === '') Reflect.deleteProperty(answer, 'note');
   return { answer, context: context === '' ? undefined : context };
 }
@@ -1288,7 +1302,7 @@ export function createInboxService(deps: {
       const { item, afterCommit } = deps.state.write((ctx) => service.raiseQuestion(ctx, raw));
       afterCommit();
       const input = raw;
-      const answer = new Promise<InboxAnswer>((resolve, reject) => {
+      const answer = new Promise<RecordedAnswer>((resolve, reject) => {
         const forItem = waiters.get(item.id) ?? new Map<SessionId, Waiter>();
         const onAbort = (): void => {
           forItem.delete(input.sessionId);
@@ -1308,31 +1322,20 @@ export function createInboxService(deps: {
     answer(id, raw, answerer = Answerer.Builder) {
       const sent = InboxAnswer.parse(raw);
       const current = getInboxItem(deps.state.db, id);
-      const { answer, context } = ownWords(current, sent);
-      // An agent answers for the builder only on a kind they delegated, while it lasts.
+      const { answer, context } = ownWords(current, sent, answerer);
+      const flagActed = current.kind === InboxKind.Flag && current.state === InboxState.Open;
+      if (
+        flagActed &&
+        current.detail?.[CARD_CLOSES_ITSELF] === true &&
+        !current.options.some((option) => option.label === answer.choice)
+      )
+        throw new CardClosesItselfError();
+      // Before anything acts on the answer: one that is the builder's alone changes nothing.
       const onBehalf =
         answerer === Answerer.Agent &&
-        delegationCovers(readDelegation(deps.state.db, deps.state.now()), current);
-      if (
-        current.kind === InboxKind.Permission &&
         current.state === InboxState.Open &&
-        answerer !== Answerer.Builder &&
-        !onBehalf &&
-        answer.choice !== PermissionChoice.Deny &&
-        isReadCard(current)
-      )
-        throw new InboxAnswerRefused(
-          delegableKindOf(current) === null
-            ? 'Only the builder can allow this read: a judge, a limit or the checkout’s secret is behind it'
-            : `Only the builder can allow a read outside the copy${DELEGATE_HINT}`,
-        );
-      const flagActed = current.kind === InboxKind.Flag && current.state === InboxState.Open;
+        answersForBuilder(deps.state.db, deps.state.now(), current, answer);
       if (flagActed) {
-        if (
-          current.detail?.[CARD_CLOSES_ITSELF] === true &&
-          !current.options.some((option) => option.label === answer.choice)
-        )
-          throw new CardClosesItselfError();
         // Before anything acts: a refused Later, or a choice the card never offered, redelivers nothing.
         if (answer.choice === LATER_CHOICE) refuseLaterWhileWaitedOn(deps.state.db, current);
         // Throwing keeps the flag open, as it does for any flag whose answer cannot be acted on.
@@ -1341,25 +1344,6 @@ export function createInboxService(deps: {
           assertKnownChoice(current, answer);
           service.redeliver(stuck as InboxItemId);
         }
-        // An earlier 10db's card about checks on merged work is the builder's own call, never delegated.
-        // The detail is JSON read back from the database: a boundary, so parse it.
-        const outOfMoves = OutOfMovesDetail.safeParse(current.detail?.[OUT_OF_MOVES_DETAIL]);
-        if (
-          outOfMoves.success &&
-          outOfMoves.data.kind === OutOfMovesKind.Unproven &&
-          answerer !== Answerer.Builder
-        )
-          throw new InboxAnswerRefused('Only the builder answers this card');
-        // Keeping a repo hook off silences its question for good: an agent never does that for the builder.
-        if (
-          answer.choice === HookApprovalChoice.KeepOff &&
-          current.detail?.[HOOK_APPROVAL_DETAIL] !== undefined &&
-          answerer !== Answerer.Builder
-        )
-          throw new InboxAnswerRefused('Only the builder keeps a repo hook off');
-        // Which hosts tasks reach is the builder's list: an agent never adds to it from this card.
-        if (isGateHostAllow(current, answer) && answerer !== Answerer.Builder)
-          throw new InboxAnswerRefused('Only the builder can let tasks reach a new host');
         deps.onFlagAnswer?.(current, answer, context);
       }
       if (current.kind === InboxKind.Check && current.state === InboxState.Open) {
@@ -1374,14 +1358,14 @@ export function createInboxService(deps: {
         if (answer.choice === AcceptanceChoice.SendBack && (answer.note ?? '').trim() === '') {
           throw new InboxAnswerRefused('Send back needs a note saying what to change');
         }
-        // Accepting a criterion without proof, or dropping it, lowers the bar: only the builder does either.
+        // Accepting a criterion without proof, or dropping it, lowers the bar: no rule or stakeholder does either.
         if (
           (answer.choice === AcceptanceChoice.Accept || answer.choice === AcceptanceChoice.Drop) &&
           answerer !== Answerer.Builder &&
-          !onBehalf
+          answerer !== Answerer.Agent
         )
           throw new InboxAnswerRefused(
-            `Only the builder can accept a criterion without proof or drop it${DELEGATE_HINT}`,
+            'Only the builder can accept a criterion without proof or drop it',
           );
       }
       if (current.kind === InboxKind.Watchpoint && current.state === InboxState.Open) {
@@ -1389,14 +1373,6 @@ export function createInboxService(deps: {
         if (answer.choice === WatchpointChoice.SendBack && (answer.note ?? '').trim() === '') {
           throw new InboxAnswerRefused('Send back needs a note saying what to change');
         }
-      }
-      if (current.kind === InboxKind.Feedback && current.state === InboxState.Open) {
-        assertKnownChoice(current, answer);
-        // Make Task and Dismiss close the reviewer's notes: only the builder decides that.
-        if (answerer !== Answerer.Builder)
-          throw new InboxAnswerRefused(
-            "Only the builder can make a task of a reviewer's notes or dismiss them",
-          );
       }
       if (current.kind === InboxKind.Plan && current.state === InboxState.Open) {
         assertKnownChoice(current, answer);
@@ -1465,7 +1441,7 @@ export function createInboxService(deps: {
           postWaitingSettledNotice(ctx, updated, {
             what: `answered ${answer.choice}`,
             by: answerer,
-            note: answer.note,
+            note: answer.note === undefined ? undefined : agentWordsOf(answer.note),
           });
         if (item.kind === InboxKind.Proposal) applyProposalVerdict(ctx, updated, answer);
         if (item.kind === InboxKind.Flag) {
