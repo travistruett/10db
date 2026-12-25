@@ -46,6 +46,7 @@ import {
   parseShell,
   hidesEnvCommand,
   redirectionSpan,
+  withoutRedirections,
   redirectionHidesCommand,
   stripCommandPrefixes,
   type ShellSegment,
@@ -463,20 +464,6 @@ export function shellLines(words: readonly string[]): string[][] {
 }
 
 const DIRECTORY_CHANGES: ReadonlySet<string> = new Set(['cd', 'pushd', 'popd']);
-
-/**
- * The words with every redirection and its target dropped, so `pnpm 2>/dev/null add x` reads as
- * `pnpm add x`: the shell removes a redirection before it runs the command, wherever it stands.
- */
-export function withoutRedirections(words: readonly string[]): string[] {
-  const kept: string[] = [];
-  for (let i = 0; i < words.length;) {
-    const span = redirectionSpan(words, i);
-    if (span > 0) i += span;
-    else kept.push(words[i++] ?? '');
-  }
-  return kept;
-}
 
 /**
  * The readings of a command's words a matcher must try. The parser keeps no mark of a quoted word,

@@ -26,6 +26,7 @@ import {
   parseShell,
   redirectionSpan,
   stripCommandPrefixes,
+  withoutRedirections,
   wrapperUse,
   type ShellSegment,
 } from './shell-words';
@@ -91,21 +92,6 @@ function hazardCommands(hazards: readonly HazardDef[]): string[][] {
   return hazards.flatMap((hazard) =>
     hazard.commands.map((command) => command.split(' ').filter((word) => word !== '')),
   );
-}
-
-/** The words of a command's arguments without its redirections and their targets. */
-function withoutRedirections(words: readonly string[]): string[] {
-  const out: string[] = [];
-  for (let at = 0; at < words.length;) {
-    const span = redirectionSpan(words, at);
-    if (span > 0) {
-      at += span;
-    } else {
-      out.push(words[at] ?? '');
-      at += 1;
-    }
-  }
-  return out;
 }
 
 /** The file a `.` or `source` reads, or null when it names none or follows an option but `--`. */
