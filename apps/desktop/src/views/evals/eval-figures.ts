@@ -1,5 +1,9 @@
-import { andList } from '@10db/contracts';
-import type { EvalGateDto, EvalModelResultDto, EvalSuiteDto } from '@10db/contracts';
+import {
+  andList,
+  type EvalGateDto,
+  type EvalModelResultDto,
+  type EvalSuiteDto,
+} from '@10db/contracts';
 
 /** How many runs a suite's trend holds when it is full. */
 const TREND_RUNS = 8;

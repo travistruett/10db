@@ -1,5 +1,4 @@
-import { andList, counted } from '@10db/contracts';
-import type { GoalDigestDto, WorkstreamId } from '@10db/contracts';
+import { andList, counted, type GoalDigestDto, type WorkstreamId } from '@10db/contracts';
 import {
   Alert,
   Anchor,

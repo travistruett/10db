@@ -1,5 +1,4 @@
-import { counted } from '@10db/contracts';
-import type { WatchpointCostDto, WatchpointCoverage } from '@10db/contracts';
+import { counted, type WatchpointCostDto, type WatchpointCoverage } from '@10db/contracts';
 import { Box, Group, Switch, Text, Tooltip } from '@mantine/core';
 import { IconChevronRight } from '@tabler/icons-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';

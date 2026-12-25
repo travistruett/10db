@@ -303,11 +303,11 @@ function criticalSteps(riskTags: readonly string[], criteria: number): StepRole[
 /** The workspace the engine's fake Slack stands for; people with a contact in it are reachable. */
 const FAKE_TEAM = 'T1';
 
-/** A judge that is off: every decision keeps today's rule. */
 /** An answer writer that always declines: the reply watch sends every question to the builder. */
 export const decliningWriter: AnswerWriter = () =>
   Promise.resolve({ kind: 'declined', reason: 'no_account' });
 
+/** A judge that is off: every decision keeps today's rule. */
 export const offJudge: Judge = {
   off: true,
   ready: () => Promise.resolve(false),

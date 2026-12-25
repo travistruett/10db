@@ -1,5 +1,4 @@
-import { counted } from '@10db/contracts';
-import type { LimitName, ToolCallView } from '@10db/contracts';
+import { counted, type LimitName, type ToolCallView } from '@10db/contracts';
 import type { ToolEntry } from './entry';
 
 // The words of a tool row (sessions UI spec §7.3 and §14), one pure table per kind. A row draws

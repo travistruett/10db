@@ -1,9 +1,10 @@
-import { andList, counted } from '@10db/contracts';
-import type {
-  CopyProfile,
-  OnboardingFact,
-  ProjectFileActions,
-  StartVariant,
+import {
+  andList,
+  counted,
+  type CopyProfile,
+  type OnboardingFact,
+  type ProjectFileActions,
+  type StartVariant,
 } from '@10db/contracts';
 import { CONVENTIONAL_NAMES } from '../folders';
 import { maskedProse } from '../pictures';

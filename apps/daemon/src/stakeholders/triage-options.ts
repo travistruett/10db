@@ -1,5 +1,10 @@
-import { andList } from '@10db/contracts';
-import type { PersonDto, PersonId, QuestionCategory, RoutingRuleDto } from '@10db/contracts';
+import {
+  andList,
+  type PersonDto,
+  type PersonId,
+  type QuestionCategory,
+  type RoutingRuleDto,
+} from '@10db/contracts';
 
 type Hints = Readonly<Record<QuestionCategory, { readonly hint: string; readonly covers: string }>>;
 

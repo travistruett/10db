@@ -1,5 +1,4 @@
-import { counted } from '@10db/contracts';
-import type { ShapePreviewDto } from '@10db/contracts';
+import { counted, type ShapePreviewDto } from '@10db/contracts';
 
 // Shape spec §10.2: the preview's words. Hours read as "1.5 h", a whole number without a decimal.
 

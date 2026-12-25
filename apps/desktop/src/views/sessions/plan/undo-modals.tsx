@@ -1,5 +1,11 @@
-import { counted } from '@10db/contracts';
-import type { DecisionId, GoalId, PrincipleId, ShapeAcceptDto, ShapeId } from '@10db/contracts';
+import {
+  counted,
+  type DecisionId,
+  type GoalId,
+  type PrincipleId,
+  type ShapeAcceptDto,
+  type ShapeId,
+} from '@10db/contracts';
 import { Button, Stack, Text, Textarea } from '@mantine/core';
 import { useState } from 'react';
 import {

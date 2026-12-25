@@ -1,5 +1,4 @@
-import { counted } from '@10db/contracts';
-import type { WorkstreamId } from '@10db/contracts';
+import { counted, type WorkstreamId } from '@10db/contracts';
 import { Stack } from '@mantine/core';
 import { useWatchpointHits } from '../../daemon/watchpoint-queries';
 import { BriefRow } from './brief-row';

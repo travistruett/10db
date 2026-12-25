@@ -1,10 +1,10 @@
-import { median } from '@10db/contracts';
-import type {
-  EvalModelDto,
-  EvalModelResultDto,
-  EvalModelsDto,
-  EvalModelSuiteDto,
-  StoredEvalManifest,
+import {
+  median,
+  type EvalModelDto,
+  type EvalModelResultDto,
+  type EvalModelsDto,
+  type EvalModelSuiteDto,
+  type StoredEvalManifest,
 } from '@10db/contracts';
 import type { FoundEvals } from './read-results';
 import { runCost } from './run-summary';

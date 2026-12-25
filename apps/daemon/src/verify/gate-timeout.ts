@@ -1,6 +1,5 @@
-import { median } from '@10db/contracts';
+import { median, type ProjectId } from '@10db/contracts';
 import { passingGateDurations, timedOutGateDeadline, type DbReader } from '@10db/db';
-import type { ProjectId } from '@10db/contracts';
 import { HISTORY_RUNS } from './gate-history';
 
 /** The most a gate may be given however long its passes have taken. */

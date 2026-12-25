@@ -1,5 +1,4 @@
-import { andList } from '@10db/contracts';
-import type { Provider } from '@10db/contracts';
+import { andList, type Provider } from '@10db/contracts';
 import { HARNESS_TRAITS } from '../environment';
 import type { SetupInput } from '../sandbox';
 import type { LeftOut } from './left-out';

@@ -1,6 +1,5 @@
-import { median } from '@10db/contracts';
+import { median, type ProjectId } from '@10db/contracts';
 import { passingGateDurations, type DbReader } from '@10db/db';
-import type { ProjectId } from '@10db/contracts';
 import { HISTORY_RUNS } from './gate-history';
 
 /** What a gate is expected to cost the machine, for deciding whether it may run beside another. */

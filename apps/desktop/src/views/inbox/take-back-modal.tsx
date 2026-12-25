@@ -1,5 +1,4 @@
-import { andList } from '@10db/contracts';
-import type { InboxItemDto } from '@10db/contracts';
+import { andList, type InboxItemDto } from '@10db/contracts';
 import { useTakeBack } from '../../daemon/people';
 import { ConfirmModal } from '../../shell/confirm-modal';
 

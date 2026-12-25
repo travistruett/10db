@@ -1,5 +1,4 @@
-import { andList } from '@10db/contracts';
-import type { ShapePreviewClash, ShapePreviewItem } from '@10db/contracts';
+import { andList, type ShapePreviewClash, type ShapePreviewItem } from '@10db/contracts';
 
 // Shape spec §10.2. A pure simulation of the project's lanes: running work holds its lanes first,
 // queued work next, then the draft's tasks, longest chain first. A task starts once its
