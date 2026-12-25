@@ -3323,11 +3323,7 @@ export function createGit(opts: GitOptions = {}): Git {
     );
   }
 
-  async function recordPaths(input: {
-    readonly repo: string;
-    readonly base: string;
-    readonly paths: readonly string[];
-  }): Promise<PathRecord> {
+  async function recordPaths(input: Parameters<Git['recordPaths']>[0]): Promise<PathRecord> {
     const named = [...new Set(input.paths.map(checkPathName))].sort();
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3406,16 +3402,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function landPaths(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly from: string;
-    readonly paths: readonly string[];
-    readonly message: string;
-    readonly opId: string;
-    readonly willRetry?: boolean;
-    readonly expect?: string;
-  }): Promise<LandedPaths> {
+  async function landPaths(input: Parameters<Git['landPaths']>[0]): Promise<LandedPaths> {
     const named = [...new Set(input.paths.map(checkPathName))].sort();
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3716,13 +3703,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function changesMissing(input: {
-    readonly repo: string;
-    readonly tip: string;
-    readonly other: string;
-    readonly from: string;
-    readonly paths: readonly string[];
-  }): Promise<string[]> {
+  async function changesMissing(input: Parameters<Git['changesMissing']>[0]): Promise<string[]> {
     const c = await pinned(input.repo);
     const merged = await mergeTree(c, input.tip, input.other, input.from);
     const conflicted = new Set(merged.conflicted);
@@ -3737,13 +3718,9 @@ export function createGit(opts: GitOptions = {}): Git {
     );
   }
 
-  async function lastChangeTrailer(input: {
-    readonly repo: string;
-    readonly from: string;
-    readonly to: string;
-    readonly path: string;
-    readonly key: string;
-  }): Promise<string | null> {
+  async function lastChangeTrailer(
+    input: Parameters<Git['lastChangeTrailer']>[0],
+  ): Promise<string | null> {
     const c = await pinned(input.repo);
     const out = await git(
       c,
@@ -3819,12 +3796,9 @@ export function createGit(opts: GitOptions = {}): Git {
     }
   }
 
-  async function mergeFileBack(input: {
-    readonly repo: string;
-    readonly path: string;
-    readonly base: string;
-    readonly theirs: string;
-  }): Promise<'merged' | 'conflict'> {
+  async function mergeFileBack(
+    input: Parameters<Git['mergeFileBack']>[0],
+  ): Promise<'merged' | 'conflict'> {
     const path = checkPathName(input.path);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -3842,12 +3816,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function putBackFiles(input: {
-    readonly repo: string;
-    readonly base: string;
-    readonly theirs: string;
-    readonly files: readonly PutBackFile[];
-  }): Promise<PutBackFilesResult> {
+  async function putBackFiles(
+    input: Parameters<Git['putBackFiles']>[0],
+  ): Promise<PutBackFilesResult> {
     const files = input.files
       .map((f) => ({ path: checkPathName(f.path), asLeft: f.asLeft }))
       .sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -4014,12 +3985,7 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function pointHeadAt(input: {
-    readonly repo: string;
-    readonly from: string;
-    readonly to: string;
-    readonly sha: string;
-  }): Promise<boolean> {
+  async function pointHeadAt(input: Parameters<Git['pointHeadAt']>[0]): Promise<boolean> {
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
       if ((await currentBranch(c)) !== input.from) return false;
@@ -4462,12 +4428,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function revertCommits(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly shas: readonly string[];
-    readonly message: string;
-  }): Promise<CommitsReverted> {
+  async function revertCommits(
+    input: Parameters<Git['revertCommits']>[0],
+  ): Promise<CommitsReverted> {
     // Inside the checkout's lock, so no commit of the daemon's moves the branch meanwhile.
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
@@ -4561,14 +4524,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function commit(input: {
-    repo: string;
-    paths: readonly string[];
-    message: string;
-    opId: string;
-    branch: string;
-    secrets?: SecretHandling;
-  }): Promise<{ sha: string; alreadyCommitted: boolean }> {
+  async function commit(
+    input: Parameters<Git['commit']>[0],
+  ): Promise<{ sha: string; alreadyCommitted: boolean }> {
     const named = checkPaths(input.repo, input.paths);
     // The walk for secret files runs before the lock: one that fails stops the call with nothing written.
     const secrets = {
@@ -4635,16 +4593,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function commitOnBranch(input: {
-    repo: string;
-    branch: string;
-    checkedOut: string;
-    startAt: string;
-    paths: readonly string[];
-    message: string;
-    opId: string;
-    secrets?: SecretHandling;
-  }): Promise<{ sha: string; alreadyCommitted: boolean }> {
+  async function commitOnBranch(
+    input: Parameters<Git['commitOnBranch']>[0],
+  ): Promise<{ sha: string; alreadyCommitted: boolean }> {
     const named = checkPaths(input.repo, input.paths);
     const secrets = {
       files: await listedSecrets(realpathSync(input.repo)),
@@ -4967,13 +4918,9 @@ export function createGit(opts: GitOptions = {}): Git {
     return { kind: 'switched' };
   }
 
-  async function moveCheckedOutBranch(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly from: string;
-    readonly to: string;
-    readonly beforeWrite?: () => Promise<void>;
-  }): Promise<SwitchBack> {
+  async function moveCheckedOutBranch(
+    input: Parameters<Git['moveCheckedOutBranch']>[0],
+  ): Promise<SwitchBack> {
     if (!OBJECT_ID.test(input.from) || !OBJECT_ID.test(input.to))
       throw new InvalidError('A branch is moved between two commit ids');
     return withRepoLock(realpathSync(input.repo), async () => {
@@ -5032,12 +4979,9 @@ export function createGit(opts: GitOptions = {}): Git {
     });
   }
 
-  async function mergeKeepingTree(input: {
-    readonly repo: string;
-    readonly branch: string;
-    readonly theirs: string;
-    readonly message: string;
-  }): Promise<{ readonly kind: 'merged' | 'already'; readonly sha: string }> {
+  async function mergeKeepingTree(
+    input: Parameters<Git['mergeKeepingTree']>[0],
+  ): Promise<{ readonly kind: 'merged' | 'already'; readonly sha: string }> {
     if (!OBJECT_ID.test(input.theirs)) throw new InvalidError(`${input.theirs} is not a commit id`);
     return withRepoLock(realpathSync(input.repo), async () => {
       const c = await pinned(input.repo);
