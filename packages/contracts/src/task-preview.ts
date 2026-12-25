@@ -23,15 +23,10 @@ export const TaskPreviewState = {
 } as const;
 export type TaskPreviewState = (typeof TaskPreviewState)[keyof typeof TaskPreviewState];
 
-/**
- * What starting an app is expected to take, said before the builder starts it: its memory and time, whether
- * those were measured on this project or are a default, and whether it fits the budget now.
- */
+/** What starting an app is expected to take, said before the builder starts it: its memory and time. */
 export const AppExpect = z.strictObject({
   bytes: z.int().nonnegative(),
   ms: z.int().nonnegative().nullable(),
-  measured: z.boolean(),
-  fits: z.boolean(),
   /** One line under the button: "About 2.1 GB · about 40 s", with "estimate" when it was not measured. */
   sentence: z.string(),
 });
@@ -85,15 +80,14 @@ export type TaskPreviewDto = z.infer<typeof TaskPreviewDto>;
 
 /**
  * What asking for a task's preview answers: the address to open in the builder's browser, the copy's app
- * started first when it was not running. `signedIn` is true when the address is the copy's dev login's,
- * which signs the builder in at the copy's own app; false when the project has none or it failed, so the
- * plain address opens. A sign-in address carries its token and is never logged.
+ * started first when it was not running: the copy's dev login's address, which signs the builder in at the
+ * copy's own app, else the plain one, when the project has none or it failed. A sign-in address carries its
+ * token and is never logged.
  */
 export const TaskPreviewOpenDto = z.discriminatedUnion('ok', [
   z.strictObject({
     ok: z.literal(true),
     url: z.string().max(4096),
-    signedIn: z.boolean(),
     /** The copy whose app opened: the Preview window's own sign-in and cookie store are keyed by it. */
     copyId: CopyId,
     signedOutBecause: z.string().nullable(),

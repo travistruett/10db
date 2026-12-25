@@ -162,7 +162,6 @@ export function createCopyPreview(deps: CopyPreviewDeps): CopyPreview {
       return {
         ok: true,
         url: opened.url,
-        signedIn: opened.signedIn,
         copyId: opened.copyId,
         signedOutBecause: opened.signedOutBecause,
         route: pageOf(taskId).route,

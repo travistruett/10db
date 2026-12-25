@@ -3916,21 +3916,21 @@ export function startPictures(deps: PicturesDeps): Pictures {
     if (found.kind === 'signedOut')
       return {
         ok: true,
-        signedIn: false,
         copyId: found.copyId,
         signedOutBecause: found.because,
       };
     const { project, copy, site } = found;
     const copyId = copy?.copyId ?? null;
-    if (!canSignIn(project, copy))
-      return { ok: true, signedIn: false, copyId, signedOutBecause: null };
-    if (readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null)
-      return { ok: true, signedIn: true, copyId, signedOutBecause: null };
+    if (
+      !canSignIn(project, copy) ||
+      readStorageState(deps.dataDir, project.id, copy?.copyId ?? null) !== null
+    )
+      return { ok: true, copyId, signedOutBecause: null };
     const abort = new AbortController();
     nowRuns.add(abort);
     try {
       const state = await runSignIn(project, abort.signal, site);
-      if (state !== null) return { ok: true, signedIn: true, copyId, signedOutBecause: null };
+      if (state !== null) return { ok: true, copyId, signedOutBecause: null };
       return {
         ok: false,
         problem: abort.signal.aborted
