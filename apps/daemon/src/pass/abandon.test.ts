@@ -204,7 +204,6 @@ describe('abandonPass', () => {
       reverted: [w.settings.id, w.people.id],
       stays: [],
       left: [],
-      droppedShared: [{ seq: 1, paths: ['src/button.ts', 'src/shared.ts'] }],
       pullRequestLeftOpen: null,
     });
     expect(stopped).toEqual(expect.arrayContaining([w.runOf(w.settings), w.runOf(w.people)]));
@@ -804,10 +803,6 @@ describe('abandonPass', () => {
 
       expect(read('src/shared.ts')).toBe('shared\n');
       expect(result.left).toEqual([]);
-      expect(result.droppedShared).toEqual([
-        { seq: 2, paths: ['src/shared.ts'] },
-        { seq: 1, paths: ['src/shared.ts'] },
-      ]);
     });
 
     it('finishes past a hold that cannot be kept, letting it go', async () => {
@@ -826,7 +821,7 @@ describe('abandonPass', () => {
       expect(openHolds(w.h.store.db, w.opened.pass.id)).toEqual([]);
     });
 
-    it('names a change a take-out could not drop, which it dropped itself, and the file it left', async () => {
+    it('names the file left by a change a take-out could not drop, which it dropped itself', async () => {
       w = await openPassWorld();
       await sharedTurn(w.settings, 'settings\n');
       // The builder edits the file after the Drop is chosen: the take-out keeps the change.
@@ -839,7 +834,6 @@ describe('abandonPass', () => {
 
       const result = await abandonPass(deps(), w.opened.pass.id);
 
-      expect(result.droppedShared).toEqual([{ seq: 1, paths: ['src/shared.ts'] }]);
       expect(result.left).toEqual([
         { path: 'src/shared.ts', page: `a shared change of ${w.settings.title}` },
       ]);
@@ -858,7 +852,6 @@ describe('abandonPass', () => {
 
       const result = await abandonPass(deps(), w.opened.pass.id);
 
-      expect(result.droppedShared).toEqual([]);
       expect(result.left).toEqual([]);
     });
   });

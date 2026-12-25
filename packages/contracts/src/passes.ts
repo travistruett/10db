@@ -574,18 +574,12 @@ export type PassOpenedDto = z.infer<typeof PassOpenedDto>;
 
 /** What a take-out did (spec §5.4). */
 export const TakeOutResultDto = z.object({
-  taskId: TaskId,
-  passId: PassId,
   /**
    * False when a take-out asked for alone stopped because the page's files kept changing: the task
    * stays in the pass, and `stillChanging` names the files.
    */
   tookOut: z.boolean(),
-  /** The task's kept commit, now at its kept ref; null when it never changed a page file. */
-  keptSha: GitObjectName.nullable(),
   stillChanging: z.array(z.string()),
-  /** The files the put-back left as they are, because they changed after they were checked. */
-  left: z.array(z.string()),
 });
 export type TakeOutResultDto = z.infer<typeof TakeOutResultDto>;
 
@@ -600,8 +594,6 @@ export const PassAbandonedDto = z.object({
   stays: z.array(TaskId),
   /** Files left as they are because they kept changing, each with its page. */
   left: z.array(z.object({ path: z.string(), page: z.string() })),
-  /** Shared changes that had not landed and were dropped, newest first. */
-  droppedShared: z.array(z.object({ seq: z.int().min(0), paths: z.array(z.string()) })),
   /** The pass's pull request, which stays open and is no longer watched; null when it had none. */
   pullRequestLeftOpen: z.string().nullable(),
 });
