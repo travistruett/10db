@@ -48,7 +48,7 @@ function lineOf(
           line: `GitHub reads are slowed until ${at}: the account is near its rate limit`,
           details: `Under a fifth ${shared}, shared by everything signed in with it. Until ${at}, 10db looks at pull requests and for its own updates less often, so a merge or a failed check, and what 10db does about it, can come later. Shipping and pushes are not held back.`,
         };
-  return { kind: StatusKind.GithubLimit, ...words, busiest: [] };
+  return { kind: StatusKind.GithubLimit, ...words, busiest: [], culprits: [] };
 }
 
 export function createGithubBudget(deps: {
