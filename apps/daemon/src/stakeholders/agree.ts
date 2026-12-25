@@ -29,6 +29,7 @@ import { compareTs, SlackError, type SlackClient, type SlackMessage } from '../s
 import { findLine, postLine } from './bot-lines';
 import { stakeholderOptions } from './compose';
 import type { CountedMessage } from './conversation';
+import { unescapeMrkdwn } from './escape';
 import { proposalLine, whichWayLine } from './lines';
 import { letterOf, OPTION_LETTERS } from './letters';
 
@@ -236,7 +237,7 @@ export function answerAgreed(
   const personId: PersonId = person.personId;
   const mine = c.counted.filter((m) => m.userId === agreed.by).at(-1);
   const label = optionLabel(card, agreed.letter);
-  const words = mine?.text ?? '✅';
+  const words = unescapeMrkdwn(mine?.text ?? '✅');
   const others = [
     ...new Set(
       c.counted
@@ -253,10 +254,13 @@ export function answerAgreed(
         readAs: agreed.readAs,
         answer:
           agreed.readAs === 'option' && mine
-            ? { choice: label, note: mine.text.slice(0, 4000) }
+            ? { choice: label, note: words.slice(0, 4000) }
             : { choice: label },
         words,
-        conversation: c.counted.map((m) => ({ name: nameOf(open, m.userId), text: m.text })),
+        conversation: c.counted.map((m) => ({
+          name: nameOf(open, m.userId),
+          text: unescapeMrkdwn(m.text),
+        })),
       },
       {
         personId,
