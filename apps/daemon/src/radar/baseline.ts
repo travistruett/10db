@@ -132,7 +132,7 @@ export async function collectBaseline(
       // A file over the cap is read as far as the cap, by asking for a larger read and cutting it here.
       const found = await git.fileAt(project.repoPath, 'HEAD', path, FILE_BYTES * 8);
       if (found.kind !== 'file') {
-        const why = found.kind === 'too_large' ? 'too large' : 'no such file';
+        const why = found.kind === 'too_large' ? 'too large' : 'not a file in the project';
         if (named) unread.push(`${path} (${why})`);
         continue;
       }
