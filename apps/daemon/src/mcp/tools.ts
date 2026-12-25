@@ -85,6 +85,7 @@ import {
   getTask,
   getWorkstream,
   getWorkstreamRow,
+  listTaskAttachments,
   onboardingProjectOf,
   insertDecision,
   insertDeviation,
@@ -135,6 +136,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { z } from 'zod';
+import { placeAttachments } from '../attachments';
 import { buildContextPack, quoteSlackAnswer } from '../briefing';
 import {
   baseConflictFilingRefusal,
@@ -153,6 +155,7 @@ import type { StateStore } from '../events';
 import type { Git } from '../git';
 import { judgeToolUse, type ProtectedPath } from '../guard';
 import type { Pictures } from '../pictures';
+import { withPlacedPaths } from '../plan-record';
 import { projectScopedHazards, type SetupHandOver } from '../copy-setup';
 import type { onboardingTools } from '../onboarding';
 import type { DesignCheckDeps } from './design-check-tool';
@@ -909,9 +912,20 @@ export function createToolHandlers(
 
   return {
     ...createPlanToolHandlers(db, workstreamId),
-    get_context: () => {
+    get_context: async () => {
       const pack = buildContextPack(db, getWorkstream(db, workstreamId));
-      return Promise.resolve({ ...pack, pendingAnswer: quoteSlackAnswer(pack.pendingAnswer) });
+      // The lane's own paths for the pictures, as placing the task's files leaves them.
+      const row = getWorkstreamRow(db, workstreamId);
+      const files = listTaskAttachments(db, row.taskId);
+      const placed = await placeAttachments(
+        checkoutOf(db, row),
+        files.filter((file) => existsSync(file.storedPath)),
+      ).catch(() => []);
+      return {
+        ...pack,
+        mockups: withPlacedPaths(pack.mockups, files, placed),
+        pendingAnswer: quoteSlackAnswer(pack.pendingAnswer),
+      };
     },
 
     find_knowledge: ({ query, limit, kind }) => {

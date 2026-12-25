@@ -6999,7 +6999,12 @@ export function createRunner(opts: RunnerOptions): Runner {
             break;
           case 'compacted': {
             st.compacted = true;
-            const pack = buildContextPack(db, getWorkstream(db, id));
+            const built = buildContextPack(db, getWorkstream(db, id));
+            // The lane's own paths for the pictures, as in its first brief.
+            const pack = {
+              ...built,
+              mockups: withPlacedPaths(built.mockups, attachmentRows, attachments?.placed ?? []),
+            };
             opts.state.write((ctx) => {
               const sourceId = insertSource(ctx, 'daemon', { sessionId: session.id });
               insertDeviation(ctx, {
