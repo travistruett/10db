@@ -238,8 +238,8 @@ interface Standing {
 
 /**
  * The builder's answer that stands for this question, or null. Only the newest decision made on the
- * question counts: one taken back, replaced or made by anyone else leaves the question to be asked
- * again, never to an older answer.
+ * question counts: one taken back, replaced, made by anyone else or said only for some folders leaves
+ * the question to be asked again, never to an older answer.
  */
 function standingAnswer(ctx: WriteContext, question: LaneQuestion, task: TaskDto): Standing | null {
   const key = questionKey(question.title, question.topic, question.options);
@@ -254,7 +254,7 @@ function standingAnswer(ctx: WriteContext, question: LaneQuestion, task: TaskDto
       key
     );
   });
-  if (!latest?.current) return null;
+  if (!latest?.current || latest.namesParts) return null;
   if (latest.sourceKind !== SourceKind.InboxAnswer) return null;
   const answer = latest.card.answer;
   if (answer === null || !isBuildersAnswer(answer)) return null;

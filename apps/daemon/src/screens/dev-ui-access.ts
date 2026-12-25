@@ -51,6 +51,8 @@ export const DEV_UI_READS: readonly string[] = [
   '/projects/:projectId/candidates',
   '/projects/:projectId/knowledge',
   '/projects/:projectId/parts',
+  '/projects/:projectId/paths',
+  '/projects/:projectId/applies',
   '/radar/runs',
   '/radar/runs/:id',
   '/radar/findings/:id',
@@ -218,6 +220,7 @@ export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
   '/chats/search': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/tasks/:taskId/discussion':
     "A chat is the builder's own words to an agent, kept to the 10db app.",
+  '/inbox/:id/discussion': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId': "A chat is the builder's own words to an agent, kept to the 10db app.",
   '/chats/:chatId/files': "A session's files are the builder's own, kept to the 10db app.",
   '/chats/:chatId/work': "A session's git state reads its checkout, kept to the 10db app.",

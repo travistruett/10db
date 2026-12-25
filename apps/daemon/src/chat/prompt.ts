@@ -1,6 +1,12 @@
 // Sessions spec §7.1, §7.2: what a chat's agent is told about itself, after its agent's own prompt.
 
-import { ChatOriginKind, Provider, type ChatOrigin, type TaskId } from '@10db/contracts';
+import {
+  ChatOriginKind,
+  Provider,
+  type ChatOrigin,
+  type InboxItemId,
+  type TaskId,
+} from '@10db/contracts';
 
 /**
  * A Radar discussion is the builder reading a report or finding and asking about it. A question is not a change, so
@@ -23,9 +29,25 @@ function taskQuestion(taskId: TaskId): string {
   ].join(' ');
 }
 
+/**
+ * An Inbox card's chat is read under the card, by a builder about to answer it: they ask because the card alone did
+ * not settle it. The card's own words are never quoted here, since an agent wrote most of them.
+ */
+function cardQuestion(cardId: InboxItemId): string {
+  return [
+    `This chat is open under one card in the builder's Inbox, ${cardId}, and "this" or "it" means that card. Read it with get_inbox_card before your first answer, and again when a later question turns on where it stands now.`,
+    'The builder is waiting on you with the card open, so look only at what the answer turns on: often the card is enough. When the question is what a file, a command or a hook does, read that one; when it is where the work stands, read the task with get_task. Never survey the project first.',
+    "The builder is deciding how to answer the card and it alone did not settle it. Explain it in plain words, as to someone who has not seen the work, and spell out any of 10db's own terms you need.",
+    'A question is not a change: answer it directly, with no size, process or plan line before the answer. The builder sees only what you write to them, never your thinking or your tool calls, so put the whole answer in your last message, once: the answer in the first sentence, then what it rests on, in at most a few short plain sentences. The builder can ask for more.',
+    "When they ask what to do, pick one of the card's answers, by its number and in plain words, and say why and what would change your mind. You can't answer the card: the builder does, right under your answer, so never say it was answered.",
+    "A task's work is on its own branch, not in the checkout you read: look at it with git diff, log and show against that branch and its base. Say so when something could not be checked, and never guess.",
+    'Start, retry, edit, move or remove a task, and file new ones, only when the builder asks you to.',
+  ].join(' ');
+}
+
 /** A chat started to discuss something has its name already, which `set_title` could not replace. */
 function titleLines(about: ChatOrigin | null): readonly string[] {
-  if (about !== null) return [];
+  if (about !== null) return ['This session has its name already, so never call set_title.'];
   return [
     'Call set_title once, after your first reply, with a title of at most 8 words in sentence case and no trailing period.',
   ];
@@ -34,7 +56,15 @@ function titleLines(about: ChatOrigin | null): readonly string[] {
 /** What a chat started to discuss something is told about it; nothing for one started in Sessions. */
 function aboutLines(about: ChatOrigin | null): readonly string[] {
   if (about === null) return [];
-  return [about.kind === ChatOriginKind.Task ? taskQuestion(about.taskId) : RADAR_QUESTION];
+  switch (about.kind) {
+    case ChatOriginKind.Task:
+      return [taskQuestion(about.taskId)];
+    case ChatOriginKind.InboxCard:
+      return [cardQuestion(about.cardId)];
+    case ChatOriginKind.RadarReport:
+    case ChatOriginKind.RadarFinding:
+      return [RADAR_QUESTION];
+  }
 }
 
 /**
@@ -42,7 +72,7 @@ function aboutLines(about: ChatOrigin | null): readonly string[] {
  * project whose Web switch is off, is never told it has the web. `fullAccess` is the harness of a chat the builder
  * turned Full access on for: its shell and git are its own. `harness` is the chat's agent: in the sandbox it is
  * told, where it has one, how to ask for one command outside it, which the builder answers. `about` is what the
- * chat was started to discuss: a task, or a Radar report or finding.
+ * chat was started to discuss: a task, an Inbox card, or a Radar report or finding.
  */
 export function chatSystemPrompt(
   web: boolean,

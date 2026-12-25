@@ -249,6 +249,10 @@ import type {
   ProjectId,
   ProjectInput,
   ProjectPartsDto,
+  RepoPathsDto,
+  RepoPathsQuery,
+  AppliesDto,
+  AppliesQuery,
   TagRecords,
   TagRecordsDto,
   TagSuggestionAsk,
@@ -349,7 +353,7 @@ import type {
   TaskPatch,
   WorkstreamChangesDto,
   ChangesScope,
-  TaskDiscussionDto,
+  DiscussionDto,
   TaskSessionDto,
   SkippedActionDto,
   WorkstreamDto,
@@ -1118,9 +1122,13 @@ export interface ApiServices extends PlanRecordServices {
   /** Discuss a goal: a new Plan session in its project that starts from the goal; NotFoundError for an unknown goal. */
   discussGoal(goalId: GoalId): ChatDto;
   /** The chat the builder asks about a task in, from its drawer; null before the first question. */
-  taskDiscussion(taskId: TaskId): TaskDiscussionDto;
+  taskDiscussion(taskId: TaskId): DiscussionDto;
   /** The same chat, made when there is none open; NotFoundError for an unknown task. It starts no turn. */
   discussTask(taskId: TaskId): ChatDto;
+  /** The chat the builder asks about an Inbox card in, from under it; null before the first question. */
+  cardDiscussion(cardId: InboxItemId): DiscussionDto;
+  /** The same chat, made when there is none open; NotFoundError for an unknown card. It starts no turn. */
+  discussCard(cardId: InboxItemId): ChatDto;
   /** Renames, moves or closes a tab, or picks a model between turns. */
   patchChat(id: ChatId, input: ChatPatchInput): Promise<ChatDto>;
   /** Ends the chat's session in whatever state it is in, then archives it and removes its folder. */
@@ -1643,6 +1651,18 @@ export interface ApiServices extends PlanRecordServices {
   listKnowledge(projectId: ProjectId, query: KnowledgeListQuery): KnowledgeListDto;
   /** The parts of the project's repository, and the current records each could hold. */
   projectParts(projectId: ProjectId, signal?: AbortSignal): Promise<ProjectPartsDto>;
+  /** The folders and files below a part that the tree leaves out, or the ones whose path holds some words. */
+  repoPaths(
+    projectId: ProjectId,
+    query: RepoPathsQuery,
+    signal?: AbortSignal,
+  ): Promise<RepoPathsDto>;
+  /** The current records an agent gets for a folder or file, or for a task at one of its steps, each with why. */
+  knowledgeApplying(
+    projectId: ProjectId,
+    query: AppliesQuery,
+    signal?: AbortSignal,
+  ): Promise<AppliesDto>;
   /** What records could be tagged with, asked of the project's own account; writes nothing. */
   suggestTags(
     projectId: ProjectId,

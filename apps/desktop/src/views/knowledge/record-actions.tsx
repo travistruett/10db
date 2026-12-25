@@ -200,7 +200,7 @@ export function DecisionActions({
           title="Edit Decision"
           submitLabel="Save"
           initial={{
-            target: recordTarget(decision, project.id),
+            target: recordTarget(decision, project),
             tags: decision.tags,
             question: decision.question,
             choice: decision.choice,
@@ -280,7 +280,7 @@ export function PrincipleActions({
           title="Edit Principle"
           submitLabel="Save"
           initial={{
-            target: recordTarget(principle, project.id),
+            target: recordTarget(principle, project),
             tags: principle.tags,
             statement: principle.statement,
             kind: principle.principleKind,
@@ -330,8 +330,8 @@ export function ProposalActions({
   const accept = useAcceptProposal();
   const previews = usePrincipleReplacePreview();
   const reject = useRejectProposal();
-  // An agent proposes words, not tags: the form opens with those of the principle it would replace, or
-  // accepting new words for a tagged rule would untag it.
+  // A proposal may name folders, which the form keeps. One that names nothing opens with the tags of the principle it
+  // would replace, or accepting new words for a tagged rule would untag it.
   const [tags, setTags] = useState<KnowledgeTags>(NO_TAGS);
   const [opening, setOpening] = useState(false);
   const principle = proposal.principle;
@@ -359,7 +359,7 @@ export function ProposalActions({
       }
     }
     setOpening(false);
-    setTags(replaces?.tags ?? principle.tags);
+    setTags(hasTags(principle.tags) ? principle.tags : (replaces?.tags ?? principle.tags));
     setOpen(Open.Accept);
   };
   return (
@@ -382,7 +382,7 @@ export function ProposalActions({
           title="Accept Proposal"
           submitLabel="Accept"
           initial={{
-            target: recordTarget(principle, project.id),
+            target: recordTarget(principle, project),
             tags,
             statement: principle.statement,
             kind: principle.kind,

@@ -18,6 +18,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { currentDecisionSql, decisionStateSql, listDecisions } from './decisions';
 import { KnowledgeIndex, rankedMatchesSql } from './knowledge-search';
+import { inList, withinSql, type KnowledgeWithin } from './knowledge-tags';
 import { currentPrincipleSql, listPrinciples, principleStateSql } from './principles';
 import type { DbReader } from './store';
 
@@ -34,12 +35,12 @@ export interface KnowledgePageQuery {
    * Only the records of any of these parts: tagged at, under or above one, or scoped to one of the areas
    * whose files relate to them (`areas`, which the caller works out). Null is any part.
    */
-  readonly within?: { readonly parts: readonly string[]; readonly areas: readonly string[] } | null;
+  readonly within?: KnowledgeWithin | null;
   /**
-   * Only the records of no part. An area's records count when the area is the whole project: `placed` are
-   * the areas that are not. Null is any record.
+   * Only the records of no part. An area's records count when the area is the whole project: `whole` are
+   * the project's areas that are, so one whose area is gone does not count. Null is any record.
    */
-  readonly everywhere?: { readonly placed: readonly string[] } | null;
+  readonly everywhere?: { readonly whole: readonly string[] } | null;
   readonly decisions: boolean;
   /** The kinds of principle listed; none lists no principle. */
   readonly principleKinds: readonly PrincipleKind[];
@@ -80,12 +81,6 @@ function positionIn(column: SQL, order: readonly string[]): SQL {
   )} END`;
 }
 
-const inList = (values: readonly string[]): SQL =>
-  sql.join(
-    values.map((v) => sql`${v}`),
-    sql`, `,
-  );
-
 /**
  * The scopes and areas asked for, any of them matching: each of `you` and `project` names its own
  * records, the areas name the records scoped to them, and `area` among the scopes with no area named
@@ -108,22 +103,6 @@ function scopeMatchSql(
   return any.length === 0 ? null : sql`(${sql.join(any, sql` OR `)})`;
 }
 
-/** Whether a record's parts and `parts` relate: one holds the other, compared as text so `_` is no wildcard. */
-function withinSql(
-  column: (name: string) => SQL,
-  within: { readonly parts: readonly string[]; readonly areas: readonly string[] },
-): SQL {
-  const related = within.parts.map(
-    (part) => sql`(t.value = ${part}
-      OR substr(t.value, 1, length(${part}) + 1) = ${`${part}/`}
-      OR substr(${part}, 1, length(t.value) + 1) = t.value || '/')`,
-  );
-  const tagged = sql`EXISTS (SELECT 1 FROM json_each(${column('tags')}, '$.parts') t WHERE ${sql.join(related, sql` OR `)})`;
-  return within.areas.length === 0
-    ? tagged
-    : sql`(${tagged} OR (${column('scope')} = ${KnowledgeScope.Area} AND ${column('area')} IN (${inList(within.areas)})))`;
-}
-
 /** One table's matching rows with the columns the page is ordered by; null when none can match. */
 function leg(kind: KnowledgeItemKind, q: KnowledgePageQuery): SQL | null {
   const decision = kind === KnowledgeItemKind.Decision;
@@ -137,10 +116,11 @@ function leg(kind: KnowledgeItemKind, q: KnowledgePageQuery): SQL | null {
   if (scopeMatch) where.push(scopeMatch);
   if (q.within && q.within.parts.length > 0) where.push(withinSql(column, q.within));
   if (q.everywhere) {
+    const notArea = sql`${column('scope')} <> ${KnowledgeScope.Area}`;
     const unplaced =
-      q.everywhere.placed.length === 0
-        ? sql`1`
-        : sql`(${column('scope')} <> ${KnowledgeScope.Area} OR ${column('area')} NOT IN (${inList(q.everywhere.placed)}))`;
+      q.everywhere.whole.length === 0
+        ? notArea
+        : sql`(${notArea} OR ${column('area')} IN (${inList(q.everywhere.whole)}))`;
     where.push(sql`(json_array_length(${column('tags')}, '$.parts') = 0 AND ${unplaced})`);
   }
   if (!decision && !PRINCIPLE_KIND_ORDER.every((k) => q.principleKinds.includes(k)))
