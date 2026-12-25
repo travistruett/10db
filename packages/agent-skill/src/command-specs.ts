@@ -346,8 +346,7 @@ export const SPECS = table({
   quarantine: {
     args: '<projectId> <2-20|off>',
     effect: Effect.Action,
-    summary:
-      'set a flaky vitest file aside after N flakes; refused today, so nothing turns it on yet',
+    summary: 'set a flaky vitest file aside after N flakes, or stop doing so',
     accepts: TWO,
     options: [PROJECT_ID, ['<2-20|off>', 'how many flakes, or off']],
   },
@@ -474,6 +473,47 @@ export const SPECS = table({
       ['--save', 'also have the daemon write the report to a file'],
       ['--project <projectId|name>', 'only this project, with --json; reads only'],
       ['--json', 'the figures of the --project as one JSON object'],
+    ],
+  },
+  actions: {
+    args: '[<word>... | --all] [--json]',
+    effect: Effect.Read,
+    summary: 'find anything the app can do, by words; with none, its areas and counts',
+    options: [
+      ['<word>...', "words the action's name or line holds, all of them"],
+      ['--all', 'every action'],
+      ['--json', 'the same as {format, actions} or, with no words, {format, areas}'],
+    ],
+  },
+  action: {
+    args: '<name> [--json]',
+    effect: Effect.Read,
+    summary: 'what one action takes, whether it changes anything, and an example',
+    options: [['--json', 'its JSON Schemas too']],
+  },
+  do: {
+    args: '<name> [<input.json>] [--id <name>=<value>]... [--file [<field>=]<path>]... [--out <path>] [--dry-run] [--confirm <code>]',
+    effect: Effect.Conditional,
+    summary: 'run an action of the app; read it with action first',
+    accepts: {
+      min: 1,
+      max: 2,
+      flags: {
+        '--id': FlagTakes.Repeated,
+        '--file': FlagTakes.Repeated,
+        '--out': FlagTakes.Value,
+        '--confirm': FlagTakes.Value,
+        ...DRY_RUN_FLAG,
+      },
+    },
+    writesWhen: 'the action changes something, as action <name> says',
+    options: [
+      ['<input.json>', 'one object with the ids and the fields together; - reads standard input'],
+      ['--id <name>=<value>', 'an id, or a query field, without a file; repeatable'],
+      ['--file [<field>=]<path>', 'a file to send, for an action that takes one; repeatable'],
+      ['--out <path>', 'save the answer to a new file, as a picture needs'],
+      ['--dry-run', 'only for an action that has one: check it and write nothing'],
+      ['--confirm <code>', 'go ahead, with the code an action that asks first answered'],
     ],
   },
 });

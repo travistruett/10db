@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import {
   ConflictError,
   ConversationItemKind,
+  isFromAgent,
   parseItemBody,
   SecondOpinionInclude,
   SecondOpinionLens,
@@ -244,7 +245,9 @@ export async function writeContext(
             const file = kept.get(id);
             return file === undefined ? [] : [`[file] ${file.storedPath} (${file.name})`];
           });
-          return [`## Builder\n\n${[body.text, ...files].join('\n')}`];
+          return [
+            `## ${isFromAgent(body.text) ? 'An agent' : 'Builder'}\n\n${[body.text, ...files].join('\n')}`,
+          ];
         }
         case ConversationItemKind.AgentMessage:
           return [`## Agent\n\n${parseItemBody(item.kind, item.body).text}`];

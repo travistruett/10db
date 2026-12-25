@@ -1,6 +1,7 @@
 import {
   ConversationItemAuthor,
   ConversationItemKind,
+  isFromAgent,
   parseItemBody,
   type ConversationFileId,
 } from '@10db/contracts';
@@ -16,7 +17,7 @@ export const DIGEST_MAX_CHARS = 12_000;
 export type AttachedFileLines = (ids: readonly ConversationFileId[]) => readonly string[];
 
 /**
- * The chat's lines, `Builder:` and `You:`, left out of every brief request and the agent's items of the turn
+ * The chat's lines, `Builder:`, `An agent:` and `You:`, left out of every brief request and the agent's items of the turn
  * it began, so no earlier request (cancelled, expired or before a restart) leaks "Change nothing" anywhere.
  */
 export function chatLines(
@@ -31,8 +32,16 @@ export function chatLines(
       // A carry-on is 10db's line to the session, not something the builder said.
       if (body.purpose === 'carry_on') continue;
       inBriefTurn = body.purpose === 'brief';
+      const agents = isFromAgent(body.text);
+      // What waits is sent as a turn of its own, and an agent's that left the queue was never said here.
+      if (item.pushedAt === null && (agents || item.deliveredAt === null)) continue;
       if (!inBriefTurn)
-        lines.push([`Builder: ${body.text}`, ...fileLines(body.attached ?? [])].join('\n'));
+        lines.push(
+          [
+            agents ? `An agent:\n${body.text}` : `Builder: ${body.text}`,
+            ...fileLines(body.attached ?? []),
+          ].join('\n'),
+        );
     } else if (
       item.kind === ConversationItemKind.AgentMessage &&
       item.author === ConversationItemAuthor.Agent &&

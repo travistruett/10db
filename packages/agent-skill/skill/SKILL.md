@@ -66,7 +66,7 @@ node $T goal <projectId> <brief.md> [--dry-run]  # adopt a goal brief (goals spe
 node $T goals <projectId|name> [goalId]  # list a project's goals (id, status, title, open and done tasks), or read one in full
 node $T plan-import <projectId> <bundle.json> [--dry-run]  # import a planning effort's bundle into one Plan
 node $T hazards <projectId> [additions.json] [--dry-run]  # print hazards, or add to them (never removes)
-node $T quarantine <projectId> <2-20|off>  # refused today: flake quarantine can't be turned on from here
+node $T quarantine <projectId> <2-20|off>  # set a vitest file aside after that many flakes, or stop
 node $T evals <projectId> [manifest.json]  # print the project's eval suites, or record an assessment's manifest
 node $T eval-run <projectId> <suiteKey> [--cap <usd>]  # start a suite's live eval on an account 10db picks (costs money); exact project ID only, never a name
 node $T eval-runs <projectId> [suiteKey]  # a project's live runs: state, exit, spend against the cap, output tail
@@ -75,6 +75,10 @@ node $T decision <projectId> <decision.json> [--dry-run]   # record a decision
 node $T principle <projectId> <principle.json> [--dry-run] # record a principle
 node $T supersede <dec_…|pri_…> <changes.json> [--dry-run] # replace a current decision or principle
 node $T export <dir>                     # write 10db's data to one file in <dir>, and say what it leaves out
+node $T actions [<word>... | --all] [--json]  # find anything else the app can do; reads only
+node $T action <name> [--json]           # what one action takes, whether it changes anything, an example; reads only
+node $T do <name> [<input.json>] [--id <name>=<value>]... [--file [<field>=]<path>]... [--out <path>] [--dry-run] [--confirm <code>]
+                                         # run an action of the app
 ```
 
 **Naming a project:** pass the ID `context` lists. Where a usage line reads `<projectId|name>`, a name also works
@@ -832,9 +836,34 @@ When the builder asks you to check a project, or after one is added or changed, 
   takes no dashes. It uses `TENDB_COPY_ID` where it needs a fixed 12-character hex token. The Teardown Command
   must remove what was started under either.
 
-Report each value with what you expected and say which differ. Never change a setting from here: hazards and the
-eval manifest are what this skill records, and the builder changes the rest in Settings. 10db refuses `quarantine` to
-this skill and Settings has no switch for it: if the builder asks for it, say it can't be turned on yet.
+Report each value with what you expected and say which differ. Checking a setup changes nothing: change a setting only
+when the builder asks for that change. `quarantine <projectId> <2-20|off>` sets a flaky vitest file aside after that
+many flakes while its fix task is open, or stops; Settings has no switch for it.
+
+## Do anything else in the app
+
+When no command above covers what the builder asks for (set the places records apply to, archive a project, change a
+check, pause Radar), the app's own actions do. Look, read, then run:
+
+1. `actions <word>...` finds an action by words in its name or line; `actions` alone lists the areas. One marked
+   `(only you)` is the builder's, in the app: tell them, and don't look for a way round it.
+2. `action <name>` says what it takes, whether it changes anything, what an agent may not send, and an example.
+3. `do <name> <input.json>` runs it. The file is one JSON object with the ids and the fields together. Put the body
+   under `body` when it isn't an object, or has a field named like an id. `--id <name>=<value>` gives an id with no
+   file, or a query field of a read.
+
+- Use `--dry-run` first where `action` shows it, and tell the builder what it answers when much would change.
+- An action that asks first changes nothing on the first call: it prints what would go and the exact line that goes
+  ahead, with a code good for ten minutes. Read the list, and run that line only when it is what the builder asked for.
+- A picture or other file is saved with `--out <path>`, never over a file. `--file <path>` sends one, and
+  `--file <field>=<path>` says which where an action takes several. A long answer is cut at 200 KB: `--out` keeps it.
+- What you change is recorded as an agent's, and the builder reads it in Activity.
+
+```
+node $T actions places
+node $T action knowledge.set-places
+node $T do knowledge.set-places places.json --dry-run
+```
 
 ## Export 10db's data
 
@@ -986,4 +1015,6 @@ the live command or any paid model call.
 | isn't the one this 10db ships                       | The app updated. Restart 10db; if it persists, Settings › Agent skill shows the install error |
 | answered something this skill doesn't understand    | The action may have happened: run `context` to check before retrying                          |
 | Sent: … answered in a shape this skill doesn't read | The action went through; run the check the line names (`context`, `inbox`) and never resend   |
+| This 10db is older than this skill                  | `actions`, `action` and `do` need the app that ships them: ask the user to restart 10db       |
+| Only you can do this, in the 10db app               | It is the builder's. Tell them what to do there, and go on with the rest                      |
 | can't write 10db's mailbox folder                   | The session's sandbox is read-only; ask the user to run it in workspace-write mode or wider   |

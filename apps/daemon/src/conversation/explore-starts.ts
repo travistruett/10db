@@ -22,6 +22,7 @@ import {
 } from '@10db/db';
 import { markModelUnusable } from '../catalogue';
 import { SessionEndReason } from '../sessions';
+import { ofOneTurn, refuseAgentsWithFullAccess, askedByAgent } from './agent-starters';
 import { clientUuid } from './delivery-rules';
 import { CopiedAs } from './explore-hooks';
 import { openSession } from './explore-session';
@@ -109,7 +110,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     };
     // Once the engine has closed, nothing starts: the starters wait for the next start's Send now.
     if (cancelled() || core.isClosed()) return;
-    const items = core.unpushed(rt).filter((item) => waiting.has(item.id));
+    const items = ofOneTurn(core.unpushed(rt).filter((item) => waiting.has(item.id)));
     const first = items[0];
     if (first === undefined) {
       core.setState(rt, S.IdleCold);
@@ -233,6 +234,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     const kept =
       digest === null ? null : capItemBody(ConversationItemKind.Digest, { text: digest });
     const digestItem = state.write((ctx) => {
+      refuseAgentsWithFullAccess(launch, items);
       const stored =
         kept === null
           ? null
@@ -365,6 +367,7 @@ export function createStarts(core: EngineCore, turns: ExploreTurns): ExploreStar
     rt.session = self;
     rt.resuming = !fresh;
     rt.starters = items.map((item) => item.id);
+    rt.agentsTurn = items.some(askedByAgent);
     rt.inTurn = true;
     core.beginTurn(rt);
     open.newTurn();

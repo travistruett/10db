@@ -1,4 +1,4 @@
-import type { ChatDto, GoalId } from '@10db/contracts';
+import type { Answerer, ChatDto, GoalId } from '@10db/contracts';
 import { getGoal, recordGoalDiscussion } from '@10db/db';
 import type { ChatService } from '../chat';
 import type { StateStore } from '../events';
@@ -14,6 +14,7 @@ export function startGoalDiscussion(
     readonly chat: Pick<ChatService, 'create' | 'send' | 'open'>;
   },
   goalId: GoalId,
+  by: Answerer,
 ): ChatDto {
   const goal = getGoal(deps.state.db, goalId);
   const chat = deps.chat.create({
@@ -25,11 +26,11 @@ export function startGoalDiscussion(
   deps.state.write((ctx) => {
     recordGoalDiscussion(ctx, chat.id, goal.id);
   });
-  deps.chat.send(chat.conversationId, {
-    text: discussionBrief(goal.title, goal.id),
-    mentions: [],
-    pictures: [],
-  });
+  deps.chat.send(
+    chat.conversationId,
+    { text: discussionBrief(goal.title, goal.id), mentions: [], pictures: [], ours: true },
+    by,
+  );
   return chat;
 }
 

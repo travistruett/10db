@@ -954,7 +954,7 @@ describe('review links', () => {
       pages: { deliver: () => Promise.reject(new ConflictError('Page is busy')) },
     });
     await expect(
-      refused.postTaskMessage(taskId, input, { reviewNoteIds: [one, two] }),
+      refused.postTaskMessage(taskId, input, Answerer.Builder, { reviewNoteIds: [one, two] }),
     ).rejects.toThrow('Page is busy');
     expect(card().id).toBe(first.id);
     expect(opened).toEqual([first.id]);
@@ -975,10 +975,12 @@ describe('review links', () => {
         },
       },
     });
-    await expect(rejecting.postTaskMessage(w.people.id, input, forward)).rejects.toThrow(
-      ConflictError,
-    );
-    await expect(rejecting.postTaskMessage(taskId, input, forward)).rejects.toThrow('taken out');
+    await expect(
+      rejecting.postTaskMessage(w.people.id, input, Answerer.Builder, forward),
+    ).rejects.toThrow(ConflictError);
+    await expect(
+      rejecting.postTaskMessage(taskId, input, Answerer.Builder, forward),
+    ).rejects.toThrow('taken out');
     expect(link().openNotes).toBe(3);
     expect(card().id).toBe(first.id);
     const third = noteIds().find((id) => id !== one && id !== two);
@@ -992,11 +994,11 @@ describe('review links', () => {
         pages: { deliver: () => Promise.resolve() },
       });
     const opts = { reviewNoteIds: [one, third] };
-    const message = await thread(w.h.state).postTaskMessage(taskId, input, opts);
+    const message = await thread(w.h.state).postTaskMessage(taskId, input, Answerer.Builder, opts);
     const restarted = w.restart().state;
-    await expect(thread(restarted).postTaskMessage(taskId, input, opts)).rejects.toThrow(
-      ConflictError,
-    );
+    await expect(
+      thread(restarted).postTaskMessage(taskId, input, Answerer.Builder, opts),
+    ).rejects.toThrow(ConflictError);
     expect(listTaskThread(restarted.db, taskId).filter((m) => m.body === input.text)).toEqual([
       message,
     ]);

@@ -1,5 +1,6 @@
 import {
   Delivery,
+  isFromAgent,
   landingTarget,
   ShapeMessageAuthor,
   ShapeMessageKind,
@@ -68,7 +69,9 @@ export function buildPlanWorld(db: DbReader, shapeId: ShapeId): PlanWorld {
     listShapeMessages(db, shapeId)
       .filter(
         (m) =>
-          (m.author === ShapeMessageAuthor.Builder && m.kind === ShapeMessageKind.Text) ||
+          (m.author === ShapeMessageAuthor.Builder &&
+            m.kind === ShapeMessageKind.Text &&
+            !isFromAgent(m.body)) ||
           m.kind === ShapeMessageKind.Event,
       )
       .map((m) => m.id),

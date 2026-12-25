@@ -1,4 +1,5 @@
 import {
+  decidingRule,
   DecisionRule,
   InboxState,
   TaskFiledBy,
@@ -66,7 +67,7 @@ function filed(title: string, filedBy: TaskFiledBy | null = TaskFiledBy.FollowUp
 const isOpen = (id: TaskId): boolean => getTask(store.db, id).status === TaskStatus.Open;
 const rows = () =>
   pageActivity(store.db, { project: project.id, pageSize: 50 }).rows.filter(
-    (row) => row.decision?.rule === DecisionRule.IceboxRetired,
+    (row) => decidingRule(row.decision) === DecisionRule.IceboxRetired,
   );
 
 beforeEach(() => {
@@ -82,6 +83,7 @@ beforeEach(() => {
       forgetClaimDeadlock: () => undefined,
       cancelSignInRepair: () => Promise.resolve(),
       restoreWorktree: () => Promise.resolve(),
+      restoreProjectFields: () => Promise.resolve(),
     },
   });
 });

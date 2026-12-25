@@ -431,7 +431,7 @@ const SCRIPT_RUNNERS = [...SHELLS, 'eval', 'source', '.'];
  */
 // The option tables decide only what the guard lets through without asking: an option before the
 // command that appears in none of a wrapper's lists could take a value, so the guard can't tell
-// which word is the command and asks (`unknownWrapperOption`). Add an option here only after
+// which word is the command and asks (`walkWrappers`' `unknown`). Add an option here only after
 // checking whether it takes a value; a missing one costs a question, a wrong one hides a command.
 /** @type {Wrapper} */
 const PLAIN_WRAPPER = { valueOptions: [], flags: [], operands: 0 };
@@ -629,15 +629,6 @@ function commandStart(words) {
 }
 
 /**
- * True when a wrapper before the command has an option the table doesn't know. It might take a
- * value, so which word is the command is a guess.
- * @param {string[]} words
- */
-function unknownWrapperOption(words) {
-  return walkWrappers(words).unknown;
-}
-
-/**
  * The program's name without its directory, so `/usr/bin/git` is `git`.
  * @param {string[]} words
  * @param {number} i
@@ -722,7 +713,6 @@ function mayChangeDirectory(words) {
   const command = words[start] ?? '';
   return (
     DIRECTORY_CHANGERS.includes(programAt(words, start)) ||
-    DIRECTORY_CHANGERS.includes(command) ||
     /[$`]/.test(command) ||
     words.some((w) => ['cd', 'pushd', 'popd', 'chdir', 'builtin'].includes(w))
   );
@@ -1280,18 +1270,13 @@ function repoRelative(prefix, path) {
 }
 
 /**
- * True when `x` abbreviates the long option, as git allows.
- * @param {string} x
+ * True when one of `args` abbreviates the long option, as git allows.
+ * @param {string[]} args
  * @param {string} option
  * @param {number} [min]
  */
-function isLongOption(x, option, min = 4) {
-  return x.length >= min && x.startsWith('--') && option.startsWith(x);
-}
-
-/** @param {string[]} args @param {string} option @param {number} [min] */
 function hasLongOption(args, option, min = 4) {
-  return args.some((x) => isLongOption(x, option, min));
+  return args.some((x) => x.length >= min && x.startsWith('--') && option.startsWith(x));
 }
 
 /**
@@ -1456,7 +1441,8 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
   const repoPrefix = () => revParse('--show-prefix');
   const repoTop = () => revParse('--show-toplevel');
   for (const [index, seg] of segs.entries()) {
-    const start = commandStart(seg.words);
+    // An `unknown` wrapper option might take a value, so which word is the command is a guess.
+    const { start, unknown } = walkWrappers(seg.words);
     const previous = index > 0 ? segs[index - 1].separator : '';
     if (['(', ')', '`'].includes(previous) || COMPOUND_OPENERS.includes(seg.words[0])) {
       grouped = true;
@@ -1509,7 +1495,7 @@ function judge(command, cwd, project, whole = command, startDir = cwd) {
           'Agents never disable or reroute the git hooks (LEFTHOOK*, GIT_CONFIG*). Fix what the hook reports.',
       });
     }
-    if (unknownWrapperOption(seg.words)) {
+    if (unknown) {
       verdicts.push({
         decision: 'ask',
         reason:
@@ -1869,7 +1855,6 @@ function insteadOf(verb, rewritesRefs, inOwnWorktree) {
   }
   if (verb === 'clean') return 'Remove the untracked files you made by name: rm <path>.';
   if (verb === 'rebase') return 'Bring main in with git merge origin/main instead.';
-  if (verb === 'commit') return 'Make a new commit with the fix.';
   if (verb === 'branch') return 'Leave the branch; it can be deleted once its pull request merges.';
   return undefined;
 }

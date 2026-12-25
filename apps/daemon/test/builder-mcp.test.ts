@@ -10,7 +10,6 @@ import {
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AGENT_SKILL_REFUSAL } from '../src/api';
 import type { RunningDaemon } from '../src/daemon';
 import { FakeAdapter } from '../src/sessions';
 import { createTempRepo, tempDir } from './fixtures';
@@ -61,7 +60,7 @@ describe('the builder MCP endpoint', () => {
     // Each stands for a route the agents' token reaches; most refuse this empty call for its input instead.
     for (const { name } of tools) {
       const answer = await client.callTool({ name, arguments: {} });
-      expect(JSON.stringify(answer.content), name).not.toContain(AGENT_SKILL_REFUSAL.message);
+      expect(JSON.stringify(answer.content), name).not.toContain('Only ');
     }
   });
 

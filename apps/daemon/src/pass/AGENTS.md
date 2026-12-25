@@ -17,7 +17,7 @@
   keep their rules: a hazard file is page work only with its claim. `join.ts` refuses Add Page, `move-copy.ts` makes
   no Move card.
 - A pass's first messages are written in the open's own write (`PassOpenInput.send`, `delivery/pass-open.ts`):
-  the builder's `firstMessage`, else each task's description, so a restart never loses one. The follow-on pass
+  the builder's `firstMessage`, else each task's description (under 10db's mark, `fromTenDb`: it is no ask of theirs), so a restart never loses one. The follow-on pass
   sets no `send`, so it posts nothing.
 - `turn-changes.ts` is a pass page's `GET /workstreams/:id/changes?scope=`: only the page's own turns, read as
   `taskTurns` reads them (page files by `pageMatcher`, shared files from each turn's own holds), never the whole

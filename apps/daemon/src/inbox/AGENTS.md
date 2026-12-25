@@ -64,6 +64,12 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   an `ActivityPageDto` from `pageActivity` (`packages/db/src/store/activity.ts`): notices newest first, a repeat of
   one key, project and task within 10 minutes folded into one row with a count (`groupNotices`). A project's page
   includes its tasks' notices. It reads the events table.
+- What an agent changes over the API is a notice too, whose decision is `by: agent` (`agent-changes.ts`, called by
+  `api/agent-changes.ts` before and after the route;
+  `docs/architecture/decisions/2026-12-25-activity-shows-what-agents-did.md`). What it touched is named before the
+  change, since the change may delete it, and an archived project's line is filed under the app, since the page for
+  every project leaves out an archived one. It names things only through `namedThing`
+  (`packages/db/src/store/names.ts`), never by quoting the body: a body can hold an account's key.
 - Three updates that were cards are notices: Docker turned on by 10db (`postDockerOnNotice`, key `docker-on:<project>`;
   Settings › Sandbox turns it off; a Turn It Off action here would need a new decision rule and undo move), Auto-start
   reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the Gatekeeper scan tip

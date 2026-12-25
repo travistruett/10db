@@ -6,8 +6,8 @@ import {
   Box,
   Button,
   Indicator,
+  SegmentedControl,
   Stack,
-  Switch,
   Text,
   TextInput,
   Tooltip,
@@ -76,6 +76,15 @@ export function ActivityButton({ project }: { readonly project: ProjectId | null
   );
 }
 
+/** What the list keeps: everything, what 10db decided for the builder, or what agents did. */
+const Shown = { All: 'all', Decided: 'decided', Agents: 'agents' } as const;
+type Shown = (typeof Shown)[keyof typeof Shown];
+const SHOWN = [
+  { value: Shown.All, label: 'All' },
+  { value: Shown.Decided, label: 'Decided For You' },
+  { value: Shown.Agents, label: 'Agents' },
+];
+
 /** How long the search waits after the last keystroke before it asks again. */
 const SEARCH_PAUSE_MS = 250;
 
@@ -83,11 +92,12 @@ function ActivityList({ project }: { readonly project: ProjectId | null }) {
   const now = useNow();
   const [text, setText] = useState('');
   const [typed] = useDebouncedValue(text.trim(), SEARCH_PAUSE_MS);
-  const [decidedOnly, setDecidedOnly] = useState(false);
+  const [kept, setKept] = useState<Shown>(Shown.All);
   const rows = useActivityRows({
     ...(project === null ? {} : { project }),
     ...(typed === '' ? {} : { q: typed }),
-    ...(decidedOnly ? { decided: 'true' as const } : {}),
+    ...(kept === Shown.Decided ? { decided: 'true' as const } : {}),
+    ...(kept === Shown.Agents ? { agents: 'true' as const } : {}),
   });
   const [limit, setLimit] = useState(FIRST_SHOWN);
   // The open notice is looked up by key on each render, so a repeat that joins it shows at once.
@@ -143,13 +153,14 @@ function ActivityList({ project }: { readonly project: ProjectId | null }) {
           setLimit(FIRST_SHOWN);
         }}
       />
-      <Switch
+      <SegmentedControl
         size="xs"
-        label="Decided For You"
-        description="Only what 10db decided, with who decided it"
-        checked={decidedOnly}
-        onChange={(event) => {
-          setDecidedOnly(event.currentTarget.checked);
+        fullWidth
+        aria-label="Show"
+        data={SHOWN}
+        value={kept}
+        onChange={(value) => {
+          setKept(value);
           setLimit(FIRST_SHOWN);
         }}
       />
@@ -160,9 +171,13 @@ function ActivityList({ project }: { readonly project: ProjectId | null }) {
       ) : null}
       {!rows.isPending && all.length === 0 ? (
         <Text size="sm" c="dimmed">
-          {typed === '' && !decidedOnly
-            ? 'Nothing has happened yet.'
-            : 'No activity matches the search.'}
+          {typed !== ''
+            ? 'No activity matches the search.'
+            : kept === Shown.All
+              ? 'Nothing has happened yet.'
+              : kept === Shown.Agents
+                ? 'No agent has changed anything yet.'
+                : '10db has decided nothing for you yet.'}
         </Text>
       ) : null}
       {shown.length > 0 ? (

@@ -21,16 +21,14 @@ API.
   (a digest of both). The daemon's build script calls it; the daemon itself never imports this package.
 - The builder's MCP bridge does: `src/mcp-tools.ts` runs a command as the `tendb_read` or `tendb_run` tool, in a
   process whose stdout is the protocol and whose folder is not the caller's. So a command prints and reaches files
-  only through `CommandDeps` (no `console`, `process.cwd()` or `fs`), and a relative path resolves against
-  `deps.cwd`. `package.json` says `sideEffects: false` so the bridge's bundle leaves out `build.ts` and esbuild.
+  only through `CommandDeps` (no `console`, `process.cwd()`, `process.stdin` or `fs`), and a relative path resolves
+  against `deps.cwd`. `package.json` says `sideEffects: false` so the bridge's bundle leaves out `build.ts` and esbuild.
 - The bundle runs on the builder's own `node` (22+), so its esbuild target is `node22`, not the daemon's.
 - `goals` reads goals from the list route (`GET /projects/:id/goals`), never `/goals/:id/digest`: opening the
   digest marks the goal as viewed and moves its Δ window, and a read-only command must not.
 - The CLI reads the agents' `agent-skill-token` (`AGENT_SKILL_TOKEN_FILE`), never `ui-token`, and never prints it.
-- A command that calls a route the skill has not called before adds it to `AGENT_SKILL_ALLOWED` in
-  `apps/daemon/src/api/agent-skill-access.ts`, naming the command, in the same pull request: the daemon refuses the
-  skill's token every route not named there
-  (`docs/architecture/decisions/2026-12-01-the-agent-skill-reaches-only-the-routes-it-names.md`).
+- Which routes a command may call is the table's to say (`apps/daemon/src/api/actions/`): the daemon refuses the
+  skill's token every one the table keeps for the builder.
 - `httpApi` calls the port, and only when that connect fails sends the call through the daemon's file mailbox
   (`src/mailbox-fetch.ts`, named by `daemon.json`'s `mailbox`)
   (`docs/architecture/decisions/2026-12-14-the-skill-reaches-10db-through-a-file-mailbox-when-the-port-is-blocked.md`).
@@ -72,6 +70,14 @@ API.
   contracts' `planOf`, never a rule of the CLI's. A plan or a verdict is never printed as a report, and no plan
   text is printed. The summary is a model's words: paths are replaced and it is never read for its meaning. Same
   on every provider.
+- `actions`, `action` (`src/actions-command.ts`) and `do` (`src/do-command.ts`) read the app's own table (`GET
+  /actions`), so a route added to the app needs no change here. The daemon judges every field and who may send it:
+  `do` only puts each where it goes, by the names in the action's schemas, and refuses a field with no place, so
+  `--dry-run` is never dropped from a call that would then run. `tendb_read` holds it to actions that read, by
+  the table's `reads` and never the method, through `CommandDeps.beforeChange`. It refuses `--out` too: a client may run
+  a read-only tool unasked, and that file is written outside the client's sandbox. Same on every provider.
+- `do` calls `deps.exchange`, not `deps.api`: its answer may be a picture or an action that asks first. The mailbox
+  passes no headers back, so whether an answer is JSON is told from its bytes alone, never its content type.
 - `src/machine-status.ts` is the one reading of what holds new work, for `status` (both forms) and `overview`'s
   `machine`. It decides from typed fields: an `update_hold` line is a hold only while `GET /admission` says
   `updateHold`, a missing reading makes `holding` null, and every other status line but the admission's is a
@@ -104,8 +110,7 @@ API.
   `keptReportedRoutes`, the daemon's own, and only explains what they chose. `--file` is judged by spelling alone.
   `--task` reads that one task's areas (`readOwnTask`) into the same preview, and every refusal of its two
   reads is fixed words: no server text, and nothing of a task or another project.
-- `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`, the only picture route the
-  skill's token reaches (`apps/daemon/src/api/agent-skill-access.ts`). It takes one exact `TaskId`, calls
+- `pictures` (`src/pictures-command.ts`) reads `GET /tasks/:taskId/picture-summary`. It takes one exact `TaskId`, calls
   `deps.api` itself rather than `call` (which echoes zod messages and server bodies), and prints only what the
   strict `TaskPictureSummary` contract parses for the task asked about. Every refusal is fixed words by HTTP
   status; only `AppUnreachableError`'s own words (what the skill read on this Mac) pass through.

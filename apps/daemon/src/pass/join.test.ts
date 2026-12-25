@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join as inRepo } from 'node:path';
-import type { ProjectInput, TaskDto } from '@10db/contracts';
+import { Answerer, type ProjectInput, type TaskDto } from '@10db/contracts';
 import {
   activeClaims,
   getTask,
@@ -53,6 +53,7 @@ function join(
       taskIds: input.taskIds ?? [],
       firstMessage: input.firstMessage ?? null,
     },
+    Answerer.Builder,
     deps,
   );
 }

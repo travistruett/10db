@@ -23,7 +23,7 @@
   `reply-breaks.ts`. It parts run-on sentences and single-newline blocks in the prose the Markdown parser reports,
   never inside code, so a name written bare as `word.Word` is parted too. Read Markdown there with the parser, not
   with line patterns: indented, quoted and listed code all pass as prose to those.
-- Every route is builder-only (`api/builder-only-settings.ts`) and refused to the skill's token. The default account
+- Every route but the one that cancels is the builder's (`api/actions/sessions.ts`). The default account
   of a new Draft is the first one whose harness differs from the chat's, else the chat's own; the effort is high and
   the launch snaps it to what the model offers.
 - The reviewer (`owner.ts`) runs in a read-only lane sandbox with sandboxed, read-only Bash, whether or not

@@ -1,4 +1,11 @@
-import { ActivityPageDto, InboxItemDto, ProjectDto, TaskDto } from '@10db/contracts';
+import {
+  ANSWERER_HEADER,
+  Answerer,
+  ActivityPageDto,
+  InboxItemDto,
+  ProjectDto,
+  TaskDto,
+} from '@10db/contracts';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { FakeAdapter } from '../src/sessions';
@@ -43,6 +50,7 @@ async function refusal(
     method,
     headers: {
       Authorization: `Bearer ${world.daemon?.token ?? ''}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
       'content-type': 'application/json',
     },
     body: JSON.stringify(body),

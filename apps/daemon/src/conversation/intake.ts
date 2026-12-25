@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { InvalidError } from '@10db/contracts';
+import { Answerer, fromAgent, InvalidError } from '@10db/contracts';
 import type { StoredPicture } from '@10db/db';
 import { checkPicture, keepPicture, type KeptPicture } from './pictures';
 
@@ -21,13 +21,20 @@ export interface MessageLimits {
   readonly maxPicturesBytes: number;
 }
 
+/** What an agent's message of pictures alone says, so it has words to carry the mark. */
+const PICTURES_ALONE = 'Pictures, with no words.';
+
 /**
  * Validates the message, keeps its pictures under `filesDir`, then runs `write` with its trimmed text
  * and the kept pictures; removes what it wrote if `write` throws. Throws InvalidError, naming what is
- * refused, before anything is kept.
+ * refused, before anything is kept. The text an agent sent is written under its mark (`fromAgent`).
  */
 export function keepBuilderMessage<M>(
-  input: { readonly text: string; readonly pictures: readonly PastedFile[] },
+  input: {
+    readonly text: string;
+    readonly pictures: readonly PastedFile[];
+    readonly by: Answerer;
+  },
   opts: {
     readonly limits: MessageLimits;
     readonly filesDir: string;
@@ -61,7 +68,10 @@ export function keepBuilderMessage<M>(
         storedPath: at.storedPath,
       });
     }
-    return opts.write(body, files);
+    return opts.write(
+      input.by === Answerer.Agent ? fromAgent(body === '' ? PICTURES_ALONE : body) : body,
+      files,
+    );
   } catch (error) {
     // No row names what this call wrote; a picture kept before stays.
     removeKeptFiles(kept.filter((p) => p.written).map((p) => p.storedPath));

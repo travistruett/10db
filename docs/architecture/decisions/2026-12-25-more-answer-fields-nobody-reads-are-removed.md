@@ -1,11 +1,11 @@
-# More answer fields nobody reads are removed, so the protocol is bumped to 23
+# More answer fields nobody reads are removed, so the protocol is bumped to 24
 
 - **Date:** 2026-12-25
 - **Amends:** `decisions/2026-11-02-the-shape-view.md`, for the token count: the view still sends it, the header does not show it
 
 ## Decision
 
-`PROTOCOL_VERSION` goes from 22 to 23. The daemon stops sending these answer fields, which no client reads:
+`PROTOCOL_VERSION` goes from 23 to 24. The daemon stops sending these answer fields, which no client reads:
 
 - **Goals:** `ungrouped`, the group for tasks with no goal, on `GoalDigestDto` and `GoalListDto`; the cancelled
   tasks in `GoalProgress`; the run, task, agent, model and effort of `DigestWorkingNow`; the assignee of
@@ -37,5 +37,5 @@ when no other answer gives it: a Plan's token count, where a task is worked on, 
 dropped file is kept.
 
 `packages/contracts/AGENTS.md` makes removing a field a protocol change. Several of these objects are strict, so a
-window built against 22 could not open an app through this daemon; the handshake asks for the matching build
+window built against 23 could not open an app through this daemon; the handshake asks for the matching build
 instead.
