@@ -1,4 +1,4 @@
-import { GuestBrowserHost, LinkRoute, ReviewLabel } from '@10db/contracts';
+import { GuestAdapter, GuestBrowserHost, LinkRoute, ReviewLabel } from '@10db/contracts';
 import { z } from 'zod';
 
 /** The table's file name in the door's folder; the daemon replaces it whole, by rename. */
@@ -6,22 +6,6 @@ export const TABLE_FILE = 'table.json';
 
 /** The picker's script in the door's folder, which the daemon puts there before each start. */
 export const PICKER_FILE = 'picker.js';
-
-/** Only Live and Draining generations are in the table; a Held one never is. */
-export const GenerationState = { Live: 'live', Draining: 'draining' } as const;
-export type GenerationState = (typeof GenerationState)[keyof typeof GenerationState];
-
-/** `app`: the guest build lets the shell frame it. `rewrite`: the door sets the framing headers. */
-export const Framing = { App: 'app', Rewrite: 'rewrite' } as const;
-export type Framing = (typeof Framing)[keyof typeof Framing];
-
-/** `inject`: the door adds the picker's script tag to the app's pages. `off`: it leaves them alone. */
-export const PickerRule = { Inject: 'inject', Off: 'off' } as const;
-export type PickerRule = (typeof PickerRule)[keyof typeof PickerRule];
-
-/** Whether a request for a service-worker script reaches the app. */
-export const ServiceWorkerRule = { Refuse: 'refuse', Allow: 'allow' } as const;
-export type ServiceWorkerRule = (typeof ServiceWorkerRule)[keyof typeof ServiceWorkerRule];
 
 /** The two addresses a program on this Mac listens at when only this Mac may reach it. */
 export const LoopbackAddress = { V4: '127.0.0.1', V6: '::1' } as const;
@@ -39,7 +23,6 @@ export const DoorCookies = z.array(HostOnlyCookie).max(32);
 
 const Generation = z.strictObject({
   number: z.int().min(1),
-  state: z.enum([GenerationState.Live, GenerationState.Draining]),
   // The app's loopback address and port: the only place a request for this generation goes.
   address: z.enum(LoopbackAddress),
   port: z.int().min(1).max(65_535),
@@ -74,11 +57,7 @@ const Link = z.strictObject({
   shellOrigin: HttpOrigin,
   // The app's origin in the reviewer's browser, which the app is told is its own.
   appOrigin: HttpOrigin,
-  adapter: z.strictObject({
-    framing: z.enum([Framing.App, Framing.Rewrite]),
-    serviceWorker: z.enum([ServiceWorkerRule.Refuse, ServiceWorkerRule.Allow]),
-    picker: z.enum([PickerRule.Inject, PickerRule.Off]),
-  }),
+  adapter: GuestAdapter.omit({ data: true }),
   // Hosts the reviewer's browser may load from and call, beside the app's own origin. Each goes into a
   // policy header: the contracts' host rule holds no space, comma, semicolon or quote.
   browserHosts: z.array(GuestBrowserHost).max(100),
