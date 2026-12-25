@@ -34,7 +34,7 @@ import { useTrust } from '../../daemon/trust-queries';
 import { settingSummary } from './model-setting-options';
 import { CellFields } from './playbook-cell-fields';
 import { isEmptyCell } from './playbook-edits';
-import { isRigor, rigorLabel } from './rigor-labels';
+import { EFFORT_LABELS, isRigor, rigorLabel } from './rigor-labels';
 import { ROLES } from './role-labels';
 
 const NO_MINIMUM = 'none';
@@ -304,7 +304,10 @@ export function KindDrawer({
                       <Text size="xs" c="dimmed">
                         {isEmptyCell(cell)
                           ? 'None'
-                          : [cell.model === null ? null : settingSummary(cell.model), cell.effort]
+                          : [
+                              cell.model === null ? null : settingSummary(cell.model),
+                              cell.effort === null ? null : EFFORT_LABELS[cell.effort],
+                            ]
                               .filter((part) => part !== null)
                               .join(' · ') || 'Persona only'}
                       </Text>
