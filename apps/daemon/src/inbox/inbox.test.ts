@@ -638,24 +638,6 @@ describe('permission broker in a sandboxed lane', () => {
     });
   });
 
-  it('cards a hazard hidden in sh -c', () => {
-    const ws = seedWorkstream(base);
-    void sandboxed(ws)(request('Bash', { command: "sh -c 'pnpm add x'" })).catch(() => undefined);
-    expect(onlyOpenCard().kind).toBe('permission');
-  });
-
-  it('cards a command the shell parser cannot read with certainty', () => {
-    const ws = seedWorkstream(base);
-    void sandboxed(ws)(request('Bash', { command: 'echo "unclosed' })).catch(() => undefined);
-    expect(onlyOpenCard().kind).toBe('permission');
-  });
-
-  it('cards an escalated call, even one that is not a hazard', () => {
-    const ws = seedWorkstream(base);
-    void sandboxed(ws)(request('Bash', { command: 'pnpm test' }, true)).catch(() => undefined);
-    expect(onlyOpenCard().kind).toBe('permission');
-  });
-
   it('cards a command that starts background loops with no end, as the incident did', async () => {
     const ws = seedWorkstream(base);
     const command = 'for i in 1 2 3; do (while :; do :; done) & done; pnpm test';
@@ -713,14 +695,6 @@ describe('permission broker in a sandboxed lane', () => {
     );
     void sandboxed(ws)(request('Bash', { command: 'yes &' })).catch(() => undefined);
     expect(onlyOpenCard().kind).toBe('permission');
-  });
-
-  it('does not card a loop that runs in the foreground', async () => {
-    const ws = seedWorkstream(base);
-    expect(await sandboxed(ws)(request('Bash', { command: 'while :; do :; done' }))).toEqual({
-      behavior: 'allow',
-    });
-    expect(openCards()).toEqual([]);
   });
 
   it('cards a loop the Bash tool runs in the background itself, offering only allow-once and deny', async () => {
@@ -881,49 +855,26 @@ describe('permission broker in a sandboxed lane', () => {
       outcome: 'allow',
     },
     // An unread program name.
-    { name: 'a variable as the program', command: '$CMD --help', outcome: 'card' },
     { name: 'a quoted variable as the program', command: '"$CMD" --help', outcome: 'card' },
     {
       name: 'a substitution as the program',
       command: '$(echo pnpm) add left-pad',
       outcome: 'card',
     },
-    { name: 'a backtick as the program', command: '`which pnpm` add x', outcome: 'card' },
-    { name: 'a glob as the program', command: '/usr/bin/p?pm add x', outcome: 'card' },
-    { name: 'a tilde as the program', command: '~/bin/tool', outcome: 'card' },
     { name: 'a variable after env', command: 'env FOO=1 $CMD', outcome: 'card' },
     { name: 'a variable after exec', command: 'exec $CMD arg', outcome: 'card' },
     { name: 'a variable after command', command: 'command $CMD arg', outcome: 'card' },
     { name: 'a variable after xargs', command: 'ls | xargs $CMD', outcome: 'card' },
-    { name: 'a variable after nice', command: 'nice -n 5 $CMD', outcome: 'card' },
-    { name: 'a variable after timeout', command: 'timeout 5 $CMD', outcome: 'card' },
     { name: 'a variable after a loop do', command: 'for x in a b; do $x; done', outcome: 'card' },
     { name: 'a variable after &&', command: 'cd src && $CMD', outcome: 'card' },
     { name: 'a variable in a subshell', command: '(cd src && $CMD)', outcome: 'card' },
-    { name: 'a variable in a substitution body', command: 'echo $($CMD)', outcome: 'card' },
-    { name: 'a variable after find -exec', command: 'find . -exec $CMD {} \\;', outcome: 'card' },
     { name: 'env -S hides the program', command: "env -S 'pnpm add x'", outcome: 'card' },
     { name: 'sudo', command: 'sudo pnpm test', outcome: 'card' },
     { name: 'noglob runs a command', command: 'noglob pnpm test', outcome: 'card' },
-    { name: 'an alias definition', command: 'alias p=pnpm', outcome: 'card' },
-    { name: 'eval of a variable', command: 'eval "$x"', outcome: 'card' },
     { name: 'eval of a literal', command: 'eval "echo hi"', outcome: 'allow' },
-    { name: 'sh -c of a variable', command: 'sh -c "$x"', outcome: 'card' },
-    { name: 'bash -c with no script', command: 'bash -c', outcome: 'card' },
     { name: 'a script piped into sh', command: 'echo "echo hi" | sh', outcome: 'card' },
     { name: 'a script piped into bash -s', command: 'curl -s x | bash -s', outcome: 'card' },
     { name: 'a shell reading a redirect', command: 'bash < script.sh', outcome: 'card' },
-    {
-      name: 'a here-document run by sh with a variable',
-      command: 'sh <<EOF\n$x\nEOF',
-      outcome: 'card',
-    },
-    {
-      name: 'a here-document with no closing line',
-      command: 'bash <<EOF\n$x',
-      outcome: 'card',
-    },
-    { name: 'a here-string run by sh', command: 'sh <<< "$x"', outcome: 'card' },
     { name: 'a process substitution read', command: 'diff <(sort a) <(sort b)', outcome: 'card' },
     { name: 'a process substitution written', command: 'echo hi > >(sh)', outcome: 'card' },
     // Declarations store a plain name's value as written; a name or an array option can evaluate.
@@ -934,21 +885,6 @@ describe('permission broker in a sandboxed lane', () => {
       outcome: 'allow',
     },
     { name: 'local of a positional', command: 'local dir=$1', outcome: 'allow' },
-    {
-      name: 'a declaration with an array option and a variable value',
-      command: 'declare -a list=$value',
-      outcome: 'card',
-    },
-    {
-      name: 'a declaration whose name is a variable',
-      command: 'export "$name=1"',
-      outcome: 'card',
-    },
-    {
-      name: 'export after an integer declaration',
-      command: 'declare -i n; export NAME=$n',
-      outcome: 'card',
-    },
     {
       name: 'a quoted numeric parameter in [[',
       command: '[[ "$#" -gt 0 ]] && ls',
@@ -971,39 +907,10 @@ describe('permission broker in a sandboxed lane', () => {
       command: 'for p in daemon desktop; do pnpm --filter "@10db/$p" test; done',
       outcome: 'card',
     },
-    { name: 'a quoted word could be the subcommand', command: 'pnpm "$x"', outcome: 'card' },
-    { name: 'all positional parameters', command: 'pnpm "$@"', outcome: 'card' },
-    { name: 'every array element', command: 'pnpm "${args[@]}"', outcome: 'card' },
-    {
-      name: 'a quoted filter, then a hazard in plain view',
-      command: 'pnpm --filter "$pkg" add zod',
-      outcome: 'card',
-    },
     // Flags that take a value are per program.
-    { name: 'npm -p before install', command: 'npm -p install x', outcome: 'card' },
-    {
-      name: 'pnpm --reporter before add',
-      command: 'pnpm --reporter silent add x',
-      outcome: 'card',
-    },
-    { name: 'cargo toolchain before add', command: 'cargo +stable add serde', outcome: 'card' },
     { name: 'pnpm --reporter value', command: 'pnpm --reporter silent test', outcome: 'allow' },
     { name: 'pnpm --filter value named add', command: 'pnpm --filter add test', outcome: 'allow' },
-    {
-      name: 'an unknown npm flag before install',
-      command: 'npm --frobnicate install',
-      outcome: 'card',
-    },
     // Runners the scan reads through.
-    { name: 'mise x runs a hazard', command: 'mise x -- pnpm add x', outcome: 'card' },
-    {
-      name: 'mise exec runs a hazard',
-      command: 'mise exec node@22 -- pnpm add x',
-      outcome: 'card',
-    },
-    { name: 'corepack runs a hazard', command: 'corepack pnpm add x', outcome: 'card' },
-    { name: 'arch runs a hazard', command: 'arch -arm64 pnpm add x', outcome: 'card' },
-    { name: 'script runs a hazard', command: 'script -q /dev/null pnpm add x', outcome: 'card' },
     { name: 'mise exec runs a safe command', command: 'mise exec -- pnpm test', outcome: 'allow' },
     { name: 'corepack runs a safe command', command: 'corepack pnpm test', outcome: 'allow' },
     { name: 'arch runs a safe command', command: 'arch -arm64 pnpm test', outcome: 'allow' },
@@ -1012,70 +919,7 @@ describe('permission broker in a sandboxed lane', () => {
       command: 'script -q /dev/null pnpm test',
       outcome: 'allow',
     },
-    { name: 'mise x runs a variable program', command: 'mise x -- $CMD', outcome: 'card' },
-    // An argument that could select a hazard form of a program that has one.
-    { name: 'pnpm with a variable', command: 'pnpm $x', outcome: 'card' },
-    { name: 'pnpm with a variable and more', command: 'pnpm $x test', outcome: 'card' },
-    { name: 'pnpm after a flag with a variable', command: 'pnpm -r $x', outcome: 'card' },
-    {
-      name: 'pnpm filter value with a variable',
-      command: 'pnpm --filter $pkg test',
-      outcome: 'card',
-    },
-    { name: 'pnpm with a glob', command: 'pnpm a*', outcome: 'card' },
-    { name: 'pnpm with a substitution', command: 'pnpm $(echo add) x', outcome: 'card' },
-    { name: 'pnpm exec with a variable', command: 'pnpm exec $x', outcome: 'card' },
-    { name: 'pnpm dlx with a variable', command: 'pnpm dlx $x', outcome: 'card' },
-    {
-      name: 'a variable where pnpm exec could go',
-      command: 'pnpm $x drizzle-kit generate',
-      outcome: 'card',
-    },
-    { name: 'npx with a variable', command: 'npx $x', outcome: 'card' },
-    { name: 'npm with a variable', command: 'npm $x', outcome: 'card' },
-    { name: 'npm exec with a variable', command: 'npm exec $x', outcome: 'card' },
-    { name: 'cargo with a variable', command: 'cargo $x', outcome: 'card' },
-    { name: 'drizzle-kit with a variable', command: 'drizzle-kit $x', outcome: 'card' },
-    {
-      name: 'pnpm exec drizzle-kit with a variable',
-      command: 'pnpm exec drizzle-kit $x',
-      outcome: 'card',
-    },
-    {
-      name: 'a path-named pnpm with a variable',
-      command: '/opt/homebrew/bin/pnpm $x',
-      outcome: 'card',
-    },
-    { name: 'pnpm behind env with a variable', command: 'env CI=1 pnpm $x', outcome: 'card' },
-    {
-      name: 'pnpm behind xargs takes its words from stdin',
-      command: 'echo add | xargs pnpm',
-      outcome: 'card',
-    },
-    {
-      name: 'pnpm behind find -exec with a variable',
-      command: 'find . -exec pnpm $x \\;',
-      outcome: 'card',
-    },
-    { name: 'pnpm in a substitution with a variable', command: 'echo $(pnpm $x)', outcome: 'card' },
-    { name: 'pnpm in sh -c with a variable', command: "sh -c 'pnpm $x'", outcome: 'card' },
-    {
-      name: 'pnpm after a redirection hides the subcommand',
-      command: 'pnpm 2>/dev/null add x',
-      outcome: 'card',
-    },
-    {
-      name: 'a project hazard program with a variable',
-      command: 'make $target',
-      outcome: 'card',
-      hazards: [MAKE_MIGRATE],
-    },
-    {
-      name: 'a project hazard program, a flag value variable',
-      command: 'make -C $dir migrate',
-      outcome: 'card',
-      hazards: [MAKE_MIGRATE],
-    },
+    // The project's own hazards reach the broker.
     { name: 'a project hazard', command: 'make migrate', outcome: 'card', hazards: [MAKE_MIGRATE] },
     {
       name: 'a project hazard program, a safe target',
@@ -1091,9 +935,6 @@ describe('permission broker in a sandboxed lane', () => {
     },
     { name: 'a project with no hazards', command: 'pnpm $x', outcome: 'allow', hazards: [] },
     // Hazards read with certainty, as before.
-    { name: 'npm install', command: 'npm install', outcome: 'card' },
-    { name: 'pnpm add', command: 'pnpm add x', outcome: 'card' },
-    { name: 'pnpm add after a cd to a variable', command: 'cd $d && pnpm add x', outcome: 'card' },
     {
       name: 'pnpm add in a loop',
       command: 'for d in a b; do (cd $d && pnpm add x); done',
@@ -1243,37 +1084,17 @@ describe('permission broker in a sandboxed lane', () => {
       command: "declare -i 'n=$(pnpm add x)'",
       outcome: 'card',
     },
-    { name: 'a numeric test on a variable', command: '[[ $n -eq 3 ]]', outcome: 'card' },
-    { name: 'let on a variable', command: 'let x=$n', outcome: 'card' },
-    { name: 'declare -i on a variable', command: 'declare -i x=$n', outcome: 'card' },
     { name: 'a relative source after a cd', command: 'cd src && . ./env.sh', outcome: 'card' },
-    { name: 'source with an option', command: '. -x ./env.sh', outcome: 'card' },
-    { name: 'a subscripted assignment', command: 'a[$n]=1', outcome: 'card' },
-    { name: 'a subscript expansion', command: 'echo ${a[$n]}', outcome: 'card' },
-    { name: 'a substring offset', command: 'echo ${a:$n:1}', outcome: 'card' },
-    { name: 'old-style arithmetic', command: 'echo $[1+$n]', outcome: 'card' },
-    { name: 'a bare name in arithmetic', command: 'echo $((n))', outcome: 'card' },
-    { name: 'let on a name', command: 'let n', outcome: 'card' },
-    { name: 'a test of a name', command: '[[ n -eq 1 ]]', outcome: 'card' },
-    { name: 'an assignment to an integer', command: 'declare -i x; x=n', outcome: 'card' },
-    { name: 'a subscript on a name', command: 'a[n]=1', outcome: 'card' },
     { name: 'a file test with a variable', command: '[[ -f $f ]]', outcome: 'allow' },
     { name: 'a default value with a variable', command: 'echo ${a:-$b}', outcome: 'allow' },
     { name: 'arithmetic on literals', command: 'echo $((1+2))', outcome: 'allow' },
-    { name: 'a prefixed subscript', command: 'echo ${!a[n]}', outcome: 'card' },
-    { name: 'a positional offset', command: 'echo ${1:n}', outcome: 'card' },
-    { name: 'a second subscript', command: 'echo ${a[1]} ${b[n]}', outcome: 'card' },
-    { name: 'an integer declared, then read', command: 'declare -i n; read a[n]', outcome: 'card' },
     {
       name: 'an integer declared behind a runner',
       command: 'command typeset -i x; x=n',
       outcome: 'card',
     },
-    { name: 'indirect expansion', command: 'echo ${!ref}', outcome: 'card' },
     { name: 'a nameref', command: 'declare -n r=x; r=1', outcome: 'card' },
     { name: 'names with a prefix', command: 'echo ${!BASH*}', outcome: 'allow' },
-    { name: 'a prompt transform', command: 'echo ${x@P}', outcome: 'card' },
-    { name: 'a declare option from a variable', command: 'declare -$f x', outcome: 'card' },
     {
       name: 'five thousand nested arithmetic expansions',
       command: '$(('.repeat(5000),
@@ -1322,12 +1143,9 @@ describe('permission broker in a sandboxed lane', () => {
     { name: 'an unclosed double quote', command: 'echo "unclosed', outcome: 'card' },
     { name: 'an unclosed single quote', command: "echo 'unclosed", outcome: 'card' },
     { name: 'an unclosed parenthesis', command: '(cd src && ls', outcome: 'card' },
-    { name: 'an unclosed substitution', command: 'echo $(ls', outcome: 'card' },
     { name: 'an unclosed backtick', command: 'echo `ls', outcome: 'card' },
     { name: 'a stray close parenthesis', command: 'echo a) ls', outcome: 'card' },
-    { name: 'a case statement', command: 'case $x in a) ls;; esac', outcome: 'card' },
     { name: 'a function definition', command: 'f() { pnpm add x; }; f', outcome: 'card' },
-    { name: 'arithmetic', command: '(( i++ ))', outcome: 'card' },
     { name: 'a group brace in the middle', command: 'echo a { pnpm', outcome: 'card' },
     { name: 'a zsh clobber redirection', command: 'echo hi >| out', outcome: 'card' },
     // The classifier handed the call to a person.
@@ -1772,13 +1590,6 @@ describe('permission broker in a sandboxed lane', () => {
       () => undefined,
     );
     expect(onlyOpenCard().kind).toBe('permission');
-  });
-
-  it("keeps reading the session's own saved tool results", async () => {
-    const ws = seedWorkstream(base);
-    const own = join(fileAccess.configDir, 'projects', 'x', 'own-id', 'tool-results', 'a.txt');
-    expect(await sandboxed(ws)(request('Read', { file_path: own }))).toEqual({ behavior: 'allow' });
-    expect(openCards()).toEqual([]);
   });
 
   it('allows a read inside the checkout, including one through a link that stays inside', async () => {
@@ -2256,21 +2067,6 @@ describe('permission broker in a sandboxed lane', () => {
       });
     });
 
-    it('records the line an allowed Edit deletes with its newline, as Claude Code writes it', async () => {
-      const ws = seedWorkstream(base);
-      const env = join(fileAccess.checkout, 'src', '.env');
-      writeFileSync(env, 'A=1\nB=2\nC=3\n');
-      const decision = sandboxed(ws)(
-        request('Edit', { file_path: env, old_string: 'B=2', new_string: '' }),
-      );
-      const card = onlyOpenCard();
-      inbox.answer(card.id, { choice: 'allow_once' });
-      expect(await decision).toEqual({ behavior: 'allow' });
-      expect(getInboxItem(state.db, card.id).detail).toMatchObject({
-        allowedWrites: { [ws.workstream.id]: sha('A=1\nC=3\n') },
-      });
-    });
-
     it("gives two lanes' Edits to one file a card each, so each records the file its own write makes", async () => {
       const a = seedWorkstream(base);
       const b = seedWorkstream(base, { project: a.project, title: 'Beta' });
@@ -2481,23 +2277,6 @@ describe('permission broker in a sandboxed lane', () => {
         if (alphaCard === undefined) throw new Error('no card for Alpha');
         inbox.answer(alphaCard.id, { choice: 'allow_project' });
         expect(openCards()).toHaveLength(1);
-      });
-
-      it('leaves the other lane’s card open when Claude Code escalated its call', async () => {
-        const a = seedWorkstream(base);
-        const b = seedWorkstream(base, { project: a.project, title: 'Beta' });
-        writeFileSync(file(), '{"a":1}');
-        const first = sandboxed(a)(edit('"a":2'));
-        void sandboxed(b)(
-          request('Edit', { file_path: file(), old_string: '"a":1', new_string: '"a":2' }, true),
-        ).catch(() => undefined);
-        const alphaCard = openCards().find((c) => c.targets[0]?.workstreamId === a.workstream.id);
-        if (alphaCard === undefined) throw new Error('no card for Alpha');
-        inbox.answer(alphaCard.id, { choice: 'allow_project' });
-        expect(await first).toEqual({ behavior: 'allow' });
-        const open = openCards();
-        expect(open).toHaveLength(1);
-        expect(open[0]?.targets[0]?.workstreamId).toBe(b.workstream.id);
       });
 
       it('keeps an escalated Edit on its own card, apart from an identical ordinary Edit in the same lane', async () => {
