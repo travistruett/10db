@@ -88,7 +88,6 @@ export {
 } from './pinned-install';
 export {
   AUTOUPDATE_OFF,
-  AgentState,
   CopyVerdict,
   ensureAgent,
   ensureLiveAgent,

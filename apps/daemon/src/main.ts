@@ -1,3 +1,4 @@
+import { AgentCopyState } from '@10db/contracts';
 import { join } from 'node:path';
 import type { SystemCheckDto } from '@10db/contracts';
 import { SchemaMismatchError } from '@10db/db';
@@ -19,7 +20,6 @@ import { EnvError, loadEnv, type DaemonEnv } from './env';
 import {
   AA_KEY_ACCOUNT,
   buildNetworkEnv,
-  AgentState,
   AgentTool,
   captureLoginEnv,
   loginConfigDirOf,
@@ -136,7 +136,7 @@ if (login.warning) console.warn(`10db daemon: ${login.warning}`);
 
 // The daemon's services keep the last answer and ask again only on a recheck.
 const check = (resolved: ResolvedTools, ghLogin: GhLoginProbe): Promise<SystemCheckDto> =>
-  systemCheck(login, resolved, { ghLogin });
+  systemCheck(login, resolved, ghLogin);
 
 // Real sessions run the pinned copies of Claude Code and Codex, fetched into the data dir and checked
 // against the recorded checksums; the builder's own installs are never run. Fake sessions run neither.
@@ -151,9 +151,9 @@ const agents: RunningAgentTools | null = env.TENDB_FAKE_SCRIPTS
 /** What an agent's adapter runs on, or why it can't start a session yet. */
 function sourceOf(tool: AgentTool): AdapterSource {
   const status = agents?.statuses().find((s) => s.tool === tool);
-  if (status?.state === AgentState.Ready && status.path !== null)
+  if (status?.state === AgentCopyState.Ready && status.path !== null)
     return { ready: true, path: status.path };
-  if (status?.state === AgentState.Refused)
+  if (status?.state === AgentCopyState.Refused)
     return {
       ready: false,
       message: `${status.problem ?? `${status.label} ${status.running} was refused`}. No session runs on it; Fetch It Again in Settings › Updates or the Inbox removes the copy under ${pinnedToolsRoot(dataDir)} and fetches it again.`,
