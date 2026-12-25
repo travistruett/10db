@@ -23,7 +23,7 @@ import {
 } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 import { useNavigate } from '@tanstack/react-router';
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { DaemonRequestError } from '../../../daemon/client';
 import {
   useImportLinearIssues,
@@ -126,10 +126,7 @@ export function ImportLinearModal({
     getInitialValueInEffect: false,
   });
   const [query, setQuery] = useState('');
-  const filters = useMemo<IssueFilters>(
-    () => ({ ...EMPTY_FILTERS, ...remembered, query }),
-    [remembered, query],
-  );
+  const filters: IssueFilters = { ...EMPTY_FILTERS, ...remembered, query };
   const setFilters = (next: IssueFilters) => {
     setQuery(next.query);
     remember({
@@ -153,15 +150,12 @@ export function ImportLinearModal({
   const running = useRef(false);
 
   const all = issues.data?.issues;
-  const choices = useMemo(() => choicesOf(all ?? []), [all]);
-  const visible = useMemo(() => filterIssues(all ?? [], filters), [all, filters]);
-  const groups = useMemo(() => groupIssues(visible), [visible]);
-  const byId = useMemo(() => new Map((all ?? []).map((issue) => [issue.id, issue])), [all]);
+  const choices = choicesOf(all ?? []);
+  const visible = filterIssues(all ?? [], filters);
+  const groups = groupIssues(visible);
+  const byId = new Map((all ?? []).map((issue) => [issue.id, issue]));
   // An issue that left the list on a refresh, or became a task meanwhile, is no longer chosen.
-  const chosen = useMemo(
-    () => [...selected].flatMap((id) => byId.get(id) ?? []).filter(tickable),
-    [selected, byId],
-  );
+  const chosen = [...selected].flatMap((id) => byId.get(id) ?? []).filter(tickable);
   const hidden = hiddenSelected(new Set(chosen.map((issue) => issue.id)), visible);
   const overLimit = chosen.length > LINEAR_IMPORT_MAX;
   const missing = chosen.filter((issue) => issue.criteria.length === 0);

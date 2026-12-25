@@ -12,7 +12,6 @@ import {
   type FolderWhileHeld,
 } from '@10db/contracts';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
 import { applyFrame, liveItemsOf, type LiveItems } from '../conversation/live-items';
 import { DaemonRequestError, readJson, type DaemonClient } from './client';
 import { dataUrlOf } from './data-url';
@@ -361,24 +360,21 @@ export function useToolCallFull(
 ): (callId: string) => Promise<string> {
   const { client } = useDaemon();
   const queryClient = useQueryClient();
-  return useCallback(
-    async (callId: string) => {
-      const item = items.find((i) => i.kind === 'tool_call' && i.call.id === callId);
-      if (conversationId === null || item === undefined)
-        throw new Error('This call has nothing more kept.');
-      const full = await queryClient.query({
-        queryKey: ['conversation-full', conversationId, item.id] as const,
-        queryFn: async () =>
-          readJson(
-            await client.conversations[':conversationId'].items[':itemId'].full.$get({
-              param: { conversationId, itemId: item.id },
-            }),
-            ConversationFullDto,
-          ),
-        staleTime: Infinity,
-      });
-      return full.output ?? full.patch ?? full.text ?? '';
-    },
-    [client, conversationId, items, queryClient],
-  );
+  return async (callId: string) => {
+    const item = items.find((i) => i.kind === 'tool_call' && i.call.id === callId);
+    if (conversationId === null || item === undefined)
+      throw new Error('This call has nothing more kept.');
+    const full = await queryClient.query({
+      queryKey: ['conversation-full', conversationId, item.id] as const,
+      queryFn: async () =>
+        readJson(
+          await client.conversations[':conversationId'].items[':itemId'].full.$get({
+            param: { conversationId, itemId: item.id },
+          }),
+          ConversationFullDto,
+        ),
+      staleTime: Infinity,
+    });
+    return full.output ?? full.patch ?? full.text ?? '';
+  };
 }
