@@ -32,13 +32,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import {
-  jobKey,
-  JobQueue,
-  PassCopyMissingError,
-  passCheckout,
-  withdrawWaitCards,
-} from '../delivery';
+import { PassCopyMissingError, passCheckout, withdrawWaitCards, runCutJob } from '../delivery';
 import type { Git } from '../git';
 import { postNotice } from '../inbox';
 import { switchRefusal, withdrawFolderCard } from './folder';
@@ -416,16 +410,5 @@ export async function startAbandon(deps: AbandonDeps, passId: PassId): Promise<P
  */
 export function abandonPass(deps: AbandonDeps, passId: PassId): Promise<PassAbandonedDto> {
   const pass = getPass(deps.state.db, passId);
-  return new Promise<PassAbandonedDto>((resolve, reject) => {
-    deps.jobs.run(
-      jobKey({ projectId: pass.projectId, worktreePath: null }, JobQueue.Cut),
-      async () => {
-        try {
-          resolve(await abandonPassSteps(deps, passId));
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      },
-    );
-  });
+  return runCutJob(deps.jobs, pass.projectId, () => abandonPassSteps(deps, passId));
 }

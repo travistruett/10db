@@ -52,7 +52,7 @@ import {
   type DbReader,
   type WriteContext,
 } from '@10db/db';
-import { hasPageTaskTitle, jobKey, JobQueue, passCheckout, refuseBeforeReady } from '../delivery';
+import { hasPageTaskTitle, passCheckout, refuseBeforeReady, runCutJob } from '../delivery';
 import { withdrawFailedCard } from '../inbox';
 import type { EventBus } from '../events';
 import type { Git } from '../git';
@@ -688,18 +688,7 @@ export async function signOffSteps(
 /** Signs a page off as a job under the project's delivery key, as a take-out runs. */
 export function signOff(deps: SignOffDeps, input: SignOffInput): Promise<SignOffOutcome> {
   const task = getTask(deps.state.db, input.taskId);
-  return new Promise<SignOffOutcome>((resolve, reject) => {
-    deps.jobs.run(
-      jobKey({ projectId: task.projectId, worktreePath: null }, JobQueue.Cut),
-      async () => {
-        try {
-          resolve(await signOffSteps(deps, input));
-        } catch (error) {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      },
-    );
-  });
+  return runCutJob(deps.jobs, task.projectId, () => signOffSteps(deps, input));
 }
 
 /**
