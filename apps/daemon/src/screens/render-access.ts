@@ -77,6 +77,8 @@ export const RENDER_READS: readonly { readonly route: string }[] = [
 
 /** A GET a screen may not read, with why. A route nothing draws is refused as well: less to reach. */
 export const RENDER_REFUSED_READS: Readonly<Record<string, string>> = {
+  '/actions': 'What can be done in 10db is listed for agents; no screen draws it.',
+  '/actions/:name': 'What can be done in 10db is listed for agents; no screen draws it.',
   '/projects/:projectId/integrations/linear/reads':
     "A saved Linear credential's workspace and viewer are kept to the builder's Settings.",
   '/projects/:projectId/linear/issues':

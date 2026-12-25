@@ -11,6 +11,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  ANSWERER_HEADER,
+  Answerer,
   AccountCreatedDto,
   AccountDto,
   EvalLiveBillingDto,
@@ -145,7 +147,11 @@ const manifest = (): EvalManifest => ({
 async function send(method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown) {
   return fetch(`${daemon.url}${path}`, {
     method,
-    headers: { authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${daemon.token}`,
+      [ANSWERER_HEADER]: Answerer.Builder,
+      'content-type': 'application/json',
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }

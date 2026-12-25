@@ -1,6 +1,7 @@
 export * from './accounts';
 export * from './harnesses';
 export * from './acceptance';
+export * from './actions';
 export * from './activity';
 export * from './allowed-commands';
 export * from './app-commands';

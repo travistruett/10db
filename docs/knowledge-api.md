@@ -3,9 +3,8 @@
 The builder's decisions and principles over HTTP, for a script or a skill that runs outside 10db (the builder's
 `10db-knowledge` skill is the first). One request lists a project's decisions and principles together; the rest
 record, supersede, retire and withdraw them, decide a principle proposal, and say where a record came from. A
-script holding `agent-skill-token` reaches the routes that list, record, supersede, retire and withdraw, and the list
-of proposals (`AGENT_SKILL_ALLOWED` in `apps/daemon/src/api/agent-skill-access.ts`); the sections marked **Refused to
-agent-skill-token (403)** are the builder's, done in the Knowledge view or the Inbox. The 10db-builder MCP
+script holding `agent-skill-token` reaches every one of them but the two that decide a proposal, marked **Refused to
+agent-skill-token (403)**: those are the builder's, done in the Knowledge view or the Inbox. The 10db-builder MCP
 ([builder-mcp.md](builder-mcp.md)) holds the same token and reaches the same routes. A managed session reaches knowledge through its own MCP tools instead.
 
 The decision behind the shapes is
@@ -22,8 +21,8 @@ Every route needs `Authorization: Bearer <token>`. The app keeps two files in it
 - `agent-skill-token`: your token, as plain text. Both change whenever 10db restarts, so read them on every run.
 
 The daemon holds a call with this token as an agent's, never the builder's: `POST /inbox/:id/answer` takes its
-answer as an agent's whatever headers it sends, and it reaches only the routes the 10db-task skill's commands and the
-10db-builder MCP's tools stand for: every other route answers 403. What it writes there is recorded as an agent's
+answer as an agent's whatever headers it sends, and it reaches every route `GET /actions` doesn't give as the
+builder's: those answer 403. What it writes there is recorded as an agent's
 (`agent`), in effect at once like the builder's own. The installed app's window has a token of its own that no file
 holds, so nothing you can read makes a call the builder's; the `ui-token` beside yours holds the same token as yours.
 An app too old to write `agent-skill-token` has none: update or restart 10db.
@@ -67,14 +66,14 @@ record still under an area the project lacks is **lost**: no session gets it.
 
 Every refusal is JSON.
 
-| Status | Body                                                              | Means                                                                                                                  |
-| ------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 400    | `{ "error": "invalid", "message": "area: …" }`                    | A domain refusal. The message **starts with the field**: `area: Billing has no area named xx`, `projectId: …`.         |
-| 400    | `{ "error": "invalid", "issues": [{ "path": "…", "message" }] }`  | The body or query is malformed: `path` is the field (a misspelled one is named too, since unknown fields are refused). |
-| 401    | `{ "error": "unauthorized" }`                                     | No or a wrong token. Read `agent-skill-token` again: 10db makes a new one at each start.                               |
-| 403    | `{ "error": "forbidden", "message": "Only the builder's own …" }` | A route `agent-skill-token` doesn't reach: one marked **Refused to agent-skill-token** below. Nothing was written.     |
-| 404    | `{ "error": "not_found", "message": "…" }`                        | No such project, decision, principle or proposal, at any `scope`: a `you` record still needs a project that exists.    |
-| 409    | `{ "error": "conflict", "message": "…" }`                         | The record is not in a state for this. The message **says what to act on instead**; see below.                         |
+| Status | Body                                                             | Means                                                                                                                  |
+| ------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 400    | `{ "error": "invalid", "message": "area: …" }`                   | A domain refusal. The message **starts with the field**: `area: Billing has no area named xx`, `projectId: …`.         |
+| 400    | `{ "error": "invalid", "issues": [{ "path": "…", "message" }] }` | The body or query is malformed: `path` is the field (a misspelled one is named too, since unknown fields are refused). |
+| 401    | `{ "error": "unauthorized" }`                                    | No or a wrong token. Read `agent-skill-token` again: 10db makes a new one at each start.                               |
+| 403    | `{ "error": "forbidden", "message": "Only you can do this, …" }` | A route `agent-skill-token` doesn't reach: one marked **Refused to agent-skill-token** below. Nothing was written.     |
+| 404    | `{ "error": "not_found", "message": "…" }`                       | No such project, decision, principle or proposal, at any `scope`: a `you` record still needs a project that exists.    |
+| 409    | `{ "error": "conflict", "message": "…" }`                        | The record is not in a state for this. The message **says what to act on instead**; see below.                         |
 
 A 409 is final for that request: nothing was written. When the record named is not current, the message ends with
 one of these, so a script can match the bracket:
@@ -180,25 +179,25 @@ on every page together, and `page` the page answered; ask for the next while `pa
 `me` in `decidedBy`, `speaker`, `confirmedBy`, `retiredBy` and `withdrawnBy` is the builder. `agent` is an agent that
 called this API or the 10db-builder MCP, `agent:<session>` one of 10db's own sessions, and a decision that came from a Shape conversation has `decidedBy: "builder"`.
 
-`GET /projects/:projectId/parts` (**Refused to agent-skill-token (403)**) answers the project's tree of parts, as the
+`GET /projects/:projectId/parts` answers the project's tree of parts, as the
 Knowledge page draws it: `parts` (`path`, `name`, `parent`, and `changes`, the indexes of the recent changes that touched
 it), `recentChanges`, `records` (each current record's `tags` and the parts its area covers) and `gone`, the parts a
 record names that the repository no longer has. A record's `untagged` is true while nobody has said what it applies to,
 and `lost` while its area is one the project no longer has.
 
-`GET /projects/:projectId/paths` (**Refused to agent-skill-token (403)**) answers the repository's folders and files that
+`GET /projects/:projectId/paths` answers the repository's folders and files that
 are not parts of that tree. With `within=<folder>` it lists the folder's direct children, at most 500; with `q=<text>` the
 paths that hold that text, whatever its case, at most 50. Each of `paths` has its `path` and `file`; `more` counts those
 left out.
 
-`GET /projects/:projectId/applies` (**Refused to agent-skill-token (403)**) says which current records an agent gets and
+`GET /projects/:projectId/applies` says which current records an agent gets and
 why, from the code that writes a briefing. It takes `path=<folder or file>`, or `task=<id>&stage=building` (or
 `planning`, `reviewing`). `applies`, `might`, `hidden` (a more specific principle on the same topic stands in) and
 `leftOut` (a task's, when its briefing is full) each list records with their `words` and `because`. `searchOnly` counts
 those that reach an agent only by a search or a task's words, `elsewhere` those for other work, and `found` is false for
 a path the repository doesn't have.
 
-`POST /projects/:projectId/tag-suggestions` (**Refused to agent-skill-token (403)**) asks a model on the project's account
+`POST /projects/:projectId/tag-suggestions` asks a model on the project's account
 what records are about, and writes nothing. The body is `{ "text": "…", "ofProject": true }` for one being written, or
 `{ "untagged": "principle" }` (or `"decision"`) for the newest 40 that nobody has said the place of, or
 `{ "lost": "decision" }` (or `"principle"`) for the newest 80 lost ones. Each of `suggestions` has its `record` (null
@@ -206,7 +205,7 @@ for a text), `tags`, and `sure`, false for a guess. When the account can't answe
 is empty, except for lost records: those are all listed, the ones with no answer unsure and with only their own
 `kinds` and `stages`.
 
-`PATCH /projects/:projectId/tags` (**Refused to agent-skill-token (403)**) sets the tags of up to 80 current records in
+`PATCH /projects/:projectId/tags` sets the tags of up to 80 current records in
 place, with no new version: `records` (each a `kind`, `id` and `tags`) and `suggested`, how many `sure` suggestions were
 shown and how many were `kept` as they were. A lost record given here also moves to scope `project`. It answers
 `{ "tagged": 36 }`; a record replaced or withdrawn meanwhile is passed over, and so is
@@ -265,8 +264,6 @@ supersedes it (`A later decision (dec_b) supersedes this one; withdraw that one 
 (Shape's `POST /shapes/:shapeId/decisions/:decisionId/withdraw` still works; it is the same store function.)
 
 ### Provenance of a decision
-
-**Refused to agent-skill-token (403).** The Knowledge view shows it.
 
 `GET /decisions/:id/provenance`: see [Provenance](#provenance).
 
@@ -332,8 +329,6 @@ Body: `reason` (required, 1 to 2000 characters), `source` and `dryRun` (optional
 
 ### Provenance of a principle
 
-**Refused to agent-skill-token (403).** The Knowledge view shows it.
-
 `GET /principles/:id/provenance`: see [Provenance](#provenance).
 
 ## Proposals
@@ -349,11 +344,11 @@ A managed session or 10db's answer detector can **propose** a principle. It wait
   updatedAt }`, where `principle` is the proposed principle (a `PrincipleDto`: `kind` there is `policy`,
   `heuristic` or `belief`). A proposal can name folders, in `principle.tags.parts`. Other proposal kinds are answered
   in the Inbox and are left out.
-- `POST /proposals/:id/accept` → **200** with the proposal, now `accepted`, and its principle `confirmed`. Every
+- `POST /proposals/:id/accept` (**Refused to agent-skill-token (403)**) → **200** with the proposal, now `accepted`, and its principle `confirmed`. Every
   field is optional, so send `{}` to accept as proposed. A field given replaces the proposal's before it is
   confirmed: `scope`, `area`, `tags`, `statement`, `kind`, `topicKey`. Also `note` (≤ 4000), `source` and `dryRun`. As on
   create, a current principle with the same key and target is replaced.
-- `POST /proposals/:id/reject` → **200** with the proposal, `rejected`; its principle is withdrawn, with `note` as the
+- `POST /proposals/:id/reject` (**Refused to agent-skill-token (403)**) → **200** with the proposal, `rejected`; its principle is withdrawn, with `note` as the
   reason. Every field is optional, so send `{}` to reject without a word: `note` (≤ 4000) and `source`. A reject has no
   dry run.
 
@@ -431,8 +426,6 @@ a `sources` row of kind `builder`, written in the same transaction as the write.
 These last three acts have a record already, so one without `source` writes no row and shows `null`.
 
 ## Provenance
-
-**Refused to agent-skill-token (403).** The Knowledge view shows it.
 
 `GET /decisions/:id/provenance` and `GET /principles/:id/provenance` answer where a record came from and what has
 happened to it:

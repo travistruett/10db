@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { Delivery, ProjectDto, TaskDto, TaskId } from '@10db/contracts';
+import { ANSWERER_HEADER, Answerer, Delivery, ProjectDto, TaskDto, TaskId } from '@10db/contracts';
 import { getTaskKeptWork, listTaskThread, listWorkstreams, setTaskKeptWork } from '@10db/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunningDaemon } from '../src/daemon';
@@ -94,7 +94,11 @@ describe('POST /tasks/:id/start of a task with saved UI Workbench work', () => {
 
     const res = await fetch(`${daemon.url}/tasks/${task.id}/start`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${daemon.token}`, 'content-type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${daemon.token}`,
+        [ANSWERER_HEADER]: Answerer.Builder,
+        'content-type': 'application/json',
+      },
       body: '{}',
     });
 

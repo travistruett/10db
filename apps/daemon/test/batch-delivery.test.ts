@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import {
+  ANSWERER_HEADER,
+  Answerer,
   BatchDto,
   ProjectDto,
   ProjectViewDto,
@@ -154,7 +156,10 @@ describe('batch delivery through the daemon', () => {
     const call = (id: string) =>
       fetch(`${daemon?.url ?? ''}/tasks/${id}/start`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${daemon?.token ?? ''}` },
+        headers: {
+          Authorization: `Bearer ${daemon?.token ?? ''}`,
+          [ANSWERER_HEADER]: Answerer.Builder,
+        },
       });
     const [a, b] = await Promise.all([call(alpha.id), call(beta.id)]);
     // The second start joins the batch (202) or meets it still CUTTING (409); it never makes a second one.

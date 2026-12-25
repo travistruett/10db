@@ -129,6 +129,8 @@ export const DEV_UI_READS: readonly string[] = [
 
 /** The GETs the dev UI may not make, with why: each writes, runs a command, or hands out a token. */
 export const DEV_UI_REFUSED_READS: Readonly<Record<string, string>> = {
+  '/actions': 'What can be done in 10db is listed for agents; no screen draws it.',
+  '/actions/:name': 'What can be done in 10db is listed for agents; no screen draws it.',
   '/projects/:projectId/integrations/linear/reads':
     "A saved Linear credential's workspace and viewer are kept to the builder's app.",
   '/projects/:projectId/linear/issues':
