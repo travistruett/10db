@@ -33,15 +33,12 @@
     "packages/agent-skill": {
       "entry": ["src/main.ts"]
     },
-    "packages/contracts": {
-      "entry": ["scripts/*.ts"]
-    },
     "tests/repo": {
       "entry": ["src/**/*.test.ts"],
       "ignore": ["fixtures/**"]
     }
   },
-  "ignore": [".10db/**", "spikes/**", "apps/daemon/src/sessions/codex-generated/**"],
+  "ignore": [".10db/**", "spikes/**"],
   "ignoreBinaries": [
     "cc",
     "codex",

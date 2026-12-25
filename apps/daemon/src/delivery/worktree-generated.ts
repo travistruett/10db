@@ -15,16 +15,10 @@ export interface Generated {
 }
 
 /**
- * 10db's own generated directories, in the order they are generated: the database package reads the
- * contracts. They count in a project only where its manifests name these packages (`generatedIn`):
- * in any other project the same paths are just files.
+ * 10db's own generated directories. They count in a project only where its manifests name these
+ * packages (`ownGeneratedIn`): in any other project the same paths are just files.
  */
 export const GENERATED: readonly Generated[] = [
-  {
-    dir: 'packages/contracts/generated/',
-    manifest: 'packages/contracts/package.json',
-    name: '@10db/contracts',
-  },
   { dir: 'packages/db/drizzle/', manifest: 'packages/db/package.json', name: '@10db/db' },
 ];
 

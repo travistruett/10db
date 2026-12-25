@@ -68,7 +68,7 @@ describe('classifyHits', () => {
     ]);
   });
 
-  it('drops a generated file only under the contracts package and beside a classed source', () => {
+  it('counts a generated file beside a classed source as unknown', () => {
     const source = (path: string, key = 'contracts'): WatchpointHit => ({
       ...hit(''),
       watchpoint: { ...hit('').watchpoint, key },
@@ -89,10 +89,6 @@ describe('classifyHits', () => {
     });
     const detail: WatchpointDetail = {
       hits: [
-        withFile(
-          source('packages/contracts/src/a.ts'),
-          'packages/contracts/generated/a.schema.json',
-        ),
         withFile(source('packages/contracts/src/a.ts'), 'apps/x/generated/evil.json'),
         withFile(source('packages/contracts/src/a.ts'), 'apps/x/generated/evil.ts'),
       ],
@@ -101,7 +97,6 @@ describe('classifyHits', () => {
     };
     const out = classifyHits(detail, []);
     expect(out.hits.map((h) => h.change)).toEqual([
-      WatchpointChange.Additive,
       WatchpointChange.Unknown,
       WatchpointChange.Unknown,
     ]);

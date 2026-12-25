@@ -28,11 +28,7 @@ const CORE_PREFIXES = [
   'tests/repo/src/git-guard',
 ];
 const CORE_SUFFIX = '.seatbelt.test.ts';
-const GENERATED_PREFIXES = [
-  'packages/contracts/generated/',
-  'packages/db/drizzle/',
-  'apps/daemon/src/sessions/codex-generated/',
-];
+const GENERATED_PREFIXES = ['packages/db/drizzle/', 'apps/daemon/src/sessions/codex-generated/'];
 const TEST_PATH = /\.(test|spec)\.[cm]?tsx?$|(^|\/)(test|tests|e2e)\//;
 const CODE_PATH = /\.([cm]?[jt]sx?|rs|sh|css)$/;
 /** The files whose cases the budget counts. */

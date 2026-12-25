@@ -1067,7 +1067,7 @@ function mergeSection(base: string, paths: readonly string[]): string {
     '',
     `Resolve each one: keep what both sides do, in one version of the code that has both. A signature, type or field one side changed also changes its callers on the other side, anywhere in the repository, so find them (the typecheck and the tests name them) and adapt them. Edit the files with the Edit tool, and commit each file you changed through mcp__10db__commit, naming every path, with the markers gone. A file outside your claims needs mcp__10db__request_claim for its area first, as any other edit does.`,
     '',
-    'Never run git merge, checkout, reset or restore: the merge is already made and committed, and only the markers are left. Never edit a generated file (packages/contracts/generated, packages/db/drizzle) by hand: 10db makes them again from the sources once you are done, so resolve the sources and leave those alone.',
+    'Never run git merge, checkout, reset or restore: the merge is already made and committed, and only the markers are left. Never edit a generated file (packages/db/drizzle) by hand: 10db makes them again from the sources once you are done, so resolve the sources and leave those alone.',
     '',
     'If this merge was made because mcp__10db__request_claim refused you the migrations hazard (the earlier session was sent here with its migration unwritten), ask for the hazard again with the same opId once the markers are resolved and committed, and write the migration before you end your turn. Do not propose a task to reconcile this branch with its base: this session is where that is done.',
     '',

@@ -58,8 +58,8 @@ A local macOS control plane that runs Claude Code sessions as a software factory
   why.
 - A design decision is its own file in `docs/architecture/decisions/` (its README gives the format).
   The numbered log `decisions.md` is closed; never add a row to it.
-- Generated files are never edited by hand: `packages/contracts/generated/`,
-  `packages/db/drizzle/`, `apps/daemon/src/sessions/codex-generated/`,
+- Generated files are never edited by hand: `packages/db/drizzle/`,
+  `apps/daemon/src/sessions/codex-generated/`,
   `apps/desktop/src/views/settings/generated/`, `THIRD-PARTY-NOTICES.txt`. `make gate` fails when
   they drift. A change to a shipped dependency in either lockfile reruns `node scripts/notices.mjs`,
   on a Mac with cargo, which writes the notices file. The Codex folder is written only by `pnpm --filter @10db/daemon generate:codex`, run on a
