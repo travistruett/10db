@@ -327,6 +327,8 @@ interface Entry {
   onLog: ((path: string) => void) | undefined;
   /** Whether the setup action has run in this cut copy; it runs once per cut. */
   setupDone: boolean;
+  /** Whether what the setup left standing is still to be noted, before the app starts. */
+  noteDue: boolean;
   /** The leaders of the process groups its start left. */
   groups: number[];
   /** What it uses, as last measured; null before the first sample. */
@@ -552,6 +554,7 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
       onPhase: undefined,
       onLog: undefined,
       setupDone: false,
+      noteDue: false,
       groups: [],
       bytes: null,
       containerBytes: 0,
@@ -842,9 +845,14 @@ export function createAppRuntime(deps: AppRuntimeDeps): AppRuntime {
             ...(ran.dockerRefused ? { dockerRefused: ran.dockerRefused } : {}),
           };
         }
+        // Done before the note: a stop that crosses the note must not have the next hold set the copy up again.
+        entry.setupDone = true;
+        entry.noteDue = true;
+      }
+      if (entry.noteDue) {
         await noteStanding(entry, signal);
         if (signal.aborted) return stopped();
-        entry.setupDone = true;
+        entry.noteDue = false;
       }
       entry.onPhase?.(AppPhase.Start);
       const ledger = deps.openLedger();
