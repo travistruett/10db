@@ -593,6 +593,9 @@ const BriefPath = RepoPath.refine(
 /** The most examples the wizard files; more are added by the agent that writes the eval. */
 export const MAX_NEW_EVAL_CASES = 30;
 
+/** The most models one new eval compares. */
+export const MAX_NEW_EVAL_MODELS = 12;
+
 /** Which way a result is judged, in the builder's words. */
 export const EvalCheckKind = { Rule: 'rule', Judge: 'judge', Review: 'review' } as const;
 export type EvalCheckKind = (typeof EvalCheckKind)[keyof typeof EvalCheckKind];
@@ -658,7 +661,7 @@ export const NewEvalRequest = z.strictObject({
   /** How often a model must pass; null when not chosen. */
   bar: z.enum(EvalBarChoice).nullable().default(null),
   /** Model ids to compare, each as the project's models list them. */
-  modelIds: z.array(ModelIdText).max(12).default([]),
+  modelIds: z.array(ModelIdText).max(MAX_NEW_EVAL_MODELS).default([]),
   /** The most one run may cost, in dollars; null for no cap. */
   costCapUsd: z.number().min(0).max(10_000).nullable().default(null),
   /** What to do when several models pass; null when not chosen. */
