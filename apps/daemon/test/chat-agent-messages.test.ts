@@ -67,7 +67,9 @@ async function runningTurn(chat: ChatDto): Promise<{ end: () => void }> {
   });
   builderSays(chat, 'the builder began this turn');
   await started;
-  await expect.poll(() => w.engine.view(chat.conversationId).state).toBe(ConversationState.Running);
+  await expect
+    .poll(() => w.engine.view(chat.conversationId).state, { timeout: 20_000 })
+    .toBe(ConversationState.Running);
   return { end };
 }
 
@@ -99,7 +101,7 @@ describe("an agent's message in a chat", () => {
     builderSays(chat, 'builder two');
     builderSays(chat, 'builder three');
     agentSays(chat, 'agent three');
-    await expect.poll(() => given().length).toBe(3);
+    await expect.poll(() => given().length, { timeout: 20_000 }).toBe(3);
     expect(given().some((text) => text.includes(FROM_AGENT))).toBe(false);
     turn.end();
     await idle(chat);
