@@ -9,8 +9,6 @@ never hand-write a parallel interface.
 
 - One file per concept (`health.ts`, `events.ts`). Export the schema and its
   type under the same name.
-- Register every externally visible schema in `CONTRACT_SCHEMAS` (`src/json-schema.ts`).
-  `pnpm --filter @10db/contracts generate` writes `generated/*.schema.json`; commit the output.
 - Changes are additive. Removing or narrowing a field is a protocol change: bump
   `PROTOCOL_VERSION` and record a decision.
 - This package depends on zod and uuid only. It never imports another workspace package, never

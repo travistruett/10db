@@ -1,6 +1,7 @@
 # A batch settles its own conflicts with its base, and the builder hears only when it can't
 
 - **Date:** 2026-10-30
+- **Amended by:** `decisions/2026-12-24-generated-files-are-kept-only-when-something-reads-them.md`, the contracts directory is gone
 - **Amends:** `decisions/2026-10-29-gate-with-base.md` (a conflict is the builder's, and the card's wording)
 
 ## Decision

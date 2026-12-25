@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { z } from 'zod';
 import { AgentTool, CODEX_VERIFIED_ON, ensureAgent } from '../src/environment';
 import { importClosure } from './codex-closure';
 import { checkGeneratedSizes, FIXTURES_DIR } from './codex-fixture-limits';
@@ -13,38 +14,41 @@ import { formatStamp, GENERATED_DIR, hashTree, STAMP_FILE } from './codex-stamp'
 // reads, and a STAMP the gate's drift step checks. Run on a Mac with the network:
 // `pnpm --filter @10db/daemon generate:codex`.
 
-/**
- * The generated types 10db keeps, with every file they import: the three root unions, which reach
- * every request and notification, and the responses 10db reads, which no root reaches.
- */
+/** Each generated type 10db's code or its protocol test imports; kept with every file it imports. */
 const CODEX_SEED_TYPES = [
-  'ClientRequest',
-  'ServerRequest',
-  'ServerNotification',
+  'InitializeParams',
   'InitializeResponse',
-  'v2/GetAccountResponse',
-  'v2/GetAccountRateLimitsResponse',
-  'v2/LoginAccountResponse',
-  'v2/CancelLoginAccountResponse',
-  'v2/ModelListResponse',
+  'WebSearchMode',
+  'v2/AccountRateLimitsUpdatedNotification',
+  'v2/AgentMessageDeltaNotification',
+  'v2/ApprovalsReviewer',
+  'v2/AskForApproval',
+  'v2/CommandExecutionOutputDeltaNotification',
+  'v2/CommandExecutionRequestApprovalParams',
   'v2/ConfigReadResponse',
+  'v2/GetAccountRateLimitsResponse',
+  'v2/GetAccountResponse',
   'v2/HooksListResponse',
-  'v2/ThreadStartResponse',
-  'v2/ThreadResumeResponse',
-  'v2/ThreadTurnsListResponse',
-  'v2/TurnStartResponse',
-  'v2/TurnSteerResponse',
-  'v2/TurnInterruptResponse',
+  'v2/ItemCompletedNotification',
+  'v2/ItemStartedNotification',
+  'v2/ModelListResponse',
+  'v2/ReasoningSummaryTextDeltaNotification',
   'v2/ReviewStartResponse',
+  'v2/ServerRequestResolvedNotification',
   'v2/ThreadCompactStartResponse',
-  'v2/ListMcpServerStatusResponse',
-  'v2/McpServerOauthLoginResponse',
+  'v2/ThreadResumeResponse',
+  'v2/ThreadStartResponse',
+  'v2/ThreadTokenUsageUpdatedNotification',
+  'v2/ThreadTurnsListResponse',
+  'v2/TurnCompletedNotification',
+  'v2/TurnPlanUpdatedNotification',
+  'v2/TurnStartResponse',
+  'v2/TurnStartedNotification',
 ] as const;
 
 /**
  * The generated JSON schema of each type a runtime schema in `codex-protocol.ts` reads. Each is
- * copied to `schema/<Type>.json` and sampled into `fixtures/<Type>.json.gz`, which
- * `codex-protocol.test.ts` reads.
+ * sampled into `fixtures/<Type>.json.gz`, which `codex-protocol.test.ts` reads.
  */
 const RUNTIME_SCHEMAS = [
   'v1/InitializeResponse',
@@ -70,6 +74,11 @@ const RUNTIME_SCHEMAS = [
   'v2/ReviewStartResponse',
   'v2/ThreadCompactStartResponse',
 ] as const;
+
+/** The one JSON schema kept beside the samples: the test reads the item types from it. */
+const ITEMS_SCHEMA = 'v2/ItemCompletedNotification';
+
+const JsonSchemaFile = z.record(z.string(), z.unknown());
 
 const run = promisify(execFile);
 
@@ -99,10 +108,17 @@ try {
   for (const type of RUNTIME_SCHEMAS) {
     const name = `${basename(type)}.json`;
     const schema = readFileSync(join(work, 'schema', `${type}.json`));
-    written.set(`schema/${name}`, schema);
+    if (type === ITEMS_SCHEMA) written.set(`schema/${name}`, schema);
     // Codex's own output, read as JSON; sampleInstances parses each node it walks.
-    const document: unknown = JSON.parse(schema.toString('utf8'));
-    written.set(`${FIXTURES_DIR}/${name}.gz`, encodeFixtures(sampleInstances(document)));
+    const document = JsonSchemaFile.parse(JSON.parse(schema.toString('utf8')));
+    const samples = sampleInstances(document);
+    const allowed = z.fromJSONSchema(document);
+    for (const sample of samples)
+      if (!allowed.safeParse(sample).success)
+        throw new Error(
+          `a sample of ${type} is not one its schema allows: ${JSON.stringify(sample)}`,
+        );
+    written.set(`${FIXTURES_DIR}/${name}.gz`, encodeFixtures(samples));
   }
   checkGeneratedSizes(written);
 
