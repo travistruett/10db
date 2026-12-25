@@ -9,7 +9,8 @@ import {
   type HazardRemoval,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { modelJson, oneLine } from '../folders';
+import { oneLine } from '../folders';
+import { modelJson } from '../judge';
 import { classifyPath } from '../guard';
 
 /** The most additions and removals taken from one answer. */

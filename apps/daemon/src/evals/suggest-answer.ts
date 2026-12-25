@@ -6,7 +6,7 @@ import {
   type EvalSuggestResult,
 } from '@10db/contracts';
 import { z } from 'zod';
-import { modelJson } from '../folders';
+import { modelJson } from '../judge';
 import type { Signal } from './proposal-signals';
 import type { WizardQuestion } from './suggest-prompt';
 
