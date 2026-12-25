@@ -29,6 +29,7 @@ import {
   getShape,
   getShapeProposal,
   getTask,
+  getTaskByExternal,
   insertGoalTask,
   insertShapeMessage,
   latestWorkstreamOf,
@@ -410,6 +411,20 @@ export function splitBack(
   const keyed = new Map<string, TaskId>();
   for (const link of links) if (link.taskId !== null) keyed.set(link.key, link.taskId);
   for (const [key, id] of parts) keyed.set(key, id);
+  // A plan task whose issue was already on the Board got no link: Accept let its key stand for that card.
+  for (const proposal of listShapeProposals(ctx.tx, shapeId)) {
+    const planned =
+      proposal.kind === ShapeProposalKind.Goal
+        ? ShapeProposalBody.goal.parse(proposal.body).tasks
+        : proposal.kind === ShapeProposalKind.Task
+          ? [{ key: proposal.key, external: ShapeProposalBody.task.parse(proposal.body).external }]
+          : [];
+    for (const { key, external } of planned) {
+      if (keyed.has(key) || external === undefined) continue;
+      const card = getTaskByExternal(ctx.tx, project.id, external);
+      if (card !== null) keyed.set(key, card.id);
+    }
+  }
   const wanted = (member: PlanGoalTask): TaskId[] =>
     [...member.depends_on, ...member.dependsOnOutside].flatMap((key) => keyed.get(key) ?? []);
   const named = new Set(members.flatMap(wanted));
