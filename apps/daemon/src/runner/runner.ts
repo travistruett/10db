@@ -143,7 +143,6 @@ import {
   SKIP_RESUMES_MAX,
   skipMessage,
   startingJudge,
-  stoppedBySkip,
   projectGrantLines,
   type PrecedentEvents,
 } from '../trust';
@@ -1881,7 +1880,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         const card = raisePlanApproval(ctx, {
           workstreamId: id,
           projectId: row.projectId,
-          taskTitle: getTask(ctx.tx, row.taskId).title,
           plan: planOf(row),
           reason: `the last answer could not carry this task on (${error instanceof Error ? error.message : String(error)})`,
         });
@@ -1893,7 +1891,6 @@ export function createRunner(opts: RunnerOptions): Runner {
         const card = raiseBuilderCheck(ctx, {
           workstreamId: id,
           projectId: row.projectId,
-          taskTitle: getTask(ctx.tx, row.taskId).title,
           baseHead: row.baseHead ?? 'unknown',
           head: 'unknown',
           commits: [],
@@ -3008,7 +3005,7 @@ export function createRunner(opts: RunnerOptions): Runner {
           workOf(db, row, StepRole.Review),
         )
           .slice(0, MAX_REVIEWER_PRINCIPLES)
-          .map(({ principle }) => ({ id: principle.id, statement: ruleWords(principle) }));
+          .map(({ principle }) => ruleWords(principle));
         // A stop of the run ends the sessions at once; a cancel never waits on a reviewer.
         const stopping = new AbortController();
         ctl.acceptAbort = stopping;
@@ -3327,7 +3324,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const card = raisePlanApproval(ctx, {
       workstreamId: id,
       projectId: row.projectId,
-      taskTitle: getTask(ctx.tx, row.taskId).title,
       plan: planOf(row),
       reason: why.reason,
       owns: why.owns,
@@ -7174,7 +7170,7 @@ export function createRunner(opts: RunnerOptions): Runner {
             if (
               turnSkips !== null &&
               turnSkips.last !== null &&
-              stoppedBySkip(turnSkips) &&
+              turnSkips.lastCallSkipped &&
               st.lastTurn === 'success' &&
               resumed < SKIP_RESUMES_MAX &&
               !(recorded && stands) &&
@@ -7928,7 +7924,6 @@ export function createRunner(opts: RunnerOptions): Runner {
     const card = raiseBuilderCheck(ctx, {
       workstreamId: id,
       projectId: row.projectId,
-      taskTitle: getTask(ctx.tx, row.taskId).title,
       ...facts,
       evalLines: coverageLinesOf(ctx.tx, id),
     });

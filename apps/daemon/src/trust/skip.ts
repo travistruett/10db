@@ -42,9 +42,6 @@ export interface TurnSkips {
 /** How many times a step's turn a skip stopped is resumed, per start of the run. */
 export const SKIP_RESUMES_MAX = 2;
 
-/** A turn whose last call was skipped stopped because of it. */
-export const stoppedBySkip = (turn: TurnSkips): boolean => turn.lastCallSkipped;
-
 /** A call the builder approved after the run that skipped it. */
 export interface ApprovedAction {
   readonly summary: string;

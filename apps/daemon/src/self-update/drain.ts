@@ -7,16 +7,12 @@ import { HoldKind, type Hold, type HoldReason } from '../verify';
  */
 export interface Drain extends Hold {
   readonly draining: boolean;
-  /** When the drain began; null while it is not draining. */
-  readonly since: Date | null;
   /** How many callers wait in `untilClear` now. */
   parked(): number;
   /** Starts holding new work. A drain that already holds keeps its first start. */
   begin(since: Date): void;
-  /** Lets every parked waiter go on and stops holding. */
+  /** Lets every parked waiter go on and stops holding; shutdown calls it so nothing is left waiting. */
   end(): void;
-  /** Shutdown: lets every waiter go, so nothing is left waiting for a daemon that is ending. */
-  stop(): void;
 }
 
 interface Waiter {
@@ -38,9 +34,6 @@ export function createDrain(): Drain {
     get draining() {
       return since !== null;
     },
-    get since() {
-      return since;
-    },
     holding: () => since !== null,
     reason: () => (since === null ? null : { kind: HoldKind.Update, since }),
     parked: () => waiting.size,
@@ -48,10 +41,6 @@ export function createDrain(): Drain {
       since ??= at;
     },
     end() {
-      since = null;
-      releaseAll();
-    },
-    stop() {
       since = null;
       releaseAll();
     },

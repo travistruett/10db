@@ -404,10 +404,6 @@ export function createWatcher(deps: {
     noticedStrays.delete(root);
   }
 
-  function configTextOf(root: string, rel: string): string | null {
-    return readSmallText(root, rel, MAX_BOOKKEEPING_READ);
-  }
-
   /**
    * What a config file's write changed, for its card: the keys that differ from the config as it stood at the
    * last decision, leaving out what git writes for worktrees, upstreams and branches; the sha256 of the exact
@@ -2264,7 +2260,7 @@ export function createWatcher(deps: {
         );
         watched.set(root, { projectId, batchId, root, handle });
         // Read now, not at the first batch, so the first change to the config is seen as one.
-        const config = configTextOf(root, GIT_CONFIG_PATH);
+        const config = readSmallText(root, GIT_CONFIG_PATH, MAX_BOOKKEEPING_READ);
         if (config !== null)
           seenConfigs.set(
             root,
