@@ -11,7 +11,7 @@ import { useAnswerInbox } from '../daemon/queries';
 import { CardReasonRows, hasReasonRows } from '../views/inbox/card-reason';
 import { CommandBlock } from '../views/inbox/command-block';
 import { optionLabel } from '../views/inbox/permission-labels';
-import { WAITING_CARD_ATTRIBUTE } from './escape';
+import { isComposing, WAITING_CARD_ATTRIBUTE } from './escape';
 import { WAITING_BORDER, WaitingDot } from './waiting-mark';
 
 // Every ask a conversation's session raises (a limit, a push, a command outside the sandbox) is this card,
@@ -86,6 +86,8 @@ export function AskCard({
   };
   // Digits pick an option only while focus is on one of the card's buttons; the input keeps its own keys.
   const onKeyDown = (event: KeyboardEvent): void => {
+    // An input method's Enter and Esc belong to what it is composing, never to the card.
+    if (isComposing(event)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       deny(note);
@@ -177,7 +179,7 @@ export function AskCard({
             setNote(event.currentTarget.value);
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && note.trim() !== '') {
+            if (!isComposing(event) && event.key === 'Enter' && note.trim() !== '') {
               event.preventDefault();
               deny(note);
             }

@@ -5,6 +5,7 @@ import { formatCost, formatScore } from './model-format';
 import { modelSourceText } from './number-source';
 import { PICK_COLOR } from './pick-color';
 import { costTickLabel, type RightsizingSeries } from './rightsizing-series';
+import { EFFORT_LABELS } from './rigor-labels';
 
 const TooltipPoint = z.object({ id: z.number() });
 
@@ -106,7 +107,7 @@ export function RightsizingChart({
               }}
             >
               <Text size="sm" fw={500}>
-                {point.name} · {point.effort}
+                {point.name} · {EFFORT_LABELS[point.effort]}
               </Text>
               <Text size="xs">Intelligence {formatScore(point.intelligence)}</Text>
               {point.intelligenceSource === null ? null : (

@@ -40,7 +40,8 @@ export interface RowAction {
 
 /** What the builder can do to a row: change it, or ask where it came from. */
 export interface RowHandlers {
-  readonly onChange: (row: ShapeProposalDto, change: RowChange) => void;
+  /** Whether the change was saved. */
+  readonly onChange: (row: ShapeProposalDto, change: RowChange) => Promise<boolean>;
   /** Scrolls the conversation to the messages the row came from and highlights them. */
   readonly onWhy: (row: ShapeProposalDto) => void;
   /** Dismisses a reviewer's finding or a rehearsal question under a row (spec §7). */
@@ -127,9 +128,7 @@ export function ProposalRow({
   const mark = markText(row);
   // A converted task opens on the Board; a converted goal opens its own page.
   const openTask =
-    live === null || row.converted === null || row.kind !== 'task'
-      ? null
-      : (row.converted.taskIds[0] ?? null);
+    row.converted === null || row.kind !== 'task' ? null : (row.converted.taskIds[0] ?? null);
   const openGoal = row.kind === 'goal' ? (row.converted?.goalId ?? null) : null;
   const regionId = `shape-row-${row.id}`;
   const pinned = row.pinned.length > 0;
@@ -139,7 +138,7 @@ export function ProposalRow({
   const earlier = row.state === ShapeProposalState.Superseded;
 
   const change = (c: RowChange): void => {
-    handlers.onChange(row, c);
+    void handlers.onChange(row, c);
   };
   const togglePin = (): void => {
     change(pinned ? { kind: 'unpin' } : { kind: 'restore' });
@@ -341,10 +340,8 @@ export function ProposalRow({
           <RowEditor
             row={row}
             onCancel={stopEditing}
-            onSave={(fields) => {
-              change({ kind: 'edit', fields });
-              stopEditing();
-            }}
+            onSave={(fields) => handlers.onChange(row, { kind: 'edit', fields })}
+            onSaved={stopEditing}
           />
         ) : (
           <RowDetails

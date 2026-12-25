@@ -165,6 +165,7 @@ export function TrustSection() {
     <>
       {header}
       <Stack gap="xl">
+        {set.isError ? <Alert color="red">{set.error.message}</Alert> : null}
         <SettingsCard>
           {TRUST_PAGE_ROWS.map((row) => (
             <SettingRow

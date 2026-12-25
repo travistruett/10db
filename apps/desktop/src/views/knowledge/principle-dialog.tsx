@@ -8,6 +8,7 @@ import {
 } from '@10db/contracts';
 import { Alert, Button, Input, SegmentedControl, Stack, Text, Textarea } from '@mantine/core';
 import { useId, useState, type SyntheticEvent } from 'react';
+import { DaemonRequestError } from '../../daemon/client';
 import { FormModal } from '../../shell/form-modal';
 import { PRINCIPLE_KIND_DESCRIPTIONS, PRINCIPLE_KIND_LABELS } from './knowledge-labels';
 import { AppliesToField, newApplies, type Applies } from './applies-to-field';
@@ -20,6 +21,10 @@ export interface PrincipleFields extends Applies {
 
 const KINDS: readonly string[] = Object.values(PrincipleKind);
 const isKind = (v: string): v is PrincipleKind => KINDS.includes(v);
+
+/** A check the daemon refused over the record: the save goes on, meets the same refusal and says why. */
+export const refusedAsTheSaveWouldBe = (failure: unknown): boolean =>
+  failure instanceof DaemonRequestError && failure.status >= 400 && failure.status < 500;
 
 /** The record a save would replace, and the fields it was asked about: an edit after it asks again. */
 interface Replacing {
@@ -101,7 +106,16 @@ export function PrincipleDialog({
     setProblem(null);
     if (preview && shownReplacing === null) {
       setChecking(true);
-      const replaces = await preview(fields).catch(() => null);
+      let replaces: KnowledgeItemDto | null = null;
+      try {
+        replaces = await preview(fields);
+      } catch (failure) {
+        if (!refusedAsTheSaveWouldBe(failure)) {
+          setChecking(false);
+          setProblem("Couldn't check what this replaces. Try again.");
+          return;
+        }
+      }
       setChecking(false);
       if (replaces !== null) {
         setReplacing({ fields: asked, text: textOf(replaces) });

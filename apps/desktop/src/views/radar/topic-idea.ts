@@ -43,29 +43,17 @@ export function ideaDraftBody(idea: TopicIdea, projects: ResearchProjects) {
       };
 }
 
-/** Customize…: the idea as a draft in New Topic's editor, filled as the picks always filled it. */
-export function useCustomizeIdea(): (idea: TopicIdea) => Promise<void> {
+/** Customize…: the idea as a draft over the box's projects, in New Topic's editor. */
+export function useCustomizeIdea(): (idea: TopicIdea, projects: ResearchProjects) => Promise<void> {
   const navigate = useNavigate();
   const startDraft = useStartTopicDraft();
-  return async (idea) => {
-    if (idea.kind === 'template') {
-      await navigate({
-        to: '/radar/topics/new',
-        search: {
-          ...(idea.project === null ? {} : { project: idea.project }),
-          starter: idea.starter,
-        },
-      });
-      return;
-    }
-    const draft = await startDraft.mutateAsync(
-      ideaDraftBody(idea, idea.project === null ? { all: true } : { ids: [idea.project] }),
-    );
+  return async (idea, projects) => {
+    const draft = await startDraft.mutateAsync(ideaDraftBody(idea, projects));
     claimIdeaBox(draft.id);
     await navigate({
       to: '/radar/topics/$topicId',
       params: { topicId: draft.id },
-      search: { recommended: 1 },
+      search: idea.kind === 'template' ? { starter: idea.starter } : { recommended: 1 },
     });
   };
 }

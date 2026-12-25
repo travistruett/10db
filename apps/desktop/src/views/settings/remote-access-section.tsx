@@ -9,6 +9,7 @@ import { Accordion, Box, Button, CopyButton, Group, NumberInput, Stack, Text } f
 import { IconCheck, IconCircle, IconClock, IconExternalLink, IconX } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { openWebLink } from '../../desktop/tauri';
+import { showPageNotOpened } from '../../shell/page-not-opened';
 import {
   useRequestCertificate,
   useSetSharing,
@@ -42,7 +43,9 @@ function NeedsTailscale({ onGuide }: { readonly onGuide: () => void }) {
         icon: IconExternalLink,
         emphasis: 'filled',
         onClick: () => {
-          openWebLink(TAILSCALE_DOWNLOAD_URL).catch(() => undefined);
+          openWebLink(TAILSCALE_DOWNLOAD_URL).catch(() => {
+            showPageNotOpened(TAILSCALE_DOWNLOAD_URL);
+          });
         },
       }}
       extra={
@@ -172,7 +175,9 @@ function DnsLink() {
         size="compact-sm"
         variant="default"
         onClick={() => {
-          openWebLink(TAILSCALE_DNS_URL).catch(() => undefined);
+          openWebLink(TAILSCALE_DNS_URL).catch(() => {
+            showPageNotOpened(TAILSCALE_DNS_URL);
+          });
         }}
       >
         Open DNS Settings

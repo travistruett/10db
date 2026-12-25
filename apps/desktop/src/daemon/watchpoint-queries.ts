@@ -17,8 +17,6 @@ export const watchpointKeys = {
   all: ['watchpoints'],
   yours: ['watchpoints', 'yours'],
   project: (id: ProjectId) => ['watchpoints', 'project', id] as const,
-  /** Every project's last 30 days: a run's reading or a card's answer refetches them. */
-  allStats: ['watchpoints', 'stats'],
   /** Each watchpoint's last 14 days of cards: an answer refetches it. */
   cost: ['watchpoints', 'cost'],
   /** One project's cards; under {@link watchpointKeys.cost}, so the same refetches reach it. */

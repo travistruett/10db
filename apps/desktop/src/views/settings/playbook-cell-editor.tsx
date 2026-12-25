@@ -5,7 +5,16 @@ import type {
   ProjectId,
   RolePickDto,
 } from '@10db/contracts';
-import { Button, Group, Popover, Stack, Text, Title, UnstyledButton } from '@mantine/core';
+import {
+  Button,
+  Fieldset,
+  Group,
+  Popover,
+  Stack,
+  Text,
+  Title,
+  UnstyledButton,
+} from '@mantine/core';
 import { useState, type ComponentPropsWithRef, type ReactElement } from 'react';
 import { usePersonas } from '../../daemon/persona-queries';
 import { usePlaybook, useSetPlaybook } from '../../daemon/playbook-queries';
@@ -13,7 +22,7 @@ import { formatCost } from './model-format';
 import { settingSummary } from './model-setting-options';
 import { CellFields } from './playbook-cell-fields';
 import { isEmptyCell, noneLabels, ownCell, scopeSource } from './playbook-edits';
-import { rigorLabel } from './rigor-labels';
+import { EFFORT_LABELS, rigorLabel } from './rigor-labels';
 import { ROLES } from './role-labels';
 
 const roleLabel = (cell: PlaybookCellDto): string =>
@@ -23,7 +32,7 @@ const roleLabel = (cell: PlaybookCellDto): string =>
 function resolvedLine(pick: RolePickDto | undefined, names: ReadonlyMap<string, string>): string {
   if (pick === undefined) return 'Reading…';
   if (pick.model === null) return 'Nothing chosen';
-  return `${names.get(pick.model) ?? pick.model}${pick.effort === null ? '' : ` · ${pick.effort}`}`;
+  return `${names.get(pick.model) ?? pick.model}${pick.effort === null ? '' : ` · ${EFFORT_LABELS[pick.effort]}`}`;
 }
 
 /** What a pick costs, when that is known, then why it was chosen. */
@@ -58,7 +67,7 @@ export function PlaybookCellButton({
         ? 'Nothing chosen'
         : (names.get(pick.model) ?? pick.model);
   const setting = settingSummary(cell.model.value ?? { kind: 'automatic' }, names);
-  const detail = `${pick?.effort == null ? '' : `${pick.effort} · `}${setting}${changedHere ? ' · set here' : ''}`;
+  const detail = `${pick?.effort == null ? '' : `${EFFORT_LABELS[pick.effort]} · `}${setting}${changedHere ? ' · set here' : ''}`;
   return (
     <UnstyledButton
       // The popover's target props: its ref, id and aria-haspopup/aria-expanded, which a button allows.
@@ -146,19 +155,22 @@ export function PlaybookCellEditor({
               {pick === undefined ? '' : costLine(pick)}
             </Text>
           </Stack>
-          <CellFields
-            // A saved change remounts the fields, so a draft minimum never outlives the value it edited.
-            key={JSON.stringify(own)}
-            role={cell.role}
-            value={own}
-            personas={personas}
-            accountIds={accountId === null ? null : [accountId]}
-            none={none}
-            comboboxProps={{ withinPortal: false }}
-            onChange={(next) => {
-              set.mutate({ cells: [{ rigor: cell.rigor, role: cell.role, ...next }] });
-            }}
-          />
+          {/* A change sends the whole cell, so the next one waits for this one, or it would undo it. */}
+          <Fieldset variant="unstyled" disabled={set.isPending}>
+            <CellFields
+              // A saved change remounts the fields, so a draft minimum never outlives the value it edited.
+              key={JSON.stringify(own)}
+              role={cell.role}
+              value={own}
+              personas={personas}
+              accountIds={accountId === null ? null : [accountId]}
+              none={none}
+              comboboxProps={{ withinPortal: false }}
+              onChange={(next) => {
+                set.mutate({ cells: [{ rigor: cell.rigor, role: cell.role, ...next }] });
+              }}
+            />
+          </Fieldset>
           {set.isError ? (
             <Text size="xs" c="red" role="alert">
               {`Couldn't save: ${set.error.message}`}

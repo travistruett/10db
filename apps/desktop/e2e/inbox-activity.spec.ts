@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { z } from 'zod';
@@ -56,6 +56,8 @@ let projectId = '';
 
 /** A disposable repository, its git config from nowhere but itself, with the batch's branch cut at `HEAD`. */
 function createRepository(): void {
+  // A retry runs this again, on the repository the first attempt left.
+  rmSync(REPO, { recursive: true, force: true });
   mkdirSync(REPO, { recursive: true });
   const globalConfig = join(E2E_DIR, 'activity-gitconfig');
   writeFileSync(globalConfig, '');

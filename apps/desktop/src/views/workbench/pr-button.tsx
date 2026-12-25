@@ -2,6 +2,7 @@ import {
   PassNoticeKind,
   PassPullRequestGate,
   PassState,
+  type PassPullRequestDto,
   type PassPullRequestPreviewDto,
   type PassViewDto,
 } from '@10db/contracts';
@@ -63,7 +64,7 @@ interface ConfirmProps {
   /** Ready for review, else a draft. */
   readonly ready: boolean;
   readonly onClose: () => void;
-  readonly onOpened: (url: string | null) => void;
+  readonly onOpened: (opened: PassPullRequestDto) => void;
 }
 
 function OpenPullRequestConfirm({ view, preview, ready, onClose, onOpened }: ConfirmProps) {
@@ -90,7 +91,7 @@ function OpenPullRequestConfirm({ view, preview, ready, onClose, onOpened }: Con
               opening
                 .mutateAsync({ passId: view.pass.id, ready })
                 .then((opened) => {
-                  onOpened(opened.url);
+                  onOpened(opened);
                   onClose();
                 })
                 .catch(() => {
@@ -144,16 +145,17 @@ export function usePassPr(view: PassViewDto, now: number) {
   const request = usePrRequest(view.pass.id);
   const state = prState(view, preview.data, request, now);
   const [confirming, setConfirming] = useState<{ readonly ready: boolean } | null>(null);
+  const note = (opened: PassPullRequestDto) => {
+    notePrRequest(view.pass.id, {
+      at: Date.now(),
+      reviews: opened.review === 'started',
+      url: opened.url,
+    });
+  };
   const send = (ready: boolean) => {
     opening
       .mutateAsync({ passId: view.pass.id, ready })
-      .then((opened) => {
-        notePrRequest(view.pass.id, {
-          at: Date.now(),
-          reviews: opened.review === 'started',
-          url: opened.url,
-        });
-      })
+      .then(note)
       .catch(() => {
         // The failure is said from `opening.error`.
       });
@@ -173,9 +175,7 @@ export function usePassPr(view: PassViewDto, now: number) {
         onClose={() => {
           setConfirming(null);
         }}
-        onOpened={(url) => {
-          notePrRequest(view.pass.id, { at: Date.now(), reviews: false, url });
-        }}
+        onOpened={note}
       />
     ) : null;
   // A pass that lands at its close (no GitHub remote, or local delivery) has no pull request at all.

@@ -353,7 +353,6 @@ function LoadedReport({
         {working ? (
           <ReportRunning
             run={run}
-            queuedReason={null}
             onWatch={() => {
               setSessionOpen(true);
             }}

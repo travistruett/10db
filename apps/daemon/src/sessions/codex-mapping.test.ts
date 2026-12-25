@@ -7,6 +7,7 @@ import {
   limitTypeOf,
   mapCodexNotification,
   rateLimitEvents,
+  reachedLimit,
 } from './codex-mapping';
 
 const AT = Date.parse('2026-11-12T10:00:00.000Z');
@@ -684,7 +685,7 @@ describe('mapCodexNotification', () => {
       },
       state,
     );
-    expect(state.lastLimit).toMatchObject({
+    expect(reachedLimit(state.limitWindows.values(), new Date(0))).toMatchObject({
       limitType: 'seven_day',
       resetsAt: new Date(1_800_000_000_000),
     });
@@ -774,7 +775,11 @@ describe('a usage limit', () => {
       { method: 'account/rateLimits/updated', params: { rateLimits: { secondary } } },
       state,
     );
-    expect(state.lastLimit?.limitType).toBe('five_hour');
+    const at = (seconds: number): string | null | undefined =>
+      reachedLimit(state.limitWindows.values(), new Date(seconds * 1_000))?.limitType;
+    expect(at(1_799_999_999)).toBe('five_hour');
+    // Once it has reset it can't be what stopped the session.
+    expect(at(1_800_000_001)).toBe('seven_day');
   });
 });
 

@@ -47,8 +47,6 @@ export interface CodexTurnState {
   baselineFixed: boolean;
   /** The turns this session started: its call count, since Codex reports no per-request figure. */
   turns: number;
-  /** The rate-limit window a hard limit takes its reset from (`reachedLimit` over `limitWindows`). */
-  lastLimit: RateLimitEvent | null;
   /** Each window's last numbers by `limitType`: an update is sparse and may leave a window out. */
   limitWindows: Map<string | null, RateLimitEvent>;
   /**
@@ -89,7 +87,6 @@ export function createTurnState(): CodexTurnState {
     latest: { input: 0, cached: 0, cacheWrite: 0, output: 0 },
     baselineFixed: false,
     turns: 0,
-    lastLimit: null,
     limitWindows: new Map(),
     recorded: [],
     texts: new Map(),
@@ -177,13 +174,14 @@ export function rateLimitEvents(snapshot: RateLimitSnapshotValue): readonly Rate
 }
 
 /**
- * The window a hard stop is on: of those at 100% or more the one that resets last, else the fullest.
- * The secondary window comes last but is not the one reached because of it.
+ * The window a hard stop at `now` is on: of those at 100% or more the one that resets last, else the fullest.
+ * The secondary window comes last but is not the one reached because of it. One that has reset since says nothing.
  */
-export function reachedLimit(events: readonly RateLimitEvent[]): RateLimitEvent | null {
+export function reachedLimit(events: Iterable<RateLimitEvent>, now: Date): RateLimitEvent | null {
   const used = (e: RateLimitEvent): number => e.utilization ?? 0;
   const resets = (e: RateLimitEvent): number => e.resetsAt?.getTime() ?? 0;
-  const [first] = [...events].sort((a, b) =>
+  const standing = [...events].filter((e) => e.resetsAt === null || e.resetsAt > now);
+  const [first] = standing.sort((a, b) =>
     used(a) >= 1 && used(b) >= 1 ? resets(b) - resets(a) : used(b) - used(a),
   );
   return first ?? null;
@@ -475,7 +473,6 @@ export function mapCodexNotification(
       if (!parsed.success) return [];
       const events = rateLimitEvents(parsed.data.rateLimits);
       for (const event of events) state.limitWindows.set(event.limitType, event);
-      state.lastLimit = reachedLimit([...state.limitWindows.values()]);
       return events;
     }
   }

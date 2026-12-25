@@ -44,6 +44,12 @@ export function PicturesLine({
   if (copy.wait?.kind === PassCopyWaitKind.WorkItOut)
     return <WorkItOutWait pass={pass} onRetry={onRetry} />;
   const memory = copy.wait?.kind === PassCopyWaitKind.Memory ? copy.wait : null;
+  const refused =
+    refusal === null ? null : (
+      <Text size="xs" c="red" role="alert">
+        {refusal}
+      </Text>
+    );
   if (memory !== null)
     return (
       <Stack gap={4}>
@@ -73,6 +79,7 @@ export function PicturesLine({
             }}
           />
         )}
+        {refused}
       </Stack>
     );
   const { verdict } = copy;
@@ -106,11 +113,7 @@ export function PicturesLine({
           {shared ? 'Try Again' : 'Recheck Page'}
         </Button>
       </Group>
-      {refusal === null ? null : (
-        <Text size="xs" c="red" role="alert">
-          {refusal}
-        </Text>
-      )}
+      {refused}
     </Stack>
   );
 }

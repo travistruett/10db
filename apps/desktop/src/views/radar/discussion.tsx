@@ -28,6 +28,7 @@ import {
   type DraftChange,
 } from '../../conversation/drafts';
 import { itemEntries } from '../../conversation/item-entries';
+import { streamingOf } from '../../conversation/live-items';
 import type { Streaming } from '../../conversation/working-line';
 import { useChat, usePatchChat, useReadChat } from '../../daemon/chat-queries';
 import {
@@ -135,23 +136,20 @@ export function DiscussionThread({
       if (text !== null) shown.push({ ...item, text });
     }
   }
-  const entries = itemEntries(shown, live, {
+  // A finished item stays in the live store, so what is stored comes out of it: a hidden offer's
+  // call would else be drawn again, and a finished reply or call would read as still streaming.
+  const stored = new Set(items.map((item) => item.id));
+  const unfiled = new Map([...live].filter(([id]) => !stored.has(id)));
+  const entries = itemEntries(shown, unfiled, {
     sendNow: () => undefined,
     label: caps.label,
     receipts: caps.receipts,
     working: WORKING.has(conversation.state),
     cards: open,
   });
-  const last = [...live.values()].at(-1);
-  const streaming: Streaming =
-    last === undefined
-      ? null
-      : last.kind === 'agent_message'
-        ? 'text'
-        : last.kind === 'reasoning'
-          ? 'reasoning'
-          : 'tool';
-  const tool = last?.kind === 'tool_call' && last.call !== null ? toolDoing(last.call) : undefined;
+  const now = streamingOf(live, stored);
+  const streaming: Streaming = now.streaming;
+  const tool = now.call === null ? undefined : toolDoing(now.call);
   const body = (
     <Box className={classes['thread']} role="region" aria-label="Discussion">
       <Box className={classes['bar']} data-plain={hideable ? undefined : ''}>

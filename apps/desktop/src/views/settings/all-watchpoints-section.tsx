@@ -103,7 +103,9 @@ export function LibraryItems({
             {starter.label}
           </Text>
           {found === undefined ||
-          (found.state === WatchpointCoverageState.Counted && found.files === 0) ? null : (
+          (found.state === WatchpointCoverageState.Counted &&
+            found.files === 0 &&
+            !found.partial) ? null : (
             <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
               {countWords(found)}
             </Text>

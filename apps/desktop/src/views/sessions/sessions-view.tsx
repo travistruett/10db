@@ -246,6 +246,7 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
     rows,
     folded,
     selected,
+    addressed: wanted ?? selected?.key ?? null,
     chatCount: chats.length,
     onSelect: select_,
     onNoneLeft: openFreshAfter,
@@ -315,7 +316,14 @@ export function SessionsView({ search, onSearch }: SessionsViewProps) {
 
   /** A session the panel's search found opens where it is, whether it was open, closed or archived. */
   const openFound = async (chat: ChatDto): Promise<void> => {
-    await bringBack(chat);
+    closing.setNotice(null);
+    try {
+      await bringBack(chat);
+    } catch (error) {
+      // The search has cleared by now, so the refusal is said where an archive's is.
+      closing.setNotice(error instanceof Error ? error.message : String(error));
+      return;
+    }
     onSearch({ chat: chat.id }, false);
   };
 

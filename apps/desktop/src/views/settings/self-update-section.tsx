@@ -237,9 +237,16 @@ export function SelfUpdateSection() {
                       : 'Update waiting'
           }
           description={
-            <Text size="sm" c="dimmed" role="status" aria-label="Update status">
-              {progress}
-            </Text>
+            <>
+              <Text size="sm" c="dimmed" role="status" aria-label="Update status">
+                {progress}
+              </Text>
+              {installNow.isError ? (
+                <Text size="sm" c="red" role="alert">
+                  {installNow.error.message}
+                </Text>
+              ) : null}
+            </>
           }
         >
           {canInstallNow ? (

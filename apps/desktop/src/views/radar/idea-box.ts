@@ -26,12 +26,6 @@ export function claimIdeaBox(topicId: string): void {
   if (kept !== null) draftId = topicId;
 }
 
-/** A template's draft is made by the editor's route; it is the idea's draft when it is for the kept template. */
-export function claimTemplateIdeaBox(topicId: string, starter: string | undefined): void {
-  if (kept?.idea.kind === 'template' && kept.idea.starter === starter && draftId === null)
-    draftId = topicId;
-}
-
 /** Whether this draft was made from the idea in the box, so it offers Back. */
 export function hasKeptIdeaBox(topicId: string): boolean {
   return kept !== null && draftId === topicId;

@@ -23,6 +23,7 @@ import { SourcedNumber } from './sourced-number';
 import { RightsizingChart } from './rightsizing-chart';
 import { DotsMode, intelligenceAxis, rightsizingSeries } from './rightsizing-series';
 import { ROLES } from './role-labels';
+import { EFFORT_LABELS } from './rigor-labels';
 
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -160,7 +161,7 @@ function Efforts({ row }: { readonly row: ModelRowDto }) {
           .sort((a, b) => EFFORT_ORDER.indexOf(a.effort) - EFFORT_ORDER.indexOf(b.effort))
           .map((e) => (
             <Table.Tr key={e.profileId}>
-              <Table.Td>{e.effort}</Table.Td>
+              <Table.Td>{EFFORT_LABELS[e.effort]}</Table.Td>
               <Table.Td ta="right">
                 <SourcedNumber
                   text={formatScore(e.intelligence)}

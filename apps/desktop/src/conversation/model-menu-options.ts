@@ -1,5 +1,6 @@
 import { Effort, type ModelRowDto, type ShapeModelOption } from '@10db/contracts';
 import { LIST_TIER_ORDER, modelLabel } from '../views/settings/model-setting-options';
+import { EFFORT_LABELS } from '../views/settings/rigor-labels';
 
 /** Most models the menu lists before More models. */
 export const MAIN_MODELS_MAX = 4;
@@ -23,9 +24,9 @@ export function effortsOfAny(
   return Object.values(Effort).filter((e) => offered.has(e));
 }
 
-/** An effort as the menu words it: "xhigh" reads "Xhigh". */
+/** An effort as the app words it: "xhigh" reads "Extra High". */
 export function effortLabel(effort: Effort): string {
-  return effort.charAt(0).toUpperCase() + effort.slice(1);
+  return EFFORT_LABELS[effort];
 }
 
 /** A model as the menu words it, else its id while the list loads. */

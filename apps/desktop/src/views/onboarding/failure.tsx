@@ -1,5 +1,6 @@
 import type { OnboardingRunDto } from '@10db/contracts';
 import { Anchor, Button, Code, Group, Stack, Text } from '@mantine/core';
+import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useOnboardingActions } from '../../daemon/onboarding-queries';
 import { CodeSpans } from '../../shell/code-spans';
@@ -7,10 +8,19 @@ import { stoppedAt } from './stopped-at';
 
 /**
  * A failed run: what stopped it in a few words, the one question it needs decided when it has one, a single
- * action (Allow the refused hosts and set up again, or just Set Up Again), and the full account under Details.
+ * action (Allow the refused hosts and set up again, or just Set Up Again), Open as a Task to have it worked on from
+ * the Board, and the full account under Details.
  */
-export function Failure({ run }: { readonly run: OnboardingRunDto }) {
+export function Failure({
+  run,
+  onOpened,
+}: {
+  readonly run: OnboardingRunDto;
+  /** Told the Board is showing the task, for a holder that would cover it. */
+  readonly onOpened?: (() => void) | undefined;
+}) {
   const actions = useOnboardingActions(run.projectId);
+  const navigate = useNavigate();
   const [details, setDetails] = useState(false);
   const { failure } = run;
   if (failure === null) return null;
@@ -65,9 +75,24 @@ export function Failure({ run }: { readonly run: OnboardingRunDto }) {
             Set Up Again
           </Button>
         )}
-        {(pending.error ?? actions.retry.error) === null ? null : (
+        <Button
+          variant="subtle"
+          color="gray"
+          loading={actions.openAsTask.isPending}
+          onClick={() => {
+            actions.openAsTask.mutate(undefined, {
+              onSuccess: ({ taskId }) => {
+                void navigate({ to: '/board', search: { task: taskId } });
+                onOpened?.();
+              },
+            });
+          }}
+        >
+          Open as a Task
+        </Button>
+        {(pending.error ?? actions.retry.error ?? actions.openAsTask.error) === null ? null : (
           <Text size="xs" c="red" role="alert">
-            {(pending.error ?? actions.retry.error)?.message}
+            {(pending.error ?? actions.retry.error ?? actions.openAsTask.error)?.message}
           </Text>
         )}
       </Group>

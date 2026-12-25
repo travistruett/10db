@@ -178,7 +178,10 @@ export function WorkItOut({ projectId, place, onBackground, onHide }: WorkItOutP
           )}
         </Stack>
       )}
-      {current.state === OnboardingState.Failed ? <Failure run={current} /> : null}
+      {current.state === OnboardingState.Failed ? (
+        // In the new project's modal the task opens behind it, so the modal closes.
+        <Failure run={current} onOpened={place === 'add_project' ? onBackground : undefined} />
+      ) : null}
       {running ? (
         <Group gap="sm">
           {place === 'add_project' ? (

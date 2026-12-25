@@ -11,6 +11,7 @@ import { Anchor, Button, Group, Stack, Text } from '@mantine/core';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAccounts } from '../../daemon/account-queries';
+import { DaemonRequestError } from '../../daemon/client';
 import { usePatchJudge } from '../../daemon/judge-queries';
 import { AccountSelect } from './account-select';
 import { AccountStatus, accountStatus } from './accounts/account-status';
@@ -189,6 +190,13 @@ export function PaidBy({
             {status.account === null ? null : (
               <PaidByState account={status.account} dto={picked} off={status.off} />
             )}
+            {patch.isError ? (
+              <Text size="xs" c="red" role="alert">
+                {patch.error instanceof DaemonRequestError
+                  ? patch.error.message
+                  : "Couldn't reach the daemon."}
+              </Text>
+            ) : null}
           </Stack>
         ) : (
           <Stack gap="xs" align="flex-end">

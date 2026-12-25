@@ -96,7 +96,7 @@ export function TierOverrides({
         </Text>
         <Text size="xs" c="dimmed">
           Automatic lets 10db choose the model for each tier. Pick one to run that tier on it
-          instead. Frontier model: leave blank to use the Capable model.
+          instead. A Frontier model left on Automatic follows the Capable one you pick.
         </Text>
       </div>
       {TIERS.map((tier) => (

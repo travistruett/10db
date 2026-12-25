@@ -5,12 +5,14 @@ import {
   KnowledgeState,
   NO_TAGS,
   type DecisionItem,
+  type KnowledgeItemDto,
   type KnowledgeTags,
   type PrincipleItem,
   type ProjectViewDto,
   type ProposalDto,
 } from '@10db/contracts';
 import { ActionIcon, Button, Group, Menu } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import { IconDots } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import {
@@ -23,7 +25,7 @@ import {
   useSupersedePrinciple,
 } from '../../daemon/knowledge-queries';
 import { DecisionDialog } from './decision-dialog';
-import { PrincipleDialog } from './principle-dialog';
+import { PrincipleDialog, refusedAsTheSaveWouldBe } from './principle-dialog';
 import { ReasonDialog } from './reason-dialog';
 import { placeOf, recordTarget } from './record-target';
 import { RemoveDialog } from './remove-dialog';
@@ -341,7 +343,21 @@ export function ProposalActions({
   };
   const openAccept = async (): Promise<void> => {
     setOpening(true);
-    const replaces = await previews.accept(proposal.id, {}).catch(() => null);
+    let replaces: KnowledgeItemDto | null = null;
+    try {
+      replaces = await previews.accept(proposal.id, {});
+    } catch (failure) {
+      // With the replaced rule unread, accepting with the proposal's tags would untag it.
+      if (!refusedAsTheSaveWouldBe(failure)) {
+        setOpening(false);
+        notifications.show({
+          color: 'red',
+          title: "Couldn't open the proposal",
+          message: 'Its tags could not be checked. Try again.',
+        });
+        return;
+      }
+    }
     setOpening(false);
     setTags(replaces?.tags ?? principle.tags);
     setOpen(Open.Accept);

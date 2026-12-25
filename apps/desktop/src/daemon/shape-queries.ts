@@ -1,3 +1,4 @@
+import { notifications } from '@mantine/notifications';
 import {
   type ChatId,
   type ConversationFileId,
@@ -182,6 +183,13 @@ export function useApproveAttachment(shapeId: ShapeId) {
       );
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: shapeKeys.all }),
+    onError: (error) => {
+      notifications.show({
+        color: 'red',
+        title: "Couldn't change the approval",
+        message: error.message,
+      });
+    },
   });
 }
 

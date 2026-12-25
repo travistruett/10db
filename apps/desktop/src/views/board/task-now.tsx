@@ -1,19 +1,12 @@
-import { StepRole, type StepFinding, type WorkstreamStep } from '@10db/contracts';
+import type { StepFinding, WorkstreamStep } from '@10db/contracts';
 import { Button, Group, Stack, Text, Textarea, Tooltip } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { useNow } from '../../shell/relative';
 import { ShowAllFold } from '../../shell/show-all-fold';
+import { STEP_LABEL } from './step-names';
 import classes from './task-drawer.module.css';
 import type { TaskHeadline } from './task-headline';
 import type { TaskAction, TaskActions } from './use-task-actions';
-
-const STEP_NAMES: Readonly<Record<StepRole, string>> = {
-  [StepRole.Plan]: 'Plan',
-  [StepRole.PlanReview]: 'Plan review',
-  [StepRole.Implement]: 'Build',
-  [StepRole.Review]: 'Review',
-  [StepRole.Qa]: 'Test',
-};
 
 /** The run's steps by name, filled up to the one under way, with how long that one has run. */
 function StepTrack({
@@ -41,7 +34,7 @@ function StepTrack({
         >
           <span />
           <Text size="xs" mt={4} truncate {...(index === at ? { fw: 500 } : { c: 'dimmed' })}>
-            {STEP_NAMES[step.role]}
+            {STEP_LABEL[step.role]}
             {index === at && minutes > 0 ? `, ${String(minutes)} min` : ''}
           </Text>
         </div>
@@ -144,7 +137,8 @@ export function TaskNow({
   readonly links?: ReactNode;
 }) {
   const { now, retryNote, answer } = actions;
-  const [noting, setNoting] = useState(false);
+  // A note already typed comes back with its field, so no Retry sends words the builder can't see.
+  const [noting, setNoting] = useState(() => (retryNote?.value ?? '') !== '');
   return (
     <Stack gap="md" data-testid="task-now" data-color={headline.color}>
       <Stack gap={4}>

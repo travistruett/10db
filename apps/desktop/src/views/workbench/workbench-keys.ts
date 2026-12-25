@@ -54,7 +54,9 @@ export function workbenchKey(press: KeyPress, place: KeyPlace): WorkbenchKey | n
   // ⌘L types nothing, so it copies from the composer too.
   if (command && !press.shiftKey && !press.altKey && press.key.toLowerCase() === 'l')
     return WorkbenchKey.CopyLink;
-  if (command && !press.shiftKey && !press.altKey && press.key.toLowerCase() === 'e')
+  // In a field, Control+E is macOS's move to the end of the line.
+  const lineEnd = press.ctrlKey && place.editing;
+  if (command && !lineEnd && !press.shiftKey && !press.altKey && press.key.toLowerCase() === 'e')
     return WorkbenchKey.OpenFiles;
   if (command || press.altKey || press.shiftKey) return null;
   if (place.editing) return press.key === 'Escape' ? WorkbenchKey.LeaveField : null;

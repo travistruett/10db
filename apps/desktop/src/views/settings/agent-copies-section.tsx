@@ -1,5 +1,5 @@
 import { AGENT_UPDATE_SWITCH, AgentCopyState, ToolName, type AgentCopy } from '@10db/contracts';
-import { Badge, Box, Button, Group, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Badge, Box, Button, Group, Stack, Switch, Text } from '@mantine/core';
 import { useId } from 'react';
 import { useFetchAgentAgain, useSetAgentUpdates, useSystemCheck } from '../../daemon/queries';
 import { fromNow, useNow } from '../../shell/relative';
@@ -175,6 +175,7 @@ export function AgentCopiesSection() {
           );
         })}
       </SettingsCard>
+      {fetchAgain.isError ? <Alert color="red">{fetchAgain.error.message}</Alert> : null}
     </Stack>
   );
 }

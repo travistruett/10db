@@ -56,7 +56,7 @@ export function RunOnceDrawer({
             <PageLoading shape={PageLoadingShape.Cards} rows={2} label="Loading the report" />
           ) : data.run.state === ResearchRunState.Queued ||
             data.run.state === ResearchRunState.Running ? (
-            <ReportRunning run={data.run} queuedReason={null} />
+            <ReportRunning run={data.run} />
           ) : data.run.state === ResearchRunState.Failed ? (
             <ReportFailed run={data.run} />
           ) : (

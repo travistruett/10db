@@ -363,6 +363,8 @@ export function checkGeneral(
   const harnessText = values.claudeHarnessSettings.trim();
   const harnessProblem = harnessText === '' ? null : claudeHarnessNotes(harnessText).invalid;
   if (harnessProblem !== null) errors.claudeHarnessSettings = harnessProblem;
+  const readySelectorText = values.readySelector.trim();
+  if (readySelectorText.includes('>>')) errors.readySelector = 'Use plain CSS: no >> chains';
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   const patch: { -readonly [K in keyof ProjectPatch]: ProjectPatch[K] } = {};
@@ -435,8 +437,6 @@ export function checkGeneral(
   if (copyTeardownCommand !== commands.copyTeardownCommand)
     patch.copyTeardownCommand = copyTeardownCommand;
   if (values.copiesRunApp !== commands.copiesRunApp) patch.copiesRunApp = values.copiesRunApp;
-  const readySelectorText = values.readySelector.trim();
-  if (readySelectorText.includes('>>')) errors.readySelector = 'Use plain CSS: no >> chains';
   const address = appUrl?.success ? appUrl.data : null;
   if (address !== project.appUrl) patch.appUrl = address;
   const devLogin = values.devLoginCommand.trim();

@@ -46,23 +46,32 @@ function FindingPicture() {
   );
 }
 
-/** The four ways a finding ends. */
+/** A finding's foot: the box that asks about it, over the ways it ends. */
 function ActionsPicture() {
   return (
-    <Group gap={6} p={10} wrap="nowrap" style={STILL_SURFACE}>
-      <Button size="compact-xs" variant="default" tabIndex={-1}>
-        Discuss
-      </Button>
-      <Button size="compact-xs" variant="default" tabIndex={-1}>
-        Not Now
-      </Button>
-      <Button size="compact-xs" tabIndex={-1}>
-        Make a Task
-      </Button>
-      <Badge size="xs" variant="light" color="gray">
-        Task made
-      </Badge>
-    </Group>
+    <Stack gap={6} p={10} style={STILL_SURFACE}>
+      <Text
+        fz={11}
+        c="dimmed"
+        px={8}
+        py={4}
+        bd="1px solid var(--mantine-color-default-border)"
+        bdrs="sm"
+      >
+        Ask about this finding…
+      </Text>
+      <Group gap={6} wrap="nowrap">
+        <Button size="compact-xs" variant="default" tabIndex={-1}>
+          Not Now
+        </Button>
+        <Button size="compact-xs" tabIndex={-1}>
+          Make a Task
+        </Button>
+        <Badge size="xs" variant="light" color="gray">
+          Task made
+        </Badge>
+      </Group>
+    </Stack>
   );
 }
 

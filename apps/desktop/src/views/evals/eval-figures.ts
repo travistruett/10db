@@ -16,7 +16,10 @@ export function modelCostsText(models: readonly EvalModelResultDto[]): string {
 
 export function latencyText(ms: number | null): string {
   if (ms === null) return '—';
-  return ms < 1000 ? `${String(Math.round(ms))} ms` : `${(ms / 1000).toPrecision(2)} s`;
+  if (ms < 1000) return `${String(Math.round(ms))} ms`;
+  const seconds = ms / 1000;
+  // Two figures under 10 seconds; past 100 that would be exponent notation, so whole seconds from 10.
+  return seconds < 10 ? `${seconds.toPrecision(2)} s` : `${String(Math.round(seconds))} s`;
 }
 
 const DAY = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
