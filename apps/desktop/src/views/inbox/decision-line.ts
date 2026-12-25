@@ -4,6 +4,7 @@ import {
   AcceptanceVerdict,
   InboxKind,
   ProposalKind,
+  WatchpointCardDetail,
   type InboxItemDto,
 } from '@10db/contracts';
 import { isPrincipleCard, isProductCallCard, isTryItCard } from './permission-labels';
@@ -50,6 +51,15 @@ function acceptanceLine(item: InboxItemDto): string {
 const WATCHPOINT_LINE =
   'Nothing is waiting on this. Looks Right records it as a decision; Send Back files a follow-up task.';
 
+/** A card that holds a pull request offers Merge and Send Back in place of Looks Right. */
+const HELD_WATCHPOINT_LINE =
+  'The pull request waits for your answer. Merge lets it go on; Send Back closes it and files a follow-up task.';
+
+function watchpointLine(item: InboxItemDto): string {
+  const detail = WatchpointCardDetail.safeParse(item.detail);
+  return detail.success && detail.data.held !== undefined ? HELD_WATCHPOINT_LINE : WATCHPOINT_LINE;
+}
+
 /** A line of several, one per button, as "Name: what it does". */
 function flagLine(item: InboxItemDto, facts: DecisionFacts): string | null {
   const { retry, abandon } = facts.batch ?? { retry: false, abandon: false };
@@ -91,7 +101,7 @@ export function decisionLine(item: InboxItemDto, facts: DecisionFacts = {}): str
     case InboxKind.Acceptance:
       return acceptanceLine(item);
     case InboxKind.Watchpoint:
-      return WATCHPOINT_LINE;
+      return watchpointLine(item);
     case InboxKind.Check:
       // The card's body says how many commits are ready.
       return 'Looks Good merges the work and finishes the task.';
