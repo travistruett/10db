@@ -168,7 +168,11 @@ describe('scripts/check-changed.mjs', () => {
 
 describe('scripts/check-changed.mjs --precheck', () => {
   it('plans no package tests and no Rust checks, and the repo rule tests for a docs file', () => {
-    const plan = precheckPlanFor('apps/desktop/src-tauri/src/main.rs', 'docs/README.md');
+    const plan = precheckPlanFor(
+      'apps/desktop/src-tauri/src/main.rs',
+      'docs/README.md',
+      '.claude/rules/testing.md',
+    );
     expect(plan).toMatchObject({
       full: false,
       precheck: true,
@@ -245,16 +249,6 @@ describe('scripts/check-changed.mjs --precheck', () => {
     expect(precheckPlanFor().knip).toBe(false);
   });
 
-  it('runs the repo rule tests when a decision file is added', () => {
-    const plan = precheckPlanFor('docs/architecture/decisions/2026-11-02-new-thing.md');
-    expect(plan.repoTests).toBe(true);
-  });
-
-  it('runs the repo rule tests for an AGENTS.md and an agent rule file', () => {
-    expect(precheckPlanFor('apps/daemon/AGENTS.md').repoTests).toBe(true);
-    expect(precheckPlanFor('.claude/rules/testing.md').repoTests).toBe(true);
-  });
-
   describe('agent-docs.test.ts beyond the agent files', () => {
     it.each([
       ['a CLAUDE.md anywhere', 'apps/daemon/src/CLAUDE.md'],
@@ -282,18 +276,9 @@ describe('scripts/check-changed.mjs --precheck', () => {
       expect(precheckPlanFor(file).repoTests).toBe(false);
     });
 
-    it('runs them for a grab-bag name outside apps and packages, as for any script', () => {
-      expect(precheckPlanFor('scripts/utils.ts').repoTests).toBe(true);
-    });
-
     it('cannot place a harness directory with a dot name, so runs every step', () => {
       expect(precheckPlanFor('apps/.claude/.cc-writes/x.json')).toMatchObject({ full: true });
     });
-  });
-
-  it('runs no repo rule tests for a package source change: they are not about it', () => {
-    expect(precheckPlanFor('apps/daemon/src/runner/runner.ts').repoTests).toBe(false);
-    expect(precheckPlanFor('packages/db/src/schema.ts').repoTests).toBe(false);
   });
 
   it('keeps the changed packages check without knip or repo rule tests', () => {

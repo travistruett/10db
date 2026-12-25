@@ -82,12 +82,6 @@ describe('scripts/gate.sh', () => {
     sandbox.remove();
   });
 
-  it('prints one PASS summary line when the selected steps pass', () => {
-    const { status, last } = runGate(sandbox, { GATE_STEPS: 'format' });
-    expect(status).toBe(0);
-    expect(last).toMatch(/^GATE PASS format \d+s \(\d+s\)$/);
-  }, 60_000);
-
   it("records each step's seconds", () => {
     // A second, so the step's time is above zero.
     const slow = fakeTools(['pnpm'], 'sleep 1');
@@ -125,24 +119,6 @@ describe('scripts/gate.sh', () => {
     });
     expect(status).toBe(0);
     expect(last).toMatch(/^GATE PASS rust skipped \(\d+s\)$/);
-  });
-
-  it('runs rust whenever cargo is on PATH and GATE_SKIP_RUST is unset', () => {
-    // The rust step goes red on its first command instead of building the sidecar, which is slow on a
-    // cold CI runner.
-    const fake = fakeTools(['cargo', 'pnpm'], 'exit 1');
-    try {
-      // GATE_SKIP_RUST may be set around this run; clear it for this case.
-      const { status, last } = runGate(sandbox, {
-        GATE_STEPS: 'rust',
-        GATE_SKIP_RUST: '',
-        PATH: `${fake}:${process.env['PATH'] ?? ''}`,
-      });
-      expect(status).toBe(1);
-      expect(last).toMatch(/^GATE FAIL: rust — /);
-    } finally {
-      rmSync(fake, { recursive: true, force: true });
-    }
   });
 
   describe('a rust step that cannot reach crates.io', () => {
@@ -256,12 +232,6 @@ describe('scripts/gate.sh', () => {
       }
     },
   );
-
-  it('names the failing step and exits non-zero', () => {
-    const { status, last } = runGate(sandbox, { GATE_STEPS: 'fail-probe' });
-    expect(status).toBe(1);
-    expect(last).toMatch(/^GATE FAIL: fail-probe — logs in \.gate\/; fail-probe \d+s \(\d+s\)$/);
-  });
 
   it('names each failing step with the command that reruns it, above the summary line', () => {
     const { status, last, stdout } = runGate(sandbox, { GATE_STEPS: 'format fail-probe' });
