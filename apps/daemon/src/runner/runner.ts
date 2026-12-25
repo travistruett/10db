@@ -2795,11 +2795,7 @@ export function createRunner(opts: RunnerOptions): Runner {
    * decision is off, the base is unknown or git can't be read: it never fails or delays a step past the
    * judge's own timeouts.
    */
-  async function testValueFlags(
-    row: WorkstreamRow,
-    checkout: string,
-    signal?: AbortSignal,
-  ): Promise<TestValueFlag[]> {
+  async function testValueFlags(row: WorkstreamRow, checkout: string): Promise<TestValueFlag[]> {
     if (row.baseHead === null) return [];
     try {
       const { head, commits } = await ownWork(ownDeps, row, checkout, row.baseHead);
@@ -2816,7 +2812,6 @@ export function createRunner(opts: RunnerOptions): Runner {
           head,
           commits: new Set(commits),
           taskId: row.taskId,
-          ...(signal === undefined ? {} : { signal }),
         },
       );
     } catch (error) {
