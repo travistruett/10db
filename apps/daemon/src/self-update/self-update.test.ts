@@ -323,19 +323,6 @@ describe('with automatic install off', () => {
       Promise.resolve(world.calls.filter((c) => c === 'apply').length === 2),
     );
   });
-
-  it('records the build an install took to, until the builder dismisses it', () => {
-    state.write((ctx) => {
-      setAppSetting(ctx, SELF_UPDATE_APPLYING_KEY, { head: RUNNING, commit: RUNNING });
-    });
-    const update = make();
-    update.settle();
-    expect(update.status().updatedTo).toBe(RUNNING);
-    // A later start still says it, until dismissed.
-    expect(make().status().updatedTo).toBe(RUNNING);
-    update.dismissUpdated();
-    expect(update.status().updatedTo).toBeNull();
-  });
 });
 
 describe('a drain past its limit', () => {

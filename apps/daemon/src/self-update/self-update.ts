@@ -81,8 +81,6 @@ export const SELF_UPDATE_REFUSED_KEY = 'self_update.refused_over';
  * update while main's head is still that commit, until the builder touches the switch.
  */
 export const SELF_UPDATE_ROLLED_BACK_KEY = 'self_update.rolled_back_from';
-/** The commit an install took the app to, which the app says until the builder dismisses it. */
-const SELF_UPDATE_UPDATED_TO_KEY = 'self_update.updated_to';
 
 /** The GitHub repository (`owner/name`) the builds come from: the one the app was built for. */
 export interface UpdateTarget {
@@ -296,8 +294,6 @@ export interface SelfUpdate {
    * update that failed again. Does nothing when no update is available.
    */
   installNow(): void;
-  /** The builder has read that 10db updated. */
-  dismissUpdated(): void;
   status(): SelfUpdateProgress;
 }
 
@@ -308,8 +304,6 @@ export interface SelfUpdateProgress {
   readonly readyCommit: string | null;
   /** The builder asked for the update, and it has neither installed nor failed. */
   readonly installRequested: boolean;
-  /** The running build, when an install put it there and the builder has not dismissed that. */
-  readonly updatedTo: string | null;
   /** When the build was staged and began to wait for an idle moment; null with no staged build. */
   readonly waitingSince: Date | null;
   readonly draining: boolean;
@@ -1450,7 +1444,6 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         // The merges of the next window come in one install, counted from this one.
         state.write((ctx) => {
           setAppSetting(ctx, SELF_UPDATE_INSTALLED_AT_KEY, deps.clock.now().getTime());
-          setAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY, marker.commit);
           // Failures in a row end with an install that took.
           deleteAppSetting(ctx, SELF_UPDATE_FAILURES_KEY);
         });
@@ -1514,20 +1507,10 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         if (!stopped) logger.error({ err: error }, 'the self-update check failed');
       });
     },
-    dismissUpdated() {
-      state.write((ctx) => {
-        deleteAppSetting(ctx, SELF_UPDATE_UPDATED_TO_KEY);
-      });
-    },
     status: () => ({
       availableCommit: available,
       readyCommit: available === null ? null : (staged?.commit ?? null),
       installRequested: requested,
-      updatedTo:
-        deps.runningCommit !== null &&
-        getAppSetting(state.db, SELF_UPDATE_UPDATED_TO_KEY) === deps.runningCommit
-          ? deps.runningCommit
-          : null,
       waitingSince,
       draining: drainingSince !== null,
       drainingSince,

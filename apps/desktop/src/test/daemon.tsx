@@ -206,7 +206,6 @@ export function baseHandlers(
           availableCommit: null,
           readyCommit: null,
           installRequested: false,
-          updatedTo: null,
           notInstalling: null,
           waitMinutes: 15,
           waitingSince: null,

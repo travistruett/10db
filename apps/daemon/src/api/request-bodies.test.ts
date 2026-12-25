@@ -137,7 +137,6 @@ const NO_BODY: Readonly<Record<string, string>> = {
   'DELETE /activity/:seq/ask-next-time': 'the path names the row',
   'POST /system/agents/:tool/fetch-again': 'the path names the agent',
   'POST /settings/self-update/install-now': 'installs the update already fetched',
-  'POST /settings/self-update/dismiss-updated': 'dismisses the one notice',
   'POST /events/ticket': 'mints a ticket',
 };
 

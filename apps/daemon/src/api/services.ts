@@ -442,8 +442,6 @@ export interface SelfUpdateServices {
   setSelfUpdateWait(minutes: number | null): SelfUpdateStatusDto;
   /** Update or Install Now: the builder asks for the staged update, and the factory drains for it. */
   installNow(): SelfUpdateStatusDto;
-  /** The builder has read that 10db updated. */
-  dismissUpdated(): SelfUpdateStatusDto;
 }
 
 /** Removing a task that hasn't run. */

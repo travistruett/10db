@@ -3945,10 +3945,6 @@ export function createApp(deps: ApiDeps) {
       if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
       return c.json(deps.selfUpdate.installNow());
     })
-    .post('/settings/self-update/dismiss-updated', (c) => {
-      if (!deps.selfUpdate) return c.json({ error: 'not_implemented' }, 501);
-      return c.json(deps.selfUpdate.dismissUpdated());
-    })
     .get('/settings/band-trial', (c) => c.json(deps.services.bandTrial()))
     .get('/settings/keep-awake', (c) => c.json(deps.services.keepAwake()))
     .put(

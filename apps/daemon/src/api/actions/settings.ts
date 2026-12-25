@@ -89,11 +89,6 @@ export const SETTINGS_ACTIONS = {
     did: 'had 10db install the update that waited',
     who: Who.AskFirst,
   },
-  'POST /settings/self-update/dismiss-updated': {
-    name: 'settings.dismiss-updated-notice',
-    says: 'Dismiss the notice that 10db was updated',
-    who: Who.Window,
-  },
   'GET /settings/keep-awake': {
     name: 'settings.get-keep-awake',
     says: 'See whether 10db keeps this Mac awake',
