@@ -213,18 +213,11 @@ export const GoalProgress = z.object({
   inReview: z.int().min(0),
   /** Tasks that are not cancelled. */
   total: z.int().min(0),
-  /** Cancelled tasks, listed in the goal's drawer. */
-  cancelled: z.array(z.object({ taskId: TaskId, title: z.string() })),
 });
 export type GoalProgress = z.infer<typeof GoalProgress>;
 
 export const DigestWorkingNow = z.object({
-  workstreamId: WorkstreamId,
-  taskId: TaskId,
   taskTitle: z.string(),
-  persona: z.string(),
-  model: z.string(),
-  effort: z.enum(Effort),
   stepNumber: z.int().min(1),
   stepCount: z.int().min(1),
 });
@@ -242,9 +235,6 @@ export const DigestWaitingOn = z.object({
   inboxItemId: InboxItemId,
   taskId: TaskId,
   title: z.string(),
-  /** Null when the card has no assignee of its own: it is the owner's. */
-  assigneeId: PersonId.nullable(),
-  assigneeName: z.string(),
   at: Timestamp,
 });
 export type DigestWaitingOn = z.infer<typeof DigestWaitingOn>;

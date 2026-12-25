@@ -6,7 +6,6 @@ import {
   InboxState,
   LANE_STATES,
   PullRequestState,
-  ROLE_LABEL,
   TaskStatus,
   WorkstreamState,
   Delivery,
@@ -193,8 +192,6 @@ interface ProjectReads {
   readonly sent: readonly SentCard[];
   /** The project's open cards, newest first. */
   readonly cards: readonly InboxRow[];
-  /** Everyone on the team by handle: whom a card is assigned to. */
-  readonly people: ReadonlyMap<string, { readonly id: PersonId; readonly name: string }>;
 }
 
 function projectReads(db: DbReader, projectId: ProjectId): ProjectReads {
@@ -211,13 +208,6 @@ function projectReads(db: DbReader, projectId: ProjectId): ProjectReads {
       )
       .orderBy(desc(schema.inboxItems.createdAt), desc(schema.inboxItems.id))
       .all(),
-    people: new Map(
-      db
-        .select({ id: schema.people.id, name: schema.people.name, handle: schema.people.handle })
-        .from(schema.people)
-        .all()
-        .map((p) => [p.handle, { id: p.id, name: p.name }]),
-    ),
   };
 }
 
@@ -250,13 +240,10 @@ function openCards(reads: ProjectReads, facts: Facts): DigestWaitingOn[] {
     if (sent.has(card.id) || isWaitingCard(card)) continue;
     const taskId = taskOfCard(card, facts);
     if (taskId === undefined) continue;
-    const assignee = reads.people.get(card.assignee);
     rows.push({
       inboxItemId: card.id,
       taskId,
       title: card.title,
-      assigneeId: assignee?.id ?? null,
-      assigneeName: assignee?.name ?? card.assignee,
       at: card.createdAt,
     });
   }
@@ -392,14 +379,8 @@ function workingNowOf(tasks: readonly TaskRow[], facts: Facts): DigestWorkingNow
     const run = facts.latest.get(task.id);
     if (!run || !LANE_STATES.includes(run.workstream.state)) continue;
     const ws = run.workstream;
-    const step = ws.steps[ws.stepIndex];
     rows.push({
-      workstreamId: ws.id,
-      taskId: task.id,
       taskTitle: task.title,
-      persona: step?.personaName ?? ROLE_LABEL.implement,
-      model: step?.model ?? ws.model,
-      effort: step?.effort ?? ws.effort,
       stepNumber: Math.min(ws.stepIndex + 1, Math.max(1, ws.steps.length)),
       stepCount: Math.max(1, ws.steps.length),
     });
@@ -590,9 +571,6 @@ function digestOf(
       merged: merged.length,
       inReview: done.length - merged.length,
       total: tasks.length,
-      cancelled: all
-        .filter((t) => t.status === TaskStatus.Cancelled)
-        .map((t) => ({ taskId: t.id, title: t.title })),
     },
     openPullRequests: openBatches.size,
     workingNow: workingNowOf(tasks, facts),
