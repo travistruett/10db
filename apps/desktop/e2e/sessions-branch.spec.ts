@@ -9,6 +9,7 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DIR } from './paths';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 // A session's work on its own branch, on the real daemon: the three tests each add their own project and
 // drive a scripted session from script-book.json that changes a file, so the first change asks where to work.
@@ -51,11 +52,7 @@ async function openProject(page: Page, request: APIRequestContext, name: string)
     'notes.md': '# Notes\n',
   });
   await claudeIsInstalled(page);
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    if (window.localStorage.getItem('mantine-color-scheme-value') === null)
-      window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/board');
   await expect(page.getByRole('button', { name: new RegExp(`^Project: ${name}`) })).toBeVisible();

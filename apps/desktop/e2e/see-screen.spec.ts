@@ -5,6 +5,7 @@ import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
 import { openNewPlan } from './new-plan-session';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 // Shape spec §5.5: see_screen with nothing played. A session on the fake adapter asks; the app's real
 // host draws the screen in its hidden frame with html-to-image, in WebKit, which is what the shipped
@@ -116,9 +117,7 @@ test('the window draws the Board and Plan for a session, and the conversation sh
   expect(task.ok()).toBe(true);
 
   await claudeIsInstalled(page);
-  await page.addInitScript((id: string) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openNewPlan(page);
 

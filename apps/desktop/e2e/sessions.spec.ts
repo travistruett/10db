@@ -9,6 +9,7 @@ import { expectAccessible } from './expect-accessible';
 import { FILES, Tasks, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 // The chat flow: a project of its own and one chat on the real daemon (the fake adapter answers the first
 // message from script-book.json's "Chat: Why does login fail after sleep?", which reads, runs a command, names
@@ -68,11 +69,7 @@ test('a chat end to end: a mention, a reply, the tasks it files, a judge’s car
   expect(made.ok()).toBe(true);
 
   await claudeIsInstalled(page);
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    if (window.localStorage.getItem('mantine-color-scheme-value') === null)
-      window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-  }, projectId);
+  await selectProject(page, projectId);
   await page.addInitScript(record);
 
   // ⌘T from the Board opens Sessions on a fresh session.
@@ -375,11 +372,7 @@ test('a chat goes to the builder’s terminal and back: the banner, a held messa
   await setting('copy');
   try {
     await claudeIsInstalled(page);
-    await page.addInitScript((id) => {
-      window.localStorage.setItem('tendb.project', JSON.stringify(id));
-      if (window.localStorage.getItem('mantine-color-scheme-value') === null)
-        window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-    }, projectId);
+    await selectProject(page, projectId);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/board');
     await expect(page.getByRole('button', { name: /^Project: sessions-terminal/ })).toBeVisible();
@@ -469,11 +462,7 @@ test('a session nested in another: ⌥⏎ sends to one that knows the conversati
     { 'notes.md': '# Notes\n' },
   );
   await claudeIsInstalled(page);
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    if (window.localStorage.getItem('mantine-color-scheme-value') === null)
-      window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/board');
   await expect(page.getByRole('button', { name: /^Project: sessions-nested/ })).toBeVisible();

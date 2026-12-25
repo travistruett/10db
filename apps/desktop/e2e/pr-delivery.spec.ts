@@ -8,6 +8,8 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DIR, WORKER_INDEX, workerDir } from './paths';
 import { test } from './routed-test';
 import { auth, createRepository } from './shape-project';
+import { selectProject } from './select-project';
+import { gitEnv } from './isolated-git-env';
 
 // Core flow 12: a task asked about, started and delivered by pull request. The project's origin is github.com/acme/widgets, which the
 // daemon's fetches and pushes reach through fake-ssh.mjs, a bare repository on disk, and its `gh` is fake-gh.mjs. The stand-in reports a
@@ -28,17 +30,10 @@ function publishRepository(repo: string): void {
   createRepository(repo, {}, true);
   const bare = `${repo}-origin.git`;
   const dir = workerDir(WORKER_INDEX);
-  const empty = join(dir, 'empty-gitconfig');
-  writeFileSync(empty, '');
   writeFileSync(join(dir, 'fake-gh.json'), JSON.stringify({ bare }));
-  const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: empty,
-  };
   execFileSync('git', ['remote', 'set-url', 'origin', ORIGIN_URL], {
     cwd: repo,
-    env,
+    env: gitEnv,
     stdio: 'ignore',
   });
 }
@@ -78,9 +73,7 @@ test('a task gets its acceptance criteria from its chat, is asked about, started
   const projectId = await createDelivery(request, repo);
 
   await claudeIsInstalled(page);
-  await page.addInitScript((id: string) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/board');
 

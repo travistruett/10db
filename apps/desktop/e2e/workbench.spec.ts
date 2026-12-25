@@ -25,6 +25,7 @@ import { resizePage } from './resize-page';
 import { seedProof } from './seed-proof';
 import { auth, createProject } from './shape-project';
 import { fakeTauriWindow, type TauriCall } from './tauri-window';
+import { selectProject } from './select-project';
 
 // Runs after window-csp.spec.ts (files run in name order with one worker); it adds its own project, on its
 // own repository, and selects it. The fake adapter answers the two pages from script-book.json:
@@ -1044,9 +1045,7 @@ test('a pick from the Preview becomes a chip, and Send makes one message with it
   await seedProof(request, projectId);
   await claudeIsInstalled(page);
   await page.addInitScript(fakeTauriWindow, { url: daemonUrl, token: E2E_TOKEN });
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/workbench');
   // Preview <base branch> runs the project at its base branch in a scratch copy and shows it in the Preview: the cost is

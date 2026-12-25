@@ -7,19 +7,17 @@ import { escapeMenu } from './escape-menu';
 import { FILES } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 // Radar on the real daemon: a question in Check files a report, its findings become a task, a decision or a
 // set-aside, and a topic runs on a rhythm. It adds its own projects and ends with no run left going. The flow is
 // four stages in one serial block, each inside the default limit: a stage gets a fresh page, and what the
 // daemon holds (projects, the report, its findings, the topics) carries from one to the next.
 
-// The page of a stage: the Claude Code check answered, the project and the dark scheme chosen, a desktop window.
+// The page of a stage: the Claude Code check answered, the project chosen, a desktop window.
 async function openStage(page: Page, projectId: string): Promise<void> {
   await claudeIsInstalled(page);
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 

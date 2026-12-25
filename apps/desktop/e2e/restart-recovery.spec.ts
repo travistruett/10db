@@ -6,6 +6,7 @@ import { daemonUrl } from './daemon-url';
 import { E2E_DIR } from './paths';
 import { test } from './routed-test';
 import { auth, createRepository } from './shape-project';
+import { selectProject } from './select-project';
 
 // Core flow 13: a daemon that is killed mid-run and started again. The app shows it lost the daemon and
 // reconnects, and the run that was past STARTING (the spec waits for RUNNING before the kill) is recovered as `apps/daemon/src/recovery` and
@@ -59,9 +60,7 @@ test('a daemon killed mid-run is started again, the app reconnects and the run i
   expect(started.ok()).toBe(true);
 
   await claudeIsInstalled(page);
-  await page.addInitScript((id: string) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/board');
 

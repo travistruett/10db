@@ -14,6 +14,7 @@ import { sendLine } from './new-plan-session';
 import { Tasks, Workstreams } from './session-fixtures';
 import { sessionRow } from './session-rows';
 import { auth, createProject } from './shape-project';
+import { selectProject } from './select-project';
 
 // Planning in a session, on the real daemon: one flow in one project of its own, from a dropped file to
 // Accept, a goal, Undo Accept and a plain session that grows a plan. It ends with no run left going. The flow is
@@ -46,13 +47,10 @@ const replyIn = (page: Page, reply: RegExp) =>
     .getByText(reply)
     .filter({ visible: true });
 
-/** The page of a stage: the Claude Code check answered, the project and the dark scheme chosen, a desktop window. */
+/** The page of a stage: the Claude Code check answered, the project chosen, a desktop window. */
 async function openStage(page: Page, projectId: string): Promise<void> {
   await claudeIsInstalled(page);
-  await page.addInitScript((id) => {
-    window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    window.localStorage.setItem('mantine-color-scheme-value', 'dark');
-  }, projectId);
+  await selectProject(page, projectId);
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
@@ -471,9 +469,7 @@ test.describe.serial('New Plan', () => {
     const densityId = (await titlesWithIds()).find((t) => t.title === 'Compact card density')?.id;
     expect(densityId).toBeDefined();
     const taskPage = await page.context().newPage();
-    await taskPage.addInitScript((id) => {
-      window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    }, projectId);
+    await selectProject(taskPage, projectId);
     await taskPage.goto(`/board?task=${densityId ?? ''}`);
     // The task's size line is read after the drawer is drawn and comes in above Plan context, moving it from
     // under a click made before.
@@ -641,9 +637,7 @@ test.describe.serial('New Plan', () => {
     await expect(planPanel.getByText('On the Board · Ready', { exact: true })).toHaveCount(3);
     expect(await amp()).toBe(1);
     const linkPage = await page.context().newPage();
-    await linkPage.addInitScript((id) => {
-      window.localStorage.setItem('tendb.project', JSON.stringify(id));
-    }, projectId);
+    await selectProject(linkPage, projectId);
     await linkPage.goto('/board');
     await linkPage.getByText('Show the Linear id on a card', { exact: true }).first().click();
     await expect(

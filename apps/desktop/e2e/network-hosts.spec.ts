@@ -3,11 +3,8 @@ import { z } from 'zod';
 import { claudeIsInstalled } from './claude-is-installed';
 import { test } from './routed-test';
 import { daemonUrl } from './daemon-url';
-import { E2E_TOKEN } from './paths';
 import { selectProject } from './select-project';
-import { createProject } from './shape-project';
-
-const AUTH = { Authorization: `Bearer ${E2E_TOKEN}` };
+import { auth, createProject } from './shape-project';
 
 const Pair = z.object({
   id: z.string(),
@@ -24,19 +21,19 @@ const Pair = z.object({
 async function withCodexBackup(request: APIRequestContext): Promise<() => Promise<void>> {
   const projects = z
     .array(Pair)
-    .parse(await (await request.get(`${daemonUrl}/projects`, { headers: AUTH })).json());
+    .parse(await (await request.get(`${daemonUrl}/projects`, { headers: auth })).json());
   // The app opens the first project the daemon lists.
   const project = projects[0];
   if (project === undefined) throw new Error('no project');
   const made = await request.post(`${daemonUrl}/accounts`, {
-    headers: AUTH,
+    headers: auth,
     data: { kind: 'openrouter', label: 'Router Hosts', monthlyCapUsd: 50 },
   });
   expect(made.ok()).toBe(true);
   const { account } = z.object({ account: z.object({ id: z.string() }) }).parse(await made.json());
   const patch = (data: object) =>
     request.patch(`${daemonUrl}/projects/${project.id}`, {
-      headers: AUTH,
+      headers: auth,
       data: {
         ...data,
         expectedAccountId: project.accountId,
@@ -48,7 +45,7 @@ async function withCodexBackup(request: APIRequestContext): Promise<() => Promis
   );
   return async () => {
     const back = await request.patch(`${daemonUrl}/projects/${project.id}`, {
-      headers: AUTH,
+      headers: auth,
       data: {
         fallbackAccountId: project.fallbackAccountId,
         expectedAccountId: project.accountId,
@@ -57,7 +54,7 @@ async function withCodexBackup(request: APIRequestContext): Promise<() => Promis
     });
     expect(back.ok()).toBe(true);
     expect(
-      (await request.post(`${daemonUrl}/accounts/${account.id}/archive`, { headers: AUTH })).ok(),
+      (await request.post(`${daemonUrl}/accounts/${account.id}/archive`, { headers: auth })).ok(),
     ).toBe(true);
   };
 }
@@ -305,7 +302,7 @@ test('a repository with make up, dev-login and copy-teardown fills the app comma
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Unsaved changes')).toHaveCount(0);
   const held = Held.parse(
-    await (await request.get(`${daemonUrl}/projects`, { headers: AUTH })).json(),
+    await (await request.get(`${daemonUrl}/projects`, { headers: auth })).json(),
   ).find((project) => project.id === named);
   expect(held?.repoFile?.settings.appStartCommand).toBe('make up');
 
