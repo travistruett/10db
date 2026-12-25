@@ -23,6 +23,7 @@ import {
   withoutMakeComments,
 } from './make-facts';
 import { startGuard, type StartGuard } from './start-guard';
+import { jsonOrNull } from '../json-or-null';
 
 // Notice's reads: the repository at one commit, from the object store only. Nothing is run and no working
 // tree is opened, so a lane's edit or an unfinished checkout never changes what 10db noticed.
@@ -97,14 +98,6 @@ const Devcontainer = z.looseObject({
   forwardPorts: z.array(z.unknown()).optional(),
 });
 
-function jsonOf(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 function snapshotOf(found: Awaited<ReturnType<Git['fileAt']>>): ProjectFileSnapshot | null {
   switch (found.kind) {
     case 'missing':
@@ -140,7 +133,7 @@ export async function readRepoFacts(
 
   const rootLockfiles = LOCKFILES.filter((name) => fileSet.has(name));
   const packageText = fileSet.has('package.json') ? await text('package.json') : null;
-  const rootPackage = RootPackage.safeParse(packageText === null ? null : jsonOf(packageText));
+  const rootPackage = RootPackage.safeParse(jsonOrNull(packageText));
   const scripts = rootPackage.success ? (rootPackage.data.scripts ?? {}) : {};
   const packageManager = rootPackage.success
     ? packageManagerOf(rootPackage.data.packageManager, rootLockfiles)
@@ -281,7 +274,7 @@ export async function readRepoFacts(
   );
   const devcontainerText = devcontainerPath === undefined ? null : await text(devcontainerPath);
   const devcontainer = Devcontainer.safeParse(
-    devcontainerText === null ? null : jsonOf(plainJson(devcontainerText)),
+    devcontainerText === null ? null : jsonOrNull(plainJson(devcontainerText)),
   );
   signal.throwIfAborted();
 

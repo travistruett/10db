@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { equalOrUnder } from '../git';
+import { jsonOrNull } from '../json-or-null';
 
 // Workbench setup: where the builder's dev server answers, from what is running now and from the
 // repository's files at the commit its caller trusts (origin's base). Nothing of the repository runs.
@@ -219,14 +220,6 @@ function composeCandidates(text: string): { service: string; port: number }[] {
 
 const TauriConfig = z.looseObject({ build: z.looseObject({ devUrl: z.string() }) });
 
-function jsonOf(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 const PackageJson = z.looseObject({
   scripts: z.record(z.string(), z.string()).optional(),
   dependencies: z.record(z.string(), z.string()).optional(),
@@ -296,7 +289,7 @@ export function appAddressCandidates(input: AppAddressInput): AddressCandidate[]
   }
 
   for (const path of paths.filter((p) => TAURI_CONFIG.test(p))) {
-    const parsed = TauriConfig.safeParse(jsonOf(text(path) ?? ''));
+    const parsed = TauriConfig.safeParse(jsonOrNull(text(path) ?? ''));
     if (parsed.success) add(loopbackOrigin(parsed.data.build.devUrl), `from ${path}: devUrl`);
   }
 
@@ -332,7 +325,7 @@ export function appAddressCandidates(input: AppAddressInput): AddressCandidate[]
       if (port !== null) add(onPort(port), `from ${path}: server.port`);
     }
     const pkgPath = inUnit(unit, 'package.json');
-    const pkg = PackageJson.safeParse(jsonOf(text(pkgPath) ?? ''));
+    const pkg = PackageJson.safeParse(jsonOrNull(text(pkgPath) ?? ''));
     if (pkg.success) {
       const dev = pkg.data.scripts?.['dev'];
       const port = dev === undefined ? null : devScriptPort(dev);

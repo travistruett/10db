@@ -1,6 +1,7 @@
 import { SettingField, type SettingSuggestion } from '@10db/contracts';
 import { MAKEFILE_NAMES } from '../trust';
 import { conventionalCommands } from './command-conventions';
+import { jsonOrNull } from '../json-or-null';
 
 // The app's start command the Workbench setup suggests: the repository's own make target or script that
 // brings the stack up, or the Compose file that defines it. Read from the base commit's files only;
@@ -17,16 +18,6 @@ const COMPOSE_FILES = [
 export const APP_START_NOTE =
   'Run once when the app address does not answer before a picture or a sign-in, with Docker allowed; Docker Desktop is opened first when it is stopped';
 
-/** A manifest that is not JSON names no script. */
-function parsedOrNull(text: string | null): unknown {
-  if (text === null) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 /** The start command the repository points at, or null when it names none. */
 export async function suggestAppStart(
   files: readonly string[],
@@ -36,7 +27,7 @@ export async function suggestAppStart(
   const manifest = files.includes('package.json') ? await read('package.json') : null;
   const { appStartCommand } = conventionalCommands({
     makefile: makefile === undefined ? null : await read(makefile),
-    packageJson: parsedOrNull(manifest),
+    packageJson: jsonOrNull(manifest),
     lockfiles: files,
   });
   if (appStartCommand !== null) {
