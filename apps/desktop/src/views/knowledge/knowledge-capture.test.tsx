@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { baseHandlers, daemonUrl, renderApp, server } from '../../test/daemon';
 import { projectViewDto } from '../../test/fixtures';
-import { decisionItem, knowledgePage } from '../../test/knowledge-fixtures';
+import { decisionItem, knowledgeList } from '../../test/knowledge-fixtures';
 
 const project = projectViewDto();
 
@@ -46,9 +46,7 @@ describe('recording', () => {
       http.get(daemonUrl('/projects'), () => HttpResponse.json([project])),
       http.get(daemonUrl('/projects/:projectId/knowledge'), ({ request }) => {
         const params = new URL(request.url).searchParams;
-        return HttpResponse.json(
-          knowledgePage(params.get('kind') === 'decision' ? decisions : [], params),
-        );
+        return HttpResponse.json(knowledgeList(params.get('kind') === 'decision' ? decisions : []));
       }),
       http.get(daemonUrl('/projects/:projectId/proposals'), () => HttpResponse.json([])),
       http.get(daemonUrl('/projects/:projectId/parts'), () => HttpResponse.json(parts)),
