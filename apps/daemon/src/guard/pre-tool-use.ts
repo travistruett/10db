@@ -1,5 +1,5 @@
 import { isAbsolute, posix, resolve, sep } from 'node:path';
-import { ClaimKind, JudgeKind, type HazardDef } from '@10db/contracts';
+import { ClaimKind, clipText, JudgeKind, type HazardDef } from '@10db/contracts';
 import { z } from 'zod';
 import { ENDLESS_FILES, runsInBackground, startsEndlessBackgroundLoop } from './background-loops';
 import { isOwnFile } from './account-rules';
@@ -123,6 +123,16 @@ function mayRunHazard(command: string, hazards: readonly HazardDef[]): HazardDou
     if (isTooDeep(cause)) return { part: command, why: null };
     throw cause;
   }
+}
+
+/** How much of a command an ask's words quote. */
+const QUOTED_COMMAND_MAX = 120;
+
+/** A command for an ask's words: its first line, cut when long and said to be. The card shows all of it. */
+function quoted(command: string): string {
+  const [first = ''] = command.split('\n');
+  const shown = clipText(first, QUOTED_COMMAND_MAX);
+  return shown === command ? `"${command}"` : `"${shown}" (cut short)`;
 }
 
 /** What an unattended lane is told of a docker call while the project has Docker off. */
@@ -278,7 +288,7 @@ function brokerAsk(input: GuardInput, onlyReads: boolean): BrokerAsk | null {
   const names = unclaimed.map((hazard) => `"${hazard.name}"`).join(', ');
   return {
     kind: AskKind.UnreadHazard,
-    reason: `10db can't read whether "${part}" runs a hazard this task hasn't claimed (${names}), so the builder is asked.${why === null ? '' : ` ${why}`} Spell the command out in plain words, or claim the hazard first.`,
+    reason: `10db can't read whether ${quoted(part)} runs a hazard this task hasn't claimed (${names}), so the builder is asked.${why === null ? '' : ` ${why}`} Spell the command out in plain words, or claim the hazard first.`,
   };
 }
 
