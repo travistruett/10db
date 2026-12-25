@@ -1,21 +1,8 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import {
-  BatchId,
-  ChatId,
-  NotFoundError,
-  WorkPlace,
-  type BatchDto,
-  type ProjectDto,
-} from '@10db/contracts';
-import {
-  deleteAppSetting,
-  getBatch,
-  getChat,
-  listActiveProjects,
-  setChatWork,
-  type ChatRow,
-} from '@10db/db';
+import { BatchId, ChatId, NotFoundError, WorkPlace, type ProjectDto } from '@10db/contracts';
+import { deleteAppSetting, getChat, listActiveProjects, setChatWork, type ChatRow } from '@10db/db';
+import { findBatch } from './shared-ci-fix';
 import type { StateStore } from '../events';
 import {
   comparablePath,
@@ -78,16 +65,6 @@ function underRoot(path: string, root: string): boolean {
   }
 }
 
-/** The batch with `id`, or undefined when no row has it. */
-function findBatch(state: StateStore, id: BatchId): BatchDto | undefined {
-  try {
-    return getBatch(state.db, id);
-  } catch (error) {
-    if (error instanceof NotFoundError) return undefined;
-    throw error;
-  }
-}
-
 /** Why a worktree is not an orphan, in words the builder can read after "10db removed nothing: ". */
 interface NotOrphan {
   readonly why: string;
@@ -105,7 +82,7 @@ function orphanVerdict(state: StateStore, entry: WorktreeEntry, root: string): O
   if (!parsed.success)
     return { why: '10db no longer has it locked (its lock reason does not name a batch)' };
   if (!underRoot(entry.path, root)) return { why: "it is outside 10db's worktree root" };
-  const live = findBatch(state, parsed.data)?.worktreePath ?? null;
+  const live = findBatch(state.db, parsed.data)?.worktreePath ?? null;
   if (live !== null && samePath(comparablePath(live), comparablePath(entry.path)))
     return { why: 'a batch uses it again' };
   return { batchId: parsed.data, ownsPin: live === null };
@@ -299,7 +276,7 @@ async function dropOrphanedTeardownRefs(deps: SweepDeps, project: ProjectDto): P
   try {
     for (const ref of await deps.git.keptRefs(project.repoPath, COPY_REFS_PREFIX)) {
       const batchId = batchOfTeardownRef(ref);
-      if (batchId !== null && findBatch(deps.state, batchId) === undefined)
+      if (batchId !== null && findBatch(deps.state.db, batchId) === undefined)
         await deps.git.deleteKeptRef(project.repoPath, ref);
     }
   } catch (error) {
