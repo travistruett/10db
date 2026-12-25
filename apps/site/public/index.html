@@ -31,23 +31,9 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
     />
+    <link rel="stylesheet" href="/site.css" />
     <style>
       /* The site commits to Selenized light; the product always shows in Selenized dark, as it ships. */
-      :root {
-        --bg0: #fbf3db;
-        --bg1: #ece3cc;
-        --bg2: #d5cdb6;
-        --dim: #909995;
-        --fg0: #53676d;
-        --fg1: #3a4d53;
-        --red: #d2212d;
-        --green: #489100;
-        --yellow: #ad8900;
-        --blue: #0072d4;
-        --cyan: #009c8f;
-        --violet: #8762c6;
-        color-scheme: light;
-      }
       .app {
         --bg0: #103c48;
         --bg1: #184956;
@@ -67,31 +53,9 @@
           -apple-system, BlinkMacSystemFont, 'SF Pro Text', Geist, 'Segoe UI', sans-serif;
         -webkit-font-smoothing: antialiased;
       }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: var(--bg0);
-        color: var(--fg0);
-        font:
-          16px/1.6 Geist,
-          ui-sans-serif,
-          system-ui,
-          -apple-system,
-          sans-serif;
-        -webkit-font-smoothing: antialiased;
-      }
-      a {
-        color: var(--blue);
-        text-decoration: none;
-      }
       p,
       li {
         text-wrap: pretty;
-      }
-      a:hover {
-        text-decoration: underline;
       }
       button {
         font: inherit;
@@ -111,44 +75,13 @@
         stroke-linecap: round;
         stroke-linejoin: round;
       }
-      .wrap {
-        max-width: 1240px;
-        margin: 0 auto;
-        padding-left: max(28px, env(safe-area-inset-left, 0px));
-        padding-right: max(28px, env(safe-area-inset-right, 0px));
-      }
 
       header {
         position: relative;
         z-index: 5;
       }
-      header .wrap {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 72px;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-      }
-      .brand .wordmark {
-        display: block;
-        height: 27px;
-        width: auto;
-      }
       nav.top {
-        display: flex;
-        gap: 24px;
-        font-size: 15px;
         align-items: center;
-      }
-      nav.top a {
-        color: var(--fg0);
-      }
-      nav.top .gh {
-        color: var(--fg1);
-        font-weight: 600;
       }
 
       /* buttons */
@@ -1143,23 +1076,6 @@
         text-decoration: underline;
         text-decoration-color: var(--bg2);
         text-underline-offset: 3px;
-      }
-      footer .wrap {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px 24px;
-        justify-content: space-between;
-        padding-block: 28px 44px;
-        font-size: 14px;
-        color: var(--dim);
-        box-shadow: inset 0 1px 0 var(--bg1);
-      }
-      footer nav {
-        display: flex;
-        gap: 22px;
-      }
-      footer nav a {
-        color: var(--dim);
       }
 
       @media (prefers-reduced-motion: reduce) {
