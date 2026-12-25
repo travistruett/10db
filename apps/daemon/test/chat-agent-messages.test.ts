@@ -56,7 +56,7 @@ const notices = (chat: ChatDto): string =>
   );
 
 /** A turn of the builder's that runs until `end` is called; later turns answer at once. */
-async function runningTurn(chat: ChatDto): Promise<{ end: () => void }> {
+async function runningTurn(chat: ChatDto, begin = builderSays): Promise<{ end: () => void }> {
   let end: () => void = () => undefined;
   const started = new Promise<void>((resolve) => {
     w.adapter.shapeBehaviour = async () => {
@@ -68,7 +68,7 @@ async function runningTurn(chat: ChatDto): Promise<{ end: () => void }> {
       return { text: 'Understood.' };
     };
   });
-  builderSays(chat, 'the builder began this turn');
+  begin(chat, 'the builder began this turn');
   await started;
   await expect
     .poll(() => w.engine.view(chat.conversationId).state, { timeout: 20_000 })
@@ -208,6 +208,34 @@ describe('Full access and an agent', () => {
     await idle(chat);
     expect(givenWithFullAccess().at(-1)).toContain('carry on');
   });
+
+  it.each([
+    { name: 'a turn that ends', stopped: false },
+    { name: 'a turn that is stopped', stopped: true },
+  ])(
+    'takes an agent out from ahead of the builder, whose message still goes, after $name',
+    async ({ stopped }) => {
+      w = chatWorld();
+      const chat = w.open();
+      const turn = await runningTurn(chat);
+      // Starts held, so the builder's message waits behind the agent's instead of joining the turn that runs.
+      w.engine.holdStarts(chat.conversationId);
+      agentSays(chat, 'ahead of the builder');
+      builderSays(chat, 'behind the agent');
+      await w.chat.patch(chat.id, { fullAccess: true });
+      const stop = stopped ? w.chat.stop(chat.conversationId) : Promise.resolve();
+      turn.end();
+      await stop;
+      w.engine.releaseStarts(chat.conversationId);
+      await idle(chat);
+
+      expect(w.engine.view(chat.conversationId).state).toBe(ConversationState.IdleWarm);
+      expect(givenWithFullAccess()).toHaveLength(1);
+      expect(givenWithFullAccess()[0]).toContain('behind the agent');
+      expect(given().some((text) => text.includes(FROM_AGENT))).toBe(false);
+      expect(notices(chat)).toContain(NOT_SENT);
+    },
+  );
 
   it("takes a line of 10db's that an agent asked for as the agent's", async () => {
     w = chatWorld();
