@@ -1,29 +1,16 @@
-import { execFile, execFileSync } from 'node:child_process';
-import { lstatSync, opendirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { opendir } from 'node:fs/promises';
+import { lstatSync, opendirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import {
-  isLaneTempDirName,
-  isSystemTempDirName,
-  removeLaneTempDir,
-  removeLaneTempDirAsync,
-} from './temp-dir';
+import { isLaneTempDirName, removeLaneTempDir } from './temp-dir';
 
 /**
  * What 10db seals: the lane env file, a gate's settings, a repo MCP server's settings, env file,
  * refusal preload and refusal log, and a builder's MCP server's env file.
  */
 const SEALED_FILE = /^10db-(?:env|gate|mcp|ymcp)-[0-9a-f]{12}\.(?:json|sh|cjs|log)$/;
-/** What `createProcessLedger` makes, and the next content a ledger is given beside it. */
-const LEDGER_FILE = /^10db-proc-[1-9][0-9]*-[0-9a-f]{12}\.json(?:\.[0-9a-f]{12}\.tmp)?$/;
 /** A session's setup dir (`createSetupDir`) or secret reads dir (`createSecretReadsDir`), in the files root. */
 const SETUP_DIR = /^10db-(?:setup|read)-[0-9a-f]{12}$/;
 /** A running daemon's mark in a sandbox root, named by its pid. */
 const DAEMON_MARK = /^10db-daemon-([1-9][0-9]*)$/;
-/** A 10db daemon's entry on its command line: a bundle's `daemon.mjs`, or `src/main.ts` from source. */
-const DAEMON_ENTRY = /(?:^|[\s/])(?:daemon\.mjs|src\/main\.ts)(?:\s|$)/;
-
 export interface SweepReport {
   readonly removed: number;
   readonly failed: number;
@@ -66,21 +53,6 @@ function* namesIn(root: string): Generator<string> {
   }
 }
 
-/** `namesIn` off the event loop. */
-async function* namesInAsync(root: string): AsyncGenerator<string> {
-  let dir;
-  try {
-    dir = await opendir(root);
-  } catch {
-    return;
-  }
-  try {
-    for await (const entry of dir) yield entry.name;
-  } catch {
-    // A listing that fails part way ends there.
-  }
-}
-
 /** The entry's kind when this user owns it, never following a link; null otherwise. */
 function ownedKind(path: string, uid: number): 'dir' | 'file' | 'other' | null {
   try {
@@ -93,30 +65,18 @@ function ownedKind(path: string, uid: number): 'dir' | 'file' | 'other' | null {
   }
 }
 
-/** Where a sweep looks: a sandbox root it claims, or a system temp dir it only sweeps. */
-/**
- * A root a sweep reads: a lane temp root (lanes write it), the files root (no lane writes it, and it alone
- * holds setup dirs), or a system temp dir.
- */
-type SweptRoot = 'temp' | 'files' | 'system';
+/** A root a claim sweeps: a lane temp root (lanes write it), or the files root (no lane writes it, and it alone holds setup dirs). */
+type SweptRoot = 'temp' | 'files';
 
 /**
  * The kind a stale entry called `name` has in a root of `where`, by 10db's exact names there alone;
- * null for any other name. A system temp dir holds no ledger but one a lane wrote, so only its sweep
- * removes them; a sandbox root's are left for the reap that stops what they name.
+ * null for any other name. A sandbox root's ledgers are left for the reap that stops what they name.
  */
 function staleKind(name: string, where: SweptRoot): 'dir' | 'setup' | 'file' | null {
-  switch (where) {
-    case 'temp':
-    case 'files':
-      if (isLaneTempDirName(name)) return 'dir';
-      // A lane could make a folder of that name in its own temp root: only the files root's is 10db's.
-      if (where === 'files' && SETUP_DIR.test(name)) return 'setup';
-      return SEALED_FILE.test(name) ? 'file' : null;
-    case 'system':
-      if (isSystemTempDirName(name)) return 'dir';
-      return SEALED_FILE.test(name) || LEDGER_FILE.test(name) ? 'file' : null;
-  }
+  if (isLaneTempDirName(name)) return 'dir';
+  // A lane could make a folder of that name in its own temp root: only the files root's is 10db's.
+  if (where === 'files' && SETUP_DIR.test(name)) return 'setup';
+  return SEALED_FILE.test(name) ? 'file' : null;
 }
 
 /**
@@ -129,11 +89,9 @@ function markedBy(
   root: string,
   uid: number,
   counts: (pid: number) => boolean,
-  stopped: () => boolean = () => false,
 ): number | null {
   let sharedWith: number | null = null;
   for (const name of marks) {
-    if (stopped()) break;
     const marked = Number(DAEMON_MARK.exec(name)?.[1]);
     if (!Number.isInteger(marked) || ownedKind(join(root, name), uid) !== 'file') continue;
     if (marked !== process.pid && processAlive(marked)) {
@@ -156,7 +114,7 @@ function markedBy(
 export function claimSandboxTempRoot(
   root: string,
   pid: number = process.pid,
-  where: 'temp' | 'files' = 'temp',
+  where: SweptRoot = 'temp',
   /** Paths a live takeover still uses: left alone though no session of this daemon owns them. */
   keep: ReadonlySet<string> = new Set(),
 ): TempRootClaim {
@@ -229,128 +187,4 @@ export function claimSandboxRoots(
       for (const claim of claims) claim.release();
     },
   };
-}
-
-/** The `ps` that names each process's command, with a fixed PATH. */
-const PS = ['/bin/ps', ['-axo', 'pid=,command=']] as const;
-/** As `process-table.ts` reads it: a busy machine's table would pass the default 1 MiB buffer. */
-const PS_OPTIONS = {
-  encoding: 'utf8',
-  env: { PATH: '/usr/bin:/bin' },
-  maxBuffer: 64 * 1024 * 1024,
-} as const;
-const execPs = promisify(execFile);
-
-/** The pids whose command line runs a 10db daemon's entry, read from `ps`'s output. */
-function daemonPidsIn(table: string): ReadonlySet<number> {
-  const pids = new Set<number>();
-  for (const line of table.split('\n')) {
-    const match = /^\s*(\d+)\s+(.*)$/.exec(line);
-    if (match?.[2] !== undefined && DAEMON_ENTRY.test(match[2])) pids.add(Number(match[1]));
-  }
-  return pids;
-}
-
-/**
- * Whether a live mark in a system temp dir counts: only while its pid runs a 10db daemon's entry.
- * Every ChatGPT lane can write there, so a mark naming any other running process (one a lane
- * planted) keeps nothing. When `ps` can't be read, every live mark counts.
- */
-function daemonCheck(daemons: ReadonlySet<number> | null): (pid: number) => boolean {
-  return (pid) => daemons === null || daemons.has(pid);
-}
-
-/**
- * Removes 10db's sealed files and process ledgers from the system temp dirs (`SYSTEM_TEMP_ROOTS`),
- * never reading one: every ChatGPT lane can read and write there, so a sealed file there would stay
- * readable to one, and a ledger there could be one a lane wrote. Run it at start, before any lane
- * session or gate: each is one unlink, and only this user's plain files with 10db's exact names are
- * looked at. A running 10db daemon's mark keeps its dir (`daemonCheck`). Marks nothing.
- */
-export function sweepSystemTempFiles(roots: readonly string[]): SweepReport {
-  const uid = process.getuid?.();
-  let removed = 0;
-  let failed = 0;
-  let sharedWith: number | null = null;
-  if (uid === undefined) return { removed, failed, sharedWith };
-  let daemons: ReadonlySet<number> | null | undefined;
-  const counts = (pid: number): boolean => {
-    if (daemons === undefined) {
-      try {
-        daemons = daemonPidsIn(execFileSync(...PS, PS_OPTIONS));
-      } catch {
-        daemons = null;
-      }
-    }
-    return daemonCheck(daemons)(pid);
-  };
-  for (const root of roots) {
-    const marked = markedBy(namesIn(root), root, uid, counts);
-    sharedWith ??= marked;
-    if (marked !== null) continue;
-    for (const name of namesIn(root)) {
-      if (staleKind(name, 'system') !== 'file') continue;
-      const path = join(root, name);
-      if (ownedKind(path, uid) !== 'file') continue;
-      try {
-        unlinkSync(path);
-        removed += 1;
-      } catch {
-        failed += 1;
-      }
-    }
-  }
-  return { removed, failed, sharedWith };
-}
-
-/**
- * Removes 10db's lane temp dirs from the system temp dirs, by the claim's rules, off the event loop:
- * the listing is read a few names at a time, a name is tested before its entry is looked at, the
- * tools that remove a dir run as child processes, and `signal` (the daemon's stop) ends the sweep
- * between entries. A running 10db daemon's mark keeps its dir (`daemonCheck`). Marks nothing.
- */
-export async function sweepSystemTempDirs(
-  roots: readonly string[],
-  signal: AbortSignal,
-): Promise<SweepReport> {
-  const uid = process.getuid?.();
-  let removed = 0;
-  let failed = 0;
-  let sharedWith: number | null = null;
-  if (uid === undefined) return { removed, failed, sharedWith };
-  // Read again after every await: the daemon's stop can come at any of them.
-  const stopped = (): boolean => signal.aborted;
-  let daemons: ReadonlySet<number> | null | undefined;
-  for (const root of roots) {
-    if (stopped()) break;
-    const marks: string[] = [];
-    for await (const name of namesInAsync(root)) {
-      if (stopped()) break;
-      if (DAEMON_MARK.test(name)) marks.push(name);
-    }
-    if (stopped()) break;
-    if (marks.length > 0 && daemons === undefined) {
-      daemons = await execPs(...PS, PS_OPTIONS).then(
-        ({ stdout }) => daemonPidsIn(stdout),
-        () => null,
-      );
-    }
-    const marked = markedBy(marks, root, uid, daemonCheck(daemons ?? null), stopped);
-    sharedWith ??= marked;
-    if (stopped()) break;
-    if (marked !== null) continue;
-    for await (const name of namesInAsync(root)) {
-      if (stopped()) break;
-      if (staleKind(name, 'system') !== 'dir') continue;
-      const path = join(root, name);
-      if (ownedKind(path, uid) !== 'dir') continue;
-      try {
-        await removeLaneTempDirAsync(path, root);
-        removed += 1;
-      } catch {
-        failed += 1;
-      }
-    }
-  }
-  return { removed, failed, sharedWith };
 }
