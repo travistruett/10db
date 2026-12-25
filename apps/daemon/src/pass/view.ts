@@ -155,7 +155,9 @@ function pageView(
 /** The preview the page's turns broke and have not mended (spec §8.2); null when none. */
 function previewOf(db: DbReader, pass: PassDto, task: TaskDto): PassPageDto['preview'] {
   const mark = openPreviewMark(db, pass.id, task.id);
-  return mark === undefined ? null : { route: mark.route };
+  return mark === undefined
+    ? null
+    : { route: mark.route, overlay: mark.overlay, since: mark.brokenAt, turns: mark.turns };
 }
 
 /**

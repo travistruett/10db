@@ -1,7 +1,7 @@
 import { StatusKind } from '@10db/contracts';
 import type { StatusHold } from '../status';
 import { isProgramScanner } from './culprits';
-import type { Culprit, OverloadNote, OverloadReport } from './guard';
+import type { Culprit, Owner, OverloadNote, OverloadReport } from './guard';
 import type { MemoryReading } from './memory';
 
 export const DISK_FOLD_KEY = 'machine-disk-low';
@@ -11,6 +11,21 @@ export interface OverloadCard {
   readonly title: string;
   readonly body: string;
   readonly foldKey: string;
+}
+
+function whose(owner: Owner): string {
+  switch (owner.kind) {
+    case 'lane':
+      return `the task ${owner.label}`;
+    case 'gate':
+      return owner.label;
+    case 'ended-lane':
+      return 'left behind by a task session that has ended (10db’s)';
+    case 'daemon':
+      return '10db itself, not a task or a check';
+    case 'other':
+      return 'not 10db’s';
+  }
 }
 
 /** Spotlight's indexers, which read every file a worktree's installs and test runs write. */
@@ -92,6 +107,11 @@ export function overloadStatus(report: OverloadReport, scan: ProgramScan | null)
     details:
       `The load average is ${String(Math.round(report.load))} on ${String(report.cores)} cores and has stayed above twice that for several minutes. 10db starts no new task session or check until it falls, and starts them again by itself then. Tasks and checks already running carry on.\n\n${what}`.trimEnd(),
     busiest: busiestNames(report.culprits, 3),
+    culprits: report.culprits.map((c) => ({
+      name: c.name,
+      cpuPct: Math.round(c.cpu),
+      owner: whose(c.owner),
+    })),
   };
 }
 

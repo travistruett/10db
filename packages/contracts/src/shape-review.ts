@@ -11,6 +11,8 @@ import {
 // Shape spec ~/Agents/notes/10db/specs/2026-11-02-10db-brainstorm-chat-design.md §7. What the screen
 // reads of ceremony, reviewers' findings and the implementer rehearsal, and the project's one-way paths.
 
+const Timestamp = z.iso.datetime();
+
 /**
  * A reviewer's finding, or a question the rehearsal's implementer would have to ask. `effortKey` is the
  * goal's or loose task's key; `taskKey` names the task a rehearsal read, and a finding under one task.
@@ -25,6 +27,12 @@ export const ShapeFindingDto = z.object({
   severity: z.enum(ShapeFindingSeverity).nullable(),
   text: z.string(),
   state: z.enum(ShapeFindingState),
+  /** The one-line how, once resolved or dismissed. */
+  how: z.string().nullable(),
+  /** The round the effort was in when it was reported. */
+  round: z.int().min(0),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
 });
 export type ShapeFindingDto = z.infer<typeof ShapeFindingDto>;
 

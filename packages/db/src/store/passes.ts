@@ -918,10 +918,11 @@ export function getPassPullRequest(db: DbReader, passId: PassId): PassPullReques
     url: row.prUrl,
     draft: row.prDraft,
     state: row.prState,
+    failingChecks: row.prFailingChecks ?? [],
   };
 }
 
-/** The gate on the pass's tip, as its batch row holds it. */
+/** The gate on the pass's tip, as its batch row holds it, and the tip its review last read. */
 export function getPassChecks(db: DbReader, passId: PassId): PassChecksView {
   const row = getBatchRow(db, getPass(db, passId).batchId);
   const state =
@@ -932,7 +933,10 @@ export function getPassChecks(db: DbReader, passId: PassId): PassChecksView {
         : row.gateExitCode === 0
           ? PassGateState.Passed
           : PassGateState.Failed;
-  return { gate: { state } };
+  return {
+    gate: { state, logPath: row.gateLogPath },
+    review: { reviewedSha: getPassProgress(db, passId).reviewedSha },
+  };
 }
 
 /** What a change to a pass's copy writes: only the fields given. */
