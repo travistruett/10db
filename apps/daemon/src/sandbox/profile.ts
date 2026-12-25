@@ -287,7 +287,7 @@ export interface LaneProfileInput {
 }
 
 /** A path and, when it differs and exists, its real path, so a link and its target compare alike. */
-function spellings(path: string): string[] {
+export function spellings(path: string): string[] {
   try {
     const real = realpathSync(path);
     return real === path ? [path] : [path, real];

@@ -6,7 +6,7 @@ import { pinnedToolsRoot } from '../environment';
 import { foldPathCase, isEnvTemplateName, isSecretFileName } from '../guard';
 import { listDirectory, type ListDirectory } from './directory-listings';
 import { MISE_SYSTEM_DIRS } from './mise-config';
-import { isSandboxDomain, isSandboxPath, SandboxProfileError } from './profile';
+import { isSandboxDomain, isSandboxPath, SandboxProfileError, spellings } from './profile';
 import { isEqualOrUnder, protectedReads } from './protected-reads';
 import { toolchainAccess, type ToolchainAccess } from './toolchain-reads';
 import { errorCode } from '../error-code';
@@ -272,15 +272,6 @@ export function sandboxRootsOf(
   ];
 }
 
-/** A path as written and, when it exists and differs, its real path. */
-function realAndWritten(path: string): string[] {
-  try {
-    return [...new Set([path, realpathSync(path)])];
-  } catch {
-    return [path];
-  }
-}
-
 /** Every registered checkout and every root a lane writes, as written and resolved: what a project can write. */
 export function projectWritableRoots(
   checkouts: readonly string[],
@@ -345,7 +336,7 @@ export async function projectAccess(
     // dir under any of them.
     gitState: [...new Set([join(checkout, '.git'), gitDir, commonDir, ...otherGitState])],
     otherCheckouts: others.filter((other) => !isEqualOrUnder(checkout, other)),
-    pinnedTools: realAndWritten(pinnedToolsRoot(deps.dataDir)),
+    pinnedTools: spellings(pinnedToolsRoot(deps.dataDir)),
     writableRoots: untrustedRoots,
     sandboxRoots: sandboxRootsOf(deps),
   };

@@ -2,7 +2,13 @@ import { lstatSync, statSync, type Dirent } from 'node:fs';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { directoryEntries, isLink, jsRealPathOrNull } from '../guard';
 import { miseDirs, miseKeyFiles } from './mise-config';
-import { childListingGrant, isSandboxPath, listingGrant, SandboxProfileError } from './profile';
+import {
+  childListingGrant,
+  isSandboxPath,
+  listingGrant,
+  SandboxProfileError,
+  spellings,
+} from './profile';
 import { isEqualOrUnder, pathsEqual } from './protected-reads';
 import {
   foldNameCase,
@@ -128,12 +134,6 @@ function realOrNearest(path: string): string {
 
 /** True for a path a lane can write: inside a checkout or the lane temp root, by spelling or real path. */
 type Untrusted = (path: string) => boolean;
-
-/** A path and, when it differs, its real path: the kernel judges the real one. */
-function bothSpellings(path: string): string[] {
-  const real = jsRealPathOrNull(path);
-  return real === null || real === path ? [path] : [path, real];
-}
 
 /** The npmrc files a node prefix keeps: its global config and npm's builtin one. */
 function npmrcsOf(prefix: string): string[] {
@@ -325,8 +325,7 @@ function layoutAccess(
   const access = NO_ACCESS();
   for (const parts of layout.open) {
     const path = join(root, ...parts);
-    if (jsRealPathOrNull(path) !== null && !untrusted(path))
-      access.reads.push(...bothSpellings(path));
+    if (jsRealPathOrNull(path) !== null && !untrusted(path)) access.reads.push(...spellings(path));
   }
   if (layout.installs === null) return access;
   const installs = join(root, ...layout.installs);
@@ -450,7 +449,7 @@ function systemNpmrcs(prefixes: readonly string[]): string[] {
       .filter((entry) => isDirectoryEntry(prefix, entry))
       .map((entry) => join(prefix, entry.name))
       .filter((child) => jsRealPathOrNull(join(child, 'bin', 'node')) !== null);
-    return [prefix, ...children].flatMap((dir) => bothSpellings(dir).flatMap(npmrcsOf));
+    return [prefix, ...children].flatMap((dir) => spellings(dir).flatMap(npmrcsOf));
   });
 }
 
@@ -643,7 +642,7 @@ export function toolchainAccess(
   );
   for (const pattern of keptPatterns) {
     const reached = denied.find((secret) =>
-      bothSpellings(secret).some((spelling) => readPatternReaches(pattern, spelling)),
+      spellings(secret).some((spelling) => readPatternReaches(pattern, spelling)),
     );
     if (reached !== undefined)
       throw new SandboxProfileError(
