@@ -547,6 +547,20 @@ describe('what an open action keeps for the builder', () => {
     ]);
     const [page] = pages;
     if (page === undefined) throw new Error('no page');
+    // Closing the pass signs no page off for the builder; its other choices are an agent's too.
+    const close = (choice: string) =>
+      send(AGENT, 'POST', `/passes/${pass.id}/close`, {
+        token: 'of other lists',
+        pages: [{ taskId: page.id, choice }],
+        files: [],
+        shared: [],
+      });
+    const signsOff = await close('sign_off');
+    expect.soft(signsOff.status, signsOff.text).toBe(403);
+    expect.soft(signsOff.text).toContain('it is an approval meant for you');
+    const takesOut = await close('take_out');
+    expect(takesOut.status, takesOut.text).toBe(200);
+    expect(takesOut.text).toContain('"changed"');
     const goAhead = daemon.state.write((ctx) => {
       const stopped = insertSystemNotice(ctx, page.id, 'Auto mode stopped a call.');
       offerAllowThis(ctx, stopped.id, 'I approve this exact Bash call.');

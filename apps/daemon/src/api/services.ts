@@ -702,9 +702,9 @@ export interface ApiServices extends PlanRecordServices {
    * Close Pass, confirmed: stops every agent of the pass, and closes in the background only when the
    * lists are still the ones the token names; otherwise answers them again with what changed.
    * Refused (409) while the pass is not open or Your folder is off its branch, and for choices the
-   * lists do not allow.
+   * lists do not allow. Throws ForbiddenError for an agent's that signs a page off.
    */
-  closePass(passId: PassId, input: PassCloseRequest): Promise<PassCloseAnswerDto>;
+  closePass(passId: PassId, input: PassCloseRequest, by: Answerer): Promise<PassCloseAnswerDto>;
   /**
    * Continue Close: the close of a closing pass whose job stopped goes on from its recorded step.
    * Refused (409) for a pass that is not closing.

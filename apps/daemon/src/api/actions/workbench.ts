@@ -75,7 +75,8 @@ export const WORKBENCH_ACTIONS = {
   'POST /passes/:passId/close': {
     name: 'workbench.close-pass',
     says: 'Close a Workbench pass: stop its agents, check and land its work',
-    who: Who.Agent,
+    who: Who.Partly,
+    yours: 'signing a page off as it closes',
     body: { kind: 'json', schema: PassCloseRequest },
   },
   'POST /passes/:passId/close/continue': {

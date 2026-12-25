@@ -2492,7 +2492,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): PassCloseRequest => PassCloseRequest.parse(value)),
       async (c) =>
         c.json(
-          await deps.services.closePass(PassId.parse(c.req.param('passId')), c.req.valid('json')),
+          await deps.services.closePass(
+            PassId.parse(c.req.param('passId')),
+            c.req.valid('json'),
+            askedBy(c),
+          ),
         ),
     )
     .post('/passes/:passId/close/continue', (c) =>

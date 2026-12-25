@@ -38,6 +38,7 @@ import {
   APP_URL_IS_DAEMON,
   type McpServerStatusDto,
   ProjectInput,
+  PassClosePageChoice,
   PassState,
   SharedChoiceKind,
   ProjectLanding,
@@ -1368,7 +1369,11 @@ export function createServices(deps: {
       return areaOverlaps(await readTrackedFiles(project.repoPath), project);
     },
     passClosePreview: (passId) => deps.closes.preview(passId),
-    closePass: (passId, input) => deps.closes.close(passId, input),
+    async closePass(passId, input, by) {
+      if (input.pages.some((page) => page.choice === PassClosePageChoice.SignOff))
+        refuseApproval(by);
+      return deps.closes.close(passId, input);
+    },
     continueClose: (passId) => deps.closes.continueClose(passId),
     signOffPage: (passId, taskId) => deps.signOff(passId, taskId),
     cancelSignOff: (passId, taskId) => {
