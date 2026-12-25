@@ -20,6 +20,7 @@ import { useProvenance, type RecordRef, type TracedRecord } from '../../daemon/k
 import {
   dateText,
   dateTimeText,
+  quoteLabel,
   sourceLabel,
   viaLabel,
   whoText,
@@ -55,7 +56,11 @@ function ActionLines({ verb, action }: { readonly verb: string; readonly action:
         {`${verb} by ${whoText(action.by)} on ${dateTimeText(action.at)}${via ? ` through ${viaLabel(via)}` : ''}`}
       </Text>
       {action.reason ? <Text size="sm">{action.reason}</Text> : null}
-      {action.source?.quote ? <Blockquote>{action.source.quote}</Blockquote> : null}
+      {action.source?.quote ? (
+        <Part label={quoteLabel(action.by)}>
+          <Blockquote>{action.source.quote}</Blockquote>
+        </Part>
+      ) : null}
     </Stack>
   );
 }
@@ -184,7 +189,7 @@ function Origin({ p }: { readonly p: ProvenanceDto }) {
   );
 }
 
-/** The record whole: its type, scope and state, its words, why, the builder's own words and its history. */
+/** The record whole: its type, scope and state, its words, why, the quote it came with and its history. */
 function RecordBody({
   p,
   project,
@@ -239,7 +244,7 @@ function RecordBody({
         </Part>
       ) : null}
       {p.quote ? (
-        <Part label="In Your Words">
+        <Part label={quoteLabel(p.by)}>
           <Blockquote py="xs" style={WRAP}>
             {p.quote}
           </Blockquote>

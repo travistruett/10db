@@ -1,4 +1,5 @@
 import {
+  Answerer,
   ConflictError,
   InvalidError,
   KnowledgeState,
@@ -118,7 +119,7 @@ export function withdrawConvertedPrinciple(
 ): void {
   if (!listShapeLinks(ctx.tx, shapeId).some((l) => l.principleId === principleId))
     throw new InvalidError(`${principleId} is not a principle this conversation wrote`);
-  withdrawPrincipleRecord(ctx, principleId, reason, undefined);
+  withdrawPrincipleRecord(ctx, principleId, reason, undefined, Answerer.Builder);
 }
 
 /** What Undo does with a record the Accept wrote: take it back, find it taken back, or leave it. */
@@ -410,7 +411,8 @@ export function undoAccept(
       withdrawDecision(ctx, id, { by: 'builder', reason: 'Undo Accept' });
   }
   for (const { id, fate } of reach.principles) {
-    if (fate === 'withdraw') withdrawPrincipleRecord(ctx, id, 'Undo Accept', undefined);
+    if (fate === 'withdraw')
+      withdrawPrincipleRecord(ctx, id, 'Undo Accept', undefined, Answerer.Builder);
   }
   for (const { proposal, fate } of [...reach.decisions, ...reach.principles])
     if (fate !== 'kept') deleteShapeLinksOf(ctx, proposal.id);

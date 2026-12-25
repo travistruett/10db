@@ -1330,6 +1330,7 @@ export function createApp(deps: ApiDeps) {
         const out = deps.services.recordDecision(
           ProjectId.parse(c.req.param('projectId')),
           c.req.valid('json'),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
         );
         return 'dryRun' in out ? c.json(out, 200) : c.json(out, 201);
       },
@@ -1341,6 +1342,7 @@ export function createApp(deps: ApiDeps) {
         const out = deps.services.supersedeDecision(
           DecisionId.parse(c.req.param('id')),
           c.req.valid('json'),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
         );
         return 'dryRun' in out ? c.json(out, 200) : c.json(out, 201);
       },
@@ -1350,7 +1352,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): KnowledgeReason => KnowledgeReason.parse(value)),
       (c) =>
         c.json(
-          deps.services.withdrawDecision(DecisionId.parse(c.req.param('id')), c.req.valid('json')),
+          deps.services.withdrawDecision(
+            DecisionId.parse(c.req.param('id')),
+            c.req.valid('json'),
+            answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
+          ),
         ),
     )
     .get('/decisions/:id/provenance', (c) =>
@@ -1363,6 +1369,7 @@ export function createApp(deps: ApiDeps) {
         const out = deps.services.createPrinciple(
           ProjectId.parse(c.req.param('projectId')),
           c.req.valid('json'),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
         );
         return 'dryRun' in out ? c.json(out, 200) : c.json(out, 201);
       },
@@ -1374,6 +1381,7 @@ export function createApp(deps: ApiDeps) {
         const out = deps.services.supersedePrinciple(
           PrincipleId.parse(c.req.param('id')),
           c.req.valid('json'),
+          answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
         );
         return 'dryRun' in out ? c.json(out, 200) : c.json(out, 201);
       },
@@ -1383,7 +1391,11 @@ export function createApp(deps: ApiDeps) {
       validator('json', (value): KnowledgeReason => KnowledgeReason.parse(value)),
       (c) =>
         c.json(
-          deps.services.retirePrinciple(PrincipleId.parse(c.req.param('id')), c.req.valid('json')),
+          deps.services.retirePrinciple(
+            PrincipleId.parse(c.req.param('id')),
+            c.req.valid('json'),
+            answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
+          ),
         ),
     )
     .post(
@@ -1394,6 +1406,7 @@ export function createApp(deps: ApiDeps) {
           deps.services.withdrawPrinciple(
             PrincipleId.parse(c.req.param('id')),
             c.req.valid('json'),
+            answererOfRequest(c.req.header(ANSWERER_HEADER), c.var.principal),
           ),
         ),
     )

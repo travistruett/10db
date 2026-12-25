@@ -18,6 +18,8 @@ The token that counts as the builder is held in memory by the installed app and 
 - The builder MCP bridge sends the agents' token. `/builder/mcp` takes it, and each tool is held to the route it stands
   for in `AGENT_SKILL_ALLOWED`. So that no tool is lost, the list gains the endpoint itself (starting a Shape has no other
   route), listing proposals, and retiring and withdrawing a record. Accepting a proposal stays the builder's.
+- A decision or principle an agent records, supersedes, retires or withdraws names the agent, and takes effect at once as
+  before. In a session of 10db's own, what the builder allowed on a card is the builder's.
 - A daemon run from source, or watched with `TENDB_EXTERNAL_DAEMON=1`, writes the window's token to `ui-token` as before.
 - The dev UI over the installed app (`pnpm dev:factory`) reads `ui-token`, so it acts as an agent: no builder-only
   writes, no live events, and only the reads on the list, so most of its views don't load.

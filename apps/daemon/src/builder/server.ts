@@ -98,7 +98,7 @@ export function createBuilderMcpHandler(
       try {
         // Creating or editing a task checks the landing branch on origin, so a handler may be async.
         const output: unknown = await measureWork(WorkKind.Mcp, `mcp builder ${name}`, () =>
-          tools[tool.data](args ?? {}),
+          tools[tool.data](args ?? {}, by),
         );
         return { content: [{ type: 'text' as const, text: JSON.stringify(output) }] };
       } catch (error) {

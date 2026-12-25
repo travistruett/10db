@@ -23,10 +23,10 @@ Every route needs `Authorization: Bearer <token>`. The app keeps two files in it
 
 The daemon holds a call with this token as an agent's, never the builder's: `POST /inbox/:id/answer` takes its
 answer as an agent's whatever headers it sends, and it reaches only the routes the 10db-task skill's commands and the
-10db-builder MCP's tools stand for: every other route answers 403. Its writes there still record the builder (`me`) as
-author, as the window's do. The installed app's window has a token of its own that no file holds, so nothing you can
-read makes a call the builder's; the `ui-token` beside yours holds the same token as yours. An app too old to write `agent-skill-token` has none: update
-or restart 10db.
+10db-builder MCP's tools stand for: every other route answers 403. What it writes there is recorded as an agent's
+(`agent`), in effect at once like the builder's own. The installed app's window has a token of its own that no file
+holds, so nothing you can read makes a call the builder's; the `ui-token` beside yours holds the same token as yours.
+An app too old to write `agent-skill-token` has none: update or restart 10db.
 
 A development daemon keeps its data in its own directory (`.dev/data` for `pnpm dev`).
 
@@ -177,8 +177,8 @@ Every item has `kind` (`decision` or `principle`), `id`, `scope`, `area`, `tags`
 decision's `question`, `choice` and `rationale`; a principle's `statement`, `principleKind`, `topicKey` and
 `rationale` (null when none was given). `projectId` is null for a `you` record. `total` is how many records match
 on every page together, and `page` the page answered; ask for the next while `page × pageSize` is under `total`.
-`me` in `decidedBy`, `speaker` and `confirmedBy` is the builder; an agent shows as
-`agent:<session>`, and a decision that came from a Shape conversation has `decidedBy: "builder"`.
+`me` in `decidedBy`, `speaker`, `confirmedBy`, `retiredBy` and `withdrawnBy` is the builder. `agent` is an agent that
+called this API or the 10db-builder MCP, `agent:<session>` one of 10db's own sessions, and a decision that came from a Shape conversation has `decidedBy: "builder"`.
 
 `GET /projects/:projectId/parts` (**Refused to agent-skill-token (403)**) answers the project's tree of parts, as the
 Knowledge page draws it: `parts` (`path`, `name`, `parent`, and `changes`, the indexes of the recent changes that touched
@@ -485,7 +485,7 @@ happened to it:
 | `text`                               | The record in words: a principle's statement, or a decision's `question → choice`.                                                                                                                                                                       |
 | `sourceKind`, `sourceRef`            | The `sources` row as stored. Kinds include `builder` (this API, and the builder's own screens), and others for answered cards and sessions.                                                                                                              |
 | `origin`                             | For a builder source with a `via`: the tool, its `sessionId` and `cwd` (null when absent). Null for every other source.                                                                                                                                  |
-| `recordedAt`, `by`                   | When the source was written, and who made the record (`me` for the builder, or `agent:<session>`).                                                                                                                                                       |
+| `recordedAt`, `by`                   | When the source was written, and who made the record (`me` for the builder, `agent`, or `agent:<session>`).                                                                                                                                              |
 | `quote`, `speaker`                   | The words the record came from and who said them. A decision's quote is the source's `quote`.                                                                                                                                                            |
 | `confirmedBy`, `confirmedAt`         | Principles: who confirmed it and when.                                                                                                                                                                                                                   |
 | `confirmedSource`                    | Principles: the `source` the accept named, as `{ "via", "sessionId", "cwd", "quote", "recordedAt" }`. Null otherwise.                                                                                                                                    |
