@@ -70,7 +70,6 @@ export {
   clearPictureSignInCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
-  turnSettingUpCardsToStatus,
   pictureSignInFoldKey,
   raiseNoSignInOffer,
   raisePictureSignInCard,

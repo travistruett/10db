@@ -125,7 +125,7 @@ These extend `apps/daemon/src/inbox/AGENTS.md`, whose rules stay authoritative; 
 
 ## Notice cards and the lane-park card
 
-- A flaky check's notice key is `flaky-check:<name>` (`resolveNoticeCards` closes an older open card of it); a judge
+- A flaky check's notice key is `flaky-check:<name>`; a judge
   outage whose cause may clear alone folds under `judge-outage` (`createJudgeOutageCard`).
   The judge-outage card's detail keeps `outageSince`, `pushedAt` and `failedCalls`, which its body shows as how long and how many;
   a day after `pushedAt` it is withdrawn and raised again, so the push repeats until the judge answers.

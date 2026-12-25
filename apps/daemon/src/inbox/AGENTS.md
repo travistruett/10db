@@ -69,11 +69,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
   reaching its daily limit (`createAutoStartNotices`, one per project, day and limit) and the Gatekeeper scan tip
   (`load/gatekeeper-card.ts`, an app notice once per install; notices carry no link, so it names the Privacy &
   Security pane). The Docker-needed card stays an ask.
-- At start `resolveNoticeCards` (`daemon/notice-sweep.ts`) resolves each open card of the kinds that are notices
-  now, one write each, reason `NOTICE_SWEEP_REASON`. A kind is matched by its raiser's fold key, and by title,
-  body or option count where an ask shares the prefix. A new notice kind that replaces a card adds a row and a
-  near-miss row to its table.
-- Find or close a card by its fold key, never its title, which changes with wording; the sweep's title match is a legacy fallback.
+- Find or close a card by its fold key, never its title, which changes with wording.
 - A card whose `closesWhen` is `by: 'event'` is a condition card (a `by: 'withdrawn'` card keeps its Dismiss, as an answered one does): `flagCard` writes `detail.closesItself`
   (`CARD_CLOSES_ITSELF`), a repeat of it with the same fold key updates it in place (an identical
   one writes nothing), and `InboxService.answer` refuses a dismiss of it with `CardClosesItselfError` (409). The Inbox offers it no Dismiss
@@ -283,7 +279,7 @@ Longer explanations, catalogues and histories for this module: docs/architecture
 - **A card says what it is in `detail.cardType`** (`CardType`, `cardType()`, `isCardType()` in contracts): the failed,
   skipped, settings-changed, stray-write, guardrail-stray, claim-deadlock, setting-up and app-proof cards. Code finds
   them by the marker or the fold key, never the title. A card raised before markers has none, so `isCardType` also
-  accepts its old title, in one place (`EARLIER_TITLES`); a row that reads no detail uses `isEarlierCardTitle`. Delete
+  accepts its old title, in one place (`EARLIER_TITLES`). Delete
   those titles once none can still be open.
 - A refused start folds under `start-refused:<task ids>:<cause>` (`StartRefusalCause`, `delivery/start-refusal-key.ts`),
   never its title; `closeStartRefusalsUnderTitleKeys` closes, once at start, a card still open under an older key.

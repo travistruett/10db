@@ -463,7 +463,6 @@ import {
   clearOnboardingCard,
   clearUnprovenSignInCard,
   noteSignInSetupTry,
-  turnSettingUpCardsToStatus,
   projectFileChangedCardInput,
   raiseOnboardingCard,
   signInNotNowFor,
@@ -788,7 +787,6 @@ import { GATE_HOLD_RETRY_MS, holdStaleGates } from './gate-hold';
 import { commandCallsDocker, MAX_DOCKER_SCAN_BYTES, originBaseCommit } from './docker-need';
 import { createAppStart, dockerAnswers, type AppStart } from '../app-start';
 import { createProjectPinStore } from './checkout-pins';
-import { resolveNoticeCards } from './notice-sweep';
 import {
   createCheckoutTrustedHandler,
   createGitCardAnswers,
@@ -3335,14 +3333,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     ...(opts.laneBrief === undefined ? {} : { laneBrief: opts.laneBrief }),
   });
   runner = createdRunner;
-  const closedNoticeCards = resolveNoticeCards(state.db, inbox);
-  if (closedNoticeCards > 0) {
-    logger.info({ closed: closedNoticeCards }, 'closed open cards that are notices now');
-  }
-  // A setting-up card an earlier daemon left is a status now, kept in place for the task it names.
-  const turnedSettingUp = turnSettingUpCardsToStatus(state);
-  if (turnedSettingUp > 0)
-    logger.info({ turned: turnedSettingUp }, 'setting-up cards became statuses');
   // One gate for the scheduler and the parks of a lane run's work, which hold the task's next start.
   const keptWork = createKeptWorkGate(delivery);
   // Made once the services it starts tasks through exist; the scheduler starts after that.
