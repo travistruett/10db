@@ -2,9 +2,9 @@ import { readAppPreviewHealth } from '../app-preview-health';
 import { AppCommandIntent, AppUrl, SignInCheckState, type TaskId } from '@10db/contracts';
 import { findOpenByFoldKey, getProject, patchProject } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
-import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { waitFor } from '../../test/fixtures';
 import { ManualClock } from '../clock';
 import {
@@ -14,14 +14,8 @@ import {
   signInSetupTaskOf,
 } from '../inbox';
 import { silentLogger } from '../log';
-import { createGateRunner } from '../verify';
 import { ShotOutcome } from './camera';
-import {
-  createCommandRecorder,
-  createSignInReporter,
-  lastCommandRuns,
-  startPictures,
-} from './index';
+import { createCommandRecorder, createSignInReporter, lastCommandRuns } from './index';
 import { signInBasis, signInRecordOf } from './sign-in-record';
 
 let h: DeliveryHarness;
@@ -50,32 +44,13 @@ async function runChecks(
   const clock = new ManualClock();
   const started: TaskId[] = [];
   const cards = { state: h.ctx.state, inbox: h.inbox };
-  const pictures = startPictures({
-    state: h.ctx.state,
-    bus: h.bus,
-    camera,
-    appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-    daemonPort: Promise.resolve(8800),
-    prepareBrowser: () => undefined,
-    git: h.git,
+  const pictures = picturesOver(h, camera, {
+    clock,
     signIn: {
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      dataDir: h.dataDir,
       now: () => clock.now().getTime(),
-      sessionEnv: () => ({}),
-      rules: () => [],
-      checkouts: () => [],
-      answers: () => Promise.resolve(true),
-      stacks: {
-        containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-        stackOnPort: () => Promise.resolve([]),
-      },
-      copyName: () => null,
-      statusAt: () => Promise.resolve(200),
       ran: createCommandRecorder(h.ctx.state, silentLogger),
     },
     appAnswers: () => Promise.resolve(true),
-    appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
     signInReporter: createSignInReporter({ state: h.ctx.state, now: () => clock.now() }),
     signInRepair: {
       dockerAnswers,
@@ -86,11 +61,6 @@ async function runChecks(
       if (report.problem === null) clearPictureSignInCard(cards, report.projectId);
       else raisePictureSignInCard(cards, { ...report, problem: report.problem });
     },
-    dataDir: h.dataDir,
-    clock,
-    logger: silentLogger,
-    devUi: null,
-    picturesNeed: () => null,
   });
   const record = () => signInRecordOf(h.state.db, h.project.id);
   await waitFor(() => record() ?? false);

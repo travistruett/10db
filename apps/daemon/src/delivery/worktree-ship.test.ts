@@ -1,5 +1,4 @@
 import { copyAppRuntime } from '../../test/copy-app-runtime';
-import { readAppPreviewHealth } from '../app-preview-health';
 import {
   chmodSync,
   existsSync,
@@ -49,6 +48,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { branchOf, commitIn, onOrigin, opened, pathOf } from '../../test/delivery-worlds';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { fakeSlack } from '../../test/fake-slack';
 import { waitFor, gitIn } from '../../test/fixtures';
 import { noisePng } from '../../test/png';
@@ -56,11 +56,11 @@ import { ManualClock } from '../clock';
 import { createGit, parseWorktreeList, type GitTrustError } from '../git';
 import { createInboxService, decidedByBuilder } from '../inbox';
 import { silentLogger } from '../log';
-import { createSignInReporter, startPictures, writePicture, type Pictures } from '../pictures';
+import { writePicture, type Pictures } from '../pictures';
 import { copyAppPort, recordedStacks, recordStacks } from '../sandbox';
 import { createSlackClient } from '../slack';
 import { retryWorkstream } from '../team';
-import { createGateRunner, type GateResult } from '../verify';
+import type { GateResult } from '../verify';
 import {
   batchCardFields,
   copyIdForBatch,
@@ -248,37 +248,46 @@ describe('shipping a worktree batch', () => {
     expect(h.cards()).toEqual([]);
   });
 
+  /**
+   * A harness whose project runs its app in each copy, its command and teardown noted in `ran`. A test
+   * puts the pictures it wires into `late`, and the shipper holds a copy's captures through them.
+   */
+  function copyAppHarness() {
+    const late: { pictures?: Pictures } = {};
+    h.close();
+    h = createDeliveryHarness(
+      { workspaceMode: 'worktree' },
+      {
+        trigger: false,
+        holdCopyCaptures: (batchId, signal) =>
+          late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
+      },
+    );
+    const ran = join(h.dataDir, 'copy-app-and-teardown');
+    h.state.write((c) =>
+      patchProject(c, h.project.id, {
+        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
+        areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
+        // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
+        appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
+        copiesRunApp: true,
+        copyTeardownCommand: `echo down >> '${ran}'`,
+      }),
+    );
+    return { late, ran };
+  }
+
   it.each(['held', 'lost'] as const)(
     "takes a pull-request task's after only in its own copy while its publisher is held (%s)",
     async (proof) => {
-      const late: { pictures?: Pictures } = {};
-      h.close();
-      h = createDeliveryHarness(
-        { workspaceMode: 'worktree' },
-        {
-          trigger: false,
-          holdCopyCaptures: (batchId, signal) =>
-            late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
-        },
-      );
-      const ran = join(h.dataDir, 'copy-app-and-teardown');
-      h.state.write((c) =>
-        patchProject(c, h.project.id, {
-          appUrl: AppUrl.parse('http://127.0.0.1:8801'),
-          areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
-          // As a command copy setup saves is written: it serves on the port 10db names and stops unset.
-          appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
-          copiesRunApp: true,
-          copyTeardownCommand: `echo down >> '${ran}'`,
-        }),
-      );
+      const { late, ran } = copyAppHarness();
       const camera = new FakeCamera();
       const runtime = copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')));
       let held = true;
       camera.onShoot = () => {
         held = proof === 'held';
       };
-      const pictures = startPictures({
+      const pictures = picturesOver(h, camera, {
         appRuntime: {
           ...runtime,
           async hold(...args) {
@@ -290,34 +299,7 @@ describe('shipping a worktree batch', () => {
             };
           },
         },
-        state: h.state,
-        bus: h.bus,
-        camera,
-        daemonPort: Promise.resolve(8800),
-        prepareBrowser: () => undefined,
-        git: h.git,
-        signIn: {
-          gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-          dataDir: h.dataDir,
-          now: () => Date.now(),
-          sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
-          rules: () => [],
-          checkouts: () => [],
-          answers: () => Promise.resolve(true),
-          stacks: {
-            containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-            stackOnPort: () => Promise.resolve([]),
-          },
-          copyName: () => null,
-          statusAt: () => Promise.resolve(200),
-        },
-        signInReporter: createSignInReporter({ state: h.state }),
-        appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),
-        dataDir: h.dataDir,
-        clock: new ManualClock(),
-        logger: silentLogger,
-        devUi: null,
-        picturesNeed: () => null,
+        signIn: { sessionEnv: () => ({ PATH: '/usr/bin:/bin' }) },
       });
       late.pictures = pictures;
       try {
@@ -362,26 +344,7 @@ describe('shipping a worktree batch', () => {
    * daemon wires them, over one clock and a memory reading the test sets.
    */
   async function shippedShortOfMemory() {
-    const late: { pictures?: Pictures } = {};
-    h.close();
-    h = createDeliveryHarness(
-      { workspaceMode: 'worktree' },
-      {
-        trigger: false,
-        holdCopyCaptures: (batchId, signal) =>
-          late.pictures?.holdCopy(batchId, signal) ?? Promise.resolve(() => undefined),
-      },
-    );
-    const ran = join(h.dataDir, 'copy-app-and-teardown');
-    h.state.write((c) =>
-      patchProject(c, h.project.id, {
-        appUrl: AppUrl.parse('http://127.0.0.1:8801'),
-        areas: [{ name: 'api', globs: ['src/api/**'], role: AreaRole.Page, route: '/' }],
-        appStartCommand: `set -eu; echo "up $PORT" >> '${ran}'; echo "$TENDB_APP_URL"`,
-        copiesRunApp: true,
-        copyTeardownCommand: `echo down >> '${ran}'`,
-      }),
-    );
+    const { late, ran } = copyAppHarness();
     const clock = new ManualClock();
     const memory = { freeBytes: 1e9 };
     const slack = fakeSlack();
@@ -404,7 +367,7 @@ describe('shipping a worktree batch', () => {
     });
     const camera = new FakeCamera();
     let afterCaptures = 0;
-    const pictures = startPictures({
+    const pictures = picturesOver(h, camera, {
       appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here')), {
         clock,
         memory: () => ({
@@ -414,34 +377,8 @@ describe('shipping a worktree batch', () => {
           floorBytes: 2e9,
         }),
       }),
-      state: h.state,
-      bus: h.bus,
-      camera,
-      daemonPort: Promise.resolve(8800),
-      prepareBrowser: () => undefined,
-      git: h.git,
-      signIn: {
-        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-        dataDir: h.dataDir,
-        now: () => Date.now(),
-        sessionEnv: () => ({ PATH: '/usr/bin:/bin' }),
-        rules: () => [],
-        checkouts: () => [],
-        answers: () => Promise.resolve(true),
-        stacks: {
-          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-          stackOnPort: () => Promise.resolve([]),
-        },
-        copyName: () => null,
-        statusAt: () => Promise.resolve(200),
-      },
-      signInReporter: createSignInReporter({ state: h.state }),
-      appPreviewHealth: (projectId) => readAppPreviewHealth(h.state.db, projectId),
-      dataDir: h.dataDir,
+      signIn: { sessionEnv: () => ({ PATH: '/usr/bin:/bin' }) },
       clock,
-      logger: silentLogger,
-      devUi: null,
-      picturesNeed: () => null,
       onAfterCapture: (taskId) => {
         afterCaptures += 1;
         post.announceTask(taskId);

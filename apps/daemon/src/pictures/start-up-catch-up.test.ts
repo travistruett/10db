@@ -1,4 +1,3 @@
-import { readAppPreviewHealth } from '../app-preview-health';
 import { AppUrl, PictureFormat } from '@10db/contracts';
 import {
   getPictureVerdict,
@@ -15,15 +14,13 @@ import {
   setTaskPageStory,
 } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
-import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { waitFor } from '../../test/fixtures';
 import { noisePng, pngImage } from '../../test/png';
 import { ManualClock } from '../clock';
-import { silentLogger } from '../log';
-import { createGateRunner } from '../verify';
-import { createSignInReporter, startPictures, writePicture, type Pictures } from './index';
+import { writePicture, type Pictures } from './index';
 import type { PicturesDeps } from './pictures';
 
 let h: DeliveryHarness;
@@ -37,36 +34,8 @@ function start(
   changedFiles?: PicturesDeps['changedFiles'],
   clock = new ManualClock(),
 ): Pictures {
-  return startPictures({
-    state: h.ctx.state,
-    bus: h.bus,
-    camera,
-    appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-    daemonPort: Promise.resolve(8800),
-    prepareBrowser: () => undefined,
-    git: h.git,
-    signIn: {
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      dataDir: h.dataDir,
-      now: () => Date.now(),
-      sessionEnv: () => ({}),
-      rules: () => [],
-      checkouts: () => [],
-      answers: () => Promise.resolve(true),
-      stacks: {
-        containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-        stackOnPort: () => Promise.resolve([]),
-      },
-      copyName: () => null,
-      statusAt: () => Promise.resolve(200),
-    },
-    signInReporter: createSignInReporter({ state: h.ctx.state }),
-    appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
-    dataDir: h.dataDir,
+  return picturesOver(h, camera, {
     clock,
-    logger: silentLogger,
-    devUi: null,
-    picturesNeed: () => null,
     ...(changedFiles === undefined ? {} : { changedFiles }),
   });
 }

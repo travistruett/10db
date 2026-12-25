@@ -1,4 +1,3 @@
-import { readAppPreviewHealth } from '../app-preview-health';
 import { createHash } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -49,7 +48,6 @@ import {
   setTaskStatus,
 } from '@10db/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { copyAppRuntime } from '../../test/copy-app-runtime';
 import {
   createDeliveryHarness,
   type DeliveryHarness,
@@ -57,8 +55,9 @@ import {
 } from '../../test/delivery-harness';
 import { noisePng, pngImage } from '../../test/png';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { fakeSlack } from '../../test/fake-slack';
-import { createSignInReporter, startPictures, writePicture, type Pictures } from '../pictures';
+import { writePicture, type Pictures } from '../pictures';
 import { silentLogger } from '../log';
 import { systemProcesses } from '../recovery';
 import type { Git } from '../git';
@@ -975,35 +974,7 @@ describe('a task whose page looks the same', () => {
 
   /** The pictures service over a fake camera: its start-up catch-up judges, composes and replays what is owed. */
   function startPicturesOver(cam: FakeCamera, need: PicturesNeed | null = null): Pictures {
-    return startPictures({
-      state: h.ctx.state,
-      bus: h.bus,
-      camera: cam,
-      appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-      daemonPort: Promise.resolve(8800),
-      prepareBrowser: () => undefined,
-      git: h.git,
-      signIn: {
-        gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-        dataDir: h.dataDir,
-        now: () => Date.now(),
-        sessionEnv: () => ({}),
-        rules: () => [],
-        checkouts: () => [],
-        answers: () => Promise.resolve(true),
-        stacks: {
-          containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-          stackOnPort: () => Promise.resolve([]),
-        },
-        copyName: () => null,
-        statusAt: () => Promise.resolve(200),
-      },
-      signInReporter: createSignInReporter({ state: h.ctx.state }),
-      appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
-      dataDir: h.dataDir,
-      clock: new ManualClock(),
-      logger: silentLogger,
-      devUi: null,
+    return picturesOver(h, cam, {
       picturesNeed: () => need,
       onAfterCapture: (taskId) => poster?.announceTask(taskId),
     });

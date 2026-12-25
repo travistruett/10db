@@ -1,6 +1,5 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { readAppPreviewHealth } from '../app-preview-health';
 import { AppUrl, CopyStep, type BatchId, type TaskId } from '@10db/contracts';
 import {
   insertBatch,
@@ -10,13 +9,11 @@ import {
   patchProject,
 } from '@10db/db';
 import { afterEach, expect, it } from 'vitest';
-import { copyAppRuntime } from '../../test/copy-app-runtime';
 import { createDeliveryHarness, type DeliveryHarness } from '../../test/delivery-harness';
 import { FakeCamera } from '../../test/fake-camera';
+import { picturesOver } from '../../test/pictures-over';
 import { ManualClock } from '../clock';
-import { silentLogger } from '../log';
-import { createGateRunner } from '../verify';
-import { copyOfTask, createSignInReporter, startPictures, type TaskCopy } from './index';
+import { copyOfTask, createSignInReporter, type TaskCopy } from './index';
 
 let h: DeliveryHarness;
 afterEach(() => {
@@ -37,41 +34,17 @@ function pictures(
     }),
   );
   const clock = new ManualClock();
-  return startPictures({
-    state: h.ctx.state,
-    bus: h.bus,
-    camera,
-    appRuntime: copyAppRuntime(h, () => Promise.reject(new Error('no sign-in here'))),
-    daemonPort: Promise.resolve(8800),
-    prepareBrowser: () => undefined,
-    git: h.git,
+  return picturesOver(h, camera, {
+    clock,
     signIn: {
-      gate: createGateRunner({ sandbox: null, logger: silentLogger }),
-      dataDir: h.dataDir,
       now: () => clock.now().getTime(),
-      sessionEnv: () => ({}),
-      rules: () => [],
-      checkouts: () => [],
-      answers: () => Promise.resolve(true),
-      stacks: {
-        containersOf: () => Promise.resolve({ containers: [], engineDown: false }),
-        stackOnPort: () => Promise.resolve([]),
-      },
-      copyName: () => null,
-      statusAt: () => Promise.resolve(200),
       ran: (...run) => {
         ran.push(run);
       },
     },
     appAnswers: () => Promise.resolve(true),
-    appPreviewHealth: (projectId) => readAppPreviewHealth(h.ctx.state.db, projectId),
     signInReporter: createSignInReporter({ state: h.ctx.state, now: () => clock.now() }),
     signInRepair: { dockerAnswers: () => Promise.resolve(null), start: () => undefined },
-    dataDir: h.dataDir,
-    clock,
-    logger: silentLogger,
-    devUi: null,
-    picturesNeed: () => null,
   });
 }
 
