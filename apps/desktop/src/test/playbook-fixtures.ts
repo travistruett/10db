@@ -1,10 +1,7 @@
 import {
-  KindDto,
-  mintId,
   PlaybookDto,
   RIGORS,
   StepRole,
-  type KindId,
   type PlaybookCellDto,
   type PlaybookRowDto,
   type PlaybookSource,
@@ -84,23 +81,4 @@ export function playbookDto(
     ),
   );
   return PlaybookDto.parse({ rows, cells });
-}
-
-/** A kind with the neutral defaults of a new one; a test names only what it is about. */
-export function kindDto(over: Partial<KindDto> & { key: string }): KindDto {
-  return KindDto.parse({
-    id: mintId('Kind') satisfies KindId,
-    label: over.key,
-    description: '',
-    minimumRigor: null,
-    alwaysReviewed: false,
-    ownCopy: false,
-    toInbox: false,
-    addsSteps: [],
-    overrides: {},
-    impliedBy: [],
-    skills: [],
-    position: 0,
-    ...over,
-  });
 }
