@@ -81,8 +81,7 @@
   task's claim") with the covering claims' `createdAt`, the file's modification time and the writers.
   The card is the builder's only on a sensitive or guardrail path (`decisions/2026-12-02-a-foreign-claim-write-is-a-notice-off-guardrail-paths.md`):
   any other path is an Activity notice (`noteQuietForeign`, `foreign-claim-write:<scope>:<path>` or `:bulk`, told
-  once per path and checkout, rule `StrayWrite`), unless the builder set that rule to ask. `daemon/notice-sweep.ts`
-  closes the single cards of that kind that were open at start.
+  once per path and checkout, rule `StrayWrite`), unless the builder set that rule to ask.
 - **Strays in `.git`** stay sensitive but are narrowed, never muted.
   - **Trust This Version.** A single stray-write card (and a single foreign-claim card, where it reads Keep It)
     carries `sha256`, `root` and `foldKey` in its detail, stamped when the watcher raises it (`flagStamped`), with

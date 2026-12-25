@@ -100,6 +100,7 @@ import { createActivityActions, createInboxService, type InboxService } from '..
 import type { Logger } from '../log';
 import { createSkipRecorder, type AwayLane } from '../trust';
 import { buildContextPack, compactionReinjection, LaneBrief } from '../briefing';
+import { pathsOf } from './not-now-match';
 import { readPair, takenFrom } from './claim-deadlock-pairs';
 import { DEADLOCK_DETAIL, DEADLOCK_TITLE } from './claim-deadlock';
 import { DEADLOCK_YIELD_AFTER_MS } from './claim-deadlock-rule';
@@ -1144,6 +1145,16 @@ describe('a proposal that repeats open work', () => {
     const [card, ...others] = proposalCards();
     expect(others).toEqual([]);
     expect(card?.body.split('\n')[0]).toBe('Asked by 3 lanes.');
+  });
+});
+
+describe('the paths a text names', () => {
+  it('drops the full stop that ends a sentence and keeps a dot segment', () => {
+    expect([...pathsOf('Read ~/Projects/agent-os. Then src/a/..')]).toEqual([
+      '~/Projects/agent-os',
+      'src/a/..',
+    ]);
+    expect([...pathsOf('As https://github.com/o/r/pull/12 says')]).toEqual([]);
   });
 });
 

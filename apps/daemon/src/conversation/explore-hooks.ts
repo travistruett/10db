@@ -129,6 +129,8 @@ export interface ExploreOwnerHooks {
       readonly limits: PictureLimits;
       /** Pictures the starters ahead of this one send in the same message, which `limits.maxPictures` counts. */
       readonly picturesAhead: number;
+      /** Their bytes, which the same request holds against `messageMaxBytes` and `inlineMaxBytes`. */
+      readonly bytesAhead: number;
     },
   ): Outgoing;
   onTurnEnded(conv: ConversationRow, end: TurnEnd): Promise<void>;

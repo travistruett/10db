@@ -211,7 +211,14 @@ export async function writeContext(
       // appeared since the list was read, or one a path matched beneath it, is never sent unjudged.
       const changes = await deps.changesOf(chat, allowed);
       const kept = keepJudgedBlocks(changes.diff, allowed);
-      await put('diff.patch', kept.diff);
+      // The reviewer reads only this folder, so the patch itself says it is cut.
+      await put(
+        'diff.patch',
+        changes.truncated
+          ? `${kept.diff}\n[10db cut this patch at 512 KiB: later changes, whole files among them, are missing.]\n`
+          : kept.diff,
+      );
+      if (changes.truncated) omitted.push('part of the diff: it is over 512 KiB');
       const left = cut.length + kept.dropped;
       if (left > 0)
         omitted.push(

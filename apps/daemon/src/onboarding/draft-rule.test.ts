@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { composeFact } from './compose-facts';
 import { draftProjectFile } from './draft-rule';
 import type { RepoFacts } from './repo-facts';
 
@@ -207,5 +208,12 @@ describe('draftProjectFile', () => {
       facts({ scripts: { build: 'tsc', test: 'vitest' }, packageManager: 'pnpm' }),
     );
     expect(draft).toMatchObject({ noApp: true, actions: {} });
+  });
+});
+
+describe('composeFact', () => {
+  it('reads a published port whose variable carries a default', () => {
+    const fact = composeFact('services:\n  web:\n    ports: ["${PORT:-8080}:80"]\n');
+    expect(fact?.services[0]?.ports).toEqual([8080]);
   });
 });

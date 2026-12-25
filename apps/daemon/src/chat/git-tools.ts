@@ -40,6 +40,8 @@ export interface ChatGitToolsDeps {
   readonly folderHold: FolderHold;
   readonly live: ChatLiveSessions;
   readonly repoOf: (projectId: ProjectId) => string;
+  /** The project's base branch, which a pull request targets when the call names none. */
+  readonly baseBranchOf: (projectId: ProjectId) => string;
   /** Where the session works, from its row: a branch session runs its tools in its own worktree. */
   readonly placeOf: (chatId: ChatId) => {
     readonly place: WorkPlace | null;
@@ -170,7 +172,7 @@ export function chatGitTools(deps: ChatGitToolsDeps, session: ChatGitSession) {
       const url = await steps.openPullRequest(siteOf(repo), {
         conversationId: session.conversationId,
         branch,
-        base: input.base ?? 'main',
+        base: input.base ?? deps.baseBranchOf(projectId),
         title: input.title,
         body: input.body,
       });

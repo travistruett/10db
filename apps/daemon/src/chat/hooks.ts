@@ -1324,19 +1324,16 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
     outgoing(conv, item, session) {
       const shapeId = planOf(conv);
       const carried = session.fresh ? { bytes: 0, pictures: 0 } : carriedBy(conv, session.limits);
-      const spent = carried.bytes;
+      const spent = carried.bytes + session.bytesAhead;
+      // The starters ahead in the same message have used their share of what one message carries.
+      const limits = {
+        ...session.limits,
+        messageMaxBytes: session.limits.messageMaxBytes - session.bytesAhead,
+      };
       // How many pictures that is, with those of the starters ahead of this one in the same message.
       const held = session.picturesAhead + carried.pictures;
       const message = deliverable(state, item);
-      const out = outgoingMessage(
-        message,
-        spent,
-        session.limits,
-        false,
-        messageText,
-        randomUUID,
-        held,
-      );
+      const out = outgoingMessage(message, spent, limits, false, messageText, randomUUID, held);
       const attached =
         item.kind === ConversationItemKind.Message
           ? (parseItemBody(item.kind, item.body).attached ?? [])
@@ -1355,12 +1352,12 @@ export function chatHooks(deps: ChatHooksDeps): ExploreOwnerHooks {
         digest: session.digest,
         limits: session.limits,
         provider: providerKnown(conv),
-        carrying,
+        carrying: session.bytesAhead + carrying,
         carryingPictures: session.picturesAhead + out.images.length,
       });
       // The message's own pictures that the model's count left out: the builder is told with the send.
       const unsent = message.files.filter((file) => !file.inlineSent);
-      const reasons = pathImageReasons(unsent, unsent, spent, session.limits, held);
+      const reasons = pathImageReasons(unsent, unsent, spent, limits, held);
       const overCount = unsent.filter((file) => reasons.get(file.id) === 'too-many');
       // A session that started before its plan is owed the planning rules: they go first, and are owed no
       // longer once the send has happened, so a send that throws leaves them for the next message.
