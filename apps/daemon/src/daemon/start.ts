@@ -54,7 +54,7 @@ import {
   QueueWaitKind,
   type PassId,
   type ProjectId,
-  type ShapeId,
+  type SelfUpdateStatusDto,
   type SystemCheckDto,
   type CodexFeaturesDto,
   TaskId,
@@ -1461,6 +1461,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const live = createLiveSessions();
   const limits: RunnerLimits = { ...DEFAULT_RUNNER_LIMITS, ...opts.limits };
   let mcpUrl = '';
+  const mcp = {
+    get url() {
+      return mcpUrl;
+    },
+  };
   // The inbox, pauses and runner call into each other, so each reaches the others through these
   // references; they are set before anything can fire a callback.
   let runner: Runner | null = null;
@@ -2034,6 +2039,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ledgerSweep.later();
     }
   }
+  const processLedgers =
+    ledgerSweep && sandboxRoots
+      ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
+      : null;
   // Every browser, pictures' and each lane's, is launched and found under one lock, and they share one
   // fetch of the pinned build: the fetch is lazy, and neither fetches while the other does.
   const browserLaunches = createBrowserLaunches();
@@ -2186,10 +2195,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   // the ledger reap above and before any route serves.
   const evalLiveRuns = createEvalLiveRuns({
     gates: gateRunner,
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    ledgers: processLedgers,
     sandboxed: sandboxes?.gate != null,
     dataDir: opts.dataDir,
     state,
@@ -2379,6 +2385,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       usesDocker: (project, command) => commandCallsDocker(git, project, command),
     }),
   };
+  const network = () => ({
+    env: delivery.networkEnv(),
+    timeoutMs: delivery.limits.networkTimeoutMs,
+  });
   answerBranchCard = createBranchCardAnswers(delivery);
   answerCiStopCard = createCiStopAnswers(delivery);
   // A pass's work in Your folder, and its cards (set below, once its take-outs are built).
@@ -3203,10 +3213,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       state,
       git,
       gh: delivery.gh,
-      net: () => ({
-        env: delivery.networkEnv(),
-        timeoutMs: delivery.limits.networkTimeoutMs,
-      }),
+      net: network,
       folderHold,
       clock,
     }),
@@ -3229,11 +3236,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       log: logger.child({ component: 'chat' }),
       dataDir: opts.dataDir,
       now: () => clock.now(),
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       launch: conversationLaunch,
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
       prepareFullAccess: conversationPrepareFullAccess,
@@ -3270,6 +3273,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   const laneLive = createLiveRegistry();
   // What each queued run waits for, and each verifying run's gate.
   const queueWaits = createQueueWaits({ state, clock });
+  const waitsAtHold = (id: WorkstreamId): boolean => {
+    const kind = queueWaits.get(id)?.kind;
+    return kind === QueueWaitKind.Machine || kind === QueueWaitKind.Update;
+  };
   const createdRunner = createRunner({
     starter,
     evals: evalsService,
@@ -3859,13 +3866,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     containerMemory: containerMemory(),
     listeners: systemListeners,
     openLedger: () =>
-      ledgerSweep && sandboxRoots
-        ? openPreviewLedger(
-            { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses },
-            (failure, error) => {
-              logger.warn({ failure, err: error }, 'a copy app ledger failed');
-            },
-          )
+      processLedgers
+        ? openPreviewLedger(processLedgers, (failure, error) => {
+            logger.warn({ failure, err: error }, 'a copy app ledger failed');
+          })
         : null,
     // Asked only at a hold, by which time the pass apps below exist.
     passLedger: (passId) => passApps.ledgerPath(passId),
@@ -3896,10 +3900,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     camera: passAppCamera,
     budget: copyAppRuntime,
     git,
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    ledgers: processLedgers,
   });
   restartPassApp = (passId) => {
     void passApps.restart(passId);
@@ -3922,14 +3923,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     },
     clock,
     logger: logger.child({ component: 'copy-setup' }),
-    waitsAtHold: (id) => {
-      const kind = queueWaits.get(id)?.kind;
-      return kind === QueueWaitKind.Machine || kind === QueueWaitKind.Update;
-    },
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    waitsAtHold,
+    ledgers: processLedgers,
   });
   // What a pass's copy reads of the project's onboarding run, which is built further on.
   const passOnboarding: PassOnboarding = {
@@ -4083,10 +4078,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
     logger: logger.child({ component: 'preview' }),
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    ledgers: processLedgers,
   });
   const previewNow = preview;
   // A worktree lane's own app for one check_design, on a port of its own, under the same sandbox and ledger.
@@ -4097,10 +4089,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     rules: (project) => listPermissionRules(state.db, project.id, null),
     checkouts: () => allCheckouts(state.db),
     logger: logger.child({ component: 'worktree-preview' }),
-    ledgers:
-      ledgerSweep && sandboxRoots
-        ? { sweep: ledgerSweep, root: sandboxRoots.files, processes: laneProcesses }
-        : null,
+    ledgers: processLedgers,
   });
   // The project's own start command brings its dev stack up when a picture or the dev login finds the
   // app address down, run under the gate's sandbox with Docker allowed.
@@ -4546,11 +4535,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       ghBin = resolveGh(opts.ghPath);
       return ghBin;
     },
-    readLogin: () =>
-      delivery.gh.authLogin({
-        env: delivery.networkEnv(),
-        timeoutMs: delivery.limits.networkTimeoutMs,
-      }),
+    readLogin: () => delivery.gh.authLogin(network()),
     env: () => delivery.networkEnv(),
     emit: (data) => {
       state.write((ctx) => {
@@ -4662,17 +4647,23 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     reviewerHooks({
       state,
       log: logger.child({ component: 'shape-reviewer' }),
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       runs: shape.reviewerRuns,
       planFilesDir: (shapeId) => shape.planParts.filesDir(shapeId),
       launch: conversationLaunch,
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
     }),
   );
+  const radarLaunch = createRadarLaunch({
+    db,
+    launcher,
+    access: (projectId) => ({
+      checkout: getProject(db, projectId).repoPath,
+      home: homedir(),
+      protectedReads: guarded.map((p) => p.path),
+      sandboxRoots: allSandboxRootsOf(sandboxRoots ?? namedSandboxRoots({}, homedir())),
+    }),
+  });
   // Radar: a run is a session of its own on the explore engine that files one report.
   const radarRuns = createRadarRuns({
     state,
@@ -4689,22 +4680,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       judge,
       log: logger.child({ component: 'radar' }),
       git,
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       runs: radarRuns,
-      launch: createRadarLaunch({
-        db,
-        launcher,
-        access: (projectId) => ({
-          checkout: getProject(db, projectId).repoPath,
-          home: homedir(),
-          protectedReads: guarded.map((p) => p.path),
-          sandboxRoots: allSandboxRootsOf(sandboxRoots ?? namedSandboxRoots({}, homedir())),
-        }),
-      }),
+      launch: radarLaunch,
       filesDir: (runId) => join(opts.dataDir, 'radar', runId),
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
     }),
@@ -4714,24 +4692,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     secondOpinionHooks({
       state,
       log: logger.child({ component: 'second-opinion' }),
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       runs: secondOpinionRuns,
       contextDir: (id) => contextDirOf(opts.dataDir, id),
       secretFiles: (root) => secretFilesIn(root),
-      launch: createRadarLaunch({
-        db,
-        launcher,
-        access: (projectId) => ({
-          checkout: getProject(db, projectId).repoPath,
-          home: homedir(),
-          protectedReads: guarded.map((p) => p.path),
-          sandboxRoots: allSandboxRootsOf(sandboxRoots ?? namedSandboxRoots({}, homedir())),
-        }),
-      }),
+      launch: radarLaunch,
       ...(conversationPrepare === undefined ? {} : { prepare: conversationPrepare }),
     }),
   );
@@ -4740,11 +4705,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     reporterHooks({
       state,
       log: logger.child({ component: 'linear-reporter' }),
-      mcp: {
-        get url() {
-          return mcpUrl;
-        },
-      },
+      mcp,
       runs: linearReporter,
       signIns: linearSignIns,
       launch: createReporterLaunch({ db, launcher }),
@@ -4812,10 +4773,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     worktreeRoot,
     clock,
     logger: logger.child({ component: 'onboarding-repair' }),
-    waitsAtHold: (id) => {
-      const kind = queueWaits.get(id)?.kind;
-      return kind === QueueWaitKind.Machine || kind === QueueWaitKind.Update;
-    },
+    waitsAtHold,
   });
   const onboarding = createOnboarding({
     state,
@@ -4944,12 +4902,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     updates,
     systemCheck: () =>
       opts.systemCheck
-        ? opts.systemCheck({ git: gitBin, gh: ghBin }, () =>
-            delivery.gh.authLogin({
-              env: delivery.networkEnv(),
-              timeoutMs: delivery.limits.networkTimeoutMs,
-            }),
-          )
+        ? opts.systemCheck({ git: gitBin, gh: ghBin }, () => delivery.gh.authLogin(network()))
         : noSystemCheck(),
     codexFeatures:
       opts.codexFeatures ??
@@ -5062,10 +5015,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
         gh: delivery.gh,
         filesDir: (conversationId) => chatFolder(opts.dataDir, conversationId),
         secretFilesOf: secretFilesIn,
-        net: () => ({
-          env: delivery.networkEnv(),
-          timeoutMs: delivery.limits.networkTimeoutMs,
-        }),
+        net: network,
       }),
       git: (repo, args) => runGit(repo, args, { bin: gitBin }),
       now: () => clock.now(),
@@ -5153,11 +5103,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     autoCeiling,
     worktreeRoot,
     git,
-    branchOnOrigin: (repoPath, branch) =>
-      git.branchOnOrigin(repoPath, branch, {
-        env: delivery.networkEnv(),
-        timeoutMs: delivery.limits.networkTimeoutMs,
-      }),
+    branchOnOrigin: (repoPath, branch) => git.branchOnOrigin(repoPath, branch, network()),
     protectedRoots: [opts.dataDir, ...allSandboxRoots, worktreeRoot],
     areaNamer,
     projectIcons: createProjectIcons({ dataDir: opts.dataDir, state }),
@@ -5209,6 +5155,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   });
   settleAssumptions();
   startFollowUps();
+  /** Starts one task by its project's delivery: a batch of one for pull requests, else the task itself. */
+  const startByDelivery = (
+    task: { readonly id: TaskId; readonly projectId: ProjectId; readonly title: string },
+    own: { readonly selfStarted?: boolean; readonly pulled?: boolean },
+  ): void => {
+    if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
+      services.startBatch(task.projectId, { title: task.title, taskIds: [task.id] }, own);
+    else services.startTask(task.id, undefined, own);
+  };
   /** Starts a task 10db made for its own reasons, as the Board's Start does; a refusal leaves it on the Board. */
   const startOnItsOwn = (
     taskId: TaskId,
@@ -5216,10 +5171,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     opts: { readonly selfStarted?: boolean } = {},
   ): void => {
     try {
-      const task = getTask(db, taskId);
-      if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
-        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, opts);
-      else services.startTask(taskId, undefined, opts);
+      startByDelivery(getTask(db, taskId), opts);
     } catch (error) {
       // The task stays on the board, where the builder can start it.
       logger.warn(
@@ -5253,10 +5205,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     }),
     // As the Board's Start does, so a refused start raises its card and a batch is joined as Start joins it.
     start: (task) => {
-      const own = { selfStarted: true, pulled: true };
-      if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
-        services.startBatch(task.projectId, { title: task.title, taskIds: [task.id] }, own);
-      else services.startTask(task.id, undefined, own);
+      startByDelivery(task, { selfStarted: true, pulled: true });
     },
     together: {
       judge,
@@ -5285,11 +5234,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     appPreviewHealth: (projectId) => appPreviewHealth.read(projectId),
     // 10db started it by itself, so its run counts toward, and waits at, the daily ceiling.
     begin: (taskId) => {
-      const task = getTask(db, taskId);
-      const own = { selfStarted: true };
-      if (getProject(db, task.projectId).delivery === Delivery.PullRequest)
-        services.startBatch(task.projectId, { title: task.title, taskIds: [taskId] }, own);
-      else services.startTask(taskId, undefined, own);
+      startByDelivery(getTask(db, taskId), { selfStarted: true });
     },
     endRun: async (taskId) => {
       const run = latestWorkstreamOf(db, taskId);
@@ -5324,26 +5269,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
   startAnsweredHolds();
   const build = opts.build ?? null;
   let selfUpdate: SelfUpdate | null = null;
-  // What an update waits for, as counts. A queued ship, checkout return or cleanup is a delivery job
-  // before it is a row. A lane or gate parked by the drain has begun nothing: it is not cut off by
-  // the quit (the stop leaves its saved action for recovery), and counting it would keep the drain
-  // going for ever. A shaping conversation with a turn under way counts: it is no workstream, and
-  // the quit would cut off the answer in front of the builder. The drain and the install's hold park
-  // a turn that has not started (it waits in one of them, so `parked()` takes it off the count, and
-  // the quit tells the builder it went unanswered); one running finishes. A lane waiting on a card counts until the drain begins and not after: it runs nothing, the quit ends
-  // its session and recovery parks it on its card again, so it must not hold the install, and every
-  // lane behind it, for as long as the builder leaves the card.
-  // `shapes`, `batches` and `jobs` are the kinds of work among `working` that are no lane or gate, so
-  // a drain only they hold can say where to look instead of naming a running step the Board lacks.
-  // `steps` names the lanes and gates; one that waits at a hold runs nothing, so it is not named.
-  const midSessionWaits = (): {
-    working: number;
-    steps: string[];
-    waitingOnCard: number;
-    batches: number;
-    jobs: number;
-    shapes: { id: ShapeId; title: string }[];
-  } => {
+  // What an update waits for: midSessionWork's counts, as SelfUpdateStatusDto.midSession describes them,
+  // less what is parked at the drain, the install's hold or the load guard. That has begun nothing and
+  // the quit cuts nothing off (a lane's saved action is left for recovery), so counting it would keep
+  // the drain going for ever.
+  const midSessionWaits = (): SelfUpdateStatusDto['midSession'] => {
     const waitingOnCard = countWaitingOnCard(state.db);
     const shapeTurns = shape.turnSnapshot();
     const working = Math.max(
@@ -5363,10 +5293,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
     return {
       working,
       steps: listLanesAtWork(state.db)
-        .filter((lane) => {
-          const kind = queueWaits.get(lane.id)?.kind;
-          return kind !== QueueWaitKind.Update && kind !== QueueWaitKind.Machine;
-        })
+        .filter((lane) => !waitsAtHold(lane.id))
         .map((lane) => lane.title),
       waitingOnCard,
       batches: countBatchesInFlight(state.db),
@@ -5403,18 +5330,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
       updateLogger.warn({}, 'gh is not installed, so the app cannot update itself');
     } else {
       const ghExec = createSystemGhExec(ghTools);
-      const ghCall = () => ({
-        env: delivery.networkEnv(),
-        timeoutMs: delivery.limits.networkTimeoutMs,
-      });
       const updateIntervalMs = opts.selfUpdate?.intervalMs ?? DEFAULTS.selfUpdateIntervalMs;
       const fromRelease = build.channel === UpdateChannel.Release;
       const github = fromRelease
         ? createPublishedRelease({ fetch: outbound, clock })
         : {
-            headOf: githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, ghCall)),
-            isAhead: githubMainIsAhead(ghExec, ghCall),
-            commitSubjects: githubCommitSubjects(ghExec, ghCall),
+            headOf: githubBudget.paced(updateIntervalMs, githubHeadOfMain(ghExec, network)),
+            isAhead: githubMainIsAhead(ghExec, network),
+            commitSubjects: githubCommitSubjects(ghExec, network),
           };
       selfUpdate = createSelfUpdate({
         state,
@@ -5922,10 +5845,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<RunningDaemon> {
             return { place: row.workPlace, worktree: row.worktreePath };
           },
           secretFilesOf: secretFilesIn,
-          net: () => ({
-            env: delivery.networkEnv(),
-            timeoutMs: delivery.limits.networkTimeoutMs,
-          }),
+          net: network,
           takeHere: (chatId) => {
             chatWork.takeHereForGitTool(chatId);
           },
