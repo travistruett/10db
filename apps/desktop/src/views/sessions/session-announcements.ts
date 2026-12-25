@@ -6,8 +6,7 @@ export type SessionEvent =
   | { readonly kind: 'asks'; readonly label: string }
   | { readonly kind: 'stopped' }
   | { readonly kind: 'paused'; readonly resumes: string | null }
-  | { readonly kind: 'needs_you'; readonly title: string; readonly project: string }
-  | { readonly kind: 'delta' };
+  | { readonly kind: 'needs_you'; readonly title: string; readonly project: string };
 
 /** The reply's first sentence, or its first line when it has no full stop, at most 160 characters. */
 export function firstSentence(text: string): string {
@@ -20,7 +19,7 @@ export function firstSentence(text: string): string {
   return sentence.slice(0, 160);
 }
 
-export function sessionAnnouncement(event: SessionEvent): string | null {
+export function sessionAnnouncement(event: SessionEvent): string {
   switch (event.kind) {
     case 'replied': {
       const sentence = firstSentence(event.text);
@@ -36,7 +35,5 @@ export function sessionAnnouncement(event: SessionEvent): string | null {
         : `Paused: usage limit, resumes ${event.resumes}`;
     case 'needs_you':
       return `${event.title} in ${event.project} needs you`;
-    case 'delta':
-      return null;
   }
 }

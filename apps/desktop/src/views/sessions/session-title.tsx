@@ -33,24 +33,6 @@ export interface SessionTitleProps {
   readonly steps?: ReactNode;
 }
 
-/** The title: the session switcher, or, while renaming, a field over it. */
-function Title({
-  chat,
-  editing,
-  onDone,
-  onFailed,
-  switcherFor,
-}: {
-  readonly chat: ChatDto;
-  readonly editing: boolean;
-  readonly onDone: () => void;
-  readonly onFailed: (message: string) => void;
-  readonly switcherFor: (label: string) => ReactNode;
-}) {
-  if (!editing) return switcherFor(chat.title);
-  return <TitleEditor chat={chat} onDone={onDone} onFailed={onFailed} />;
-}
-
 /** The title, edited in place: Enter saves through `usePatchChat`, Esc puts the old one back. */
 function TitleEditor({
   chat,
@@ -142,16 +124,18 @@ export function SessionTitle({
           {chat.parent === null ? null : (
             <ParentLink chatId={chat.parent.chatId} title={chat.parent.title} />
           )}
-          <Title
-            chat={chat}
-            editing={editing}
-            switcherFor={switcherFor}
-            onFailed={setRefusal}
-            onDone={() => {
-              setEditing(false);
-              onRenamed?.();
-            }}
-          />
+          {editing ? (
+            <TitleEditor
+              chat={chat}
+              onFailed={setRefusal}
+              onDone={() => {
+                setEditing(false);
+                onRenamed?.();
+              }}
+            />
+          ) : (
+            switcherFor(chat.title)
+          )}
         </>
       }
       actions={
