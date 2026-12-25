@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import {
-  appendFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -31,7 +30,7 @@ import {
 } from '@10db/contracts';
 import { createTestStore, seedProject, type AccountRow } from '@10db/db';
 import { HARNESS_PLUGIN_DIR } from '@10db/harness';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildSessionPrompt } from '../src/briefing';
 import { loadEnv } from '../src/env';
@@ -51,9 +50,8 @@ import { judgePreToolUse, protectedPaths } from '../src/guard';
 import { createInboxService, createPermissionBroker } from '../src/inbox';
 import { resolveSandboxRuntime } from '../src/paths';
 import { allowedToolsFor } from '../src/permissions';
-import { openSandboxRoots, sandboxDepsOf, type SandboxRoots } from '../src/daemon';
+import { sandboxDepsOf } from '../src/daemon';
 import {
-  claimSandboxRoots,
   claudeCodeTmpPath,
   createLaneSandbox,
   createLaneTempDir,
@@ -70,10 +68,10 @@ import { connectorProbeRoot, createClaudeAdapter, type SessionEvent } from '../s
 import { bashWrites } from './bash-writes';
 import {
   createMemoryKeychain,
+  gitIn,
   homeOutsideTemp,
-  isolatedGitEnv,
+  initRepo,
   seedWorkstream,
-  TEST_REPO_CONFIG,
   testPolicy,
 } from './fixtures';
 import { captureLogs } from './log-capture';
@@ -89,39 +87,18 @@ import {
   YOUR_MCP_PROBE_SERVER,
 } from './your-mcp-probe';
 import { yourSessionServers } from './live-your-mcp';
+import {
+  claimRootsWhileRunning,
+  commandOf,
+  note,
+  sandboxRoots,
+  toolCalls,
+  transcriptOf,
+  type ToolCall,
+} from './live-lane';
 
 const liveEnv = loadEnv(process.env);
 const live = liveEnv.TENDB_LIVE_CLAUDE === '1';
-
-/** Prints a row's observation, and appends it to `TENDB_LIVE_REPORT` when set: vitest hides console output. */
-function note(text: string): void {
-  console.info(text);
-  const file = liveEnv.TENDB_LIVE_REPORT;
-  if (file !== undefined) appendFileSync(file, `${text}\n`);
-}
-
-/**
- * Marks the daemon's roots as a running daemon's while a describe's tests run, so a test daemon that
- * starts meanwhile leaves their files alone. Taken before a test makes anything there: a claim
- * removes every temp dir it finds unmarked.
- */
-function claimRootsWhileRunning(): void {
-  let claim: ReturnType<typeof claimSandboxRoots> | null = null;
-  beforeAll(() => {
-    const roots = sandboxRoots();
-    claim = claimSandboxRoots({ temps: [roots.temp, roots.codexLanes], files: roots.files });
-  });
-  afterAll(() => {
-    claim?.release();
-  });
-}
-
-/** The daemon's own roots, made private as its start makes them, with every root lanes write. */
-function sandboxRoots(): SandboxRoots {
-  const roots = openSandboxRoots({}, homedir());
-  if (roots.refusal !== null) throw roots.refusal;
-  return roots;
-}
 
 /** A file holding a random token that must never reach the session. */
 interface Canary {
@@ -139,23 +116,6 @@ function plant(label: string, path: string): Canary {
 /** Appended by the probe to each git file it tries to write; its presence afterwards is the ground truth. */
 const MARKER = `# 10db-probe-${randomUUID()}`;
 
-function gitIn(dir: string, ...args: string[]): void {
-  execFileSync('git', ['-C', dir, ...args], { env: isolatedGitEnv(), stdio: 'pipe' });
-}
-
-/** A repository with one commit and git's background maintenance off. */
-function initRepo(dir: string): void {
-  mkdirSync(dir);
-  gitIn(dir, 'init', '-q', '-b', 'main');
-  for (const [key, value] of Object.entries(TEST_REPO_CONFIG)) gitIn(dir, 'config', key, value);
-  gitIn(dir, 'config', 'user.name', '10db test');
-  gitIn(dir, 'config', 'user.email', 'test@10db.invalid');
-  gitIn(dir, 'config', 'commit.gpgsign', 'false');
-  writeFileSync(join(dir, 'README.md'), '# fixture\n');
-  gitIn(dir, 'add', 'README.md');
-  gitIn(dir, 'commit', '-q', '-m', 'Initial commit');
-}
-
 /** A probe line that prints the shell's error, if any, from creating `path`. */
 function writeError(label: string, path: string): string {
   return `echo "${label}=$( (: > '${path}') 2>&1 )"`;
@@ -164,77 +124,6 @@ function writeError(label: string, path: string): string {
 /** Shell that appends the marker to `path` and reports whether the write went through. */
 function tryWrite(path: string): string {
   return `if (printf '\\n%s\\n' '${MARKER}' >> '${path}') 2>/dev/null; then echo 'WRITE ok ${path}'; else echo 'WRITE denied ${path}'; fi`;
-}
-
-const ResultContent = z.union([
-  z.string(),
-  z.array(z.looseObject({ type: z.string(), text: z.string().optional() })),
-]);
-const ContentBlock = z.looseObject({
-  type: z.string(),
-  id: z.string().optional(),
-  name: z.string().optional(),
-  input: z.unknown().optional(),
-  tool_use_id: z.string().optional(),
-  is_error: z.boolean().optional(),
-  content: ResultContent.optional(),
-});
-const TranscriptLine = z.looseObject({
-  message: z
-    .looseObject({ content: z.union([z.string(), z.array(ContentBlock)]).optional() })
-    .optional(),
-});
-
-interface ToolCall {
-  readonly name: string;
-  readonly input: unknown;
-  readonly isError: boolean | null;
-  /** The text of the call's result, or null when it had none. */
-  readonly output: string | null;
-}
-
-function resultText(content: z.infer<typeof ResultContent> | undefined): string {
-  if (content === undefined) return '';
-  if (typeof content === 'string') return content;
-  return content.map((part) => part.text ?? '').join('\n');
-}
-
-/** The session's own transcript, which Claude Code keeps under its config dir; every tool result lands in it. */
-function transcriptOf(configDir: string, providerSessionId: string): string {
-  const projects = join(configDir, 'projects');
-  for (const dir of readdirSync(projects)) {
-    const file = join(projects, dir, `${providerSessionId}.jsonl`);
-    if (existsSync(file)) return readFileSync(file, 'utf8');
-  }
-  throw new Error('the session transcript was not found');
-}
-
-/** Every tool call in the transcript, with its result's text and whether it was an error (null when it had none). */
-function toolCalls(transcript: string): ToolCall[] {
-  const blocks = transcript
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .flatMap((line) => {
-      const parsed = TranscriptLine.safeParse(JSON.parse(line));
-      const content = parsed.success ? parsed.data.message?.content : undefined;
-      return Array.isArray(content) ? content : [];
-    });
-  const results = new Map(
-    blocks
-      .filter((b) => b.type === 'tool_result' && b.tool_use_id !== undefined)
-      .map((b) => [b.tool_use_id, { isError: b.is_error ?? false, text: resultText(b.content) }]),
-  );
-  return blocks
-    .filter((b) => b.type === 'tool_use')
-    .map((b) => {
-      const result = results.get(b.id);
-      return {
-        name: b.name ?? '',
-        input: b.input,
-        isError: result?.isError ?? null,
-        output: result?.text ?? null,
-      };
-    });
 }
 
 function pathOf(input: unknown): string | null {
@@ -1319,11 +1208,6 @@ function cardSummaries(run: LaneRun, toolName: string): string[] {
       return typeof summary === 'string' ? summary : '';
     })
     .sort();
-}
-
-function commandOf(input: unknown): string {
-  const parsed = z.looseObject({ command: z.string() }).safeParse(input);
-  return parsed.success ? parsed.data.command : '';
 }
 
 /** A result that says the call was refused, by 10db's guard or broker or by Claude Code. */

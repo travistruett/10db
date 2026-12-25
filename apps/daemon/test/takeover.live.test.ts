@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -15,6 +15,7 @@ import {
   waitForPinnedCodex,
   type LiveDaemon,
 } from './live-chat-daemon';
+import { note } from './live-lane';
 
 /**
  * Open in Terminal on the real daemon, with Copy the Command so no window opens on the builder's screen: the line
@@ -28,12 +29,6 @@ import {
 const liveEnv = loadEnv(process.env);
 const claudeLive = liveEnv.TENDB_LIVE_CLAUDE === '1';
 const codexLive = liveEnv.TENDB_LIVE_CODEX === '1';
-
-function note(text: string): void {
-  console.info(text);
-  const file = liveEnv.TENDB_LIVE_REPORT;
-  if (file !== undefined) appendFileSync(file, `${text}\n`);
-}
 
 /** What a terminal drew, without its colour and cursor codes. */
 const plain = (text: string): string =>
